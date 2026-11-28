@@ -779,8 +779,8 @@ export default defineStore("v2GalleryRoms", {
       const controller = new AbortController();
       inFlightControllers.set(ctrlKey, controller);
 
-      // Later windows skip the indexes and count the bootstrap holds, and must
-      // not re-apply them: a skipped char index comes back empty but truthy.
+      // Later windows skip the indexes and total the bootstrap already loaded, and
+      // must not re-apply them: a skipped char index comes back as an empty object.
       const withAggregations = !this.metadataLoaded;
       // With the whole ordered index in hand, a window loads by id and the
       // backend skips the filtered, offset-paged query.

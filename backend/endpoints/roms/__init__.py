@@ -1381,7 +1381,7 @@ def get_gallery_filter_values(
         filters=filters.scope_only(),
         user_id=request.user.id,
         visibility=perms.rom_visibility,
-        # Only the ids are selected from it.
+        # The filter values only select ids from this query.
         include_related=False,
     )
     # `hidden`, the only RomUser column filter values read, already bumps the
