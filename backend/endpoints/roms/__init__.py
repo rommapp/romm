@@ -1384,8 +1384,8 @@ def get_gallery_filter_values(
         # The filter values only select ids from this query.
         include_related=False,
     )
-    # `hidden`, the only RomUser column filter values read, already bumps the
-    # global version, so no per-user version is embedded.
+    # The only RomUser column these values read is `hidden`, and changing it
+    # already bumps the global version, so the key needs no per-user version.
     return db_rom_handler.with_filter_values(
         query=scoped_query,
         cache_key=build_unscoped_filter_values_cache_key(

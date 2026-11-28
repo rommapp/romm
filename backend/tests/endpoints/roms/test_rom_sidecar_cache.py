@@ -2,11 +2,11 @@
 
 `GET /roms` returns two whole-library aggregates alongside the page, and
 `GET /roms/filter-values` returns the third. Only the fully unscoped scan may be
-memoised under the shared "all" key, because that key encodes user/order/grouping
-but none of the filters.
+memoised under the shared "all" key, because that key encodes the user, sort
+order and grouping but none of the filters.
 
-The filter-value list is the exception: it is built with only platform /
-collection / search applied, so the row-level filters (missing, favorite,
+The filter-value list is the exception: it is built with only the platform,
+collection and search applied, so the row-level filters (missing, favorite,
 duplicate, ...) never reach its query and its result is byte-identical to the
 unfiltered one.
 
