@@ -284,6 +284,45 @@ describe("galleryRoms windowed fetch", () => {
     expect(galleryFilter.filterGenres).toEqual(["RPG"]);
   });
 
+  it("keeps an in-flight filter values fetch through a refresh of its scope", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    const pending = deferred();
+    getFilterValues.mockReturnValue(pending.promise);
+
+    const fetching = store.fetchFilterValues();
+    galleryFilter.setFilterFavorites(true);
+    await store.refreshResults();
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+    expect(getFilterValues.mock.calls[0]![0].signal.aborted).toBe(false);
+    pending.resolve({ data: { genres: ["RPG"], platforms: [] } });
+    await fetching;
+    expect(galleryFilter.filterGenres).toEqual(["RPG"]);
+  });
+
+  it("reads a platform logic with no platform as the same scope", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    getFilterValues.mockResolvedValue({
+      data: { genres: ["RPG"], platforms: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
+
+    store.resultParams = { ...store.resultParams!, platformsLogic: "none" };
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+  });
+
   it("does not fetch the filter values before the bootstrap", async () => {
     const store = storeGalleryRoms();
 

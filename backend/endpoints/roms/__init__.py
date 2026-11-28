@@ -1370,7 +1370,7 @@ def get_gallery_filter_values(
     request: Request,
     filters: Annotated[RomFilterParams, Depends(ROM_FILTER_QUERY)],
 ) -> RomFiltersDict:
-    """Get the options for the gallery's filter dropdowns. The values come from every rom the caller can see in the current platform, collection or search, ignoring the other filters, so selecting a value never removes the other options from its dropdown."""
+    """List the options for the gallery's filter dropdowns from every rom the caller can see in the current platform, collection or search, ignoring the other filters so that selecting a value never removes the other options from its dropdown."""
     perms = get_permissions(request)
     unfiltered_query, _ = db_rom_handler.get_roms_query(
         user_id=request.user.id,
@@ -1381,6 +1381,8 @@ def get_gallery_filter_values(
         filters=filters.scope_only(),
         user_id=request.user.id,
         visibility=perms.rom_visibility,
+        # Only the ids are selected from it.
+        include_related=False,
     )
     # `hidden`, the only RomUser column filter values read, already bumps the
     # global version, so no per-user version is embedded.

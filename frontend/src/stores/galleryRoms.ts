@@ -111,6 +111,7 @@ const SKIP_AGGREGATES = { ...NO_SIDECARS, withTotal: false };
 // so a fast-typed search box or a platform-switch mid-load doesn't
 // leave server work going for results we'll throw away.
 const inFlightControllers = new Map<string, AbortController>();
+const FILTER_VALUES_KEY = "filterValues";
 // The scope key the in-flight `filterValues` request was made for.
 let filterValuesFetchScope: string | null = null;
 
@@ -147,9 +148,12 @@ function clearQueue() {
   queuedWindows.length = 0;
 }
 
-function abortAllInFlight() {
-  for (const ctrl of inFlightControllers.values()) ctrl.abort();
-  inFlightControllers.clear();
+function abortAllInFlight(keep?: string) {
+  for (const [key, ctrl] of inFlightControllers) {
+    if (key === keep) continue;
+    ctrl.abort();
+    inFlightControllers.delete(key);
+  }
   for (const timer of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
   retryCounts.clear();
@@ -258,11 +262,8 @@ interface State {
   // resolves: view shows a skeleton hero/skeleton rows during this
   // phase.
   initialFetching: boolean;
-  // True once `total`, `charIndex` and `romIdIndex` have been populated,
-  // either by the lightweight `fetchInitialMetadata()` bootstrap or by
-  // `fetchWindowAt(0)`. Used to gate the initial bootstrap dedup
-  // independently of `loadedWindows` (metadata bootstrap doesn't load any
-  // window).
+  // True once the bootstrap or the first window set `total`, `charIndex` and
+  // `romIdIndex`. Gates the bootstrap dedup, since a bootstrap loads no window.
   metadataLoaded: boolean;
   // The scope the filter drawer's lists were fetched for, as a JSON key, or
   // null when the loaded lists belong to no scope.
@@ -320,10 +321,12 @@ function alignToWindow(offset: number): number {
 function filterValuesScope(
   params: RequestParams,
 ): Required<FilterValuesParams> {
+  const platformIds = params.platformIds?.length ? params.platformIds : null;
+  // Written like `buildGetRomsQuery` sends them, so equal requests share a key.
   return {
-    searchTerm: params.searchTerm ?? null,
-    platformIds: params.platformIds ?? null,
-    platformsLogic: params.platformsLogic ?? null,
+    searchTerm: params.searchTerm || null,
+    platformIds,
+    platformsLogic: platformIds ? (params.platformsLogic ?? null) : null,
     collectionId: params.collectionId ?? null,
     virtualCollectionId: params.virtualCollectionId ?? null,
     smartCollectionId: params.smartCollectionId ?? null,
@@ -476,8 +479,9 @@ export default defineStore("v2GalleryRoms", {
         let applied = false;
         await commit(() => {
           if (!isCurrent()) return false;
-          // Window and select-all fetches for the old result end with it.
-          abortAllInFlight();
+          // Window and select-all fetches for the old result end with it. The
+          // filter values follow the scope, which `fetchFilterValues` checks.
+          abortAllInFlight(FILTER_VALUES_KEY);
           this.pendingWindows = new Set();
           this.failedWindows = new Set();
           this.initialFetching = false;
@@ -697,7 +701,7 @@ export default defineStore("v2GalleryRoms", {
     /** Fetch the filter drawer's option lists for the displayed result's
      * scope, unless the loaded lists already match it. */
     async fetchFilterValues(): Promise<void> {
-      const ctrlKey = "filterValues";
+      const ctrlKey = FILTER_VALUES_KEY;
       if (!this.metadataLoaded) return;
       const scope = filterValuesScope(this._resultRequest(0));
       const scopeKey = JSON.stringify(scope);
@@ -775,17 +779,8 @@ export default defineStore("v2GalleryRoms", {
       const controller = new AbortController();
       inFlightControllers.set(ctrlKey, controller);
 
-      // Skip the char-index and id-index aggregations when the bootstrap
-      // already loaded them. Capture the decision now: it also gates whether
-      // this response is allowed to re-apply that metadata below. The backend
-      // returns an EMPTY (but truthy) `char_index: {}` object when it is
-      // skipped, so re-applying it would wipe the populated values and blank
-      // the AlphaStrip. The id index is a full-library scan we already paid
-      // for in the bootstrap, so window fetches opt out of recomputing it.
-      // Dropping it makes the backend count the result set separately
-      // instead, which is the same scan under another name for a total the
-      // bootstrap already gave us, so opt out of that too and keep the window
-      // fetch to just its page of covers.
+      // Later windows skip the indexes and count the bootstrap holds, and must
+      // not re-apply them: a skipped char index comes back empty but truthy.
       const withAggregations = !this.metadataLoaded;
       // With the whole ordered index in hand, a window loads by id and the
       // backend skips the filtered, offset-paged query.

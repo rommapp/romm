@@ -8,8 +8,7 @@ but none of the filters.
 The filter-value list is the exception: it is built with only platform /
 collection / search applied, so the row-level filters (missing, favorite,
 duplicate, ...) never reach its query and its result is byte-identical to the
-unfiltered one. Locking it out of the cache made the Missing tab recompute the
-whole library on every visit, sort change and platform pick (issue #3992).
+unfiltered one.
 
 These tests pin the split gate:
   1. a row-level filter reads and writes the shared filter-values entry,
