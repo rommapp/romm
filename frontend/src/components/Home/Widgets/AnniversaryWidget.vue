@@ -112,6 +112,8 @@ async function load() {
   const today = new Date();
   const day = dayKey(today);
   loadedDay.value = day;
+  // A page request from the day before leaves the flag set once the day moves.
+  paging.value = false;
 
   const query = anniversaryQuery(today);
   dayQuery.value = query;
@@ -152,7 +154,9 @@ async function load() {
 async function loadNextPage() {
   const query = dayQuery.value;
   const day = loadedDay.value;
-  if (!query || paging.value) return;
+  // While the day reloads, the list still holds the previous day's games, so
+  // its length is no offset into the new query.
+  if (!query || paging.value || loading.value) return;
 
   paging.value = true;
   try {
