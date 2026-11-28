@@ -774,14 +774,8 @@ def test_get_roms_filter_by_tags(
     body = response.json()
     assert {item["id"] for item in body["items"]} == {rom_proto.id}
 
-    # The selectable tag list is served by the filter-values endpoint.
-    response = client.get(
-        "/api/roms/filter-values",
-        headers={"Authorization": f"Bearer {access_token}"},
-        params={"platform_ids": platform.id},
-    )
-    assert response.status_code == status.HTTP_200_OK
-    assert "Proto" in response.json()["tags"]
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert "Proto" in filter_values["tags"]
 
     # "none" logic returns the ROMs not carrying the selected tag.
     response = client.get(
@@ -797,6 +791,18 @@ def test_get_roms_filter_by_tags(
 
     body = response.json()
     assert {item["id"] for item in body["items"]} == {rom.id}
+
+
+def _get_filter_values(
+    client: TestClient, access_token: str, **params: Any
+) -> dict[str, Any]:
+    response = client.get(
+        "/api/roms/filter-values",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params=params,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    return cast(dict[str, Any], response.json())
 
 
 def assert_filter_values_are_lists(filter_values: dict[str, object]) -> None:
@@ -820,14 +826,7 @@ def test_get_filter_values_are_never_null(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ) -> None:
     # `rom` carries no metadata, so every facet column is null.
-    response = client.get(
-        "/api/roms/filter-values",
-        headers={"Authorization": f"Bearer {access_token}"},
-        params={"platform_ids": platform.id},
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-    filter_values = response.json()
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
     assert_filter_values_are_lists(filter_values)
     assert filter_values["genres"] == []
     assert filter_values["platforms"] == [platform.id]
@@ -844,13 +843,7 @@ def test_get_filter_values_follow_the_scope_and_ignore_other_filters(
     make_rom(other_platform, "other_rom", igdb_metadata={"genres": ["Shooter"]})
 
     def genres(**params: Any) -> list[str]:
-        response = client.get(
-            "/api/roms/filter-values",
-            headers={"Authorization": f"Bearer {access_token}"},
-            params=params,
-        )
-        assert response.status_code == status.HTTP_200_OK
-        values: list[str] = response.json()["genres"]
+        values: list[str] = _get_filter_values(client, access_token, **params)["genres"]
         return values
 
     assert genres() == ["RPG", "Shooter"]
@@ -870,13 +863,9 @@ def test_get_filter_values_omit_values_of_hidden_roms(
     db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
 
     def genres() -> list[str]:
-        response = client.get(
-            "/api/roms/filter-values",
-            headers={"Authorization": f"Bearer {viewer_access_token}"},
-            params={"platform_ids": platform.id},
-        )
-        assert response.status_code == status.HTTP_200_OK
-        values: list[str] = response.json()["genres"]
+        values: list[str] = _get_filter_values(
+            client, viewer_access_token, platform_ids=platform.id
+        )["genres"]
         return values
 
     assert genres() == ["Secret"]
@@ -905,12 +894,8 @@ def test_get_roms_reads_names_from_metadata_objects(
     assert body["items"][0]["igdb_metadata"]["genres"] == ["RPG", "Action"]
     assert body["items"][0]["metadatum"]["genres"] == ["Action", "RPG"]
 
-    response = client.get(
-        "/api/roms/filter-values",
-        headers={"Authorization": f"Bearer {access_token}"},
-        params={"platform_ids": platform.id},
-    )
-    assert response.json()["genres"] == ["Action", "RPG"]
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert filter_values["genres"] == ["Action", "RPG"]
 
 
 def test_get_rom_filters_are_never_null(

@@ -101,15 +101,9 @@ export const NO_SIDECARS: SidecarOptions = {
 // Sidecars plus the COUNT, for fetches that only need their items.
 const SKIP_AGGREGATES = { ...NO_SIDECARS, withTotal: false };
 
-// In-flight `AbortController`s keyed by request: `window:${offset}`
-// for a windowed fetch, `bootstrap` for the lightweight metadata
-// bootstrap, `refresh` for a filter refetch, `filterValues` for the filter
-// drawer's option lists. Lives outside store state so
-// Pinia doesn't try to proxy native abort objects (which break under
-// reactivity).
-// `invalidateWindows()` / `resetGallery()` abort every pending request,
-// so a fast-typed search box or a platform-switch mid-load doesn't
-// leave server work going for results we'll throw away.
+// In-flight `AbortController`s keyed by request (`window:${offset}`,
+// `bootstrap`, `refresh`, `filterValues`), kept outside store state because
+// Pinia's reactivity breaks native abort objects.
 const inFlightControllers = new Map<string, AbortController>();
 const FILTER_VALUES_KEY = "filterValues";
 // The scope key the in-flight `filterValues` request was made for.
