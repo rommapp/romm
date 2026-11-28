@@ -156,7 +156,7 @@ async function loadNextPage() {
   const query = dayQuery.value;
   const day = loadedDay.value;
   // While the day reloads, the list still holds the previous day's games, so
-  // its length is no offset into the new query.
+  // its length is not a valid offset into the new day's results.
   if (!query || paging.value || loading.value) return;
 
   paging.value = true;
