@@ -113,7 +113,8 @@ async function load() {
   const today = new Date();
   const day = dayKey(today);
   loadedDay.value = day;
-  // A page request from the day before leaves the flag set once the day moves.
+  // A page request still in flight from the previous day never clears this
+  // flag, since it only does so while its own day is loaded.
   paging.value = false;
 
   const days = anniversaryQuery(today);
