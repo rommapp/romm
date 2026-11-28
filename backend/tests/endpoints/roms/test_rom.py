@@ -588,6 +588,43 @@ def test_get_roms_sorted_by_user_field_keeps_all_roms(
     assert [item["id"] for item in body["items"]] == [rom.id, never_played.id]
 
 
+def test_get_roms_filter_by_platforms_logic(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    platform: Platform,
+    other_platform: Platform,
+):
+    other_rom = make_rom(other_platform, "other_rom", fs_extension="gba")
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={"platform_ids": [platform.id], "platforms_logic": "none"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert {item["id"] for item in response.json()["items"]} == {other_rom.id}
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={
+            "platform_ids": [platform.id, other_platform.id],
+            "platforms_logic": "none",
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["items"] == []
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={"platform_ids": [platform.id], "platforms_logic": "all"},
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_get_roms_filter_by_metadata_providers(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):
@@ -1350,6 +1387,27 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     assert stored.igdb_metadata is not None
     assert stored.igdb_metadata.get("scan_claims") == kept
     assert stored.igdb_metadata["youtube_video_id"] == "x"
+
+
+@patch.object(FSRomsHandler, "rename_fs_rom")
+def test_update_rom_clears_a_match_id_that_is_not_a_number(
+    _rename_fs_rom_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+):
+    db_rom_handler.update_rom(rom.id, {"sgdb_id": 5})
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"sgdb_id": "abc"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    assert stored.sgdb_id is None
 
 
 def test_get_rom_hides_scan_claims(client: TestClient, access_token: str, rom: Rom):

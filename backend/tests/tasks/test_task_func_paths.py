@@ -40,7 +40,9 @@ def test_task_func_resolves_in_a_fresh_interpreter(func):
     assert result.returncode == 0, f"{func} is not importable by RQ:\n{result.stderr}"
 
 
-def _loaded_after(setup: str, watched: tuple[str, ...], then: str = "") -> str:
+def _loaded_after(
+    setup: str, watched: tuple[str, ...], base_path: Path, then: str = ""
+) -> str:
     """List the `watched` modules a fresh interpreter loads for `setup`, then run `then`."""
     result = subprocess.run(
         [
@@ -56,7 +58,13 @@ def _loaded_after(setup: str, watched: tuple[str, ...], then: str = "") -> str:
             *watched,
         ],
         cwd=BACKEND_ROOT,
-        env={**os.environ, "PYTHONPATH": str(BACKEND_ROOT)},
+        env={
+            **os.environ,
+            "PYTHONPATH": str(BACKEND_ROOT),
+            "ROMM_BASE_PATH": str(base_path),
+            # A developer's .env could otherwise turn telemetry on.
+            "OTEL_SDK_DISABLED": "true",
+        },
         capture_output=True,
         text=True,
     )
@@ -74,13 +82,22 @@ HEAVY_MODULES = (
     "handler.auth.base_handler",
     "fastapi",
     "httpx2",
+    "sqlalchemy",
 )
 JOB_ONLY_MODULES = ("tasks.scheduled", *HEAVY_MODULES)
 
 
 @pytest.mark.parametrize("module", ["tasks.cron_config", "handler.rq_worker"])
-def test_the_scheduler_and_worker_load_no_task_code(module):
-    loaded = _loaded_after(f"import {module}", JOB_ONLY_MODULES)
+# A converto.platform_formats setting also runs its validation while the config loads.
+@pytest.mark.parametrize(
+    "config_yml", ["", "converto:\n  platform_formats:\n    psx: chd\n"]
+)
+def test_the_scheduler_and_worker_load_no_task_code(
+    module: str, config_yml: str, tmp_path: Path
+) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yml").write_text(config_yml)
+    loaded = _loaded_after(f"import {module}", JOB_ONLY_MODULES, tmp_path)
 
     assert loaded == "", f"{module} loads {loaded}"
 
@@ -96,7 +113,9 @@ PRELOAD_DEFERRED_MODULES = (
 )
 
 
-def test_the_streaming_worker_preloads_its_tasks_without_their_teardown():
+def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
+    tmp_path: Path,
+) -> None:
     """The parent keeps what it preloads, and a work horse can still import the rest."""
     # PreloadingWorker loads only the enabled tasks, and this loads all of them.
     loaded = _loaded_after(
@@ -107,6 +126,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown():
         "    if spec.queue_name == STREAMING_QUEUE_NAME:\n"
         "        get_task(name)",
         PRELOAD_DEFERRED_MODULES,
+        tmp_path,
         then="import handler.streaming.lifecycle, handler.notification_handler",
     )
 
