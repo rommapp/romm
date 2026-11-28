@@ -31,6 +31,8 @@ const { groupRoms } = useUISettings();
 // date, so the day it was loaded for is compared against the clock.
 const DAY_ROLLOVER_CHECK_MS = 60_000;
 
+type DayQuery = AnniversaryQuery & { grouped: boolean };
+
 // More cards than anyone clicks through in a sitting, so one request usually
 // covers the whole visit.
 const PAGE_SIZE = 24;
@@ -40,10 +42,9 @@ const PAGE_SIZE = 24;
 const roms = ref<SimpleRom[]>([]);
 const total = ref(0);
 const loadedDay = ref("");
-const dayQuery = ref<AnniversaryQuery | null>(null);
-// Offsets index the list as grouped for the first page, so the later pages of
-// the day keep that grouping even if the setting changes in another tab.
-const dayGrouped = ref(true);
+// Later pages continue the list the first page started, so they reuse its
+// grouping even if the setting changes in another tab.
+const dayQuery = ref<DayQuery | null>(null);
 const index = ref(0);
 const loading = ref(false);
 const paging = ref(false);
@@ -85,7 +86,7 @@ function dayKey(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
-function fetchPage(query: AnniversaryQuery, offset: number, grouped: boolean) {
+function fetchPage(query: DayQuery, offset: number) {
   return romApi.getRoms({
     releasedDays: query.days,
     releasedBeforeYear: query.beforeYear,
@@ -93,7 +94,7 @@ function fetchPage(query: AnniversaryQuery, offset: number, grouped: boolean) {
     orderDir: "asc",
     limit: PAGE_SIZE,
     offset,
-    groupByMetaId: grouped,
+    groupByMetaId: query.grouped,
     // The counter needs the total once; a later page already has it.
     withTotal: offset === 0,
     ...NO_SIDECARS,
@@ -115,10 +116,9 @@ async function load() {
   // A page request from the day before leaves the flag set once the day moves.
   paging.value = false;
 
-  const query = anniversaryQuery(today);
+  const days = anniversaryQuery(today);
+  const query = days && { ...days, grouped: groupRoms.value };
   dayQuery.value = query;
-  const grouped = groupRoms.value;
-  dayGrouped.value = grouped;
   if (!query) {
     // 1 January, which the helper refuses: there is nothing to ask for.
     showEmptyDay();
@@ -132,7 +132,7 @@ async function load() {
 
   loading.value = true;
   try {
-    const { data } = await fetchPage(query, 0, grouped);
+    const { data } = await fetchPage(query, 0);
     if (stale()) return;
     roms.value = data.items;
     total.value = data.total ?? data.items.length;
@@ -160,11 +160,7 @@ async function loadNextPage() {
 
   paging.value = true;
   try {
-    const { data } = await fetchPage(
-      query,
-      roms.value.length,
-      dayGrouped.value,
-    );
+    const { data } = await fetchPage(query, roms.value.length);
     if (loadedDay.value !== day) return;
     roms.value = [...roms.value, ...data.items];
   } catch {

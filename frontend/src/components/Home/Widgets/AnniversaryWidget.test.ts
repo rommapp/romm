@@ -133,47 +133,20 @@ describe("AnniversaryWidget", () => {
     );
   });
 
-  it("groups sibling versions like the gallery does", async () => {
-    getRoms.mockResolvedValue(page([]));
+  it.each([true, false])(
+    "groups sibling versions when the setting is %s, like the gallery",
+    async (grouped) => {
+      groupRoms.value = grouped;
+      getRoms.mockResolvedValue(page([]));
 
-    mountWidget();
-    await flushPromises();
+      mountWidget();
+      await flushPromises();
 
-    expect(getRoms).toHaveBeenCalledWith(
-      expect.objectContaining({ groupByMetaId: true }),
-    );
-  });
-
-  it("lists every version when the user turned grouping off", async () => {
-    groupRoms.value = false;
-    getRoms.mockResolvedValue(page([]));
-
-    mountWidget();
-    await flushPromises();
-
-    expect(getRoms).toHaveBeenCalledWith(
-      expect.objectContaining({ groupByMetaId: false }),
-    );
-  });
-
-  it("groups the pages after the first one too", async () => {
-    getRoms
-      .mockResolvedValueOnce(
-        page([rom(1, "Chrono Trigger", releasedOn(1995, 9, 8))], 2),
-      )
-      .mockResolvedValueOnce(
-        page([rom(2, "Super Metroid", releasedOn(2005, 9, 8))], 2),
+      expect(getRoms).toHaveBeenCalledWith(
+        expect.objectContaining({ groupByMetaId: grouped }),
       );
-
-    const wrapper = mountWidget();
-    await flushPromises();
-    await arrows(wrapper).next.trigger("click");
-    await flushPromises();
-
-    expect(getRoms).toHaveBeenLastCalledWith(
-      expect.objectContaining({ offset: 1, groupByMetaId: true }),
-    );
-  });
+    },
+  );
 
   it("keeps the day's grouping when the setting changes between pages", async () => {
     getRoms
