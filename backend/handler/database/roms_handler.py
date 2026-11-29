@@ -4021,7 +4021,8 @@ class DBRomsHandler(DBBaseHandler):
             collation = exact_collation(session.get_bind())
             if collation:
                 by_name.append(Rom.fs_name.collate(collation) == fs_name)
-            # The tiers above matched no entry, so any stored value here differs.
+            # The checks above found no entry with these values, so an entry that
+            # stores any of them holds a different file.
             if has_hashes:
                 by_name.append(
                     or_(
