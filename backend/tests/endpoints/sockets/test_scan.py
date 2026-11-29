@@ -1135,14 +1135,17 @@ def patch_identify_rom(
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
     db.add_rom.return_value = MagicMock(is_identified=False, id=99)
-    db.get_matching_missing_rom_by_fs_name.return_value = None
 
     platform = Platform(name=platform_slug, slug=platform_slug, fs_slug=platform_slug)
     platform.id = 1
     return db, platform
 
 
-async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
+async def run_identify_rom(
+    platform: Platform,
+    fs_rom: FSRom,
+    shared_fs_names: frozenset[str] = frozenset(),
+) -> None:
     await _identify_rom(
         platform=platform,
         fs_rom=fs_rom,
@@ -1154,6 +1157,7 @@ async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
         socket_manager=AsyncMock(),
         scan_stats=AsyncMock(),
         scanned_rom_ids=set(),
+        shared_fs_names=shared_fs_names,
     )
 
 
@@ -1248,6 +1252,7 @@ class TestIdentifyRomReassociation:
             md5_hash="md5",
             sha1_hash="sha1",
             title_id=None,
+            fs_name="New Name.zip",
         )
         db.update_rom.assert_called_once()
         rom_id, data = db.update_rom.call_args.args
@@ -1284,7 +1289,6 @@ class TestIdentifyRomReassociation:
         """
         db, platform = patched
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = None
         mocker.patch.object(
             fs_rom_handler,
             "get_rom_files",
@@ -1308,12 +1312,12 @@ class TestIdentifyRomReassociation:
             md5_hash="",
             sha1_hash="",
             title_id="0100ABCD12340000",
+            fs_name="New Name.zip",
         )
 
     async def test_files_are_reconciled_in_place(self, patched):
         db, platform = patched
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = None
         db.sync_rom_files.return_value = SyncedRomFiles(
             files=[], orphaned_cover_paths=[]
         )
@@ -1326,7 +1330,6 @@ class TestIdentifyRomReassociation:
     async def test_orphaned_soundtrack_covers_are_unlinked(self, patched, mocker):
         db, platform = patched
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = None
         db.sync_rom_files.return_value = SyncedRomFiles(
             files=[], orphaned_cover_paths=["covers/track01.png"]
         )
@@ -1339,15 +1342,10 @@ class TestIdentifyRomReassociation:
     async def test_creates_new_entry_when_no_match(self, patched):
         db, platform = patched
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = None
 
         await self._run(platform)
 
         db.get_matching_missing_rom.assert_called_once()
-        db.get_matching_missing_rom_by_fs_name.assert_called_once_with(
-            platform_id=1,
-            fs_name="New Name.zip",
-        )
         # No reassociation update happens on the create path.
         db.update_rom.assert_not_called()
         # A new row is inserted, then the scan result is persisted (two calls).
@@ -1360,29 +1358,22 @@ class TestIdentifyRomReassociation:
         assert created.fs_size_bytes is None
         assert created.title_id is None
 
-    async def test_reassociates_with_unique_missing_filename(self, patched):
+    async def test_shared_filename_is_not_offered_as_identity(self, patched):
         db, platform = patched
-        missing = MagicMock(id=42, name="Old Name", fs_name="Moved.zip")
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = missing
-        db.update_rom.return_value = missing
 
-        await run_identify_rom(platform, make_fs_rom("Moved.zip"))
-
-        db.get_matching_missing_rom_by_fs_name.assert_called_once_with(
-            platform_id=1,
-            fs_name="Moved.zip",
+        await run_identify_rom(
+            platform,
+            make_fs_rom("New Name.zip"),
+            shared_fs_names=frozenset({"New Name.zip"}),
         )
-        rom_id, data = db.update_rom.call_args.args
-        assert rom_id == 42
-        assert data["fs_name"] == "Moved.zip"
-        assert data["missing_from_fs"] is False
-        assert db.add_rom.call_count == 1
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
+        db.update_rom.assert_not_called()
 
     async def test_new_entry_is_inserted_with_hashes(self, patched, mocker):
         db, platform = patched
         db.get_matching_missing_rom.return_value = None
-        db.get_matching_missing_rom_by_fs_name.return_value = None
         mocker.patch.object(
             fs_rom_handler,
             "get_rom_files",
@@ -1593,6 +1584,55 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
 
         assert "mark_missing" in calls and "identify" in calls
         assert calls.index("mark_missing") < calls.index("identify")
+
+    async def test_names_shared_by_discovered_files_are_passed_on(self, mocker):
+        mocker.patch.object(
+            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        )
+        platform = Platform(name="Test", slug="test", fs_slug="test")
+        platform.id = 1
+        platform.missing_from_fs = False
+        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
+        db_platform.get_platform_by_fs_slug.return_value = platform
+        mocker.patch.object(
+            scan_module, "scan_platform", AsyncMock(return_value=platform)
+        )
+        mocker.patch.object(
+            PlatformSchema,
+            "model_validate",
+            return_value=Mock(model_dump=Mock(return_value={})),
+        )
+        mocker.patch.object(
+            fs_firmware_handler, "get_firmware", AsyncMock(return_value=[])
+        )
+        fs_roms = [
+            make_fs_rom("Game.zip", "test/roms/a"),
+            make_fs_rom("Game.zip", "test/roms/b"),
+            make_fs_rom("Other.zip", "test/roms"),
+        ]
+        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+        db_rom.get_roms_by_fs_name.return_value = {}
+        db_rom.mark_missing_roms.return_value = []
+        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
+        db_firmware.mark_missing_firmware.return_value = []
+        identify = mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
+
+        await scan_module._identify_platform(
+            platform_slug="test",
+            scan_type=ScanType.QUICK,
+            fs_platforms=["test"],
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            socket_manager=AsyncMock(),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        assert identify.await_count == 3
+        for call in identify.await_args_list:
+            assert call.kwargs["shared_fs_names"] == frozenset({"Game.zip"})
 
 
 class TestIdentifyPlatformSupersededFolders:
@@ -3195,7 +3235,6 @@ def identify_harness(mocker):
         is_identified=False, id=1, url_cover="", url_manual="", url_screenshots=[]
     )
     db.get_matching_missing_rom.return_value = None
-    db.get_matching_missing_rom_by_fs_name.return_value = None
     db.sync_rom_files.return_value = SyncedRomFiles(files=[], orphaned_cover_paths=[])
 
     loaded_rom_files = mocker.patch.object(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -609,6 +610,7 @@ async def _identify_rom(
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
     cnfg: Config | None = None,
+    shared_fs_names: frozenset[str] = frozenset(),
 ) -> None:
     # Break early if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
@@ -693,12 +695,11 @@ async def _identify_rom(
             md5_hash=parsed_rom_files.md5_hash,
             sha1_hash=parsed_rom_files.sha1_hash,
             title_id=parsed_rom_files.identity.title_id,
+            # A name several discovered files share can't tell them apart.
+            fs_name=(
+                None if fs_rom["fs_name"] in shared_fs_names else fs_rom["fs_name"]
+            ),
         )
-        if missing_match is None:
-            missing_match = db_rom_handler.get_matching_missing_rom_by_fs_name(
-                platform_id=platform.id,
-                fs_name=fs_rom["fs_name"],
-            )
         if missing_match is not None:
             # Move the existing entry onto the new file, clearing its missing state.
             rom = db_rom_handler.update_rom(
@@ -718,7 +719,7 @@ async def _identify_rom(
             newly_added = False
             log.info(
                 f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
-                f"{hl(rom.name or rom.fs_name, color=BLUE)} by file hash"
+                f"{hl(rom.name or rom.fs_name, color=BLUE)}"
             )
         else:
             # Insert with the hashes too, so a scan that dies before its final
@@ -1056,6 +1057,10 @@ async def _identify_platform(
     # call below re-syncs and logs, unmarking any entry that got reassociated.
     fs_rom_paths = [f"{rom['fs_path']}/{rom['fs_name']}" for rom in fs_roms]
     db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
+    fs_name_counts = Counter(fs_rom["fs_name"] for fs_rom in fs_roms)
+    shared_fs_names = frozenset(
+        name for name, count in fs_name_counts.items() if count > 1
+    )
 
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)
@@ -1076,6 +1081,7 @@ async def _identify_platform(
                 scan_stats=scan_stats,
                 scanned_rom_ids=scanned_rom_ids,
                 cnfg=cnfg,
+                shared_fs_names=shared_fs_names,
             )
 
     for fs_roms_batch in batched(fs_roms, 200, strict=False):

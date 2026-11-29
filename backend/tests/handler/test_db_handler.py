@@ -1113,11 +1113,13 @@ def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform):
     assert match is None
 
 
-def test_get_matching_missing_rom_by_fs_name_returns_unique_match(platform: Platform):
+def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
     """A moved file can be recovered when its exact filename is unchanged."""
     missing = _add_missing_rom(platform, "Moved")
 
-    match = db_rom_handler.get_matching_missing_rom_by_fs_name(platform.id, "Moved.zip")
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id, fs_name="Moved.zip"
+    )
 
     assert match is not None
     assert match.id == missing.id
@@ -1127,10 +1129,24 @@ def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
     platform: Platform,
 ):
     """Present rows must not be candidates for filename reassociation."""
-    make_rom(platform, "Present.zip", missing_from_fs=False)
+    make_rom(platform, "Present", missing_from_fs=False)
 
     assert (
-        db_rom_handler.get_matching_missing_rom_by_fs_name(platform.id, "Present.zip")
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Present.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platform):
+    """A case-insensitive collation must not let `game.zip` claim `Game.zip`."""
+    _add_missing_rom(platform, "Game")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="game.zip"
+        )
         is None
     )
 
@@ -1139,21 +1155,35 @@ def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
     platform: Platform,
 ):
     """Two missing rows with the same filename must not be guessed between."""
-    make_rom(
-        platform,
-        "Duplicate",
-        fs_path=f"{platform.slug}/roms/one",
-        missing_from_fs=True,
-    )
-    make_rom(
-        platform,
-        "Duplicate",
-        fs_path=f"{platform.slug}/roms/two",
-        missing_from_fs=True,
-    )
+    for folder in ("one", "two"):
+        make_rom(
+            platform,
+            "Duplicate",
+            fs_path=f"{platform.slug}/roms/{folder}",
+            missing_from_fs=True,
+        )
 
     assert (
-        db_rom_handler.get_matching_missing_rom_by_fs_name(platform.id, "Duplicate.zip")
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Duplicate.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
+    platform: Platform,
+):
+    """A filename must not pick a third entry when the hashes are ambiguous."""
+    hashes = {"crc_hash": "aabbccdd", "md5_hash": "md5val", "sha1_hash": "sha1val"}
+    _add_missing_rom(platform, "copy_one", **hashes)
+    _add_missing_rom(platform, "copy_two", **hashes)
+    _add_missing_rom(platform, "Scanned")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Scanned.zip", **hashes
+        )
         is None
     )
 

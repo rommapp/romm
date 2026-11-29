@@ -3987,6 +3987,7 @@ class DBRomsHandler(DBBaseHandler):
         md5_hash: str | None = None,
         sha1_hash: str | None = None,
         title_id: str | None = None,
+        fs_name: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """Find a ROM marked missing on a platform that identifies the file.
@@ -3995,7 +3996,8 @@ class DBRomsHandler(DBBaseHandler):
         existing entry (preserving collections, notes, and assets) instead of
         creating a duplicate. All three hashes must match; when they match no
         entry, the binary title id decides, since moving a file into a folder
-        with extra files changes its hashes but not its title id.
+        with extra files changes its hashes but not its title id. The exact
+        filename is the last resort, for files that were moved but not renamed.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
@@ -4011,6 +4013,12 @@ class DBRomsHandler(DBBaseHandler):
             )
         if title_id:
             identities.append((Rom.title_id == title_id,))
+        if fs_name:
+            collation = exact_collation(session.get_bind())
+            stored_fs_name = (
+                Rom.fs_name.collate(collation) if collation else Rom.fs_name
+            )
+            identities.append((stored_fs_name == fs_name,))
 
         for identity in identities:
             matches = session.scalars(
@@ -4030,27 +4038,6 @@ class DBRomsHandler(DBBaseHandler):
                 return matches[0] if len(matches) == 1 else None
 
         return None
-
-    @begin_session
-    def get_matching_missing_rom_by_fs_name(
-        self,
-        platform_id: int,
-        fs_name: str,
-        session: Session = INJECTED_SESSION,
-    ) -> Rom | None:
-        """Find a unique missing ROM with the same filename on a platform."""
-        matches = session.scalars(
-            select(Rom)
-            .where(
-                and_(
-                    Rom.platform_id == platform_id,
-                    Rom.missing_from_fs.is_(True),
-                    Rom.fs_name == fs_name,
-                )
-            )
-            .limit(2)
-        ).all()
-        return matches[0] if len(matches) == 1 else None
 
     def _collect_filter_values(
         self,
