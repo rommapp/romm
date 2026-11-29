@@ -72,9 +72,20 @@ function rom(id: number, name: string, released: number): SimpleRom {
   });
 }
 
-/** A page of the shared rom list, as `getRoms` resolves it. */
+/**
+ * A page of the shared rom list, as `getRoms` resolves it. The day's id index
+ * continues past the page with the next ids in sequence.
+ */
 function page(items: SimpleRom[], total = items.length) {
-  return { data: { items, total } };
+  const next = Math.max(0, ...items.map((item) => item.id)) + 1;
+  const rest = Array.from({ length: total - items.length }, (_, i) => next + i);
+  return {
+    data: {
+      items,
+      total,
+      rom_id_index: [...items.map((item) => item.id), ...rest],
+    },
+  };
 }
 
 function mountWidget() {
@@ -110,7 +121,7 @@ describe("AnniversaryWidget", () => {
     vi.setSystemTime(new Date(2026, 8, 8, 12, 0, 0));
   });
 
-  it("asks the shared list for its own local day, one page, no sidecars", async () => {
+  it("asks the shared list for its own local day, one page and its ids", async () => {
     getRoms.mockResolvedValue(page([]));
 
     mountWidget();
@@ -123,12 +134,10 @@ describe("AnniversaryWidget", () => {
         releasedBeforeYear: 2026,
         orderBy: "first_release_date",
         orderDir: "asc",
-        offset: 0,
-        withTotal: true,
-        // Each sidecar is its own scan, and the card renders none of them.
+        limit: 24,
         withCharIndex: false,
         withFilterValues: false,
-        withRomIdIndex: false,
+        withRomIdIndex: true,
       }),
     );
   });
@@ -148,13 +157,13 @@ describe("AnniversaryWidget", () => {
     },
   );
 
-  it("keeps the day's grouping when the setting changes between pages", async () => {
+  it("loads later pages by id, so a setting change cannot reshape the day", async () => {
     getRoms
       .mockResolvedValueOnce(
         page([rom(1, "Chrono Trigger", releasedOn(1995, 9, 8))], 2),
       )
       .mockResolvedValueOnce(
-        page([rom(2, "Super Metroid", releasedOn(2005, 9, 8))], 2),
+        page([rom(2, "Super Metroid", releasedOn(2005, 9, 8))]),
       );
 
     const wrapper = mountWidget();
@@ -163,9 +172,31 @@ describe("AnniversaryWidget", () => {
     await arrows(wrapper).next.trigger("click");
     await flushPromises();
 
-    expect(getRoms).toHaveBeenLastCalledWith(
-      expect.objectContaining({ offset: 1, groupByMetaId: true }),
-    );
+    expect(getRoms).toHaveBeenLastCalledWith({ romIds: [2] });
+  });
+
+  it("skips ids that come back missing instead of asking for them again", async () => {
+    getRoms
+      .mockResolvedValueOnce(
+        page([rom(1, "Chrono Trigger", releasedOn(1995, 9, 8))], 26),
+      )
+      // Every id of the next page went hidden since the first request.
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(
+        page([rom(26, "Earthbound", releasedOn(1995, 9, 8))]),
+      );
+
+    const wrapper = mountWidget();
+    await flushPromises();
+    await arrows(wrapper).next.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Chrono Trigger");
+
+    await arrows(wrapper).next.trigger("click");
+    await flushPromises();
+
+    expect(getRoms).toHaveBeenLastCalledWith({ romIds: [26] });
+    expect(wrapper.text()).toContain("Earthbound");
   });
 
   it("never asks on 1 January, where year-only metadata piles up", async () => {
@@ -243,10 +274,7 @@ describe("AnniversaryWidget", () => {
     await flushPromises();
 
     expect(getRoms).toHaveBeenCalledTimes(2);
-    expect(getRoms).toHaveBeenLastCalledWith(
-      // The total came with the first page, so the second does not recount.
-      expect.objectContaining({ offset: 1, withTotal: false }),
-    );
+    expect(getRoms).toHaveBeenLastCalledWith({ romIds: [2] });
     expect(wrapper.text()).toContain("Super Metroid");
     expect(wrapper.text()).toContain("2 / 2");
   });
@@ -343,9 +371,7 @@ describe("AnniversaryWidget", () => {
     await arrows(wrapper).next.trigger("click");
     await flushPromises();
 
-    expect(getRoms).toHaveBeenLastCalledWith(
-      expect.objectContaining({ releasedDays: ["9-9"], offset: 1 }),
-    );
+    expect(getRoms).toHaveBeenLastCalledWith({ romIds: [3] });
     expect(wrapper.text()).toContain("Earthbound");
   });
 
