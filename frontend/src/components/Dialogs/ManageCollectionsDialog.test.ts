@@ -13,17 +13,12 @@ import { romFixture } from "@/utils/rom.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 import ManageCollectionsDialog from "./ManageCollectionsDialog.vue";
 
-const {
-  addRomsToCollection,
-  removeRomsFromCollection,
-  createCollection,
-  snackbarError,
-} = vi.hoisted(() => ({
-  addRomsToCollection: vi.fn(),
-  removeRomsFromCollection: vi.fn(),
-  createCollection: vi.fn(),
-  snackbarError: vi.fn(),
-}));
+const { addRomsToCollection, removeRomsFromCollection, snackbarError } =
+  vi.hoisted(() => ({
+    addRomsToCollection: vi.fn(),
+    removeRomsFromCollection: vi.fn(),
+    snackbarError: vi.fn(),
+  }));
 
 vi.mock("vue-i18n");
 
@@ -31,7 +26,6 @@ vi.mock("@/services/api/collection", () => ({
   default: {
     addRomsToCollection,
     removeRomsFromCollection,
-    createCollection,
   },
 }));
 
@@ -103,7 +97,14 @@ function mountDialog(
         RDialog: { template: "<div><slot name='content' /></div>" },
         RDivider: true,
         GameCard: true,
-        NewCollectionRow: true,
+        NewCollectionRow: {
+          emits: ["create"],
+          template: "<button data-test-create @click=\"$emit('create')\" />",
+        },
+        CreateCollectionDialog: {
+          props: ["modelValue"],
+          template: '<div data-test-create-dialog :data-open="modelValue" />',
+        },
         CollectionPickerRow: {
           props: ["state"],
           emits: ["toggle"],
@@ -217,27 +218,17 @@ describe("ManageCollectionsDialog create", () => {
     storeAuth().setCurrentUser(userFixture({ id: USER_ID }));
   });
 
-  it("creates the collection with the visibility the form was set to", async () => {
+  it("opens the shared collection creation dialog", async () => {
     storeCollections().setCollections([]);
-    createCollection.mockResolvedValue({ ...collection([]), is_public: true });
-    addRomsToCollection.mockResolvedValue({ data: collection([1]) });
     const emitter = mitt<Events>();
-    const wrapper = mountDialog(emitter, {
-      NewCollectionRow: {
-        emits: ["update:name", "update:isPublic", "create"],
-        template: `<button
-          data-test-create
-          @click="$emit('update:name', 'Racers'); $emit('update:isPublic', true); $emit('create')"
-        />`,
-      },
-    });
+    const wrapper = mountDialog(emitter);
     await open(wrapper, emitter, [rom(1)]);
 
     await wrapper.get("[data-test-create]").trigger("click");
     await flushPromises();
 
-    expect(createCollection).toHaveBeenCalledWith({
-      collection: { name: "Racers", is_public: true },
-    });
+    expect(
+      wrapper.get("[data-test-create-dialog]").attributes("data-open"),
+    ).toBe("true");
   });
 });
