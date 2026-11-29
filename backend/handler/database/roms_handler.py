@@ -505,6 +505,11 @@ def _char_index_redis_key(cache_key: str, version: str) -> str:
     return _sidecar_redis_key("char_index", cache_key, version)
 
 
+def _tile_letters_redis_key(cache_key: str, version: str) -> str:
+    # `with_char_index` counts its positions, so the two can't share an entry.
+    return _char_index_redis_key(f"{cache_key}:first_tile", version)
+
+
 def _rom_id_index_redis_key(cache_key: str, version: str) -> str:
     return _sidecar_redis_key("rom_id_list", cache_key, version)
 
@@ -1947,16 +1952,13 @@ class DBRomsHandler(DBBaseHandler):
     ) -> Select[*tuple[Any, ...]] | None:
         """Each tile's id and first letter, for a gallery sorted by name.
 
-        On MariaDB a third column numbers the letters the collation holds equal,
-        such as an accented letter and its plain one.
-
         Args:
             query: the unfiltered gallery query.
             filter_kwargs: the rest of `filter_roms`'s arguments.
 
         Returns:
-            None for an ungrouped gallery on MariaDB, which reads its two lists
-            faster apart.
+            Rows of id and letter, plus the letter group's number on MariaDB.
+            None for an ungrouped gallery on MariaDB, which reads its lists apart.
         """
         postgres = is_postgresql(session.connection())
         if not postgres and not filters.group_by_meta_id:
@@ -1994,9 +1996,6 @@ class DBRomsHandler(DBBaseHandler):
     ) -> tuple[list[int], list[tuple[str, int]]]:
         """Every tile's id in gallery order, and where each first letter starts.
 
-        One statement serves both, so the grouping runs once. The two lists keep
-        their own cache entries, shared with the single-list readers.
-
         Args:
             rows: the statement `gallery_index_rows` built.
         """
@@ -2006,7 +2005,7 @@ class DBRomsHandler(DBBaseHandler):
         if cache_key:
             version = _filter_values_cache_version()
             id_key = _rom_id_index_redis_key(cache_key, version)
-            letter_key = _char_index_redis_key(cache_key, version)
+            letter_key = _tile_letters_redis_key(cache_key, version)
             cached_ids = [int(i) for i in sync_cache.lrange(id_key, 0, -1)]
             cached = sync_cache.get(letter_key)
             if cached is not None:

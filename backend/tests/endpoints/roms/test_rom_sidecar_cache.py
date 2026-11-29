@@ -49,6 +49,7 @@ from handler.database.roms_handler import (
     _rom_id_index_redis_key,
     _store_versioned_cache,
     _store_versioned_id_list,
+    _tile_letters_redis_key,
 )
 from handler.redis_handler import as_text, sync_cache
 from models.platform import Platform
@@ -213,11 +214,10 @@ def test_row_filter_does_not_read_unscoped_char_index_cache(
 ):
     """The char index counts filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
-    _store_versioned_cache(
-        _char_index_redis_key(_unscoped_key(admin_user.id), version),
-        version,
-        [["Z", 41]],
-    )
+    for key_for in (_char_index_redis_key, _tile_letters_redis_key):
+        _store_versioned_cache(
+            key_for(_unscoped_key(admin_user.id), version), version, [["Z", 41]]
+        )
 
     body = _get_roms(client, access_token, missing=True)
 
@@ -257,7 +257,7 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
         [["Z", 41]],
     )
 
-    body = _get_roms(client, access_token)
+    body = _get_roms(client, access_token, with_rom_id_index=False)
 
     assert body["char_index"] == {"Z": 41}
 
@@ -496,7 +496,7 @@ def test_grouped_platform_index_shares_the_page_key(
     _seed_rom_id_index(page_key, [second_rom.id, rom.id])
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _char_index_redis_key(page_key, version), version, [["Z", 41]]
+        _tile_letters_redis_key(page_key, version), version, [["Z", 41]]
     )
 
     body = _get_roms(

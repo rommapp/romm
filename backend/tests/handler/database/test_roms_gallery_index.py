@@ -6,7 +6,13 @@ from tests.factories import make_rom
 
 from handler.database import db_rom_handler
 from handler.database.rom_filters import RomFilterParams
+from handler.database.roms_handler import (
+    _char_index_redis_key,
+    _filter_values_cache_version,
+    _store_versioned_cache,
+)
 from models.platform import Platform
+from models.rom import Rom
 from models.user import User
 
 POSTGRESQL = engine.dialect.name == "postgresql"
@@ -114,6 +120,28 @@ def test_each_letter_starts_at_its_first_tile(
     if not POSTGRESQL:
         firsts = ["e" if letter == "é" else letter for letter in firsts]
     assert dict(letters) == {letter: firsts.index(letter) for letter in firsts}
+
+
+def test_counted_letters_never_answer_for_first_tiles(rom: Rom) -> None:
+    unfiltered, sort_key = db_rom_handler.get_roms_query()
+    # Stands in for counted positions that miss the first tile.
+    version = _filter_values_cache_version()
+    counted_key = _char_index_redis_key("probe", version)
+    _store_versioned_cache(counted_key, version, [["t", 41]])
+    rows = db_rom_handler.gallery_index_rows(
+        unfiltered,
+        RomFilterParams(group_by_meta_id=True),
+        sort_key=sort_key,
+        order_dir="asc",
+    )
+    assert rows is not None
+
+    _, letters = db_rom_handler.get_gallery_index(rows, cache_key="probe")
+
+    assert [position for _, position in letters] == [0]
+    assert db_rom_handler.with_char_index(
+        query=unfiltered, order_by_attr=sort_key.column, cache_key="probe"
+    ) == [["t", 41]]
 
 
 @pytest.mark.skipif(POSTGRESQL, reason="PostgreSQL reads them at once")
