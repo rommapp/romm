@@ -697,7 +697,7 @@ async def _identify_rom(
             md5_hash=parsed_rom_files.md5_hash,
             sha1_hash=parsed_rom_files.sha1_hash,
             title_id=parsed_rom_files.identity.title_id,
-            # A name several discovered files share can't tell them apart.
+            # A filename shared by several discovered files identifies none of them.
             fs_name=(
                 None if discovered_fs_name in shared_fs_names else discovered_fs_name
             ),

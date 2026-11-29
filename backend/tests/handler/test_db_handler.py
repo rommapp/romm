@@ -1128,7 +1128,7 @@ def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
 def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
     platform: Platform,
 ):
-    """Present rows must not be candidates for filename reassociation."""
+    """A ROM that is still on disk must not be reassociated by filename."""
     make_rom(platform, "Present", missing_from_fs=False)
 
     assert (
@@ -1154,7 +1154,7 @@ def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platfor
 def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
     platform: Platform,
 ):
-    """Two missing rows with the same filename must not be guessed between."""
+    """When two missing ROMs share a filename, neither one is picked."""
     for folder in ("one", "two"):
         make_rom(
             platform,
@@ -1174,7 +1174,7 @@ def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
 def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
     platform: Platform,
 ):
-    """A filename must not pick a third entry when the hashes are ambiguous."""
+    """When the hashes match two entries, the filename must not pick a third."""
     hashes = {"crc_hash": "aabbccdd", "md5_hash": "md5val", "sha1_hash": "sha1val"}
     _add_missing_rom(platform, "copy_one", **hashes)
     _add_missing_rom(platform, "copy_two", **hashes)
