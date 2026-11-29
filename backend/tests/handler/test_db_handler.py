@@ -1182,7 +1182,11 @@ def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
 
     assert (
         db_rom_handler.get_matching_missing_rom(
-            platform_id=platform.id, fs_name="Scanned.zip", **hashes
+            platform_id=platform.id,
+            crc_hash="aabbccdd",
+            md5_hash="md5val",
+            sha1_hash="sha1val",
+            fs_name="Scanned.zip",
         )
         is None
     )
