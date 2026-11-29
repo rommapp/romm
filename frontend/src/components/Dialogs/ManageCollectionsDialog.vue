@@ -66,6 +66,7 @@ const pendingCollections = ref(new Set<number>());
 const optimistic = ref(new Map<number, "off" | "some" | "all">());
 
 const createDialogOpen = ref(false);
+const createInitialRomIds = ref<number[]>([]);
 
 const openHandler = (romsToAdd: SimpleRom[]) => {
   roms.value = romsToAdd;
@@ -158,6 +159,7 @@ async function toggle(collection: Collection) {
 }
 
 function openCreateDialog() {
+  createInitialRomIds.value = roms.value.map((rom) => rom.id);
   closeDialog();
   createDialogOpen.value = true;
 }
@@ -246,7 +248,10 @@ function closeDialog() {
       </ul>
     </template>
   </RDialog>
-  <CreateCollectionDialog v-model="createDialogOpen" />
+  <CreateCollectionDialog
+    v-model="createDialogOpen"
+    :initial-rom-ids="createInitialRomIds"
+  />
 </template>
 
 <style scoped>

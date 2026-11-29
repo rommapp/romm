@@ -186,4 +186,14 @@ describe("CreateCollectionDialog", () => {
       wrapper.findComponent({ name: "HiddenGamesPicker" }).props("placeholder"),
     ).toBe("collection.search-games");
   });
+
+  it("preselects the game that opened the manage collections dialog", () => {
+    const wrapper = mount(CreateCollectionDialog, {
+      props: { modelValue: true, initialRomIds: [42] },
+    });
+
+    expect(
+      wrapper.findComponent({ name: "HiddenGamesPicker" }).props("modelValue"),
+    ).toEqual([42]);
+  });
 });

@@ -17,7 +17,10 @@ import { notBlank } from "@/utils/validation";
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ modelValue: boolean }>();
+const props = defineProps<{
+  modelValue: boolean;
+  initialRomIds?: number[];
+}>();
 
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
@@ -52,10 +55,11 @@ watch(
     name.value = "";
     description.value = "";
     isPublic.value = false;
-    selectedRomIds.value = [];
+    selectedRomIds.value = [...(props.initialRomIds ?? [])];
     pendingArtwork.value = null;
     pendingUrlCover.value = null;
   },
+  { immediate: true },
 );
 
 function openSearchCover() {

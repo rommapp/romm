@@ -102,8 +102,9 @@ function mountDialog(
           template: "<button data-test-create @click=\"$emit('create')\" />",
         },
         CreateCollectionDialog: {
-          props: ["modelValue"],
-          template: '<div data-test-create-dialog :data-open="modelValue" />',
+          props: ["modelValue", "initialRomIds"],
+          template:
+            '<div data-test-create-dialog :data-open="modelValue" :data-rom-ids="initialRomIds.join(\',\')" />',
         },
         CollectionPickerRow: {
           props: ["state"],
@@ -230,5 +231,8 @@ describe("ManageCollectionsDialog create", () => {
     expect(
       wrapper.get("[data-test-create-dialog]").attributes("data-open"),
     ).toBe("true");
+    expect(
+      wrapper.get("[data-test-create-dialog]").attributes("data-rom-ids"),
+    ).toBe("1");
   });
 });
