@@ -4,19 +4,27 @@
 // `#header` slot with a PageHeader. Everything else lives in
 // `GalleryShell`.
 import { storeToRefs } from "pinia";
-import { nextTick, onMounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
 import GalleryShell from "@/components/Gallery/GalleryShell.vue";
 import PageHeader from "@/components/shared/PageHeader.vue";
 import { RTag } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
+import storePlatforms from "@/stores/platforms";
 
 const { t } = useI18n();
+const route = useRoute();
+const platformsStore = storePlatforms();
 const galleryRoms = storeGalleryRoms();
 const { total, initialFetching } = storeToRefs(galleryRoms);
 
 const initialSearch = ref(false);
 const shellRef = ref<InstanceType<typeof GalleryShell> | null>(null);
+let left = false;
+onBeforeUnmount(() => {
+  left = true;
+});
 
 onMounted(async () => {
   // Global search: drop ALL gallery scoping from previous views, then
@@ -30,6 +38,14 @@ onMounted(async () => {
   // GameListRow's onMounted). No big initial batch.
   galleryRoms.resetGallery();
   galleryRoms.currentSearch = true;
+  // A link's platforms apply only once the list is in, so fetching sooner
+  // would search the whole library first. A failed load searches without them.
+  if (route.query.platforms && platformsStore.allPlatforms.length === 0) {
+    await platformsStore.fetchPlatforms().catch(() => {});
+    await nextTick();
+    if (left) return;
+  }
+  // A no-op when applying the platforms has already started the fetch.
   await galleryRoms.fetchInitialMetadata();
   initialSearch.value = true;
   await nextTick();

@@ -12,6 +12,7 @@ export default defineStore("platforms", {
     filesystemPlatforms: [] as Platform[],
     filterText: "" as string,
     fetchingPlatforms: false as boolean,
+    platformsRequest: null as Promise<Platform[]> | null,
   }),
 
   getters: {
@@ -44,25 +45,26 @@ export default defineStore("platforms", {
         },
       );
     },
+    /** Load the platform list, joining a load that is already running. */
     fetchPlatforms(): Promise<Platform[]> {
-      if (this.fetchingPlatforms) return Promise.resolve([]);
+      if (this.platformsRequest) return this.platformsRequest;
       this.fetchingPlatforms = true;
 
-      return new Promise((resolve, reject) => {
-        platformApi
-          .getPlatforms()
-          .then(({ data: platforms }) => {
-            this.allPlatforms = platforms;
-            resolve(platforms);
-          })
-          .catch((error) => {
-            console.error(error);
-            reject(toError(error));
-          })
-          .finally(() => {
-            this.fetchingPlatforms = false;
-          });
-      });
+      this.platformsRequest = platformApi
+        .getPlatforms()
+        .then(({ data: platforms }) => {
+          this.allPlatforms = platforms;
+          return platforms;
+        })
+        .catch((error) => {
+          console.error(error);
+          throw toError(error);
+        })
+        .finally(() => {
+          this.fetchingPlatforms = false;
+          this.platformsRequest = null;
+        });
+      return this.platformsRequest;
     },
     fetchFilesystemPlatforms(): Promise<Platform[]> {
       return new Promise((resolve, reject) => {
