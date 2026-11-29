@@ -875,6 +875,55 @@ def test_get_filter_values_omit_values_of_hidden_roms(
     assert genres() == []
 
 
+def test_get_filter_values_drop_a_rom_hidden_after_the_unscoped_lists_are_cached(
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
+    assert _get_filter_values(client, viewer_access_token)["genres"] == ["Secret"]
+
+    hidden = client.post(
+        "/api/permissions/hidden",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"entity": "roms", "entity_id": rom.id, "user_id": viewer_user.id},
+    )
+    assert hidden.status_code == status.HTTP_200_OK
+
+    assert _get_filter_values(client, viewer_access_token)["genres"] == []
+
+
+def test_get_filter_values_ignore_another_users_private_collections(
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    admin_user: User,
+    rom: Rom,
+) -> None:
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
+    collection = db_collection_handler.add_collection(
+        Collection(name="Private", description="", user_id=admin_user.id)
+    )
+    db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+    smart = db_collection_handler.add_smart_collection(
+        SmartCollection(
+            name="Private Smart",
+            description="",
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            filter_criteria={},
+        )
+    )
+
+    for scope in ({"collection_id": collection.id}, {"smart_collection_id": smart.id}):
+        owner_values = _get_filter_values(client, access_token, **scope)
+        assert owner_values["genres"] == ["Secret"]
+        viewer_values = _get_filter_values(client, viewer_access_token, **scope)
+        assert viewer_values["genres"] == []
+
+
 def test_get_roms_reads_names_from_metadata_objects(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ) -> None:
