@@ -1188,6 +1188,72 @@ def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
     )
 
 
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_hashes(
+    platform: Platform,
+):
+    """Stored hashes that differ prove the namesake held another file."""
+    _add_missing_rom(
+        platform, "Game", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id,
+            crc_hash="11223344",
+            md5_hash="othermd5",
+            sha1_hash="othersha1",
+            fs_name="Game.zip",
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_matches_unhashed_entry(
+    platform: Platform,
+):
+    """An entry stored without hashes can still be claimed by its filename."""
+    missing = _add_missing_rom(platform, "Game")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id,
+        crc_hash="11223344",
+        md5_hash="othermd5",
+        sha1_hash="othersha1",
+        fs_name="Game.zip",
+    )
+
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_title_id(
+    platform: Platform,
+):
+    """A different stored title id proves the namesake held another game."""
+    _add_missing_rom(platform, "Game", title_id="0100AAAA00000000")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, title_id="0100BBBB00000000", fs_name="Game.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
+    """A physical game flagged missing must not be moved onto a file."""
+    make_rom(
+        platform, "Physical", fs_extension="", is_physical=True, missing_from_fs=True
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Physical"
+        )
+        is None
+    )
+
+
 def test_users(admin_user):
     db_user_handler.add_user(
         User(

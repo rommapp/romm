@@ -3997,13 +3997,15 @@ class DBRomsHandler(DBBaseHandler):
         creating a duplicate. All three hashes must match; when they match no
         entry, the binary title id decides, since moving a file into a folder
         with extra files changes its hashes but not its title id. The exact
-        filename is the last resort, for files that were moved but not renamed.
+        filename is the last resort, for files that were moved but not renamed,
+        and never claims an entry whose hashes or title id show another file.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
         """
+        has_hashes = bool(crc_hash and md5_hash and sha1_hash)
         identities: list[tuple[ColumnElement[bool], ...]] = []
-        if crc_hash and md5_hash and sha1_hash:
+        if has_hashes:
             identities.append(
                 (
                     Rom.crc_hash == crc_hash,
@@ -4014,11 +4016,24 @@ class DBRomsHandler(DBBaseHandler):
         if title_id:
             identities.append((Rom.title_id == title_id,))
         if fs_name:
+            # The plain comparison can use the (platform_id, fs_name) index.
+            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
             collation = exact_collation(session.get_bind())
-            stored_fs_name = (
-                Rom.fs_name.collate(collation) if collation else Rom.fs_name
-            )
-            identities.append((stored_fs_name == fs_name,))
+            if collation:
+                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            # The tiers above matched no entry, so any stored value here differs.
+            if has_hashes:
+                by_name.append(
+                    or_(
+                        *(
+                            func.coalesce(column, "") == ""
+                            for column in (Rom.crc_hash, Rom.md5_hash, Rom.sha1_hash)
+                        )
+                    )
+                )
+            if title_id:
+                by_name.append(func.coalesce(Rom.title_id, "") == "")
+            identities.append(tuple(by_name))
 
         for identity in identities:
             matches = session.scalars(
@@ -4027,6 +4042,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
+                        # A physical game has no file to reassociate.
+                        Rom.is_physical.is_(False),
                         *identity,
                     )
                 )

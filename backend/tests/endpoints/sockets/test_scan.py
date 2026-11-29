@@ -1360,7 +1360,10 @@ class TestIdentifyRomReassociation:
 
     async def test_shared_filename_is_not_offered_as_identity(self, patched):
         db, platform = patched
-        db.get_matching_missing_rom.return_value = None
+        missing = MagicMock(id=42, name="Old Game", fs_name="New Name.zip")
+        db.get_matching_missing_rom.side_effect = lambda **kwargs: (
+            missing if kwargs["fs_name"] else None
+        )
 
         await run_identify_rom(
             platform,
@@ -1452,6 +1455,24 @@ class TestIdentifyRomTitleIdEmbedRename:
         created = db.add_rom.call_args_list[0].args[0]
         assert created.fs_name == self.NEW_NAME
         assert fs_rom["fs_name"] == self.NEW_NAME
+
+    async def test_missing_entry_is_looked_up_by_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(platform, make_fs_rom("Game.nsp"))
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] == "Game.nsp"
+
+    async def test_shared_check_reads_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(
+            platform,
+            make_fs_rom("Game.nsp"),
+            shared_fs_names=frozenset({"Game.nsp"}),
+        )
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
 
 
 class TestIdentifyRomPersistsFileCategory:

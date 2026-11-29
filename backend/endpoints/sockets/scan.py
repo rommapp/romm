@@ -674,6 +674,8 @@ async def _identify_rom(
         # the files and check whether they belong to an existing entry that went
         # missing (a renamed or moved ROM), so its collections, notes, and
         # uploaded assets carry over instead of being orphaned on a duplicate.
+        # Embedding a title id can rename the file, so keep the discovered name.
+        discovered_fs_name = fs_rom["fs_name"]
         parsed_rom_files = await _rebuild_rom_files(
             Rom(
                 **rom_attrs,
@@ -697,7 +699,7 @@ async def _identify_rom(
             title_id=parsed_rom_files.identity.title_id,
             # A name several discovered files share can't tell them apart.
             fs_name=(
-                None if fs_rom["fs_name"] in shared_fs_names else fs_rom["fs_name"]
+                None if discovered_fs_name in shared_fs_names else discovered_fs_name
             ),
         )
         if missing_match is not None:
