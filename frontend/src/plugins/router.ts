@@ -3,6 +3,7 @@ import { watch } from "vue";
 import {
   createRouter,
   createWebHistory,
+  START_LOCATION,
   type NavigationGuardWithThis,
   type RouteLocationNormalized,
 } from "vue-router";
@@ -513,6 +514,8 @@ watch(i18n.global.locale, async (locale) => {
 });
 
 router.beforeResolve(async (to, from) => {
+  // The initial route has no previous view to animate.
+  if (from === START_LOCATION) return;
   // Query/hash-only changes (same path: e.g. the v2 GameDetails `?tab=`
   // param) aren't a real view change. Running a view transition would
   // snapshot every `view-transition-name` element (like the details cover)
