@@ -1581,6 +1581,9 @@ class DBRomsHandler(DBBaseHandler):
         include_files: bool = False,
         include_related: bool = True,
         visibility: RomVisibilityFilter = UNRESTRICTED,
+        # A grouped result selects (id, first letter) straight from the dedup
+        # window in name order, never reading `roms` a second time.
+        ranked_index: bool = False,
         session: Session = INJECTED_SESSION,
     ) -> S:
         from handler.scan.sources import MetadataSource
@@ -1766,6 +1769,7 @@ class DBRomsHandler(DBBaseHandler):
                     Rom.tgdb_id,
                     Rom.flashpoint_id,
                     Rom.steam_id,
+                    *([Rom.name_sort_key] if ranked_index else []),
                 )
                 .subquery()
             )
@@ -1829,6 +1833,9 @@ class DBRomsHandler(DBBaseHandler):
                 base_subquery.c.prerelease_rank.asc(),
                 base_subquery.c.region_rank.asc(),
                 base_subquery.c.fs_name_no_ext.asc(),
+                # Identical copies tie on everything above; every query has to
+                # pick the same one.
+                base_subquery.c.id.asc(),
             ]
             if user_id:
                 # A sibling the visibility filter below drops can't represent
@@ -1858,6 +1865,13 @@ class DBRomsHandler(DBBaseHandler):
                     .label("group_sort_value")
                 )
 
+            if ranked_index:
+                visible = rom_user_visible if user_id else true()
+                window_columns += [
+                    base_subquery.c.name_sort_key,
+                    case((visible, 1), else_=0).label("visible"),
+                ]
+
             group_subquery = (
                 select(base_subquery.c.id)
                 .select_from(base_subquery)
@@ -1870,6 +1884,21 @@ class DBRomsHandler(DBBaseHandler):
                 .add_columns(*window_columns)
                 .subquery()
             )
+
+            if ranked_index:
+                ranked = group_subquery.c
+                name, rom_id = ranked.name_sort_key, ranked.id
+                descending = order_dir == "desc"
+                index_rows = (
+                    select(rom_id, func.substring(name, 1, 1))
+                    .where(ranked.row_num == 1, ranked.visible == 1)
+                    .order_by(
+                        name.desc() if descending else name.asc(),
+                        rom_id.desc() if descending else rom_id.asc(),
+                    )
+                )
+                # Selects (id, letter) instead of the caller's columns.
+                return typing_cast(S, index_rows)
 
             if aggregates_sort_key:
                 # Joining the primary rows carries the group's key out for the
@@ -1905,6 +1934,109 @@ class DBRomsHandler(DBBaseHandler):
             query = query.filter(rom_user_visible)
 
         return query
+
+    @begin_session
+    def gallery_index_rows(
+        self,
+        query: RomSelect,
+        filters: RomFilterParams,
+        *,
+        order_dir: str,
+        session: Session = INJECTED_SESSION,
+        **filter_kwargs: Any,
+    ) -> Select[*tuple[Any, ...]] | None:
+        """Each tile's id and first letter, for a gallery sorted by name.
+
+        On MariaDB a third column numbers the letters the collation holds equal,
+        such as an accented letter and its plain one.
+
+        Args:
+            query: the unfiltered gallery query.
+            filter_kwargs: the rest of `filter_roms`'s arguments.
+
+        Returns:
+            None for an ungrouped gallery on MariaDB, which reads its two lists
+            faster apart.
+        """
+        postgres = is_postgresql(session.connection())
+        if not postgres and not filters.group_by_meta_id:
+            return None
+        # A search orders by relevance too, which needs the `roms` columns, and
+        # MariaDB would read the wide row for a name its covering index lacks.
+        ranked_index = bool(
+            postgres and filters.group_by_meta_id and not filters.search_term
+        )
+        filtered = self.filter_roms(
+            query=query,
+            filters=filters,
+            order_dir=order_dir,
+            include_related=False,
+            ranked_index=ranked_index,
+            session=session,
+            **filter_kwargs,
+        )
+        if ranked_index:
+            return filtered
+        letter = func.substring(Rom.name_sort_key, 1, 1)
+        if postgres:
+            return filtered.with_only_columns(Rom.id, letter)
+        return filtered.with_only_columns(
+            Rom.id, letter, func.dense_rank().over(order_by=letter)
+        )
+
+    @begin_session
+    def get_gallery_index(
+        self,
+        rows: Select[*tuple[Any, ...]],
+        *,
+        cache_key: str | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[list[int], list[tuple[str, int]]]:
+        """Every tile's id in gallery order, and where each first letter starts.
+
+        One statement serves both, so the grouping runs once. The two lists keep
+        their own cache entries, shared with the single-list readers.
+
+        Args:
+            rows: the statement `gallery_index_rows` built.
+        """
+        version: str | None = None
+        cached_ids: list[int] = []
+        cached_letters: list[tuple[str, int]] | None = None
+        if cache_key:
+            version = _filter_values_cache_version()
+            id_key = _rom_id_index_redis_key(cache_key, version)
+            letter_key = _char_index_redis_key(cache_key, version)
+            cached_ids = [int(i) for i in sync_cache.lrange(id_key, 0, -1)]
+            cached = sync_cache.get(letter_key)
+            if cached is not None:
+                cached_letters = json.loads(cached)
+            if cached_ids and cached_letters is not None:
+                return cached_ids, cached_letters
+
+        ids: list[int] = []
+        # Each letter group's label and first position.
+        starts: dict[Any, tuple[str, int]] = {}
+        for position, (rom_id, letter, *rank) in enumerate(session.execute(rows).all()):
+            ids.append(rom_id)
+            if letter is None:
+                continue
+            group = rank[0] if rank else letter
+            label, start = starts.get(group, (letter, position))
+            # The lowest spelling, so a plain letter labels its accented ones.
+            starts[group] = (min(label, letter), start)
+        letters = sorted(starts.values())
+
+        if cache_key and version is not None:
+            # A list already cached is served as it is, and only the other stored.
+            if not cached_ids:
+                _store_versioned_id_list(id_key, version, ids)
+            if cached_letters is None:
+                _store_versioned_cache(letter_key, version, letters)
+        return (
+            cached_ids or ids,
+            letters if cached_letters is None else cached_letters,
+        )
 
     def search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
