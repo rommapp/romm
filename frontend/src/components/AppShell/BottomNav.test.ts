@@ -6,7 +6,10 @@ import {
   pushEscapable,
 } from "@/lib/overlays/RDialog/escapeStack";
 import { dropSupersededSkip, isTransitionSkipped } from "@/plugins/transition";
-import { stubActiveViewTransition } from "@/test-utils/viewTransition";
+import {
+  stubActiveViewTransition,
+  stubStartViewTransition,
+} from "@/test-utils/viewTransition";
 import BottomNav from "./BottomNav.vue";
 
 type Target = { fullPath: string };
@@ -86,6 +89,7 @@ describe("BottomNav", () => {
   afterEach(() => {
     delete (document as { activeViewTransition?: unknown })
       .activeViewTransition;
+    Reflect.deleteProperty(document, "startViewTransition");
   });
 
   it("uses the filled glyph on every tab", () => {
@@ -262,6 +266,22 @@ describe("BottomNav", () => {
     expect(skipTransition).toHaveBeenCalledOnce();
     expect(pushed).toEqual(["/platforms"]);
     expect(tab.attributes("aria-current")).toBe("page");
+    dropSupersededSkip({ fullPath: "/elsewhere" });
+    wrapper.unmount();
+  });
+
+  it("recovers retargeted touches when WebKit cannot expose its active transition", async () => {
+    await stubStartViewTransition(Promise.resolve());
+    const wrapper = mountNav();
+    const tab = wrapper.findAll("a")[1]!;
+    vi.spyOn(tab.element, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 700, 80, 52),
+    );
+    pushed.length = 0;
+
+    rootTouch("touchstart");
+    expect(rootTouch("touchend").defaultPrevented).toBe(true);
+    expect(pushed).toEqual(["/platforms"]);
     dropSupersededSkip({ fullPath: "/elsewhere" });
     wrapper.unmount();
   });

@@ -92,11 +92,11 @@ it("only animates navigation after the initial route", async () => {
   await stubStartViewTransition(Promise.resolve());
 
   try {
-    await router.push({ name: ROUTES.HOME });
-    expect(router.currentRoute.value.name).toBe(ROUTES.HOME);
+    await router.push({ name: ROUTES.PLATFORMS_INDEX });
+    expect(router.currentRoute.value.name).toBe(ROUTES.PLATFORMS_INDEX);
     expect(document.startViewTransition).not.toHaveBeenCalled();
 
-    await router.push({ name: ROUTES.PLATFORMS_INDEX });
+    await router.push({ name: ROUTES.HOME });
     expect(document.startViewTransition).toHaveBeenCalledOnce();
   } finally {
     Reflect.deleteProperty(document, "startViewTransition");

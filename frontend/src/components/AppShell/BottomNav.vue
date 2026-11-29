@@ -94,11 +94,16 @@ useEventListener(
   (event) => {
     clearRootTouch();
     const start = event.touches[0];
+    // Older WebKit can animate without exposing the active transition.
+    const mayBeTransitioning =
+      document.activeViewTransition ||
+      (typeof document.startViewTransition === "function" &&
+        !Reflect.has(document, "activeViewTransition"));
     if (
       !start ||
       event.touches.length !== 1 ||
       event.target !== document.documentElement ||
-      !document.activeViewTransition ||
+      !mayBeTransitioning ||
       isModified(event) ||
       isUnderOpenEscapable(navEl.value)
     )
