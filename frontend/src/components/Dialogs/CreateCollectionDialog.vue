@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { useObjectUrl } from "@vueuse/core";
+import type { Emitter } from "mitt";
+import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import CollectionCoverPicker from "@/components/Collections/CollectionCoverPicker.vue";
 import HiddenGamesPicker from "@/components/Settings/HiddenGamesPicker.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
+import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RButton, RDialog, RForm, RTextField } from "@/lib";
+import { RButton, RDialog, RForm, RIcon, RTextField } from "@/lib";
 import collectionApi from "@/services/api/collection";
 import storeCollections from "@/stores/collections";
+import type { Events } from "@/types/emitter";
 import { errorMessage } from "@/utils/errorMessage";
 import { notBlank } from "@/utils/validation";
 
@@ -19,14 +24,22 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
 const collectionsStore = storeCollections();
 const name = ref("");
+const description = ref("");
 const isPublic = ref(false);
 const selectedRomIds = ref<number[]>([]);
+const pendingArtwork = ref<File | null>(null);
+const pendingUrlCover = ref<string | null>(null);
+const artworkUrl = useObjectUrl(pendingArtwork);
 const submitting = ref(false);
 const valid = ref(true);
 const nameRules = [notBlank()];
+const coverPreview = computed(
+  () => artworkUrl.value ?? pendingUrlCover.value ?? null,
+);
 
 const canSubmit = computed(
   () => valid.value && !!name.value.trim() && !submitting.value,
@@ -37,10 +50,35 @@ watch(
   (open) => {
     if (!open) return;
     name.value = "";
+    description.value = "";
     isPublic.value = false;
     selectedRomIds.value = [];
+    pendingArtwork.value = null;
+    pendingUrlCover.value = null;
   },
 );
+
+function openSearchCover() {
+  emitter?.emit("showSearchCoverDialog", { term: name.value.trim() });
+}
+
+function onFilePicked(file: File) {
+  pendingArtwork.value = file;
+  pendingUrlCover.value = null;
+}
+
+function onUrlCover(url: string) {
+  if (!props.modelValue) return;
+  pendingUrlCover.value = url;
+  pendingArtwork.value = null;
+}
+
+function clearArtwork() {
+  pendingArtwork.value = null;
+  pendingUrlCover.value = null;
+}
+
+useEmitterEvent("updateUrlCover", onUrlCover);
 
 function close() {
   if (!submitting.value) emit("update:modelValue", false);
@@ -61,7 +99,13 @@ async function submit() {
   submitting.value = true;
   try {
     const collection = await collectionApi.createCollection({
-      collection: { name: trimmedName, is_public: isPublic.value },
+      collection: {
+        name: trimmedName,
+        description: description.value,
+        is_public: isPublic.value,
+        artwork: pendingArtwork.value ?? undefined,
+        url_cover: pendingUrlCover.value,
+      },
     });
     collectionsStore.addCollection(collection);
 
@@ -108,24 +152,56 @@ async function submit() {
     <template #content>
       <RForm v-model="valid" @submit="submit">
         <!-- eslint-disable vuejs-accessibility/no-autofocus -- the first field is the primary action in this modal -->
-        <RTextField
-          v-model="name"
-          :placeholder="t('collection.name-placeholder')"
-          prefix-label="stacked"
-          :rules="nameRules"
-          required
-          autofocus
-        >
-          <template #prefix-label>
-            {{ t("collection.name") }}
-          </template>
-        </RTextField>
-        <HiddenGamesPicker
-          v-model="selectedRomIds"
-          :placeholder="t('collection.search-games')"
-        />
+        <div class="r-settings-column">
+          <CollectionCoverPicker
+            :cover-src="coverPreview"
+            :alt="name"
+            :disabled="submitting"
+            @search="openSearchCover"
+            @upload="onFilePicked"
+            @remove="clearArtwork"
+          />
+          <section class="r-create-coll__section">
+            <header class="r-section-head">
+              <RIcon icon="mdi-information-outline" size="14" />
+              <span>{{ t("common.details") }}</span>
+            </header>
+            <div class="r-create-coll__form">
+              <RTextField
+                v-model="name"
+                :placeholder="t('collection.name')"
+                prefix-label="stacked"
+                :rules="nameRules"
+                required
+                autofocus
+              >
+                <template #prefix-label>
+                  {{ t("collection.name") }}
+                </template>
+              </RTextField>
+              <RTextField
+                v-model="description"
+                :placeholder="t('collection.description')"
+                prefix-label="stacked"
+                multiline
+                :rows="3"
+                hide-details
+              >
+                <template #prefix-label>
+                  {{ t("collection.description") }}
+                </template>
+              </RTextField>
+              <div class="r-create-coll__row">
+                <VisibilitySwitch v-model="isPublic" :disabled="submitting" />
+              </div>
+            </div>
+          </section>
+          <HiddenGamesPicker
+            v-model="selectedRomIds"
+            :placeholder="t('collection.search-games')"
+          />
+        </div>
         <!-- eslint-enable vuejs-accessibility/no-autofocus -->
-        <VisibilitySwitch v-model="isPublic" :disabled="submitting" />
       </RForm>
     </template>
 
@@ -143,3 +219,16 @@ async function submit() {
     </template>
   </RDialog>
 </template>
+
+<style scoped>
+.r-create-coll__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.r-create-coll__row {
+  display: flex;
+  align-items: center;
+}
+</style>
