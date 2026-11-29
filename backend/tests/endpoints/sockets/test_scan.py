@@ -32,6 +32,7 @@ from endpoints.sockets.scan import (
     ScanStats,
     _ancestor_paths,
     _identify_rom,
+    _reassociation_match,
     _scan_selected_roms,
     _should_extract_title_ids,
     _should_hash_incrementally,
@@ -1212,6 +1213,30 @@ async def test_a_rescan_keeps_the_stored_placeholder_of_an_unchanged_file(mocker
     assert scanned.fs_name_no_tags == "celeste.p8"
 
 
+class TestReassociationMatch:
+    """The log names the identity `get_matching_missing_rom` decided on."""
+
+    PARSED = ParsedRomFiles(
+        rom_files=[],
+        crc_hash="crc",
+        md5_hash="md5",
+        sha1_hash="sha1",
+        ra_hash="",
+        identity=RomIdentity(title_id="0100ABCD12340000"),
+    )
+
+    def test_matching_hashes(self):
+        match = Rom(crc_hash="crc", md5_hash="md5", sha1_hash="sha1")
+        assert _reassociation_match(match, self.PARSED) == "file hash"
+
+    def test_matching_title_id(self):
+        match = Rom(crc_hash="other", title_id="0100ABCD12340000")
+        assert _reassociation_match(match, self.PARSED) == "title id"
+
+    def test_filename_only(self):
+        assert _reassociation_match(Rom(), self.PARSED) == "filename"
+
+
 class TestIdentifyRomReassociation:
     """`_identify_rom` reassociates a renamed/moved file with its missing entry.
 
@@ -1257,10 +1282,21 @@ class TestIdentifyRomReassociation:
         db.update_rom.assert_called_once()
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
-        assert data["missing_from_fs"] is False
+        db.claim_missing_rom.assert_called_once_with(42)
         assert data["fs_name"] == "New Name.zip"
         # No brand-new row is inserted; add_rom only persists the scan result.
         assert db.add_rom.call_count == 1
+
+    async def test_creates_new_entry_when_another_file_claimed_the_match(self, patched):
+        db, platform = patched
+        db.get_matching_missing_rom.return_value = MagicMock(id=42)
+        db.claim_missing_rom.return_value = False
+
+        await self._run(platform)
+
+        db.update_rom.assert_not_called()
+        created = db.add_rom.call_args_list[0].args[0]
+        assert created.fs_name == "New Name.zip"
 
     async def test_a_file_that_moved_folders_is_relocated_in_place(self, patched):
         """Enabling a custom structure (or dropping one) moves every rom. The
@@ -1276,7 +1312,6 @@ class TestIdentifyRomReassociation:
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
         assert data["fs_path"] == "test/roms/Hacks"
-        assert data["missing_from_fs"] is False
         assert db.add_rom.call_count == 1
 
     async def test_title_id_is_offered_when_the_platform_is_not_hashed(

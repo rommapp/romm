@@ -598,6 +598,17 @@ async def _rebuild_rom_files(
 # 3. Create a new ROM entry if it doesn't exist
 # 4. Build the ROM files and calculate the hashes
 # 4. Scan the ROM and update its metadata
+def _reassociation_match(match: Rom, parsed: ParsedRomFiles) -> str:
+    """Name the identity `get_matching_missing_rom` matched, checked in its order."""
+    hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
+    if all(hashes) and (match.crc_hash, match.md5_hash, match.sha1_hash) == hashes:
+        return "file hash"
+    title_id = parsed.identity.title_id
+    if title_id and match.title_id == title_id:
+        return "title id"
+    return "filename"
+
+
 async def _identify_rom(
     platform: Platform,
     fs_rom: FSRom,
@@ -702,8 +713,11 @@ async def _identify_rom(
                 None if discovered_fs_name in shared_fs_names else discovered_fs_name
             ),
         )
-        if missing_match is not None:
-            # Move the existing entry onto the new file, clearing its missing state.
+        # Files are identified concurrently, so two can match one entry. Only the
+        # file whose claim clears the missing flag moves it.
+        if missing_match is not None and db_rom_handler.claim_missing_rom(
+            missing_match.id
+        ):
             rom = db_rom_handler.update_rom(
                 missing_match.id,
                 {
@@ -714,16 +728,22 @@ async def _identify_rom(
                     "version": parsed_tags.version,
                     "languages": parsed_tags.languages,
                     "tags": parsed_tags.other_tags,
-                    "missing_from_fs": False,
                 },
             )
             reassociated = True
             newly_added = False
             log.info(
                 f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
-                f"{hl(rom.name or rom.fs_name, color=BLUE)}"
+                f"{hl(rom.name or rom.fs_name, color=BLUE)} by "
+                f"{_reassociation_match(missing_match, parsed_rom_files)}"
             )
         else:
+            if missing_match is not None:
+                log.debug(
+                    f"{hl(fs_rom['fs_name'])} matched "
+                    f"{hl(missing_match.name or missing_match.fs_name, color=BLUE)}, "
+                    "but another file claimed it first"
+                )
             # Insert with the hashes too, so a scan that dies before its final
             # write still leaves a row that rename detection can match.
             rom_attrs.update(fs_rom_file_attrs(fs_rom))

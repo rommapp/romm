@@ -1254,6 +1254,23 @@ def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
     )
 
 
+def test_claim_missing_rom_succeeds_once(platform: Platform):
+    """Two files matching one entry must not both move it."""
+    missing = _add_missing_rom(platform, "Contested")
+
+    assert db_rom_handler.claim_missing_rom(missing.id) is True
+    assert db_rom_handler.claim_missing_rom(missing.id) is False
+    claimed = db_rom_handler.get_rom(missing.id)
+    assert claimed is not None
+    assert claimed.missing_from_fs is False
+
+
+def test_claim_missing_rom_rejects_present_rom(platform: Platform):
+    present = make_rom(platform, "Present", missing_from_fs=False)
+
+    assert db_rom_handler.claim_missing_rom(present.id) is False
+
+
 def test_users(admin_user):
     db_user_handler.add_user(
         User(

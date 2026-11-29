@@ -4057,6 +4057,29 @@ class DBRomsHandler(DBBaseHandler):
 
         return None
 
+    @begin_session
+    def claim_missing_rom(
+        self,
+        rom_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Clear a ROM's missing flag, unless another scan already cleared it.
+
+        Returns:
+            Whether this call cleared it, which makes the caller its only claimant.
+        """
+        return (
+            affected_rows(
+                session.execute(
+                    update(Rom)
+                    .where(Rom.id == rom_id, Rom.missing_from_fs.is_(True))
+                    .values(missing_from_fs=False)
+                    .execution_options(synchronize_session=False)
+                )
+            )
+            == 1
+        )
+
     def _collect_filter_values(
         self,
         session: Session,
