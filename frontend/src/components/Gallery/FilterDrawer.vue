@@ -41,6 +41,7 @@ import storeGalleryFilter, {
   type FilterLogicOperator,
   type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
+import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
@@ -66,6 +67,7 @@ const { t } = useI18n();
 const emitter = inject<Emitter<Events>>("emitter");
 const filter = storeGalleryFilter();
 const platformsStore = storePlatforms();
+const { filterValuesLoading } = storeToRefs(storeGalleryRoms());
 const {
   filterMatched,
   filterFavorites,
@@ -301,6 +303,8 @@ interface MultiConfig {
   setLogic: (logic: FilterLogicOperator) => void;
   /** Optional title transformer (Statuses use a friendly label). */
   toTitle?: (raw: string) => string;
+  /** Items are a fixed list, not fetched with the filter values. */
+  fixedItems?: boolean;
 }
 
 const statusTitle = (raw: string): string => {
@@ -405,6 +409,7 @@ const multiSections = computed<MultiConfig[]>(() => [
     logic: metadataProvidersLogic,
     setLogic: (l) => filter.setMetadataProvidersLogic(l),
     toTitle: providerTitle,
+    fixedItems: true,
   },
   {
     label: t("platform.status"),
@@ -414,6 +419,7 @@ const multiSections = computed<MultiConfig[]>(() => [
     logic: statusesLogic,
     setLogic: (l) => filter.setStatusesLogic(l),
     toTitle: statusTitle,
+    fixedItems: true,
   },
 ]);
 
@@ -620,6 +626,7 @@ function saveAsSmartCollection() {
             searchable
             clearable
             hide-details
+            :loading="filterValuesLoading && !s.fixedItems"
             prefix-label="stacked"
             class="r-fd__multi-select"
             @update:model-value="(v) => (s.selected.value = v as string[])"
@@ -627,6 +634,9 @@ function saveAsSmartCollection() {
             <template #prefix-label>
               <RIcon :icon="s.icon" size="14" />
               {{ s.label }}
+            </template>
+            <template v-if="filterValuesLoading && !s.fixedItems" #no-data>
+              {{ t("common.loading") }}
             </template>
           </RSelect>
           <RSegmentedControl

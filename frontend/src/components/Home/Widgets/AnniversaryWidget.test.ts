@@ -136,7 +136,6 @@ describe("AnniversaryWidget", () => {
         orderDir: "asc",
         limit: 24,
         withCharIndex: false,
-        withFilterValues: false,
         withRomIdIndex: true,
       }),
     );
