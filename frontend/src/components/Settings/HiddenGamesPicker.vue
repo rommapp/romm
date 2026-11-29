@@ -17,6 +17,7 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   modelValue: number[];
   placeholder?: string;
+  disabled?: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [number[]] }>();
 
@@ -123,6 +124,7 @@ function remove(id: number) {
       prefix-label="inline"
       density="compact"
       hide-details
+      :disabled="props.disabled"
       :placeholder="searchPlaceholder"
       @update:model-value="setSearch"
     >
@@ -139,6 +141,7 @@ function remove(id: number) {
         <button
           type="button"
           class="r-hgames__row r-hgames__row--add"
+          :disabled="props.disabled"
           @click="add(rom)"
         >
           <span class="r-hgames__thumb">
@@ -161,6 +164,7 @@ function remove(id: number) {
           icon="mdi-close"
           size="small"
           class="r-hgames__remove"
+          :disabled="props.disabled"
           :aria-label="t('common.remove')"
           @click="remove(s.id)"
         />

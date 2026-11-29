@@ -97,6 +97,7 @@ async function submit() {
   }
 
   submitting.value = true;
+  const selectedIds = [...selectedRomIds.value];
   try {
     const collection = await collectionApi.createCollection({
       collection: {
@@ -109,11 +110,11 @@ async function submit() {
     });
     collectionsStore.addCollection(collection);
 
-    if (selectedRomIds.value.length > 0) {
+    if (selectedIds.length > 0) {
       try {
         const { data } = await collectionApi.addRomsToCollection(
           collection.id,
-          selectedRomIds.value,
+          selectedIds,
         );
         collectionsStore.updateCollection(data);
       } catch (error: unknown) {
@@ -150,7 +151,7 @@ async function submit() {
     </template>
 
     <template #content>
-      <RForm v-model="valid" @submit="submit">
+      <RForm v-model="valid" disable-enter-submit @submit="submit">
         <!-- eslint-disable vuejs-accessibility/no-autofocus -- the first field is the primary action in this modal -->
         <div class="r-settings-column">
           <CollectionCoverPicker
@@ -172,6 +173,7 @@ async function submit() {
                 :placeholder="t('collection.name')"
                 prefix-label="stacked"
                 :rules="nameRules"
+                :disabled="submitting"
                 required
                 autofocus
               >
@@ -185,6 +187,7 @@ async function submit() {
                 prefix-label="stacked"
                 multiline
                 :rows="3"
+                :disabled="submitting"
                 hide-details
               >
                 <template #prefix-label>
@@ -198,6 +201,7 @@ async function submit() {
           </section>
           <HiddenGamesPicker
             v-model="selectedRomIds"
+            :disabled="submitting"
             :placeholder="t('collection.search-games')"
           />
         </div>

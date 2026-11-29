@@ -68,6 +68,7 @@ function onFilePicked(event: Event) {
           icon="mdi-image-search-outline"
           variant="outlined"
           density="compact"
+          :aria-label="t('rom.search-cover')"
           :tooltip="t('rom.search-cover')"
           @click="emit('search')"
         />
@@ -75,6 +76,7 @@ function onFilePicked(event: Event) {
           icon="mdi-pencil"
           variant="outlined"
           density="compact"
+          :aria-label="t('rom.upload-cover')"
           :tooltip="t('rom.upload-cover')"
           @click="triggerFileInput"
         />
@@ -83,15 +85,17 @@ function onFilePicked(event: Event) {
           variant="outlined"
           density="compact"
           color="danger"
+          :aria-label="t('common.remove')"
           :tooltip="t('common.remove')"
           @click="emit('remove')"
         />
         <input
           ref="fileInputRef"
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/jxl"
           class="r-coll-cover-picker__file"
           :aria-label="t('rom.upload-cover')"
+          :disabled="props.disabled"
           @change="onFilePicked"
         />
       </div>

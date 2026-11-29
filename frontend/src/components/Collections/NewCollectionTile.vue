@@ -14,7 +14,8 @@ const { t } = useI18n();
 <template>
   <button
     type="button"
-    class="new-collection-tile"
+    class="new-collection-tile coll-tile"
+    data-focus-key="collection-create"
     :aria-label="t('collection.create-collection')"
     @click="$emit('create')"
   >
