@@ -327,8 +327,15 @@ watch(
 
 const { supportsWebp } = useWebpSupport();
 
-const { total, charIndex, initialFetching, refreshing, orderBy, orderDir } =
-  storeToRefs(galleryRoms);
+const {
+  total,
+  charIndex,
+  initialFetching,
+  awaitingPlatforms,
+  refreshing,
+  orderBy,
+  orderDir,
+} = storeToRefs(galleryRoms);
 
 // A narrowed gallery shows how many of its games match inside the search field.
 const searchSuffix = computed(() =>
@@ -438,7 +445,7 @@ useGridNav(sectionEl, {
 // A known result, empty included, stays on screen through a refresh.
 const loadingInitial = computed(
   () =>
-    (initialFetching.value || refreshing.value) &&
+    (awaitingPlatforms.value || initialFetching.value || refreshing.value) &&
     total.value === 0 &&
     !galleryRoms.metadataLoaded,
 );

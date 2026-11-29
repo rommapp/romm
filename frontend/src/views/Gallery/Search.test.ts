@@ -1,6 +1,9 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import type { GalleryItem } from "@/composables/useGalleryVirtualItems";
+import { RVirtualScroller } from "@/lib";
+import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import { platformFixture } from "@/utils/platform.fixtures";
 import SearchView from "./Search.vue";
@@ -79,6 +82,35 @@ describe("Search opened from a link", () => {
     await flushPromises();
 
     expect(requestedPlatforms()).toEqual([[1, 2]]);
+  });
+
+  it("shows loading rather than an empty result while it waits", async () => {
+    const releasePlatforms = slowPlatformList();
+
+    const wrapper = await openSearch("/search?platforms=1,2");
+    const shown = () =>
+      (
+        wrapper.findComponent(RVirtualScroller).props("items") as GalleryItem[]
+      ).map((item) => item.kind);
+
+    expect(storeGalleryRoms().awaitingPlatforms).toBe(true);
+    expect(shown()).toContain("skeleton-row");
+    expect(shown()).not.toContain("empty");
+
+    releasePlatforms();
+    await flushPromises();
+
+    expect(storeGalleryRoms().awaitingPlatforms).toBe(false);
+    expect(shown()).toContain("empty");
+  });
+
+  it("stops waiting once the gallery is reset", async () => {
+    slowPlatformList();
+    await openSearch("/search?platforms=1,2");
+
+    storeGalleryRoms().resetGallery();
+
+    expect(storeGalleryRoms().awaitingPlatforms).toBe(false);
   });
 
   it("asks for nothing once the page is left while still waiting", async () => {

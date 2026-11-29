@@ -11,11 +11,9 @@ import GalleryShell from "@/components/Gallery/GalleryShell.vue";
 import PageHeader from "@/components/shared/PageHeader.vue";
 import { RTag } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
-import storePlatforms from "@/stores/platforms";
 
 const { t } = useI18n();
 const route = useRoute();
-const platformsStore = storePlatforms();
 const galleryRoms = storeGalleryRoms();
 const { total, initialFetching } = storeToRefs(galleryRoms);
 
@@ -39,10 +37,9 @@ onMounted(async () => {
   galleryRoms.resetGallery();
   galleryRoms.currentSearch = true;
   // A link's platforms apply only once the list is in, so fetching sooner
-  // would search the whole library first. A failed load searches without them.
-  if (route.query.platforms && platformsStore.allPlatforms.length === 0) {
-    await platformsStore.fetchPlatforms().catch(() => {});
-    await nextTick();
+  // would search the whole library first.
+  if (route.query.platforms) {
+    await galleryRoms.awaitPlatforms();
     if (left) return;
   }
   // A no-op when applying the platforms has already started the fetch.
