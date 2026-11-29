@@ -17,7 +17,7 @@ import axios from "axios";
 import { defineStore } from "pinia";
 import type { SimpleRomSchema } from "@/__generated__/";
 import type { CustomLimitOffsetPage_SimpleRomSchema_ as GetRomsResponse } from "@/__generated__/models/CustomLimitOffsetPage_SimpleRomSchema_";
-import { userStorage } from "@/composables/useUserLocalStorage";
+import { useUISettings } from "@/composables/useUISettings";
 import romApi, { type GetRomsParams } from "@/services/api/rom";
 import {
   type Collection,
@@ -494,11 +494,6 @@ export default defineStore("v2GalleryRoms", {
       return { ...this.resultParams, offset };
     },
 
-    _shouldGroupRoms(): boolean {
-      const raw = userStorage.getItem("settings.groupRoms");
-      return raw === null ? true : raw === "true";
-    },
-
     _buildRequestParams(galleryFilter: GalleryFilterStore, offset: number) {
       // Determine platform IDs from the gallery context, falling back to
       // the gallery-filter store's platform multi-select.
@@ -524,7 +519,7 @@ export default defineStore("v2GalleryRoms", {
         offset,
         orderBy: this.orderBy ?? "",
         orderDir: this.orderDir,
-        groupByMetaId: this._shouldGroupRoms() && this.onGalleryView,
+        groupByMetaId: useUISettings().groupRoms.value && this.onGalleryView,
         filterMatched: galleryFilter.filterMatched,
         filterFavorites: galleryFilter.filterFavorites,
         filterDuplicates: galleryFilter.filterDuplicates,
