@@ -22,12 +22,16 @@ import { useI18n } from "vue-i18n";
 import CollectionListHeader from "@/components/Collections/CollectionListHeader.vue";
 import CollectionListRow from "@/components/Collections/CollectionListRow.vue";
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
+import NewCollectionTile from "@/components/Collections/NewCollectionTile.vue";
 import type { CollectionListSortKey } from "@/components/Collections/collectionListColumns";
+import CreateCollectionDialog from "@/components/Dialogs/CreateCollectionDialog.vue";
 import GalleryToolbar, {
   type SegmentFilter,
 } from "@/components/Gallery/GalleryToolbar.vue";
 import IndexShell from "@/components/shared/IndexShell.vue";
 import PageHeader from "@/components/shared/PageHeader.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
+import { useCan } from "@/composables/useCan";
 import { useGalleryMode } from "@/composables/useGalleryMode";
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import { useGridNav } from "@/composables/useGridNav";
@@ -36,7 +40,13 @@ import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
-import { REmptyState, RLetterHeading, RSkeletonBlock, RIcon } from "@/lib";
+import {
+  RButton,
+  REmptyState,
+  RLetterHeading,
+  RSkeletonBlock,
+  RIcon,
+} from "@/lib";
 import storeCollections, {
   type Collection,
   type SmartCollection,
@@ -60,6 +70,8 @@ type CollectionTileEntry = {
 };
 
 const { t } = useI18n();
+const canCreateCollection = useCan("collection.create");
+const { smAndUp } = useBreakpoint();
 const collectionsStore = storeCollections();
 const { toWebp } = useWebpSupport();
 const { showVirtualCollections, virtualCollectionType } = useUISettings();
@@ -85,6 +97,7 @@ const isLoading = computed(
 const { groupBy, layout } = useGalleryMode();
 useGalleryViewModeUrl();
 const searchTerm = useTileSearchUrl();
+const createDialogOpen = ref(false);
 
 // Spatial 2D arrow / gamepad nav across the wrapping tiles grid. The
 // composable spans both the curated panel and the virtual section so
@@ -366,6 +379,13 @@ const emptyState = computed<{ icon: string; message: string } | null>(() => {
   };
 });
 
+const showCreateTile = computed(
+  () =>
+    canCreateCollection.value &&
+    !trimmedSearch.value &&
+    (kindFilter.value === "all" || kindFilter.value === "regular"),
+);
+
 type LetterGroup = { letter: string; items: CollectionTileEntry[] };
 // Bucket visual order in asc: `# A…Z @`, `#` (digits) first, `@`
 // (other symbols) last; mirrors AlphaStrip's ALPHABET. Desc flips the
@@ -416,7 +436,9 @@ const showLetterGroups = computed(
 // renders in grid mode (it's a grid-mode visual element); list mode
 // stays flat with the kind column carrying the distinction.
 const showCuratedSection = computed(
-  () => layout.value === "grid" && curatedTiles.value.length > 0,
+  () =>
+    layout.value === "grid" &&
+    (curatedTiles.value.length > 0 || showCreateTile.value),
 );
 const showVirtualSection = computed(
   () => layout.value === "grid" && virtualTiles.value.length > 0,
@@ -461,7 +483,29 @@ const showList = computed(
         @update:sort-dir="sortDir = $event"
         @update:search="searchTerm = $event"
         @update:segment-filter="onSegmentFilter"
-      />
+      >
+        <template #leadingActions>
+          <RButton
+            v-if="canCreateCollection && smAndUp"
+            variant="flat"
+            color="primary"
+            prepend-icon="mdi-plus"
+            @click="createDialogOpen = true"
+          >
+            {{ t("collection.create-collection") }}
+          </RButton>
+          <RButton
+            v-else-if="canCreateCollection"
+            variant="flat"
+            color="primary"
+            icon="mdi-plus"
+            rounded="md"
+            :aria-label="t('collection.create-collection')"
+            :tooltip="t('collection.create-collection')"
+            @click="createDialogOpen = true"
+          />
+        </template>
+      </GalleryToolbar>
     </template>
 
     <template #listHeader>
@@ -502,7 +546,19 @@ const showList = computed(
         icon="mdi-bookmark-outline"
         :title="t('collection.no-collections-yet')"
         :hint="t('collection.no-collections-yet-detail')"
-      />
+      >
+        <template #actions>
+          <RButton
+            v-if="canCreateCollection"
+            variant="flat"
+            color="primary"
+            prepend-icon="mdi-plus"
+            @click="createDialogOpen = true"
+          >
+            {{ t("collection.create-collection") }}
+          </RButton>
+        </template>
+      </REmptyState>
 
       <REmptyState
         v-else-if="emptyState"
@@ -522,6 +578,9 @@ const showList = computed(
             <RIcon icon="mdi-bookmark" class="r-cidx__panel-icon" />Collections
           </h3>
           <template v-if="showLetterGroups">
+            <div v-if="showCreateTile" class="r-cidx__grid">
+              <NewCollectionTile @create="createDialogOpen = true" />
+            </div>
             <template v-for="g in curatedLetterGroups" :key="`cur-${g.letter}`">
               <RLetterHeading :label="g.letter" />
               <div class="r-cidx__grid">
@@ -543,6 +602,10 @@ const showList = computed(
             </template>
           </template>
           <div v-else class="r-cidx__grid">
+            <NewCollectionTile
+              v-if="showCreateTile"
+              @create="createDialogOpen = true"
+            />
             <CollectionTile
               v-for="(c, i) in curatedTiles"
               :id="c.id"
@@ -626,6 +689,7 @@ const showList = computed(
       </template>
     </div>
   </IndexShell>
+  <CreateCollectionDialog v-model="createDialogOpen" />
 </template>
 
 <style scoped>
