@@ -1,4 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
+import axios from "axios";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import storeGalleryFilter from "@/stores/galleryFilter";
@@ -262,6 +263,59 @@ describe("galleryRoms windowed fetch", () => {
 
     await store.fetchFilterValues();
     expect(getFilterValues).toHaveBeenCalledTimes(2);
+  });
+
+  it("flags the filter values as loading until the current scope's request settles", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    const stale = deferred();
+    const current = deferred();
+    getFilterValues
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(current.promise)
+      .mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const first = store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(true);
+    store.resultParams = { ...store.resultParams!, searchTerm: "zelda" };
+    const second = store.fetchFilterValues();
+    stale.resolve({ data: { genres: ["RPG"], platforms: [] } });
+    await first;
+    expect(store.filterValuesLoading).toBe(true);
+
+    current.resolve({ data: { genres: ["Action"], platforms: [] } });
+    await second;
+    expect(store.filterValuesLoading).toBe(false);
+
+    store.resultParams = { ...store.resultParams!, searchTerm: "mario" };
+    await store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(false);
+  });
+
+  it("clears the loading flag when a gallery reset aborts the request", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    getFilterValues.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () =>
+            reject(new axios.CanceledError()),
+          ),
+        ),
+    );
+
+    const fetching = store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(true);
+    store.resetGallery();
+    await fetching;
+    expect(store.filterValuesLoading).toBe(false);
   });
 
   it("fetches the filter values again after the library changes", async () => {

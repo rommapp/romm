@@ -265,6 +265,7 @@ interface State {
   // Set when the library or the gallery context changes, so the lists have to
   // be fetched again.
   filterValuesStale: boolean;
+  filterValuesLoading: boolean;
   // True while a whole-result select-all fetch is in flight.
   selectingAll: boolean;
   // True while `refreshResults` refetches: the previous result stays on
@@ -298,6 +299,7 @@ const defaults = (): State => ({
   metadataLoaded: false,
   filterValuesScopeKey: null,
   filterValuesStale: false,
+  filterValuesLoading: false,
   selectingAll: false,
   refreshing: false,
   relevanceLed: false,
@@ -722,6 +724,7 @@ export default defineStore("v2GalleryRoms", {
       const controller = new AbortController();
       inFlightControllers.set(ctrlKey, controller);
       filterValuesFetchScope = scopeKey;
+      this.filterValuesLoading = true;
       try {
         const response = await romApi.getFilterValues({
           ...scope,
@@ -735,8 +738,11 @@ export default defineStore("v2GalleryRoms", {
         if (axios.isCancel(err)) return;
         console.error("[v2GalleryRoms] filter values fetch failed", err);
       } finally {
-        if (inFlightControllers.get(ctrlKey) === controller) {
-          inFlightControllers.delete(ctrlKey);
+        const current = inFlightControllers.get(ctrlKey);
+        if (current === controller) inFlightControllers.delete(ctrlKey);
+        // A superseding request keeps the flag; a bare abort clears it.
+        if (current === controller || current === undefined) {
+          this.filterValuesLoading = false;
         }
       }
     },
