@@ -1,10 +1,10 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
 import type { GalleryItem } from "@/composables/useGalleryVirtualItems";
 import { RTag, RVirtualScroller } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
+import { createTestRouter } from "@/test-utils/router";
 import { platformFixture } from "@/utils/platform.fixtures";
 import SearchView from "./Search.vue";
 
@@ -47,10 +47,7 @@ async function openSearch(url: string, stubs: Record<string, object> = {}) {
   storePlatforms()
     .fetchPlatforms()
     .catch(() => {});
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: "/search", component: { template: "<div />" } }],
-  });
+  const router = createTestRouter();
   await router.push(url);
   const wrapper = shallowMount(SearchView, {
     global: { plugins: [router], stubs: { GalleryShell: false, ...stubs } },
