@@ -45,14 +45,14 @@ def _first_tiles(firsts: list[str]) -> dict[str, int]:
     return {letter: firsts.index(letter) for letter in firsts}
 
 
-def _index(
+def _queries(
     filters: RomFilterParams,
     *,
     order_by: str = "name",
     order_dir: str = "asc",
     user_id: int | None = None,
-    **kwargs: Any,
-) -> tuple[list[int], list[tuple[str, int]]]:
+) -> tuple[Any, Any, dict[str, Any]]:
+    """Return the filtered and unfiltered gallery queries and their arguments."""
     unfiltered, sort_key = db_rom_handler.get_roms_query(
         user_id=user_id,
         order_by=order_by,
@@ -69,13 +69,30 @@ def _index(
     query = db_rom_handler.filter_roms(
         query=unfiltered, filters=filters, include_related=False, **filter_kwargs
     )
+    return query, unfiltered, filter_kwargs
+
+
+def _index(
+    filters: RomFilterParams,
+    *,
+    with_ids: bool = True,
+    cache_key: str | None = None,
+    **kwargs: Any,
+) -> tuple[list[int], list[tuple[str, int]]]:
+    query, unfiltered, filter_kwargs = _queries(filters, **kwargs)
     return db_rom_handler.get_gallery_index(
-        query, unfiltered, filters, **filter_kwargs, **kwargs
+        query,
+        unfiltered,
+        filters,
+        with_ids=with_ids,
+        cache_key=cache_key,
+        **filter_kwargs,
     )
 
 
 def _id_reader(filters: RomFilterParams, **kwargs: Any) -> list[int]:
-    return _index(filters, with_letters=False, **kwargs)[0]
+    query, _, _ = _queries(filters, **kwargs)
+    return db_rom_handler.get_rom_id_index(query=query)
 
 
 @pytest.fixture
@@ -190,23 +207,14 @@ def test_a_full_cache_hit_builds_no_statement(rom: Rom) -> None:
 
 @pytest.mark.parametrize("grouped", [True, False])
 def test_only_the_ranked_read_filters_again(rom: Rom, grouped: bool) -> None:
-    unfiltered, sort_key = db_rom_handler.get_roms_query()
     filters = RomFilterParams(group_by_meta_id=grouped)
-    query = db_rom_handler.filter_roms(
-        query=unfiltered, filters=filters, sort_key=sort_key, include_related=False
-    )
+    query, unfiltered, filter_kwargs = _queries(filters)
 
     with mock.patch.object(
         db_rom_handler, "filter_roms", wraps=db_rom_handler.filter_roms
     ) as filter_roms:
         ids, _ = db_rom_handler.get_gallery_index(
-            query,
-            unfiltered,
-            filters,
-            sort_key=sort_key,
-            order_by="name",
-            order_dir="asc",
-            visibility=UNRESTRICTED,
+            query, unfiltered, filters, **filter_kwargs
         )
 
     assert ids == [rom.id]
