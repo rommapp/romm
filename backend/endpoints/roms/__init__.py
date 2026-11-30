@@ -884,7 +884,7 @@ def get_roms(
             request.user.id, order_by, order_dir, filters.platform_ids[0]
         )
 
-    # Relevance order has no letter runs.
+    # A gallery ordered by search relevance has no letter runs to index.
     wants_letters = with_char_index and not db_rom_handler.search_relevance_leads(
         order_by, filters.search_term
     )
@@ -909,8 +909,8 @@ def get_roms(
                 cache_key=sidecar_cache_key,
             )
         # The full ordered id list backs virtual scroll, so it's computed over
-        # the whole result set. Callers that only need a page (e.g. the home
-        # rails) opt out with with_rom_id_index=false and avoid the full scan.
+        # the whole result set. Callers that only need a page (such as the home
+        # rails) opt out with `with_rom_id_index=false` and skip the full scan.
         if with_rom_id_index:
             rom_id_index = db_rom_handler.get_rom_id_index(
                 query=query, cache_key=sidecar_cache_key

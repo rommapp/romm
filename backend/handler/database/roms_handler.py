@@ -506,7 +506,7 @@ def _char_index_redis_key(cache_key: str, version: str) -> str:
 
 
 def _tile_letters_redis_key(cache_key: str, version: str) -> str:
-    # `with_char_index` counts its positions, so the two can't share an entry.
+    # `with_char_index` stores counted positions, so this list needs its own entry.
     return _char_index_redis_key(f"{cache_key}:first_tile", version)
 
 
@@ -1586,8 +1586,8 @@ class DBRomsHandler(DBBaseHandler):
         include_files: bool = False,
         include_related: bool = True,
         visibility: RomVisibilityFilter = UNRESTRICTED,
-        # A grouped result selects (id, first letter) straight from the dedup
-        # window in name order, never reading `roms` a second time.
+        # When set, a grouped result selects (id, first letter) straight from the
+        # dedup window in name order, without reading `roms` a second time.
         ranked_index: bool = False,
         session: Session = INJECTED_SESSION,
     ) -> S:
@@ -1838,8 +1838,8 @@ class DBRomsHandler(DBBaseHandler):
                 base_subquery.c.prerelease_rank.asc(),
                 base_subquery.c.region_rank.asc(),
                 base_subquery.c.fs_name_no_ext.asc(),
-                # Identical copies tie on everything above; every query has to
-                # pick the same one.
+                # Identical copies tie on every column above, and every query
+                # has to pick the same copy.
                 base_subquery.c.id.asc(),
             ]
             if user_id:
@@ -1906,7 +1906,7 @@ class DBRomsHandler(DBBaseHandler):
                         )
                     )
                 )
-                # Selects (id, letter) instead of the caller's columns.
+                # This statement selects (id, letter) instead of the caller's columns.
                 return typing_cast(S, index_rows)
 
             if aggregates_sort_key:
@@ -1956,24 +1956,25 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
         **filter_kwargs: Any,
     ) -> Select[*tuple[Any, ...]] | None:
-        """Each tile's id and first letter, for a gallery sorted by name.
+        """Build the query for each tile's ID and first letter in a name-sorted gallery.
 
         Args:
             query: the unfiltered gallery query.
             filter_kwargs: the rest of `filter_roms`'s arguments.
 
         Returns:
-            Rows of id and letter, plus the letter group's number on MariaDB.
-            None when the gallery is sorted by another key, or is ungrouped on
-            MariaDB, which reads its lists apart.
+            A statement selecting each tile's ID and first letter, plus the letter
+            group's number on MariaDB. None when the gallery is sorted by another
+            key, or is ungrouped on MariaDB, which reads the two lists with
+            separate queries.
         """
         if sort_key.column is not Rom.name_sort_key:
             return None
         postgres = is_postgresql(session.get_bind())
         if not postgres and not filters.group_by_meta_id:
             return None
-        # A search orders by relevance too, which needs the `roms` columns, and
-        # MariaDB would read the wide row for a name its covering index lacks.
+        # A search also orders by relevance, which needs the `roms` columns. On
+        # MariaDB the covering index lacks the name, so it would read the wide row.
         ranked_index = bool(
             postgres and filters.group_by_meta_id and not filters.search_term
         )
@@ -2005,10 +2006,10 @@ class DBRomsHandler(DBBaseHandler):
         cache_key: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> tuple[list[int], list[tuple[str, int]]]:
-        """Every tile's id in gallery order, and where each first letter starts.
+        """Return every tile's ID in gallery order and where each first letter starts.
 
         Args:
-            rows: the statement `gallery_index_rows` built.
+            rows: the statement built by `gallery_index_rows`.
         """
         cached_ids: list[int] = []
         cached_letters: list[tuple[str, int]] | None = None
@@ -2032,14 +2033,15 @@ class DBRomsHandler(DBBaseHandler):
             rom_id: (letter, rank[0] if rank else letter)
             for rom_id, letter, *rank in fetched
         }
-        # Each letter group's label and first position.
+        # Maps each letter group to its label and first position.
         starts: dict[Any, tuple[str, int]] = {}
         for position, rom_id in enumerate(served_ids):
             letter, group = groups.get(rom_id, (None, None))
             if letter is None:
                 continue
             label, start = starts.get(group, (letter, position))
-            # The lowest spelling, so a plain letter labels its accented ones.
+            # The lowest spelling labels the group, so a plain letter covers its
+            # accented forms.
             starts[group] = (min(label, letter), start)
         letters = sorted(starts.values())
 

@@ -94,7 +94,8 @@ def test_one_statement_matches_the_id_reader(
     ids, letters = db_rom_handler.get_gallery_index(rows)
 
     assert ids == db_rom_handler.get_rom_id_index(query=query)
-    # One game is wholly hidden; ungrouped, the second versions make up for it.
+    # One game is hidden in every version. Without grouping, the visible
+    # second version makes up the count.
     assert len(ids) == (len(NAMES) - 1 if grouped else len(NAMES))
     # PostgreSQL's collation can sort a run of one letter inside another's, so
     # counting rows per letter would not find its first tile.
@@ -135,7 +136,7 @@ def test_each_letter_starts_at_its_first_tile(
 
 def test_counted_letters_never_answer_for_first_tiles(rom: Rom) -> None:
     unfiltered, sort_key = db_rom_handler.get_roms_query()
-    # Stands in for counted positions that miss the first tile.
+    # Seed a counted index under the same key, at a position past the first tile.
     version = _filter_values_cache_version()
     counted_key = _char_index_redis_key("probe", version)
     _store_versioned_cache(counted_key, version, [["t", 41]])
