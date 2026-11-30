@@ -36,7 +36,7 @@ NAMES = [
 
 
 def _first_tiles(firsts: list[str]) -> dict[str, int]:
-    """Each letter's first position; MariaDB counts "é" as "e", labelled plain."""
+    """Return each letter's first position. MariaDB counts "é" as a plain "e"."""
     if not POSTGRESQL:
         firsts = ["e" if letter == "é" else letter for letter in firsts]
     return {letter: firsts.index(letter) for letter in firsts}

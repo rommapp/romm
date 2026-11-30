@@ -1895,7 +1895,7 @@ class DBRomsHandler(DBBaseHandler):
                     select(ranked.id, func.substring(ranked.name_sort_key, 1, 1))
                     .where(ranked.row_num == 1, ranked.visible == 1)
                     .order_by(
-                        # The page query's order, so cached ids match live pages.
+                        # Uses the page query's order, so cached ids match live pages.
                         *self._gallery_order_clauses(
                             order_by=order_by,
                             order_dir=order_dir,
@@ -2026,7 +2026,7 @@ class DBRomsHandler(DBBaseHandler):
 
         fetched = session.execute(rows).all()
         ids: list[int] = [row[0] for row in fetched]
-        # Pages read a cached id list, so it is served as it is and the
+        # Pages read a cached id list, so it is returned unchanged and the
         # letters are placed along it.
         served_ids = cached_ids or ids
         groups: dict[int, tuple[str | None, Any]] = {
