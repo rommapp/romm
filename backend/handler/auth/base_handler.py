@@ -784,6 +784,18 @@ class OpenIDHandler:
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This account is linked to a different identity at the provider. Please contact an administrator.",
                 )
+            # A password account's owner can set its email to someone else's,
+            # so only a password-less account's email identifies its owner.
+            if user is not None and user.has_password:
+                log.error(
+                    "Not linking OIDC sign-in for '%s' to %s: the account has a password",
+                    hl(email, color=CYAN),
+                    hl(user.username, color=CYAN),
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="An account with this email already exists. Please contact an administrator.",
+                )
 
         if user is None:
             if not OIDC_ALLOW_REGISTRATION:
