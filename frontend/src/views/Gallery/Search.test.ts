@@ -43,7 +43,7 @@ function slowPlatformList() {
 
 /** Mount `/search` at `url` while the app shell is still loading platforms. */
 async function openSearch(url: string, stubs: Record<string, object> = {}) {
-  // The app shell reports its own failure; the test only needs it started.
+  // The app shell reports a failed load itself; the test only needs the load started.
   storePlatforms()
     .fetchPlatforms()
     .catch(() => {});

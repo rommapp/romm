@@ -257,7 +257,7 @@ interface State {
   // resolves: view shows a skeleton hero/skeleton rows during this
   // phase.
   initialFetching: boolean;
-  /** The first fetch is held until the platform list is in. */
+  /** True while the first fetch waits for the platform list to load. */
   awaitingPlatforms: boolean;
   // True once the bootstrap or the first window set `total`, `charIndex` and
   // `romIdIndex`. Gates the bootstrap dedup, since a bootstrap loads no window.
@@ -426,14 +426,14 @@ export default defineStore("v2GalleryRoms", {
       this.relevanceLed = false;
     },
 
-    /** Hold the gallery as loading until the platform list is in, so a link's
-     * platforms apply before the first fetch. A failed load stops the wait. */
+    /** Keep the gallery loading until the platform list has loaded, so the
+     * platforms in a link apply before the first fetch. A failed load ends the wait. */
     async awaitPlatforms() {
       const platformsStore = storePlatforms();
       if (platformsStore.allPlatforms.length > 0) return;
       this.awaitingPlatforms = true;
       await platformsStore.fetchPlatforms().catch(() => {});
-      // Lets the URL's platforms apply, which starts their own fetch.
+      // Lets the platform filter from the URL apply, which starts the fetch.
       await nextTick();
       this.awaitingPlatforms = false;
     },

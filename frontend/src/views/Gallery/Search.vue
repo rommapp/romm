@@ -34,13 +34,13 @@ onMounted(async () => {
   // GameListRow's onMounted). No big initial batch.
   galleryRoms.resetGallery();
   galleryRoms.currentSearch = true;
-  // A link's platforms apply only once the list is in, so fetching sooner
-  // would search the whole library first.
+  // The platforms in a link apply only after the platform list loads, so
+  // fetching sooner would search the whole library first.
   if (route.query.platforms) {
     await galleryRoms.awaitPlatforms();
     if (!alive.value) return;
   }
-  // A no-op when applying the platforms has already started the fetch.
+  // Does nothing if applying the platforms already started the fetch.
   await galleryRoms.fetchInitialMetadata();
   initialSearch.value = true;
   await nextTick();
