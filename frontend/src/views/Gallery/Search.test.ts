@@ -101,7 +101,7 @@ describe("Search opened from a link", () => {
     expect(shown()).toContain("empty");
   });
 
-  it("shows no result count until the link's result is in", async () => {
+  it("shows no result count until the link's result has loaded", async () => {
     const releasePlatforms = slowPlatformList();
     let answer = () => {};
     getRoms.mockImplementation(
