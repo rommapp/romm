@@ -1959,7 +1959,7 @@ class DBRomsHandler(DBBaseHandler):
         """Build the statement for each tile's ID and first letter, in gallery order.
 
         Returns:
-            Rows of ID and letter, plus the letter group's number on MariaDB.
+            Rows of ID and letter, plus the letter's collation weight on MariaDB.
         """
         postgres = is_postgresql(session.get_bind())
         # The dedup window already carries the name, so a grouped name sort reads
@@ -1983,10 +1983,9 @@ class DBRomsHandler(DBBaseHandler):
         letter = func.substring(sort_key.column, 1, 1)
         if postgres:
             return query.with_only_columns(Rom.id, letter)
-        # MariaDB's collation ranks "é" with "e", so the two share a group.
-        return query.with_only_columns(
-            Rom.id, letter, func.dense_rank().over(order_by=letter)
-        )
+        # The collation weight groups "é" with "e" the way MariaDB sorts them,
+        # without the extra sort a window function costs.
+        return query.with_only_columns(Rom.id, letter, func.weight_string(letter))
 
     @begin_session
     def get_gallery_index(
