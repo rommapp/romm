@@ -588,6 +588,43 @@ def test_get_roms_sorted_by_user_field_keeps_all_roms(
     assert [item["id"] for item in body["items"]] == [rom.id, never_played.id]
 
 
+def test_get_roms_filter_by_platforms_logic(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    platform: Platform,
+    other_platform: Platform,
+):
+    other_rom = make_rom(other_platform, "other_rom", fs_extension="gba")
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={"platform_ids": [platform.id], "platforms_logic": "none"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert {item["id"] for item in response.json()["items"]} == {other_rom.id}
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={
+            "platform_ids": [platform.id, other_platform.id],
+            "platforms_logic": "none",
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["items"] == []
+
+    response = client.get(
+        "/api/roms",
+        headers=headers,
+        params={"platform_ids": [platform.id], "platforms_logic": "all"},
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_get_roms_filter_by_metadata_providers(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):
@@ -736,8 +773,9 @@ def test_get_roms_filter_by_tags(
 
     body = response.json()
     assert {item["id"] for item in body["items"]} == {rom_proto.id}
-    # The selectable tag list is surfaced through filter_values.
-    assert "Proto" in body["filter_values"]["tags"]
+
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert "Proto" in filter_values["tags"]
 
     # "none" logic returns the ROMs not carrying the selected tag.
     response = client.get(
@@ -755,31 +793,135 @@ def test_get_roms_filter_by_tags(
     assert {item["id"] for item in body["items"]} == {rom.id}
 
 
+def _get_filter_values(
+    client: TestClient, access_token: str, **params: Any
+) -> dict[str, Any]:
+    response = client.get(
+        "/api/roms/filter-values",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params=params,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    return cast(dict[str, Any], response.json())
+
+
 def assert_filter_values_are_lists(filter_values: dict[str, object]) -> None:
     assert filter_values.keys() == RomFiltersDict.__annotations__.keys()
     assert all(isinstance(value, list) for value in filter_values.values())
 
 
-@pytest.mark.parametrize("with_filter_values", [True, False])
-def test_get_roms_filter_values_are_never_null(
+def test_get_roms_omits_filter_values(
+    client: TestClient, access_token: str, rom: Rom, platform: Platform
+) -> None:
+    response = client.get(
+        "/api/roms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"platform_id": platform.id},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert "filter_values" not in response.json()
+
+
+def test_get_filter_values_are_never_null(
+    client: TestClient, access_token: str, rom: Rom, platform: Platform
+) -> None:
+    # `rom` carries no metadata, so every facet column is null.
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert_filter_values_are_lists(filter_values)
+    assert filter_values["genres"] == []
+    assert filter_values["platforms"] == [platform.id]
+
+
+def test_get_filter_values_follow_the_scope_and_ignore_other_filters(
     client: TestClient,
     access_token: str,
     rom: Rom,
     platform: Platform,
-    with_filter_values: bool,
+    other_platform: Platform,
 ) -> None:
-    # `rom` carries no metadata, so every facet column is null.
-    response = client.get(
-        "/api/roms",
-        headers={"Authorization": f"Bearer {access_token}"},
-        params={"platform_id": platform.id, "with_filter_values": with_filter_values},
-    )
-    assert response.status_code == status.HTTP_200_OK
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["RPG"]}})
+    make_rom(other_platform, "other_rom", igdb_metadata={"genres": ["Shooter"]})
 
-    filter_values = response.json()["filter_values"]
-    assert_filter_values_are_lists(filter_values)
-    assert filter_values["genres"] == []
-    assert filter_values["platforms"] == ([platform.id] if with_filter_values else [])
+    def genres(**params: Any) -> list[str]:
+        values: list[str] = _get_filter_values(client, access_token, **params)["genres"]
+        return values
+
+    assert genres() == ["RPG", "Shooter"]
+    assert genres(platform_ids=platform.id) == ["RPG"]
+    assert genres(platform_ids=platform.id, platforms_logic="none") == ["Shooter"]
+    # The dropdowns keep offering what the applied filters would narrow away.
+    assert genres(platform_ids=platform.id, genres="Shooter", missing=True) == ["RPG"]
+
+
+def test_get_filter_values_omit_values_of_hidden_roms(
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    platform: Platform,
+) -> None:
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
+
+    def genres() -> list[str]:
+        values: list[str] = _get_filter_values(
+            client, viewer_access_token, platform_ids=platform.id
+        )["genres"]
+        return values
+
+    assert genres() == ["Secret"]
+
+    hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+
+    assert genres() == []
+
+
+def test_get_filter_values_drop_a_rom_hidden_after_the_unscoped_lists_are_cached(
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
+    assert _get_filter_values(client, viewer_access_token)["genres"] == ["Secret"]
+
+    hidden = client.post(
+        "/api/permissions/hidden",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"entity": "roms", "entity_id": rom.id, "user_id": viewer_user.id},
+    )
+    assert hidden.status_code == status.HTTP_200_OK
+
+    assert _get_filter_values(client, viewer_access_token)["genres"] == []
+
+
+def test_get_filter_values_ignore_another_users_private_collections(
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    admin_user: User,
+    rom: Rom,
+) -> None:
+    db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
+    collection = db_collection_handler.add_collection(
+        Collection(name="Private", description="", user_id=admin_user.id)
+    )
+    db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+    smart = db_collection_handler.add_smart_collection(
+        SmartCollection(
+            name="Private Smart",
+            description="",
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            filter_criteria={},
+        )
+    )
+
+    for scope in ({"collection_id": collection.id}, {"smart_collection_id": smart.id}):
+        owner_values = _get_filter_values(client, access_token, **scope)
+        assert owner_values["genres"] == ["Secret"]
+        viewer_values = _get_filter_values(client, viewer_access_token, **scope)
+        assert viewer_values["genres"] == []
 
 
 def test_get_roms_reads_names_from_metadata_objects(
@@ -793,14 +935,16 @@ def test_get_roms_reads_names_from_metadata_objects(
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
-        params={"platform_id": platform.id, "with_filter_values": True},
+        params={"platform_id": platform.id},
     )
     assert response.status_code == status.HTTP_200_OK
 
     body = response.json()
     assert body["items"][0]["igdb_metadata"]["genres"] == ["RPG", "Action"]
     assert body["items"][0]["metadatum"]["genres"] == ["Action", "RPG"]
-    assert body["filter_values"]["genres"] == ["Action", "RPG"]
+
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert filter_values["genres"] == ["Action", "RPG"]
 
 
 def test_get_rom_filters_are_never_null(
@@ -980,8 +1124,8 @@ def test_get_romfile_nested_file_is_not_top_level(
     nested = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
-            file_name="manual.txt",
-            file_path=f"{rom.fs_path}/{rom.fs_name}/extras",
+            file_name="EBOOT.BIN",
+            file_path=f"{rom.fs_path}/{rom.fs_name}/PS3_GAME/USRDIR",
             file_size_bytes=10,
         )
     )
@@ -994,8 +1138,30 @@ def test_get_romfile_nested_file_is_not_top_level(
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
     assert body["is_top_level"] is False
-    # Only a top-level file picks up the game-file default.
-    assert body["category"] is None
+    # A nested file below no category folder is part of the game too.
+    assert body["category"] == "game"
+
+
+def test_get_romfile_keeps_a_category_folder_category(
+    client: TestClient, access_token: str, rom: Rom
+):
+    manual = db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=rom.id,
+            file_name="manual.pdf",
+            file_path=f"{rom.fs_path}/{rom.fs_name}/manual",
+            file_size_bytes=10,
+            category=RomFileCategory.MANUAL,
+        )
+    )
+
+    response = client.get(
+        f"/api/roms/{manual.id}/files",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["category"] == "manual"
 
 
 def test_get_romfile_reads_a_patch_format_as_a_patch(
@@ -1086,6 +1252,23 @@ def test_update_rom_keeps_a_custom_sort_keys_leading_article(
     assert response.status_code == status.HTTP_200_OK
 
     assert response.json()["name_sort_key"] == "the simpsons"
+
+
+def test_update_rom_leaves_unsent_fields_alone(
+    client: TestClient, access_token: str, rom: Rom
+):
+    db_rom_handler.update_rom(rom.id, {"steam_id": 620, "summary": "Portals."})
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"name_sort_key": "portal"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    body = response.json()
+    assert body["steam_id"] == 620
+    assert body["summary"] == "Portals."
 
 
 @patch.object(FSRomsHandler, "rename_fs_rom")
@@ -1311,6 +1494,27 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     assert stored.igdb_metadata is not None
     assert stored.igdb_metadata.get("scan_claims") == kept
     assert stored.igdb_metadata["youtube_video_id"] == "x"
+
+
+@patch.object(FSRomsHandler, "rename_fs_rom")
+def test_update_rom_clears_a_match_id_that_is_not_a_number(
+    _rename_fs_rom_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+):
+    db_rom_handler.update_rom(rom.id, {"sgdb_id": 5})
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"sgdb_id": "abc"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    assert stored.sgdb_id is None
 
 
 def test_get_rom_hides_scan_claims(client: TestClient, access_token: str, rom: Rom):
