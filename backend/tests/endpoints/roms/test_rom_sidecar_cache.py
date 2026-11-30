@@ -49,7 +49,6 @@ from handler.database.roms_handler import (
     _rom_id_index_redis_key,
     _store_versioned_cache,
     _store_versioned_id_list,
-    _tile_letters_redis_key,
 )
 from handler.redis_handler import as_text, sync_cache
 from models.platform import Platform
@@ -212,12 +211,13 @@ def test_search_scope_does_not_read_unscoped_filter_values_cache(
 def test_row_filter_does_not_read_unscoped_char_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ):
-    """The char index counts filtered rows, so the shared entry does not apply."""
+    """The char index covers filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
-    for key_for in (_char_index_redis_key, _tile_letters_redis_key):
-        _store_versioned_cache(
-            key_for(_unscoped_key(admin_user.id), version), version, [["Z", 41]]
-        )
+    _store_versioned_cache(
+        _char_index_redis_key(_unscoped_key(admin_user.id), version),
+        version,
+        [["Z", 41]],
+    )
 
     body = _get_roms(client, access_token, missing=True)
 
@@ -262,7 +262,7 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
     assert body["char_index"] == {"Z": 41}
 
 
-def test_unfiltered_index_request_reads_unscoped_tile_letters_cache(
+def test_unfiltered_index_request_reads_unscoped_letters_beside_ids(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ):
     """An index request serves the first-tile letters cached beside its ids."""
@@ -270,7 +270,7 @@ def test_unfiltered_index_request_reads_unscoped_tile_letters_cache(
     _seed_rom_id_index(cache_key, [rom.id])
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _tile_letters_redis_key(cache_key, version), version, [["Z", 41]]
+        _char_index_redis_key(cache_key, version), version, [["Z", 41]]
     )
 
     body = _get_roms(client, access_token, group_by_meta_id=True)
@@ -513,7 +513,7 @@ def test_grouped_platform_index_shares_the_page_key(
     _seed_rom_id_index(page_key, [second_rom.id, rom.id])
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _tile_letters_redis_key(page_key, version), version, [["Z", 41]]
+        _char_index_redis_key(page_key, version), version, [["Z", 41]]
     )
 
     body = _get_roms(

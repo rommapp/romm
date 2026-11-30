@@ -1,6 +1,6 @@
 """Unit tests for the Redis-backed, versioned filter/char-index cache.
 
-`with_filter_values` and `with_char_index` memoise their (expensive) results
+`with_filter_values` and `get_gallery_index` memoise their (expensive) results
 in Redis under a key that embeds a global version number. Bumping that version
 (via `invalidate_filter_values_cache`) is what makes every previously-cached
 entry stale at once, and the per-version "keys set" is what lets the bump
@@ -21,7 +21,9 @@ import pytest
 from sqlalchemy import select
 from tests.conftest import session as session_factory
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_platform_handler, db_rom_handler
+from handler.database.rom_filters import RomFilterParams
 from handler.database.roms_handler import (
     ROM_FILTERS_CACHE_VERSION_KEY,
     _char_index_redis_key,
@@ -37,6 +39,22 @@ from handler.database.roms_handler import (
 from handler.redis_handler import as_text, sync_cache
 from models.rom import Rom
 from models.user import User
+
+
+def _gallery_letters(cache_key: str) -> list[tuple[str, int]]:
+    query, sort_key = db_rom_handler.get_roms_query()
+    _, letters = db_rom_handler.get_gallery_index(
+        query,
+        query,
+        RomFilterParams(),
+        sort_key=sort_key,
+        order_by="",
+        order_dir="asc",
+        visibility=UNRESTRICTED,
+        with_ids=False,
+        cache_key=cache_key,
+    )
+    return letters
 
 
 @pytest.fixture(autouse=True)
@@ -150,13 +168,10 @@ class TestCacheHitMatchesMiss:
         assert sync_cache.keys("filter_values:*") == []
         assert result["genres"] == ["RPG"]
 
-    def test_with_char_index_hit_matches_miss(self, rom: Rom):
-        query = select(Rom)
+    def test_gallery_letters_hit_matches_miss(self, rom: Rom):
         cache_key = "all:test-charindex"
 
-        miss = db_rom_handler.with_char_index(
-            query=query, order_by_attr=Rom.name, cache_key=cache_key
-        )
+        miss = _gallery_letters(cache_key)
 
         version = _filter_values_cache_version()
         redis_key = _char_index_redis_key(cache_key, version)
@@ -179,9 +194,7 @@ class TestCacheHitMatchesMiss:
                 )
             )
 
-        hit = db_rom_handler.with_char_index(
-            query=query, order_by_attr=Rom.name, cache_key=cache_key
-        )
+        hit = _gallery_letters(cache_key)
 
         # Same consumed shape as the miss (the endpoint folds this into a dict).
         assert dict(hit) == dict(miss) == {"t": 0}
@@ -399,15 +412,13 @@ class TestInvalidateFilterValuesCache:
 
         # Populate both caches under the current version.
         db_rom_handler.with_filter_values(query=query, cache_key="all:filters")
-        db_rom_handler.with_char_index(
-            query=query, order_by_attr=Rom.name, cache_key="all:charindex"
-        )
+        _gallery_letters("all:charindex")
 
         old_version = _filter_values_cache_version()
         old_keys_set = _filter_values_cache_keys_key(old_version)
         old_keys = _decode_members(sync_cache.smembers(old_keys_set))
         assert old_keys  # something was registered
-        assert all(sync_cache.get(key) is not None for key in old_keys)
+        assert all(sync_cache.exists(key) for key in old_keys)
 
         db_rom_handler.invalidate_filter_values_cache()
 
@@ -416,7 +427,7 @@ class TestInvalidateFilterValuesCache:
         assert int(new_version) == int(old_version) + 1
 
         # ...the prior version's value keys are gone...
-        assert all(sync_cache.get(key) is None for key in old_keys)
+        assert not any(sync_cache.exists(key) for key in old_keys)
         # ...and so is the bookkeeping set itself.
         assert sync_cache.smembers(old_keys_set) == set()
 

@@ -884,37 +884,18 @@ def get_roms(
             request.user.id, order_by, order_dir, filters.platform_ids[0]
         )
 
-    # A gallery ordered by search relevance has no letter runs to index.
-    wants_letters = with_char_index and not db_rom_handler.search_relevance_leads(
-        order_by, filters.search_term
+    # The full ordered id list backs virtual scroll, so it's computed over the
+    # whole result set. Callers that only need a page (such as the home rails)
+    # opt out with `with_rom_id_index=false` and skip the full scan.
+    rom_id_index, char_index = db_rom_handler.get_gallery_index(
+        query,
+        unfiltered_query,
+        filters,
+        with_ids=with_rom_id_index,
+        with_letters=with_char_index,
+        cache_key=sidecar_cache_key,
+        **filter_kwargs,
     )
-    char_index: list[tuple[str, int]] = []
-    rom_id_index: list[int] = []
-    # A name-sorted gallery that wants both lists can read them in one statement.
-    index_rows = (
-        db_rom_handler.gallery_index_rows(unfiltered_query, filters, **filter_kwargs)
-        if wants_letters and with_rom_id_index
-        else None
-    )
-    if index_rows is not None:
-        rom_id_index, char_index = db_rom_handler.get_gallery_index(
-            index_rows, cache_key=sidecar_cache_key
-        )
-    else:
-        if wants_letters:
-            char_index = db_rom_handler.with_char_index(
-                query=query,
-                order_by_attr=sort_key.column,
-                order_dir=order_dir,
-                cache_key=sidecar_cache_key,
-            )
-        # The full ordered id list backs virtual scroll, so it's computed over
-        # the whole result set. Callers that only need a page (such as the home
-        # rails) opt out with `with_rom_id_index=false` and skip the full scan.
-        if with_rom_id_index:
-            rom_id_index = db_rom_handler.get_rom_id_index(
-                query=query, cache_key=sidecar_cache_key
-            )
     char_index_dict = dict(char_index)
 
     # A grouped page reads its window of the list the index request cached,

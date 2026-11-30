@@ -1,5 +1,8 @@
 """`get_gallery_index` lists `get_rom_id_index`'s ids, each letter at its first tile."""
 
+from typing import Any
+from unittest import mock
+
 import pytest
 from tests.conftest import engine
 from tests.factories import make_rom
@@ -42,6 +45,39 @@ def _first_tiles(firsts: list[str]) -> dict[str, int]:
     return {letter: firsts.index(letter) for letter in firsts}
 
 
+def _index(
+    filters: RomFilterParams,
+    *,
+    order_by: str = "name",
+    order_dir: str = "asc",
+    user_id: int | None = None,
+    **kwargs: Any,
+) -> tuple[list[int], list[tuple[str, int]]]:
+    unfiltered, sort_key = db_rom_handler.get_roms_query(
+        user_id=user_id,
+        order_by=order_by,
+        order_dir=order_dir,
+        search_term=filters.search_term,
+    )
+    filter_kwargs: dict[str, Any] = {
+        "sort_key": sort_key,
+        "order_by": order_by,
+        "order_dir": order_dir,
+        "user_id": user_id,
+        "visibility": UNRESTRICTED,
+    }
+    query = db_rom_handler.filter_roms(
+        query=unfiltered, filters=filters, include_related=False, **filter_kwargs
+    )
+    return db_rom_handler.get_gallery_index(
+        query, unfiltered, filters, **filter_kwargs, **kwargs
+    )
+
+
+def _id_reader(filters: RomFilterParams, **kwargs: Any) -> list[int]:
+    return _index(filters, with_letters=False, **kwargs)[0]
+
+
 @pytest.fixture
 def library(platform: Platform, admin_user: User) -> User:
     """Ten games, two of them with a second version; one version hidden, one picked."""
@@ -67,33 +103,10 @@ def test_one_statement_matches_the_id_reader(
     library: User, order_dir: str, grouped: bool
 ) -> None:
     filters = RomFilterParams(group_by_meta_id=grouped)
-    unfiltered, sort_key = db_rom_handler.get_roms_query(
-        user_id=library.id, order_dir=order_dir
-    )
-    query = db_rom_handler.filter_roms(
-        query=unfiltered,
-        filters=filters,
-        sort_key=sort_key,
-        order_dir=order_dir,
-        user_id=library.id,
-        include_related=False,
-    )
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        filters,
-        sort_key=sort_key,
-        order_dir=order_dir,
-        visibility=UNRESTRICTED,
-        user_id=library.id,
-    )
-    if not POSTGRESQL and not grouped:
-        assert rows is None
-        return
-    assert rows is not None
 
-    ids, letters = db_rom_handler.get_gallery_index(rows)
+    ids, letters = _index(filters, order_dir=order_dir, user_id=library.id)
 
-    assert ids == db_rom_handler.get_rom_id_index(query=query)
+    assert ids == _id_reader(filters, order_dir=order_dir, user_id=library.id)
     # One game is hidden in every version. Without grouping, the visible
     # second version makes up the count.
     assert len(ids) == (len(NAMES) - 1 if grouped else len(NAMES))
@@ -103,6 +116,16 @@ def test_one_statement_matches_the_id_reader(
         rom.id: str(rom.name_sort_key) for rom in db_rom_handler.get_roms_by_ids(ids)
     }
     assert dict(letters) == _first_tiles([keys[rom_id][0] for rom_id in ids])
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+def test_letters_alone_match_the_full_index(library: User, grouped: bool) -> None:
+    filters = RomFilterParams(group_by_meta_id=grouped)
+
+    ids, letters = _index(filters, user_id=library.id, with_ids=False)
+
+    assert ids == []
+    assert letters == _index(filters, user_id=library.id)[1]
 
 
 @pytest.mark.parametrize("order_dir", ["asc", "desc"])
@@ -119,73 +142,75 @@ def test_each_letter_starts_at_its_first_tile(
         for position, name in enumerate(names)
     ]
     by_id = {rom.id: str(rom.name)[0].lower() for rom in roms}
-    unfiltered, sort_key = db_rom_handler.get_roms_query(order_dir=order_dir)
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        RomFilterParams(group_by_meta_id=True),
-        sort_key=sort_key,
-        order_dir=order_dir,
-        visibility=UNRESTRICTED,
-    )
-    assert rows is not None
 
-    ids, letters = db_rom_handler.get_gallery_index(rows)
+    ids, letters = _index(RomFilterParams(group_by_meta_id=True), order_dir=order_dir)
 
     assert dict(letters) == _first_tiles([by_id[rom_id] for rom_id in ids])
 
 
-def test_counted_letters_never_answer_for_first_tiles(rom: Rom) -> None:
-    unfiltered, sort_key = db_rom_handler.get_roms_query()
-    # Seed a counted index under the same key, at a position past the first tile.
+def test_another_lexical_sort_indexes_its_own_column(platform: Platform) -> None:
+    for position, (name, stem) in enumerate((("Alpha", "b_game"), ("Zeta", "a_game"))):
+        make_rom(platform, name, fs_stem=stem, igdb_id=position + 1)
+
+    _, letters = _index(RomFilterParams(), order_by="fs_name")
+
+    assert letters == [("a", 0), ("b", 1)]
+
+
+def test_a_non_lexical_sort_has_no_letters(rom: Rom) -> None:
+    filters = RomFilterParams(group_by_meta_id=True)
+
+    ids, letters = _index(filters, order_by="fs_size_bytes")
+
+    assert ids == [rom.id]
+    assert letters == []
+
+
+def test_search_relevance_has_no_letters(platform: Platform) -> None:
+    make_rom(platform, "Zelda")
+    filters = RomFilterParams(search_term="zelda")
+
+    _, letters = _index(filters, order_by="")
+
+    assert letters == []
+
+
+def test_a_full_cache_hit_builds_no_statement(rom: Rom) -> None:
     version = _filter_values_cache_version()
-    counted_key = _char_index_redis_key("probe", version)
-    _store_versioned_cache(counted_key, version, [["t", 41]])
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        RomFilterParams(group_by_meta_id=True),
-        sort_key=sort_key,
-        order_dir="asc",
-        visibility=UNRESTRICTED,
-    )
-    assert rows is not None
+    _store_versioned_id_list(_rom_id_index_redis_key("hit", version), version, [7])
+    _store_versioned_cache(_char_index_redis_key("hit", version), version, [["q", 0]])
 
-    _, letters = db_rom_handler.get_gallery_index(rows, cache_key="probe")
+    with mock.patch.object(db_rom_handler, "_gallery_index_rows") as rows:
+        ids, letters = _index(RomFilterParams(group_by_meta_id=True), cache_key="hit")
 
-    assert [position for _, position in letters] == [0]
-    counted = db_rom_handler.with_char_index(
-        query=unfiltered, order_by_attr=sort_key.column, cache_key="probe"
-    )
-    assert dict(counted) == {"t": 41}
+    rows.assert_not_called()
+    assert ids == [7]
+    assert dict(letters) == {"q": 0}
 
 
-@pytest.mark.skipif(POSTGRESQL, reason="PostgreSQL reads them at once")
-def test_mariadb_keeps_the_separate_readers_ungrouped(platform: Platform) -> None:
+@pytest.mark.parametrize("grouped", [True, False])
+def test_only_the_ranked_read_filters_again(rom: Rom, grouped: bool) -> None:
     unfiltered, sort_key = db_rom_handler.get_roms_query()
-
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        RomFilterParams(),
-        sort_key=sort_key,
-        order_dir="asc",
-        visibility=UNRESTRICTED,
+    filters = RomFilterParams(group_by_meta_id=grouped)
+    query = db_rom_handler.filter_roms(
+        query=unfiltered, filters=filters, sort_key=sort_key, include_related=False
     )
 
-    assert rows is None
+    with mock.patch.object(
+        db_rom_handler, "filter_roms", wraps=db_rom_handler.filter_roms
+    ) as filter_roms:
+        ids, _ = db_rom_handler.get_gallery_index(
+            query,
+            unfiltered,
+            filters,
+            sort_key=sort_key,
+            order_by="name",
+            order_dir="asc",
+            visibility=UNRESTRICTED,
+        )
 
-
-def test_another_sort_reads_the_lists_apart(rom: Rom) -> None:
-    unfiltered, sort_key = db_rom_handler.get_roms_query(order_by="fs_size_bytes")
-
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        RomFilterParams(group_by_meta_id=True),
-        sort_key=sort_key,
-        order_by="fs_size_bytes",
-        order_dir="asc",
-        visibility=UNRESTRICTED,
-    )
-
-    assert rows is None
+    assert ids == [rom.id]
+    assert filter_roms.call_count == (1 if POSTGRESQL and grouped else 0)
 
 
 def test_letters_follow_a_cached_id_list(platform: Platform) -> None:
@@ -198,17 +223,8 @@ def test_letters_follow_a_cached_id_list(platform: Platform) -> None:
     _store_versioned_id_list(
         _rom_id_index_redis_key("follow", version), version, [second.id, first.id]
     )
-    unfiltered, sort_key = db_rom_handler.get_roms_query()
-    rows = db_rom_handler.gallery_index_rows(
-        unfiltered,
-        RomFilterParams(group_by_meta_id=True),
-        sort_key=sort_key,
-        order_dir="asc",
-        visibility=UNRESTRICTED,
-    )
-    assert rows is not None
 
-    ids, letters = db_rom_handler.get_gallery_index(rows, cache_key="follow")
+    ids, letters = _index(RomFilterParams(group_by_meta_id=True), cache_key="follow")
 
     assert ids == [second.id, first.id]
     assert letters == [("a", 1), ("b", 0)]
@@ -219,14 +235,7 @@ def test_identical_copies_group_under_the_lowest_id(platform: Platform) -> None:
         make_rom(platform, "Ecco", fs_path=f"{platform.slug}/roms/{folder}", igdb_id=1)
         for folder in ("a", "b")
     ]
-    unfiltered, sort_key = db_rom_handler.get_roms_query()
-    query = db_rom_handler.filter_roms(
-        query=unfiltered,
-        filters=RomFilterParams(group_by_meta_id=True),
-        sort_key=sort_key,
-        include_related=False,
-    )
 
-    assert db_rom_handler.get_rom_id_index(query=query) == [
-        min(rom.id for rom in copies)
-    ]
+    ids = _id_reader(RomFilterParams(group_by_meta_id=True))
+
+    assert ids == [min(rom.id for rom in copies)]

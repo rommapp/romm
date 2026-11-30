@@ -505,9 +505,11 @@ def _char_index_redis_key(cache_key: str, version: str) -> str:
     return _sidecar_redis_key("char_index", cache_key, version)
 
 
-def _tile_letters_redis_key(cache_key: str, version: str) -> str:
-    # `with_char_index` stores counted positions, so this list needs its own entry.
-    return _char_index_redis_key(f"{cache_key}:first_tile", version)
+def _is_lexical(column: Any) -> bool:
+    """Whether first-letter positions can index a result ordered by `column`."""
+    # `Enum` subclasses `String`, but the database orders native enums by
+    # declaration order.
+    return isinstance(column.type, (String, Text)) and not isinstance(column.type, Enum)
 
 
 def _rom_id_index_redis_key(cache_key: str, version: str) -> str:
@@ -1944,88 +1946,114 @@ class DBRomsHandler(DBBaseHandler):
 
         return query
 
-    @begin_session
-    def gallery_index_rows(
+    def _gallery_index_rows(
         self,
         query: RomSelect,
+        unfiltered_query: RomSelect,
         filters: RomFilterParams,
         *,
         sort_key: _GallerySortKey,
-        order_dir: str,
-        visibility: RomVisibilityFilter,
-        session: Session = INJECTED_SESSION,
+        session: Session,
         **filter_kwargs: Any,
-    ) -> Select[*tuple[Any, ...]] | None:
-        """Build the query for each tile's ID and first letter in a name-sorted gallery.
-
-        Args:
-            query: the unfiltered gallery query.
-            filter_kwargs: the rest of `filter_roms`'s arguments.
+    ) -> Select[*tuple[Any, ...]]:
+        """Build the statement for each tile's ID and first letter, in gallery order.
 
         Returns:
-            A statement selecting each tile's ID and first letter, plus the letter
-            group's number on MariaDB. None when the gallery is sorted by another
-            key, or is ungrouped on MariaDB, which reads the two lists with
-            separate queries.
+            Rows of ID and letter, plus the letter group's number on MariaDB.
         """
-        if sort_key.column is not Rom.name_sort_key:
-            return None
         postgres = is_postgresql(session.get_bind())
-        if not postgres and not filters.group_by_meta_id:
-            return None
-        # A search also orders by relevance, which needs the `roms` columns. On
-        # MariaDB the covering index lacks the name, so it would read the wide row.
-        ranked_index = bool(
-            postgres and filters.group_by_meta_id and not filters.search_term
-        )
-        filtered = self.filter_roms(
-            query=query,
-            filters=filters,
-            sort_key=sort_key,
-            order_dir=order_dir,
-            visibility=visibility,
-            include_related=False,
-            ranked_index=ranked_index,
-            session=session,
-            **filter_kwargs,
-        )
-        if ranked_index:
-            return filtered
-        letter = func.substring(Rom.name_sort_key, 1, 1)
+        # The dedup window already carries the name, so a grouped name sort reads
+        # it there instead of looking each tile up in `roms`. A search also
+        # orders by relevance, which needs the `roms` columns.
+        if (
+            postgres
+            and filters.group_by_meta_id
+            and not filters.search_term
+            and sort_key.column is Rom.name_sort_key
+        ):
+            return self.filter_roms(
+                query=unfiltered_query,
+                filters=filters,
+                sort_key=sort_key,
+                include_related=False,
+                ranked_index=True,
+                session=session,
+                **filter_kwargs,
+            )
+        letter = func.substring(sort_key.column, 1, 1)
         if postgres:
-            return filtered.with_only_columns(Rom.id, letter)
-        return filtered.with_only_columns(
+            return query.with_only_columns(Rom.id, letter)
+        # MariaDB's collation ranks "é" with "e", so the two share a group.
+        return query.with_only_columns(
             Rom.id, letter, func.dense_rank().over(order_by=letter)
         )
 
     @begin_session
     def get_gallery_index(
         self,
-        rows: Select[*tuple[Any, ...]],
+        query: RomSelect,
+        unfiltered_query: RomSelect,
+        filters: RomFilterParams,
         *,
+        sort_key: _GallerySortKey,
+        order_by: str,
+        visibility: RomVisibilityFilter,
+        with_ids: bool = True,
+        with_letters: bool = True,
         cache_key: str | None = None,
         session: Session = INJECTED_SESSION,
+        **filter_kwargs: Any,
     ) -> tuple[list[int], list[tuple[str, int]]]:
         """Return every tile's ID in gallery order and where each first letter starts.
 
         Args:
-            rows: the statement built by `gallery_index_rows`.
+            query: the filtered gallery query.
+            unfiltered_query: the same query before `filter_roms`.
+            filter_kwargs: the rest of `filter_roms`'s arguments.
+
+        Returns:
+            The IDs when `with_ids`, and the letters when `with_letters` and the
+            sort is lexical without search relevance leading it.
         """
+        with_letters = (
+            with_letters
+            and _is_lexical(sort_key.column)
+            and not self.search_relevance_leads(order_by, filters.search_term)
+        )
+        if not with_letters:
+            if not with_ids:
+                return [], []
+            ids = self.get_rom_id_index(
+                query=query, cache_key=cache_key, session=session
+            )
+            return ids, []
+
         cached_ids: list[int] = []
         cached_letters: list[tuple[str, int]] | None = None
         if cache_key:
             version = _filter_values_cache_version()
             id_key = _rom_id_index_redis_key(cache_key, version)
-            letter_key = _tile_letters_redis_key(cache_key, version)
+            letter_key = _char_index_redis_key(cache_key, version)
             cached_ids = [int(i) for i in sync_cache.lrange(id_key, 0, -1)]
             cached = sync_cache.get(letter_key)
             if cached is not None:
                 cached_letters = json.loads(cached)
-            if cached_ids and cached_letters is not None:
-                return cached_ids, cached_letters
+            # An index request rebuilds letters cached without their id list.
+            if cached_letters is not None and (cached_ids or not with_ids):
+                return cached_ids if with_ids else [], cached_letters
 
+        rows = self._gallery_index_rows(
+            query,
+            unfiltered_query,
+            filters,
+            sort_key=sort_key,
+            order_by=order_by,
+            visibility=visibility,
+            session=session,
+            **filter_kwargs,
+        )
         fetched = session.execute(rows).all()
-        ids: list[int] = [row[0] for row in fetched]
+        ids = [row[0] for row in fetched]
         # Pages read a cached id list, so it is returned unchanged and the
         # letters are placed along it.
         served_ids = cached_ids or ids
@@ -2046,12 +2074,11 @@ class DBRomsHandler(DBBaseHandler):
         letters = sorted(starts.values())
 
         if cache_key:
-            if not cached_ids:
+            # Only an index request builds the id list that pages read.
+            if with_ids and not cached_ids:
                 _store_versioned_id_list(id_key, version, ids)
-            # Stored letters always match the stored id list.
-            if cached_letters is None or not cached_ids:
-                _store_versioned_cache(letter_key, version, letters)
-        return served_ids, letters
+            _store_versioned_cache(letter_key, version, letters)
+        return (served_ids if with_ids else []), letters
 
     def search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
@@ -2236,64 +2263,6 @@ class DBRomsHandler(DBBaseHandler):
         return hidden
 
     @begin_session
-    def with_char_index(
-        self,
-        query: RomSelect,
-        order_by_attr: Any,
-        *,
-        cache_key: str | None = None,
-        order_dir: str = "asc",
-        session: Session = INJECTED_SESSION,
-    ) -> list[tuple[str, int]]:
-        # Letter offsets only index a lexically ordered result. `Enum` subclasses
-        # `String`, but the database orders native enums by declaration order.
-        column_type = order_by_attr.type
-        is_lexical = isinstance(column_type, (String, Text)) and not isinstance(
-            column_type, Enum
-        )
-        if not is_lexical:
-            return []
-
-        redis_key: str | None = None
-        version: str | None = None
-        if cache_key:
-            version = _filter_values_cache_version()
-            redis_key = _char_index_redis_key(cache_key, version)
-            cached = sync_cache.get(redis_key)
-            if cached is not None:
-                char_index: list[tuple[str, int]] = json.loads(cached)
-                return char_index
-
-        # Drop any ordering carried over from the main query (e.g. search relevance).
-        # This builds its own positional ordering below.
-        query = query.order_by(None)
-
-        # The alpha-strip only needs each first letter's starting offset, not a
-        # positional number for every row. Counting rows per letter and
-        # accumulating those counts avoids row_number() over the whole library,
-        # which forced a full materialization + filesort on large libraries.
-        descending = order_dir.lower() == "desc"
-        letter = func.substring(order_by_attr, 1, 1)
-        counts = (
-            query.with_only_columns(letter.label("letter"), func.count().label("count"))
-            .group_by(letter)
-            .order_by(letter.desc() if descending else letter.asc())
-        )
-
-        # Walk the letters in the same direction the client paginates over, so
-        # each letter's offset is the count of rows that sort before it.
-        result: list[tuple[str, int]] = []
-        offset = 0
-        for value, count in session.execute(counts).all():
-            if value is not None:
-                result.append((value, offset))
-            offset += count
-        result.sort(key=lambda entry: entry[0])
-        if redis_key is not None and version is not None:
-            _store_versioned_cache(redis_key, version, result)
-        return result
-
-    @begin_session
     def get_rom_id_index(
         self,
         query: RomSelect,
@@ -2330,7 +2299,7 @@ class DBRomsHandler(DBBaseHandler):
         """One window of a cached id list and the list's length, without building it.
 
         Returns:
-            None on a miss; only `get_rom_id_index` writes the list.
+            None on a miss; only the full index readers write the list.
         """
         redis_key = _rom_id_index_redis_key(cache_key, _filter_values_cache_version())
         with sync_cache.pipeline(transaction=False) as pipe:
