@@ -78,6 +78,7 @@
   "field-custom-name": "назва",
   "field-description": "опис",
   "field-email": "електронна пошта",
+  "field-email-trusted": "підтвердження email",
   "field-enabled": "увімкнено",
   "field-fs-name": "назва файла",
   "field-is-public": "видимість",

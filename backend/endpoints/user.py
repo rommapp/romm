@@ -459,6 +459,9 @@ def get_user_avatar(
             "description": "The caller cannot manage this user, the current password is wrong, or the email is managed by the identity provider."
         },
         status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
+        status.HTTP_409_CONFLICT: {
+            "description": "The email being confirmed is no longer the user's email."
+        },
     },
 )
 async def update_user(
