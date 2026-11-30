@@ -41,4 +41,27 @@ describe("platform store loading", () => {
     expect(await first).toEqual(list);
     expect(getPlatforms).toHaveBeenCalledTimes(1);
   });
+
+  it("asks again once the previous load has settled", async () => {
+    getPlatforms.mockResolvedValue({ data: [] });
+    const store = storePlatforms();
+
+    await store.fetchPlatforms();
+    await store.fetchPlatforms();
+
+    expect(getPlatforms).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands a second caller the failure of the load it joined", async () => {
+    getPlatforms.mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = storePlatforms();
+
+    const first = store.fetchPlatforms();
+    const second = store.fetchPlatforms();
+
+    await expect(second).rejects.toThrow("offline");
+    await expect(first).rejects.toThrow("offline");
+    expect(store.fetchingPlatforms).toBe(false);
+  });
 });

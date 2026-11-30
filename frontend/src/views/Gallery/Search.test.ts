@@ -2,7 +2,7 @@ import { flushPromises, shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { GalleryItem } from "@/composables/useGalleryVirtualItems";
-import { RVirtualScroller } from "@/lib";
+import { RTag, RVirtualScroller } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import { platformFixture } from "@/utils/platform.fixtures";
@@ -42,7 +42,7 @@ function slowPlatformList() {
 }
 
 /** Mount `/search` at `url` while the app shell is still loading platforms. */
-async function openSearch(url: string) {
+async function openSearch(url: string, stubs: Record<string, object> = {}) {
   // The app shell reports its own failure; the test only needs it started.
   storePlatforms()
     .fetchPlatforms()
@@ -53,7 +53,7 @@ async function openSearch(url: string) {
   });
   await router.push(url);
   const wrapper = shallowMount(SearchView, {
-    global: { plugins: [router], stubs: { GalleryShell: false } },
+    global: { plugins: [router], stubs: { GalleryShell: false, ...stubs } },
   });
   await flushPromises();
   return wrapper;
@@ -102,6 +102,38 @@ describe("Search opened from a link", () => {
 
     expect(storeGalleryRoms().awaitingPlatforms).toBe(false);
     expect(shown()).toContain("empty");
+  });
+
+  it("shows no result count until the link's result is in", async () => {
+    const releasePlatforms = slowPlatformList();
+    let answer = () => {};
+    getRoms.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              data: { total: 3, items: [], char_index: {}, rom_id_index: [] },
+            });
+        }),
+    );
+    const passSlot = (name: string) => ({
+      template: `<div><slot name="${name}" /></div>`,
+    });
+
+    const wrapper = await openSearch("/search?platforms=1,2", {
+      RVirtualScroller: passSlot("prepend"),
+      PageHeadBand: passSlot("default"),
+      PageHeader: passSlot("count"),
+    });
+    releasePlatforms();
+    await flushPromises();
+
+    expect(wrapper.findComponent(RTag).exists()).toBe(false);
+
+    answer();
+    await flushPromises();
+
+    expect(wrapper.findComponent(RTag).props("text")).toBe(3);
   });
 
   it("stops waiting once the gallery is reset", async () => {
