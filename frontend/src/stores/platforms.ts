@@ -45,9 +45,15 @@ export default defineStore("platforms", {
         },
       );
     },
-    /** Load the platform list, joining a load that is already running. */
-    fetchPlatforms(): Promise<Platform[]> {
-      if (this.platformsRequest) return this.platformsRequest;
+    /** Load the platform list, joining a load already running. `force` waits
+     * for that load to settle and starts a new one. */
+    fetchPlatforms({ force = false } = {}): Promise<Platform[]> {
+      if (this.platformsRequest) {
+        if (!force) return this.platformsRequest;
+        return this.platformsRequest
+          .catch(() => {})
+          .then(() => this.fetchPlatforms());
+      }
       this.fetchingPlatforms = true;
 
       this.platformsRequest = platformApi

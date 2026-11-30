@@ -52,6 +52,23 @@ describe("platform store loading", () => {
     expect(getPlatforms).toHaveBeenCalledTimes(2);
   });
 
+  it("starts a new load after the running one when forced", async () => {
+    const before = [platform(1, "Game Boy", 3)];
+    const after = [platform(1, "Game Boy", 4)];
+    getPlatforms
+      .mockResolvedValueOnce({ data: before })
+      .mockResolvedValueOnce({ data: after });
+    const store = storePlatforms();
+
+    const running = store.fetchPlatforms();
+    const forced = store.fetchPlatforms({ force: true });
+
+    expect(await running).toEqual(before);
+    expect(await forced).toEqual(after);
+    expect(getPlatforms).toHaveBeenCalledTimes(2);
+    expect(store.allPlatforms).toEqual(after);
+  });
+
   it("hands a second caller the failure of the load it joined", async () => {
     getPlatforms.mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
