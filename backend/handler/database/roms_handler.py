@@ -1871,10 +1871,9 @@ class DBRomsHandler(DBBaseHandler):
                 )
 
             if ranked_index:
-                visible = rom_user_visible if user_id else true()
                 window_columns += [
                     base_subquery.c.name_sort_key,
-                    case((visible, 1), else_=0).label("visible"),
+                    case((rom_user_visible, 1), else_=0).label("visible"),
                 ]
 
             group_subquery = (
@@ -1892,14 +1891,19 @@ class DBRomsHandler(DBBaseHandler):
 
             if ranked_index:
                 ranked = group_subquery.c
-                name, rom_id = ranked.name_sort_key, ranked.id
-                descending = order_dir == "desc"
                 index_rows = (
-                    select(rom_id, func.substring(name, 1, 1))
+                    select(ranked.id, func.substring(ranked.name_sort_key, 1, 1))
                     .where(ranked.row_num == 1, ranked.visible == 1)
                     .order_by(
-                        name.desc() if descending else name.asc(),
-                        rom_id.desc() if descending else rom_id.asc(),
+                        # The page query's order, so cached ids match live pages.
+                        *self._gallery_order_clauses(
+                            order_by=order_by,
+                            order_dir=order_dir,
+                            sort_column=ranked.name_sort_key,
+                            nulls_last=sort_key.nullable,
+                            search_term=filters.search_term,
+                            id_column=ranked.id,
+                        )
                     )
                 )
                 # Selects (id, letter) instead of the caller's columns.
@@ -1946,7 +1950,9 @@ class DBRomsHandler(DBBaseHandler):
         query: RomSelect,
         filters: RomFilterParams,
         *,
+        sort_key: _GallerySortKey,
         order_dir: str,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
         **filter_kwargs: Any,
     ) -> Select[*tuple[Any, ...]] | None:
@@ -1958,9 +1964,12 @@ class DBRomsHandler(DBBaseHandler):
 
         Returns:
             Rows of id and letter, plus the letter group's number on MariaDB.
-            None for an ungrouped gallery on MariaDB, which reads its lists apart.
+            None when the gallery is sorted by another key, or is ungrouped on
+            MariaDB, which reads its lists apart.
         """
-        postgres = is_postgresql(session.connection())
+        if sort_key.column is not Rom.name_sort_key:
+            return None
+        postgres = is_postgresql(session.get_bind())
         if not postgres and not filters.group_by_meta_id:
             return None
         # A search orders by relevance too, which needs the `roms` columns, and
@@ -1971,7 +1980,9 @@ class DBRomsHandler(DBBaseHandler):
         filtered = self.filter_roms(
             query=query,
             filters=filters,
+            sort_key=sort_key,
             order_dir=order_dir,
+            visibility=visibility,
             include_related=False,
             ranked_index=ranked_index,
             session=session,
@@ -2013,29 +2024,33 @@ class DBRomsHandler(DBBaseHandler):
             if cached_ids and cached_letters is not None:
                 return cached_ids, cached_letters
 
-        ids: list[int] = []
+        fetched = session.execute(rows).all()
+        ids: list[int] = [row[0] for row in fetched]
+        # Pages read a cached id list, so it is served as it is and the
+        # letters are placed along it.
+        served_ids = cached_ids or ids
+        groups: dict[int, tuple[str | None, Any]] = {
+            rom_id: (letter, rank[0] if rank else letter)
+            for rom_id, letter, *rank in fetched
+        }
         # Each letter group's label and first position.
         starts: dict[Any, tuple[str, int]] = {}
-        for position, (rom_id, letter, *rank) in enumerate(session.execute(rows).all()):
-            ids.append(rom_id)
+        for position, rom_id in enumerate(served_ids):
+            letter, group = groups.get(rom_id, (None, None))
             if letter is None:
                 continue
-            group = rank[0] if rank else letter
             label, start = starts.get(group, (letter, position))
             # The lowest spelling, so a plain letter labels its accented ones.
             starts[group] = (min(label, letter), start)
         letters = sorted(starts.values())
 
         if cache_key and version is not None:
-            # A list already cached is served as it is, and only the other stored.
             if not cached_ids:
                 _store_versioned_id_list(id_key, version, ids)
-            if cached_letters is None:
+            # Stored letters always match the stored id list.
+            if cached_letters is None or not cached_ids:
                 _store_versioned_cache(letter_key, version, letters)
-        return (
-            cached_ids or ids,
-            letters if cached_letters is None else cached_letters,
-        )
+        return served_ids, letters
 
     def search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
@@ -2053,6 +2068,7 @@ class DBRomsHandler(DBBaseHandler):
         sort_column: Any,
         nulls_last: bool,
         search_term: str | None,
+        id_column: Any = Rom.id,
     ) -> list[Any]:
         relevance_leads = self.search_relevance_leads(order_by, search_term)
         # Relevance has no direction, so its ties always run A to Z.
@@ -2069,7 +2085,7 @@ class DBRomsHandler(DBBaseHandler):
         # offset, so without a unique final key a rom can repeat in one window
         # and vanish from the next. The id follows the sort direction because a
         # mixed-direction pair forces a filesort.
-        tiebreaker = Rom.id.desc() if descending else Rom.id.asc()
+        tiebreaker = id_column.desc() if descending else id_column.asc()
 
         sort_clauses: list[Any] = [order_clause]
         phrases = self._build_search_phrases(search_term) if search_term else []

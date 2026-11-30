@@ -262,6 +262,23 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
     assert body["char_index"] == {"Z": 41}
 
 
+def test_unfiltered_index_request_reads_unscoped_tile_letters_cache(
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+):
+    """An index request serves the first-tile letters cached beside its ids."""
+    cache_key = _unscoped_key(admin_user.id, group=True)
+    _seed_rom_id_index(cache_key, [rom.id])
+    version = _filter_values_cache_version()
+    _store_versioned_cache(
+        _tile_letters_redis_key(cache_key, version), version, [["Z", 41]]
+    )
+
+    body = _get_roms(client, access_token, group_by_meta_id=True)
+
+    assert body["rom_id_index"] == [rom.id]
+    assert body["char_index"] == {"Z": 41}
+
+
 @pytest.mark.parametrize(
     ("params", "expected"),
     [

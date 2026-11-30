@@ -889,7 +889,7 @@ def get_roms(
     rom_id_index: list[int] = []
     # A name-sorted gallery that wants both lists can read them in one statement.
     index_rows = None
-    if wants_letters and with_rom_id_index and sort_key.column is Rom.name_sort_key:
+    if wants_letters and with_rom_id_index:
         index_rows = db_rom_handler.gallery_index_rows(
             unfiltered_query,
             filters,
