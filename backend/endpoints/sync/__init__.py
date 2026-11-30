@@ -7,7 +7,7 @@ from fastapi import BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import Field
 
 from decorators.auth import protected_route
-from endpoints.play_sessions import MAX_BATCH_SIZE, PlaySessionEntry, assert_batch_size
+from endpoints.play_sessions import MAX_BATCH_SIZE, PlaySessionEntry
 from endpoints.responses.base import PAGE_QUERY, BaseModel, PageParams
 from endpoints.responses.play_session import (
     PlaySessionIngestResponse,
@@ -118,7 +118,9 @@ class SyncPlaySessionEntry(PlaySessionEntry):
 class SyncCompletePayload(BaseModel):
     operations_completed: int = 0
     operations_failed: int = 0
-    play_sessions: list[SyncPlaySessionEntry] | None = None
+    play_sessions: list[SyncPlaySessionEntry] | None = Field(
+        default=None, max_length=MAX_BATCH_SIZE
+    )
 
 
 async def _notify_conflicts(
@@ -512,8 +514,7 @@ def negotiate_sync(
     responses={
         status.HTTP_400_BAD_REQUEST: {
             "description": (
-                f"The payload has more than {MAX_BATCH_SIZE} play sessions, or the"
-                " sync session is already completed, cancelled or failed."
+                "The sync session is already completed, cancelled or failed."
             )
         },
         status.HTTP_403_FORBIDDEN: {
@@ -536,7 +537,6 @@ def complete_sync_session(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
             )
-        assert_batch_size(len(payload.play_sessions))
 
     sync_session = _require_sync_session(request, session_id)
 
