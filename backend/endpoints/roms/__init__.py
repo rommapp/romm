@@ -835,18 +835,21 @@ def get_roms(
         search_term=filters.search_term,
     )
 
+    filter_kwargs: dict[str, Any] = {
+        "sort_key": sort_key,
+        "order_by": order_by,
+        "order_dir": order_dir,
+        "user_id": request.user.id,
+        "visibility": perms.rom_visibility,
+        "updated_after": updated_after,
+        "released_days": parsed_released_days,
+        "released_before_year": released_before_year,
+    }
     # Filter down the query
     query = db_rom_handler.filter_roms(
         query=unfiltered_query,
         filters=filters,
-        sort_key=sort_key,
-        order_by=order_by,
-        order_dir=order_dir,
-        user_id=request.user.id,
-        visibility=perms.rom_visibility,
-        updated_after=updated_after,
-        released_days=parsed_released_days,
-        released_before_year=released_before_year,
+        **filter_kwargs,
         # Only ids, letters and counts are selected from it; the page's rows load
         # through get_page_rows_query below.
         include_related=False,
@@ -888,20 +891,11 @@ def get_roms(
     char_index: list[tuple[str, int]] = []
     rom_id_index: list[int] = []
     # A name-sorted gallery that wants both lists can read them in one statement.
-    index_rows = None
-    if wants_letters and with_rom_id_index:
-        index_rows = db_rom_handler.gallery_index_rows(
-            unfiltered_query,
-            filters,
-            sort_key=sort_key,
-            order_by=order_by,
-            order_dir=order_dir,
-            user_id=request.user.id,
-            visibility=perms.rom_visibility,
-            updated_after=updated_after,
-            released_days=parsed_released_days,
-            released_before_year=released_before_year,
-        )
+    index_rows = (
+        db_rom_handler.gallery_index_rows(unfiltered_query, filters, **filter_kwargs)
+        if wants_letters and with_rom_id_index
+        else None
+    )
     if index_rows is not None:
         rom_id_index, char_index = db_rom_handler.get_gallery_index(
             index_rows, cache_key=sidecar_cache_key
@@ -921,7 +915,7 @@ def get_roms(
             rom_id_index = db_rom_handler.get_rom_id_index(
                 query=query, cache_key=sidecar_cache_key
             )
-    char_index_dict = {char: index for (char, index) in char_index}
+    char_index_dict = dict(char_index)
 
     # A grouped page reads its window of the list the index request cached,
     # since the live page runs the grouping window over the whole set.

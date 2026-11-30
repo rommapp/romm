@@ -2010,7 +2010,6 @@ class DBRomsHandler(DBBaseHandler):
         Args:
             rows: the statement `gallery_index_rows` built.
         """
-        version: str | None = None
         cached_ids: list[int] = []
         cached_letters: list[tuple[str, int]] | None = None
         if cache_key:
@@ -2044,7 +2043,7 @@ class DBRomsHandler(DBBaseHandler):
             starts[group] = (min(label, letter), start)
         letters = sorted(starts.values())
 
-        if cache_key and version is not None:
+        if cache_key:
             if not cached_ids:
                 _store_versioned_id_list(id_key, version, ids)
             # Stored letters always match the stored id list.
