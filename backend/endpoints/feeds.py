@@ -57,6 +57,7 @@ from models.rom import (
 from utils.archives import is_compressed_file
 from utils.datetime import format_utc
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.psn import read_pkg_content_id, read_rap_key
 from utils.router import APIRouter
 from utils.urls import rom_content_url, romfile_content_url
 
@@ -265,7 +266,11 @@ def validate_pkgi_file(file: RomFile, content_type: RomFileCategory) -> bool:
 
 
 def generate_content_id(file: RomFile) -> str:
-    """Generate content ID for a rom file"""
+    """Content ID of a rom file, read from its package header when it has one."""
+    if file.file_extension.lower() == "pkg":
+        content_id = read_pkg_content_id(fs_rom_handler.validate_path(file.full_path))
+        if content_id:
+            return content_id
     titleid_match = SONY_SERIAL_REGEX.search(file.file_name)
     if titleid_match:
         # UP9644 is our custom Publisher ID
@@ -273,15 +278,20 @@ def generate_content_id(file: RomFile) -> str:
     return f"UP9644-{file.id:09d}_00-0000000000000000"
 
 
-def get_rap_data(request: Request, rom: Rom) -> tuple[str, str]:
-    """Helper to find the .rap file for a given rom"""
-    for file in rom.files:
-        if file.file_extension.lower() == "rap":
-            rap_hash = file.sha1_hash or ""
-            rap_download_url = romfile_content_url(request, file)
-            return rap_hash, rap_download_url
+def get_rap_data(request: Request, rom: Rom, content_id: str) -> tuple[str, str]:
+    """Key and download URL of the rom's `.rap` license for `content_id`.
 
-    return "", ""
+    A license named after the content ID comes first. Otherwise a rom's only license is used.
+    """
+    raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
+    rap = next((f for f in raps if f.file_name_no_ext == content_id), None)
+    if not rap and len(raps) == 1:
+        rap = raps[0]
+    if not rap:
+        return "", ""
+
+    key = read_rap_key(fs_rom_handler.validate_path(rap.full_path)) or ""
+    return key, romfile_content_url(request, rap)
 
 
 def format_pkgj_datetime(value: datetime | None) -> str:
@@ -333,12 +343,12 @@ def pkgi_ps3_feed(
     txt_lines = []
 
     for rom in roms:
-        rap_hash, _ = get_rap_data(request, rom)
         for file in rom.files:
             if not validate_pkgi_file(file, content_type_enum):
                 continue
 
             content_id = generate_content_id(file)
+            rap_key, _ = get_rap_data(request, rom, content_id)
             download_url = romfile_content_url(request, file)
 
             # Validate the item schema
@@ -347,7 +357,7 @@ def pkgi_ps3_feed(
                 type=content_type_int,
                 name=file.file_name_no_tags,
                 description="",
-                rap=rap_hash,
+                rap=rap_key,
                 url=download_url,
                 size=file.file_size_bytes,
                 checksum=file.sha1_hash or "",
@@ -478,12 +488,12 @@ def pkgi_psp_feed(
     txt_lines = []
 
     for rom in roms:
-        rap_hash, _ = get_rap_data(request, rom)
         for file in rom.files:
             if not validate_pkgi_file(file, content_type_enum):
                 continue
 
             content_id = generate_content_id(file)
+            rap_key, _ = get_rap_data(request, rom, content_id)
             download_url = romfile_content_url(request, file)
 
             # Validate the item schema
@@ -492,7 +502,7 @@ def pkgi_psp_feed(
                 type=content_type_int,
                 name=file.file_name_no_tags,
                 description="",
-                rap=rap_hash,
+                rap=rap_key,
                 url=download_url,
                 size=file.file_size_bytes,
                 checksum=file.sha1_hash or "",
@@ -761,13 +771,13 @@ def pkgj_psp_games_feed(request: Request) -> Response:
     )
 
     for rom in roms:
-        rap_hash, rap_download_url = get_rap_data(request, rom)
         for file in rom.files:
             if not validate_pkgi_file(file, RomFileCategory.GAME):
                 continue
 
             download_url = romfile_content_url(request, file)
             content_id = generate_content_id(file)
+            rap_key, rap_download_url = get_rap_data(request, rom, content_id)
             last_modified = format_pkgj_datetime(file.updated_at)
 
             pkgj_item = PkgjPSPGamesItemSchema(
@@ -778,7 +788,7 @@ def pkgj_psp_games_feed(request: Request) -> Response:
                 download_link=download_url,
                 content_id=content_id,
                 last_modified=last_modified,
-                rap=rap_hash,
+                rap=rap_key,
                 download_rap_file=rap_download_url,
                 file_size=file.file_size_bytes,
                 sha_256=file.sha1_hash or "",
@@ -831,13 +841,13 @@ def pkgj_psp_dlcs_feed(request: Request) -> Response:
     )
 
     for rom in roms:
-        rap_hash, rap_download_url = get_rap_data(request, rom)
         for file in rom.files:
             if not validate_pkgi_file(file, RomFileCategory.DLC):
                 continue
 
             download_url = romfile_content_url(request, file)
             content_id = generate_content_id(file)
+            rap_key, rap_download_url = get_rap_data(request, rom, content_id)
             last_modified = format_pkgj_datetime(file.updated_at)
 
             pkgj_item = PkgjPSPDlcsItemSchema(
@@ -847,7 +857,7 @@ def pkgj_psp_dlcs_feed(request: Request) -> Response:
                 download_link=download_url,
                 content_id=content_id,
                 last_modified=last_modified,
-                rap=rap_hash,
+                rap=rap_key,
                 download_rap_file=rap_download_url,
                 file_size=file.file_size_bytes,
                 sha_256=file.sha1_hash or "",
