@@ -72,7 +72,7 @@ from utils.filesystem import (
 )
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
-from utils.psn import read_pkg_content_id, read_rap_key
+from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
@@ -1539,10 +1539,16 @@ class FSRomsHandler(FSHandler):
         return read_pkg_content_id(self.validate_path(rom_file.full_path))
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
-        """The `.rap` license named after `content_id` (or the rom's only one) and its hex key."""
+        """The `.rap` named after `content_id` (or the rom's only one, if not named after another) and its hex key."""
         raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
-        rap = next((f for f in raps if f.file_name_no_ext == content_id), None)
-        if not rap and len(raps) == 1:
+        content_id = content_id.upper()
+        rap = next((f for f in raps if f.file_name_no_ext.upper() == content_id), None)
+        # A license named after another content ID holds that content's key
+        if (
+            not rap
+            and len(raps) == 1
+            and not CONTENT_ID_REGEX.match(raps[0].file_name_no_ext.upper())
+        ):
             rap = raps[0]
         if not rap:
             return None

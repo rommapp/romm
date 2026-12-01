@@ -14,6 +14,7 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from tests._zipfile_shim import reload_zipfile
+from tests.factories import make_pkg_header
 
 from adapters.services.sigil import SigilExtractionResult
 from config import LIBRARY_BASE_PATH
@@ -4022,16 +4023,17 @@ def _psn_rom(base: Path, files: dict[str, bytes]) -> Rom:
 
 
 def test_read_package_content_id(psn_handler: FSRomsHandler):
-    header = bytearray(0xC0)
-    header[:4] = b"\x7fPKG"
-    header[0x30 : 0x30 + len(FLOW_CONTENT_ID)] = FLOW_CONTENT_ID.encode()
-    rom = _psn_rom(psn_handler.base_path, {"Flow.pkg": bytes(header)})
+    rom = _psn_rom(
+        psn_handler.base_path, {"Flow.pkg": make_pkg_header(FLOW_CONTENT_ID)}
+    )
 
     assert psn_handler.read_package_content_id(rom.files[0]) == FLOW_CONTENT_ID
 
 
 def test_read_package_content_id_skips_other_files(psn_handler: FSRomsHandler):
-    rom = _psn_rom(psn_handler.base_path, {"Flow.zip": b"\x7fPKG"})
+    rom = _psn_rom(
+        psn_handler.base_path, {"Flow.zip": make_pkg_header(FLOW_CONTENT_ID)}
+    )
 
     assert psn_handler.read_package_content_id(rom.files[0]) is None
 
@@ -4060,6 +4062,31 @@ def test_find_rap_license_uses_an_only_license(psn_handler: FSRomsHandler):
 
     assert found is not None
     assert found[0].file_name == "license.rap"
+
+
+def test_find_rap_license_matches_names_in_any_case(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path,
+        {
+            f"{FLOW_CONTENT_ID.lower()}.rap": bytes(range(16)),
+            "license.rap": bytes(16),
+        },
+    )
+
+    found = psn_handler.find_rap_license(rom, FLOW_CONTENT_ID)
+
+    assert found is not None
+    assert found[0].file_name == f"{FLOW_CONTENT_ID.lower()}.rap"
+
+
+def test_find_rap_license_skips_an_only_license_of_other_content(
+    psn_handler: FSRomsHandler,
+):
+    rom = _psn_rom(
+        psn_handler.base_path, {"UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16)}
+    )
+
+    assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None
 
 
 def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler):

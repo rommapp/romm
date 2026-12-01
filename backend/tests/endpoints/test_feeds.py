@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
-from tests.factories import make_rom
+from tests.factories import make_pkg_header, make_rom
 from tests.timezones import local_timezone
 
 from endpoints.feeds import format_release_date
@@ -240,11 +240,8 @@ def test_pkgi_ps3_feed_reads_content_id_and_rap_key(
     rom_dir = tmp_path / rom.full_path
     rom_dir.mkdir(parents=True)
 
-    header = bytearray(0xC0)
-    header[:4] = b"\x7fPKG"
-    header[0x30 : 0x30 + len(content_id)] = content_id.encode()
     files = {
-        "Flow.pkg": bytes(header),
+        "Flow.pkg": make_pkg_header(content_id),
         f"{content_id}.rap": bytes(range(16)),
         "UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16),
     }
