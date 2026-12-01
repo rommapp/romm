@@ -80,6 +80,7 @@ SENSITIVE_KEYS: Final = {
     "sspassword",
     "devid",
     "devpassword",
+    "token",
     "y",
 }
 SENSITIVE_KEYS_REGEX: Final = re.compile(
