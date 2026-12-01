@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // RecentAchievementCard: one freshly unlocked RetroAchievements badge on Home.
-// The art is the badge. The small mark is the game's ImageIcon, and it is
-// the piece that morphs into the achievements page, same as a platform icon.
+// The art is the badge, the small mark is the game's ImageIcon, and clicking
+// it opens that game's achievements tab.
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
-import { useViewTransition } from "@/composables/useViewTransition";
 import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RImage, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
@@ -27,9 +26,7 @@ const props = defineProps<{ item: RecentAchievementItem }>();
 
 const router = useRouter();
 const setBgArt = useBackgroundArt();
-const { morphTransition } = useViewTransition();
 const { toWebp } = useWebpSupport();
-const gameIconEl = ref<HTMLElement | null>(null);
 const badgeBroken = ref(false);
 const useRemoteBadge = ref(false);
 const iconBroken = ref(false);
@@ -65,18 +62,11 @@ function onHighlight() {
 }
 
 function open() {
-  const go = async () => {
-    await router.push({
-      name: ROUTES.ACHIEVEMENTS,
-      query: { rom: String(props.item.romId) },
-    });
-  };
-  const icon = gameIconEl.value;
-  if (icon) {
-    morphTransition({ el: icon, name: `ach-icon-${props.item.romId}` }, go);
-    return;
-  }
-  void go();
+  void router.push({
+    name: ROUTES.ROM,
+    params: { rom: props.item.romId },
+    query: { tab: "achievements" },
+  });
 }
 </script>
 
@@ -105,7 +95,7 @@ function open() {
           </template>
         </RImage>
       </span>
-      <span v-if="showGameIcon" ref="gameIconEl" class="r-ach-card__game-icon">
+      <span v-if="showGameIcon" class="r-ach-card__game-icon">
         <RImage
           :src="item.gameIconUrl ?? ''"
           alt=""
