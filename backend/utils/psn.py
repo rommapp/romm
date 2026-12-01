@@ -27,7 +27,8 @@ def read_pkg_content_id(path: Path) -> str | None:
 def read_rap_key(path: Path) -> str | None:
     """The 16-byte key of a `.rap` license as uppercase hex, or None."""
     try:
-        data = path.read_bytes()
+        with path.open("rb") as f:
+            data = f.read(RAP_SIZE + 1)
     except OSError:
         return None
     return data.hex().upper() if len(data) == RAP_SIZE else None

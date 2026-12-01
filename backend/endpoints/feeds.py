@@ -57,7 +57,6 @@ from models.rom import (
 from utils.archives import is_compressed_file
 from utils.datetime import format_utc
 from utils.platform_slugs import UniversalPlatformSlug as UPS
-from utils.psn import read_pkg_content_id, read_rap_key
 from utils.router import APIRouter
 from utils.urls import rom_content_url, romfile_content_url
 
@@ -267,10 +266,9 @@ def validate_pkgi_file(file: RomFile, content_type: RomFileCategory) -> bool:
 
 def generate_content_id(file: RomFile) -> str:
     """Content ID of a rom file, read from its package header when it has one."""
-    if file.file_extension.lower() == "pkg":
-        content_id = read_pkg_content_id(fs_rom_handler.validate_path(file.full_path))
-        if content_id:
-            return content_id
+    content_id = fs_rom_handler.read_package_content_id(file)
+    if content_id:
+        return content_id
     titleid_match = SONY_SERIAL_REGEX.search(file.file_name)
     if titleid_match:
         # UP9644 is our custom Publisher ID
@@ -279,18 +277,11 @@ def generate_content_id(file: RomFile) -> str:
 
 
 def get_rap_data(request: Request, rom: Rom, content_id: str) -> tuple[str, str]:
-    """Key and download URL of the rom's `.rap` license for `content_id`.
-
-    A license named after the content ID comes first. Otherwise a rom's only license is used.
-    """
-    raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
-    rap = next((f for f in raps if f.file_name_no_ext == content_id), None)
-    if not rap and len(raps) == 1:
-        rap = raps[0]
-    if not rap:
+    """Key and download URL of the rom's `.rap` license for `content_id`."""
+    license_file = fs_rom_handler.find_rap_license(rom, content_id)
+    if not license_file:
         return "", ""
-
-    key = read_rap_key(fs_rom_handler.validate_path(rap.full_path)) or ""
+    rap, key = license_file
     return key, romfile_content_url(request, rap)
 
 

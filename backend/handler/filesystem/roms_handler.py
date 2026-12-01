@@ -72,6 +72,7 @@ from utils.filesystem import (
 )
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.psn import read_pkg_content_id, read_rap_key
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
@@ -1530,6 +1531,22 @@ class FSRomsHandler(FSHandler):
 
         log.info(f"Embedded Switch title id: renamed {name} to {new_name}")
         return new_name
+
+    def read_package_content_id(self, rom_file: RomFile) -> str | None:
+        """Content ID in the header of a PlayStation `.pkg` file, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
+        """The `.rap` license named after `content_id` (or the rom's only one) and its hex key."""
+        raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
+        rap = next((f for f in raps if f.file_name_no_ext == content_id), None)
+        if not rap and len(raps) == 1:
+            rap = raps[0]
+        if not rap:
+            return None
+        return rap, read_rap_key(self.validate_path(rap.full_path)) or ""
 
     def get_pico8_cover_url(
         self, platform_slug: str, fs_name: str, fs_path: str
