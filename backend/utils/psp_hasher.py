@@ -62,9 +62,18 @@ def _inflate(raw: bytes, max_size: int) -> bytes:
     raw first and fall back to header auto-detection.
     """
     try:
-        return zlib.decompressobj(-zlib.MAX_WBITS).decompress(raw, max_size)
+        return _inflate_capped(raw, -zlib.MAX_WBITS, max_size)
     except zlib.error:
-        return zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(raw, max_size)
+        return _inflate_capped(raw, zlib.MAX_WBITS | 32, max_size)
+
+
+def _inflate_capped(raw: bytes, wbits: int, max_size: int) -> bytes:
+    decompressor = zlib.decompressobj(wbits)
+    out = decompressor.decompress(raw, max_size)
+    # A stream that ends early would otherwise hash a partial block.
+    if not decompressor.eof and len(out) < max_size:
+        raise zlib.error("incomplete or truncated stream")
+    return out
 
 
 def _lz4_decompress_block(src: bytes, max_size: int) -> bytes:

@@ -276,6 +276,16 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == ""
 
+    def test_rejects_out_of_order_index_entries(self, tmp_path, psp_files):
+        param_sfo, eboot_bin, _ = psp_files
+        container = bytearray(build_ciso(build_psp_iso(param_sfo, eboot_bin)))
+        # Entry 17 ends block 16, which holds the primary volume descriptor.
+        struct.pack_into("<I", container, 24 + 17 * 4, 0)
+        path = tmp_path / "game.cso"
+        path.write_bytes(bytes(container))
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
 
 class TestInflate:
     def test_output_stops_at_max_size(self):
@@ -286,6 +296,14 @@ class TestInflate:
 
     def test_reads_a_zlib_wrapped_block(self):
         assert _inflate(zlib.compress(b"PSP" * 100), 2048) == b"PSP" * 100
+
+    @pytest.mark.parametrize("wbits", [-zlib.MAX_WBITS, zlib.MAX_WBITS])
+    def test_rejects_a_truncated_stream(self, wbits):
+        compressor = zlib.compressobj(9, zlib.DEFLATED, wbits)
+        stream = compressor.compress(bytes(range(256)) * 8) + compressor.flush()
+
+        with pytest.raises(zlib.error):
+            _inflate(stream[: len(stream) // 2], 2048)
 
 
 class TestLz4DecompressBlock:
