@@ -1492,7 +1492,10 @@ class DBRomsHandler(DBBaseHandler):
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
             else:
-                status_filters.append(RomUser.status == selected_status)
+                # A comparison with NULL stays NULL when negated for "none".
+                status_filters.append(
+                    and_(RomUser.status.is_not(None), RomUser.status == selected_status)
+                )
 
         comb = and_ if filters.statuses_logic == "all" else or_
         condition = comb(*status_filters)
