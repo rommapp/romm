@@ -200,8 +200,9 @@ export function installScanLifecycle() {
     scanningStore.setScanStats(stats);
     scanningStore.setScanning(false);
     // Reconcile against the backend once the scan settles: pick up anything
-    // the live updates missed and correct rom_counts that drifted.
-    void platformsStore.fetchPlatforms();
+    // the live updates missed and correct rom_counts that drifted. A load
+    // already running may predate the scan, so this one starts after it.
+    void platformsStore.fetchPlatforms({ force: true });
     void collectionsStore.refreshVirtualCollections();
     if (!startedHere) return;
     emitter?.emit("snackbarShow", {

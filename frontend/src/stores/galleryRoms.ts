@@ -15,6 +15,7 @@
 //   - selection state (`stores/gallerySelection`).
 import axios from "axios";
 import { defineStore } from "pinia";
+import { nextTick } from "vue";
 import type { RomFiltersDict, SimpleRomSchema } from "@/__generated__/";
 import type { CustomLimitOffsetPage_SimpleRomSchema_ as GetRomsResponse } from "@/__generated__/models/CustomLimitOffsetPage_SimpleRomSchema_";
 import { useUISettings } from "@/composables/useUISettings";
@@ -256,6 +257,8 @@ interface State {
   // resolves: view shows a skeleton hero/skeleton rows during this
   // phase.
   initialFetching: boolean;
+  /** True while the first fetch waits for the platform list to load. */
+  awaitingPlatforms: boolean;
   // True once the bootstrap or the first window set `total`, `charIndex` and
   // `romIdIndex`. Gates the bootstrap dedup, since a bootstrap loads no window.
   metadataLoaded: boolean;
@@ -296,6 +299,7 @@ const defaults = (): State => ({
   pendingWindows: new Set(),
   failedWindows: new Set(),
   initialFetching: false,
+  awaitingPlatforms: false,
   metadataLoaded: false,
   filterValuesScopeKey: null,
   filterValuesStale: false,
@@ -414,11 +418,24 @@ export default defineStore("v2GalleryRoms", {
       this.pendingWindows = new Set();
       this.failedWindows = new Set();
       this.initialFetching = false;
+      this.awaitingPlatforms = false;
       this.metadataLoaded = false;
       this.filterValuesStale = true;
       this.selectingAll = false;
       this.refreshing = false;
       this.relevanceLed = false;
+    },
+
+    /** Keep the gallery loading until the platform list has loaded, so the
+     * platforms in a link apply before the first fetch. A failed load ends the wait. */
+    async awaitPlatforms() {
+      const platformsStore = storePlatforms();
+      if (platformsStore.allPlatforms.length > 0) return;
+      this.awaitingPlatforms = true;
+      await platformsStore.fetchPlatforms().catch(() => {});
+      // Lets the platform filter from the URL apply, which starts the fetch.
+      await nextTick();
+      this.awaitingPlatforms = false;
     },
 
     /** Drop the loaded windows but keep the gallery context. */
