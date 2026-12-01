@@ -2435,8 +2435,10 @@ class TestPostScanRecommendations:
 
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        assert patched.emit.await_args.args[0] == "scan:done"
-        assert patched.emit.await_args.kwargs["room"] == AUTHENTICATED_ROOM
+        emitted = patched.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:done"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
 
 
 class TestPostScanIdentityKeyStatistics:
@@ -3257,8 +3259,10 @@ class TestIdentifyRomFiles:
         )
         identify_harness.db.get_rom_simple.assert_called_once_with(rom.id)
         socket_manager.emit.assert_awaited_once()
-        assert socket_manager.emit.await_args.args[0] == "scan:scanning_rom"
-        assert socket_manager.emit.await_args.kwargs["room"] == AUTHENTICATED_ROOM
+        emitted = socket_manager.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:scanning_rom"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
 
     async def test_a_passed_config_is_not_reloaded(self, identify_harness):
         rom = identify_harness.existing_rom()
