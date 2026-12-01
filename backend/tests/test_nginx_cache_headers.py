@@ -218,7 +218,6 @@ ROOT_REVALIDATING_URLS = [
     "/library",  # SPA route -> index.html
     "/favicon.ico",
     "/favicon.svg",
-    "/site.webmanifest",
     "/manifest.webmanifest",
     "/sw.js",
     "/apple-touch-icon.png",
