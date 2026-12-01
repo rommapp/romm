@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,8 +17,9 @@ from adapters.services.rom_converto import (
     rom_converto_service,
 )
 from adapters.services.sigil import (
-    SIGIL_PLATFORM_SLUGS,
+    SIGIL_EXTRACT_PLATFORM_SLUGS,
     SWITCH_PLATFORM_SLUGS,
+    UNREADABLE_ARCHIVE_SUFFIXES,
     SigilExtractionResult,
     SigilService,
 )
@@ -251,6 +252,18 @@ TRANSLATION_TAG_REGEX = re.compile(
 # The regional variant that opens a GoodTools patch ("-BR" in "T+Pt-BR1.1_Grp").
 TRANSLATION_VARIANT_REGEX = re.compile(r"^-([a-z]{2})(?![a-z])", re.I)
 
+# TOSEC joins two-letter country or language codes with hyphens ("(EU-US)",
+# "(en-fr)"). Single letters stay out: "(SW-R)" is a TOSEC copyright status.
+TOSEC_COMPOUND_TAG_REGEX = re.compile(r"^[a-z]{2}(?:-[a-z]{2})+$", re.I)
+
+
+def _resolve_every(
+    parts: Sequence[str], resolve: Callable[[str], str | None]
+) -> list[str]:
+    """Resolve every part, or return nothing if any part is unrecognized."""
+    resolved = [name for part in parts if (name := resolve(part))]
+    return resolved if len(resolved) == len(parts) else []
+
 
 @dataclass(frozen=True)
 class ParsedTags:
@@ -349,6 +362,23 @@ def _top_level_changed(
     return any(key[0] == rel_rom_dir and key not in seen for key in existing_by_key)
 
 
+def _arcade_set_archive(
+    entries: Sequence[DirEntry], rom_dir: Path, set_name: str
+) -> Path | None:
+    """Return the top-level archive named after the set, or the largest archive if no name matches.
+
+    The name comes first because a BIOS or parent set kept beside it can be larger.
+    """
+    archives = [
+        (st.st_size, Path(f_path, file_name))
+        for f_path, file_name, st in entries
+        if f_path == rom_dir and file_name.lower().endswith(COMPRESSED_FILE_SUFFIXES)
+    ]
+    named = [a for a in archives if a[1].stem.lower() == set_name.lower()]
+    picked = max(named or archives, key=lambda a: a[0], default=None)
+    return picked[1] if picked else None
+
+
 # File categories that never hold a ROM binary, so sigil has nothing to read.
 NON_BINARY_FILE_CATEGORIES: Final = DOCUMENT_CATEGORIES | {
     RomFileCategory.SOUNDTRACK,
@@ -377,7 +407,7 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     """Whether sigil can read a title id from this file."""
     name = path.name.lower()
     return (
-        not name.endswith(COMPRESSED_FILE_SUFFIXES)
+        not name.endswith(UNREADABLE_ARCHIVE_SUFFIXES)
         and not name.endswith(SIDECAR_FILE_SUFFIXES)
         and category not in NON_BINARY_FILE_CATEGORIES
     )
@@ -403,11 +433,12 @@ class _TitleIdSource:
         """
         return self.path.parent, compute_name_sort_key(self.path.name), self.path.name
 
-
-def _rom_file_order(rom_file: RomFile) -> tuple[Path, str, str]:
-    """`_TitleIdSource.order` for a row, so a multi-disc ROM falls back to its first disc."""
-    name = rom_file.file_name
-    return Path(rom_file.file_path), compute_name_sort_key(name), name
+    def is_disc_of_set(self, first_disc: "_TitleIdSource") -> bool:
+        """Whether this file sits beside the set's first disc in the same format."""
+        return (
+            self.path.parent == first_disc.path.parent
+            and self.path.suffix.lower() == first_disc.path.suffix.lower()
+        )
 
 
 # Exclusion patterns holding one of these need fnmatch; the rest match literally.
@@ -431,8 +462,13 @@ def _rom_level_identity(
     """The rom's identity: sigil's extraction (holding rom-converto's id where it read one), else rom-converto's file ids."""
     is_switch = platform_slug in SWITCH_PLATFORM_SLUGS
     if extractions:
+        # Off Switch every disc of a set is read, and disc 1 names the game.
         chosen = next(
-            (e for e in extractions if switch.is_base_title_id(e.title_id)),
+            (
+                e
+                for e in extractions
+                if is_switch and switch.is_base_title_id(e.title_id)
+            ),
             extractions[0],
         )
         return switch.normalize_identity(
@@ -445,7 +481,9 @@ def _rom_level_identity(
         )
 
     title_ids = [
-        f.title_id for f in sorted(rom_files, key=_rom_file_order) if f.title_id
+        f.title_id
+        for f in sorted(rom_files, key=lambda f: f.listing_order)
+        if f.title_id
     ]
     title_id = next(
         (t for t in title_ids if is_switch and switch.is_base_title_id(t)),
@@ -569,6 +607,23 @@ class FSRomsHandler(FSHandler):
             revision_match = REVISION_TAG_REGEX.match(raw_tag)
             if revision_match:
                 revision = revision_match[1] or revision_match[2] or ""
+                continue
+
+            # Same precedence as a single tag, so "Nl-No" reads as languages.
+            # Unknown compounds stay intact rather than yielding a partial match.
+            if TOSEC_COMPOUND_TAG_REGEX.match(raw_tag):
+                parts = raw_tag.split("-")
+                for resolve, target in (
+                    (REGIONS_BY_SHORTCODE.get, regions),
+                    (LANGUAGES_BY_SHORTCODE.get, languages),
+                    (normalize_region, regions),
+                    (normalize_language, languages),
+                ):
+                    if resolved := _resolve_every(parts, resolve):
+                        target.extend(resolved)
+                        break
+                else:
+                    other_tags.append(raw_tag)
                 continue
 
             # Anything else
@@ -759,6 +814,7 @@ class FSRomsHandler(FSHandler):
         *,
         existing_files: Sequence[RomFile] | None = None,
         reuse_title_ids: bool = False,
+        rom_hashes: bool = True,
         cnfg: Config | None = None,
     ) -> ParsedRomFiles:
         """Build the ROM's file rows from disk.
@@ -770,9 +826,11 @@ class FSRomsHandler(FSHandler):
                 are only recomputed when a top-level file changed.
             reuse_title_ids: Keep the stored identity, without a parse, when no
                 file changed and sigil already read the ROM.
+            rom_hashes: False keeps a folder ROM's stored ROM-level hashes even
+                when its top level changed, so unchanged files are not reread.
             cnfg: The config to read, so a scan can load it once.
         """
-        from adapters.services.rahasher import RAHasherService
+        from adapters.services.rahasher import ARCADE_RA_ID, RAHasherService
         from handler.metadata import meta_ra_handler
 
         # The rom's stored directory is the source of truth for its location, so
@@ -789,7 +847,9 @@ class FSRomsHandler(FSHandler):
 
         # Title id extraction is independent of hashing support: it covers
         # non-hashable platforms like Switch.
-        sigil_platform = extract_title_ids and rom.platform_slug in SIGIL_PLATFORM_SLUGS
+        sigil_platform = (
+            extract_title_ids and rom.platform_slug in SIGIL_EXTRACT_PLATFORM_SLUGS
+        )
         is_switch = rom.platform_slug in SWITCH_PLATFORM_SLUGS
         # rom-converto reads new or changed files' title ids even when sigil
         # extraction is skipped; sigil owns save targets.
@@ -804,16 +864,22 @@ class FSRomsHandler(FSHandler):
 
         def _record_title_id_source(path: Path, rom_file: RomFile) -> None:
             """Queue a file for extraction when sigil can read a title id from it."""
-            if sigil_platform and _may_hold_title_id(path, rom_file.category):
+            if (
+                sigil_platform
+                and _may_hold_title_id(path, rom_file.category)
+                and not rom_file.n64_md5
+            ):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
-        async def _extract_title_id(source: _TitleIdSource) -> None:
+        async def _extract_title_id(source: _TitleIdSource) -> bool:
             """Read the source's title id, recording it and any category it settles."""
             extraction = await sigil_service.extract_title_id(
                 rom.platform_slug, str(source.path)
             )
             if extraction is None:
-                return
+                return False
+            for column, value in extraction.file_columns().items():
+                setattr(source.rom_file, column, value)
             if source.rom_file.title_id and source.rom_file.converto_read_at:
                 # rom-converto's id wins; sigil keeps its save target and content type.
                 extraction = replace(
@@ -844,6 +910,7 @@ class FSRomsHandler(FSHandler):
                         is_rom_level=not is_multi_part,
                     )
                 )
+            return True
 
         existing_by_key: Mapping[RomFileKey, RomFile] | None = (
             {rom_file_key(f): f for f in existing_files}
@@ -870,25 +937,36 @@ class FSRomsHandler(FSHandler):
                 top_level_changed = _top_level_changed(
                     entries, rom_dir, rel_rom_dir, existing_by_key, hashable_platform
                 )
+            if not rom_hashes:
+                top_level_changed = False
+                rom_md5_h = rom_sha1_h = None
 
             # Calculate the RA hash if the platform has a slug that matches a known RA slug
             if calculate_hashes and top_level_changed:
                 ra_platform = meta_ra_handler.get_platform(rom.platform_slug)
                 if ra_platform and ra_platform["ra_id"]:
+                    # Arcade is hashed by the set's name, which its archive carries. The
+                    # CHD beside it is named after the disc.
+                    set_archive = (
+                        _arcade_set_archive(entries, rom_dir, rom.fs_name)
+                        if ra_platform["ra_id"] == ARCADE_RA_ID
+                        else None
+                    )
                     # RAHasher can't process CHD files via the /* wildcard and instead expects
-                    # track files (bin/cue/etc.). For CHD-only folders, find the largest
-                    # CHD and pass it directly, matching single-file CHD behaviour.
+                    # track files (bin/cue/etc.). For a folder holding a CHD, pass the largest
+                    # one directly, matching single-file CHD behaviour.
                     top_level_chds = [
                         (st.st_size, Path(f_path, file_name))
                         for f_path, file_name, st in entries
                         if f_path == rom_dir and is_chd_file(Path(f_path, file_name))
                     ]
                     largest_chd = max(top_level_chds, key=lambda c: c[0], default=None)
-                    ra_path = (
-                        str(largest_chd[1])
-                        if largest_chd
-                        else f"{abs_fs_path}/{rom.fs_name}/*"
-                    )
+                    if set_archive is not None:
+                        ra_path = str(set_archive)
+                    elif largest_chd:
+                        ra_path = str(largest_chd[1])
+                    else:
+                        ra_path = f"{abs_fs_path}/{rom.fs_name}/*"
                     rom_ra_h = await RAHasherService().calculate_hash(
                         ra_platform,
                         ra_path,
@@ -1047,14 +1125,12 @@ class FSRomsHandler(FSHandler):
 
             if members:
                 rom_md5_h, rom_sha1_h = archive_md5_h, archive_sha1_h
-                rom_files.append(
-                    self._build_rom_file(
-                        rom=rom,
-                        rom_path=Path(rel_roms_path),
-                        file_name=rom.fs_name,
-                        file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
-                        archive_members=members,
-                    )
+                rom_file = self._build_rom_file(
+                    rom=rom,
+                    rom_path=Path(rel_roms_path),
+                    file_name=rom.fs_name,
+                    file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
+                    archive_members=members,
                 )
             else:
                 # Empty, malformed, unreadable, or all-excluded archive: hash the archive
@@ -1072,14 +1148,14 @@ class FSRomsHandler(FSHandler):
                     return crc
 
                 rom_crc_c = await asyncio.to_thread(_hash_raw_archive, rom_crc_c)
-                rom_files.append(
-                    self._build_rom_file(
-                        rom=rom,
-                        rom_path=Path(rel_roms_path),
-                        file_name=rom.fs_name,
-                        file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
-                    )
+                rom_file = self._build_rom_file(
+                    rom=rom,
+                    rom_path=Path(rel_roms_path),
+                    file_name=rom.fs_name,
+                    file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
                 )
+            rom_files.append(rom_file)
+            _record_title_id_source(rom_dir, rom_file)
         else:
             if hashable_platform:
                 crc_c, _, md5_h, _, sha1_h, _, chd_sha1_hash = await asyncio.to_thread(
@@ -1156,12 +1232,16 @@ class FSRomsHandler(FSHandler):
             )
         )
         if not reuse_title_ids:
-            # Listings come in no fixed order; a ROM is identified by its first
-            # disc, and only Switch reads past it for each file's content type.
+            # A ROM is identified by its first disc. Switch reads every file for
+            # its content type; elsewhere only the rest of the first disc's set.
+            first_disc: _TitleIdSource | None = None
             for source in sorted(title_id_sources, key=_TitleIdSource.order):
-                await _extract_title_id(source)
-                if sigil_extractions and not is_switch:
-                    break
+                if first_disc is not None and not (
+                    is_switch or source.is_disc_of_set(first_disc)
+                ):
+                    continue
+                if await _extract_title_id(source) and first_disc is None:
+                    first_disc = source
         # Only sigil settles a Switch file's content type, so a reused row keeps
         # the stored one unless this pass read a new one.
         if is_switch:

@@ -7,9 +7,12 @@ from fastapi.responses import FileResponse, Response
 
 from decorators.auth import protected_route
 from endpoints.responses.assets import ScreenshotSchema
-from exceptions.endpoint_exceptions import RomNotFoundInDatabaseException
 from handler.auth.constants import Scope
-from handler.auth.dependencies import assert_rom_visible, owned_rom_asset_or_404
+from handler.auth.dependencies import (
+    assert_rom_visible,
+    owned_rom_asset_or_404,
+    visible_rom_or_404,
+)
 from handler.database import db_rom_handler, db_screenshot_handler
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import build_asset_file_response
@@ -21,7 +24,7 @@ from utils.media_types import (
     SCREENSHOT_UPLOAD_EXTENSIONS,
     is_allowed_screenshot_upload,
 )
-from utils.router import APIRouter
+from utils.router import APIRouter, RomIdQuery
 from utils.uploads import check_asset_upload_size, sanitize_asset_filename
 
 router = APIRouter(
@@ -32,10 +35,28 @@ router = APIRouter(
 SCREENSHOT_FILE_UPLOAD = File(..., description="Screenshot file to upload.")
 
 
-@protected_route(router.post, "", [Scope.ASSETS_WRITE])
+@protected_route(
+    router.post,
+    "",
+    [Scope.ASSETS_WRITE],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": (
+                "The screenshot file has no name, its name is not valid, or it is"
+                " not a supported image type."
+            )
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID."
+        },
+        status.HTTP_413_CONTENT_TOO_LARGE: {
+            "description": "The screenshot is larger than the server allows."
+        },
+    },
+)
 async def add_screenshot(
     request: Request,
-    rom_id: int,
+    rom_id: RomIdQuery,
     screenshotFile: UploadFile = SCREENSHOT_FILE_UPLOAD,
 ) -> ScreenshotSchema:
     """Upload a per-user gallery screenshot for a ROM.
@@ -46,11 +67,7 @@ async def add_screenshot(
     """
     check_asset_upload_size(screenshotFile, "Screenshot file")
 
-    rom = db_rom_handler.get_rom(id=rom_id)
-    if not rom:
-        raise RomNotFoundInDatabaseException(rom_id)
-
-    assert_rom_visible(request, rom)
+    rom = visible_rom_or_404(request, db_rom_handler.get_rom(id=rom_id), rom_id)
 
     current_user = request.user
     log.info(f"Uploading screenshot to {hl(str(rom.name), color=BLUE)}")
@@ -121,7 +138,14 @@ async def add_screenshot(
     router.get,
     "/{id}/content",
     [Scope.ASSETS_READ],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": (
+                "No screenshot the caller can read has this ID, or the screenshot's"
+                " file is missing."
+            )
+        }
+    },
 )
 def download_screenshot(
     request: Request,
@@ -163,12 +187,19 @@ def download_screenshot(
     router.put,
     "/{id}",
     [Scope.ASSETS_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The caller has no screenshot with this ID that it can see."
+        }
+    },
 )
 async def update_screenshot(
     request: Request,
     id: Annotated[int, PathVar(description="Screenshot internal id.", ge=1)],
-    is_public: Annotated[bool, Body(embed=True)],
+    is_public: Annotated[
+        bool,
+        Body(embed=True),
+    ],
 ) -> ScreenshotSchema:
     """Toggle a gallery screenshot's public/private visibility (owner only)."""
     owned_rom_asset_or_404(
@@ -183,7 +214,11 @@ async def update_screenshot(
     router.delete,
     "/{id}",
     [Scope.ASSETS_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The caller has no screenshot with this ID that it can see."
+        }
+    },
 )
 async def delete_screenshot(
     request: Request,

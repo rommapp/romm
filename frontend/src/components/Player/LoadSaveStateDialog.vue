@@ -15,6 +15,7 @@ import { RDialog, RSegmentedControl } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import type { Asset, AssetType } from "@/utils/assets";
+import { ownChannelLabels } from "@/utils/snapshots";
 
 defineOptions({ inheritAttrs: false });
 
@@ -74,7 +75,6 @@ function closeDialog() {
 <template>
   <RDialog
     v-bind="$attrs"
-    id="load-save-state-dialog"
     v-model="show"
     icon="mdi-folder-open-outline"
     scroll-content
@@ -103,6 +103,7 @@ function closeDialog() {
         :assets="saves"
         type="save"
         :scrollable="false"
+        :channel-labels="ownChannelLabels(rom?.user_channels ?? [])"
         @select="onSelect"
       />
       <AssetStrip

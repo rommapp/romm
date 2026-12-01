@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import AsyncExitStack, contextmanager
 from dataclasses import dataclass
@@ -94,7 +95,7 @@ from handler.scan_jobs import (
     get_running_scan_job,
     get_scheduled_scan_jobs,
 )
-from handler.socket_handler import socket_handler
+from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
 from logger.formatter import BLUE, LIGHTYELLOW
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -190,7 +191,9 @@ def report_scan_failure(
     started_by_user_id = (get_job_kwargs(job) or {}).get("started_by_user_id")
 
     async def report() -> None:
-        await _get_socket_manager().emit("scan:done_ko", reason)
+        await _get_socket_manager().emit(
+            "scan:done_ko", reason, room=AUTHENTICATED_ROOM
+        )
         await notify_scan_end(started_by_user_id, reason)
 
     record(
@@ -268,7 +271,7 @@ class ScanStats:
         self._published_at = now
         stats = self.to_dict()
         update_job_meta({"scan_stats": stats})
-        await socket_manager.emit("scan:update_stats", stats)
+        await socket_manager.emit("scan:update_stats", stats, room=AUTHENTICATED_ROOM)
 
     async def update(
         self, socket_manager: socketio.AsyncRedisManager, **kwargs: int
@@ -622,6 +625,17 @@ async def _rebuild_rom_files(
 # 3. Create a new ROM entry if it doesn't exist
 # 4. Build the ROM files and calculate the hashes
 # 4. Scan the ROM and update its metadata
+def _reassociation_match(match: Rom, parsed: ParsedRomFiles) -> str:
+    """Name the identity `get_matching_missing_rom` matched, checked in its order."""
+    hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
+    if all(hashes) and (match.crc_hash, match.md5_hash, match.sha1_hash) == hashes:
+        return "file hash"
+    title_id = parsed.identity.title_id
+    if title_id and match.title_id == title_id:
+        return "title id"
+    return "filename"
+
+
 async def _identify_rom(
     platform: Platform,
     fs_rom: FSRom,
@@ -634,6 +648,7 @@ async def _identify_rom(
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
     cnfg: Config | None = None,
+    shared_fs_names: frozenset[str] = frozenset(),
 ) -> None:
     # Break early if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
@@ -697,6 +712,8 @@ async def _identify_rom(
         # the files and check whether they belong to an existing entry that went
         # missing (a renamed or moved ROM), so its collections, notes, and
         # uploaded assets carry over instead of being orphaned on a duplicate.
+        # Embedding a title id can rename the file, so keep the discovered name.
+        discovered_fs_name = fs_rom["fs_name"]
         parsed_rom_files = await _rebuild_rom_files(
             Rom(
                 **rom_attrs,
@@ -718,9 +735,16 @@ async def _identify_rom(
             md5_hash=parsed_rom_files.md5_hash,
             sha1_hash=parsed_rom_files.sha1_hash,
             title_id=parsed_rom_files.identity.title_id,
+            # A filename shared by several discovered files identifies none of them.
+            fs_name=(
+                None if discovered_fs_name in shared_fs_names else discovered_fs_name
+            ),
         )
-        if missing_match is not None:
-            # Move the existing entry onto the new file, clearing its missing state.
+        # Files are identified concurrently, so two can match one entry. Only the
+        # file whose claim clears the missing flag moves it.
+        if missing_match is not None and db_rom_handler.claim_missing_rom(
+            missing_match.id
+        ):
             rom = db_rom_handler.update_rom(
                 missing_match.id,
                 {
@@ -731,16 +755,22 @@ async def _identify_rom(
                     "version": parsed_tags.version,
                     "languages": parsed_tags.languages,
                     "tags": parsed_tags.other_tags,
-                    "missing_from_fs": False,
                 },
             )
             reassociated = True
             newly_added = False
             log.info(
                 f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
-                f"{hl(rom.name or rom.fs_name, color=BLUE)} by file hash"
+                f"{hl(rom.name or rom.fs_name, color=BLUE)} by "
+                f"{_reassociation_match(missing_match, parsed_rom_files)}"
             )
         else:
+            if missing_match is not None:
+                log.debug(
+                    f"{hl(fs_rom['fs_name'])} matched "
+                    f"{hl(missing_match.name or missing_match.fs_name, color=BLUE)}, "
+                    "but another file claimed it first"
+                )
             # Insert with the hashes too, so a scan that dies before its final
             # write still leaves a row that rename detection can match.
             rom_attrs.update(fs_rom_file_attrs(fs_rom))
@@ -796,6 +826,9 @@ async def _identify_rom(
         if rom.fs_name != fs_rom["fs_name"]:
             rom.fs_name = fs_rom["fs_name"]
 
+    # The stored file rows only catch up after `sync_rom_files` below.
+    scanned_files = fs_rom["files"] if should_update_files else None
+
     log.debug(f"Scanning {rom.fs_name}...")
     scanned_rom = await scan_rom(
         scan_type=scan_type,
@@ -806,6 +839,7 @@ async def _identify_rom(
         newly_added=newly_added,
         launchbox_remote_enabled=launchbox_remote_enabled,
         socket_manager=socket_manager,
+        scanned_files=scanned_files,
     )
 
     await scan_stats.increment(
@@ -819,7 +853,9 @@ async def _identify_rom(
     scanned_rom_ids.add(_added_rom.id)
 
     if _added_rom.is_identified:
-        await emit_scanning_rom(socket_manager, _added_rom, is_new=newly_added)
+        await emit_scanning_rom(
+            socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+        )
 
     if should_update_files:
         # Reconcile against the existing rows instead of replacing them, so file
@@ -848,7 +884,9 @@ async def _identify_rom(
         },
     )
 
-    await emit_scanning_rom(socket_manager, _added_rom, is_new=newly_added)
+    await emit_scanning_rom(
+        socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+    )
 
 
 async def _scan_selected_roms(
@@ -1039,6 +1077,7 @@ async def _identify_platform(
             ),
             "new_firmware_count": new_firmware,
         },
+        room=AUTHENTICATED_ROOM,
     )
 
     # This reduces the number of socket emissions
@@ -1071,6 +1110,10 @@ async def _identify_platform(
     # call below re-syncs and logs, unmarking any entry that got reassociated.
     fs_rom_paths = [f"{rom['fs_path']}/{rom['fs_name']}" for rom in fs_roms]
     db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
+    fs_name_counts = Counter(fs_rom["fs_name"] for fs_rom in fs_roms)
+    shared_fs_names = frozenset(
+        name for name, count in fs_name_counts.items() if count > 1
+    )
 
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)
@@ -1092,16 +1135,15 @@ async def _identify_platform(
                     scan_stats=scan_stats,
                     scanned_rom_ids=scanned_rom_ids,
                     cnfg=cnfg,
+                    shared_fs_names=shared_fs_names,
                 )
 
     for fs_roms_batch in batched(fs_roms, 200, strict=False):
-        # Key matches on the rom's full path (fs_path/fs_name), not just the
-        # file name, so identically-named files in different folders don't
-        # collide under a custom library structure.
+        # Keyed by full path so same-named files in different folders don't collide.
+        # File rows load per rom under the semaphore, so at most SCAN_WORKERS roms' rows are held.
         roms_by_full_path = db_rom_handler.get_roms_by_fs_name(
             platform_id=platform.id,
             fs_names={fs_rom["fs_name"] for fs_rom in fs_roms_batch},
-            with_files=scan_type == ScanType.QUICK,
         )
 
         # Separate skipped ROMs from those that need scanning
@@ -1242,7 +1284,7 @@ async def scan_platforms(
         """End the scan, reporting whatever a coalesced increment held back."""
         update_job_meta({SCAN_REPORTED_META_KEY: True})
         await scan_stats.flush(socket_manager)
-        await socket_manager.emit(event, payload)
+        await socket_manager.emit(event, payload, room=AUTHENTICATED_ROOM)
         failed = event == "scan:done_ko"
         record(
             AuditAction.SCAN_FINISH,
@@ -1343,6 +1385,7 @@ async def scan_platforms(
             db_platforms_by_id[platform_id].fs_slug
             for platform_id in scoped_roms_by_platform
         )
+        platforms_to_scan = platform_list
         total_platforms = len(scoped_roms_by_platform)
         total_roms = sum(len(roms) for roms in scoped_roms_by_platform.values())
     else:
@@ -1442,7 +1485,7 @@ async def scan_platforms(
 
         log.info(f"{emoji.EMOJI_CHECK_MARK} Scan completed")
 
-        # The library changed; drop cached filter values.
+        # The library changed; drop the cached gallery sidecars.
         db_rom_handler.invalidate_filter_values_cache()
 
         # Smart collection membership is derived from the library, and is no
@@ -1478,10 +1521,12 @@ async def scan_platforms(
         db_platforms = db_platform_handler.get_platforms()
         db_platforms_by_slug = {p.fs_slug: p for p in db_platforms}
 
+        # Export only what this scan touched: a new-platforms scan skips every
+        # platform already in the database, so rewriting those is wasted work.
         if config.GAMELIST_AUTO_EXPORT_ON_SCAN:
-            log.info("Auto-exporting gamelist.xml for all platforms...")
+            log.info("Auto-exporting gamelist.xml for the scanned platforms...")
             gamelist_exporter = GamelistExporter(local_export=True)
-            for platform_slug in platform_list:
+            for platform_slug in platforms_to_scan:
                 platform = db_platforms_by_slug.get(platform_slug)
                 if platform:
                     export_success = await gamelist_exporter.export_platform_to_file(
@@ -1499,9 +1544,9 @@ async def scan_platforms(
             log.info("Gamelist.xml auto-export completed.")
 
         if config.PEGASUS_AUTO_EXPORT_ON_SCAN:
-            log.info("Auto-exporting metadata.pegasus.txt for all platforms...")
+            log.info("Auto-exporting metadata.pegasus.txt for the scanned platforms...")
             pegasus_exporter = PegasusExporter(local_export=True)
-            for platform_slug in platform_list:
+            for platform_slug in platforms_to_scan:
                 platform = db_platforms_by_slug.get(platform_slug)
                 if platform:
                     export_success = await pegasus_exporter.export_platform_to_file(

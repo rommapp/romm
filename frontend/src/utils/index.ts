@@ -109,8 +109,14 @@ export function formatBytes(bytes: number, decimals = 2) {
   const k = 1024;
   const dm = Math.max(0, decimals);
   const sizes = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
+  let i = Math.floor(Math.log(bytes) / Math.log(k));
+  let value = parseFloat((bytes / Math.pow(k, i)).toFixed(dm));
+  // Rounding can land on 1024 ("1024 KB"); report it in the next unit instead.
+  if (value >= k && i < sizes.length - 1) {
+    i += 1;
+    value = parseFloat((bytes / Math.pow(k, i)).toFixed(dm));
+  }
+  return `${value} ${sizes[i]}`;
 }
 
 /**
@@ -546,16 +552,33 @@ export function isJsDosEmulationSupported(
 }
 
 /**
- * Check if a ROM file is a js-dos bundle.
+ * Check if a ROM is a js-dos bundle, or a folder with one at its top level.
  *
  * js-dos panics on anything that is not an archive carrying
  * `.jsdos/dosbox.conf`.
  *
  * @param rom The ROM to check.
- * @returns True if the file is a js-dos bundle, false otherwise.
+ * @returns True if the ROM has a js-dos bundle to boot, false otherwise.
  */
-export function isJsDosBundle(rom: SimpleRom | null | undefined) {
-  return rom?.fs_extension.toLowerCase() === "jsdos";
+export function hasJsDosBundle(rom: SimpleRom | null | undefined) {
+  return rom?.has_jsdos_bundle === true;
+}
+
+/**
+ * Pick the js-dos bundle to boot, so the server sends that file instead of
+ * zipping the folder.
+ *
+ * @param rom The ROM to boot.
+ * @returns The bundle's file ID in a list, or an empty list if there is none.
+ */
+export function jsDosBundleFileIds(rom: DetailedRom): number[] {
+  const bundle = rom.files.find(
+    (file) =>
+      file.is_top_level &&
+      !file.missing_from_fs &&
+      file.file_name.toLowerCase().endsWith(".jsdos"),
+  );
+  return bundle ? [bundle.id] : [];
 }
 
 /**

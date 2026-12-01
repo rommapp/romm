@@ -236,6 +236,12 @@ async function loadForRoute(kind: CollectionKind, id: string) {
     galleryRoms.setCurrentSmartCollection(collection as SmartCollection);
   }
 
+  // The platforms in a link apply only after the platform list loads, so
+  // fetching sooner would load the whole collection first.
+  if (route.query.platforms) {
+    await galleryRoms.awaitPlatforms();
+    if (token !== loadToken || !alive.value) return;
+  }
   await galleryRoms.fetchInitialMetadata();
   await nextTick();
   shellRef.value?.applyRestoredScroll();
@@ -397,6 +403,7 @@ async function onDelete() {
     :not-found="notFound"
     :not-found-message="t('collection.not-found')"
     :skeleton-row-count="4"
+    :scope-total="currentCollection?.rom_count"
   >
     <template #header>
       <CollectionHead

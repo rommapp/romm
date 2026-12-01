@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Primary-nav tab bar on sm-and-down, where AppNav drops its centre pill.
 // Mount-gated (not `display: none`) so hidden links never take focus.
+import { useEventListener } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -9,8 +10,12 @@ import {
   NAV_FILLED_ICONS,
   useNavDestinations,
 } from "@/composables/useNavDestinations";
-import type { NavDestinationId } from "@/composables/useNavDestinations";
+import type {
+  NavDestination,
+  NavDestinationId,
+} from "@/composables/useNavDestinations";
 import { RIcon, RSegmentedControl } from "@/lib";
+import { isUnderOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
 import { skipTransitionTo } from "@/plugins/transition";
 
 const { t } = useI18n();
@@ -22,18 +27,131 @@ const router = useRouter();
 const pendingId = ref<NavDestinationId | null>(null);
 const shownId = computed(() => pendingId.value ?? activeId.value);
 
+const navEl = ref<HTMLElement | null>(null);
+
+// RouterLink leaves these clicks to the browser, so no navigation follows.
+const isModified = (event: MouseEvent | TouchEvent) =>
+  event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+
+function markTap(tapped: NavDestination) {
+  pendingId.value = tapped.id;
+  skipTransitionTo(tapped.to);
+}
+
 // Runs in the capture phase: a loaded view navigates inside RouterLink's own handler.
 function onTap(event: MouseEvent) {
-  // RouterLink leaves these clicks to the browser, so no navigation follows.
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (isModified(event)) return;
   const href = (event.target as HTMLElement | null)
     ?.closest("a")
     ?.getAttribute("href");
   const tapped = destinations.value.find((d) => d.to === href);
-  if (!tapped) return;
-  pendingId.value = tapped.id;
-  skipTransitionTo(tapped.to);
+  if (tapped) markTap(tapped);
 }
+
+function destinationAt(x: number, y: number) {
+  const link = Array.from(navEl.value?.querySelectorAll("a") ?? []).find(
+    (a) => {
+      const r = a.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    },
+  );
+  return destinations.value.find((d) => d.to === link?.getAttribute("href"));
+}
+
+function followRetargetedTap(tapped: NavDestination) {
+  markTap(tapped);
+  document.activeViewTransition?.skipTransition();
+  void router.push(tapped.to);
+}
+
+// The transition can retarget clicks to <html> even if it has just finished.
+function onRootTap(event: MouseEvent) {
+  if (event.target !== document.documentElement || isModified(event)) return;
+  if (isUnderOpenEscapable(navEl.value)) return;
+  const tapped = destinationAt(event.clientX, event.clientY);
+  if (tapped) followRetargetedTap(tapped);
+}
+useEventListener(document, "click", onRootTap, { capture: true });
+
+const TAP_SLOP_PX = 10;
+let rootTouch: { start: Touch; destination: NavDestination } | null = null;
+
+function clearRootTouch() {
+  rootTouch = null;
+}
+
+function movedTooFar(start: Touch, end: Touch) {
+  return (
+    Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) >
+    TAP_SLOP_PX
+  );
+}
+
+// WebKit can send touch events to <html> during a transition without a click.
+useEventListener(
+  document,
+  "touchstart",
+  (event) => {
+    clearRootTouch();
+    const start = event.touches[0];
+    // Older WebKit can animate without exposing the active transition.
+    const mayBeTransitioning =
+      document.activeViewTransition ||
+      (typeof document.startViewTransition === "function" &&
+        !Reflect.has(document, "activeViewTransition"));
+    if (
+      !start ||
+      event.touches.length !== 1 ||
+      event.target !== document.documentElement ||
+      !mayBeTransitioning ||
+      isModified(event) ||
+      isUnderOpenEscapable(navEl.value)
+    )
+      return;
+    const destination = destinationAt(start.clientX, start.clientY);
+    if (destination) rootTouch = { start, destination };
+  },
+  { capture: true, passive: true },
+);
+
+useEventListener(
+  document,
+  "touchmove",
+  (event) => {
+    const touch = event.touches[0];
+    if (rootTouch && touch && movedTooFar(rootTouch.start, touch)) {
+      clearRootTouch();
+    }
+  },
+  { capture: true, passive: true },
+);
+useEventListener(document, "touchcancel", clearRootTouch, { capture: true });
+
+useEventListener(
+  document,
+  "touchend",
+  (event) => {
+    const tracked = rootTouch;
+    clearRootTouch();
+    const end = event.changedTouches[0];
+    if (
+      !tracked ||
+      !end ||
+      event.touches.length ||
+      !event.cancelable ||
+      event.defaultPrevented ||
+      end.identifier !== tracked.start.identifier ||
+      movedTooFar(tracked.start, end) ||
+      destinationAt(end.clientX, end.clientY)?.id !== tracked.destination.id ||
+      isUnderOpenEscapable(navEl.value)
+    )
+      return;
+    // Suppress the compatibility click if the browser would generate one.
+    event.preventDefault();
+    followRetargetedTap(tracked.destination);
+  },
+  { capture: true, passive: false },
+);
 
 // Only the latest navigation may clear the highlight; a superseded one finishes on its own.
 let latestPath: string | null = null;
@@ -57,7 +175,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="smAndDown" class="r-bottom-nav-anchor">
-    <nav class="r-bottom-nav" :aria-label="t('common.primary-navigation')">
+    <nav
+      ref="navEl"
+      class="r-bottom-nav"
+      :aria-label="t('common.primary-navigation')"
+    >
       <RSegmentedControl
         :model-value="shownId"
         :items="destinations"
