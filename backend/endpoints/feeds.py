@@ -278,10 +278,10 @@ def generate_content_id(file: RomFile) -> str:
 
 def get_rap_data(request: Request, rom: Rom, content_id: str) -> tuple[str, str]:
     """Key and download URL of the rom's `.rap` license for `content_id`."""
-    license_file = fs_rom_handler.find_rap_license(rom, content_id)
-    if not license_file:
+    found = fs_rom_handler.find_rap_license(rom, content_id)
+    if not found:
         return "", ""
-    rap, key = license_file
+    rap, key = found
     return key, romfile_content_url(request, rap)
 
 
