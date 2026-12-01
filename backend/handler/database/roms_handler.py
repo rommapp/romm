@@ -4129,6 +4129,7 @@ class DBRomsHandler(DBBaseHandler):
         md5_hash: str | None = None,
         sha1_hash: str | None = None,
         title_id: str | None = None,
+        fs_name: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """Find a ROM marked missing on a platform that identifies the file.
@@ -4137,13 +4138,16 @@ class DBRomsHandler(DBBaseHandler):
         existing entry (preserving collections, notes, and assets) instead of
         creating a duplicate. All three hashes must match; when they match no
         entry, the binary title id decides, since moving a file into a folder
-        with extra files changes its hashes but not its title id.
+        with extra files changes its hashes but not its title id. The exact
+        filename is the last resort, for files that were moved but not renamed,
+        and never claims an entry whose hashes or title id show another file.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
         """
+        has_hashes = bool(crc_hash and md5_hash and sha1_hash)
         identities: list[tuple[ColumnElement[bool], ...]] = []
-        if crc_hash and md5_hash and sha1_hash:
+        if has_hashes:
             identities.append(
                 (
                     Rom.crc_hash == crc_hash,
@@ -4153,6 +4157,26 @@ class DBRomsHandler(DBBaseHandler):
             )
         if title_id:
             identities.append((Rom.title_id == title_id,))
+        if fs_name:
+            # The plain comparison can use the (platform_id, fs_name) index.
+            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
+            collation = exact_collation(session.get_bind())
+            if collation:
+                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            # The checks above found no entry with these values, so an entry that
+            # stores any of them holds a different file.
+            if has_hashes:
+                by_name.append(
+                    or_(
+                        *(
+                            func.coalesce(column, "") == ""
+                            for column in (Rom.crc_hash, Rom.md5_hash, Rom.sha1_hash)
+                        )
+                    )
+                )
+            if title_id:
+                by_name.append(func.coalesce(Rom.title_id, "") == "")
+            identities.append(tuple(by_name))
 
         for identity in identities:
             matches = session.scalars(
@@ -4161,6 +4185,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
+                        # A physical game has no file to reassociate.
+                        Rom.is_physical.is_(False),
                         *identity,
                     )
                 )
@@ -4172,6 +4198,29 @@ class DBRomsHandler(DBBaseHandler):
                 return matches[0] if len(matches) == 1 else None
 
         return None
+
+    @begin_session
+    def claim_missing_rom(
+        self,
+        rom_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Clear a ROM's missing flag, unless another scan already cleared it.
+
+        Returns:
+            Whether this call cleared it, which makes the caller its only claimant.
+        """
+        return (
+            affected_rows(
+                session.execute(
+                    update(Rom)
+                    .where(Rom.id == rom_id, Rom.missing_from_fs.is_(True))
+                    .values(missing_from_fs=False)
+                    .execution_options(synchronize_session=False)
+                )
+            )
+            == 1
+        )
 
     def _collect_filter_values(
         self,
