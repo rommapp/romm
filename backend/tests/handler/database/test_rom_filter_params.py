@@ -25,6 +25,7 @@ SAMPLE_VALUES: dict[str, Any] = {
     "bool | None": True,
     "bool": True,
     "int | None": 1,
+    "float | None": 1.5,
     "str | None": "any-value",
     "str": "all",
 }

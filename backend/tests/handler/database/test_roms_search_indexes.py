@@ -22,6 +22,10 @@ from utils.roms_columns import ROM_SEARCH_INDEXES, ensure_roms_columns
 RANGE_BOUNDS = {
     "hltb_main_story_min": "generated_hltb_main_story",
     "hltb_main_story_max": "generated_hltb_main_story",
+    "release_year_min": "generated_first_release_date",
+    "release_year_max": "generated_first_release_date",
+    "average_rating_min": "generated_average_rating",
+    "average_rating_max": "generated_average_rating",
 }
 
 
