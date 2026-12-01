@@ -517,6 +517,34 @@ def test_get_roms_without_total(
         get_rom_count.assert_called_once()
 
 
+@pytest.mark.parametrize("with_total", [True, False])
+def test_get_grouped_roms_without_the_index_regroups_once(
+    client: TestClient, access_token: str, rom: Rom, with_total: bool
+):
+    with patch.object(
+        db_rom_handler, "get_rom_count", wraps=db_rom_handler.get_rom_count
+    ) as get_rom_count:
+        response = client.get(
+            "/api/roms",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={
+                "group_by_meta_id": True,
+                "order_by": "created_at",
+                "with_rom_id_index": False,
+                "with_total": with_total,
+            },
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    get_rom_count.assert_not_called()
+
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [rom.id]
+    assert body["total"] == (1 if with_total else None)
+    assert body["rom_id_index"] == []
+    assert list(body["char_index"].values()) == [0]
+
+
 def test_get_roms_keeps_total_from_the_rom_id_index(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):

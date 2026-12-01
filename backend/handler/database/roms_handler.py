@@ -131,9 +131,18 @@ from utils.sql_dialect import (
 )
 
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
+from .gallery_buckets import (
+    BUCKETED_SORT_KEYS,
+    PLATFORM_KEY,
+    SortBucket,
+    sort_bucket,
+)
 from .snapshots_handler import link_channels_to_files
 
 type RomSelect = Select[Rom]
+
+# Carries the column a grouped query orders by when it isn't the sort key's own.
+_GROUP_SORT_COLUMN_OPTION = "romm_group_sort_column"
 
 EJS_SUPPORTED_PLATFORMS = [
     UPS._3DO,
@@ -1763,6 +1772,9 @@ class DBRomsHandler(DBBaseHandler):
                 query = query.outerjoin(
                     dedup_subquery, Rom.id == dedup_subquery.c.id
                 ).filter(dedup_subquery.c.id.is_not_distinct_from(Rom.id))
+                query = query.execution_options(
+                    **{_GROUP_SORT_COLUMN_OPTION: dedup_subquery.c.group_sort_value}
+                )
                 query = query.order_by(None).order_by(
                     *self._gallery_order_clauses(
                         order_by=order_by,
@@ -1956,13 +1968,17 @@ class DBRomsHandler(DBBaseHandler):
         order_dir: str,
         user_id: int | None = None,
         session: Session,
+        bucket: SortBucket | None = None,
         **filter_kwargs: Any,
     ) -> Select[*tuple[Any, ...]]:
-        """Build the statement for each tile's ID and first letter, in gallery order.
+        """Build the statement for each tile's ID and group value, in gallery order.
 
         Returns:
-            Rows of ID and letter, plus the letter's collation weight on MariaDB.
+            Rows of ID and the bucket value, or without a bucket the first letter,
+            plus the letter's collation weight on MariaDB.
         """
+        if bucket is not None:
+            return query.with_only_columns(Rom.id, bucket.expression)
         postgres = is_postgresql(session.get_bind())
         # The dedup window already carries the name, so a grouped name sort reads
         # it there instead of looking each tile up in `roms`. A search also
@@ -2032,7 +2048,7 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
         **filter_kwargs: Any,
     ) -> tuple[list[int], list[tuple[str, int]]]:
-        """Return every tile's ID in gallery order and where each first letter starts.
+        """Return every tile's ID in gallery order and where each sort group starts.
 
         Args:
             query: the filtered gallery query.
@@ -2040,12 +2056,14 @@ class DBRomsHandler(DBBaseHandler):
             filter_kwargs: the rest of `filter_roms`'s arguments.
 
         Returns:
-            The IDs when `with_ids`, and the letters when `with_letters` and the
-            sort is lexical without search relevance leading it.
+            The IDs when `with_ids`. The groups when `with_letters`, unless search
+            relevance leads: first letters for a text sort, `sort_bucket`'s groups
+            for the other sorts it knows.
         """
+        bucketed = sort_key.column.key in BUCKETED_SORT_KEYS
         with_letters = (
             with_letters
-            and _is_lexical(sort_key.column)
+            and (bucketed or _is_lexical(sort_key.column))
             and not self._search_relevance_leads(order_by, filters.search_term)
         )
         if not with_letters:
@@ -2070,33 +2088,36 @@ class DBRomsHandler(DBBaseHandler):
             if cached_letters is not None and (cached_ids or not with_ids):
                 return cached_ids if with_ids else [], json.loads(cached_letters)
 
-        rows = self._gallery_index_rows(
-            query,
-            unfiltered_query,
-            filters,
-            sort_key=sort_key,
-            order_by=order_by,
-            visibility=visibility,
-            session=session,
-            **filter_kwargs,
+        bucket = (
+            self._gallery_bucket(query, sort_key, session=session) if bucketed else None
         )
-        fetched: Sequence[Any] = session.execute(rows).all()
-        ids = [row[0] for row in fetched]
-        if cached_ids:
-            # Pages read the cached id list, so the letters are placed along it.
-            by_id = {row[0]: row for row in fetched}
-            fetched = [by_id.get(rom_id, (rom_id, None)) for rom_id in cached_ids]
-        # Maps each letter group to its label and first position.
-        starts: dict[Any, tuple[str, int]] = {}
-        for position, (_, letter, *weight) in enumerate(fetched):
-            if letter is None:
-                continue
-            group = weight[0] if weight else letter
-            label, start = starts.get(group, (letter, position))
-            # The lowest spelling labels the group, so a plain letter covers its
-            # accented forms.
-            starts[group] = (min(label, letter), start)
-        letters = sorted(starts.values())
+        ids = []
+        if bucket is not None and not with_ids and not cached_ids:
+            letters = self._count_bucket_starts(
+                query,
+                bucket,
+                descending=filter_kwargs.get("order_dir") == "desc",
+                session=session,
+            )
+        else:
+            rows = self._gallery_index_rows(
+                query,
+                unfiltered_query,
+                filters,
+                sort_key=sort_key,
+                order_by=order_by,
+                visibility=visibility,
+                bucket=bucket,
+                session=session,
+                **filter_kwargs,
+            )
+            fetched: Sequence[Any] = session.execute(rows).all()
+            ids = [row[0] for row in fetched]
+            if cached_ids:
+                # Pages read the cached id list, so the letters are placed along it.
+                by_id = {row[0]: row for row in fetched}
+                fetched = [by_id.get(rom_id) for rom_id in cached_ids]
+            letters = self._group_starts(fetched, bucket)
 
         if cache_key:
             # Only an index request builds the id list that pages read.
@@ -2104,6 +2125,96 @@ class DBRomsHandler(DBBaseHandler):
                 _store_versioned_id_list(id_key, version, ids)
             _store_versioned_cache(letter_key, version, letters)
         return (cached_ids or ids) if with_ids else [], letters
+
+    def _gallery_bucket(
+        self, query: RomSelect, sort_key: _GallerySortKey, *, session: Session
+    ) -> SortBucket | None:
+        """Group by whatever `query` orders by, which a grouped query may replace."""
+        column = query.get_execution_options().get(_GROUP_SORT_COLUMN_OPTION)
+        if column is None:
+            column = _zero_unset_folded(sort_key.column)
+        platform_names: dict[int, str] = {}
+        if sort_key.column.key == PLATFORM_KEY:
+            platform_names = {
+                platform_id: custom_name or name
+                for platform_id, custom_name, name in session.execute(
+                    select(Platform.id, Platform.custom_name, Platform.name)
+                ).all()
+            }
+        return sort_bucket(sort_key.column.key, column, platform_names)
+
+    @staticmethod
+    def _group_starts(
+        rows: Sequence[Any], bucket: SortBucket | None
+    ) -> list[tuple[str, int]]:
+        """Return each group's label and first position along `rows`.
+
+        Args:
+            rows: `_gallery_index_rows` results, None for a tile the query lost.
+            bucket: the grouping those rows carry, or None for first letters.
+        """
+        if bucket is not None:
+            lost = object()
+            values = [lost if row is None else row[1] for row in rows]
+            # Built from the end, so each value keeps its first position. This
+            # stays out of a Python loop over every tile.
+            first = dict(
+                zip(reversed(values), range(len(values) - 1, -1, -1), strict=True)
+            )
+            first.pop(lost, None)
+            # Two platforms can share a name, and the first position wins.
+            labelled: dict[str, int] = {}
+            for label, start in sorted(
+                (bucket.label(value), start) for value, start in first.items()
+            ):
+                labelled.setdefault(label, start)
+            return list(labelled.items())
+
+        # Maps each letter group to its label and first position.
+        starts: dict[Any, tuple[str, int]] = {}
+        for position, row in enumerate(rows):
+            if row is None:
+                continue
+            _, letter, *weight = row
+            if letter is None:
+                continue
+            group = weight[0] if weight else letter
+            found = starts.get(group)
+            if found is None:
+                starts[group] = (letter, position)
+            elif letter < found[0]:
+                # The lowest spelling labels the group, so a plain letter covers
+                # its accented forms.
+                starts[group] = (letter, found[1])
+        return sorted(starts.values())
+
+    @staticmethod
+    def _count_bucket_starts(
+        query: RomSelect,
+        bucket: SortBucket,
+        *,
+        descending: bool,
+        session: Session,
+    ) -> list[tuple[str, int]]:
+        """`_group_starts` from a count per bucket, without reading every tile."""
+        # Grouping a subquery's column keeps the expression's binds in one place,
+        # which PostgreSQL needs to match SELECT against GROUP BY.
+        values = (
+            query.with_only_columns(bucket.expression.label("bucket"))
+            .order_by(None)
+            .subquery()
+        )
+        counts = (
+            select(values.c.bucket, func.count())
+            .group_by(values.c.bucket)
+            .order_by(nulls_last(values.c.bucket, descending))
+        )
+        labelled: dict[str, int] = {}
+        offset = 0
+        for value, count in session.execute(counts).all():
+            labelled.setdefault(bucket.label(value), offset)
+            offset += count
+        return sorted(labelled.items())
 
     def _search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""

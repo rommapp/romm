@@ -174,10 +174,10 @@ def test_another_lexical_sort_indexes_its_own_column(platform: Platform) -> None
     assert letters == [("a", 0), ("b", 1)]
 
 
-def test_a_non_lexical_sort_has_no_letters(rom: Rom) -> None:
+def test_a_sort_without_groups_has_no_letters(rom: Rom) -> None:
     filters = RomFilterParams(group_by_meta_id=True)
 
-    ids, letters = _index(filters, order_by="fs_size_bytes")
+    ids, letters = _index(filters, order_by="id")
 
     assert ids == [rom.id]
     assert letters == []
