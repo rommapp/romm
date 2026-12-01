@@ -236,6 +236,12 @@ async function loadForRoute(kind: CollectionKind, id: string) {
     galleryRoms.setCurrentSmartCollection(collection as SmartCollection);
   }
 
+  // The platforms in a link apply only after the platform list loads, so
+  // fetching sooner would load the whole collection first.
+  if (route.query.platforms) {
+    await galleryRoms.awaitPlatforms();
+    if (token !== loadToken || !alive.value) return;
+  }
   await galleryRoms.fetchInitialMetadata();
   await nextTick();
   shellRef.value?.applyRestoredScroll();

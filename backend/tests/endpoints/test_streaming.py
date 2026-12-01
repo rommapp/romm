@@ -1792,7 +1792,7 @@ def test_claim_skips_proxied_host_without_broker_host(client, access_token, rom:
 
 
 @pytest.mark.asyncio
-async def test_claim_sets_session_ttl(access_token, rom: Rom):
+async def test_claim_sets_session_ttl(client, access_token, rom: Rom):
     """A claimed session must carry a TTL so an abandoned one eventually frees
     the container instead of wedging it forever."""
     with _streaming(_container_for(rom)):
@@ -1859,7 +1859,7 @@ def test_failed_broker_launch_frees_the_claim(client, access_token, rom: Rom):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_claim_only_one_succeeds(access_token, rom: Rom):
+async def test_concurrent_claim_only_one_succeeds(client, access_token, rom: Rom):
     """Two concurrent claims on one container: exactly one 200 and one 409."""
     with _streaming(_container_for(rom)):
         with patch("handler.streaming.commands.launch"):
@@ -3480,7 +3480,7 @@ def test_taking_over_ones_own_stale_session_pushes_no_notice(
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
         with (
             _stub_stop(),
-            patch("handler.streaming.session_store.push_to_user", new=_capture),
+            patch("handler.streaming.notices.push_to_user", new=_capture),
         ):
             _claim_ok(client, access_token, rom.id)
 

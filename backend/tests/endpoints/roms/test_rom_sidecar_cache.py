@@ -1,14 +1,14 @@
 """Cache gating for the gallery sidecars (filter values, char index, id index).
 
-`GET /roms` returns three whole-library aggregates alongside the page. Only the
-fully unscoped scan may be memoised under the shared "all" key, because that key
-encodes user/order/grouping but none of the filters.
+`GET /roms` returns two whole-library aggregates alongside the page, and
+`GET /roms/filter-values` returns the third. Only the fully unscoped scan may be
+memoised under the shared "all" key, because that key encodes the user, sort
+order and grouping but none of the filters.
 
-The filter-value list is the exception: it is built from `unfiltered_query` with
-only platform / collection / search applied, so the row-level filters (missing,
-favorite, duplicate, ...) never reach its query and its result is byte-identical
-to the unfiltered one. Locking it out of the cache made the Missing tab recompute
-the whole library on every visit, sort change and platform pick (issue #3992).
+The filter-value list is the exception: it is built with only the platform,
+collection and search applied, so the row-level filters (missing, favorite,
+duplicate, ...) never reach its query and its result is byte-identical to the
+unfiltered one.
 
 These tests pin the split gate:
   1. a row-level filter reads and writes the shared filter-values entry,
@@ -125,15 +125,27 @@ def _get_roms(client: TestClient, access_token: str, **params: Any) -> dict[str,
     return cast(dict[str, Any], response.json())
 
 
+def _get_filter_values(
+    client: TestClient, access_token: str, **params: Any
+) -> dict[str, Any]:
+    response = client.get(
+        "/api/roms/filter-values",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params=params,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    return cast(dict[str, Any], response.json())
+
+
 def test_row_filter_reads_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, missing_rom: Rom
 ):
     """`missing=true` reuses the whole-library entry the unfiltered scan wrote."""
     _seed_filter_values(admin_user.id)
 
-    body = _get_roms(client, access_token, missing=True)
+    body = _get_filter_values(client, access_token, missing=True)
 
-    assert body["filter_values"]["genres"] == ["Sentinel Genre"]
+    assert body["genres"] == ["Sentinel Genre"]
 
 
 def test_row_filter_writes_unscoped_filter_values_cache(
@@ -144,7 +156,7 @@ def test_row_filter_writes_unscoped_filter_values_cache(
     redis_key = _filter_values_redis_key(_filter_values_key(admin_user.id), version)
     assert sync_cache.get(redis_key) is None
 
-    _get_roms(client, access_token, missing=True)
+    _get_filter_values(client, access_token, missing=True)
 
     assert sync_cache.get(redis_key) is not None
 
@@ -153,10 +165,10 @@ def test_row_filtered_and_unfiltered_filter_values_match(
     client: TestClient, access_token: str, missing_rom: Rom
 ):
     """The two are the same list, which is what makes sharing the key correct."""
-    filtered = _get_roms(client, access_token, missing=True)
-    unfiltered = _get_roms(client, access_token)
+    filtered = _get_filter_values(client, access_token, missing=True)
+    unfiltered = _get_filter_values(client, access_token)
 
-    assert filtered["filter_values"] == unfiltered["filter_values"]
+    assert filtered == unfiltered
 
 
 def test_platform_scope_does_not_read_unscoped_filter_values_cache(
@@ -165,9 +177,9 @@ def test_platform_scope_does_not_read_unscoped_filter_values_cache(
     """A platform narrows the filter-value list, so it must be computed live."""
     _seed_filter_values(admin_user.id)
 
-    body = _get_roms(client, access_token, platform_ids=platform.id)
+    body = _get_filter_values(client, access_token, platform_ids=platform.id)
 
-    assert body["filter_values"]["genres"] == []
+    assert body["genres"] == []
 
 
 def test_platform_scope_does_not_write_unscoped_filter_values_cache(
@@ -176,7 +188,7 @@ def test_platform_scope_does_not_write_unscoped_filter_values_cache(
     """A scoped list must never leak into the shared whole-library entry."""
     redis_key = _seed_filter_values(admin_user.id)
 
-    _get_roms(client, access_token, platform_ids=platform.id)
+    _get_filter_values(client, access_token, platform_ids=platform.id)
 
     cached = sync_cache.get(redis_key)
     assert cached is not None
@@ -191,15 +203,15 @@ def test_search_scope_does_not_read_unscoped_filter_values_cache(
     """A search term narrows the filter-value list the same way a platform does."""
     _seed_filter_values(admin_user.id)
 
-    body = _get_roms(client, access_token, search_term="nothing-matches-this")
+    body = _get_filter_values(client, access_token, search_term="nothing-matches-this")
 
-    assert body["filter_values"]["genres"] == []
+    assert body["genres"] == []
 
 
 def test_row_filter_does_not_read_unscoped_char_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ):
-    """The char index counts filtered rows, so the shared entry does not apply."""
+    """The char index covers filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
         _char_index_redis_key(_unscoped_key(admin_user.id), version),
@@ -245,8 +257,25 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
         [["Z", 41]],
     )
 
-    body = _get_roms(client, access_token)
+    body = _get_roms(client, access_token, with_rom_id_index=False)
 
+    assert body["char_index"] == {"Z": 41}
+
+
+def test_unfiltered_index_request_reads_unscoped_letters_beside_ids(
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+):
+    """An index request serves the first-tile letters cached beside its ids."""
+    cache_key = _unscoped_key(admin_user.id, group=True)
+    _seed_rom_id_index(cache_key, [rom.id])
+    version = _filter_values_cache_version()
+    _store_versioned_cache(
+        _char_index_redis_key(cache_key, version), version, [["Z", 41]]
+    )
+
+    body = _get_roms(client, access_token, group_by_meta_id=True)
+
+    assert body["rom_id_index"] == [rom.id]
     assert body["char_index"] == {"Z": 41}
 
 
@@ -381,8 +410,8 @@ def test_rom_user_write_keeps_filter_values_entry(
 
     _put_props(client, access_token, rom.id, update_last_played=True)
 
-    body = _get_roms(client, access_token, order_by="last_played", order_dir="desc")
-    assert body["filter_values"]["genres"] == ["Sentinel Genre"]
+    body = _get_filter_values(client, access_token)
+    assert body["genres"] == ["Sentinel Genre"]
 
 
 def test_rom_user_write_keeps_name_sorted_entry(

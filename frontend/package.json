@@ -110,11 +110,12 @@
     "vite": "^8.3.8",
     "vite-plugin-mkcert": "^2.0.0",
     "vite-plugin-pwa": "^2.0.0",
+    "vite-plugin-vue-devtools": "^8.2.1",
     "vitest": "^5.0.5",
     "vue-tsc": "^3.3.11"
   },
   "overrides": {
-    "rolldown": "1.2.18",
+    "rolldown": "1.2.19",
     "esbuild": "^0.28.1",
     "form-data": "^4.0.6",
     "minimatch": "^11.0.5",
@@ -129,5 +130,5 @@
     "node": "26",
     "npm": ">=11.10"
   },
-  "packageManager": "npm@11.21.2"
+  "packageManager": "npm@11.21.3"
 }

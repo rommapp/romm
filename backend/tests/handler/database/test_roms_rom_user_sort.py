@@ -12,7 +12,7 @@ import pytest
 from tests.factories import make_rom
 from tests.sql_dialects import MARIADB_DIALECT, compile_sql
 
-from handler.auth.rom_visibility import RomVisibilityFilter
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
 from handler.database.rom_filters import RomFilterParams
 from models.platform import Platform
@@ -183,7 +183,17 @@ class TestRomUserSortResults:
 
         # Offsets into a non-lexical order (a date, or an enum the database
         # orders by declaration) would hand the alpha strip wrong targets.
-        assert db_rom_handler.with_char_index(query, sort_key.column) == []
+        _, letters = db_rom_handler.get_gallery_index(
+            query,
+            query,
+            RomFilterParams(),
+            sort_key=sort_key,
+            order_by=order_by,
+            order_dir="asc",
+            user_id=admin_user.id,
+            visibility=UNRESTRICTED,
+        )
+        assert letters == []
 
 
 def _grouped_names(user: User, platform: Platform, order_dir: str) -> list[str]:
