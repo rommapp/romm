@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
-from sqlalchemy import Integer, case, cast, func, literal_column, null
+from sqlalchemy import BigInteger, Integer, case, cast, func, literal_column, null
 from sqlalchemy.sql.elements import ColumnElement
 
 from utils.sql_dialect import DialectCase
@@ -13,6 +13,9 @@ UNKNOWN_BUCKET = "Unknown"
 _MB = 1024 * 1024
 _GB = 1024 * _MB
 _HOUR = 3600
+_MS_PER_DAY = 86_400_000
+# MariaDB's day number for 1970-01-01.
+_EPOCH_DAY_NUMBER = 719_528
 
 
 class _Bands(NamedTuple):
@@ -53,7 +56,7 @@ class SortBucket(NamedTuple):
 
 
 def _pg_year(moment: ColumnElement[Any]) -> ColumnElement[int]:
-    # `date_part` returns a float, far cheaper than the numeric `extract` gives.
+    # `date_part` returns a float.
     return cast(func.date_part("year", moment), Integer)
 
 
@@ -66,17 +69,21 @@ def _utc_year(timestamp: Any) -> ColumnElement[int]:
 
 
 def _epoch_ms_year(milliseconds: Any) -> ColumnElement[int]:
-    # Counting whole days stays clear of session time zones and numeric math.
-    per_day = literal_column("86400000", Integer)
+    # Counting days from year 0 keeps the dividend positive, so integer division
+    # rounds a time before 1970 down to its own day.
+    since_year_zero = milliseconds + literal_column(
+        str(_EPOCH_DAY_NUMBER * _MS_PER_DAY), BigInteger
+    )
+    per_day = literal_column(str(_MS_PER_DAY), Integer)
+    # The precedence of division, so the sum is parenthesised.
+    pg_days = since_year_zero.op("/", precedence=8)(per_day)
+    maria_days = since_year_zero.op("DIV", precedence=8)(per_day)
     return DialectCase(
         postgresql=_pg_year(
             literal_column("DATE '1970-01-01'")
-            + cast(milliseconds.op("/")(per_day), Integer)
+            + (cast(pg_days, Integer) - literal_column(str(_EPOCH_DAY_NUMBER)))
         ),
-        # 719528 is MariaDB's day number for 1970-01-01.
-        mysql=func.year(
-            func.from_days(literal_column("719528") + milliseconds.op("DIV")(per_day))
-        ),
+        mysql=func.year(func.from_days(maria_days)),
     )
 
 

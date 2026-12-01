@@ -146,6 +146,25 @@ def test_release_years_split_at_midnight_utc(
     assert dict(groups) == {"1991": 0, "1992": 1}
 
 
+@pytest.mark.parametrize("with_ids", [True, False])
+@pytest.mark.parametrize("year", [1962, 1970])
+def test_early_release_years_split_at_midnight_utc(
+    platform: Platform, with_ids: bool, year: int
+) -> None:
+    # Only gamelist dates can fall before 1970.
+    for position, date in enumerate((f"{year - 1}1231T235959", f"{year}0101T000000")):
+        make_rom(
+            platform,
+            f"game {position}",
+            igdb_id=position + 1,
+            gamelist_metadata={"first_release_date": date},
+        )
+
+    _, groups = _index("first_release_date", with_ids=with_ids)
+
+    assert dict(groups) == {str(year - 1): 0, str(year): 1}
+
+
 def test_ratings_group_in_tens(library: User) -> None:
     _, groups = _index("average_rating", order_dir="desc")
 

@@ -910,9 +910,8 @@ def get_roms(
         and (with_char_index or with_total)
     )
 
-    # The full ordered id list backs virtual scroll, so it's computed over the
-    # whole result set. Callers that only need a page (such as the home rails)
-    # opt out with `with_rom_id_index=false` and `with_total=false`.
+    # The ID list spans the whole result set. Callers that only need a page, such
+    # as the home rails, turn off the groups, the ID list and the total.
     ordered_ids, char_index = db_rom_handler.get_gallery_index(
         query,
         unfiltered_query,
