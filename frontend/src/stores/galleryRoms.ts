@@ -67,9 +67,9 @@ export function isGalleryOrderKey(value: string): value is GalleryOrderKey {
   return (GALLERY_ORDER_KEYS as readonly string[]).includes(value);
 }
 
-/** The keys the backend answers with a `char_index`: it indexes first letters
- * only for a text column. Listed rather than read off an empty `charIndex`,
- * which is also what an unfetched gallery looks like. */
+/** The keys whose `char_index` holds first letters, the only groups the gallery
+ * draws. Listed rather than read off an empty `charIndex`, which is also what
+ * an unfetched gallery looks like. */
 const LEXICAL_ORDER_KEYS: ReadonlySet<string> = new Set(["name", "fs_name"]);
 
 export function orderSupportsLetters(key: GalleryOrderKey): boolean {
@@ -621,7 +621,9 @@ export default defineStore("v2GalleryRoms", {
       // blank whatever a previous fetch populated (same trap `fetchWindowAt`
       // guards with `withAggregations`).
       if (sidecars.withCharIndex !== false && data.char_index) {
-        this.charIndex = data.char_index;
+        const lettered =
+          this.orderBy === null || orderSupportsLetters(this.orderBy);
+        this.charIndex = lettered ? data.char_index : {};
         this.relevanceLed =
           this.orderBy === null &&
           this.total > 0 &&
