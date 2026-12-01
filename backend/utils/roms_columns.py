@@ -12,15 +12,16 @@ floor the front-loading and `drop_roms_columns` are anchored to.
 """
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import sqlalchemy as sa
+from sqlalchemy import Table
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import FULL_PATH_HASH_LENGTH
+from models.rom import FULL_PATH_HASH_LENGTH, Rom
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
@@ -579,10 +580,47 @@ def _index(
     return name, columns, f"CREATE INDEX {name} ON {TABLE} ({expression})"
 
 
-def _generated_column_indexes(conn: sa.Connection) -> list[tuple[str, list[str], str]]:
+def _declared_index(name: str) -> tuple[str, list[str], str]:
+    """An index of the `Rom` model, as `_index` spells it."""
+    table = cast(Table, Rom.__table__)
+    index = next(index for index in table.indexes if index.name == name)
+    columns = [column.name for column in index.columns]
+    return _index(name, columns, ", ".join(columns))
+
+
+# The indexes that answer the range filters from the index alone. MariaDB narrows
+# one of them when a rebuild drops a column it spans, so they are restored with the
+# generated columns, from the model's declaration.
+ROM_SEARCH_INDEXES = [
+    _declared_index(name)
+    for name in (
+        "idx_roms_name_sort_key",
+        "idx_roms_sibling_cover",
+        "idx_roms_generated_first_release_date",
+        "idx_roms_generated_average_rating",
+        "idx_roms_hltb_main_story",
+        "idx_roms_platform_name_sort_key",
+        "idx_roms_is_physical",
+        "idx_roms_ra_id",
+    )
+]
+
+# Before 0162 this index held the sort key alone. Wider means 0162 has widened the
+# schema, so a revision that runs ahead of it leaves the older indexes as they were.
+NAME_SORT_KEY_INDEX = "idx_roms_name_sort_key"
+NARROW_NAME_SORT_KEY_COLUMNS = ("name_sort_key",)
+
+
+def _generated_column_indexes(
+    conn: sa.Connection, *, search_indexes: bool
+) -> list[tuple[str, list[str], str]]:
     """(name, columns read, CREATE statement) for every generated-column index."""
     pg = is_postgresql(conn)
-    indexes = [_index(f"idx_{TABLE}_{c}", [c], c) for c in INDEXED_GENERATED_COLUMNS]
+    indexes = (
+        list(ROM_SEARCH_INDEXES)
+        if search_indexes
+        else [_index(f"idx_{TABLE}_{c}", [c], c) for c in INDEXED_GENERATED_COLUMNS]
+    )
     for column in SORTABLE_NULLABLE_ROM_COLUMNS:
         flag = rom_unset_flag_column(column)
         # Each spans through to `id`, the gallery's tiebreak: without it
@@ -630,18 +668,31 @@ def _drop_index_sql(conn: sa.Connection, name: str) -> str:
     return f"DROP INDEX {name}" if is_postgresql(conn) else f"DROP INDEX {name} ON {TABLE}"  # fmt: skip
 
 
-def _restore_generated_indexes(conn: sa.Connection) -> None:
+def restore_generated_indexes(
+    conn: sa.Connection, *, widen_search_indexes: bool = False
+) -> None:
     """Create or re-widen every generated-column index the table is missing.
 
     Matches on the columns spanned rather than the name: a rebuild drops the
     index on PostgreSQL but narrows it on MariaDB and MySQL.
+
+    Args:
+        widen_search_indexes: widen the range filter indexes too. Without it they
+            are widened only when the sort key index is no longer its pre-0162
+            self: a rebuild narrows it on MariaDB and drops it on PostgreSQL.
     """
     existing = {
         index["name"]: tuple(c for c in index["column_names"] if c)
         for index in sa.inspect(conn).get_indexes(TABLE)
     }
     present = column_names(conn, TABLE)
-    for name, columns, create in _generated_column_indexes(conn):
+    search_indexes = (
+        widen_search_indexes
+        or existing.get(NAME_SORT_KEY_INDEX) != NARROW_NAME_SORT_KEY_COLUMNS
+    )
+    for name, columns, create in _generated_column_indexes(
+        conn, search_indexes=search_indexes
+    ):
         if not set(columns) <= present or existing.get(name) == tuple(columns):
             continue
         if name in existing:
@@ -688,7 +739,7 @@ def rebuild_generated_columns(
     # The view projects columns being dropped, so it goes first.
     conn.execute(sa.text(f"DROP VIEW IF EXISTS {VIEW}"))
     conn.execute(sa.text(f"ALTER TABLE {TABLE}\n" + ",\n".join(actions)))  # nosec B608
-    _restore_generated_indexes(conn)
+    restore_generated_indexes(conn)
     conn.execute(sa.text(roms_metadata_view_sql(pg, view_columns)))
 
 
@@ -729,7 +780,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
 
     # Outside the block above so a replay after a run that died mid-ALTER
     # still indexes the columns it did add.
-    _restore_generated_indexes(conn)
+    restore_generated_indexes(conn)
 
     # Outside the block above so a run that died between the ALTER and this
     # statement gets its view back on the replay.

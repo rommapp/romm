@@ -1,6 +1,13 @@
 import pytest
+import sqlalchemy as sa
 
-from handler.database.base_handler import read_committed, sync_engine
+from handler.database.base_handler import (
+    NAME_SORT_KEY_MAX_BYTES,
+    SORT_DATA_LIMIT_BYTES,
+    raise_sort_data_limit,
+    read_committed,
+    sync_engine,
+)
 
 
 class _Cursor:
@@ -36,6 +43,33 @@ class _Connection:
 def test_sessions_run_at_read_committed():
     with sync_engine.connect() as conn:
         assert conn.get_isolation_level() == "READ COMMITTED"
+
+
+@pytest.mark.skipif(
+    sync_engine.dialect.name != "mariadb",
+    reason="only MariaDB sorts by row id when the sort key is long",
+)
+def test_mariadb_sessions_keep_sort_values_with_the_rows():
+    with sync_engine.connect() as conn:
+        value = conn.execute(sa.text("SELECT @@max_length_for_sort_data")).scalar()
+
+    assert value == SORT_DATA_LIMIT_BYTES
+
+
+def test_the_sort_limit_covers_the_longest_name_sort_key():
+    """A shorter limit sends the name sort back to the wide rows."""
+    assert SORT_DATA_LIMIT_BYTES >= NAME_SORT_KEY_MAX_BYTES
+
+
+def test_the_sort_limit_is_set_on_mariadb_connections():
+    cursor = _Cursor(0, "ROW")
+    connection = _Connection(cursor)
+
+    raise_sort_data_limit(connection, None)
+
+    assert cursor.executed == [
+        f"SET SESSION max_length_for_sort_data = {SORT_DATA_LIMIT_BYTES}"
+    ]
 
 
 @pytest.mark.parametrize(
