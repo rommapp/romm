@@ -19,6 +19,7 @@ from sqlalchemy import (
     Row,
     SQLColumnExpression,
     String,
+    Subquery,
     Text,
     and_,
     case,
@@ -503,6 +504,13 @@ def _filter_values_redis_key(cache_key: str, version: str) -> str:
 
 def _char_index_redis_key(cache_key: str, version: str) -> str:
     return _sidecar_redis_key("char_index", cache_key, version)
+
+
+def _is_lexical(column: Any) -> bool:
+    """Whether first-letter positions can index a result ordered by `column`."""
+    # `Enum` subclasses `String`, but the database orders native enums by
+    # declaration order.
+    return isinstance(column.type, (String, Text)) and not isinstance(column.type, Enum)
 
 
 def _rom_id_index_redis_key(cache_key: str, version: str) -> str:
@@ -1583,7 +1591,6 @@ class DBRomsHandler(DBBaseHandler):
         visibility: RomVisibilityFilter = UNRESTRICTED,
         session: Session = INJECTED_SESSION,
     ) -> S:
-        from handler.scan.sources import MetadataSource
 
         filters = filters or RomFilterParams()
         order_dir = order_dir.lower()
@@ -1727,13 +1734,6 @@ class DBRomsHandler(DBBaseHandler):
 
         # BEWARE YE WHO ENTERS HERE 💀
         if filters.group_by_meta_id:
-            # Convert NULL is_main_sibling to 0 (false) so it sorts after true values
-            is_main_sibling_order = (
-                func.coalesce(cast(RomUser.is_main_sibling, Integer), 0).desc()
-                if user_id
-                else literal(1)
-            )
-
             if sort_key is None:
                 sort_key = _resolve_gallery_sort_key(order_by, user_id)
             # A group sorts by its best sibling's key; only rom_user keys
@@ -1741,134 +1741,13 @@ class DBRomsHandler(DBBaseHandler):
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES
             )
-
-            # Create a subquery that identifies the primary ROM in each group.
-            # Priority order: visible to this user, then is_main_sibling (desc),
-            # then a full release over a pre-release, then the configured
-            # region priority, then fs_name_no_ext (asc) as a stable tiebreak.
-            # Materialize only the columns the dedup window needs (not all of
-            # Rom, whose JSON metadata blobs make the derived table huge), and
-            # drop the carried-over ORDER BY the window doesn't use.
-            base_subquery = (
-                query.order_by(None)
-                .with_only_columns(
-                    Rom.id,
-                    Rom.fs_name_no_ext,
-                    _prerelease_rank().label("prerelease_rank"),
-                    _region_rank().label("region_rank"),
-                    Rom.platform_id,
-                    Rom.igdb_id,
-                    Rom.ss_id,
-                    Rom.moby_id,
-                    Rom.ra_id,
-                    Rom.hasheous_id,
-                    Rom.launchbox_id,
-                    Rom.tgdb_id,
-                    Rom.flashpoint_id,
-                    Rom.steam_id,
-                )
-                .subquery()
-            )
-            partition_key = func.coalesce(
-                _create_metadata_id_case(
-                    MetadataSource.IGDB,
-                    base_subquery.c.igdb_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.SS,
-                    base_subquery.c.ss_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.MOBY,
-                    base_subquery.c.moby_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.RA,
-                    base_subquery.c.ra_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.HASHEOUS,
-                    base_subquery.c.hasheous_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.LAUNCHBOX,
-                    base_subquery.c.launchbox_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.TGDB,
-                    base_subquery.c.tgdb_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.FLASHPOINT,
-                    base_subquery.c.flashpoint_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    MetadataSource.STEAM,
-                    base_subquery.c.steam_id,
-                    base_subquery.c.platform_id,
-                ),
-                _create_metadata_id_case(
-                    "romm",
-                    base_subquery.c.id,
-                    base_subquery.c.platform_id,
-                ),
-            )
-
-            # Only id, the row number and the group sort key flow downstream;
-            # wider columns here spill the window's temp-table sort to disk.
-            window_order = [
-                is_main_sibling_order,
-                base_subquery.c.prerelease_rank.asc(),
-                base_subquery.c.region_rank.asc(),
-                base_subquery.c.fs_name_no_ext.asc(),
-            ]
-            if user_id:
-                # A sibling the visibility filter below drops can't represent
-                # its group while a visible one exists.
-                window_order.insert(0, case((rom_user_visible, 0), else_=1).asc())
-            window_columns: list[ColumnElement[Any]] = [
-                func.row_number()
-                .over(partition_by=partition_key, order_by=window_order)
-                .label("row_num"),
-            ]
-            if aggregates_sort_key:
-                # MIN/MAX skip NULL siblings, and a filtered-out sibling's key
-                # is masked to NULL so it cannot drive a group it is absent from.
-                visible_sort_key = case(
-                    (rom_user_visible, _zero_unset_folded(sort_key.column))
-                )
-                group_aggregate = func.max if order_dir == "desc" else func.min
-                window_columns.append(
-                    # Sharing row_number's window spec keeps the derived table
-                    # on one sort pass; the frame still spans the partition.
-                    group_aggregate(visible_sort_key)
-                    .over(
-                        partition_by=partition_key,
-                        order_by=window_order,
-                        rows=(None, None),
-                    )
-                    .label("group_sort_value")
-                )
-
-            group_subquery = (
-                select(base_subquery.c.id)
-                .select_from(base_subquery)
-                .outerjoin(
-                    RomUser,
-                    and_(
-                        base_subquery.c.id == RomUser.rom_id, RomUser.user_id == user_id
-                    ),
-                )
-                .add_columns(*window_columns)
-                .subquery()
+            group_subquery = self._sibling_window(
+                query,
+                sort_key=sort_key,
+                order_dir=order_dir,
+                user_id=user_id,
+                rom_user_visible=rom_user_visible,
+                aggregate=aggregates_sort_key,
             )
 
             if aggregates_sort_key:
@@ -1906,7 +1785,327 @@ class DBRomsHandler(DBBaseHandler):
 
         return query
 
-    def search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
+    def _sibling_window(
+        self,
+        query: Select[*tuple[Any, ...]],
+        *,
+        sort_key: _GallerySortKey,
+        order_dir: str,
+        user_id: int | None,
+        rom_user_visible: ColumnElement[bool],
+        aggregate: bool = False,
+        carry: Sequence[Any] = (),
+    ) -> Subquery:
+        """Number each group's versions so its primary one is row 1.
+
+        Args:
+            query: the filtered rows the groups are built from.
+            aggregate: also carry the group's best sort key as `group_sort_value`.
+            carry: `Rom` columns carried out of the window beside the id.
+        """
+        from handler.scan.sources import MetadataSource
+
+        # Convert NULL is_main_sibling to 0 (false) so it sorts after true values
+        is_main_sibling_order = (
+            func.coalesce(cast(RomUser.is_main_sibling, Integer), 0).desc()
+            if user_id
+            else literal(1)
+        )
+
+        # Create a subquery that identifies the primary ROM in each group.
+        # Priority order: visible to this user, then is_main_sibling (desc),
+        # then a full release over a pre-release, then the configured
+        # region priority, then fs_name_no_ext (asc) as a stable tiebreak.
+        # Materialize only the columns the dedup window needs (not all of
+        # Rom, whose JSON metadata blobs make the derived table huge), and
+        # drop the carried-over ORDER BY the window doesn't use.
+        base_subquery = (
+            query.order_by(None)
+            .with_only_columns(
+                Rom.id,
+                Rom.fs_name_no_ext,
+                _prerelease_rank().label("prerelease_rank"),
+                _region_rank().label("region_rank"),
+                Rom.platform_id,
+                Rom.igdb_id,
+                Rom.ss_id,
+                Rom.moby_id,
+                Rom.ra_id,
+                Rom.hasheous_id,
+                Rom.launchbox_id,
+                Rom.tgdb_id,
+                Rom.flashpoint_id,
+                Rom.steam_id,
+                *carry,
+            )
+            .subquery()
+        )
+        partition_key = func.coalesce(
+            _create_metadata_id_case(
+                MetadataSource.IGDB,
+                base_subquery.c.igdb_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.SS,
+                base_subquery.c.ss_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.MOBY,
+                base_subquery.c.moby_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.RA,
+                base_subquery.c.ra_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.HASHEOUS,
+                base_subquery.c.hasheous_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.LAUNCHBOX,
+                base_subquery.c.launchbox_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.TGDB,
+                base_subquery.c.tgdb_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.FLASHPOINT,
+                base_subquery.c.flashpoint_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                MetadataSource.STEAM,
+                base_subquery.c.steam_id,
+                base_subquery.c.platform_id,
+            ),
+            _create_metadata_id_case(
+                "romm",
+                base_subquery.c.id,
+                base_subquery.c.platform_id,
+            ),
+        )
+
+        # Only id, the row number and the group sort key flow downstream;
+        # wider columns here spill the window's temp-table sort to disk.
+        window_order = [
+            is_main_sibling_order,
+            base_subquery.c.prerelease_rank.asc(),
+            base_subquery.c.region_rank.asc(),
+            base_subquery.c.fs_name_no_ext.asc(),
+            # Identical copies tie on every column above, and every query
+            # has to pick the same copy.
+            base_subquery.c.id.asc(),
+        ]
+        if user_id:
+            # A sibling the visibility filter below drops can't represent
+            # its group while a visible one exists.
+            window_order.insert(0, case((rom_user_visible, 0), else_=1).asc())
+        window_columns: list[ColumnElement[Any]] = [
+            func.row_number()
+            .over(partition_by=partition_key, order_by=window_order)
+            .label("row_num"),
+            *(base_subquery.c[column.key] for column in carry),
+        ]
+        if aggregate:
+            # MIN/MAX skip NULL siblings, and a filtered-out sibling's key
+            # is masked to NULL so it cannot drive a group it is absent from.
+            visible_sort_key = case(
+                (rom_user_visible, _zero_unset_folded(sort_key.column))
+            )
+            group_aggregate = func.max if order_dir == "desc" else func.min
+            window_columns.append(
+                # Sharing row_number's window spec keeps the derived table
+                # on one sort pass; the frame still spans the partition.
+                group_aggregate(visible_sort_key)
+                .over(
+                    partition_by=partition_key,
+                    order_by=window_order,
+                    rows=(None, None),
+                )
+                .label("group_sort_value")
+            )
+
+        group_subquery = (
+            select(base_subquery.c.id)
+            .select_from(base_subquery)
+            .outerjoin(
+                RomUser,
+                and_(base_subquery.c.id == RomUser.rom_id, RomUser.user_id == user_id),
+            )
+            .add_columns(*window_columns)
+            .subquery()
+        )
+        return group_subquery
+
+    def _gallery_index_rows(
+        self,
+        query: RomSelect,
+        unfiltered_query: RomSelect,
+        filters: RomFilterParams,
+        *,
+        sort_key: _GallerySortKey,
+        order_by: str,
+        order_dir: str,
+        user_id: int | None = None,
+        session: Session,
+        **filter_kwargs: Any,
+    ) -> Select[*tuple[Any, ...]]:
+        """Build the statement for each tile's ID and first letter, in gallery order.
+
+        Returns:
+            Rows of ID and letter, plus the letter's collation weight on MariaDB.
+        """
+        postgres = is_postgresql(session.get_bind())
+        # The dedup window already carries the name, so a grouped name sort reads
+        # it there instead of looking each tile up in `roms`. A search also
+        # orders by relevance, which needs the `roms` columns.
+        if (
+            postgres
+            and filters.group_by_meta_id
+            and not filters.search_term
+            and sort_key.column is Rom.name_sort_key
+        ):
+            # Dropping hidden rows before the window keeps the same primaries,
+            # since the window ranks visible versions first.
+            rows = self.filter_roms(
+                query=unfiltered_query,
+                filters=filters.model_copy(update={"group_by_meta_id": False}),
+                sort_key=sort_key,
+                order_by=order_by,
+                order_dir=order_dir,
+                user_id=user_id,
+                include_related=False,
+                session=session,
+                **filter_kwargs,
+            )
+            ranked = self._sibling_window(
+                rows,
+                sort_key=sort_key,
+                order_dir=order_dir,
+                user_id=user_id,
+                rom_user_visible=true(),
+                carry=[Rom.name_sort_key],
+            ).c
+            return (
+                select(ranked.id, func.substring(ranked.name_sort_key, 1, 1))
+                .where(ranked.row_num == 1)
+                .order_by(
+                    # The page query's order, so cached ids match live pages.
+                    *self._gallery_order_clauses(
+                        order_by=order_by,
+                        order_dir=order_dir,
+                        sort_column=ranked.name_sort_key,
+                        nulls_last=sort_key.nullable,
+                        search_term=None,
+                        id_column=ranked.id,
+                    )
+                )
+            )
+        letter = func.substring(sort_key.column, 1, 1)
+        if postgres:
+            return query.with_only_columns(Rom.id, letter)
+        # The collation weight groups "é" with "e" the way MariaDB sorts them,
+        # without the extra sort a window function costs.
+        return query.with_only_columns(Rom.id, letter, func.weight_string(letter))
+
+    @begin_session
+    def get_gallery_index(
+        self,
+        query: RomSelect,
+        unfiltered_query: RomSelect,
+        filters: RomFilterParams,
+        *,
+        sort_key: _GallerySortKey,
+        order_by: str,
+        visibility: RomVisibilityFilter,
+        with_ids: bool = True,
+        with_letters: bool = True,
+        cache_key: str | None = None,
+        session: Session = INJECTED_SESSION,
+        **filter_kwargs: Any,
+    ) -> tuple[list[int], list[tuple[str, int]]]:
+        """Return every tile's ID in gallery order and where each first letter starts.
+
+        Args:
+            query: the filtered gallery query.
+            unfiltered_query: the same query before `filter_roms`.
+            filter_kwargs: the rest of `filter_roms`'s arguments.
+
+        Returns:
+            The IDs when `with_ids`, and the letters when `with_letters` and the
+            sort is lexical without search relevance leading it.
+        """
+        with_letters = (
+            with_letters
+            and _is_lexical(sort_key.column)
+            and not self._search_relevance_leads(order_by, filters.search_term)
+        )
+        if not with_letters:
+            if not with_ids:
+                return [], []
+            ids = self.get_rom_id_index(
+                query=query, cache_key=cache_key, session=session
+            )
+            return ids, []
+
+        cached_ids: list[int] = []
+        if cache_key:
+            version = _filter_values_cache_version()
+            id_key = _rom_id_index_redis_key(cache_key, version)
+            letter_key = _char_index_redis_key(cache_key, version)
+            with sync_cache.pipeline(transaction=False) as pipe:
+                pipe.get(letter_key)
+                pipe.lrange(id_key, 0, -1)
+                cached_letters, raw_ids = pipe.execute()
+            cached_ids = [int(rom_id) for rom_id in raw_ids]
+            # An index request rebuilds letters cached without their id list.
+            if cached_letters is not None and (cached_ids or not with_ids):
+                return cached_ids if with_ids else [], json.loads(cached_letters)
+
+        rows = self._gallery_index_rows(
+            query,
+            unfiltered_query,
+            filters,
+            sort_key=sort_key,
+            order_by=order_by,
+            visibility=visibility,
+            session=session,
+            **filter_kwargs,
+        )
+        fetched: Sequence[Any] = session.execute(rows).all()
+        ids = [row[0] for row in fetched]
+        if cached_ids:
+            # Pages read the cached id list, so the letters are placed along it.
+            by_id = {row[0]: row for row in fetched}
+            fetched = [by_id.get(rom_id, (rom_id, None)) for rom_id in cached_ids]
+        # Maps each letter group to its label and first position.
+        starts: dict[Any, tuple[str, int]] = {}
+        for position, (_, letter, *weight) in enumerate(fetched):
+            if letter is None:
+                continue
+            group = weight[0] if weight else letter
+            label, start = starts.get(group, (letter, position))
+            # The lowest spelling labels the group, so a plain letter covers its
+            # accented forms.
+            starts[group] = (min(label, letter), start)
+        letters = sorted(starts.values())
+
+        if cache_key:
+            # Only an index request builds the id list that pages read.
+            if with_ids and not cached_ids:
+                _store_versioned_id_list(id_key, version, ids)
+            _store_versioned_cache(letter_key, version, letters)
+        return (cached_ids or ids) if with_ids else [], letters
+
+    def _search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
         if order_by or not search_term:
             return False
@@ -1922,8 +2121,9 @@ class DBRomsHandler(DBBaseHandler):
         sort_column: Any,
         nulls_last: bool,
         search_term: str | None,
+        id_column: Any = Rom.id,
     ) -> list[Any]:
-        relevance_leads = self.search_relevance_leads(order_by, search_term)
+        relevance_leads = self._search_relevance_leads(order_by, search_term)
         # Relevance has no direction, so its ties always run A to Z.
         descending = order_dir == "desc" and not relevance_leads
         if nulls_last:
@@ -1938,7 +2138,7 @@ class DBRomsHandler(DBBaseHandler):
         # offset, so without a unique final key a rom can repeat in one window
         # and vanish from the next. The id follows the sort direction because a
         # mixed-direction pair forces a filesort.
-        tiebreaker = Rom.id.desc() if descending else Rom.id.asc()
+        tiebreaker = id_column.desc() if descending else id_column.asc()
 
         sort_clauses: list[Any] = [order_clause]
         phrases = self._build_search_phrases(search_term) if search_term else []
@@ -2088,64 +2288,6 @@ class DBRomsHandler(DBBaseHandler):
         return hidden
 
     @begin_session
-    def with_char_index(
-        self,
-        query: RomSelect,
-        order_by_attr: Any,
-        *,
-        cache_key: str | None = None,
-        order_dir: str = "asc",
-        session: Session = INJECTED_SESSION,
-    ) -> list[tuple[str, int]]:
-        # Letter offsets only index a lexically ordered result. `Enum` subclasses
-        # `String`, but the database orders native enums by declaration order.
-        column_type = order_by_attr.type
-        is_lexical = isinstance(column_type, (String, Text)) and not isinstance(
-            column_type, Enum
-        )
-        if not is_lexical:
-            return []
-
-        redis_key: str | None = None
-        version: str | None = None
-        if cache_key:
-            version = _filter_values_cache_version()
-            redis_key = _char_index_redis_key(cache_key, version)
-            cached = sync_cache.get(redis_key)
-            if cached is not None:
-                char_index: list[tuple[str, int]] = json.loads(cached)
-                return char_index
-
-        # Drop any ordering carried over from the main query (e.g. search relevance).
-        # This builds its own positional ordering below.
-        query = query.order_by(None)
-
-        # The alpha-strip only needs each first letter's starting offset, not a
-        # positional number for every row. Counting rows per letter and
-        # accumulating those counts avoids row_number() over the whole library,
-        # which forced a full materialization + filesort on large libraries.
-        descending = order_dir.lower() == "desc"
-        letter = func.substring(order_by_attr, 1, 1)
-        counts = (
-            query.with_only_columns(letter.label("letter"), func.count().label("count"))
-            .group_by(letter)
-            .order_by(letter.desc() if descending else letter.asc())
-        )
-
-        # Walk the letters in the same direction the client paginates over, so
-        # each letter's offset is the count of rows that sort before it.
-        result: list[tuple[str, int]] = []
-        offset = 0
-        for value, count in session.execute(counts).all():
-            if value is not None:
-                result.append((value, offset))
-            offset += count
-        result.sort(key=lambda entry: entry[0])
-        if redis_key is not None and version is not None:
-            _store_versioned_cache(redis_key, version, result)
-        return result
-
-    @begin_session
     def get_rom_id_index(
         self,
         query: RomSelect,
@@ -2182,7 +2324,7 @@ class DBRomsHandler(DBBaseHandler):
         """One window of a cached id list and the list's length, without building it.
 
         Returns:
-            None on a miss; only `get_rom_id_index` writes the list.
+            None on a miss; only the full index readers write the list.
         """
         redis_key = _rom_id_index_redis_key(cache_key, _filter_values_cache_version())
         with sync_cache.pipeline(transaction=False) as pipe:
