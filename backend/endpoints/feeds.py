@@ -265,7 +265,7 @@ def validate_pkgi_file(file: RomFile, content_type: RomFileCategory) -> bool:
 
 
 def generate_content_id(file: RomFile) -> str:
-    """Content ID of a rom file, read from its package header when it has one."""
+    """Return the content ID in a rom file's package header, or generate one."""
     content_id = fs_rom_handler.read_package_content_id(file)
     if content_id:
         return content_id
@@ -277,7 +277,7 @@ def generate_content_id(file: RomFile) -> str:
 
 
 def get_rap_data(request: Request, rom: Rom, content_id: str) -> tuple[str, str]:
-    """Key and download URL of the rom's `.rap` license for `content_id`."""
+    """Return the key and download URL of the rom's `.rap` license for `content_id`."""
     found = fs_rom_handler.find_rap_license(rom, content_id)
     if not found:
         return "", ""

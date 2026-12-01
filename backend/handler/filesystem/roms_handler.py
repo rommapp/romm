@@ -1533,13 +1533,17 @@ class FSRomsHandler(FSHandler):
         return new_name
 
     def read_package_content_id(self, rom_file: RomFile) -> str | None:
-        """Content ID in the header of a PlayStation `.pkg` file, or None."""
+        """Return the content ID in the header of a PlayStation `.pkg` file, or None."""
         if rom_file.file_extension.lower() != "pkg":
             return None
         return read_pkg_content_id(self.validate_path(rom_file.full_path))
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
-        """The `.rap` named after `content_id` (or the rom's only one, if not named after another) and its hex key."""
+        """Return the rom's `.rap` license for `content_id` and its key as hex.
+
+        The license named after `content_id` wins. A rom with one license uses it,
+        unless that license is named after another content ID.
+        """
         raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
         content_id = content_id.upper()
         rap = next((f for f in raps if f.file_name_no_ext.upper() == content_id), None)

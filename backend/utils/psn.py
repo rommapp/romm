@@ -11,7 +11,7 @@ CONTENT_ID_REGEX: Final = re.compile(r"^[A-Z]{2}\d{4}-[A-Z0-9]{9}_\d{2}-[A-Z0-9]
 
 
 def read_pkg_content_id(path: Path) -> str | None:
-    """Content ID from the header of a PS3, PSP or PS Vita package, or None."""
+    """Return the content ID from the header of a PS3, PSP or PS Vita package, or None."""
     try:
         with path.open("rb") as f:
             header = f.read(PKG_CONTENT_ID_OFFSET + PKG_CONTENT_ID_LENGTH)
@@ -25,7 +25,7 @@ def read_pkg_content_id(path: Path) -> str | None:
 
 
 def read_rap_key(path: Path) -> str | None:
-    """The 16-byte key of a `.rap` license as uppercase hex, or None."""
+    """Return the 16-byte key of a `.rap` license as uppercase hex, or None."""
     try:
         with path.open("rb") as f:
             data = f.read(RAP_SIZE + 1)

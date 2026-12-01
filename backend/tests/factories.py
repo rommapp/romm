@@ -60,7 +60,7 @@ def make_rom(
 
 
 def make_pkg_header(content_id: str, /, *, magic: bytes = PKG_MAGIC) -> bytes:
-    """The header of a PlayStation package that carries `content_id`."""
+    """Return the header of a PlayStation package that carries `content_id`."""
     header = bytearray(0xC0)
     header[: len(magic)] = magic
     raw = content_id.encode()
