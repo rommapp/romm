@@ -17,6 +17,7 @@ from models.firmware import Firmware
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
+from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
 
 
 def make_platform(slug: str, /, **overrides: Any) -> Platform:
@@ -56,6 +57,15 @@ def make_rom(
         "fs_path": f"{platform.slug}/roms",
     }
     return db_rom_handler.add_rom(Rom(**(fields | overrides)))
+
+
+def make_pkg_header(content_id: str, /, *, magic: bytes = PKG_MAGIC) -> bytes:
+    """Return the header of a PlayStation package that carries `content_id`."""
+    header = bytearray(0xC0)
+    header[: len(magic)] = magic
+    raw = content_id.encode()
+    header[PKG_CONTENT_ID_OFFSET : PKG_CONTENT_ID_OFFSET + len(raw)] = raw
+    return bytes(header)
 
 
 def make_esrb_rated_rom(platform: Platform, name: str, esrb: str, /) -> Rom:
