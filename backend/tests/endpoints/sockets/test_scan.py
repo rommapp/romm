@@ -63,7 +63,7 @@ from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.rom_files import RomFilesRefresh
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
-from handler.socket_handler import socket_handler
+from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
 from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.notification import NotificationKind, NotificationLevel
@@ -2560,7 +2560,10 @@ class TestPostScanRecommendations:
 
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        assert patched.emit.await_args.args[0] == "scan:done"
+        emitted = patched.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:done"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
 
 
 class TestPostScanIdentityKeyStatistics:
@@ -3381,7 +3384,10 @@ class TestIdentifyRomFiles:
         )
         identify_harness.db.get_rom_simple.assert_called_once_with(rom.id)
         socket_manager.emit.assert_awaited_once()
-        assert socket_manager.emit.await_args.args[0] == "scan:scanning_rom"
+        emitted = socket_manager.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:scanning_rom"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
 
     async def test_a_passed_config_is_not_reloaded(self, identify_harness):
         rom = identify_harness.existing_rom()
