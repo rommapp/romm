@@ -3338,7 +3338,7 @@ class TestScanningFile:
         return job
 
     def in_flight(self, job) -> list[str]:
-        return job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY]
+        return list(job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY])
 
     def test_lists_each_file_until_its_scan_ends(self, job):
         with scan_module._scanning_file("ps2/A.chd"):
