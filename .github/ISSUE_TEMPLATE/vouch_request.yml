@@ -27,6 +27,14 @@ body:
       placeholder: This bug affects users who...
     validations:
       required: true
+  - type: textarea
+    attributes:
+      label: What's your software development experience?
+      description: |
+        Tell us a bit about your background. We vouch for people who were building software before AI coding tools came along, or who work as developers professionally. Mention the languages you know, projects you've built or contributed to, and a link to your work if you can share one (a GitHub profile, a portfolio, an open source project).
+      placeholder: I've been a backend developer for six years, mostly Python and Go. Before that I...
+    validations:
+      required: true
   - type: checkboxes
     attributes:
       label: "I acknowledge that:"
