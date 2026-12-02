@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { h, ref, type SetupContext } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import storeGalleryRoms from "@/stores/galleryRoms";
+import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import AlphaJumpMenu from "./AlphaJumpMenu.vue";
 import GalleryShell from "./GalleryShell.vue";
 
@@ -168,5 +169,21 @@ describe("GalleryShell jump menu letter", () => {
     await shell.show(6, 10, 9);
 
     expect(shell.current()).toBe("S");
+  });
+
+  it("hands the phone bottom nav's height to the scroller as its bottom inset", async () => {
+    const { resize } = stubResizeObserver();
+    const shell = await mountShell();
+    const probe = [
+      ...document.body.querySelectorAll<HTMLElement>("div[aria-hidden]"),
+    ]
+      .filter((el) => el.style.height.includes("--r-bottom-nav-h"))
+      .at(-1);
+    expect(probe).toBeDefined();
+
+    resize(probe!, 0, 114);
+    await flushPromises();
+
+    expect(shell.scroller.props("bottomInset")).toBe(114);
   });
 });

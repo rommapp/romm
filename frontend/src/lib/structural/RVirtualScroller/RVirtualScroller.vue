@@ -6,13 +6,14 @@
 // change, and `scrollToIndex` is `containerEl.scrollTop = ...`: no
 // estimation, no drift, lands exactly on target items.
 //
-// Two ranges are exposed:
+// Three ranges are exposed:
 //   * `renderedRange` = items in the DOM = viewport ± overscan. Drives
 //     the slot rendering.
 //   * `viewportRange` = items whose pixel rect actually intersects the
-//     visible viewport. Drives consumers that care about "what the user
-//     is looking at right now": AlphaStrip highlight, dwell-debounced
-//     prefetch, etc.
+//     viewport. Drives dwell-debounced prefetch.
+//   * `visibleRange` = `viewportRange` minus the items fully behind
+//     `bottomInset`. Drives "what the user is looking at right now",
+//     such as the AlphaStrip highlight.
 //
 // Two extension slots sit alongside the virtualised list inside the
 // scrolling container so they share its scrollbar:
@@ -82,9 +83,8 @@ interface Props {
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
-  /** Pixels at the bottom of the viewport obscured by fixed chrome (e.g. a
-   *  phone bottom nav). Excluded from `visibleRange` without shrinking
-   *  `viewportRange` or `renderedRange`. */
+  /** Pixels of fixed chrome (e.g. a phone bottom nav) over the viewport's
+   *  bottom edge, left out of `visibleRange` only. */
   bottomInset?: number;
 }
 
@@ -101,11 +101,10 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   /** Fires whenever the viewport-visible range changes (after scroll
-   * settles, on resize, on items change). The payload's `last` is
-   * exclusive-of: a range with `first === last` means zero items. */
+   * settles, on resize, on items change). `last` is inclusive, and an
+   * empty range is `{ first: 0, last: -1 }`. */
   (e: "update:viewportRange", range: { first: number; last: number }): void;
-  /** Fires whenever the unobscured visible range (excluding `bottomInset`)
-   * changes. Matches `viewportRange` when `bottomInset` is 0. */
+  /** Fires whenever the range clear of `bottomInset` changes. */
   (e: "update:visibleRange", range: { first: number; last: number }): void;
 }>();
 

@@ -211,7 +211,7 @@ describe("RVirtualScroller pageScroll", () => {
     });
   }
 
-  async function mountPage() {
+  async function mountPage(bottomInset = 0) {
     setPageScroll(0);
     Object.defineProperty(window, "innerHeight", {
       configurable: true,
@@ -224,6 +224,7 @@ describe("RVirtualScroller pageScroll", () => {
         getItemHeight: () => ROW_H,
         overscan: 0,
         pageScroll: true,
+        bottomInset,
       },
       slots: { default: `<div class="row" />` },
     });
@@ -353,43 +354,9 @@ describe("RVirtualScroller pageScroll", () => {
     scrollTo.mockRestore();
     wrapper.unmount();
   });
-});
-
-describe("RVirtualScroller bottomInset", () => {
-  const many = Array.from({ length: 20 }, (_, id) => ({ id }));
-  let pageY = 0;
-
-  function setPageScroll(top: number) {
-    pageY = top;
-    Object.defineProperty(window, "scrollY", {
-      configurable: true,
-      get: () => pageY,
-    });
-  }
-
-  async function mountWithInset(bottomInset: number) {
-    setPageScroll(0);
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: VIEWPORT_H,
-    });
-    const wrapper = mount(RVirtualScroller, {
-      attachTo: document.body,
-      props: {
-        items: many,
-        getItemHeight: () => ROW_H,
-        overscan: 0,
-        pageScroll: true,
-        bottomInset,
-      },
-      slots: { default: `<div class="row" />` },
-    });
-    await nextTick();
-    return wrapper;
-  }
 
   it("excludes rows fully behind the bottom inset from visibleRange without shrinking viewportRange", async () => {
-    const wrapper = await mountWithInset(100);
+    const wrapper = await mountPage(100);
 
     // Viewport is 500px (rows 0..4), bottom 100px is obscured (only rows 0..3 visible).
     expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
@@ -419,7 +386,7 @@ describe("RVirtualScroller bottomInset", () => {
   });
 
   it("keeps partially visible rows above the bottom inset and handles inset >= viewport height", async () => {
-    const wrapper = await mountWithInset(60);
+    const wrapper = await mountPage(60);
 
     // Unobscured height is 440px: row 4 starts at 400px, so 40px of it is still visible.
     expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
