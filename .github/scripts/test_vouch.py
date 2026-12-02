@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import urllib.error
 from collections.abc import Callable
+from email.message import Message
 from typing import Any
 
 import vouch
@@ -17,7 +18,9 @@ BRANCH = vouch.PENDING_BRANCH
 
 
 def http_error(code: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError("https://api.github.com", code, "error", {}, None)  # type: ignore[arg-type]
+    return urllib.error.HTTPError(
+        "https://api.github.com", code, "error", Message(), None
+    )
 
 
 class Branch:
@@ -51,7 +54,7 @@ class FakeGitHub(vouch.GitHub):
     def close(self, number: int) -> None:
         self.closed.append(number)
 
-    def text(self, branch: str) -> VouchList:
+    def vouch_list(self, branch: str) -> VouchList:
         return VouchList.parse(self.branches[branch].text)
 
     def commit(self, branch: str, text: str, message: str) -> None:
@@ -255,7 +258,7 @@ class VerdictTest(unittest.TestCase):
     def setUp(self) -> None:
         self.parsed = VouchList.parse(LIST_TEXT)
 
-    def verdict(self, login: str, **overrides: Any) -> str:
+    def verdict(self, login: str, **overrides: Any) -> vouch.Verdict:
         options: dict[str, Any] = {
             "is_bot": False,
             "association": "NONE",
@@ -340,8 +343,8 @@ class ManageTest(unittest.TestCase):
     def test_vouch_request_opens_a_pending_pr_that_closes_the_request(self) -> None:
         gh = FakeGitHub(writers={"maint"})
         vouch.manage(gh, comment_event("!vouch", **self.REQUEST))
-        self.assertEqual(gh.text(BRANCH).status("newbie"), "vouched")
-        self.assertIsNone(gh.text("master").status("newbie"))
+        self.assertEqual(gh.vouch_list(BRANCH).status("newbie"), "vouched")
+        self.assertIsNone(gh.vouch_list("master").status("newbie"))
         body = gh.pulls[0]["body"]
         self.assertIn("- Vouch for newbie (#7, by maint)", body)
         self.assertIn("Closes #7", body)
@@ -360,7 +363,7 @@ class ManageTest(unittest.TestCase):
         vouch.manage(gh, comment_event("!vouch"))
         vouch.manage(gh, comment_event("!denounce @eve slop"))
         self.assertEqual(len(gh.pulls), 1)
-        pending = gh.text(BRANCH)
+        pending = gh.vouch_list(BRANCH)
         self.assertEqual(
             (pending.status("newbie"), pending.status("eve")), ("vouched", "denounced")
         )
@@ -373,7 +376,7 @@ class ManageTest(unittest.TestCase):
         gh = FakeGitHub(writers={"maint"})
         gh.before_put = lambda: vouch.manage(gh, comment_event("!vouch @frank"))
         vouch.manage(gh, comment_event("!vouch"))
-        pending = gh.text(BRANCH)
+        pending = gh.vouch_list(BRANCH)
         self.assertEqual(
             (pending.status("frank"), pending.status("newbie")), ("vouched", "vouched")
         )
@@ -395,7 +398,7 @@ class ManageTest(unittest.TestCase):
 
         gh.after_put = reset_then_commit
         vouch.manage(gh, comment_event("!vouch"))
-        pending = gh.text(BRANCH)
+        pending = gh.vouch_list(BRANCH)
         self.assertEqual(
             (pending.status("frank"), pending.status("newbie")), ("vouched", "vouched")
         )
@@ -412,7 +415,7 @@ class ManageTest(unittest.TestCase):
         gh.before_load = lambda: gh.merge(delete_branch=True)
         vouch.manage(gh, comment_event("!vouch @frank"))
         self.assertEqual(len(gh.pulls), 2)
-        self.assertEqual(gh.text(BRANCH).status("frank"), "vouched")
+        self.assertEqual(gh.vouch_list(BRANCH).status("frank"), "vouched")
         self.assertNotIn("newbie", gh.pulls[1]["body"])
 
     def test_builds_on_a_branch_another_run_has_not_opened_a_pr_for(self) -> None:
@@ -421,7 +424,7 @@ class ManageTest(unittest.TestCase):
             gh, comment_event("!vouch @frank"), Command("vouch", "frank", ""), "frank"
         )
         vouch.manage(gh, comment_event("!vouch"))
-        self.assertEqual(gh.text(BRANCH).status("frank"), "vouched")
+        self.assertEqual(gh.vouch_list(BRANCH).status("frank"), "vouched")
         self.assertIn("Vouch for frank", gh.pulls[0]["body"])
 
     def test_restarts_from_master_after_a_merge(self) -> None:
