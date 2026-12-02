@@ -11,6 +11,7 @@ from handler.filesystem import fs_platform_handler, fs_resource_handler
 from logger.logger import log
 from models.platform import Platform
 from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
+from utils import safe_int
 from utils.datetime import format_utc
 from utils.filesystem import join_rel_path, place_export_asset, rel_platform_folder
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -465,24 +466,28 @@ class PegasusExporter:
 
         lines.append(f"x-romm-id: {rom.id}")
 
-        # HowLongToBeat and RetroAchievements extras. Both are stored in
-        # seconds / provider metadata on the ROM; emit them only when present
-        # so a library without those providers exports exactly as before.
+        # Raw metadata edits are not type-checked, so bad values are skipped.
         hltb = rom.hltb_metadata if isinstance(rom.hltb_metadata, dict) else {}
-        for key, field in (
+        for key, hltb_field in (
             ("main", "main_story"),
             ("extra", "main_plus_extra"),
             ("100", "completionist"),
         ):
-            value = hltb.get(field)
-            if value:
-                lines.append(f"x-hltb-{key}: {int(value)}")
+            seconds = safe_int(hltb.get(hltb_field))
+            if seconds > 0:
+                lines.append(f"x-hltb-{key}: {seconds}")
+
+        if rom.ra_id:
+            lines.append(f"x-ra-id: {rom.ra_id}")
 
         ra = rom.ra_metadata if isinstance(rom.ra_metadata, dict) else {}
-        achievements = ra.get("achievements") or []
-        if rom.ra_id and achievements:
-            points = sum(int(item.get("points") or 0) for item in achievements)
-            lines.append(f"x-ra-id: {rom.ra_id}")
+        achievements = ra.get("achievements")
+        if isinstance(achievements, list) and achievements:
+            points = sum(
+                safe_int(item.get("points"))
+                for item in achievements
+                if isinstance(item, dict)
+            )
             lines.append(f"x-ra-count: {len(achievements)}")
             lines.append(f"x-ra-points: {points}")
 

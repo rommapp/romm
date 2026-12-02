@@ -493,9 +493,7 @@ class TestGameEntry:
             },
         )
 
-        entry = PegasusExporter(local_export=True)._create_game_entry(
-            rom, request=None
-        )
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
 
         assert "x-hltb-main: 3600" in entry
         assert "x-hltb-extra: 7200" in entry
@@ -503,6 +501,30 @@ class TestGameEntry:
         assert "x-ra-id: 123" in entry
         assert "x-ra-count: 3" in entry
         assert "x-ra-points: 15" in entry
+
+    def test_game_entry_skips_malformed_hltb_and_ra_values(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={"main_story": "abc", "completionist": 18000},
+            ra_id=123,
+            ra_metadata={"achievements": ["bad", {"points": "x"}, {"points": 7}]},
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main" not in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-count: 3" in entry
+        assert "x-ra-points: 7" in entry
+
+    def test_game_entry_ra_id_without_achievements(self):
+        rom = _mock_rom(id=42, ra_id=123, ra_metadata={"achievements": []})
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count" not in entry
+        assert "x-ra-points" not in entry
 
 
 @pytest.fixture
