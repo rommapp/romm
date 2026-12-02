@@ -186,7 +186,7 @@ PEGASUS_ASSET_ALIASES: Final[dict[str, str]] = {
 
 COLLECTION_HEADER_KEYS: Final = frozenset({"collection", "shortname"})
 
-# The `x-hltb-*` suffix for each exported HLTB duration.
+# Maps each `x-hltb-*` suffix to the HLTB duration field it exports.
 HLTB_PEGASUS_FIELDS: Final[dict[str, str]] = {
     "main": "main_story",
     "extra": "main_plus_extra",
