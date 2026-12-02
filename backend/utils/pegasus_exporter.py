@@ -483,7 +483,7 @@ class PegasusExporter:
 
         lines.append(f"x-romm-id: {rom.id}")
 
-        # Raw metadata edits are not type-checked, so bad values are skipped.
+        # Metadata edited as raw JSON is not validated, so malformed values are skipped.
         hltb = rom.hltb_metadata if isinstance(rom.hltb_metadata, dict) else {}
         for key, hltb_field in HLTB_PEGASUS_FIELDS.items():
             value = hltb.get(hltb_field)
