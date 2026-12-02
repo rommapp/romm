@@ -1,16 +1,12 @@
 name: Vouch - Manage by Comment
 
-# Applies !vouch, !unvouch and !denounce comments from users with write access
-# to the open vouch/updates pull request. The script checks the commenter's
-# permission before acting and never runs code from the issue or PR.
+# Queues !vouch, !unvouch and !denounce comments on the vouch/updates PR. Only users
+# with write access are obeyed, and no code from the issue or PR runs.
 on:
   issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
 
-# Runs queue so two commands never race on the pending branch.
-concurrency:
-  group: vouch-manage
-  cancel-in-progress: false
+# No concurrency group: GitHub drops all but one waiting run, so the script retries on conflicts.
 
 permissions: {}
 

@@ -40,6 +40,8 @@ If you repeatedly break the rules in this document or repeatedly submit low-qual
 
 The list is public and uses the same format as other projects' vouch lists, so projects that trust our judgement can block you automatically too.
 
+Maintainers manage the list by commenting `!vouch`, `!unvouch` or `!denounce [@user] [reason]` on an issue or pull request. Each command is queued on a single open pull request, and it takes effect once that pull request is merged.
+
 ## Contributing to the Docs
 
 If you would like to contribute to the project's [documentation](https://docs.romm.app), open a pull request against [the docs repo](https://github.com/rommapp/docs). We welcome any contributions that help improve the documentation (new pages, updates, or corrections).

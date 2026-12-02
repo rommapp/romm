@@ -1,32 +1,44 @@
 from __future__ import annotations
 
 import base64
+import itertools
 import os
 import tempfile
 import unittest
 import urllib.error
+from collections.abc import Callable
 from typing import Any
 
 import vouch
 from vouch import Command, Entry, VouchList
 
 LIST_TEXT = "# header\n\nalice\n-bob spam PRs\ngithub:Carol\n-gitlab:dave\n"
+BRANCH = vouch.PENDING_BRANCH
 
 
 def http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError("https://api.github.com", code, "error", {}, None)  # type: ignore[arg-type]
 
 
+class Branch:
+    def __init__(self, head: str, text: str) -> None:
+        self.head = head
+        self.text = text
+        self.messages: list[str] = []
+
+
 class FakeGitHub(vouch.GitHub):
-    """An in-memory repo: one list file per branch, plus open pulls and comments."""
+    """An in-memory repo with a master branch, the pending branch, pulls and comments."""
 
     def __init__(self, writers: set[str], text: str = LIST_TEXT) -> None:
         super().__init__("token", "rommapp/romm")
         self.writers = writers
-        self.files: dict[str, str] = {"master": text}
+        self.shas = (f"sha{n}" for n in itertools.count())
+        self.branches: dict[str, Branch] = {"master": Branch(next(self.shas), text)}
         self.pulls: list[dict[str, Any]] = []
         self.comments: list[tuple[int, str]] = []
         self.closed: list[int] = []
+        self.before_put: Callable[[], None] | None = None
 
     def has_write(self, login: str) -> bool:
         return login in self.writers
@@ -37,34 +49,75 @@ class FakeGitHub(vouch.GitHub):
     def close(self, number: int) -> None:
         self.closed.append(number)
 
+    def text(self, branch: str) -> VouchList:
+        return VouchList.parse(self.branches[branch].text)
+
+    def commit(self, branch: str, text: str, message: str) -> None:
+        target = self.branches[branch]
+        target.head, target.text = next(self.shas), text
+        target.messages.append(message)
+        for pull in self.pulls:
+            if pull["state"] == "open":
+                pull["head"]["sha"] = target.head
+
+    def merge(self, delete_branch: bool) -> None:
+        pending = self.branches[BRANCH]
+        master = self.branches["master"]
+        master.head, master.text = next(self.shas), pending.text
+        for pull in self.pulls:
+            pull["state"] = "closed"
+        if delete_branch:
+            del self.branches[BRANCH]
+
     def request(self, method: str, path: str, body: Any = None) -> Any:
         path = path.removeprefix("/repos/rommapp/romm")
-        if method == "GET" and path.startswith("/contents/"):
-            ref = path.split("?ref=")[1].replace("%2F", "/")
-            if ref not in self.files:
+        if path.startswith("/contents/"):
+            if method == "GET":
+                branch = self.branches[path.split("?ref=")[1].replace("%2F", "/")]
+                content = base64.b64encode(branch.text.encode()).decode()
+                return {"content": content, "sha": branch.head}
+            if self.before_put:
+                hook, self.before_put = self.before_put, None
+                hook()
+            if body["branch"] not in self.branches:
                 raise http_error(404)
-            content = base64.b64encode(self.files[ref].encode()).decode()
-            return {"content": content, "sha": f"sha-{ref}"}
-        if method == "PUT" and path.startswith("/contents/"):
-            self.files[body["branch"]] = base64.b64decode(body["content"]).decode()
+            if body["sha"] != self.branches[body["branch"]].head:
+                raise http_error(409)
+            text = base64.b64decode(body["content"]).decode()
+            self.commit(body["branch"], text, body["message"])
             return {}
-        if method == "GET" and path.startswith("/pulls?"):
-            return [p for p in self.pulls if p["state"] == "open"]
-        if method == "GET" and path == "/git/ref/heads/master":
-            return {"object": {"sha": "master-sha"}}
-        if method == "PATCH" and path.startswith("/git/refs/heads/"):
-            if vouch.PENDING_BRANCH not in self.files:
-                raise http_error(422)
-            self.files[vouch.PENDING_BRANCH] = self.files["master"]
-            return {}
+        if method == "GET" and path.startswith("/pulls?state="):
+            state = path.split("state=")[1].split("&")[0]
+            return [p for p in self.pulls if p["state"] == state]
+        if method == "GET" and path.startswith("/git/ref/heads/"):
+            name = path.removeprefix("/git/ref/heads/")
+            if name not in self.branches:
+                raise http_error(404)
+            return {"object": {"sha": self.branches[name].head}}
         if method == "POST" and path == "/git/refs":
-            self.files[vouch.PENDING_BRANCH] = self.files["master"]
+            if BRANCH in self.branches:
+                raise http_error(422)
+            master = self.branches["master"]
+            self.branches[BRANCH] = Branch(master.head, master.text)
             return {}
+        if method == "PATCH" and path == f"/git/refs/heads/{BRANCH}":
+            master = self.branches["master"]
+            self.branches[BRANCH] = Branch(master.head, master.text)
+            return {}
+        if method == "GET" and path == f"/compare/master...{BRANCH}":
+            messages = self.branches[BRANCH].messages
+            return {
+                "commits": [{"commit": {"message": m}} for m in messages],
+                "total_commits": len(messages),
+            }
         if method == "POST" and path == "/pulls":
+            if any(p["state"] == "open" for p in self.pulls):
+                raise http_error(422)
             pull = {
                 "number": 100 + len(self.pulls),
                 "state": "open",
                 "body": body["body"],
+                "head": {"sha": self.branches[BRANCH].head},
             }
             self.pulls.append(pull)
             return pull
@@ -244,6 +297,8 @@ class CheckTest(unittest.TestCase):
 
 
 class ManageTest(unittest.TestCase):
+    REQUEST: dict[str, Any] = {"type": {"name": vouch.VOUCH_REQUEST_TYPE}}
+
     def test_ignores_commands_from_non_writers(self) -> None:
         gh = FakeGitHub(writers=set())
         vouch.manage(gh, comment_event("!vouch", actor="newbie"))
@@ -251,41 +306,65 @@ class ManageTest(unittest.TestCase):
 
     def test_vouch_request_opens_a_pending_pr_that_closes_the_request(self) -> None:
         gh = FakeGitHub(writers={"maint"})
-        vouch.manage(gh, comment_event("!vouch", type={"name": "Vouch request"}))
-        self.assertEqual(
-            VouchList.parse(gh.files[vouch.PENDING_BRANCH]).status("newbie"), "vouched"
-        )
-        self.assertEqual(VouchList.parse(gh.files["master"]).status("newbie"), None)
+        vouch.manage(gh, comment_event("!vouch", **self.REQUEST))
+        self.assertEqual(gh.text(BRANCH).status("newbie"), "vouched")
+        self.assertIsNone(gh.text("master").status("newbie"))
         body = gh.pulls[0]["body"]
-        self.assertIn("- Vouch for newbie (#7, by @maint)", body)
+        self.assertIn("- Vouch for newbie (#7, by maint)", body)
         self.assertIn("Closes #7", body)
         self.assertEqual(
             gh.comments[-1],
             (7, "Queued: vouch for newbie. It takes effect once #100 is merged."),
         )
 
+    def test_vouching_someone_else_keeps_the_request_open(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch @frank", **self.REQUEST))
+        self.assertNotIn("Closes", gh.pulls[0]["body"])
+
     def test_later_commands_add_to_the_open_pending_pr(self) -> None:
         gh = FakeGitHub(writers={"maint"})
         vouch.manage(gh, comment_event("!vouch"))
         vouch.manage(gh, comment_event("!denounce @eve slop"))
         self.assertEqual(len(gh.pulls), 1)
-        pending = VouchList.parse(gh.files[vouch.PENDING_BRANCH])
+        pending = gh.text(BRANCH)
         self.assertEqual(
             (pending.status("newbie"), pending.status("eve")), ("vouched", "denounced")
         )
-        self.assertEqual(
-            vouch.parse_pending_pr_body(gh.pulls[0]["body"]),
-            (["Vouch for newbie (#7, by @maint)", "Denounce eve (#7, by @maint)"], []),
+        self.assertIn(
+            "- Vouch for newbie (#7, by maint)\n- Denounce eve (#7, by maint)",
+            gh.pulls[0]["body"],
         )
 
-    def test_merged_pending_pr_restarts_from_master(self) -> None:
+    def test_retries_when_another_run_commits_first(self) -> None:
         gh = FakeGitHub(writers={"maint"})
+        gh.before_put = lambda: vouch.manage(gh, comment_event("!vouch @frank"))
         vouch.manage(gh, comment_event("!vouch"))
-        gh.files["master"] = gh.files[vouch.PENDING_BRANCH]
-        gh.pulls[0]["state"] = "closed"
-        vouch.manage(gh, comment_event("!vouch @frank"))
-        self.assertEqual(len(gh.pulls), 2)
-        self.assertNotIn("newbie", gh.pulls[1]["body"])
+        pending = gh.text(BRANCH)
+        self.assertEqual(
+            (pending.status("frank"), pending.status("newbie")), ("vouched", "vouched")
+        )
+        self.assertEqual(len(gh.pulls), 1)
+        self.assertIn("Vouch for frank", gh.pulls[0]["body"])
+        self.assertIn("Vouch for newbie", gh.pulls[0]["body"])
+
+    def test_builds_on_a_branch_another_run_has_not_opened_a_pr_for(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.commit_change(
+            gh, comment_event("!vouch @frank"), Command("vouch", "frank", ""), "frank"
+        )
+        vouch.manage(gh, comment_event("!vouch"))
+        self.assertEqual(gh.text(BRANCH).status("frank"), "vouched")
+        self.assertIn("Vouch for frank", gh.pulls[0]["body"])
+
+    def test_restarts_from_master_after_a_merge(self) -> None:
+        for delete_branch in (True, False):
+            gh = FakeGitHub(writers={"maint"})
+            vouch.manage(gh, comment_event("!vouch"))
+            gh.merge(delete_branch)
+            vouch.manage(gh, comment_event("!vouch @frank"))
+            self.assertEqual(len(gh.pulls), 2, delete_branch)
+            self.assertNotIn("newbie", gh.pulls[1]["body"], delete_branch)
 
     def test_reports_a_no_op(self) -> None:
         gh = FakeGitHub(writers={"maint"})

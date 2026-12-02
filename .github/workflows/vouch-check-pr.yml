@@ -1,8 +1,7 @@
 name: Vouch - Check PR
 
-# Closes pull requests from authors who aren't vouched in .github/VOUCHED.td.
-# pull_request_target gives fork PRs a write token; that is safe here because the
-# job checks out only the default branch and never reads the PR's code.
+# Closes PRs from authors not vouched in .github/VOUCHED.td. pull_request_target is
+# safe here: the job checks out only the default branch, never the PR's code.
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, reopened]

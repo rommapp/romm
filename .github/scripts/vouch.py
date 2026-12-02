@@ -1,14 +1,4 @@
-"""Enforce and manage the vouch list in `.github/VOUCHED.td`.
-
-Every command reads the GitHub event payload from GITHUB_EVENT_PATH.
-
-    python3 .github/scripts/vouch.py check-pr      # close PRs from unvouched or denounced authors
-    python3 .github/scripts/vouch.py check-issue   # close issues from denounced authors
-    python3 .github/scripts/vouch.py manage        # apply !vouch, !unvouch and !denounce comments
-    python3 .github/scripts/vouch.py validate PATH # fail when the list is malformed or unsorted
-
-Stdlib only, so the workflows run it with the runner's python3 and no install step.
-"""
+"""Enforce and manage the vouch list in `.github/VOUCHED.td`, using only the stdlib."""
 
 from __future__ import annotations
 
@@ -28,6 +18,17 @@ LIST_PATH = ".github/VOUCHED.td"
 PENDING_BRANCH = "vouch/updates"
 VOUCH_REQUEST_TYPE = "Vouch request"
 VOUCH_REQUEST_TEMPLATE = "vouch_request.yml"
+COMMIT_PREFIX = "chore(vouch): "
+MAX_ATTEMPTS = 5
+# Status codes for a write that lost a race with another run.
+CONFLICT_CODES = frozenset({404, 409, 422})
+
+USAGE = """usage: vouch.py check-pr | check-issue | manage | validate PATH
+
+check-pr     close the event's PR when its author is unvouched or denounced
+check-issue  close the event's issue when its author is denounced
+manage       apply a !vouch, !unvouch or !denounce comment
+validate     fail when the list at PATH is malformed or unsorted"""
 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 MANAGER_PERMISSIONS = frozenset({"admin", "write"})
@@ -176,11 +177,37 @@ def verdict(
     return "denounced" if status == "denounced" else "unvouched"
 
 
-def pending_pr_body(changes: list[str], closes: list[int]) -> str:
+def commit_message(change: str, issue_number: int, actor: str, closes: bool) -> str:
+    lines = [
+        f"{COMMIT_PREFIX}{change}",
+        "",
+        f"Requested in #{issue_number} by {actor}.",
+    ]
+    if closes:
+        lines.append(f"Closes #{issue_number}")
+    return "\n".join(lines)
+
+
+def pending_pr_body(messages: list[str]) -> str:
+    """Build the pending PR's description from the commit messages on its branch."""
+    changes: list[str] = []
+    closes: list[str] = []
+    for message in messages:
+        subject, _, rest = message.partition("\n")
+        if not subject.startswith(COMMIT_PREFIX):
+            continue
+        change = subject.removeprefix(COMMIT_PREFIX)
+        requested = re.search(r"^Requested in (#\d+) by (\S+)\.$", rest, re.MULTILINE)
+        source = f" ({requested[1]}, by {requested[2]})" if requested else ""
+        changes.append(f"- {change[0].upper()}{change[1:]}{source}")
+        for number in re.findall(r"^Closes #(\d+)$", rest, re.MULTILINE):
+            if number not in closes:
+                closes.append(number)
+
     parts = [
         f"Applies maintainer `!vouch`, `!unvouch` and `!denounce` comments to `{LIST_PATH}`."
         " Each change takes effect once this PR is merged.",
-        "\n".join(f"- {line}" for line in changes),
+        "\n".join(changes),
     ]
     if closes:
         parts.append("\n".join(f"Closes #{number}" for number in closes))
@@ -190,12 +217,6 @@ def pending_pr_body(changes: list[str], closes: list[int]) -> str:
         " Close and reopen it to run the required checks before merging."
     )
     return "\n\n".join(parts) + "\n"
-
-
-def parse_pending_pr_body(body: str) -> tuple[list[str], list[int]]:
-    changes = [line[2:] for line in body.splitlines() if line.startswith("- ")]
-    closes = [int(m[1]) for m in re.finditer(r"^Closes #(\d+)$", body, re.MULTILINE)]
-    return changes, closes
 
 
 class GitHub:
@@ -306,31 +327,117 @@ def check(gh: GitHub, event: dict[str, Any], item: dict[str, Any], kind: str) ->
     gh.close(item["number"])
 
 
-def find_pending_pr(gh: GitHub) -> dict[str, Any] | None:
+def pending_prs(gh: GitHub, state: str = "open") -> list[dict[str, Any]]:
     owner = gh.repo.split("/")[0]
-    pulls = gh.request(
-        "GET", gh.repo_path(f"/pulls?state=open&head={owner}:{PENDING_BRANCH}")
-    )
-    return pulls[0] if pulls else None
-
-
-def reset_pending_branch(gh: GitHub, default_branch: str) -> None:
-    head = gh.request("GET", gh.repo_path(f"/git/ref/heads/{default_branch}"))
-    sha = head["object"]["sha"]
-    try:
+    return cast(
+        list[dict[str, Any]],
         gh.request(
-            "PATCH",
-            gh.repo_path(f"/git/refs/heads/{PENDING_BRANCH}"),
-            {"sha": sha, "force": True},
-        )
-    except urllib.error.HTTPError as error:
-        if error.code not in (404, 422):
-            raise
+            "GET", gh.repo_path(f"/pulls?state={state}&head={owner}:{PENDING_BRANCH}")
+        ),
+    )
+
+
+def prepare_pending_branch(gh: GitHub, default_branch: str) -> None:
+    """Create the pending branch, or reset it when its last PR is already closed."""
+    if pending_prs(gh):
+        return
+    head = gh.request("GET", gh.repo_path(f"/git/ref/heads/{default_branch}"))
+    base_sha = head["object"]["sha"]
+    try:
         gh.request(
             "POST",
             gh.repo_path("/git/refs"),
-            {"ref": f"refs/heads/{PENDING_BRANCH}", "sha": sha},
+            {"ref": f"refs/heads/{PENDING_BRANCH}", "sha": base_sha},
         )
+        return
+    except urllib.error.HTTPError as error:
+        if error.code != 422:
+            raise
+    # Unless a closed PR used the branch's current head, another run is mid-way
+    # through opening the PR, so build on its commits.
+    branch = gh.request("GET", gh.repo_path(f"/git/ref/heads/{PENDING_BRANCH}"))
+    branch_sha = branch["object"]["sha"]
+    if any(pr["head"]["sha"] == branch_sha for pr in pending_prs(gh, "closed")):
+        gh.request(
+            "PATCH",
+            gh.repo_path(f"/git/refs/heads/{PENDING_BRANCH}"),
+            {"sha": base_sha, "force": True},
+        )
+
+
+def commit_change(
+    gh: GitHub, event: dict[str, Any], command: Command, target: str
+) -> str | None:
+    """Commit the command to the pending branch, retrying when another run wins a race."""
+    issue = event["issue"]
+    closes = (
+        command.keyword == "vouch"
+        and "pull_request" not in issue
+        and target.lower() == issue["user"]["login"].lower()
+        and (issue.get("type") or {}).get("name") == VOUCH_REQUEST_TYPE
+    )
+    actor = event["comment"]["user"]["login"]
+    for _ in range(MAX_ATTEMPTS):
+        prepare_pending_branch(gh, event["repository"]["default_branch"])
+        vouch_list, sha = gh.load_list(PENDING_BRANCH)
+        change = apply_command(vouch_list, command, target)
+        if change is None:
+            return None
+        try:
+            gh.request(
+                "PUT",
+                gh.repo_path(f"/contents/{LIST_PATH}"),
+                {
+                    "message": commit_message(change, issue["number"], actor, closes),
+                    "content": base64.b64encode(vouch_list.render().encode()).decode(),
+                    "sha": sha,
+                    "branch": PENDING_BRANCH,
+                },
+            )
+            return change
+        except urllib.error.HTTPError as error:
+            if error.code not in CONFLICT_CODES:
+                raise
+    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
+
+
+def sync_pending_pr(gh: GitHub, default_branch: str) -> dict[str, Any]:
+    """Open the pending PR, or refresh its description from the branch's commits."""
+    compare = gh.repo_path(f"/compare/{default_branch}...{PENDING_BRANCH}")
+    for _ in range(MAX_ATTEMPTS):
+        messages = [
+            c["commit"]["message"] for c in gh.request("GET", compare)["commits"]
+        ]
+        body = pending_pr_body(messages)
+        open_prs = pending_prs(gh)
+        if not open_prs:
+            try:
+                return cast(
+                    dict[str, Any],
+                    gh.request(
+                        "POST",
+                        gh.repo_path("/pulls"),
+                        {
+                            "title": "chore(vouch): update the vouch list",
+                            "head": PENDING_BRANCH,
+                            "base": default_branch,
+                            "body": body,
+                        },
+                    ),
+                )
+            except urllib.error.HTTPError as error:
+                if error.code != 422:
+                    raise
+                continue
+        pending = open_prs[0]
+        if pending.get("body") != body:
+            gh.request(
+                "PATCH", gh.repo_path(f"/pulls/{pending['number']}"), {"body": body}
+            )
+        # Another run may have committed while this one built the body.
+        if gh.request("GET", compare)["total_commits"] == len(messages):
+            return pending
+    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
 
 
 def manage(gh: GitHub, event: dict[str, Any]) -> None:
@@ -345,54 +452,11 @@ def manage(gh: GitHub, event: dict[str, Any]) -> None:
         return
 
     target = command.user or issue["user"]["login"]
-    pending = find_pending_pr(gh)
-    if pending is None:
-        reset_pending_branch(gh, event["repository"]["default_branch"])
-    vouch_list, sha = gh.load_list(PENDING_BRANCH)
-    change = apply_command(vouch_list, command, target)
+    change = commit_change(gh, event, command, target)
     if change is None:
         gh.comment(issue["number"], f"No change: {target} is already in that state.")
         return
-
-    content = base64.b64encode(vouch_list.render().encode()).decode()
-    gh.request(
-        "PUT",
-        gh.repo_path(f"/contents/{LIST_PATH}"),
-        {
-            "message": f"chore(vouch): {change}",
-            "content": content,
-            "sha": sha,
-            "branch": PENDING_BRANCH,
-        },
-    )
-
-    changes, closes = (
-        parse_pending_pr_body(pending["body"] or "") if pending else ([], [])
-    )
-    changes.append(f"{change[0].upper()}{change[1:]} (#{issue['number']}, by @{actor})")
-    is_request = (
-        command.keyword == "vouch"
-        and "pull_request" not in issue
-        and (issue.get("type") or {}).get("name") == VOUCH_REQUEST_TYPE
-    )
-    if is_request and issue["number"] not in closes:
-        closes.append(issue["number"])
-    body = pending_pr_body(changes, closes)
-
-    if pending is None:
-        pending = gh.request(
-            "POST",
-            gh.repo_path("/pulls"),
-            {
-                "title": "chore(vouch): update the vouch list",
-                "head": PENDING_BRANCH,
-                "base": event["repository"]["default_branch"],
-                "body": body,
-            },
-        )
-    else:
-        gh.request("PATCH", gh.repo_path(f"/pulls/{pending['number']}"), {"body": body})
-
+    pending = sync_pending_pr(gh, event["repository"]["default_branch"])
     gh.comment(
         issue["number"],
         f"Queued: {change}. It takes effect once #{pending['number']} is merged.",
@@ -422,7 +486,7 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[1] == "validate":
         return validate(argv[2])
     if len(argv) != 2 or argv[1] not in ("check-pr", "check-issue", "manage"):
-        print(__doc__, file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
 
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
