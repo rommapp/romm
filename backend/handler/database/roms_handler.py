@@ -353,6 +353,11 @@ _ROM_USER_WRITE_BATCH_SIZE = 1000
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
 
+# The strings the status column binds: each status's value or its member name.
+_ROM_USER_STATUS_NAMES = frozenset(
+    {*(status.value for status in RomUserStatus), *RomUserStatus.__members__}
+)
+
 
 # Cached gallery sidecars (filter values, letter index, id list) so they
 # aren't recomputed on every gallery request
@@ -1491,11 +1496,14 @@ class DBRomsHandler(DBBaseHandler):
                 status_filters.append(RomUser.backlogged.is_(True))
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
-            else:
+            elif selected_status in _ROM_USER_STATUS_NAMES:
                 # A comparison with NULL stays NULL when negated for "none".
                 status_filters.append(
                     and_(RomUser.status.is_not(None), RomUser.status == selected_status)
                 )
+            else:
+                # PostgreSQL's native enum rejects an unknown label with an error.
+                status_filters.append(false())
 
         comb = and_ if filters.statuses_logic == "all" else or_
         condition = comb(*status_filters)

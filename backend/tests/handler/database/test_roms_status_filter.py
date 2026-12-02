@@ -59,6 +59,11 @@ def _names(user: User, filters: RomFilterParams) -> set[str]:
         # Naming the hidden status lets hidden roms through the filter.
         (["hidden"], "none", {"untouched", "rated", "finished", "retired", "playing"}),
         (["finished", "hidden"], "none", {"untouched", "rated", "retired", "playing"}),
+        # An unknown status matches nothing rather than failing the enum cast.
+        (["unknown"], "any", set()),
+        (["finished", "unknown"], "any", {"finished"}),
+        (["unknown"], "none", {"untouched", "rated", "finished", "retired", "playing"}),
+        (["FINISHED"], "any", {"finished"}),
     ],
 )
 def test_each_logic_counts_a_missing_status_as_no_match(
@@ -73,3 +78,18 @@ def test_each_logic_counts_a_missing_status_as_no_match(
     )
 
     assert _names(library, filters) == expected
+
+
+def test_grouped_none_picks_the_version_without_a_status(
+    platform: Platform, admin_user: User
+) -> None:
+    # The finished copy sorts first by name, so only the visibility rank lifts the other.
+    finished = make_rom(platform, "a finished copy", igdb_id=1)
+    make_rom(platform, "b untouched copy", igdb_id=1)
+    rom_user = db_rom_handler.add_rom_user(finished.id, admin_user.id)
+    db_rom_handler.update_rom_user(rom_user.id, {"status": RomUserStatus.FINISHED})
+    filters = RomFilterParams(
+        statuses=["finished"], statuses_logic="none", group_by_meta_id=True
+    )
+
+    assert _names(admin_user, filters) == {"b untouched copy"}
