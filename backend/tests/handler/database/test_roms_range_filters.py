@@ -17,12 +17,8 @@ SPLIT = "Split screen"
 SINGLE = "Single player"
 
 
-def _ms(year: int, month: int, day: int, *clock: int) -> int:
-    moment = datetime(year, month, day, tzinfo=UTC)
-    if clock:
-        hour, minute, second = clock
-        moment = moment.replace(hour=hour, minute=minute, second=second)
-    return int(moment.timestamp() * 1000)
+def _ms(*parts: int) -> int:
+    return int(datetime(*parts, tzinfo=UTC).timestamp() * 1000)
 
 
 def _names(**kwargs: Any) -> set[str]:

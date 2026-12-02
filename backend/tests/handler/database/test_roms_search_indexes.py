@@ -41,11 +41,6 @@ def _columns_of(connection: sa.Connection, name: str) -> list[str]:
     return indexes.get(name, [])
 
 
-def _live(name: str) -> list[str]:
-    with sync_engine.connect() as connection:
-        return _columns_of(connection, name)
-
-
 def test_every_range_filter_reads_a_column_the_indexes_carry():
     """A new range filter on another column has to widen the indexes first."""
     for bound, column in RANGE_BOUNDS.items():
@@ -98,9 +93,10 @@ def test_each_value_index_keeps_the_value_then_id_order():
 
 
 def test_the_migrated_schema_has_the_declared_indexes():
-    for name, columns, _ in ROM_SEARCH_INDEXES:
-        assert _live(name) == columns, name
-        assert _declared(name) == columns, name
+    with sync_engine.connect() as connection:
+        for name, columns, _ in ROM_SEARCH_INDEXES:
+            assert _columns_of(connection, name) == columns, name
+            assert _declared(name) == columns, name
 
 
 def test_a_rebuild_of_a_range_column_widens_the_indexes_again():

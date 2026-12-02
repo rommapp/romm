@@ -634,19 +634,15 @@ ROM_SEARCH_INDEXES = [
     )
 ]
 
-# This index held the sort key alone before 0163, so a wider one means 0163 has run.
-NAME_SORT_KEY_INDEX = "idx_roms_name_sort_key"
-NARROW_NAME_SORT_KEY_COLUMNS = ("name_sort_key",)
-
 
 def _generated_column_indexes(
-    conn: sa.Connection, *, search_indexes: bool
+    conn: sa.Connection, *, widen_search_indexes: bool
 ) -> list[tuple[str, list[str], str]]:
     """(name, columns read, CREATE statement) for every index a rebuild restores."""
     pg = is_postgresql(conn)
     indexes = (
         list(ROM_SEARCH_INDEXES)
-        if search_indexes
+        if widen_search_indexes
         else [_index(f"idx_{TABLE}_{c}", [c], c) for c in INDEXED_GENERATED_COLUMNS]
     )
     for column in SORTABLE_NULLABLE_ROM_COLUMNS:
@@ -712,12 +708,12 @@ def restore_generated_indexes(
         for index in sa.inspect(conn).get_indexes(TABLE)
     }
     present = column_names(conn, TABLE)
-    search_indexes = (
-        widen_search_indexes
-        or existing.get(NAME_SORT_KEY_INDEX) != NARROW_NAME_SORT_KEY_COLUMNS
+    # This index held the sort key alone before 0163, so a wider one means 0163 has run.
+    widen = widen_search_indexes or existing.get("idx_roms_name_sort_key") != (
+        "name_sort_key",
     )
     for name, columns, create in _generated_column_indexes(
-        conn, search_indexes=search_indexes
+        conn, widen_search_indexes=widen
     ):
         if not set(columns) <= present or existing.get(name) == tuple(columns):
             continue
