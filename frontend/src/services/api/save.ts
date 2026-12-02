@@ -23,10 +23,11 @@ export function sessionSaveFile(
   rom: { fs_name_no_ext: string },
   save: SaveSchema | null,
   bytes: ArrayBuffer,
+  extension = "srm",
 ): File {
   return new File(
     [bytes],
-    save ? save.file_name : `${rom.fs_name_no_ext.trim()}.srm`,
+    save ? save.file_name : `${rom.fs_name_no_ext.trim()}.${extension}`,
     { type: "application/octet-stream" },
   );
 }
