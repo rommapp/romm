@@ -31,7 +31,7 @@ body:
     attributes:
       label: What's your software development experience?
       description: |
-        We vouch for people who wrote software before AI coding tools existed, or who work as developers. Tell us which languages you know and what you've built, and link to your work if you can.
+        We vouch for people who wrote software before AI coding tools existed. Tell us what you've built and how you work, and link to your work if you can.
       placeholder: I've been a backend developer for six years, mostly Python and Go. Before that I...
     validations:
       required: true
