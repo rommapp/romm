@@ -1497,7 +1497,7 @@ class DBRomsHandler(DBBaseHandler):
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
             elif selected_status in _ROM_USER_STATUS_NAMES:
-                # A comparison with NULL stays NULL when negated for "none".
+                # A rom with no status compares as NULL, and negating NULL for "none" would drop it.
                 status_filters.append(
                     and_(RomUser.status.is_not(None), RomUser.status == selected_status)
                 )

@@ -12,7 +12,7 @@ from models.platform import Platform
 from models.rom import RomUserStatus
 from models.user import User
 
-# What the user has saved about each rom. None saves nothing at all.
+# What the user has saved about each rom. None means the user has no row for that rom.
 LIBRARY: dict[str, dict[str, Any] | None] = {
     "untouched": None,
     "rated": {"rating": 3},
@@ -83,7 +83,7 @@ def test_each_logic_counts_a_missing_status_as_no_match(
 def test_grouped_none_picks_the_version_without_a_status(
     platform: Platform, admin_user: User
 ) -> None:
-    # The finished copy sorts first by name, so only the visibility rank lifts the other.
+    # The finished copy sorts first by name, so this fails if the group picks its version before filtering.
     finished = make_rom(platform, "a finished copy", igdb_id=1)
     make_rom(platform, "b untouched copy", igdb_id=1)
     rom_user = db_rom_handler.add_rom_user(finished.id, admin_user.id)
