@@ -525,7 +525,7 @@ const listHeaderPinned = computed(() =>
   toolbarPosition.value === "floating" ? listHeaderAtTop.value : pinned.value,
 );
 // The AlphaStrip follows the toolbar down until it pins: a scroll-driven
-// animation, else a style write on the strip alone.
+// animation, or else a style write on the strip alone.
 const supportsScrollTimeline =
   typeof CSS !== "undefined" && CSS.supports("animation-timeline: scroll()");
 const stripRef = ref<InstanceType<typeof AlphaStrip> | null>(null);

@@ -46,7 +46,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
 def _rate_limit_delay(
     exc: aiohttp.ClientResponseError, backoff: float, rate_limits: int
 ) -> float:
-    """The provider's Retry-After when it sends one, else a backoff doubling per 429."""
+    """The provider's Retry-After when it sends one. Otherwise, a backoff that doubles with each 429."""
     seconds = _retry_after_seconds(
         exc.headers.get("Retry-After") if exc.headers else None
     )

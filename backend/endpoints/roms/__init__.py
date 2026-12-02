@@ -975,15 +975,15 @@ def get_random_rom(
     ] = None,
     collection_id: Annotated[
         int | None,
-        Query(description="Collection internal id.", ge=1),
+        Query(description="The ID of the collection.", ge=1),
     ] = None,
     virtual_collection_id: Annotated[
         VirtualCollectionId,
-        Query(description="Virtual collection internal id."),
+        Query(description="The ID of the virtual collection."),
     ] = None,
     smart_collection_id: Annotated[
         int | None,
-        Query(description="Smart collection internal id.", ge=1),
+        Query(description="The ID of the smart collection.", ge=1),
     ] = None,
 ) -> SimpleRomSchema | None:
     """Retrieve one rom picked at random, or null when the scope holds none.
@@ -1475,8 +1475,8 @@ FormatQuery = Annotated[
     Query(
         alias="format",
         description="Comma-separated formats the client can read, such as "
-        "`zso,iso`. The stored file is served when its format is listed, else "
-        "a converted copy: 202 with Retry-After while it converts, 406 when no "
+        "`zso,iso`. The stored file is served when its format is listed. "
+        "Otherwise, a converted copy is served: 202 with Retry-After while it converts, 406 when no "
         "listed format can be produced. Single-file downloads only.",
     ),
 ]

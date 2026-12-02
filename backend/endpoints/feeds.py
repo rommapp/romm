@@ -577,7 +577,7 @@ def fpkgi_item_names(rom: Rom, files: list[RomFile]) -> dict[int, str]:
 
 
 def fpkgi_title_id(rom: Rom, files: list[RomFile]) -> str:
-    """The game's real title id when a file name carries one, else a RomM one.
+    """The game's real title id when a file name carries one, or else one RomM makes.
 
     Resolved per rom so a base game and its updates/DLC stay grouped, the way
     FPKGi searches and sorts content.

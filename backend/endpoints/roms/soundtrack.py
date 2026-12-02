@@ -108,7 +108,7 @@ async def add_rom_soundtracks(
 async def delete_rom_soundtrack(
     request: Request,
     id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single soundtrack file from a ROM."""
 

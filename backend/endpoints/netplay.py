@@ -68,8 +68,7 @@ async def get_rooms(
         int,
         Query(
             description=(
-                "The internal ID of the rom. A rom that is unknown or hidden"
-                " returns 404."
+                "The ID of the rom. A rom that is unknown or hidden returns 404."
             )
         ),
     ],

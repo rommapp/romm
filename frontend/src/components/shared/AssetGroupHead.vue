@@ -12,7 +12,7 @@ withDefaults(
     iconTone?: "brand" | "warning" | "muted";
     title: string;
     count: string | number;
-    /** Renders the head as a fold button. Off, the chevron only keeps its
+    /** Renders the head as a fold button. When off, the chevron only keeps its
      *  space so counts line up across groups. */
     foldable?: boolean;
     expanded?: boolean;

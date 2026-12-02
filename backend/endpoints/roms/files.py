@@ -54,7 +54,7 @@ MAX_LAST_PAGE = 2**31 - 1
 )
 async def get_romfile(
     request: Request,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> RomFileSchema:
     """Retrieve a rom file by ID."""
 
@@ -91,7 +91,7 @@ def _rom_target(rom_id: int) -> AuditTarget | None:
 )
 async def get_romfile_content(
     request: Request,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
     file_name: Annotated[str, PathVar(description="File name to download")],
 ) -> Response:
     """Download a rom file."""
@@ -205,7 +205,7 @@ async def get_romfile_content(
 async def delete_rom_file(
     request: Request,
     rom_id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single file from a ROM."""
 
@@ -290,7 +290,7 @@ def _assert_document_file(
 async def get_rom_file_progress(
     request: Request,
     rom_id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> RomFileUserSchema:
     """Get the current user's reading progress for a document file."""
 
@@ -329,7 +329,7 @@ async def get_rom_file_progress(
 async def update_rom_file_progress(
     request: Request,
     rom_id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
     body: Annotated[dict[str, Any], Body()],
 ) -> RomFileUserSchema:
     """Upsert the current user's reading progress for a document file.

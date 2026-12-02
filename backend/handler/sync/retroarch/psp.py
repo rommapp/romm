@@ -243,7 +243,7 @@ def _match_by_normalized_title(
 def _resolve_rom(
     save_folder: str, sfo_title: str | None, can_see: Callable[[Rom], bool]
 ) -> Rom | None:
-    """The ROM a save folder belongs to, via SYNC_RETROARCH_PSP_SERIAL_MAP, else its PARAM.SFO title."""
+    """The ROM a save folder belongs to, via SYNC_RETROARCH_PSP_SERIAL_MAP, or else its PARAM.SFO title."""
     serial = _derive_serial(save_folder)
     mapped_title = SYNC_RETROARCH_PSP_SERIAL_MAP.get(serial)
     if mapped_title:

@@ -235,7 +235,7 @@ def clear_held(
     device_id: Annotated[
         str | None,
         Query(
-            description="The device to clear, else the client token's; takes `devices.write`."
+            description="The device to clear, which requires `devices.write`. Defaults to the client token's device."
         ),
     ] = None,
 ) -> None:
