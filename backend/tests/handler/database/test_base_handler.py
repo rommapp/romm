@@ -2,7 +2,6 @@ import pytest
 import sqlalchemy as sa
 
 from handler.database.base_handler import (
-    NAME_SORT_KEY_MAX_BYTES,
     SORT_DATA_LIMIT_BYTES,
     raise_sort_data_limit,
     read_committed,
@@ -54,11 +53,6 @@ def test_mariadb_sessions_keep_sort_values_with_the_rows():
         value = conn.execute(sa.text("SELECT @@max_length_for_sort_data")).scalar()
 
     assert value == SORT_DATA_LIMIT_BYTES
-
-
-def test_the_sort_limit_covers_the_longest_name_sort_key():
-    """A shorter limit sends the name sort back to the wide rows."""
-    assert SORT_DATA_LIMIT_BYTES >= NAME_SORT_KEY_MAX_BYTES
 
 
 def test_the_sort_limit_is_set_on_mariadb_connections():

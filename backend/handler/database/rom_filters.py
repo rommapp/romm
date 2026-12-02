@@ -315,7 +315,7 @@ class RomFilterParams(BaseModel):
         ),
     ] = None
     game_modes_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for game modes filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),

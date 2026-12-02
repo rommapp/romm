@@ -933,10 +933,8 @@ class Rom(BaseModel):
             "platform_id",
             *ROM_RANGE_COLUMNS,
         ),
-        # Gallery sorts exposed through ROM_METADATA_ORDER_COLUMNS: the value
-        # leads the range filters and, through `id`, the descending sort; the name
-        # sort key behind `id` serves a filtered name sort. `id` must precede it.
-        # The `_sort` triple serves the ascending sort; PostgreSQL adds `_desc`.
+        # Gallery sorts from ROM_METADATA_ORDER_COLUMNS: the value serves the range
+        # filters, `id` must precede the name sort key. `_sort` serves ascending.
         Index(
             "idx_roms_generated_first_release_date",
             "generated_first_release_date",

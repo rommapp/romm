@@ -167,6 +167,7 @@ class TestFromStoredCriteria:
             # Any other operator would silently act as "any".
             {"statuses_logic": "NONE"},
             {"genres_logic": "not"},
+            {"game_modes_logic": "NONE"},
         ],
     )
     def test_an_unusable_value_is_rejected_rather_than_raised(
