@@ -107,7 +107,7 @@ def test_a_rebuild_of_a_range_column_widens_the_indexes_again():
             name: _columns_of(connection, name) for name, _, _ in ROM_SEARCH_INDEXES
         }
         connection.execute(sa.text(f"ALTER TABLE roms DROP COLUMN {column}"))
-        # MariaDB commits DDL, so nothing may fail before the column is back.
+        # MariaDB commits DDL at once, so assert only after the column is back.
         narrowed = _columns_of(connection, "idx_roms_name_sort_key")
 
         ensure_roms_columns(connection)
@@ -129,7 +129,7 @@ def test_the_revision_reverses_and_replays():
     with sync_engine.begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
             migration.downgrade()
-            # MariaDB commits DDL, so nothing may fail before the upgrade runs.
+            # MariaDB commits DDL at once, so assert only after the upgrade runs.
             downgraded = {name: _columns_of(connection, name) for name in reverted}
 
             migration.upgrade()
