@@ -992,8 +992,9 @@ def _rejected_oidc_callback(
         MismatchingStateError(),
         OAuthError(error="access_denied"),
         InvalidClaimError("nonce"),
+        httpx2.ConnectError("Connection refused"),
     ],
-    ids=["spent_state", "provider_error", "invalid_id_token"],
+    ids=["spent_state", "provider_error", "invalid_id_token", "provider_unreachable"],
 )
 def test_oidc_callback_rejected_redirects_to_login(
     client: TestClient, error: Exception

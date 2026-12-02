@@ -433,9 +433,13 @@ async def auth_openid(request: Request) -> RedirectResponse:
     # Authlib verifies the ID token with joserfc, whose errors are not Authlib's.
     try:
         token = await oauth.openid.authorize_access_token(request)
-    except (AuthlibBaseError, JoseError) as exc:
-        # repr() because error and description can come from the query string
-        log.warning(f"OIDC callback rejected: {exc.error!r}: {exc.description!r}")
+    except (AuthlibBaseError, JoseError, HTTPError) as exc:
+        if isinstance(exc, HTTPError):
+            # The token exchange and the JWKS fetch both reach the provider
+            log.error(f"OIDC provider unreachable during callback: {exc!r}")
+        else:
+            # repr() because error and description can come from the query string
+            log.warning(f"OIDC callback rejected: {exc.error!r}: {exc.description!r}")
         if request.user.is_authenticated and not request.user.is_kiosk_guest:
             return RedirectResponse(url="/")
         # Without the bypass, OIDC autologin would send a persistent failure
