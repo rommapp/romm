@@ -2514,7 +2514,10 @@ class TestSigilTitleIdExtraction:
             )
 
         mock_extract.assert_not_awaited()
-        assert [rf.id for rf in parsed.rom_files] == [rf.id for rf in first.rom_files]
+        assert all(
+            new is old
+            for new, old in zip(parsed.rom_files, first.rom_files, strict=True)
+        )
 
     @pytest.mark.asyncio
     async def test_romfs_folder_is_read_outside_the_switch_family(
