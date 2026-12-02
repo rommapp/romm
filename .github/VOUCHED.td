@@ -9,11 +9,13 @@
 # Maintainers edit it with `!vouch [@user]`, `!unvouch [@user]` or
 # `!denounce [@user] [reason]` comments; see CONTRIBUTING.md.
 andest01
+BrandonKowalski
 Casuallynoted
 Covin90
 DevYukine
 gantoine
 LoneAngelFayt
+milktoastrat
 MMagTech
 sdornan
 tmgast
