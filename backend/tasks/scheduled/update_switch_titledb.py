@@ -1,28 +1,24 @@
 import json
 from itertools import batched
+from pathlib import Path
 from typing import Any, Final
 
-from handler.dump_cache import encode
-from handler.redis_handler import async_binary_cache, async_cache
+from config import METADATA_DUMPS_PATH
+from handler.dump_store import DumpStore
 from logger.logger import log
 from tasks.registry import UPDATE_SWITCH_TITLEDB_SPEC
 from tasks.tasks import RemoteFilePullTask
-from utils.cache import (
-    VersionedCacheStore,
-    drop_stale_cache_store,
-    stamp_cache_schema,
-)
 from utils.context import initialize_context
 
 from . import UpdateStats
 
-SWITCH_TITLEDB_INDEX_KEY: Final = "romm:switch_titledb"
-SWITCH_PRODUCT_ID_KEY: Final = "romm:switch_product_id"
-# Version 2 stores each entry compressed.
-SWITCH_TITLEDB_STORE: Final = VersionedCacheStore(
-    schema_key="romm:switch_titledb_schema",
-    version=2,
-    keys=(SWITCH_TITLEDB_INDEX_KEY, SWITCH_PRODUCT_ID_KEY),
+SWITCH_TITLEDB_TABLE: Final = "titles"
+SWITCH_PRODUCT_ID_TABLE: Final = "product_ids"
+SWITCH_TITLEDB_STORE: Final = DumpStore(
+    Path(METADATA_DUMPS_PATH),
+    "switch_titledb",
+    "v1",
+    (SWITCH_TITLEDB_TABLE, SWITCH_PRODUCT_ID_TABLE),
 )
 
 
@@ -39,9 +35,6 @@ class UpdateSwitchTitleDBTask(RemoteFilePullTask):
 
         content = await super().run()
 
-        # An import merges into its hashes, so an older release's rows go first.
-        await drop_stale_cache_store(async_cache, SWITCH_TITLEDB_STORE)
-
         index_json = json.loads(content)
         relevant_data = {k: v for k, v in index_json.items() if k and v}
         total_items = len(relevant_data)
@@ -50,27 +43,16 @@ class UpdateSwitchTitleDBTask(RemoteFilePullTask):
         # Update initial progress
         update_stats.update(processed=processed_items, total=total_items)
 
-        async with async_binary_cache.pipeline() as pipe:
+        with SWITCH_TITLEDB_STORE.build() as writer:
             for data_batch in batched(relevant_data.items(), 2000, strict=False):
-                await pipe.hset(
-                    SWITCH_TITLEDB_INDEX_KEY,
-                    mapping={title_id: encode(v) for title_id, v in data_batch},
-                )
-
-                # A second copy of each entry here costs ~60MB of cache.
-                product_map = {
-                    v["id"]: encode(title_id)
-                    for title_id, v in data_batch
-                    if v.get("id")
-                }
-                if product_map:
-                    await pipe.hset(SWITCH_PRODUCT_ID_KEY, mapping=product_map)
+                for title_id, entry in data_batch:
+                    writer.put(SWITCH_TITLEDB_TABLE, title_id, entry)
+                    # Points at the title rather than copying the entry again.
+                    if entry.get("id"):
+                        writer.put(SWITCH_PRODUCT_ID_TABLE, entry["id"], title_id)
 
                 processed_items += len(data_batch)
                 update_stats.update(processed=processed_items)
-            await pipe.execute()
-
-        await stamp_cache_schema(async_cache, SWITCH_TITLEDB_STORE)
 
         # Final progress update
         update_stats.update(processed=processed_items)

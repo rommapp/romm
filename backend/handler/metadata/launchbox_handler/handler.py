@@ -3,11 +3,9 @@ from typing import Any
 
 from config import LAUNCHBOX_API_ENABLED
 from handler.filesystem import fs_rom_handler
-from handler.redis_handler import async_cache
 from logger.logger import log
 from utils import safe_int
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
-from utils.cache import is_cache_store_ready
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from ..base_handler import (
@@ -20,8 +18,6 @@ from .platforms import get_platform
 from .remote_source import RemoteSource
 from .types import (
     DASH_COLON_REGEX,
-    LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY,
-    LAUNCHBOX_METADATA_NAME_KEY,
     LAUNCHBOX_METADATA_STORE,
     LAUNCHBOX_PLATFORMS_DIR,
     LAUNCHBOX_TAG_REGEX,
@@ -49,13 +45,7 @@ class LaunchboxHandler(MetadataHandler):
 
     @staticmethod
     async def is_remote_store_populated() -> bool:
-        return await is_cache_store_ready(
-            async_cache, LAUNCHBOX_METADATA_STORE, LAUNCHBOX_METADATA_NAME_KEY
-        )
-
-    @staticmethod
-    async def is_remote_store_importing() -> bool:
-        return bool(await async_cache.exists(LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY))
+        return LAUNCHBOX_METADATA_STORE.exists()
 
     async def heartbeat(self) -> bool:
         if self.is_local_enabled():
@@ -64,13 +54,7 @@ class LaunchboxHandler(MetadataHandler):
         if not self.is_cloud_enabled():
             return False
 
-        # A first import commits in batches, so the store starts answering for a
-        # handful of names long before it holds the whole dump. Until that run
-        # finishes, most lookups still miss.
-        if await self.is_remote_store_importing():
-            return False
-
-        # Cloud lookups read from a cache the metadata update task fills. Until
+        # Cloud lookups read from a store the metadata update task builds. Until
         # it has run, every lookup returns nothing, so reporting healthy here
         # would be a lie.
         return await self.is_remote_store_populated()

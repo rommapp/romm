@@ -74,7 +74,7 @@ UPDATE_LAUNCHBOX_METADATA_SPEC: Final = TaskSpec(
     enabled=ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     cron_string=SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     manual_run=True,
-    # The store lives only in the cache, so with LaunchBox on admins must be
+    # Only this task builds the store, so with LaunchBox on admins must be
     # able to fill it even while the scheduled update is off.
     manual_run_when_disabled=LAUNCHBOX_API_ENABLED,
     # Downloading ~100MB and parsing it takes far longer than an ordinary task.
