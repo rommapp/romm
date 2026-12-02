@@ -72,6 +72,7 @@ from models.music import MusicFavoriteTrack, MusicPlaylistTrack
 from models.platform import Platform
 from models.rom import (
     ALTERNATIVE_NAME_SOURCES,
+    IDENTITY_KEY_SOURCE_COLUMNS,
     METADATA_SOURCE_FACET_COLUMNS,
     ROM_IS_IDENTIFIED,
     ROM_VISIBILITY_COLUMNS,
@@ -89,6 +90,7 @@ from models.rom import (
     RomMetadata,
     RomNote,
     RomSearchText,
+    RomSiblingGroup,
     RomUser,
     RomUserStatus,
     RomVisibility,
@@ -132,7 +134,9 @@ from utils.sql_dialect import (
     optimizer_hint_on_mysql,
 )
 
+from . import sibling_groups
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
+from .sibling_groups import sibling_group_key
 from .snapshots_handler import link_channels_to_files
 
 type RomSelect = Select[Rom]
@@ -380,6 +384,11 @@ _ROM_USER_WRITE_BATCH_SIZE = 1000
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
 
+# The strings the status column binds: each status's value or its member name.
+_ROM_USER_STATUS_NAMES = frozenset(
+    {*(status.value for status in RomUserStatus), *RomUserStatus.__members__}
+)
+
 
 # Cached gallery sidecars (filter values, letter index, id list) so they
 # aren't recomputed on every gallery request
@@ -597,23 +606,29 @@ def _store_versioned_cache(redis_key: str, version: str, result: Any) -> None:
             pass
 
 
-def _create_metadata_id_case(
-    prefix: str,
-    id_column: ColumnElement[Any],
-    platform_id_column: ColumnElement[Any],
-) -> ColumnElement[Any]:
-    return case(
-        (
-            id_column.isnot(None),
-            func.concat(
-                f"{prefix}-",
-                platform_id_column,
-                "-",
-                id_column,
-            ),
-        ),
-        else_=None,
-    )
+def _representative_order(
+    *,
+    is_main_sibling: ColumnElement[Any] | QueryableAttribute[Any] | None,
+    prerelease_rank: ColumnElement[Any],
+    region_rank: ColumnElement[Any],
+    fs_name_no_ext: ColumnElement[Any] | QueryableAttribute[Any],
+    rom_id: ColumnElement[Any] | QueryableAttribute[Any],
+) -> list[ColumnElement[Any]]:
+    """Order a group's versions by the user's pick, then a full release, then the
+    configured region priority, then the filename, then the id.
+    """
+    order: list[ColumnElement[Any]] = [
+        prerelease_rank.asc(),
+        region_rank.asc(),
+        fs_name_no_ext.asc(),
+        # Versions often share a filename stem, and an open tie lets the
+        # representative change from one query to the next.
+        rom_id.asc(),
+    ]
+    if is_main_sibling is not None:
+        # NULL (no rom_user row) sorts with false, after the picked version.
+        order.insert(0, func.coalesce(cast(is_main_sibling, Integer), 0).desc())
+    return order
 
 
 def _region_rank() -> ColumnElement[Any]:
@@ -924,7 +939,14 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> Rom:
         rom = session.merge(rom)
+        state = sa_inspect(rom)
+        identity_changed = state.pending or any(
+            state.attrs[column].history.has_changes()
+            for column in IDENTITY_KEY_SOURCE_COLUMNS
+        )
         session.flush()
+        if identity_changed:
+            sibling_groups.regroup(session, [rom.id])
 
         return session.scalars(query.filter_by(id=rom.id).limit(1)).one()
 
@@ -1135,19 +1157,98 @@ class DBRomsHandler(DBBaseHandler):
                 ),
             )
         )
-        rows = session.execute(query).all()
-
-        # Dedupe by (parent rom, sibling id) so a duplicate join row doesn't
-        # surface the same sibling twice on the wire.
-        seen: dict[int, set[int]] = {rom_id: set() for rom_id in rom_ids}
         buckets: dict[int, list[tuple[Rom, bool]]] = {rom_id: [] for rom_id in rom_ids}
-        for rom_id, sibling, is_main in rows:
-            if sibling.id in seen[rom_id]:
-                continue
-            seen[rom_id].add(sibling.id)
+        for rom_id, sibling, is_main in session.execute(query).all():
             buckets[rom_id].append((sibling, bool(is_main)))
 
         return buckets
+
+    @begin_session
+    def get_sibling_group_keys(
+        self,
+        rom_ids: Sequence[int],
+        *,
+        present_only: bool = False,
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Return each ROM's `sibling_group_key`, shared by all versions of a game."""
+        return sibling_groups.group_keys(session, rom_ids, present_only=present_only)
+
+    @begin_session
+    def get_sibling_group_members(
+        self,
+        rom_ids: Sequence[int],
+        *,
+        session: Session = INJECTED_SESSION,
+    ) -> set[int]:
+        """Return `rom_ids` plus every other version of the same games."""
+        return sibling_groups.group_members(session, rom_ids)
+
+    @begin_session
+    def get_sibling_representatives(
+        self,
+        rom_ids: Sequence[int],
+        *,
+        user_id: int | None,
+        visibility: RomVisibilityFilter,
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Map each ROM to its game's grouped-gallery version, if one is visible and on disk."""
+        group_keys = self.get_sibling_group_keys(rom_ids, session=session)
+        if not group_keys:
+            return {}
+        # Filtering on member ids keeps the lookup on the primary key.
+        member_ids = sibling_groups.group_members(session, group_keys.keys())
+
+        group_key = sibling_group_key()
+        hidden_last = (
+            case((func.coalesce(RomUser.hidden, false()), 1), else_=0).asc()
+            if user_id is not None
+            else literal(0)
+        )
+        members = (
+            select(
+                Rom.id,
+                group_key.label("group_key"),
+                func.row_number()
+                .over(
+                    partition_by=group_key,
+                    order_by=[
+                        hidden_last,
+                        *_representative_order(
+                            is_main_sibling=(
+                                RomUser.is_main_sibling if user_id is not None else None
+                            ),
+                            prerelease_rank=_prerelease_rank(),
+                            region_rank=_region_rank(),
+                            fs_name_no_ext=Rom.fs_name_no_ext,
+                            rom_id=Rom.id,
+                        ),
+                    ],
+                )
+                .label("row_num"),
+            )
+            .outerjoin(RomSiblingGroup, RomSiblingGroup.rom_id == Rom.id)
+            .outerjoin(
+                RomUser, and_(RomUser.rom_id == Rom.id, RomUser.user_id == user_id)
+            )
+            .where(
+                Rom.id.in_(member_ids),
+                Rom.missing_from_fs.is_(False),
+                *visibility.clauses(),
+            )
+            .subquery()
+        )
+        representatives = dict(
+            session.execute(
+                select(members.c.group_key, members.c.id).where(members.c.row_num == 1)
+            ).all()
+        )
+        return {
+            rom_id: representatives[key]
+            for rom_id, key in group_keys.items()
+            if key in representatives
+        }
 
     def get_rom_ids_with_notes(
         self,
@@ -1523,8 +1624,14 @@ class DBRomsHandler(DBBaseHandler):
                 status_filters.append(RomUser.backlogged.is_(True))
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
+            elif selected_status in _ROM_USER_STATUS_NAMES:
+                # A rom with no status compares as NULL, and negating NULL for "none" would drop it.
+                status_filters.append(
+                    and_(RomUser.status.is_not(None), RomUser.status == selected_status)
+                )
             else:
-                status_filters.append(RomUser.status == selected_status)
+                # PostgreSQL's native enum rejects an unknown label with an error.
+                status_filters.append(false())
 
         comb = and_ if filters.statuses_logic == "all" else or_
         condition = comb(*status_filters)
@@ -1623,7 +1730,6 @@ class DBRomsHandler(DBBaseHandler):
         visibility: RomVisibilityFilter = UNRESTRICTED,
         session: Session = INJECTED_SESSION,
     ) -> S:
-
         filters = filters or RomFilterParams()
         order_dir = order_dir.lower()
 
@@ -1854,107 +1960,35 @@ class DBRomsHandler(DBBaseHandler):
             aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
         """
-        from handler.scan.sources import MetadataSource
-
-        # Convert NULL is_main_sibling to 0 (false) so it sorts after true values
-        is_main_sibling_order = (
-            func.coalesce(cast(RomUser.is_main_sibling, Integer), 0).desc()
-            if user_id
-            else literal(1)
-        )
-
-        # Create a subquery that identifies the primary ROM in each group.
-        # Priority order: visible to this user, then is_main_sibling (desc),
-        # then a full release over a pre-release, then the configured
-        # region priority, then fs_name_no_ext (asc) as a stable tiebreak.
+        # Create a subquery that identifies the primary ROM in each group,
+        # preferring one visible to this user, then `_representative_order`.
         # Materialize only the columns the dedup window needs (not all of
         # Rom, whose JSON metadata blobs make the derived table huge), and
         # drop the carried-over ORDER BY the window doesn't use.
         base_subquery = (
             query.order_by(None)
+            .outerjoin(RomSiblingGroup, RomSiblingGroup.rom_id == Rom.id)
             .with_only_columns(
                 Rom.id,
                 Rom.fs_name_no_ext,
                 _prerelease_rank().label("prerelease_rank"),
                 _region_rank().label("region_rank"),
-                Rom.platform_id,
-                Rom.igdb_id,
-                Rom.ss_id,
-                Rom.moby_id,
-                Rom.ra_id,
-                Rom.hasheous_id,
-                Rom.launchbox_id,
-                Rom.tgdb_id,
-                Rom.flashpoint_id,
-                Rom.steam_id,
+                sibling_group_key().label("group_key"),
                 *carry,
             )
             .subquery()
         )
-        partition_key = func.coalesce(
-            _create_metadata_id_case(
-                MetadataSource.IGDB,
-                base_subquery.c.igdb_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.SS,
-                base_subquery.c.ss_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.MOBY,
-                base_subquery.c.moby_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.RA,
-                base_subquery.c.ra_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.HASHEOUS,
-                base_subquery.c.hasheous_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.LAUNCHBOX,
-                base_subquery.c.launchbox_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.TGDB,
-                base_subquery.c.tgdb_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.FLASHPOINT,
-                base_subquery.c.flashpoint_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                MetadataSource.STEAM,
-                base_subquery.c.steam_id,
-                base_subquery.c.platform_id,
-            ),
-            _create_metadata_id_case(
-                "romm",
-                base_subquery.c.id,
-                base_subquery.c.platform_id,
-            ),
-        )
+        partition_key = base_subquery.c.group_key
 
         # Only id, the row number and the group sort key flow downstream;
         # wider columns here spill the window's temp-table sort to disk.
-        window_order = [
-            is_main_sibling_order,
-            base_subquery.c.prerelease_rank.asc(),
-            base_subquery.c.region_rank.asc(),
-            base_subquery.c.fs_name_no_ext.asc(),
-            # Identical copies tie on every column above, and every query
-            # has to pick the same copy.
-            base_subquery.c.id.asc(),
-        ]
+        window_order = _representative_order(
+            is_main_sibling=RomUser.is_main_sibling if user_id else None,
+            prerelease_rank=base_subquery.c.prerelease_rank,
+            region_rank=base_subquery.c.region_rank,
+            fs_name_no_ext=base_subquery.c.fs_name_no_ext,
+            rom_id=base_subquery.c.id,
+        )
         if user_id:
             # A sibling the visibility filter below drops can't represent
             # its group while a visible one exists.
@@ -2616,6 +2650,8 @@ class DBRomsHandler(DBBaseHandler):
             .values(**data)
             .execution_options(synchronize_session="evaluate")
         )
+        if data.keys() & IDENTITY_KEY_SOURCE_COLUMNS:
+            sibling_groups.regroup(session, [id])
         return session.scalars(select(Rom).filter_by(id=id)).one()
 
     @begin_session
@@ -2649,11 +2685,15 @@ class DBRomsHandler(DBBaseHandler):
         id: int,
         session: Session = INJECTED_SESSION,
     ) -> None:
+        # Read the siblings first, since deleting the ROM cascades to its group row.
+        former_siblings = sibling_groups.group_members(session, [id]) - {id}
         session.execute(
             delete(Rom)
             .where(Rom.id == id)
             .execution_options(synchronize_session="evaluate")
         )
+        if former_siblings:
+            sibling_groups.regroup(session, former_siblings)
         session.info[FILTER_VALUES_BUMP_KEY] = True
 
     @begin_session
@@ -4180,6 +4220,7 @@ class DBRomsHandler(DBBaseHandler):
         md5_hash: str | None = None,
         sha1_hash: str | None = None,
         title_id: str | None = None,
+        fs_name: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """Find a ROM marked missing on a platform that identifies the file.
@@ -4188,13 +4229,16 @@ class DBRomsHandler(DBBaseHandler):
         existing entry (preserving collections, notes, and assets) instead of
         creating a duplicate. All three hashes must match; when they match no
         entry, the binary title id decides, since moving a file into a folder
-        with extra files changes its hashes but not its title id.
+        with extra files changes its hashes but not its title id. The exact
+        filename is the last resort, for files that were moved but not renamed,
+        and never claims an entry whose hashes or title id show another file.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
         """
+        has_hashes = bool(crc_hash and md5_hash and sha1_hash)
         identities: list[tuple[ColumnElement[bool], ...]] = []
-        if crc_hash and md5_hash and sha1_hash:
+        if has_hashes:
             identities.append(
                 (
                     Rom.crc_hash == crc_hash,
@@ -4204,6 +4248,26 @@ class DBRomsHandler(DBBaseHandler):
             )
         if title_id:
             identities.append((Rom.title_id == title_id,))
+        if fs_name:
+            # The plain comparison can use the (platform_id, fs_name) index.
+            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
+            collation = exact_collation(session.get_bind())
+            if collation:
+                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            # The checks above found no entry with these values, so an entry that
+            # stores any of them holds a different file.
+            if has_hashes:
+                by_name.append(
+                    or_(
+                        *(
+                            func.coalesce(column, "") == ""
+                            for column in (Rom.crc_hash, Rom.md5_hash, Rom.sha1_hash)
+                        )
+                    )
+                )
+            if title_id:
+                by_name.append(func.coalesce(Rom.title_id, "") == "")
+            identities.append(tuple(by_name))
 
         for identity in identities:
             matches = session.scalars(
@@ -4212,6 +4276,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
+                        # A physical game has no file to reassociate.
+                        Rom.is_physical.is_(False),
                         *identity,
                     )
                 )
@@ -4223,6 +4289,29 @@ class DBRomsHandler(DBBaseHandler):
                 return matches[0] if len(matches) == 1 else None
 
         return None
+
+    @begin_session
+    def claim_missing_rom(
+        self,
+        rom_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Clear a ROM's missing flag, unless another scan already cleared it.
+
+        Returns:
+            Whether this call cleared it, which makes the caller its only claimant.
+        """
+        return (
+            affected_rows(
+                session.execute(
+                    update(Rom)
+                    .where(Rom.id == rom_id, Rom.missing_from_fs.is_(True))
+                    .values(missing_from_fs=False)
+                    .execution_options(synchronize_session=False)
+                )
+            )
+            == 1
+        )
 
     def _collect_filter_values(
         self,
@@ -4269,6 +4358,28 @@ class DBRomsHandler(DBBaseHandler):
         InnoDB's auto-recalc refreshes the stored row count without replanning.
         """
         session.execute(Analyze(RomIdentityKey.__tablename__))
+
+    @begin_session
+    def rebuild_sibling_groups(
+        self,
+        platform_ids: Iterable[int] | None = None,
+        *,
+        session: Session = INJECTED_SESSION,
+    ) -> None:
+        """Recompute the sibling groups on `platform_ids`, or on every platform when None."""
+        sibling_groups.rebuild(
+            session, None if platform_ids is None else set(platform_ids)
+        )
+
+    @begin_session
+    def regroup_siblings(
+        self,
+        rom_ids: Iterable[int],
+        *,
+        session: Session = INJECTED_SESSION,
+    ) -> None:
+        """Recompute the sibling groups `rom_ids` belong to."""
+        sibling_groups.regroup(session, set(rom_ids))
 
     @staticmethod
     def invalidate_filter_values_cache() -> None:

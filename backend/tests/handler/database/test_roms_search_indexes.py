@@ -131,7 +131,7 @@ def _columns_of(connection: sa.Connection, name: str) -> list[str]:
 
 
 def test_the_revision_reverses_and_replays():
-    migration = _load_migration("0162_roms_widen_search_indexes.py")
+    migration = _load_migration("0163_roms_widen_search_indexes.py")
     with sync_engine.begin() as connection:
         from alembic.operations import Operations
         from alembic.runtime.migration import MigrationContext

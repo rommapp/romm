@@ -69,6 +69,7 @@ from handler.scan.merge import (
     splice_scene_summaries,
 )
 from handler.scan.sources import LOGGER_MODULE_NAME, MetadataSource, ScanType
+from handler.socket_handler import AUTHENTICATED_ROOM
 from logger.formatter import BLUE, LIGHTYELLOW
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -311,7 +312,7 @@ async def emit_scanning_rom(
         exclude=_SCANNING_ROM_EXCLUDE
     )
     payload["is_new"] = is_new
-    await socket_manager.emit("scan:scanning_rom", payload)
+    await socket_manager.emit("scan:scanning_rom", payload, room=AUTHENTICATED_ROOM)
 
 
 def _log_unidentified(

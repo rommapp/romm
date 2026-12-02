@@ -6,8 +6,8 @@ reads every `roms` row and its metadata blobs; the narrow `roms_search`
 table holds the same text in a few MB. It is not `roms_facets`, which the filters
 and visibility checks scan and which a wider row would push out of a small cache.
 
-Revision ID: 0162_roms_widen_search_indexes
-Revises: 0161_save_channels
+Revision ID: 0163_roms_widen_search_indexes
+Revises: 0162_rom_sibling_groups
 Create Date: 2026-12-01 00:00:00.000000
 
 """
@@ -20,8 +20,8 @@ from utils.database import SEARCH_TITLES_COLUMN, is_postgresql
 from utils.roms_columns import restore_generated_indexes
 
 # revision identifiers, used by Alembic.
-revision = "0162_roms_widen_search_indexes"
-down_revision = "0161_save_channels"
+revision = "0163_roms_widen_search_indexes"
+down_revision = "0162_rom_sibling_groups"
 branch_labels = None
 depends_on = None
 

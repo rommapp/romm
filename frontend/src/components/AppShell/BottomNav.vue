@@ -30,7 +30,7 @@ const shownId = computed(() => pendingId.value ?? activeId.value);
 const navEl = ref<HTMLElement | null>(null);
 
 // RouterLink leaves these clicks to the browser, so no navigation follows.
-const isModified = (event: MouseEvent) =>
+const isModified = (event: MouseEvent | TouchEvent) =>
   event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
 
 function markTap(tapped: NavDestination) {
@@ -48,27 +48,110 @@ function onTap(event: MouseEvent) {
   if (tapped) markTap(tapped);
 }
 
-// A running view transition hit-tests taps to <html>, so the tab is found by
-// position; under an open overlay the tap may be the overlay's, so it is left.
-function onRootTap(event: MouseEvent) {
-  if (event.target !== document.documentElement || isModified(event)) return;
-  if (isUnderOpenEscapable(navEl.value)) return;
-  const { clientX: x, clientY: y } = event;
+function destinationAt(x: number, y: number) {
   const link = Array.from(navEl.value?.querySelectorAll("a") ?? []).find(
     (a) => {
       const r = a.getBoundingClientRect();
       return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     },
   );
-  const tapped = destinations.value.find(
-    (d) => d.to === link?.getAttribute("href"),
-  );
-  if (!tapped) return;
+  return destinations.value.find((d) => d.to === link?.getAttribute("href"));
+}
+
+function followRetargetedTap(tapped: NavDestination) {
   markTap(tapped);
   document.activeViewTransition?.skipTransition();
   void router.push(tapped.to);
 }
+
+// The transition can retarget clicks to <html> even if it has just finished.
+function onRootTap(event: MouseEvent) {
+  if (event.target !== document.documentElement || isModified(event)) return;
+  if (isUnderOpenEscapable(navEl.value)) return;
+  const tapped = destinationAt(event.clientX, event.clientY);
+  if (tapped) followRetargetedTap(tapped);
+}
 useEventListener(document, "click", onRootTap, { capture: true });
+
+const TAP_SLOP_PX = 10;
+let rootTouch: { start: Touch; destination: NavDestination } | null = null;
+
+function clearRootTouch() {
+  rootTouch = null;
+}
+
+function movedTooFar(start: Touch, end: Touch) {
+  return (
+    Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) >
+    TAP_SLOP_PX
+  );
+}
+
+// WebKit can send touch events to <html> during a transition without a click.
+useEventListener(
+  document,
+  "touchstart",
+  (event) => {
+    clearRootTouch();
+    const start = event.touches[0];
+    // Older WebKit can animate without exposing the active transition.
+    const mayBeTransitioning =
+      document.activeViewTransition ||
+      (typeof document.startViewTransition === "function" &&
+        !Reflect.has(document, "activeViewTransition"));
+    if (
+      !start ||
+      event.touches.length !== 1 ||
+      event.target !== document.documentElement ||
+      !mayBeTransitioning ||
+      isModified(event) ||
+      isUnderOpenEscapable(navEl.value)
+    )
+      return;
+    const destination = destinationAt(start.clientX, start.clientY);
+    if (destination) rootTouch = { start, destination };
+  },
+  { capture: true, passive: true },
+);
+
+useEventListener(
+  document,
+  "touchmove",
+  (event) => {
+    const touch = event.touches[0];
+    if (rootTouch && touch && movedTooFar(rootTouch.start, touch)) {
+      clearRootTouch();
+    }
+  },
+  { capture: true, passive: true },
+);
+useEventListener(document, "touchcancel", clearRootTouch, { capture: true });
+
+useEventListener(
+  document,
+  "touchend",
+  (event) => {
+    const tracked = rootTouch;
+    clearRootTouch();
+    const end = event.changedTouches[0];
+    if (
+      !tracked ||
+      !end ||
+      event.touches.length ||
+      !event.cancelable ||
+      event.defaultPrevented ||
+      end.identifier !== tracked.start.identifier ||
+      movedTooFar(tracked.start, end) ||
+      destinationAt(end.clientX, end.clientY)?.id !== tracked.destination.id ||
+      isUnderOpenEscapable(navEl.value)
+    )
+      return;
+    // Suppress the compatibility click if the browser would generate one.
+    event.preventDefault();
+    followRetargetedTap(tracked.destination);
+  },
+  { capture: true, passive: false },
+);
 
 // Only the latest navigation may clear the highlight; a superseded one finishes on its own.
 let latestPath: string | null = null;
