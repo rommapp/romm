@@ -28,6 +28,7 @@ class Branch:
         self.head = head
         self.text = text
         self.messages: list[str] = []
+        self.history = {head}
 
 
 class FakeGitHub(vouch.GitHub):
@@ -67,6 +68,7 @@ class FakeGitHub(vouch.GitHub):
     def commit(self, branch: str, text: str, message: str) -> None:
         target = self.branches[branch]
         target.head, target.text = next(self.shas), text
+        target.history.add(target.head)
         target.messages.append(message)
         for pull in self.pulls:
             if pull["state"] == "open":
@@ -77,9 +79,14 @@ class FakeGitHub(vouch.GitHub):
         master = self.branches["master"]
         master.head, master.text = next(self.shas), pending.text
         for pull in self.pulls:
-            pull["state"] = "closed"
+            if pull["state"] == "open":
+                pull["state"], pull["merged_at"] = "closed", "2026-01-01T00:00:00Z"
         if delete_branch:
             del self.branches[BRANCH]
+
+    def close_unmerged(self) -> None:
+        for pull in self.pulls:
+            pull["state"] = "closed"
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         path = path.removeprefix("/repos/rommapp/romm")
@@ -103,7 +110,7 @@ class FakeGitHub(vouch.GitHub):
             return {}
         if method == "GET" and path.startswith("/pulls?state="):
             state = path.split("state=")[1].split("&")[0]
-            return [p for p in self.pulls if p["state"] == state]
+            return [p for p in reversed(self.pulls) if p["state"] == state]
         if method == "GET" and path.startswith("/git/ref/heads/"):
             name = path.removeprefix("/git/ref/heads/")
             if name not in self.branches:
@@ -133,13 +140,26 @@ class FakeGitHub(vouch.GitHub):
                 "state": "open",
                 "body": body["body"],
                 "head": {"sha": self.branches[BRANCH].head},
+                "merged_at": None,
             }
             self.pulls.append(pull)
             return pull
         if method == "PATCH" and path.startswith("/pulls/"):
             number = int(path.rsplit("/", 1)[1])
-            next(p for p in self.pulls if p["number"] == number)["body"] = body["body"]
-            return {}
+            pull = next(p for p in self.pulls if p["number"] == number)
+            if body.get("state") == "open":
+                # GitHub refuses when the branch was deleted or recreated.
+                pending = self.branches.get(BRANCH)
+                if (
+                    pending is None
+                    or pull["head"]["sha"] not in pending.history
+                    or any(p["state"] == "open" for p in self.pulls)
+                ):
+                    raise http_error(422)
+                pull["state"] = "open"
+                pull["head"]["sha"] = pending.head
+            pull["body"] = body["body"]
+            return pull
         raise AssertionError(f"unexpected request {method} {path}")
 
 
@@ -436,6 +456,33 @@ class ManageTest(unittest.TestCase):
             vouch.manage(gh, comment_event("!vouch @frank"))
             self.assertEqual(len(gh.pulls), 2, delete_branch)
             self.assertNotIn("newbie", gh.pulls[1]["body"], delete_branch)
+
+    def test_keeps_the_queue_and_reopens_a_pr_closed_without_merging(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch"))
+        gh.close_unmerged()
+        vouch.manage(gh, comment_event("!vouch @frank"))
+        self.assertEqual(len(gh.pulls), 1)
+        self.assertEqual(gh.pulls[0]["state"], "open")
+        self.assertEqual(gh.pulls[0]["head"]["sha"], gh.branches[BRANCH].head)
+        pending = gh.vouch_list(BRANCH)
+        self.assertEqual(
+            (pending.status("frank"), pending.status("newbie")), ("vouched", "vouched")
+        )
+        self.assertIn("Vouch for newbie", gh.pulls[0]["body"])
+        self.assertEqual(
+            gh.comments[-1],
+            (7, "Queued: vouch for frank. It takes effect once #100 is merged."),
+        )
+
+    def test_starts_over_when_a_closed_pr_branch_was_deleted(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch"))
+        gh.close_unmerged()
+        del gh.branches[BRANCH]
+        vouch.manage(gh, comment_event("!vouch @frank"))
+        self.assertEqual([p["state"] for p in gh.pulls], ["closed", "open"])
+        self.assertNotIn("newbie", gh.pulls[1]["body"])
 
     def test_reports_a_no_op(self) -> None:
         gh = FakeGitHub(writers={"maint"})

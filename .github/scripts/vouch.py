@@ -222,7 +222,8 @@ def pending_pr_body(messages: list[str]) -> str:
     parts.append(
         "> [!NOTE]\n"
         "> The workflow token can't trigger other workflows, so CI hasn't run on this PR."
-        " Close and reopen it to run the required checks before merging."
+        " Close and reopen it to run the required checks before merging; queued changes"
+        " stay on the branch while it is closed. To drop them, delete the branch."
     )
     return "\n\n".join(parts) + "\n"
 
@@ -342,7 +343,7 @@ def pending_prs(gh: GitHub, state: str = "open") -> list[dict[str, Any]]:
 
 
 def prepare_pending_branch(gh: GitHub, default_branch: str) -> None:
-    """Create the pending branch, or reset it when its last PR is already closed."""
+    """Create the pending branch, or reset it when its last PR was merged."""
     if pending_prs(gh):
         return
     head = gh.request("GET", gh.repo_path(f"/git/ref/heads/{default_branch}"))
@@ -357,11 +358,14 @@ def prepare_pending_branch(gh: GitHub, default_branch: str) -> None:
     except urllib.error.HTTPError as error:
         if error.code != 422:
             raise
-    # The branch exists. Reset it only if its head belongs to a closed PR; otherwise
-    # another run is opening the PR right now, so keep its commits.
+    # The branch exists. Reset it only if its head was merged. A PR closed without
+    # merging (often to rerun CI) keeps its commits and is reopened by sync_pending_pr.
     branch = gh.request("GET", gh.repo_path(f"/git/ref/heads/{PENDING_BRANCH}"))
     branch_sha = branch["object"]["sha"]
-    if any(pr["head"]["sha"] == branch_sha for pr in pending_prs(gh, "closed")):
+    if any(
+        pr["merged_at"] and pr["head"]["sha"] == branch_sha
+        for pr in pending_prs(gh, "closed")
+    ):
         gh.request(
             "PATCH",
             gh.repo_path(f"/git/refs/heads/{PENDING_BRANCH}"),
@@ -410,6 +414,32 @@ def commit_change(
     raise RuntimeError(BRANCH_BUSY)
 
 
+def reopen_pending_pr(gh: GitHub, body: str) -> dict[str, Any] | None:
+    """Reopen the latest pending PR when it was closed without merging.
+
+    Returns:
+        The reopened PR, or None when there is none to reopen.
+    """
+    closed = pending_prs(gh, "closed")
+    if not closed or closed[0]["merged_at"]:
+        return None
+    number = closed[0]["number"]
+    try:
+        return cast(
+            dict[str, Any],
+            gh.request(
+                "PATCH",
+                gh.repo_path(f"/pulls/{number}"),
+                {"state": "open", "body": body},
+            ),
+        )
+    except urllib.error.HTTPError as error:
+        # GitHub refuses when the branch was deleted or another run reopened it first.
+        if error.code != 422:
+            raise
+        return None
+
+
 def sync_pending_pr(
     gh: GitHub, default_branch: str
 ) -> tuple[dict[str, Any], list[str]]:
@@ -426,6 +456,9 @@ def sync_pending_pr(
         body = pending_pr_body(messages)
         open_prs = pending_prs(gh)
         if not open_prs:
+            reopened = reopen_pending_pr(gh, body)
+            if reopened is not None:
+                return reopened, messages
             try:
                 created = gh.request(
                     "POST",
