@@ -869,6 +869,9 @@ class FSRomsHandler(FSHandler):
                 sigil_platform
                 and _may_hold_title_id(path, rom_file.category)
                 and not rom_file.n64_md5
+                and not (
+                    is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
+                )
             ):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
