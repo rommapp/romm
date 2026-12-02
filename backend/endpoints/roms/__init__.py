@@ -2003,7 +2003,7 @@ _MEDIA_RAW_METADATA_FORM_KEYS: Final = frozenset(
 
 def _parse_match_id(field: str, value: str | None) -> int | str | None:
     if field in _STRING_MATCH_ID_FIELDS:
-        return value or None
+        return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
         return scene_id_or_none(value, field.removesuffix("_id"))
     return int_or_none(value)
@@ -2026,18 +2026,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
-def _ra_miss(_rom: Rom) -> dict[str, Any]:
-    # The typed id is kept, so the previous game's achievements must not ride along.
-    return {"ra_metadata": {}}
-
-
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
 
     source: MetadataSource
     fetch: Callable[[Rom, Any], Awaitable[Mapping[str, object]]]
-    on_miss: Callable[[Rom], dict[str, Any]] = lambda _rom: {}
 
     @property
     def id_field(self) -> str:
@@ -2058,7 +2052,6 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(
         MetadataSource.RA,
         lambda rom, i: meta_ra_handler.get_rom_by_id(rom, ra_id=i, ra_hash=rom.ra_hash),
-        on_miss=_ra_miss,
     ),
     _MatchRefetch(
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
@@ -2094,7 +2087,7 @@ async def _refetch_changed_matches(
     rom: Rom, cleaned_data: dict[str, Any]
 ) -> frozenset[str]:
     """Refetch each provider whose id the edit set or replaced, and drop the
-    metadata of each provider whose id it cleared.
+    metadata of each provider whose id it cleared or whose refetch missed.
 
     Returns:
         The id fields that were refetched.
@@ -2106,9 +2099,12 @@ async def _refetch_changed_matches(
         new_id = cleaned_data[refetch.id_field]
         if new_id:
             fetched = await refetch.fetch(rom, new_id)
-            cleaned_data.update(
-                fetched if fetched.get(refetch.id_field) else refetch.on_miss(rom)
-            )
+            if fetched.get(refetch.id_field):
+                cleaned_data.update(fetched)
+            elif refetch.metadata_field:
+                # The typed id is kept, so the previous game's metadata must not
+                # ride along; raw metadata sent with the same edit still stands.
+                cleaned_data.setdefault(refetch.metadata_field, {})
             refetched.add(refetch.id_field)
         else:
             cleaned_data[refetch.id_field] = None
