@@ -342,7 +342,7 @@ def day_of_year_ranges(
 def year_range_ms(year: int) -> tuple[int, int]:
     """The half-open epoch-millisecond range covering `year` in UTC."""
     start = (date(year, 1, 1) - _EPOCH).days * MS_PER_DAY
-    # Counted from the last day, so the final year `date` holds still works.
+    # Counts from Dec 31 plus one day, since `date` cannot hold Jan 1 of year 10000.
     end = ((date(year, 12, 31) - _EPOCH).days + 1) * MS_PER_DAY
     return start, end
 
