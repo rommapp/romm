@@ -2026,11 +2026,9 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
-def _ra_miss(rom: Rom) -> dict[str, Any]:
-    # The kept blob's hash match was earned against the previous game.
-    if rom.ra_metadata and rom.ra_metadata.get("hash_match"):
-        return {"ra_metadata": {**rom.ra_metadata, "hash_match": False}}
-    return {}
+def _ra_miss(_rom: Rom) -> dict[str, Any]:
+    # The typed id is kept, so the previous game's achievements must not ride along.
+    return {"ra_metadata": {}}
 
 
 @dataclass(frozen=True)

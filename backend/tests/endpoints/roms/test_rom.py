@@ -2770,17 +2770,24 @@ class TestUpdateMetadataIDs:
         assert get_rom_by_id_mock.called
 
     @patch.object(RAHandler, "get_rom_by_id", return_value=RAGameRom(ra_id=None))
-    def test_update_rom_ra_id_drops_the_previous_games_hash_match(
+    def test_update_rom_ra_id_drops_the_previous_games_metadata(
         self,
         get_rom_by_id_mock: AsyncMock,
         client: TestClient,
         access_token: str,
         rom: Rom,
     ):
-        """A relink RA can't resolve keeps the old blob, but not its verification."""
+        """A relink RA can't resolve keeps the new id but none of the old game's data."""
         db_rom_handler.update_rom(
             rom.id,
-            {"ra_id": 1, "ra_metadata": {"achievements": [], "hash_match": True}},
+            {
+                "ra_id": 1,
+                "ra_metadata": {
+                    "achievements": [{"ra_id": 7, "points": 10}],
+                    "genres": ["Platform"],
+                    "hash_match": True,
+                },
+            },
         )
 
         response = client.put(
@@ -2792,7 +2799,7 @@ class TestUpdateMetadataIDs:
 
         body = response.json()
         assert body["ra_id"] == MOCK_RA_ID
-        assert body["merged_ra_metadata"]["hash_match"] is False
+        assert not body["merged_ra_metadata"]
 
     @patch.object(
         LaunchboxHandler,
