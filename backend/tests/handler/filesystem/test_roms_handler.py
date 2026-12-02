@@ -2468,6 +2468,72 @@ class TestSigilTitleIdExtraction:
         assert mock_extract.await_count == 1
 
     @pytest.mark.asyncio
+    async def test_extracted_switch_files_are_not_read(
+        self, tmp_path: Path, sigil_config: Config
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(
+            tmp_path,
+            SWITCH_PLATFORM,
+            "Zelda",
+            [
+                "Zelda [update].nsp",
+                "exefs/main",
+                "exefs/main.npdm",
+                "romfs/Model/Link.bfres",
+                "base/RomFS/Sound/Bgm.bfstm",
+            ],
+        )
+
+        mock_extract = AsyncMock(side_effect=switch_family_extract)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(rom)
+
+        read = [Path(call.args[1]).name for call in mock_extract.await_args_list]
+        assert read == ["Zelda [update].nsp"]
+        assert len(parsed.rom_files) == 5
+
+    @pytest.mark.asyncio
+    async def test_extracted_switch_rom_is_not_reread_on_rescan(
+        self, tmp_path: Path, sigil_config: Config
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(
+            tmp_path,
+            SWITCH_PLATFORM,
+            "Zelda",
+            ["exefs/main", "exefs/main.npdm", "romfs/Model/Link.bfres"],
+        )
+        first = await handler.get_rom_files(rom)
+
+        mock_extract = AsyncMock(return_value=None)
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(
+                rom, existing_files=first.rom_files, reuse_title_ids=True
+            )
+
+        mock_extract.assert_not_awaited()
+        assert all(
+            new is old
+            for new, old in zip(parsed.rom_files, first.rom_files, strict=True)
+        )
+
+    @pytest.mark.asyncio
+    async def test_romfs_folder_is_read_outside_the_switch_family(
+        self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(tmp_path, PS2_PLATFORM, "Game", ["romfs/Game.iso"])
+
+        mock_extract = AsyncMock(return_value=None)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            await handler.get_rom_files(rom)
+
+        mock_extract.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_sidecar_files_are_not_read(
         self, tmp_path: Path, sigil_config: Config
     ):
