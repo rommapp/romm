@@ -12,8 +12,8 @@
 //   * `viewportRange` = items whose pixel rect actually intersects the
 //     viewport. Drives dwell-debounced prefetch.
 //   * `visibleRange` = `viewportRange` minus the items fully behind
-//     `bottomInset`. Drives "what the user is looking at right now",
-//     such as the AlphaStrip highlight.
+//     `topInset` or `bottomInset`. Drives "what the user is looking at
+//     right now", such as the AlphaStrip highlight.
 //
 // Two extension slots sit alongside the virtualised list inside the
 // scrolling container so they share its scrollbar:
@@ -95,6 +95,9 @@ interface Props {
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
+  /** Pixels of chrome covering the top of the viewport, such as a pinned
+   *  toolbar. Only `visibleRange` leaves them out. */
+  topInset?: number;
   /** Pixels of fixed chrome covering the bottom of the viewport, such as a
    *  phone bottom nav. Only `visibleRange` leaves them out. */
   bottomInset?: number;
@@ -108,6 +111,7 @@ const props = withDefaults(defineProps<Props>(), {
   minContentWidth: undefined,
   bodyAttrs: undefined,
   pageScroll: false,
+  topInset: 0,
   bottomInset: 0,
 });
 
@@ -116,7 +120,7 @@ const emit = defineEmits<{
    * settles, on resize, on items change). `last` is inclusive, and an
    * empty range is `{ first: 0, last: -1 }`. */
   (e: "update:viewportRange", range: ItemRange): void;
-  /** Fires whenever the range of items not hidden by `bottomInset` changes. */
+  /** Fires whenever the range of items not hidden by an inset changes. */
   (e: "update:visibleRange", range: ItemRange): void;
 }>();
 
@@ -217,11 +221,12 @@ const viewportRange = computed<ItemRange>(() =>
   rangeInBand(viewTop.value, containerHeight.value),
 );
 
-const visibleRange = computed<ItemRange>(() =>
-  props.bottomInset > 0
-    ? rangeInBand(viewTop.value, containerHeight.value - props.bottomInset)
-    : viewportRange.value,
-);
+const visibleRange = computed<ItemRange>(() => {
+  const top = props.topInset > 0 ? props.topInset : 0;
+  const bottom = props.bottomInset > 0 ? props.bottomInset : 0;
+  if (top === 0 && bottom === 0) return viewportRange.value;
+  return rangeInBand(viewTop.value + top, containerHeight.value - top - bottom);
+});
 
 const renderedRange = computed<ItemRange>(() => {
   const len = props.items.length;

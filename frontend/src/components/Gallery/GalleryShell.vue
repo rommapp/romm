@@ -739,6 +739,8 @@ function scrollToItem(idx: number, smooth: boolean) {
   });
 }
 
+const scrollerTopInset = computed(stickyOffset);
+
 // Content scrolls under the phone bottom nav, which only renders below md.
 const bottomChromeHeight = useCssLength(
   "calc(var(--r-bottom-nav-h) + var(--r-safe-b))",
@@ -1040,6 +1042,7 @@ defineExpose({
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
       :overscan="virtualOverscan"
+      :top-inset="scrollerTopInset"
       :bottom-inset="scrollerBottomInset"
       :min-content-width="
         layout === 'list' && !smAndDown ? listMinWidth : undefined

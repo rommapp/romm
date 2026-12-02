@@ -211,7 +211,7 @@ describe("RVirtualScroller pageScroll", () => {
     });
   }
 
-  async function mountPage(bottomInset = 0) {
+  async function mountPage(bottomInset = 0, topInset = 0) {
     setPageScroll(0);
     Object.defineProperty(window, "innerHeight", {
       configurable: true,
@@ -224,6 +224,7 @@ describe("RVirtualScroller pageScroll", () => {
         getItemHeight: () => ROW_H,
         overscan: 0,
         pageScroll: true,
+        topInset,
         bottomInset,
       },
       slots: { default: `<div class="row" />` },
@@ -404,6 +405,29 @@ describe("RVirtualScroller pageScroll", () => {
     expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
+    });
+    wrapper.unmount();
+  });
+
+  it("leaves rows behind the top inset out of visibleRange only", async () => {
+    // The top 150px hides row 0 and half of row 1, the bottom 100px row 4.
+    const wrapper = await mountPage(100, 150);
+
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 1,
+      last: 3,
+    });
+
+    // Insets that meet leave no visible rows.
+    await wrapper.setProps({ topInset: VIEWPORT_H - 100 });
+    await nextTick();
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: -1,
     });
     wrapper.unmount();
   });

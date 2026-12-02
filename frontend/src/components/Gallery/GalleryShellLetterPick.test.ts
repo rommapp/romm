@@ -6,6 +6,7 @@ import storeGalleryRoms from "@/stores/galleryRoms";
 import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import AlphaJumpMenu from "./AlphaJumpMenu.vue";
 import GalleryShell from "./GalleryShell.vue";
+import { LIST_HEADER_HEIGHT_PX } from "./listColumns";
 
 const { getRoms } = vi.hoisted(() => ({ getRoms: vi.fn() }));
 
@@ -31,6 +32,7 @@ vi.mock("@/composables/useBreakpoint", () => ({
 const ScrollerStub = {
   name: "RVirtualScroller",
   props: {
+    topInset: { type: Number, default: 0 },
     bottomInset: { type: Number, default: 0 },
   },
   emits: ["update:viewportRange", "update:visibleRange"],
@@ -185,5 +187,21 @@ describe("GalleryShell jump menu letter", () => {
     await flushPromises();
 
     expect(shell.scroller.props("bottomInset")).toBe(114);
+  });
+
+  it("hands the top bar and list header height to the scroller as its top inset", async () => {
+    const { resize } = stubResizeObserver();
+    const shell = await mountShell();
+    const probe = [
+      ...document.body.querySelectorAll<HTMLElement>("div[aria-hidden]"),
+    ]
+      .filter((el) => el.style.height === "var(--r-nav-h)")
+      .at(-1);
+    expect(probe).toBeDefined();
+
+    resize(probe!, 0, 56);
+    await flushPromises();
+
+    expect(shell.scroller.props("topInset")).toBe(56 + LIST_HEADER_HEIGHT_PX);
   });
 });
