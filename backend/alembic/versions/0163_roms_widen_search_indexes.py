@@ -141,8 +141,13 @@ def _drop_search_text_mirror() -> None:
 
 def upgrade() -> None:
     # Rebuilds each index that is missing or narrower than its declaration.
-    restore_generated_indexes(op.get_bind(), widen_search_indexes=True)
+    conn = op.get_bind()
+    restore_generated_indexes(conn, widen_search_indexes=True)
     _mirror_search_text()
+    if not is_postgresql(conn):
+        # A table bulk-filled by 0162 has no statistics, so the sibling lookup
+        # starts at the wrong end of its self-join.
+        op.execute("ANALYZE TABLE rom_sibling_groups")
 
 
 def downgrade() -> None:
