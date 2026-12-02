@@ -40,7 +40,7 @@ If you repeatedly break the rules in this document or repeatedly submit low-qual
 
 The list is public and uses the same format as other projects' vouch lists, so projects that trust our judgement can block you automatically too.
 
-Maintainers manage the list by commenting `!vouch`, `!unvouch` or `!denounce [@user] [reason]` on an issue or pull request. Each command is queued on a single open pull request, and it takes effect once that pull request is merged.
+Maintainers manage the list by commenting `!vouch [@user]`, `!unvouch [@user]` or `!denounce [@user] [reason]` on an issue or pull request. Without `@user`, the command applies to the author of that issue or pull request, so a bare word after the command is never read as a username. Each command is queued on a single open pull request, and it takes effect once that pull request is merged.
 
 ## Contributing to the Docs
 

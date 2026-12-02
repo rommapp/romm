@@ -33,11 +33,14 @@ validate     fail when the list at PATH is malformed or unsorted"""
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 MANAGER_PERMISSIONS = frozenset({"admin", "write"})
 
-# GitHub logins: alphanumerics and single hyphens, at most 39 characters.
-HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+# GitHub logins: alphanumerics and hyphens, at most 39 characters, never a leading
+# hyphen. Older accounts can still hold consecutive or trailing hyphens.
+HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
 COMMAND_RE = re.compile(
     r"^!(?P<keyword>vouch|unvouch|denounce)(?:[ \t]+@(?P<user>\S+))?(?:[ \t]+(?P<reason>.+))?$"
 )
+COMMAND_PREFIX_RE = re.compile(r"^!(?:vouch|unvouch|denounce)\b")
+COMMAND_USAGE = "`!vouch [@user]`, `!unvouch [@user]` or `!denounce [@user] [reason]`"
 
 Keyword = Literal["vouch", "unvouch", "denounce"]
 Status = Literal["vouched", "denounced"]
@@ -367,8 +370,12 @@ def prepare_pending_branch(gh: GitHub, default_branch: str) -> None:
 
 def commit_change(
     gh: GitHub, event: dict[str, Any], command: Command, target: str
-) -> str | None:
-    """Commit the command to the pending branch, retrying when another run wins a race."""
+) -> tuple[str, str] | None:
+    """Commit the command to the pending branch, retrying when another run wins a race.
+
+    Returns:
+        The change and its commit message, or None when nothing changed.
+    """
     issue = event["issue"]
     closes = (
         command.keyword == "vouch"
@@ -378,31 +385,38 @@ def commit_change(
     )
     actor = event["comment"]["user"]["login"]
     for _ in range(MAX_ATTEMPTS):
-        prepare_pending_branch(gh, event["repository"]["default_branch"])
-        vouch_list, sha = gh.load_list(PENDING_BRANCH)
-        change = apply_command(vouch_list, command, target)
-        if change is None:
-            return None
         try:
+            prepare_pending_branch(gh, event["repository"]["default_branch"])
+            vouch_list, sha = gh.load_list(PENDING_BRANCH)
+            change = apply_command(vouch_list, command, target)
+            if change is None:
+                return None
+            message = commit_message(change, issue["number"], actor, closes)
             gh.request(
                 "PUT",
                 gh.repo_path(f"/contents/{LIST_PATH}"),
                 {
-                    "message": commit_message(change, issue["number"], actor, closes),
+                    "message": message,
                     "content": base64.b64encode(vouch_list.render().encode()).decode(),
                     "sha": sha,
                     "branch": PENDING_BRANCH,
                 },
             )
-            return change
+            return change, message
         except urllib.error.HTTPError as error:
             if error.code not in CONFLICT_CODES:
                 raise
     raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
 
 
-def sync_pending_pr(gh: GitHub, default_branch: str) -> dict[str, Any]:
-    """Open the pending PR, or refresh its description from the branch's commits."""
+def sync_pending_pr(
+    gh: GitHub, default_branch: str
+) -> tuple[dict[str, Any], list[str]]:
+    """Open the pending PR, or refresh its description from the branch's commits.
+
+    Returns:
+        The pending PR and the commit messages its description was built from.
+    """
     compare = gh.repo_path(f"/compare/{default_branch}...{PENDING_BRANCH}")
     for _ in range(MAX_ATTEMPTS):
         messages = [
@@ -412,19 +426,17 @@ def sync_pending_pr(gh: GitHub, default_branch: str) -> dict[str, Any]:
         open_prs = pending_prs(gh)
         if not open_prs:
             try:
-                return cast(
-                    dict[str, Any],
-                    gh.request(
-                        "POST",
-                        gh.repo_path("/pulls"),
-                        {
-                            "title": "chore(vouch): update the vouch list",
-                            "head": PENDING_BRANCH,
-                            "base": default_branch,
-                            "body": body,
-                        },
-                    ),
+                created = gh.request(
+                    "POST",
+                    gh.repo_path("/pulls"),
+                    {
+                        "title": "chore(vouch): update the vouch list",
+                        "head": PENDING_BRANCH,
+                        "base": default_branch,
+                        "body": body,
+                    },
                 )
+                return cast(dict[str, Any], created), messages
             except urllib.error.HTTPError as error:
                 if error.code != 422:
                     raise
@@ -436,7 +448,7 @@ def sync_pending_pr(gh: GitHub, default_branch: str) -> dict[str, Any]:
             )
         # Another run may have committed while this one built the body.
         if gh.request("GET", compare)["total_commits"] == len(messages):
-            return pending
+            return pending, messages
     raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
 
 
@@ -444,23 +456,37 @@ def manage(gh: GitHub, event: dict[str, Any]) -> None:
     comment = event["comment"]
     issue = event["issue"]
     command = parse_command(comment["body"])
-    if command is None:
+    if command is None and not COMMAND_PREFIX_RE.match(comment["body"].strip()):
         return
     actor = comment["user"]["login"]
     if not gh.has_write(actor):
-        print(f"{actor} lacks write access, ignoring !{command.keyword}")
+        print(f"{actor} lacks write access, ignoring the command")
+        return
+    if command is None:
+        gh.comment(issue["number"], f"Couldn't read that command. Use {COMMAND_USAGE}.")
         return
 
     target = command.user or issue["user"]["login"]
-    change = commit_change(gh, event, command, target)
-    if change is None:
-        gh.comment(issue["number"], f"No change: {target} is already in that state.")
+    if not HANDLE_RE.match(target):
+        gh.comment(issue["number"], f"No change: {target} isn't a GitHub user handle.")
         return
-    pending = sync_pending_pr(gh, event["repository"]["default_branch"])
-    gh.comment(
-        issue["number"],
-        f"Queued: {change}. It takes effect once #{pending['number']} is merged.",
-    )
+    for _ in range(MAX_ATTEMPTS):
+        committed = commit_change(gh, event, command, target)
+        if committed is None:
+            gh.comment(
+                issue["number"], f"No change: {target} is already in that state."
+            )
+            return
+        change, message = committed
+        pending, messages = sync_pending_pr(gh, event["repository"]["default_branch"])
+        # A run resetting the branch at the same time can drop the commit, so redo it.
+        if any(m.startswith(message) for m in messages):
+            gh.comment(
+                issue["number"],
+                f"Queued: {change}. It takes effect once #{pending['number']} is merged.",
+            )
+            return
+    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
 
 
 def validate(path: str) -> int:

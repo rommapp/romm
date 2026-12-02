@@ -6,8 +6,8 @@
 #  - A leading minus denounces the user: `-username` or `-platform:username`.
 #  - Anything after the first space is a note, such as the denouncement reason.
 #
-# Maintainers edit it with `!vouch`, `!unvouch` or `!denounce [@user] [reason]`
-# comments; see CONTRIBUTING.md.
+# Maintainers edit it with `!vouch [@user]`, `!unvouch [@user]` or
+# `!denounce [@user] [reason]` comments; see CONTRIBUTING.md.
 andest01
 Casuallynoted
 DevYukine

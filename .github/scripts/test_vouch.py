@@ -38,7 +38,9 @@ class FakeGitHub(vouch.GitHub):
         self.pulls: list[dict[str, Any]] = []
         self.comments: list[tuple[int, str]] = []
         self.closed: list[int] = []
+        self.before_load: Callable[[], None] | None = None
         self.before_put: Callable[[], None] | None = None
+        self.after_put: Callable[[], None] | None = None
 
     def has_write(self, login: str) -> bool:
         return login in self.writers
@@ -73,7 +75,13 @@ class FakeGitHub(vouch.GitHub):
         path = path.removeprefix("/repos/rommapp/romm")
         if path.startswith("/contents/"):
             if method == "GET":
-                branch = self.branches[path.split("?ref=")[1].replace("%2F", "/")]
+                if self.before_load:
+                    hook, self.before_load = self.before_load, None
+                    hook()
+                name = path.split("?ref=")[1].replace("%2F", "/")
+                if name not in self.branches:
+                    raise http_error(404)
+                branch = self.branches[name]
                 content = base64.b64encode(branch.text.encode()).decode()
                 return {"content": content, "sha": branch.head}
             if self.before_put:
@@ -85,6 +93,9 @@ class FakeGitHub(vouch.GitHub):
                 raise http_error(409)
             text = base64.b64decode(body["content"]).decode()
             self.commit(body["branch"], text, body["message"])
+            if self.after_put:
+                hook, self.after_put = self.after_put, None
+                hook()
             return {}
         if method == "GET" and path.startswith("/pulls?state="):
             state = path.split("state=")[1].split("&")[0]
@@ -173,8 +184,13 @@ class ParseTest(unittest.TestCase):
         self.assertIsNone(parsed.status("dave"))
 
     def test_rejects_invalid_handles(self) -> None:
-        with self.assertRaises(ValueError):
-            VouchList.parse("bad_handle!\n")
+        for text in ("bad_handle!\n", "renovate[bot]\n", "--leading\n"):
+            with self.assertRaises(ValueError, msg=text):
+                VouchList.parse(text)
+
+    def test_accepts_legacy_hyphenated_handles(self) -> None:
+        parsed = VouchList.parse("old--name-\n")
+        self.assertEqual(parsed.status("old--name-"), "vouched")
 
     def test_render_sorts_case_insensitively(self) -> None:
         parsed = VouchList.parse("zed\nAmy\n-bo note\n")
@@ -302,7 +318,24 @@ class ManageTest(unittest.TestCase):
     def test_ignores_commands_from_non_writers(self) -> None:
         gh = FakeGitHub(writers=set())
         vouch.manage(gh, comment_event("!vouch", actor="newbie"))
+        vouch.manage(gh, comment_event("!vouch @bad_name", actor="newbie"))
         self.assertEqual((gh.pulls, gh.comments), ([], []))
+
+    def test_answers_a_malformed_command_from_a_writer(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouched"))
+        vouch.manage(gh, comment_event("!denounce @bob, spam"))
+        self.assertEqual(gh.pulls, [])
+        self.assertEqual(len(gh.comments), 1)
+        self.assertIn(vouch.COMMAND_USAGE, gh.comments[0][1])
+
+    def test_refuses_a_target_the_list_cannot_hold(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch", user={"login": "renovate[bot]"}))
+        self.assertNotIn(BRANCH, gh.branches)
+        self.assertEqual(
+            gh.comments, [(7, "No change: renovate[bot] isn't a GitHub user handle.")]
+        )
 
     def test_vouch_request_opens_a_pending_pr_that_closes_the_request(self) -> None:
         gh = FakeGitHub(writers={"maint"})
@@ -347,6 +380,40 @@ class ManageTest(unittest.TestCase):
         self.assertEqual(len(gh.pulls), 1)
         self.assertIn("Vouch for frank", gh.pulls[0]["body"])
         self.assertIn("Vouch for newbie", gh.pulls[0]["body"])
+
+    def test_redoes_a_commit_that_a_concurrent_reset_dropped(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+
+        def reset_then_commit() -> None:
+            gh.request("PATCH", f"/git/refs/heads/{BRANCH}", {"force": True})
+            vouch.commit_change(
+                gh,
+                comment_event("!vouch @frank"),
+                Command("vouch", "frank", ""),
+                "frank",
+            )
+
+        gh.after_put = reset_then_commit
+        vouch.manage(gh, comment_event("!vouch"))
+        pending = gh.text(BRANCH)
+        self.assertEqual(
+            (pending.status("frank"), pending.status("newbie")), ("vouched", "vouched")
+        )
+        self.assertEqual(len(gh.pulls), 1)
+        self.assertIn("Vouch for newbie", gh.pulls[0]["body"])
+        self.assertEqual(
+            gh.comments[-1],
+            (7, "Queued: vouch for newbie. It takes effect once #100 is merged."),
+        )
+
+    def test_retries_when_the_branch_is_deleted_mid_command(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch"))
+        gh.before_load = lambda: gh.merge(delete_branch=True)
+        vouch.manage(gh, comment_event("!vouch @frank"))
+        self.assertEqual(len(gh.pulls), 2)
+        self.assertEqual(gh.text(BRANCH).status("frank"), "vouched")
+        self.assertNotIn("newbie", gh.pulls[1]["body"])
 
     def test_builds_on_a_branch_another_run_has_not_opened_a_pr_for(self) -> None:
         gh = FakeGitHub(writers={"maint"})
