@@ -45,7 +45,7 @@ HTTPX_REQUEST_ERRORS: Final = (httpx2.HTTPStatusError, httpx2.TransportError)
 MAX_RESPONSE_BYTES: Final[int] = 1_000_000
 REQUEST_TIMEOUT: Final[int] = 25
 
-# Resolved against the store update_switch_titledb_task builds
+# Matches are looked up in the store that update_switch_titledb_task builds.
 SWITCH_TITLEDB_REGEX: Final = re.compile(r"(70[0-9]{12})")
 SWITCH_PRODUCT_ID_REGEX: Final = re.compile(r"(0100[0-9A-F]{12})")
 

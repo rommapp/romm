@@ -48,7 +48,7 @@ ROMM_TMP_PATH: Final[str | None] = _get_env("ROMM_TMP_PATH")
 LIBRARY_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/library"
 RESOURCES_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/resources"
 ASSETS_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/assets"
-# Metadata dumps rebuilt by scheduled tasks; nginx refuses to serve this folder.
+# Scheduled tasks rebuild the metadata dumps here; nginx refuses to serve this folder.
 METADATA_DUMPS_PATH: Final[str] = f"{RESOURCES_BASE_PATH}/metadata"
 CACHE_BASE_PATH: Final[str] = (
     f"{ROMM_TMP_PATH or '/tmp/romm'}/cache"  # trunk-ignore(bandit/B108)

@@ -34,7 +34,7 @@ def _read_fixture(name: str) -> bytes:
 
 
 def _rows(table: str) -> dict[str, Any]:
-    """Every record of one table in the built store."""
+    """Return every record of one table in the built store."""
     conn = sqlite3.connect(LAUNCHBOX_METADATA_STORE.path)
     try:
         return {

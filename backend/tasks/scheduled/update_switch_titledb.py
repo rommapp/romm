@@ -45,7 +45,7 @@ class UpdateSwitchTitleDBTask(RemoteFilePullTask):
                 relevant_data.items(), start=1
             ):
                 writer.put(SWITCH_TITLEDB_TABLE, title_id, entry)
-                # Points at the title rather than copying the entry again.
+                # Maps to the title id rather than to a second copy of the entry.
                 if entry.get("id"):
                     writer.put(SWITCH_PRODUCT_ID_TABLE, entry["id"], title_id)
 

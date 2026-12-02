@@ -20,8 +20,8 @@ from logger.logger import log
 # Level 3 costs less per read than the `json.loads` that follows it.
 COMPRESSION_LEVEL: Final[int] = 3
 
-# Below this a frame header and a poor ratio cost more than they save, which is
-# what leaves the id-valued title and product id indexes as plain JSON.
+# Below this size, a frame header and a poor ratio cost more than they save, so
+# the title and product id indexes, which hold only ids, stay plain JSON.
 COMPRESS_MIN_BYTES: Final[int] = 256
 
 # Zstandard frame magic, from RFC 8878 section 3.1.1.
@@ -196,7 +196,7 @@ class DumpStore:
         self.drop_other_revisions()
 
     def drop_other_revisions(self) -> list[Path]:
-        """Delete the files earlier revisions of this store left, returning them."""
+        """Delete the files that earlier revisions of this store left, and return their paths."""
         dropped = []
         for path in self.directory.glob(f"{self.name}.*.sqlite"):
             if path != self.path:

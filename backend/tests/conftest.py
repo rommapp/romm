@@ -176,7 +176,7 @@ def raise_on_response_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def metadata_dump_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point the metadata dump stores at a folder of the test's own, empty."""
+    """Point the metadata dump stores at an empty folder of the test's own."""
     directory = tmp_path / "metadata"
     for store in (LAUNCHBOX_METADATA_STORE, SWITCH_TITLEDB_STORE):
         monkeypatch.setattr(store, "directory", directory)

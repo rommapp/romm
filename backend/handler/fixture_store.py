@@ -46,7 +46,7 @@ def _sources_digest() -> str:
 
 @cache
 def fixture_store() -> DumpStore:
-    """The fixture store for this image's sources, built if no process has yet."""
+    """Return the fixture store for this image's sources, building it if no process has yet."""
     store = DumpStore(
         FIXTURE_STORE_DIR, "fixtures", _sources_digest(), tuple(FIXTURE_SOURCES)
     )
