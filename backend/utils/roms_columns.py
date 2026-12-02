@@ -12,16 +12,15 @@ floor the front-loading and `drop_roms_columns` are anchored to.
 """
 
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import Table
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import FULL_PATH_HASH_LENGTH, Rom
+from models.rom import FULL_PATH_HASH_LENGTH
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
@@ -580,27 +579,58 @@ def _index(
     return name, columns, f"CREATE INDEX {name} ON {TABLE} ({expression})"
 
 
-def _declared_index(name: str) -> tuple[str, list[str], str]:
-    """An index of the `Rom` model, as `_index` spells it."""
-    table = cast(Table, Rom.__table__)
-    index = next(index for index in table.indexes if index.name == name)
-    columns = [column.name for column in index.columns]
-    return _index(name, columns, ", ".join(columns))
+_RANGE_COLUMNS = [
+    "generated_average_rating",
+    "generated_first_release_date",
+    "generated_hltb_main_story",
+]
 
-
-# Indexes that serve the range filters alone. MariaDB narrows them when a rebuild
-# drops a column they span, so they are restored from the model's declaration.
+# Frozen so a revision never changes with the model. MariaDB narrows these when a
+# rebuild drops a column they span, so each is restored from here; a test pins them.
 ROM_SEARCH_INDEXES = [
-    _declared_index(name)
-    for name in (
-        "idx_roms_name_sort_key",
-        "idx_roms_sibling_cover",
-        "idx_roms_generated_first_release_date",
-        "idx_roms_generated_average_rating",
-        "idx_roms_hltb_main_story",
-        "idx_roms_platform_name_sort_key",
-        "idx_roms_is_physical",
-        "idx_roms_ra_id",
+    _index(name, columns, ", ".join(columns))
+    for name, columns in (
+        (
+            "idx_roms_name_sort_key",
+            ["name_sort_key", "id", "platform_id", *_RANGE_COLUMNS],
+        ),
+        (
+            "idx_roms_sibling_cover",
+            [
+                "platform_id",
+                "igdb_id",
+                "moby_id",
+                "ss_id",
+                "launchbox_id",
+                "ra_id",
+                "hasheous_id",
+                "tgdb_id",
+                "flashpoint_id",
+                "steam_id",
+                "fs_name_no_ext",
+                "generated_primary_region",
+                "id",
+                *_RANGE_COLUMNS,
+            ],
+        ),
+        (
+            "idx_roms_generated_first_release_date",
+            ["generated_first_release_date", "id", "name_sort_key"],
+        ),
+        (
+            "idx_roms_generated_average_rating",
+            ["generated_average_rating", "id", "name_sort_key"],
+        ),
+        (
+            "idx_roms_hltb_main_story",
+            ["generated_hltb_main_story", "id", "name_sort_key"],
+        ),
+        (
+            "idx_roms_platform_name_sort_key",
+            ["platform_id", "name_sort_key", "id", *_RANGE_COLUMNS],
+        ),
+        ("idx_roms_is_physical", ["is_physical", "name_sort_key", "id"]),
+        ("idx_roms_ra_id", ["ra_id", "id", "name_sort_key"]),
     )
 ]
 
