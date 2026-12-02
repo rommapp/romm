@@ -163,8 +163,8 @@ describe("GalleryShell jump menu letter", () => {
     await shell.show(6, 13);
     expect(shell.current()).toBe("T");
 
-    // User scrolls back up into S until row 10 (the first T row) sits behind the bottom nav:
-    // viewportRange still includes row 10 for fetching, while visibleRange stops at row 9 (S).
+    // Row 10, the first T row, is now behind the bottom nav: it is in
+    // viewportRange but not in visibleRange.
     await shell.userScroll();
     await shell.show(6, 10, 9);
 

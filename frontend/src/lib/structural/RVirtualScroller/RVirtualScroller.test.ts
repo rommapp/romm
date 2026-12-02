@@ -355,10 +355,10 @@ describe("RVirtualScroller pageScroll", () => {
     wrapper.unmount();
   });
 
-  it("excludes rows fully behind the bottom inset from visibleRange without shrinking viewportRange", async () => {
+  it("leaves rows behind the bottom inset out of visibleRange only", async () => {
     const wrapper = await mountPage(100);
 
-    // Viewport is 500px (rows 0..4), bottom 100px is obscured (only rows 0..3 visible).
+    // The bottom 100px of the 500px viewport hides row 4.
     expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
@@ -367,10 +367,10 @@ describe("RVirtualScroller pageScroll", () => {
       first: 0,
       last: 3,
     });
-    // Rendered rows still follow viewportRange so prefetching/rendering is unaffected.
+    // Rendering still follows viewportRange.
     expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400]);
 
-    // Scrolling so row 10 starts right at the top of the bottom nav keeps row 10 out of visibleRange.
+    // Row 10 starts exactly where the inset begins, so it stays out.
     setPageScroll(600);
     window.dispatchEvent(new Event("scroll"));
     await nextTick();
@@ -385,16 +385,16 @@ describe("RVirtualScroller pageScroll", () => {
     wrapper.unmount();
   });
 
-  it("keeps partially visible rows above the bottom inset and handles inset >= viewport height", async () => {
+  it("counts a partly covered row as visible, and none under a full-height inset", async () => {
     const wrapper = await mountPage(60);
 
-    // Unobscured height is 440px: row 4 starts at 400px, so 40px of it is still visible.
+    // Row 4 starts at 400px, so 40px of it shows above the 60px inset.
     expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
     });
 
-    // Inset covering the entire viewport yields an empty visibleRange while viewportRange stays intact.
+    // An inset covering the whole viewport leaves no visible rows.
     await wrapper.setProps({ bottomInset: VIEWPORT_H });
     await nextTick();
     expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
