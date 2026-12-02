@@ -3443,6 +3443,30 @@ class TestUpdateRomProviderRefetch:
         assert response.status_code == status.HTTP_200_OK
         get_rom_by_id.assert_not_called()
 
+    def test_a_padded_string_id_is_the_stored_one(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {"flashpoint_id": "fp-game", "flashpoint_metadata": {"marker": 1}},
+        )
+        with patch.object(FlashpointHandler, "get_rom_by_id") as get_rom_by_id:
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={"flashpoint_id": " fp-game "},
+            )
+        assert response.status_code == status.HTTP_200_OK
+
+        get_rom_by_id.assert_not_called()
+        refreshed = db_rom_handler.get_rom(rom.id)
+        assert refreshed is not None
+        assert refreshed.flashpoint_id == "fp-game"
+        assert refreshed.flashpoint_metadata == {"marker": 1}
+
     @patch.object(
         IGDBHandler,
         "get_rom_by_id",
