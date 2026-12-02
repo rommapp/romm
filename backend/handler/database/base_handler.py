@@ -48,7 +48,7 @@ def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
 
 # Above MariaDB's 1,024 default, so sorting by it carries the values along instead
 # of re-reading each wide row by id after the sort.
-SORT_DATA_LIMIT_BYTES = 1048576
+SORT_DATA_LIMIT_BYTES = 1024 * 1024
 
 
 def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:

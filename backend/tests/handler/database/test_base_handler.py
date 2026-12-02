@@ -55,7 +55,7 @@ def test_mariadb_sessions_keep_sort_values_with_the_rows():
     assert value == SORT_DATA_LIMIT_BYTES
 
 
-def test_the_sort_limit_is_set_on_mariadb_connections():
+def test_raise_sort_data_limit_sets_the_session_variable():
     cursor = _Cursor(0, "ROW")
     connection = _Connection(cursor)
 
