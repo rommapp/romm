@@ -31,7 +31,7 @@ body:
     attributes:
       label: What's your software development experience?
       description: |
-        Tell us a bit about your background. We vouch for people who were building software before AI coding tools came along, or who work as developers professionally. Mention the languages you know, projects you've built or contributed to, and a link to your work if you can share one (a GitHub profile, a portfolio, an open source project).
+        We vouch for people who wrote software before AI coding tools existed, or who work as developers. Tell us which languages you know and what you've built, and link to your work if you can.
       placeholder: I've been a backend developer for six years, mostly Python and Go. Before that I...
     validations:
       required: true
