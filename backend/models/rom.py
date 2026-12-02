@@ -60,12 +60,12 @@ from utils.database import CustomJSON, is_non_blank
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
+SEARCH_MIRROR_COLLATION = "utf8mb4_general_ci"
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
 
-# The generated columns the range filters read. The name and grouping indexes carry
-# them, so a range filter is answered from an index instead of the wide `roms` row.
-# A filter on any other column has to be added here first.
+# Generated columns the range filters read; the indexes carry them, so a filter reads
+# the index, not the wide row. A filter on any other column has to be added here first.
 ROM_RANGE_COLUMNS = (
     "generated_average_rating",
     "generated_first_release_date",
@@ -767,6 +767,29 @@ class RomFacets(BaseModel):
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
 
+    # The text a search matches, so a LIKE scans this table instead of `roms`.
+    # MariaDB's default collation makes LIKE about 20x slower than this one.
+    name: Mapped[str | None] = mapped_column(
+        String(350).with_variant(
+            String(350, collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
+        ),
+        default=None,
+    )
+    fs_name: Mapped[str | None] = mapped_column(
+        String(FILE_NAME_MAX_LENGTH).with_variant(
+            String(FILE_NAME_MAX_LENGTH, collation=SEARCH_MIRROR_COLLATION),
+            "mysql",
+            "mariadb",
+        ),
+        default=None,
+    )
+    search_titles: Mapped[str | None] = mapped_column(
+        Text().with_variant(
+            Text(collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
+        ),
+        default=None,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
     )
@@ -919,9 +942,8 @@ class Rom(BaseModel):
         # The flag leads, then the name sort, so the physical filter reads the index.
         Index("idx_roms_is_physical", "is_physical", "name_sort_key", "id"),
         Index("idx_roms_name", "name"),
-        # `id` straight after the key serves the name sort whole. The platform and
-        # range columns let a filtered name sort, across any set of platforms, read
-        # nothing else.
+        # `id` after the key serves the name sort; the platform and range columns
+        # let a filtered name sort read only the index.
         Index(
             "idx_roms_name_sort_key",
             "name_sort_key",
@@ -931,10 +953,8 @@ class Rom(BaseModel):
         ),
         # Gallery sorts exposed through ROM_METADATA_ORDER_COLUMNS: the value
         # leads the range filters and, through `id`, the descending sort; the name
-        # sort key behind them lets a filtered name sort read nothing else. `id`
-        # has to come first: behind the key, the sort loses the index order and
-        # sorts every match. The `_sort` triple serves the ascending sort through
-        # its `id` tiebreak. PostgreSQL adds `idx_roms_<column>_desc`.
+        # sort key behind `id` serves a filtered name sort. `id` must precede it.
+        # The `_sort` triple serves the ascending sort; PostgreSQL adds `_desc`.
         Index(
             "idx_roms_generated_first_release_date",
             "generated_first_release_date",

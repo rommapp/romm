@@ -51,7 +51,7 @@ def test_every_range_filter_reads_a_column_the_indexes_carry():
         query, _ = db_rom_handler.get_roms_query()
         sql = str(
             db_rom_handler.filter_roms(
-                query=query, filters=RomFilterParams.model_validate({bound: 1999})
+                query=query, filters=RomFilterParams.model_validate({bound: 50})
             )
         )
         where = sql.split("WHERE", 1)[1].split("ORDER BY", 1)[0]

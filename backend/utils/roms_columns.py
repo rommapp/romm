@@ -588,9 +588,8 @@ def _declared_index(name: str) -> tuple[str, list[str], str]:
     return _index(name, columns, ", ".join(columns))
 
 
-# The indexes that answer the range filters from the index alone. MariaDB narrows
-# one of them when a rebuild drops a column it spans, so they are restored with the
-# generated columns, from the model's declaration.
+# Indexes that serve the range filters alone. MariaDB narrows them when a rebuild
+# drops a column they span, so they are restored from the model's declaration.
 ROM_SEARCH_INDEXES = [
     _declared_index(name)
     for name in (

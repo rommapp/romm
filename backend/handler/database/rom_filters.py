@@ -431,6 +431,7 @@ class RomFilterParams(BaseModel):
         Field(
             description="Minimum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
             ge=0,
+            le=100,
             allow_inf_nan=False,
         ),
     ] = None
@@ -439,6 +440,7 @@ class RomFilterParams(BaseModel):
         Field(
             description="Maximum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
             ge=0,
+            le=100,
             allow_inf_nan=False,
         ),
     ] = None

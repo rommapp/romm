@@ -116,6 +116,12 @@ def test_release_year_range(
             {"eighties", "first_of_90s", "last_of_90s", "two_thousand"},
         ),
         ({"average_rating_min": 90, "average_rating_max": 50}, set()),
+        # The scale ends at 100, so that bound is allowed and matches every rated rom.
+        (
+            {"average_rating_max": 100},
+            {"eighties", "first_of_90s", "last_of_90s", "two_thousand"},
+        ),
+        ({"average_rating_min": 100}, set()),
     ],
 )
 def test_average_rating_range(

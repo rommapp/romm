@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
 from logger.logger import log
 from models import load_all_models
+from models.rom import NAME_SORT_KEY_MAX_LENGTH
 from utils.database import get_db_url
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
@@ -46,8 +47,8 @@ def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
     dbapi_connection.commit()
 
 
-# `name_sort_key` is varchar(500), up to 4 bytes a character.
-NAME_SORT_KEY_MAX_BYTES = 2000
+# utf8mb4 takes up to 4 bytes a character.
+NAME_SORT_KEY_MAX_BYTES = NAME_SORT_KEY_MAX_LENGTH * 4
 # Above MariaDB's 1,024 default, so sorting by it carries the values along instead
 # of re-reading each wide row by id after the sort.
 SORT_DATA_LIMIT_BYTES = 1048576

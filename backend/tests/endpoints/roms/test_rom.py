@@ -734,6 +734,8 @@ def test_get_roms_filter_by_release_year_rating_and_game_mode(
         {"release_year_min": 0},
         {"release_year_max": 10000},
         {"average_rating_min": -1},
+        {"average_rating_min": 100.5},
+        {"average_rating_max": 101},
         {"average_rating_max": "nan"},
     ],
 )
