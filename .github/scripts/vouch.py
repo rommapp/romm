@@ -10,6 +10,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -62,6 +64,9 @@ class Entry:
     def is_github(self) -> bool:
         return self.platform in (None, "github")
 
+    def matches(self, login: str) -> bool:
+        return self.is_github and self.key == login.lower()
+
     def render(self) -> str:
         prefix = "-" if self.denounced else ""
         platform = f"{self.platform}:" if self.platform else ""
@@ -107,12 +112,12 @@ class VouchList:
 
     def status(self, login: str) -> Status | None:
         for entry in self.entries:
-            if entry.is_github and entry.key == login.lower():
+            if entry.matches(login):
                 return "denounced" if entry.denounced else "vouched"
         return None
 
     def remove(self, login: str) -> bool:
-        kept = [e for e in self.entries if not (e.is_github and e.key == login.lower())]
+        kept = [e for e in self.entries if not e.matches(login)]
         removed = len(kept) != len(self.entries)
         self.entries = kept
         return removed
@@ -131,8 +136,8 @@ class Command:
 
 def parse_command(body: str) -> Command | None:
     """Read a command from the first line of a comment, ignoring any text below it."""
-    first_line = body.strip().splitlines()[0].strip() if body.strip() else ""
-    match = COMMAND_RE.match(first_line)
+    lines = body.strip().splitlines()
+    match = COMMAND_RE.match(lines[0].strip() if lines else "")
     if not match:
         return None
     user = match["user"]
@@ -167,17 +172,15 @@ def verdict(
     *,
     is_bot: bool,
     association: str,
-    has_write: bool,
+    has_write: Callable[[], bool],
 ) -> Verdict:
+    """Judge an author, calling `has_write` (an API request) only when nothing else decides."""
     status = vouch_list.status(login)
-    if (
-        status == "vouched"
-        or is_bot
-        or association in TRUSTED_ASSOCIATIONS
-        or has_write
-    ):
+    if status == "vouched" or is_bot or association in TRUSTED_ASSOCIATIONS:
         return "allow"
-    return "denounced" if status == "denounced" else "unvouched"
+    if status == "denounced":
+        return "denounced"
+    return "allow" if has_write() else "unvouched"
 
 
 def commit_message(change: str, issue_number: int, actor: str, closes: bool) -> str:
@@ -309,16 +312,12 @@ def check(gh: GitHub, event: dict[str, Any], item: dict[str, Any], kind: str) ->
         return
     default_branch = event["repository"]["default_branch"]
     vouch_list, _ = gh.load_list(default_branch)
-    association = item.get("author_association", "NONE")
-    is_bot = item["user"].get("type") == "Bot"
-    has_write = (
-        vouch_list.status(author) is None
-        and not is_bot
-        and association not in TRUSTED_ASSOCIATIONS
-        and gh.has_write(author)
-    )
     result = verdict(
-        vouch_list, author, is_bot=is_bot, association=association, has_write=has_write
+        vouch_list,
+        author,
+        is_bot=item["user"].get("type") == "Bot",
+        association=item.get("author_association", "NONE"),
+        has_write=lambda: gh.has_write(author),
     )
     print(f"{author}: {result}")
     if result == "allow" or (kind == "issue" and result == "unvouched"):
@@ -430,7 +429,7 @@ def sync_pending_pr(
                     "POST",
                     gh.repo_path("/pulls"),
                     {
-                        "title": "chore(vouch): update the vouch list",
+                        "title": f"{COMMIT_PREFIX}update the vouch list",
                         "head": PENDING_BRANCH,
                         "base": default_branch,
                         "body": body,
@@ -497,8 +496,8 @@ def validate(path: str) -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
-    keys = [e.key for e in vouch_list.entries if e.is_github]
-    duplicates = sorted({k for k in keys if keys.count(k) > 1})
+    counts = Counter(e.key for e in vouch_list.entries if e.is_github)
+    duplicates = sorted(k for k, n in counts.items() if n > 1)
     if duplicates:
         print(f"{path} lists these handles more than once: {', '.join(duplicates)}")
         return 1

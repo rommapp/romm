@@ -259,7 +259,7 @@ class VerdictTest(unittest.TestCase):
         options: dict[str, Any] = {
             "is_bot": False,
             "association": "NONE",
-            "has_write": False,
+            "has_write": lambda: False,
         }
         options.update(overrides)
         return vouch.verdict(self.parsed, login, **options)
@@ -268,7 +268,7 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(self.verdict("alice"), "allow")
         self.assertEqual(self.verdict("renovate[bot]", is_bot=True), "allow")
         self.assertEqual(self.verdict("member", association="MEMBER"), "allow")
-        self.assertEqual(self.verdict("writer", has_write=True), "allow")
+        self.assertEqual(self.verdict("writer", has_write=lambda: True), "allow")
 
     def test_others_are_unvouched_or_denounced(self) -> None:
         self.assertEqual(self.verdict("stranger"), "unvouched")
