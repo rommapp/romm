@@ -35,8 +35,8 @@ validate     fail when the list at PATH is malformed or unsorted"""
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 MANAGER_PERMISSIONS = frozenset({"admin", "write"})
 
-# GitHub logins: alphanumerics and hyphens, at most 39 characters, never a leading
-# hyphen. Older accounts can still hold consecutive or trailing hyphens.
+# GitHub logins are letters, digits and hyphens, up to 39 characters long, and never
+# start with a hyphen. Older accounts can have double or trailing hyphens.
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
 COMMAND_RE = re.compile(
     r"^!(?P<keyword>vouch|unvouch|denounce)(?:[ \t]+@(?P<user>\S+))?(?:[ \t]+(?P<reason>.+))?$"
@@ -87,7 +87,7 @@ def parse_entry(line: str) -> Entry:
 
 
 class VouchList:
-    """The list file: a comment header, then one entry per line, sorted by handle."""
+    """Holds the list file's comment header and its entries, sorted by handle."""
 
     def __init__(self, header: list[str], entries: list[Entry]) -> None:
         self.header = header
@@ -289,8 +289,8 @@ def unvouched_message(repo: str) -> str:
         "Thanks for your interest in contributing to RomM! Pull requests are only accepted"
         " from vouched contributors, so this one was closed automatically.\n\n"
         f"To get vouched, open a [vouch request]({base}/issues/new?template={VOUCH_REQUEST_TEMPLATE})"
-        " describing what you want to change and why. Once a maintainer vouches for you,"
-        " open a new pull request. See the"
+        " describing what you want to change and why. Once a maintainer vouches for you"
+        " and that change is merged, open a new pull request. See the"
         f" [contributing guide]({base}/blob/master/CONTRIBUTING.md#first-time-contributors)"
         " for details."
     )
@@ -355,8 +355,8 @@ def prepare_pending_branch(gh: GitHub, default_branch: str) -> None:
     except urllib.error.HTTPError as error:
         if error.code != 422:
             raise
-    # Unless a closed PR used the branch's current head, another run is mid-way
-    # through opening the PR, so build on its commits.
+    # The branch exists. Reset it only if its head belongs to a closed PR; otherwise
+    # another run is opening the PR right now, so keep its commits.
     branch = gh.request("GET", gh.repo_path(f"/git/ref/heads/{PENDING_BRANCH}"))
     branch_sha = branch["object"]["sha"]
     if any(pr["head"]["sha"] == branch_sha for pr in pending_prs(gh, "closed")):

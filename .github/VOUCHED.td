@@ -2,7 +2,7 @@
 #
 # Syntax:
 #  - One handle per line, without @, sorted case-insensitively.
-#  - An optional platform prefix: `platform:username` (e.g. `github:gantoine`).
+#  - An optional platform prefix: `platform:username`, such as `github:gantoine`.
 #  - A leading minus denounces the user: `-username` or `-platform:username`.
 #  - Anything after the first space is a note, such as the denouncement reason.
 #

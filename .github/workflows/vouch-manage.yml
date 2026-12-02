@@ -6,7 +6,8 @@ on:
   issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
 
-# No concurrency group: GitHub drops all but one waiting run, so the script retries on conflicts.
+# There is no concurrency group because GitHub drops all but one waiting run. The script
+# retries on conflicts instead.
 
 permissions: {}
 

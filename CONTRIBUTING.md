@@ -26,11 +26,9 @@ RomM has strict rules for AI usage. Please read the [AI Usage Policy](AI_POLICY.
 
 RomM uses a vouch system for first-time contributors:
 
-1. Open a [vouch request](https://github.com/rommapp/romm/issues/new?template=vouch_request.yml) describing what you want to change and why. Follow the template.
-2. Keep it short.
-3. Write it in your own words. Don't have an AI write it.
-4. A maintainer will comment `!vouch` if it's approved. That adds you to [`.github/VOUCHED.td`](.github/VOUCHED.td) through a pull request.
-5. Once that pull request is merged, you can open pull requests.
+1. Open a [vouch request](https://github.com/rommapp/romm/issues/new?template=vouch_request.yml) describing what you want to change and why. Follow the template, keep it short, and write it in your own words. Don't have an AI write it.
+2. A maintainer will comment `!vouch` if it's approved. That adds you to [`.github/VOUCHED.td`](.github/VOUCHED.td) through a pull request.
+3. Once that pull request is merged, you can open pull requests.
 
 Pull requests from authors who aren't vouched are closed automatically. Members of the RomM organization, repository collaborators and bots don't need a vouch. This system exists because open source runs on trust, and AI has made it too easy to generate plausible-looking but low-quality contributions for us to trust by default.
 
