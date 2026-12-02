@@ -913,7 +913,6 @@ class Rom(BaseModel):
         Index("idx_roms_fs_size_bytes_sorted", "fs_size_bytes", "id"),
         Index("idx_roms_created_at_sorted", "created_at", "id"),
         Index("idx_roms_missing_from_fs", "missing_from_fs", "name_sort_key"),
-        # The range columns let a platform's filtered name sort read nothing else.
         Index(
             "idx_roms_platform_name_sort_key",
             "platform_id",
@@ -924,8 +923,7 @@ class Rom(BaseModel):
         # The flag leads, then the name sort, so the physical filter reads the index.
         Index("idx_roms_is_physical", "is_physical", "name_sort_key", "id"),
         Index("idx_roms_name", "name"),
-        # `id` after the key serves the name sort; the platform and range columns
-        # let a filtered name sort read only the index.
+        # The platform and range columns let a filtered name sort read only the index.
         Index(
             "idx_roms_name_sort_key",
             "name_sort_key",
@@ -963,7 +961,6 @@ class Rom(BaseModel):
         Index("idx_roms_igdb_id", "igdb_id"),
         Index("idx_roms_moby_id", "moby_id"),
         Index("idx_roms_ss_id", "ss_id"),
-        # `id` then the sort key: the RetroAchievements filter reads the index alone.
         Index("idx_roms_ra_id", "ra_id", "id", "name_sort_key"),
         Index("idx_roms_sgdb_id", "sgdb_id"),
         Index("idx_roms_launchbox_id", "launchbox_id"),

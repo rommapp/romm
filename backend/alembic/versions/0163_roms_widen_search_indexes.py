@@ -46,7 +46,6 @@ ADDED_INDEXES = ["idx_roms_is_physical"]
 
 
 def upgrade() -> None:
-    # Rebuilds each index that is missing or narrower than its declaration.
     conn = op.get_bind()
     restore_generated_indexes(conn, widen_search_indexes=True)
     if not is_postgresql(conn):

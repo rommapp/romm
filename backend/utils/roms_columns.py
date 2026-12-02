@@ -604,8 +604,7 @@ ROM_SEARCH_INDEXES = [
     )
 ]
 
-# Before 0163 this index held the sort key alone. Wider means 0163 has widened the
-# schema, so a revision that runs ahead of it leaves the older indexes as they were.
+# This index held the sort key alone before 0163, so a wider one means 0163 has run.
 NAME_SORT_KEY_INDEX = "idx_roms_name_sort_key"
 NARROW_NAME_SORT_KEY_COLUMNS = ("name_sort_key",)
 
@@ -676,9 +675,7 @@ def restore_generated_indexes(
     index on PostgreSQL but narrows it on MariaDB and MySQL.
 
     Args:
-        widen_search_indexes: widen the range filter indexes too. Without it they
-            are widened only when the sort key index is no longer its pre-0163
-            self: a rebuild narrows it on MariaDB and drops it on PostgreSQL.
+        widen_search_indexes: widen the search indexes even if 0163 has not run.
     """
     existing = {
         index["name"]: tuple(c for c in index["column_names"] if c)
