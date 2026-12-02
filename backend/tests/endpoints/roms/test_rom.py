@@ -32,7 +32,11 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.moby_handler import MobyGamesHandler, MobyGamesRom
 from handler.metadata.pouet_handler import PouetHandler
 from handler.metadata.ra_handler import RAGameRom, RAHandler
-from handler.metadata.ss_handler import SSHandler, SSRom
+from handler.metadata.ss_handler import (
+    ScreenScraperExhaustedError,
+    SSHandler,
+    SSRom,
+)
 from handler.metadata.steam_handler import SteamHandler, SteamRom
 from models.collection import Collection, SmartCollection
 from models.permission import PermEntity
@@ -3359,6 +3363,62 @@ class TestUpdateRomProviderRefetch:
         assert refreshed is not None
         assert getattr(refreshed, id_field) is None
         assert getattr(refreshed, metadata_field) == {}
+
+    @pytest.mark.parametrize(
+        ("id_field", "handler", "form_value", "stored_id"), REFETCH_CASES
+    )
+    def test_a_missed_refetch_drops_the_previous_games_metadata(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        id_field: str,
+        handler: type,
+        form_value: str,
+        stored_id: int | str,
+    ):
+        """The typed id is kept, but the old game's metadata must not ride along."""
+        metadata_field = _metadata_field(id_field)
+        previous_id = "fp-previous" if isinstance(stored_id, str) else 99
+        db_rom_handler.update_rom(
+            rom.id, {id_field: previous_id, metadata_field: {"marker": id_field}}
+        )
+        with patch.object(handler, "get_rom_by_id", return_value={}):
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={id_field: form_value},
+            )
+        assert response.status_code == status.HTTP_200_OK
+
+        refreshed = db_rom_handler.get_rom(rom.id)
+        assert refreshed is not None
+        assert getattr(refreshed, id_field) == stored_id
+        assert getattr(refreshed, metadata_field) == {}
+
+    def test_an_exhausted_screenscraper_drops_the_previous_games_metadata(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        db_rom_handler.update_rom(rom.id, {"ss_id": 99, "ss_metadata": {"marker": 1}})
+        with patch.object(
+            SSHandler,
+            "get_rom_by_id",
+            side_effect=ScreenScraperExhaustedError(SSRom(ss_id=None)),
+        ):
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={"ss_id": "14"},
+            )
+        assert response.status_code == status.HTTP_200_OK
+
+        refreshed = db_rom_handler.get_rom(rom.id)
+        assert refreshed is not None
+        assert refreshed.ss_id == 14
+        assert refreshed.ss_metadata == {}
 
     @pytest.mark.parametrize(
         ("id_field", "handler", "form_value", "stored_id"), REFETCH_CASES
