@@ -119,6 +119,8 @@ _UNFILTERED_FIELDS: frozenset[str] = frozenset(
     }
 )
 
+FilterLogic = Literal["any", "all", "none"]
+
 
 class RomFilterParams(BaseModel):
     """The filter vocabulary a client can send, shared by every surface: the
@@ -347,7 +349,7 @@ class RomFilterParams(BaseModel):
         ),
     ] = "any"
     statuses_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for statuses filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),

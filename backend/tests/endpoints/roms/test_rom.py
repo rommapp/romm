@@ -625,6 +625,17 @@ def test_get_roms_filter_by_platforms_logic(
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_get_roms_rejects_an_unknown_statuses_logic(
+    client: TestClient, access_token: str
+):
+    response = client.get(
+        "/api/roms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"statuses": ["finished"], "statuses_logic": "NONE"},
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_get_roms_filter_by_metadata_providers(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):

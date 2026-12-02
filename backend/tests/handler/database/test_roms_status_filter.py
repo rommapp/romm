@@ -7,7 +7,7 @@ from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.rom_filters import FilterLogic, RomFilterParams
 from models.platform import Platform
 from models.rom import RomUserStatus
 from models.user import User
@@ -69,7 +69,7 @@ def _names(user: User, filters: RomFilterParams) -> set[str]:
 def test_each_logic_counts_a_missing_status_as_no_match(
     library: User,
     statuses: list[str],
-    logic: str,
+    logic: FilterLogic,
     expected: set[str],
     grouped: bool,
 ) -> None:
