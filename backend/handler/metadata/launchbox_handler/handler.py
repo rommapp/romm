@@ -54,9 +54,8 @@ class LaunchboxHandler(MetadataHandler):
         if not self.is_cloud_enabled():
             return False
 
-        # Cloud lookups read from a store the metadata update task builds. Until
-        # it has run, every lookup returns nothing, so reporting healthy here
-        # would be a lie.
+        # Until the metadata update task has built the store, every cloud lookup
+        # returns nothing.
         return await self.is_remote_store_populated()
 
     def get_platform(self, slug: str) -> LaunchboxPlatform:

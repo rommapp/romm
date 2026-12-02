@@ -62,10 +62,6 @@ def _iter_elements(source: Any) -> Iterator[Any]:
         root.clear()
 
 
-# Keys are stored the way lookups build them: stripped, and lowercased wherever
-# the lookup lowercases.
-
-
 def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
     current_game_image_db_id: str | None = None
     current_game_images: list[dict[str, Any]] = []
@@ -161,6 +157,8 @@ def _import_files(source: IO[bytes], writer: DumpWriter) -> None:
             )
 
 
+# Keys are stored the way lookups build them: stripped, and lowercased wherever
+# the lookup lowercases.
 ARCHIVE_IMPORTERS: Final[dict[str, Callable[[IO[bytes], DumpWriter], None]]] = {
     "Metadata.xml": _import_metadata,
     "Mame.xml": _import_mame,

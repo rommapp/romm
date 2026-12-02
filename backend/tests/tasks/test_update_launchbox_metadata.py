@@ -1,13 +1,13 @@
 import os
 import sqlite3
 from dataclasses import replace
-from typing import Any
+from typing import IO, Any
 from unittest.mock import patch
 
 import pytest
 
 from config import LAUNCHBOX_API_ENABLED, TASK_TIMEOUT
-from handler.dump_store import decode
+from handler.dump_store import DumpWriter, decode
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.metadata.launchbox_handler.types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,
@@ -207,7 +207,7 @@ class TestUpdateLaunchboxMetadataTask:
         mock_super_run.return_value = sample_zip_content
         seen_mid_import: list[bool] = []
 
-        def import_files(_source: Any, _writer: Any) -> None:
+        def import_files(_source: IO[bytes], _writer: DumpWriter) -> None:
             seen_mid_import.append(LAUNCHBOX_METADATA_STORE.exists())
 
         with patch.dict(

@@ -191,8 +191,7 @@ METADATA_DUMP_STORES: Final[tuple[MetadataDumpStore, ...]] = (
 
 
 async def _rebuild_outdated_metadata_stores() -> None:
-    """Drop the metadata stores an older release wrote, in a file or in the
-    cache, and queue their rebuild."""
+    """Drop what an older release left of the metadata stores and queue a rebuild."""
     await async_cache.unlink(*LEGACY_FIXTURE_CACHE_KEYS)
 
     for store, legacy_keys, task_name, job_id, rebuild in METADATA_DUMP_STORES:

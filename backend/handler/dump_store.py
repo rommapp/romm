@@ -139,8 +139,7 @@ class DumpStore:
         return decode(row[0]) if row else None
 
     def _connection(self) -> sqlite3.Connection | None:
-        """This thread's connection to the current file, reopened once a build
-        replaces it or the process forks."""
+        """This thread's connection to the file, reopened after a rebuild or a fork."""
         try:
             stat = os.stat(self.path)
         except FileNotFoundError:
