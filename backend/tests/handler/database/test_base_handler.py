@@ -66,6 +66,15 @@ def test_raise_sort_data_limit_sets_the_session_variable():
     ]
 
 
+def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", False)
+    cursor = _Cursor(0, "ROW")
+
+    raise_sort_data_limit(_Connection(cursor), None)
+
+    assert cursor.executed == []
+
+
 @pytest.mark.parametrize(
     ("log_bin", "binlog_format", "sets_it"),
     [

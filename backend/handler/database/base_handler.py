@@ -53,6 +53,9 @@ SORT_DATA_LIMIT_BYTES = 1024 * 1024
 
 def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:
     """Raise MariaDB's sort data limit so a sort on a long key keeps the row values."""
+    # MySQL deprecated this variable. The mysql driver can also reach a MariaDB server.
+    if not getattr(sync_engine.dialect, "is_mariadb", False):
+        return
     cursor = dbapi_connection.cursor()
     try:
         cursor.execute(
@@ -66,9 +69,6 @@ def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None
 # before another one committed to it (error 1020). PostgreSQL defaults to this.
 if sync_engine.dialect.name in ("mariadb", "mysql"):
     event.listen(sync_engine, "connect", read_committed)
-
-# MySQL deprecated this variable, so it is set on MariaDB only.
-if sync_engine.dialect.name == "mariadb":
     event.listen(sync_engine, "connect", raise_sort_data_limit)
 
 # Disable SQLAlchemy logging as echo will print the queries
