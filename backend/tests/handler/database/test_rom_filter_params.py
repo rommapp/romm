@@ -163,6 +163,9 @@ class TestFromStoredCriteria:
             {"platform_ids": [3, "gba"]},
             {"genres_logic": None},
             {"statuses": {"not": "a list"}},
+            # Any other operator would silently act as "any".
+            {"statuses_logic": "NONE"},
+            {"genres_logic": "not"},
         ],
     )
     def test_an_unusable_value_is_rejected_rather_than_raised(
