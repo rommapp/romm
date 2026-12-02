@@ -62,6 +62,15 @@ from utils.database import CustomJSON, is_non_blank
 NAME_SORT_KEY_MAX_LENGTH = 500
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
+
+# Generated columns the range filters read. The indexes include them so a filter never
+# reads the wide row. A new one needs a revision and a `ROM_SEARCH_INDEXES` entry.
+ROM_RANGE_COLUMNS = (
+    "generated_average_rating",
+    "generated_first_release_date",
+    "generated_hltb_main_story",
+)
+
 # Max length for free-text audio tag columns (title/artist/album).
 AUDIO_TAG_MAX_LENGTH = 512
 
@@ -894,6 +903,7 @@ class Rom(BaseModel):
             "fs_name_no_ext",
             "generated_primary_region",
             "id",
+            *ROM_RANGE_COLUMNS,
         ),
         Index("idx_roms_platform_fs_size", "platform_id", "fs_size_bytes"),
         # Covers a platform's age-hidden totals; InnoDB appends `id` for direct hides.
@@ -904,20 +914,44 @@ class Rom(BaseModel):
         Index("idx_roms_fs_size_bytes_sorted", "fs_size_bytes", "id"),
         Index("idx_roms_created_at_sorted", "created_at", "id"),
         Index("idx_roms_missing_from_fs", "missing_from_fs", "name_sort_key"),
-        Index("idx_roms_platform_name_sort_key", "platform_id", "name_sort_key"),
+        Index(
+            "idx_roms_platform_name_sort_key",
+            "platform_id",
+            "name_sort_key",
+            "id",
+            *ROM_RANGE_COLUMNS,
+        ),
+        # The flag first and the name sort key next let `is_physical` read only the index.
+        Index("idx_roms_is_physical", "is_physical", "name_sort_key", "id"),
         Index("idx_roms_name", "name"),
-        Index("idx_roms_name_sort_key", "name_sort_key"),
-        # Gallery sorts exposed through ROM_METADATA_ORDER_COLUMNS: the value
-        # alone serves the range filters, the `_sort` triple the ascending sort
-        # through its `id` tiebreak. PostgreSQL adds `idx_roms_<column>_desc`.
-        Index("idx_roms_generated_first_release_date", "generated_first_release_date"),
+        # The platform and range columns let a filtered name sort read only the index.
+        Index(
+            "idx_roms_name_sort_key",
+            "name_sort_key",
+            "id",
+            "platform_id",
+            *ROM_RANGE_COLUMNS,
+        ),
+        # Gallery sorts from ROM_METADATA_ORDER_COLUMNS. The value index serves the range
+        # filters, with `id` before the name sort key; `_sort` serves the ascending sort.
+        Index(
+            "idx_roms_generated_first_release_date",
+            "generated_first_release_date",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_first_release_date_sort",
             "generated_first_release_date_unset",
             "generated_first_release_date",
             "id",
         ),
-        Index("idx_roms_generated_average_rating", "generated_average_rating"),
+        Index(
+            "idx_roms_generated_average_rating",
+            "generated_average_rating",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_average_rating_sort",
             "generated_average_rating_unset",
@@ -928,14 +962,19 @@ class Rom(BaseModel):
         Index("idx_roms_igdb_id", "igdb_id"),
         Index("idx_roms_moby_id", "moby_id"),
         Index("idx_roms_ss_id", "ss_id"),
-        Index("idx_roms_ra_id", "ra_id"),
+        Index("idx_roms_ra_id", "ra_id", "id", "name_sort_key"),
         Index("idx_roms_sgdb_id", "sgdb_id"),
         Index("idx_roms_launchbox_id", "launchbox_id"),
         Index("idx_roms_hasheous_id", "hasheous_id"),
         Index("idx_roms_tgdb_id", "tgdb_id"),
         Index("idx_roms_flashpoint_id", "flashpoint_id"),
         Index("idx_roms_hltb_id", "hltb_id"),
-        Index("idx_roms_hltb_main_story", "generated_hltb_main_story"),
+        Index(
+            "idx_roms_hltb_main_story",
+            "generated_hltb_main_story",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_hltb_main_story_sort",
             "generated_hltb_main_story_unset",

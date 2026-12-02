@@ -113,6 +113,7 @@ from utils.database import (
     is_postgresql,
     release_day_ranges,
     rom_unset_flag_column,
+    year_range_ms,
 )
 from utils.facets import facet_names
 from utils.fulltext import (
@@ -1808,6 +1809,25 @@ class DBRomsHandler(DBBaseHandler):
         if filters.hltb_main_story_max is not None:
             query = query.filter(
                 Rom.generated_hltb_main_story <= filters.hltb_main_story_max
+            )
+
+        # As above, a rom without the value matches neither bound.
+        if filters.release_year_min is not None:
+            start, _ = year_range_ms(filters.release_year_min)
+            query = query.filter(Rom.generated_first_release_date >= start)
+
+        if filters.release_year_max is not None:
+            _, end = year_range_ms(filters.release_year_max)
+            query = query.filter(Rom.generated_first_release_date < end)
+
+        if filters.average_rating_min is not None:
+            query = query.filter(
+                Rom.generated_average_rating >= filters.average_rating_min
+            )
+
+        if filters.average_rating_max is not None:
+            query = query.filter(
+                Rom.generated_average_rating <= filters.average_rating_max
             )
 
         # One join serves every filter below. It has to land before them: the

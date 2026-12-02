@@ -715,6 +715,57 @@ def test_get_roms_rejects_a_negative_hltb_main_story_bound(
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+def test_get_roms_filter_by_release_year_rating_and_game_mode(
+    client: TestClient, access_token: str, rom: Rom, platform: Platform
+):
+    """`rom` carries none of the three values, so each filter must drop it."""
+    match = make_rom(
+        platform,
+        "match",
+        manual_metadata={
+            "first_release_date": 662688000000,  # 1991-01-01
+            "game_modes": ["Co-operative"],
+        },
+        igdb_metadata={"total_rating": "85"},
+    )
+
+    for params in (
+        {"release_year_min": 1991, "release_year_max": 1991},
+        {"average_rating_min": 84.5},
+        {"game_modes": ["Co-operative", "Split screen"], "game_modes_logic": "any"},
+    ):
+        response = client.get(
+            "/api/roms",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"platform_ids": [platform.id], **params},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert {item["id"] for item in response.json()["items"]} == {match.id}
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"release_year_min": 0},
+        {"release_year_max": 10000},
+        {"average_rating_min": -1},
+        {"average_rating_min": 100.5},
+        {"average_rating_max": 101},
+        {"average_rating_max": "nan"},
+    ],
+)
+def test_get_roms_rejects_an_impossible_range_bound(
+    client: TestClient, access_token: str, params: dict[str, int | str]
+):
+    response = client.get(
+        "/api/roms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params=params,
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_get_roms_filter_by_duplicate(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):

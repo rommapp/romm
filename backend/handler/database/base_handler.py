@@ -46,10 +46,30 @@ def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
     dbapi_connection.commit()
 
 
+# MariaDB's 1,024-byte default makes a sort on a long key re-read each wide row by
+# id afterwards. This limit keeps the selected values in the sort instead.
+SORT_DATA_LIMIT_BYTES = 1024 * 1024
+
+
+def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:
+    """Raise MariaDB's sort data limit so a sort on a long key keeps the row values."""
+    # MySQL deprecated this variable. The mysql driver can also reach a MariaDB server.
+    if not getattr(sync_engine.dialect, "is_mariadb", False):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            f"SET SESSION max_length_for_sort_data = {SORT_DATA_LIMIT_BYTES}"
+        )
+    finally:
+        cursor.close()
+
+
 # MariaDB 11.6+ at REPEATABLE READ fails a write to a row the transaction read
 # before another one committed to it (error 1020). PostgreSQL defaults to this.
 if sync_engine.dialect.name in ("mariadb", "mysql"):
     event.listen(sync_engine, "connect", read_committed)
+    event.listen(sync_engine, "connect", raise_sort_data_limit)
 
 # Disable SQLAlchemy logging as echo will print the queries
 logging.getLogger("sqlalchemy.engine.Engine").handlers = [logging.NullHandler()]

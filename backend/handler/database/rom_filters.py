@@ -13,6 +13,7 @@ holds the same values in a few MB. See `RomFacets`.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import MAXYEAR, MINYEAR
 from enum import StrEnum
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -59,6 +60,7 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
     RomFilterSpec("player_counts", FilterKind.SCALAR_IN, RomFacets.player_count),
     RomFilterSpec("metadata_providers", FilterKind.PROVIDER_IDS),
     RomFilterSpec("tags", FilterKind.JSON_ARRAY, RomFacets.tags),
+    RomFilterSpec("game_modes", FilterKind.JSON_ARRAY, RomFacets.game_modes),
 )
 
 # `statuses` is absent above on purpose: it matches against RomUser, after the
@@ -306,6 +308,18 @@ class RomFilterParams(BaseModel):
             description="Associated custom tag (parsed from the filename, e.g. Proto, Beta, Demo). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
+    game_modes: Annotated[
+        list[str] | None,
+        Field(
+            description="Associated game mode, such as `Co-operative`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    game_modes_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for game modes filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
     genres_logic: Annotated[
         FilterLogic,
         Field(
@@ -396,6 +410,40 @@ class RomFilterParams(BaseModel):
         Field(
             description="Maximum HowLongToBeat main story time, in seconds. Roms without a HowLongToBeat time are excluded.",
             ge=0,
+        ),
+    ] = None
+    release_year_min: Annotated[
+        int | None,
+        Field(
+            description="Earliest release year to include, in UTC. Roms without a release date are excluded.",
+            ge=MINYEAR,
+            le=MAXYEAR,
+        ),
+    ] = None
+    release_year_max: Annotated[
+        int | None,
+        Field(
+            description="Latest release year to include, in UTC. Roms without a release date are excluded.",
+            ge=MINYEAR,
+            le=MAXYEAR,
+        ),
+    ] = None
+    average_rating_min: Annotated[
+        float | None,
+        Field(
+            description="Minimum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
+            ge=0,
+            le=100,
+            allow_inf_nan=False,
+        ),
+    ] = None
+    average_rating_max: Annotated[
+        float | None,
+        Field(
+            description="Maximum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
+            ge=0,
+            le=100,
+            allow_inf_nan=False,
         ),
     ] = None
 
