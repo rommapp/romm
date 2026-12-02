@@ -10,9 +10,11 @@
 # `!denounce [@user] [reason]` comments; see CONTRIBUTING.md.
 andest01
 Casuallynoted
+Covin90
 DevYukine
 gantoine
 LoneAngelFayt
 MMagTech
 sdornan
+tmgast
 zurdi15
