@@ -41,9 +41,21 @@
 //   * Computeds re-evaluate only on scrollTop / containerHeight / items
 //     changes. Binary searches make per-scroll work O(log n).
 import { useEventListener, useResizeObserver } from "@vueuse/core";
-import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import {
+  type ComputedRef,
+  computed,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 
 defineOptions({ inheritAttrs: false });
+
+interface ItemRange {
+  first: number;
+  last: number;
+}
 
 interface Props {
   /** Array of items to virtualise. The slot receives `{ item, index }`. */
@@ -103,9 +115,9 @@ const emit = defineEmits<{
   /** Fires whenever the viewport-visible range changes (after scroll
    * settles, on resize, on items change). `last` is inclusive, and an
    * empty range is `{ first: 0, last: -1 }`. */
-  (e: "update:viewportRange", range: { first: number; last: number }): void;
+  (e: "update:viewportRange", range: ItemRange): void;
   /** Fires whenever the range clear of `bottomInset` changes. */
-  (e: "update:visibleRange", range: { first: number; last: number }): void;
+  (e: "update:visibleRange", range: ItemRange): void;
 }>();
 
 defineSlots<{
@@ -181,49 +193,37 @@ function findLastVisible(offs: number[], bottom: number): number {
   return lo;
 }
 
-function rangeInBounds(
-  viewTop: number,
-  bottom: number,
-): { first: number; last: number } {
-  const len = props.items.length;
+function rangeInBand(viewTop: number, height: number): ItemRange {
   // The list is empty, the band has no height, or the list lies outside it.
   if (
-    len === 0 ||
-    bottom <= viewTop ||
-    bottom <= 0 ||
+    props.items.length === 0 ||
+    height <= 0 ||
+    viewTop + height <= 0 ||
     viewTop >= totalHeight.value
   ) {
     return { first: 0, last: -1 };
   }
-  const top = Math.max(0, viewTop);
-  const first = findFirstVisible(offsets.value, top);
-  const last = findLastVisible(offsets.value, bottom);
+  const first = findFirstVisible(offsets.value, Math.max(0, viewTop));
+  const last = findLastVisible(offsets.value, viewTop + height);
   if (first > last) return { first: 0, last: -1 };
   return { first, last };
 }
 
-const viewportRange = computed<{ first: number; last: number }>(() => {
-  if (containerHeight.value === 0) return { first: 0, last: -1 };
-  // The viewport, in inner-relative coordinates: subtract whatever
-  // space the prepend / sticky bands take above the inner.
-  const viewTop = scrollTop.value - innerOffsetTop.value;
-  return rangeInBounds(viewTop, viewTop + containerHeight.value);
-});
+// The viewport top in inner-relative coordinates: subtract whatever
+// space the prepend / sticky bands take above the inner.
+const viewTop = computed(() => scrollTop.value - innerOffsetTop.value);
 
-const visibleRange = computed<{ first: number; last: number }>(() => {
-  if (containerHeight.value === 0) return { first: 0, last: -1 };
-  const inset = Number.isFinite(props.bottomInset)
-    ? Math.max(0, props.bottomInset)
-    : 0;
-  if (inset === 0) return viewportRange.value;
-  const viewTop = scrollTop.value - innerOffsetTop.value;
-  return rangeInBounds(
-    viewTop,
-    viewTop + Math.max(0, containerHeight.value - inset),
-  );
-});
+const viewportRange = computed<ItemRange>(() =>
+  rangeInBand(viewTop.value, containerHeight.value),
+);
 
-const renderedRange = computed<{ first: number; last: number }>(() => {
+const visibleRange = computed<ItemRange>(() =>
+  props.bottomInset > 0
+    ? rangeInBand(viewTop.value, containerHeight.value - props.bottomInset)
+    : viewportRange.value,
+);
+
+const renderedRange = computed<ItemRange>(() => {
   const len = props.items.length;
   if (len === 0) return { first: 0, last: -1 };
   const v = viewportRange.value;
@@ -332,41 +332,19 @@ onMounted(() => {
   bandEls.value = bands;
 });
 
-// Re-emit viewportRange whenever it changes. Computed memoises on
-// shallow equality of its return value, but {first,last} is a fresh
-// object each time, so we need a manual diff.
-let lastEmittedFirst = -2;
-let lastEmittedLast = -2;
-watch(
-  viewportRange,
-  (next) => {
-    if (next.first === lastEmittedFirst && next.last === lastEmittedLast) {
-      return;
-    }
-    lastEmittedFirst = next.first;
-    lastEmittedLast = next.last;
-    emit("update:viewportRange", { first: next.first, last: next.last });
-  },
-  { immediate: true },
-);
-
-let lastEmittedVisibleFirst = -2;
-let lastEmittedVisibleLast = -2;
-watch(
-  visibleRange,
-  (next) => {
-    if (
-      next.first === lastEmittedVisibleFirst &&
-      next.last === lastEmittedVisibleLast
-    ) {
-      return;
-    }
-    lastEmittedVisibleFirst = next.first;
-    lastEmittedVisibleLast = next.last;
-    emit("update:visibleRange", { first: next.first, last: next.last });
-  },
-  { immediate: true },
-);
+// Watch the bounds, not the range: each computed run returns a fresh object.
+function onRangeChange(
+  range: ComputedRef<ItemRange>,
+  notify: (range: ItemRange) => void,
+) {
+  watch(
+    [() => range.value.first, () => range.value.last],
+    ([first, last]) => notify({ first, last }),
+    { immediate: true },
+  );
+}
+onRangeChange(viewportRange, (r) => emit("update:viewportRange", r));
+onRangeChange(visibleRange, (r) => emit("update:visibleRange", r));
 
 const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
 
