@@ -55,7 +55,10 @@ def test_mariadb_sessions_keep_sort_values_with_the_rows():
     assert value == SORT_DATA_LIMIT_BYTES
 
 
-def test_raise_sort_data_limit_sets_the_session_variable():
+def test_raise_sort_data_limit_sets_the_session_variable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", True, raising=False)
     cursor = _Cursor(0, "ROW")
     connection = _Connection(cursor)
 
@@ -67,7 +70,7 @@ def test_raise_sort_data_limit_sets_the_session_variable():
 
 
 def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", False)
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", False, raising=False)
     cursor = _Cursor(0, "ROW")
 
     raise_sort_data_limit(_Connection(cursor), None)
