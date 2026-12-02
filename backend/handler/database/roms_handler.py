@@ -88,6 +88,7 @@ from models.rom import (
     RomInstallTarget,
     RomMetadata,
     RomNote,
+    RomSearchText,
     RomUser,
     RomUserStatus,
     RomVisibility,
@@ -269,10 +270,10 @@ def _name_like(word: str) -> ColumnElement[bool]:
 MYSQL_MAX_LIMIT = 18446744073709551615
 
 
-def _name_like_in_facets(words: Sequence[str]) -> ColumnElement[bool]:
-    """Every word held by the name, filename or aliases, read from the narrow mirror."""
+def _name_like_in_search_table(words: Sequence[str]) -> ColumnElement[bool]:
+    """Every word held by the name, filename or aliases, read from the narrow table."""
     columns = tuple(
-        getattr(RomFacets, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
+        getattr(RomSearchText, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
     )
     held = and_(
         *(
@@ -282,9 +283,9 @@ def _name_like_in_facets(words: Sequence[str]) -> ColumnElement[bool]:
     )
     # A LIMIT keeps MariaDB from joining the mirror row by row down the name index.
     matched = (
-        select(RomFacets.rom_id)
+        select(RomSearchText.rom_id)
         .where(held)
-        .order_by(RomFacets.rom_id)
+        .order_by(RomSearchText.rom_id)
         .limit(MYSQL_MAX_LIMIT)
         .subquery()
     )
@@ -1303,7 +1304,9 @@ class DBRomsHandler(DBBaseHandler):
             if not indexed:
                 # MariaDB scans the narrow mirror, not `roms` and its blobs.
                 conditions.append(
-                    DialectCase(postgresql=like, mysql=_name_like_in_facets(words))
+                    DialectCase(
+                        postgresql=like, mysql=_name_like_in_search_table(words)
+                    )
                 )
                 continue
             # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL

@@ -767,8 +767,27 @@ class RomFacets(BaseModel):
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
 
-    # The text a search matches, so a LIKE scans this table instead of `roms`.
-    # MariaDB's default collation makes LIKE about 20x slower than this one.
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+
+
+class RomSearchText(BaseModel):
+    """The text a search matches, kept in sync by triggers on `roms`.
+
+    A LIKE scans this table instead of `roms`, whose rows carry the raw
+    provider metadata. The collation keeps MariaDB's LIKE about 20x faster than
+    its default.
+    """
+
+    __tablename__ = "roms_search"
+
+    rom_id: Mapped[int] = mapped_column(
+        ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
+    )
     name: Mapped[str | None] = mapped_column(
         String(350).with_variant(
             String(350, collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
@@ -788,13 +807,6 @@ class RomFacets(BaseModel):
             Text(collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
         ),
         default=None,
-    )
-
-    created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True), server_default=func.now()
     )
 
 
