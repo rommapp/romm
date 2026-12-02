@@ -642,7 +642,7 @@ NARROW_NAME_SORT_KEY_COLUMNS = ("name_sort_key",)
 def _generated_column_indexes(
     conn: sa.Connection, *, search_indexes: bool
 ) -> list[tuple[str, list[str], str]]:
-    """(name, columns read, CREATE statement) for every generated-column index."""
+    """(name, columns read, CREATE statement) for every index a rebuild restores."""
     pg = is_postgresql(conn)
     indexes = (
         list(ROM_SEARCH_INDEXES)

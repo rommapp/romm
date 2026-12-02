@@ -64,12 +64,13 @@ NAME_SORT_KEY_MAX_LENGTH = 500
 FULL_PATH_HASH_LENGTH = 64
 
 # Generated columns the range filters read. The indexes carry them, so a filter reads
-# the index, not the wide row. Add a column here before filtering on it.
+# the index, not the wide row. A new one needs a revision and `ROM_SEARCH_INDEXES`.
 ROM_RANGE_COLUMNS = (
     "generated_average_rating",
     "generated_first_release_date",
     "generated_hltb_main_story",
 )
+
 # Max length for free-text audio tag columns (title/artist/album).
 AUDIO_TAG_MAX_LENGTH = 512
 

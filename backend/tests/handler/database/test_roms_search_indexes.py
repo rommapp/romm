@@ -1,15 +1,12 @@
-"""The `roms` indexes that carry the range filters, and what keeps them wide.
-
-A range filter on a generated column is answered from an index only when the index
-holds every column the query reads. One missing column sends MariaDB through the
-whole wide `roms` table, and the result stays correct, so nothing else notices.
-"""
+"""The `roms` indexes that carry the range filters, and what keeps them wide."""
 
 import re
 from typing import cast
 
 import pytest
 import sqlalchemy as sa
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Table
 from tests.test_migrations import _load_migration
 
@@ -36,13 +33,17 @@ def _declared(name: str) -> list[str]:
     return [column.name for column in index.columns]
 
 
+def _columns_of(connection: sa.Connection, name: str) -> list[str]:
+    indexes = {
+        index["name"]: [c for c in index["column_names"] if c]
+        for index in sa.inspect(connection).get_indexes("roms")
+    }
+    return indexes.get(name, [])
+
+
 def _live(name: str) -> list[str]:
     with sync_engine.connect() as connection:
-        indexes = {
-            index["name"]: [c for c in index["column_names"] if c]
-            for index in sa.inspect(connection).get_indexes("roms")
-        }
-    return indexes[name]
+        return _columns_of(connection, name)
 
 
 def test_every_range_filter_reads_a_column_the_indexes_carry():
@@ -110,45 +111,39 @@ def test_a_rebuild_of_a_range_column_widens_the_indexes_again():
             name: _columns_of(connection, name) for name, _, _ in ROM_SEARCH_INDEXES
         }
         connection.execute(sa.text(f"ALTER TABLE roms DROP COLUMN {column}"))
-        assert (
-            _columns_of(connection, "idx_roms_name_sort_key")
-            != before["idx_roms_name_sort_key"]
-        )
+        # MariaDB commits DDL, so nothing may fail before the column is back.
+        narrowed = _columns_of(connection, "idx_roms_name_sort_key")
 
         ensure_roms_columns(connection)
 
+        assert narrowed != before["idx_roms_name_sort_key"]
         assert {
             name: _columns_of(connection, name) for name, _, _ in ROM_SEARCH_INDEXES
         } == before
 
 
-def _columns_of(connection: sa.Connection, name: str) -> list[str]:
-    indexes = {
-        index["name"]: [c for c in index["column_names"] if c]
-        for index in sa.inspect(connection).get_indexes("roms")
-    }
-    return indexes.get(name, [])
-
-
 def test_the_revision_reverses_and_replays():
     migration = _load_migration("0163_roms_widen_search_indexes.py")
+    reverted = [
+        "idx_roms_name_sort_key",
+        "idx_roms_generated_average_rating",
+        "idx_roms_ra_id",
+        "idx_roms_is_physical",
+    ]
     with sync_engine.begin() as connection:
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with Operations.context(MigrationContext.configure(connection)):
             migration.downgrade()
-            assert _columns_of(connection, "idx_roms_name_sort_key") == [
-                "name_sort_key"
-            ]
-            assert _columns_of(connection, "idx_roms_generated_average_rating") == [
-                "generated_average_rating"
-            ]
-            assert _columns_of(connection, "idx_roms_ra_id") == ["ra_id"]
-            assert _columns_of(connection, "idx_roms_is_physical") == []
+            # MariaDB commits DDL, so nothing may fail before the upgrade runs.
+            downgraded = {name: _columns_of(connection, name) for name in reverted}
 
             migration.upgrade()
             migration.upgrade()
 
+        assert downgraded == {
+            "idx_roms_name_sort_key": ["name_sort_key"],
+            "idx_roms_generated_average_rating": ["generated_average_rating"],
+            "idx_roms_ra_id": ["ra_id"],
+            "idx_roms_is_physical": [],
+        }
         for name, columns, _ in ROM_SEARCH_INDEXES:
             assert _columns_of(connection, name) == columns, name

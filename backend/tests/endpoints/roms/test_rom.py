@@ -733,7 +733,7 @@ def test_get_roms_filter_by_release_year_rating_and_game_mode(
         response = client.get(
             "/api/roms",
             headers={"Authorization": f"Bearer {access_token}"},
-            params={"platform_id": platform.id, **params},
+            params={"platform_ids": [platform.id], **params},
         )
         assert response.status_code == status.HTTP_200_OK
         assert {item["id"] for item in response.json()["items"]} == {match.id}
