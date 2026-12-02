@@ -56,8 +56,8 @@ export function resolveRomArtwork(rom: DetailedRom): MediaShelfItem[] {
   const seen = new Set<string>();
   const out: MediaShelfItem[] = [];
   const extraDiscs = (ss?.physical_extra_discs ?? []).filter((d) => d.path);
-  // A still shown in each clip's box until it plays: the title screen, else
-  // the first screenshot.
+  // A still shown in each clip's box until it plays: the title screen, or
+  // else the first screenshot.
   const poster = ss?.title_screen_path
     ? versionedResourceUrl(ss.title_screen_path, rom.updated_at)
     : rom.merged_screenshots?.[0];

@@ -517,7 +517,7 @@ class DBSnapshotsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> set[tuple[int, str]]:
         """The (rom_id, slot) each of the user's channels with a current answers
-        to, on `rom_ids` or every ROM: its newest linked slot, else its label's."""
+        to, on `rom_ids` or every ROM: its newest linked slot, or else its label's."""
         query = select(Channel.id, Channel.rom_id, Channel.label).where(
             Channel.user_id == user_id,
             Channel.rom_id.is_not(None),

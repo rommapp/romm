@@ -439,7 +439,7 @@ def _import_spec(c: ResolvedContainer) -> Awaitable[webstation.ImportSpec | None
 def _streamable_rom(
     request: Request, rom_id: int
 ) -> tuple[Rom, list[ResolvedContainer]]:
-    """The ROM and the containers serving its platform, else a 404 (the same one
+    """The ROM and the containers serving its platform, or else a 404 (the same one
     for a hidden ROM, so its id can't launch it)."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(rom_id), "ROM not found")
     platform = rom.platform_slug

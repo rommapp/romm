@@ -591,7 +591,7 @@ async function fetchSnapshot(id: number): Promise<SnapshotSchema | null> {
 }
 
 /**
- * The bank state a snapshot boots: the one asked for, else the auto state of
+ * The bank state a snapshot boots: the one asked for, or else the auto state of
  * a core this player runs, the core already selected first.
  */
 function bootState(

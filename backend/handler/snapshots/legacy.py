@@ -59,7 +59,7 @@ def channel_files(files: Iterable[RomFile]) -> list[RomFile]:
 
 def sync_file(files: Iterable[RomFile]) -> RomFile | None:
     """The file a ROM's channels key to: the one an emulator loads, such as a
-    `.cue`, else the first by name."""
+    `.cue`, or else the first by name."""
     games = sorted(channel_files(files), key=lambda f: f.file_name.lower())
     loaders = [
         f for f in games if f.file_name.rsplit(".", 1)[-1].lower() in LOADER_EXTENSIONS

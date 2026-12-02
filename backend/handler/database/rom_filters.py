@@ -152,15 +152,15 @@ class RomFilterParams(BaseModel):
     ] = "any"
     collection_id: Annotated[
         int | None,
-        Field(description="Collection internal id.", ge=1),
+        Field(description="The ID of the collection.", ge=1),
     ] = None
     virtual_collection_id: Annotated[
         VirtualCollectionId,
-        Field(description="Virtual collection internal id."),
+        Field(description="The ID of the virtual collection."),
     ] = None
     smart_collection_id: Annotated[
         int | None,
-        Field(description="Smart collection internal id.", ge=1),
+        Field(description="The ID of the smart collection.", ge=1),
     ] = None
     matched: Annotated[
         bool | None,

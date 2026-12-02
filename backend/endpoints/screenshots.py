@@ -149,7 +149,7 @@ async def add_screenshot(
 )
 def download_screenshot(
     request: Request,
-    id: Annotated[int, PathVar(description="Screenshot internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the screenshot.", ge=1)],
 ) -> FileResponse:
     """Download a screenshot file. Owner can download any of their screenshots;
     everyone else only public ones."""
@@ -195,7 +195,7 @@ def download_screenshot(
 )
 async def update_screenshot(
     request: Request,
-    id: Annotated[int, PathVar(description="Screenshot internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the screenshot.", ge=1)],
     is_public: Annotated[
         bool,
         Body(embed=True),
@@ -222,7 +222,7 @@ async def update_screenshot(
 )
 async def delete_screenshot(
     request: Request,
-    id: Annotated[int, PathVar(description="Screenshot internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the screenshot.", ge=1)],
 ) -> Response:
     """Delete a gallery screenshot — its file and DB row (owner only)."""
     screenshot = owned_rom_asset_or_404(

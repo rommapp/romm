@@ -71,7 +71,7 @@ async def add_rom_screenshots(
 async def delete_rom_screenshot(
     request: Request,
     id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single screenshot file from a ROM."""
 

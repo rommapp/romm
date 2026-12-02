@@ -1581,7 +1581,7 @@ class ScanPayload(BaseModel):
     platforms: list[int] = []
     platform_fs_slugs: list[str] = []
     roms_ids: list[int] = []
-    # Left out, the scan uses every enabled source, as a scheduled scan does.
+    # If left out, the scan uses every enabled source, as a scheduled scan does.
     apis: list[MetadataSource] | None = None
     launchbox_remote_enabled: bool = True
 

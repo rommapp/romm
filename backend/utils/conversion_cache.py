@@ -243,7 +243,7 @@ async def resolve_format_download(
     start: bool,
     touch: bool,
 ) -> FormatResolution:
-    """What a `?format=` download serves: the stored file if listed, else the first cached, then the first convertible format.
+    """What a `?format=` download serves: the stored file if listed, or else the first cached, then the first convertible format.
 
     Args:
         allowed: The caller may start a conversion.

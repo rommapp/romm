@@ -294,7 +294,7 @@ def _own_device(request: Request, device_id: str | None) -> Device | None:
 
 def request_device(request: Request, device_id: str | None) -> Device | None:
     """The device a request acts for: `device_id`, on `_own_device`'s terms,
-    else the device its client token is bound to, which needs no `devices.write`."""
+    or else the device its client token is bound to, which needs no `devices.write`."""
     if device_id is not None:
         return _own_device(request, device_id)
     bound = token_device_id(request)
@@ -417,7 +417,7 @@ def get_snapshot(
     device_id: Annotated[
         str | None,
         Query(
-            description="The device `hold` records for, else the client token's; takes `devices.write`."
+            description="The device `hold` records for, which requires `devices.write`. Defaults to the client token's device."
         ),
     ] = None,
     hold: Annotated[
@@ -536,7 +536,7 @@ async def _read_push(
 
 
 def _named_parent(payload: ManifestPayload) -> Snapshot | None:
-    """The parent the push names, else the expected current it carries from."""
+    """The parent the push names, or else the expected current it carries from."""
     parent_id = (
         payload.parent_snapshot_id
         if "parent_snapshot_id" in payload.model_fields_set
@@ -552,7 +552,7 @@ def _clone_origin(
     source: Save | None,
 ) -> str:
     """The device a push with no device attributes its snapshot to: the
-    caller's device that wrote the bytes it copies or reuses, else the web UI."""
+    caller's device that wrote the bytes it copies or reuses, or else the web UI."""
     if source is not None:
         if source.origin_device_id:
             return source.origin_device_id

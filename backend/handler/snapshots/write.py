@@ -113,7 +113,7 @@ INFER: Final = Infer.CURRENT
 
 @dataclass(frozen=True)
 class ChannelTarget:
-    # INFER takes the latest current the device knows, else the parent.
+    # INFER takes the latest current the device knows, or else the parent.
     expected_current_id: int | None | Literal[Infer.CURRENT]
     id: uuid.UUID | None = None
     label: str | None = None
@@ -128,7 +128,7 @@ class SnapshotWrite:
     rom_file: RomFile
     # Hides the channel and the parent on a ROM the author may not see.
     visibility: RomVisibilityFilter
-    # Left out, the parent is the current the push expects.
+    # If left out, the parent is the current the push expects.
     parent_snapshot_id: int | None | Literal[Carry.PARENT] = CARRY
     # The device recorded as holding the new snapshot.
     device_id: str | None = None

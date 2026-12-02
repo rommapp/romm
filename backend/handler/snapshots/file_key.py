@@ -54,7 +54,7 @@ class FileKey:
         """A channel keyed to this file, not yet added to a session.
 
         Args:
-            id: the id a client chose for it, else a generated one.
+            id: the id a client chose for it, or else a generated one.
         """
         channel = Channel(
             user_id=user_id,
