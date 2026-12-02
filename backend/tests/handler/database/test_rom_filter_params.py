@@ -165,7 +165,7 @@ class TestFromStoredCriteria:
             {"statuses": {"not": "a list"}},
             # Any other operator would silently act as "any".
             {"statuses_logic": "NONE"},
-            {"statuses_logic": "not"},
+            {"genres_logic": "not"},
         ],
     )
     def test_an_unusable_value_is_rejected_rather_than_raised(

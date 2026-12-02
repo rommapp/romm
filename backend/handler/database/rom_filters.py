@@ -307,43 +307,43 @@ class RomFilterParams(BaseModel):
         ),
     ] = None
     genres_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for genres filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     franchises_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for franchises filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     collections_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for collections filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     companies_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for companies filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     publishers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for publishers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     developers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for developers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     age_ratings_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for age ratings filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
@@ -355,31 +355,31 @@ class RomFilterParams(BaseModel):
         ),
     ] = "any"
     regions_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for regions filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     languages_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for languages filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     player_counts_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for player counts filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     metadata_providers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for metadata providers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     tags_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for tags filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
@@ -432,7 +432,7 @@ class RomFilterParams(BaseModel):
             log.warning("Smart collection criteria rejected: %s", error)
             return None
 
-    def selected(self, name: str) -> tuple[Sequence[str] | None, str]:
+    def selected(self, name: str) -> tuple[Sequence[str] | None, FilterLogic]:
         """The values chosen for a multi-value filter, with its logic operator."""
         return getattr(self, name), getattr(self, f"{name}_logic")
 
