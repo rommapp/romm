@@ -423,21 +423,6 @@ def test_filter_by_search_term_words_fulltext_cannot_index(
     assert {r.name for r in results} == expected
 
 
-def test_a_short_search_follows_a_rename(platform: Platform):
-    """The narrow search table is kept in step with `roms` by triggers."""
-    rom = make_rom(platform, "Qx Quest", fs_stem="Qx Quest (USA)")
-
-    assert [r.id for r in db_rom_handler.get_roms_scalar(search_term="qx")] == [rom.id]
-
-    db_rom_handler.update_rom(
-        rom.id,
-        {"name": "Zv Quest", "fs_name": "Zv Quest (USA).zip"},
-    )
-
-    assert db_rom_handler.get_roms_scalar(search_term="qx") == []
-    assert [r.id for r in db_rom_handler.get_roms_scalar(search_term="zv")] == [rom.id]
-
-
 def test_sibling_roms_empty_fs_name_no_tags_not_matched(platform: Platform):
     """ROMs with empty fs_name_no_tags should NOT be matched as siblings.
 

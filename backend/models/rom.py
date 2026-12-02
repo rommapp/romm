@@ -60,7 +60,6 @@ from utils.database import CustomJSON, is_non_blank
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
-SEARCH_MIRROR_COLLATION = "utf8mb4_general_ci"
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
 
@@ -778,41 +777,6 @@ class RomFacets(BaseModel):
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
-    )
-
-
-class RomSearchText(BaseModel):
-    """The text a search matches, kept in sync by triggers on `roms`.
-
-    A LIKE scans this table instead of `roms`, whose rows carry the raw
-    provider metadata. The collation keeps MariaDB's LIKE about 20x faster than
-    its default.
-    """
-
-    __tablename__ = "roms_search"
-
-    rom_id: Mapped[int] = mapped_column(
-        ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
-    )
-    name: Mapped[str | None] = mapped_column(
-        String(350).with_variant(
-            String(350, collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
-        ),
-        default=None,
-    )
-    fs_name: Mapped[str | None] = mapped_column(
-        String(FILE_NAME_MAX_LENGTH).with_variant(
-            String(FILE_NAME_MAX_LENGTH, collation=SEARCH_MIRROR_COLLATION),
-            "mysql",
-            "mariadb",
-        ),
-        default=None,
-    )
-    search_titles: Mapped[str | None] = mapped_column(
-        Text().with_variant(
-            Text(collation=SEARCH_MIRROR_COLLATION), "mysql", "mariadb"
-        ),
-        default=None,
     )
 
 
