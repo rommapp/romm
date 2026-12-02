@@ -45,6 +45,13 @@ class FakeGitHub(vouch.GitHub):
         self.before_put: Callable[[], None] | None = None
         self.after_put: Callable[[], None] | None = None
 
+    def fire(self, hook_name: str) -> None:
+        """Run a one-shot hook once and clear it."""
+        hook = getattr(self, hook_name)
+        if hook:
+            setattr(self, hook_name, None)
+            hook()
+
     def has_write(self, login: str) -> bool:
         return login in self.writers
 
@@ -78,27 +85,21 @@ class FakeGitHub(vouch.GitHub):
         path = path.removeprefix("/repos/rommapp/romm")
         if path.startswith("/contents/"):
             if method == "GET":
-                if self.before_load:
-                    hook, self.before_load = self.before_load, None
-                    hook()
+                self.fire("before_load")
                 name = path.split("?ref=")[1].replace("%2F", "/")
                 if name not in self.branches:
                     raise http_error(404)
                 branch = self.branches[name]
                 content = base64.b64encode(branch.text.encode()).decode()
                 return {"content": content, "sha": branch.head}
-            if self.before_put:
-                hook, self.before_put = self.before_put, None
-                hook()
+            self.fire("before_put")
             if body["branch"] not in self.branches:
                 raise http_error(404)
             if body["sha"] != self.branches[body["branch"]].head:
                 raise http_error(409)
             text = base64.b64decode(body["content"]).decode()
             self.commit(body["branch"], text, body["message"])
-            if self.after_put:
-                hook, self.after_put = self.after_put, None
-                hook()
+            self.fire("after_put")
             return {}
         if method == "GET" and path.startswith("/pulls?state="):
             state = path.split("state=")[1].split("&")[0]

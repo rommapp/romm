@@ -22,6 +22,7 @@ VOUCH_REQUEST_TYPE = "Vouch request"
 VOUCH_REQUEST_TEMPLATE = "vouch_request.yml"
 COMMIT_PREFIX = "chore(vouch): "
 MAX_ATTEMPTS = 5
+BRANCH_BUSY = f"{PENDING_BRANCH} kept changing; rerun the workflow"
 # Status codes for a write that lost a race with another run.
 CONFLICT_CODES = frozenset({404, 409, 422})
 
@@ -38,10 +39,11 @@ MANAGER_PERMISSIONS = frozenset({"admin", "write"})
 # GitHub logins are letters, digits and hyphens, up to 39 characters long, and never
 # start with a hyphen. Older accounts can have double or trailing hyphens.
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
+COMMAND_PREFIX = r"^!(?P<keyword>vouch|unvouch|denounce)"
 COMMAND_RE = re.compile(
-    r"^!(?P<keyword>vouch|unvouch|denounce)(?:[ \t]+@(?P<user>\S+))?(?:[ \t]+(?P<reason>.+))?$"
+    COMMAND_PREFIX + r"(?:[ \t]+@(?P<user>\S+))?(?:[ \t]+(?P<reason>.+))?$"
 )
-COMMAND_PREFIX_RE = re.compile(r"^!(?:vouch|unvouch|denounce)\b")
+COMMAND_PREFIX_RE = re.compile(COMMAND_PREFIX + r"\b")
 COMMAND_USAGE = "`!vouch [@user]`, `!unvouch [@user]` or `!denounce [@user] [reason]`"
 
 Keyword = Literal["vouch", "unvouch", "denounce"]
@@ -405,7 +407,7 @@ def commit_change(
         except urllib.error.HTTPError as error:
             if error.code not in CONFLICT_CODES:
                 raise
-    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
+    raise RuntimeError(BRANCH_BUSY)
 
 
 def sync_pending_pr(
@@ -448,7 +450,7 @@ def sync_pending_pr(
         # Another run may have committed while this one built the body.
         if gh.request("GET", compare)["total_commits"] == len(messages):
             return pending, messages
-    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
+    raise RuntimeError(BRANCH_BUSY)
 
 
 def manage(gh: GitHub, event: dict[str, Any]) -> None:
@@ -485,7 +487,7 @@ def manage(gh: GitHub, event: dict[str, Any]) -> None:
                 f"Queued: {change}. It takes effect once #{pending['number']} is merged.",
             )
             return
-    raise RuntimeError(f"{PENDING_BRANCH} kept changing; rerun the workflow")
+    raise RuntimeError(BRANCH_BUSY)
 
 
 def validate(path: str) -> int:
