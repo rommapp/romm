@@ -63,8 +63,8 @@ NAME_SORT_KEY_MAX_LENGTH = 500
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
 
-# Generated columns the range filters read. The indexes carry them, so a filter reads
-# the index, not the wide row. A new one needs a revision and `ROM_SEARCH_INDEXES`.
+# Generated columns the range filters read. The indexes include them so a filter never
+# reads the wide row. A new one needs a revision and a `ROM_SEARCH_INDEXES` entry.
 ROM_RANGE_COLUMNS = (
     "generated_average_rating",
     "generated_first_release_date",
@@ -921,7 +921,7 @@ class Rom(BaseModel):
             "id",
             *ROM_RANGE_COLUMNS,
         ),
-        # The flag leads, then the name sort, so the physical filter reads the index.
+        # The flag first and the name sort key next let `is_physical` read only the index.
         Index("idx_roms_is_physical", "is_physical", "name_sort_key", "id"),
         Index("idx_roms_name", "name"),
         # The platform and range columns let a filtered name sort read only the index.
@@ -932,8 +932,8 @@ class Rom(BaseModel):
             "platform_id",
             *ROM_RANGE_COLUMNS,
         ),
-        # Gallery sorts from ROM_METADATA_ORDER_COLUMNS: the value serves range filters
-        # and `id` must precede the name sort key. The `_sort` triple serves ascending.
+        # Gallery sorts from ROM_METADATA_ORDER_COLUMNS. The value index serves the range
+        # filters, with `id` before the name sort key; `_sort` serves the ascending sort.
         Index(
             "idx_roms_generated_first_release_date",
             "generated_first_release_date",

@@ -69,12 +69,12 @@ def test_the_wide_indexes_carry_every_range_column(index: str):
 
 
 def test_the_name_index_keeps_the_gallery_sort_order():
-    """`id` right after the sort key lets the index serve the name sort whole."""
+    """With `id` after the sort key, the index serves the name sort and its tiebreak."""
     assert _declared("idx_roms_name_sort_key")[:2] == ["name_sort_key", "id"]
 
 
 def test_the_name_index_carries_the_platform():
-    """A name sort over several platforms filters inside the index, not the rows."""
+    """A name sort over several platforms filters on `platform_id` inside the index."""
     assert "platform_id" in _declared("idx_roms_name_sort_key")
 
 
@@ -85,7 +85,7 @@ def test_the_flag_and_id_indexes_end_in_the_name_sort():
 
 
 def test_each_value_index_keeps_the_value_then_id_order():
-    """Sorting by the value reads this order; a key between them forces a full sort."""
+    """A sort by the value follows this order; a column before `id` forces a full sort."""
     for column in ROM_RANGE_COLUMNS:
         name = next(n for n, columns, _ in ROM_SEARCH_INDEXES if columns[0] == column)
 

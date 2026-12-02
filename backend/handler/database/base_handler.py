@@ -46,13 +46,13 @@ def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
     dbapi_connection.commit()
 
 
-# Above MariaDB's 1,024 default, so sorting by it carries the values along instead
-# of re-reading each wide row by id after the sort.
+# MariaDB's 1,024-byte default makes a sort on a long key re-read each wide row by
+# id afterwards. This limit keeps the selected values in the sort instead.
 SORT_DATA_LIMIT_BYTES = 1024 * 1024
 
 
 def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:
-    """Let MariaDB sort long keys with their values, not by row id."""
+    """Raise MariaDB's sort data limit so a sort on a long key keeps the row values."""
     cursor = dbapi_connection.cursor()
     try:
         cursor.execute(
@@ -67,7 +67,7 @@ def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None
 if sync_engine.dialect.name in ("mariadb", "mysql"):
     event.listen(sync_engine, "connect", read_committed)
 
-# MySQL deprecated this variable, so only MariaDB gets it.
+# MySQL deprecated this variable, so it is set on MariaDB only.
 if sync_engine.dialect.name == "mariadb":
     event.listen(sync_engine, "connect", raise_sort_data_limit)
 

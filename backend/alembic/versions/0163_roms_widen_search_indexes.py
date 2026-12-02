@@ -49,8 +49,8 @@ def upgrade() -> None:
     conn = op.get_bind()
     restore_generated_indexes(conn, widen_search_indexes=True)
     if not is_postgresql(conn):
-        # A table bulk-filled by 0162 has no statistics, so the sibling lookup
-        # starts at the wrong end of its self-join.
+        # 0162 bulk-fills this table without statistics, so MariaDB plans the
+        # sibling lookup's self-join from the wrong side.
         op.execute("ANALYZE TABLE rom_sibling_groups")
 
 

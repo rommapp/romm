@@ -180,7 +180,7 @@ def test_the_filters_combine(library: None) -> None:
     ],
 )
 def test_each_filter_narrows_the_result(criteria: dict[str, Any]) -> None:
-    """A filter the model misses would serve a cached unfiltered gallery."""
+    """If `has_filters` missed a filter, its results would be cached as the full list."""
     assert RomFilterParams(**criteria).has_filters()
 
 

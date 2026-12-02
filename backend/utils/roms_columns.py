@@ -585,8 +585,8 @@ _RANGE_COLUMNS = [
     "generated_hltb_main_story",
 ]
 
-# Frozen so a revision never changes with the model. MariaDB narrows these when a
-# rebuild drops a column they span, so each is restored from here; a test pins them.
+# Copied here so revision 0163 does not change when the model does. MariaDB narrows
+# these when a rebuild drops a column they span, so each is restored from this list.
 ROM_SEARCH_INDEXES = [
     _index(name, columns, ", ".join(columns))
     for name, columns in (
