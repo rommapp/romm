@@ -1,0 +1,300 @@
+from __future__ import annotations
+
+import base64
+import os
+import tempfile
+import unittest
+import urllib.error
+from typing import Any
+
+import vouch
+from vouch import Command, Entry, VouchList
+
+LIST_TEXT = "# header\n\nalice\n-bob spam PRs\ngithub:Carol\n-gitlab:dave\n"
+
+
+def http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://api.github.com", code, "error", {}, None)  # type: ignore[arg-type]
+
+
+class FakeGitHub(vouch.GitHub):
+    """An in-memory repo: one list file per branch, plus open pulls and comments."""
+
+    def __init__(self, writers: set[str], text: str = LIST_TEXT) -> None:
+        super().__init__("token", "rommapp/romm")
+        self.writers = writers
+        self.files: dict[str, str] = {"master": text}
+        self.pulls: list[dict[str, Any]] = []
+        self.comments: list[tuple[int, str]] = []
+        self.closed: list[int] = []
+
+    def has_write(self, login: str) -> bool:
+        return login in self.writers
+
+    def comment(self, number: int, body: str) -> None:
+        self.comments.append((number, body))
+
+    def close(self, number: int) -> None:
+        self.closed.append(number)
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        path = path.removeprefix("/repos/rommapp/romm")
+        if method == "GET" and path.startswith("/contents/"):
+            ref = path.split("?ref=")[1].replace("%2F", "/")
+            if ref not in self.files:
+                raise http_error(404)
+            content = base64.b64encode(self.files[ref].encode()).decode()
+            return {"content": content, "sha": f"sha-{ref}"}
+        if method == "PUT" and path.startswith("/contents/"):
+            self.files[body["branch"]] = base64.b64decode(body["content"]).decode()
+            return {}
+        if method == "GET" and path.startswith("/pulls?"):
+            return [p for p in self.pulls if p["state"] == "open"]
+        if method == "GET" and path == "/git/ref/heads/master":
+            return {"object": {"sha": "master-sha"}}
+        if method == "PATCH" and path.startswith("/git/refs/heads/"):
+            if vouch.PENDING_BRANCH not in self.files:
+                raise http_error(422)
+            self.files[vouch.PENDING_BRANCH] = self.files["master"]
+            return {}
+        if method == "POST" and path == "/git/refs":
+            self.files[vouch.PENDING_BRANCH] = self.files["master"]
+            return {}
+        if method == "POST" and path == "/pulls":
+            pull = {
+                "number": 100 + len(self.pulls),
+                "state": "open",
+                "body": body["body"],
+            }
+            self.pulls.append(pull)
+            return pull
+        if method == "PATCH" and path.startswith("/pulls/"):
+            number = int(path.rsplit("/", 1)[1])
+            next(p for p in self.pulls if p["number"] == number)["body"] = body["body"]
+            return {}
+        raise AssertionError(f"unexpected request {method} {path}")
+
+
+def comment_event(body: str, actor: str = "maint", **issue: Any) -> dict[str, Any]:
+    return {
+        "repository": {"default_branch": "master"},
+        "comment": {"body": body, "user": {"login": actor}},
+        "issue": {"number": 7, "user": {"login": "newbie"}, **issue},
+    }
+
+
+def pr_event(
+    author: str, action: str = "opened", sender: str | None = None, **user: Any
+) -> dict[str, Any]:
+    return {
+        "action": action,
+        "repository": {"default_branch": "master"},
+        "sender": {"login": sender or author},
+        "pull_request": {
+            "number": 9,
+            "user": {"login": author, **user},
+            "author_association": "CONTRIBUTOR",
+        },
+    }
+
+
+class ParseTest(unittest.TestCase):
+    def test_parses_entries_and_keeps_header(self) -> None:
+        parsed = VouchList.parse(LIST_TEXT)
+        self.assertEqual(parsed.header, ["# header", ""])
+        self.assertEqual(
+            parsed.entries,
+            [
+                Entry("alice"),
+                Entry("bob", denounced=True, note="spam PRs"),
+                Entry("Carol", platform="github"),
+                Entry("dave", platform="gitlab", denounced=True),
+            ],
+        )
+
+    def test_status_is_case_insensitive_and_ignores_other_platforms(self) -> None:
+        parsed = VouchList.parse(LIST_TEXT)
+        self.assertEqual(parsed.status("ALICE"), "vouched")
+        self.assertEqual(parsed.status("bob"), "denounced")
+        self.assertEqual(parsed.status("carol"), "vouched")
+        self.assertIsNone(parsed.status("dave"))
+
+    def test_rejects_invalid_handles(self) -> None:
+        with self.assertRaises(ValueError):
+            VouchList.parse("bad_handle!\n")
+
+    def test_render_sorts_case_insensitively(self) -> None:
+        parsed = VouchList.parse("zed\nAmy\n-bo note\n")
+        self.assertEqual(parsed.render(), "Amy\n-bo note\nzed\n")
+
+    def test_repository_list_is_valid(self) -> None:
+        path = os.path.join(os.path.dirname(__file__), "..", "VOUCHED.td")
+        self.assertEqual(vouch.validate(path), 0)
+
+    def test_validate_flags_unsorted_and_duplicate_lists(self) -> None:
+        for text in ("zed\namy\n", "amy\n-Amy\n"):
+            with tempfile.NamedTemporaryFile("w", suffix=".td", delete=False) as handle:
+                handle.write(text)
+            self.addCleanup(os.remove, handle.name)
+            self.assertEqual(vouch.validate(handle.name), 1, text)
+
+
+class CommandTest(unittest.TestCase):
+    def test_parses_commands(self) -> None:
+        self.assertEqual(vouch.parse_command("!vouch"), Command("vouch", None, ""))
+        self.assertEqual(
+            vouch.parse_command("!unvouch @al-ice"), Command("unvouch", "al-ice", "")
+        )
+        self.assertEqual(
+            vouch.parse_command("!denounce @bob ai slop\nmore text"),
+            Command("denounce", "bob", "ai slop"),
+        )
+        self.assertEqual(
+            vouch.parse_command("!denounce repeated slop"),
+            Command("denounce", None, "repeated slop"),
+        )
+
+    def test_ignores_other_text(self) -> None:
+        for body in ("", "lgtm", "please !vouch", "!vouched", "!vouch @bad_name"):
+            self.assertIsNone(vouch.parse_command(body), body)
+
+    def test_apply_command(self) -> None:
+        parsed = VouchList.parse(LIST_TEXT)
+        self.assertIsNone(
+            vouch.apply_command(parsed, Command("vouch", None, ""), "alice")
+        )
+        self.assertEqual(
+            vouch.apply_command(parsed, Command("vouch", None, ""), "bob"),
+            "vouch for bob",
+        )
+        self.assertEqual(parsed.status("bob"), "vouched")
+        self.assertEqual(
+            vouch.apply_command(parsed, Command("denounce", None, "spam"), "eve"),
+            "denounce eve",
+        )
+        self.assertIn("-eve spam", parsed.render())
+        self.assertEqual(
+            vouch.apply_command(parsed, Command("unvouch", None, ""), "eve"),
+            "remove eve",
+        )
+        self.assertIsNone(
+            vouch.apply_command(parsed, Command("unvouch", None, ""), "eve")
+        )
+
+
+class VerdictTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.parsed = VouchList.parse(LIST_TEXT)
+
+    def verdict(self, login: str, **overrides: Any) -> str:
+        options: dict[str, Any] = {
+            "is_bot": False,
+            "association": "NONE",
+            "has_write": False,
+        }
+        options.update(overrides)
+        return vouch.verdict(self.parsed, login, **options)
+
+    def test_vouched_and_exempt_authors_are_allowed(self) -> None:
+        self.assertEqual(self.verdict("alice"), "allow")
+        self.assertEqual(self.verdict("renovate[bot]", is_bot=True), "allow")
+        self.assertEqual(self.verdict("member", association="MEMBER"), "allow")
+        self.assertEqual(self.verdict("writer", has_write=True), "allow")
+
+    def test_others_are_unvouched_or_denounced(self) -> None:
+        self.assertEqual(self.verdict("stranger"), "unvouched")
+        self.assertEqual(self.verdict("bob"), "denounced")
+
+
+class CheckTest(unittest.TestCase):
+    def test_closes_unvouched_pr_with_a_vouch_request_link(self) -> None:
+        gh = FakeGitHub(writers=set())
+        event = pr_event("stranger")
+        vouch.check(gh, event, event["pull_request"], "pull request")
+        self.assertEqual(gh.closed, [9])
+        self.assertIn("template=vouch_request.yml", gh.comments[0][1])
+
+    def test_keeps_vouched_pr_open(self) -> None:
+        gh = FakeGitHub(writers=set())
+        event = pr_event("alice")
+        vouch.check(gh, event, event["pull_request"], "pull request")
+        self.assertEqual((gh.closed, gh.comments), ([], []))
+
+    def test_skips_pr_a_maintainer_reopened(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        event = pr_event("stranger", action="reopened", sender="maint")
+        vouch.check(gh, event, event["pull_request"], "pull request")
+        self.assertEqual(gh.closed, [])
+
+    def test_issues_close_only_for_denounced_authors(self) -> None:
+        gh = FakeGitHub(writers=set())
+        for author, closed in (("stranger", []), ("bob", [5])):
+            event: dict[str, Any] = {
+                "action": "opened",
+                "repository": {"default_branch": "master"},
+                "sender": {"login": author},
+                "issue": {
+                    "number": 5,
+                    "user": {"login": author},
+                    "author_association": "NONE",
+                },
+            }
+            vouch.check(gh, event, event["issue"], "issue")
+            self.assertEqual(gh.closed, closed, author)
+
+
+class ManageTest(unittest.TestCase):
+    def test_ignores_commands_from_non_writers(self) -> None:
+        gh = FakeGitHub(writers=set())
+        vouch.manage(gh, comment_event("!vouch", actor="newbie"))
+        self.assertEqual((gh.pulls, gh.comments), ([], []))
+
+    def test_vouch_request_opens_a_pending_pr_that_closes_the_request(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch", type={"name": "Vouch request"}))
+        self.assertEqual(
+            VouchList.parse(gh.files[vouch.PENDING_BRANCH]).status("newbie"), "vouched"
+        )
+        self.assertEqual(VouchList.parse(gh.files["master"]).status("newbie"), None)
+        body = gh.pulls[0]["body"]
+        self.assertIn("- Vouch for newbie (#7, by @maint)", body)
+        self.assertIn("Closes #7", body)
+        self.assertEqual(
+            gh.comments[-1],
+            (7, "Queued: vouch for newbie. It takes effect once #100 is merged."),
+        )
+
+    def test_later_commands_add_to_the_open_pending_pr(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch"))
+        vouch.manage(gh, comment_event("!denounce @eve slop"))
+        self.assertEqual(len(gh.pulls), 1)
+        pending = VouchList.parse(gh.files[vouch.PENDING_BRANCH])
+        self.assertEqual(
+            (pending.status("newbie"), pending.status("eve")), ("vouched", "denounced")
+        )
+        self.assertEqual(
+            vouch.parse_pending_pr_body(gh.pulls[0]["body"]),
+            (["Vouch for newbie (#7, by @maint)", "Denounce eve (#7, by @maint)"], []),
+        )
+
+    def test_merged_pending_pr_restarts_from_master(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch"))
+        gh.files["master"] = gh.files[vouch.PENDING_BRANCH]
+        gh.pulls[0]["state"] = "closed"
+        vouch.manage(gh, comment_event("!vouch @frank"))
+        self.assertEqual(len(gh.pulls), 2)
+        self.assertNotIn("newbie", gh.pulls[1]["body"])
+
+    def test_reports_a_no_op(self) -> None:
+        gh = FakeGitHub(writers={"maint"})
+        vouch.manage(gh, comment_event("!vouch @alice"))
+        self.assertEqual(gh.pulls, [])
+        self.assertEqual(
+            gh.comments, [(7, "No change: alice is already in that state.")]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

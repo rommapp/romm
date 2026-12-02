@@ -11,7 +11,8 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 - **`docs/BACKEND_ARCHITECTURE.md`** - layers, request flow, auth and visibility model, scanning, sockets, tasks. Routes, columns and env vars live in the code it points to.
 - **`docs/FRONTEND_ARCHITECTURE.md`** - routing, stores, services, theming, build tooling.
 - **`DEVELOPER_SETUP.md`** - Docker and manual local setup (mock library, `.env`, services).
-- **`CONTRIBUTING.md`** - contribution flow, **AI-assistance disclosure**, translations.
+- **`CONTRIBUTING.md`** - contribution flow, the vouch system, translations.
+- **`AI_POLICY.md`** - **AI-assistance disclosure** and the rules for AI-written contributions.
 
 ---
 
@@ -29,7 +30,7 @@ These live in `.claude/skills/` and carry the detailed rules. Invoke the one tha
 
 ## Repo-wide rules
 
-**Disclose AI assistance in the PR.** RomM requires it (see `CONTRIBUTING.md`): state that AI was used and to what extent. This is mandatory and non-negotiable for agent-written contributions.
+**Disclose AI assistance in the PR.** RomM requires it (see `AI_POLICY.md`): state that AI was used and to what extent. This is mandatory and non-negotiable for agent-written contributions.
 **Branch off `master`; open PRs against `master`.** Fork → feature branch → PR. Don't push to `master`.
 **Linting is via [Trunk](https://trunk.io)** (`trunk fmt && trunk check`), which wraps ruff, black, isort, ESLint, Prettier, and more, and runs in CI on every PR. **Never commit with `--no-verify`.**
 **The backend owns the API contract.** Changed a response schema or route? Regenerate frontend types (`npm run generate`) and re-typecheck.
