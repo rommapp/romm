@@ -29,7 +29,10 @@ vi.mock("@/composables/useBreakpoint", () => ({
 
 const ScrollerStub = {
   name: "RVirtualScroller",
-  emits: ["update:viewportRange"],
+  props: {
+    bottomInset: { type: Number, default: 0 },
+  },
+  emits: ["update:viewportRange", "update:visibleRange"],
   setup(_: unknown, { slots, expose }: SetupContext) {
     expose({
       scrollToIndex: vi.fn(),
@@ -77,13 +80,15 @@ async function mountShell() {
   const menu = () => wrapper.findComponent(AlphaJumpMenu);
   return {
     galleryRoms,
+    scroller,
     current: () => menu().props("current") as string,
     pick: async (letter: string) => {
       menu().vm.$emit("pick", letter);
       await flushPromises();
     },
-    show: async (first: number, last: number) => {
+    show: async (first: number, last: number, visibleLast = last) => {
       scroller.vm.$emit("update:viewportRange", { first, last });
+      scroller.vm.$emit("update:visibleRange", { first, last: visibleLast });
       await flushPromises();
     },
     userScroll: async () => {
@@ -147,6 +152,20 @@ describe("GalleryShell jump menu letter", () => {
 
     shell.galleryRoms.resultEpoch++;
     await flushPromises();
+
+    expect(shell.current()).toBe("S");
+  });
+
+  it("ignores rows behind the phone bottom nav when marking the current letter", async () => {
+    const shell = await mountShell();
+    await shell.pick("T");
+    await shell.show(6, 13);
+    expect(shell.current()).toBe("T");
+
+    // User scrolls back up into S until row 10 (the first T row) sits behind the bottom nav:
+    // viewportRange still includes row 10 for fetching, while visibleRange stops at row 9 (S).
+    await shell.userScroll();
+    await shell.show(6, 10, 9);
 
     expect(shell.current()).toBe("S");
   });

@@ -82,6 +82,10 @@ interface Props {
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
+  /** Pixels at the bottom of the viewport obscured by fixed chrome (e.g. a
+   *  phone bottom nav). Excluded from `visibleRange` without shrinking
+   *  `viewportRange` or `renderedRange`. */
+  bottomInset?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -92,6 +96,7 @@ const props = withDefaults(defineProps<Props>(), {
   minContentWidth: undefined,
   bodyAttrs: undefined,
   pageScroll: false,
+  bottomInset: 0,
 });
 
 const emit = defineEmits<{
@@ -99,6 +104,9 @@ const emit = defineEmits<{
    * settles, on resize, on items change). The payload's `last` is
    * exclusive-of: a range with `first === last` means zero items. */
   (e: "update:viewportRange", range: { first: number; last: number }): void;
+  /** Fires whenever the unobscured visible range (excluding `bottomInset`)
+   * changes. Matches `viewportRange` when `bottomInset` is 0. */
+  (e: "update:visibleRange", range: { first: number; last: number }): void;
 }>();
 
 defineSlots<{
@@ -174,23 +182,46 @@ function findLastVisible(offs: number[], bottom: number): number {
   return lo;
 }
 
-const viewportRange = computed<{ first: number; last: number }>(() => {
+function rangeInBounds(
+  viewTop: number,
+  bottom: number,
+): { first: number; last: number } {
   const len = props.items.length;
-  if (len === 0 || containerHeight.value === 0) {
-    return { first: 0, last: -1 };
-  }
-  // The viewport, in inner-relative coordinates: subtract whatever
-  // space the prepend / sticky bands take above the inner.
-  const viewTop = scrollTop.value - innerOffsetTop.value;
-  const bottom = viewTop + containerHeight.value;
-  // The list starts below the viewport, or ends above it.
-  if (bottom <= 0 || viewTop >= totalHeight.value) {
+  // The list is empty, the band has no height, or the list lies outside it.
+  if (
+    len === 0 ||
+    bottom <= viewTop ||
+    bottom <= 0 ||
+    viewTop >= totalHeight.value
+  ) {
     return { first: 0, last: -1 };
   }
   const top = Math.max(0, viewTop);
   const first = findFirstVisible(offsets.value, top);
   const last = findLastVisible(offsets.value, bottom);
+  if (first > last) return { first: 0, last: -1 };
   return { first, last };
+}
+
+const viewportRange = computed<{ first: number; last: number }>(() => {
+  if (containerHeight.value === 0) return { first: 0, last: -1 };
+  // The viewport, in inner-relative coordinates: subtract whatever
+  // space the prepend / sticky bands take above the inner.
+  const viewTop = scrollTop.value - innerOffsetTop.value;
+  return rangeInBounds(viewTop, viewTop + containerHeight.value);
+});
+
+const visibleRange = computed<{ first: number; last: number }>(() => {
+  if (containerHeight.value === 0) return { first: 0, last: -1 };
+  const inset = Number.isFinite(props.bottomInset)
+    ? Math.max(0, props.bottomInset)
+    : 0;
+  if (inset === 0) return viewportRange.value;
+  const viewTop = scrollTop.value - innerOffsetTop.value;
+  return rangeInBounds(
+    viewTop,
+    viewTop + Math.max(0, containerHeight.value - inset),
+  );
 });
 
 const renderedRange = computed<{ first: number; last: number }>(() => {
@@ -316,6 +347,24 @@ watch(
     lastEmittedFirst = next.first;
     lastEmittedLast = next.last;
     emit("update:viewportRange", { first: next.first, last: next.last });
+  },
+  { immediate: true },
+);
+
+let lastEmittedVisibleFirst = -2;
+let lastEmittedVisibleLast = -2;
+watch(
+  visibleRange,
+  (next) => {
+    if (
+      next.first === lastEmittedVisibleFirst &&
+      next.last === lastEmittedVisibleLast
+    ) {
+      return;
+    }
+    lastEmittedVisibleFirst = next.first;
+    lastEmittedVisibleLast = next.last;
+    emit("update:visibleRange", { first: next.first, last: next.last });
   },
   { immediate: true },
 );

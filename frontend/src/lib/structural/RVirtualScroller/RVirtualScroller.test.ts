@@ -354,3 +354,90 @@ describe("RVirtualScroller pageScroll", () => {
     wrapper.unmount();
   });
 });
+
+describe("RVirtualScroller bottomInset", () => {
+  const many = Array.from({ length: 20 }, (_, id) => ({ id }));
+  let pageY = 0;
+
+  function setPageScroll(top: number) {
+    pageY = top;
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => pageY,
+    });
+  }
+
+  async function mountWithInset(bottomInset: number) {
+    setPageScroll(0);
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: VIEWPORT_H,
+    });
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: many,
+        getItemHeight: () => ROW_H,
+        overscan: 0,
+        pageScroll: true,
+        bottomInset,
+      },
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  it("excludes rows fully behind the bottom inset from visibleRange without shrinking viewportRange", async () => {
+    const wrapper = await mountWithInset(100);
+
+    // Viewport is 500px (rows 0..4), bottom 100px is obscured (only rows 0..3 visible).
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 3,
+    });
+    // Rendered rows still follow viewportRange so prefetching/rendering is unaffected.
+    expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400]);
+
+    // Scrolling so row 10 starts right at the top of the bottom nav keeps row 10 out of visibleRange.
+    setPageScroll(600);
+    window.dispatchEvent(new Event("scroll"));
+    await nextTick();
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 6,
+      last: 10,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 6,
+      last: 9,
+    });
+    wrapper.unmount();
+  });
+
+  it("keeps partially visible rows above the bottom inset and handles inset >= viewport height", async () => {
+    const wrapper = await mountWithInset(60);
+
+    // Unobscured height is 440px: row 4 starts at 400px, so 40px of it is still visible.
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+
+    // Inset covering the entire viewport yields an empty visibleRange while viewportRange stays intact.
+    await wrapper.setProps({ bottomInset: VIEWPORT_H });
+    await nextTick();
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: -1,
+    });
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    wrapper.unmount();
+  });
+});
