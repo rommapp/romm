@@ -370,7 +370,7 @@ describe("RVirtualScroller pageScroll", () => {
     // Rendering still follows viewportRange.
     expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400]);
 
-    // Row 10 starts exactly where the inset begins, so it stays out.
+    // Row 10 starts exactly where the inset begins, so visibleRange leaves it out.
     setPageScroll(600);
     window.dispatchEvent(new Event("scroll"));
     await nextTick();

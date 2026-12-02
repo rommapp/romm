@@ -116,7 +116,7 @@ const emit = defineEmits<{
    * settles, on resize, on items change). `last` is inclusive, and an
    * empty range is `{ first: 0, last: -1 }`. */
   (e: "update:viewportRange", range: ItemRange): void;
-  /** Fires whenever the range clear of `bottomInset` changes. */
+  /** Fires whenever the range of items not hidden by `bottomInset` changes. */
   (e: "update:visibleRange", range: ItemRange): void;
 }>();
 
