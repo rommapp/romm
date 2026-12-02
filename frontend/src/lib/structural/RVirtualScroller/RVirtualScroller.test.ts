@@ -211,7 +211,7 @@ describe("RVirtualScroller pageScroll", () => {
     });
   }
 
-  async function mountPage() {
+  async function mountPage(bottomInset = 0, topInset = 0) {
     setPageScroll(0);
     Object.defineProperty(window, "innerHeight", {
       configurable: true,
@@ -224,6 +224,8 @@ describe("RVirtualScroller pageScroll", () => {
         getItemHeight: () => ROW_H,
         overscan: 0,
         pageScroll: true,
+        topInset,
+        bottomInset,
       },
       slots: { default: `<div class="row" />` },
     });
@@ -351,6 +353,82 @@ describe("RVirtualScroller pageScroll", () => {
     });
     expect(wrapper.vm.scrollTop).toBe(3000);
     scrollTo.mockRestore();
+    wrapper.unmount();
+  });
+
+  it("leaves rows behind the bottom inset out of visibleRange only", async () => {
+    const wrapper = await mountPage(100);
+
+    // The bottom 100px of the 500px viewport hides row 4.
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 3,
+    });
+    // Rendering still follows viewportRange.
+    expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400]);
+
+    // Row 10 starts exactly where the inset begins, so visibleRange leaves it out.
+    setPageScroll(600);
+    window.dispatchEvent(new Event("scroll"));
+    await nextTick();
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 6,
+      last: 10,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 6,
+      last: 9,
+    });
+    wrapper.unmount();
+  });
+
+  it("counts a partly covered row as visible, and none under a full-height inset", async () => {
+    const wrapper = await mountPage(60);
+
+    // Row 4 starts at 400px, so 40px of it shows above the 60px inset.
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+
+    // An inset covering the whole viewport leaves no visible rows.
+    await wrapper.setProps({ bottomInset: VIEWPORT_H });
+    await nextTick();
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: -1,
+    });
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    wrapper.unmount();
+  });
+
+  it("leaves rows behind the top inset out of visibleRange only", async () => {
+    // The top 150px hides row 0 and half of row 1, the bottom 100px row 4.
+    const wrapper = await mountPage(100, 150);
+
+    expect(wrapper.emitted("update:viewportRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: 4,
+    });
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 1,
+      last: 3,
+    });
+
+    // Insets that meet leave no visible rows.
+    await wrapper.setProps({ topInset: VIEWPORT_H - 100 });
+    await nextTick();
+    expect(wrapper.emitted("update:visibleRange")?.at(-1)?.[0]).toEqual({
+      first: 0,
+      last: -1,
+    });
     wrapper.unmount();
   });
 });
