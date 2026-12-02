@@ -47,6 +47,9 @@ def _mock_rom(**overrides) -> Rom:
         "path_screenshots": None,
         "path_video": None,
         "metadatum": None,
+        "hltb_metadata": None,
+        "ra_id": None,
+        "ra_metadata": None,
     }
     defaults.update(overrides)
     mock = MagicMock(spec=Rom)
@@ -471,6 +474,35 @@ class TestGameEntry:
         )
         for key, path in exported_assets.items():
             assert f"assets.{key}: {path}" in entry
+
+    def test_game_entry_with_hltb_and_retroachievements(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": 3600,
+                "main_plus_extra": 7200,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={
+                "achievements": [
+                    {"points": 10},
+                    {"points": 5},
+                    {"points": 0},
+                ]
+            },
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(
+            rom, request=None
+        )
+
+        assert "x-hltb-main: 3600" in entry
+        assert "x-hltb-extra: 7200" in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count: 3" in entry
+        assert "x-ra-points: 15" in entry
 
 
 @pytest.fixture

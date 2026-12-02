@@ -465,6 +465,27 @@ class PegasusExporter:
 
         lines.append(f"x-romm-id: {rom.id}")
 
+        # HowLongToBeat and RetroAchievements extras. Both are stored in
+        # seconds / provider metadata on the ROM; emit them only when present
+        # so a library without those providers exports exactly as before.
+        hltb = rom.hltb_metadata if isinstance(rom.hltb_metadata, dict) else {}
+        for key, field in (
+            ("main", "main_story"),
+            ("extra", "main_plus_extra"),
+            ("100", "completionist"),
+        ):
+            value = hltb.get(field)
+            if value:
+                lines.append(f"x-hltb-{key}: {int(value)}")
+
+        ra = rom.ra_metadata if isinstance(rom.ra_metadata, dict) else {}
+        achievements = ra.get("achievements") or []
+        if rom.ra_id and achievements:
+            points = sum(int(item.get("points") or 0) for item in achievements)
+            lines.append(f"x-ra-id: {rom.ra_id}")
+            lines.append(f"x-ra-count: {len(achievements)}")
+            lines.append(f"x-ra-points: {points}")
+
         return "\n".join(lines)
 
     def _build_pegasus(
