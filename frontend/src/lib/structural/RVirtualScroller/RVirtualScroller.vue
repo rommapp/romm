@@ -95,11 +95,11 @@ interface Props {
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
-  /** Pixels of chrome covering the top of the viewport, such as a pinned
-   *  toolbar. Only `visibleRange` leaves them out. */
+  /** Pixels of chrome over the viewport's top edge, such as a pinned
+   *  toolbar, that only `visibleRange` leaves out. */
   topInset?: number;
-  /** Pixels of fixed chrome covering the bottom of the viewport, such as a
-   *  phone bottom nav. Only `visibleRange` leaves them out. */
+  /** Pixels of fixed chrome over the viewport's bottom edge, such as a
+   *  phone bottom nav, that only `visibleRange` leaves out. */
   bottomInset?: number;
 }
 
