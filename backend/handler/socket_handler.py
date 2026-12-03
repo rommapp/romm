@@ -1,4 +1,6 @@
 import asyncio
+import os
+import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final
 
@@ -72,6 +74,14 @@ class SocketHandler:
             return handler
 
         return register
+
+    def renew_host_id(self) -> None:
+        """Give this process its own pub/sub identity after a fork.
+
+        The manager drops published messages carrying its own host ID, so
+        processes forked from one master would never hear each other's emits.
+        """
+        self.socket_server.manager.host_id = uuid.uuid4().hex
 
     def _login_session_sockets_key(self, session_id: str) -> str:
         # Per channel, since a sid only means something to the server that issued it.
@@ -220,6 +230,15 @@ socket_handler = SocketHandler(path="/ws/socket.io")
 # Netplay clients may be anonymous guests and name their own rooms, so they must
 # not share a channel where `user:{id}` and `admin` rooms are addressed.
 netplay_socket_handler = SocketHandler(path="/netplay/socket.io", channel="netplay")
+
+
+def _renew_host_ids() -> None:
+    socket_handler.renew_host_id()
+    netplay_socket_handler.renew_host_id()
+
+
+# Gunicorn preloads the app, so every worker is forked with these managers.
+os.register_at_fork(after_in_child=_renew_host_ids)
 
 
 async def close_login_session_sockets(session_ids: Iterable[str]) -> None:

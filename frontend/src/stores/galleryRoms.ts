@@ -88,9 +88,9 @@ type GalleryFilterStore = ExtractPiniaStoreType<typeof storeGalleryFilter>;
 const WINDOW_SIZE = 72;
 
 // Page size for the whole-result fetch behind "select all": the
-// backend's ceiling on the `/roms` limit param (le=10_000). Exported
+// backend's ceiling on the `/roms` limit param (le=1_000). Exported
 // for the tests that exercise the paging.
-export const SELECT_ALL_PAGE_SIZE = 10_000;
+export const SELECT_ALL_PAGE_SIZE = 1_000;
 
 // One home for "skip every sidecar": each flag is its own server-side
 // scan, and a misspelled name would silently re-enable one.
