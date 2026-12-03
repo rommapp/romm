@@ -5,6 +5,7 @@ unset keys last in both directions. Rating, difficulty and completion default
 to 0 in an existing row, which renders as unset and sorts as unset.
 """
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -399,18 +400,26 @@ class TestGroupedRomUserSortQueryShape:
         # The aggregate reuses row_number's window spec (one sort pass), with a
         # whole-partition frame so it still covers every sibling.
         assert "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING" in sql
+        # A ROM outside every group sorts by its own key.
+        assert "IS NULL) THEN rom_user.last_played ELSE" in sql
         # NULLs-last carries over from the ungrouped sort: ascending needs the
         # leading IS NULL term, DESC already places NULLs last on MariaDB.
-        assert ("group_sort_value IS NULL" in sql) == (order_dir == "asc")
-        assert f"group_sort_value {direction}, roms.id {direction}" in sql
+        assert ("group_sort_value END IS NULL" in sql) == (order_dir == "asc")
+        assert f"group_sort_value END {direction}, roms.id {direction}" in sql
 
     def test_group_key_join_stays_outer(self):
-        # Compiled for MariaDB, where the null-safe <=> is what stops the
-        # optimizer from converting the join to inner and re-planning.
         sql = self._grouped_sql("last_played")
 
         assert "LEFT OUTER JOIN (SELECT" in sql
-        assert "<=> roms.id" in sql
+        # The IS NULL arm keeps the ROMs without a group.
+        assert re.search(r"\.id IS NULL OR \w+\.row_num = :row_num_\d+", sql)
+
+    @pytest.mark.parametrize("order_by", ["name", "last_played"])
+    def test_window_numbers_only_grouped_roms(self, order_by: str):
+        sql = self._grouped_sql(order_by)
+
+        assert "JOIN rom_sibling_groups ON" in sql
+        assert "LEFT OUTER JOIN rom_sibling_groups" not in sql
 
     @pytest.mark.parametrize(
         ("order_by", "order_clause"),
@@ -427,7 +436,9 @@ class TestGroupedRomUserSortQueryShape:
         # MIN/MAX diverge from ORDER BY semantics for enums, and a lexical
         # group key would disagree with the representative's displayed label.
         assert "group_sort_value" not in sql
-        assert "IN (SELECT" in sql
+        # Outranked versions are excluded, so a ROM without a group passes.
+        assert "NOT IN (SELECT" in sql
+        assert re.search(r"\.row_num > :row_num_\d+\)", sql)
         assert order_clause in sql
 
 

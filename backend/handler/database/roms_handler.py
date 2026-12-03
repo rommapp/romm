@@ -1867,6 +1867,8 @@ class DBRomsHandler(DBBaseHandler):
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES
             )
+            # A ROM without a group is its own representative, so only grouped
+            # ROMs go through the window.
             group_subquery = self._sibling_window(
                 query,
                 sort_key=sort_key,
@@ -1874,35 +1876,39 @@ class DBRomsHandler(DBBaseHandler):
                 user_id=user_id,
                 rom_user_visible=rom_user_visible,
                 aggregate=aggregates_sort_key,
+                grouped_only=True,
             )
 
             if aggregates_sort_key:
-                # Joining the primary rows carries the group's key out for the
-                # ORDER BY; ids are partition-unique, so the join cannot fan out.
-                dedup_subquery = (
-                    select(group_subquery.c.id, group_subquery.c.group_sort_value)
-                    .where(group_subquery.c.row_num == 1)
-                    .subquery()
-                )
-                # The null-safe match keeps this join outer; made inner, MariaDB
-                # drives from the derived table and probes wide roms rows per group.
+                # ids are partition-unique, so the join cannot fan out, and the
+                # IS NULL arm keeps it outer for the ungrouped ROMs.
                 query = query.outerjoin(
-                    dedup_subquery, Rom.id == dedup_subquery.c.id
-                ).filter(dedup_subquery.c.id.is_not_distinct_from(Rom.id))
+                    group_subquery, Rom.id == group_subquery.c.id
+                ).filter(
+                    or_(group_subquery.c.id.is_(None), group_subquery.c.row_num == 1)
+                )
+                # An ungrouped ROM that survives the visibility filter below is
+                # visible, so its own key is the one its group of one would carry.
+                group_sort_value = case(
+                    (
+                        group_subquery.c.id.is_(None),
+                        _zero_unset_folded(sort_key.column),
+                    ),
+                    else_=group_subquery.c.group_sort_value,
+                )
                 query = query.order_by(None).order_by(
                     *self._gallery_order_clauses(
                         order_by=order_by,
                         order_dir=order_dir,
-                        sort_column=dedup_subquery.c.group_sort_value,
+                        sort_column=group_sort_value,
                         nulls_last=sort_key.nullable,
                         search_term=filters.search_term,
                     )
                 )
             else:
-                # Add a filter to the original query to only include the primary ROM from each group
                 query = query.filter(
-                    Rom.id.in_(
-                        select(group_subquery.c.id).where(group_subquery.c.row_num == 1)
+                    Rom.id.not_in(
+                        select(group_subquery.c.id).where(group_subquery.c.row_num > 1)
                     )
                 )
 
@@ -1921,6 +1927,7 @@ class DBRomsHandler(DBBaseHandler):
         rom_user_visible: ColumnElement[bool],
         aggregate: bool = False,
         carry: Sequence[Any] = (),
+        grouped_only: bool = False,
     ) -> Subquery:
         """Number each group's versions so its primary one is row 1.
 
@@ -1928,6 +1935,7 @@ class DBRomsHandler(DBBaseHandler):
             query: the filtered rows the groups are built from.
             aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
+            grouped_only: number only the ROMs that belong to a sibling group.
         """
         # Create a subquery that identifies the primary ROM in each group,
         # preferring one visible to this user, then `_representative_order`.
@@ -1936,7 +1944,11 @@ class DBRomsHandler(DBBaseHandler):
         # drop the carried-over ORDER BY the window doesn't use.
         base_subquery = (
             query.order_by(None)
-            .outerjoin(RomSiblingGroup, RomSiblingGroup.rom_id == Rom.id)
+            .join(
+                RomSiblingGroup,
+                RomSiblingGroup.rom_id == Rom.id,
+                isouter=not grouped_only,
+            )
             .with_only_columns(
                 Rom.id,
                 Rom.fs_name_no_ext,
