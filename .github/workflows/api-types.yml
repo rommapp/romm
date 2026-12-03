@@ -78,25 +78,26 @@ jobs:
           OASDIFF_SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
         run: |
           base="$RUNNER_TEMP/base"
-          mkdir -p "$RUNNER_TEMP/oasdiff" "$RUNNER_TEMP/romm-base"
+          work="$RUNNER_TEMP/oasdiff"
+          base_schema="$work/base.json"
+          head_schema="$RUNNER_TEMP/openapi/openapi.json"
+          mkdir -p "$work" "$RUNNER_TEMP/romm-base"
           git worktree add --detach "$base" HEAD^1
           if ! (cd "$base/backend" && ROMM_BASE_PATH="$RUNNER_TEMP/romm-base" \
-            uv run --no-sync --project "$GITHUB_WORKSPACE" python -m tools.dump_openapi "$RUNNER_TEMP/oasdiff/base.json"); then
+            uv run --no-sync --project "$GITHUB_WORKSPACE" python -m tools.dump_openapi "$base_schema"); then
             echo "::warning title=Breaking API changes::Could not dump the base branch's OpenAPI schema, so breaking changes were not checked."
             exit 0
           fi
 
           tarball="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/oasdiff/$tarball" \
+          curl -fsSL --retry 3 -o "$work/$tarball" \
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${tarball}"
-          echo "$OASDIFF_SHA256  $RUNNER_TEMP/oasdiff/$tarball" | sha256sum --check --strict
-          tar -xzf "$RUNNER_TEMP/oasdiff/$tarball" -C "$RUNNER_TEMP/oasdiff" oasdiff
+          echo "$OASDIFF_SHA256  $work/$tarball" | sha256sum --check --strict
+          tar -xzf "$work/$tarball" -C "$work" oasdiff
 
-          oasdiff="$RUNNER_TEMP/oasdiff/oasdiff"
-          head_schema="$RUNNER_TEMP/openapi/openapi.json"
-          "$oasdiff" breaking "$RUNNER_TEMP/oasdiff/base.json" "$head_schema" --format githubactions |
+          "$work/oasdiff" breaking "$base_schema" "$head_schema" --format githubactions |
             sed -E 's/^::(error|warning) title=([^,:]+)[^:]*::/::warning title=Breaking API change (\2)::/'
-          "$oasdiff" changelog "$RUNNER_TEMP/oasdiff/base.json" "$head_schema" --format markdown >>"$GITHUB_STEP_SUMMARY"
+          "$work/oasdiff" changelog "$base_schema" "$head_schema" --format markdown >>"$GITHUB_STEP_SUMMARY"
 
       # Served where `npm run generate` reads it, so the generator flags live in
       # package.json alone.
