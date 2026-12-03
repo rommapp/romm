@@ -106,6 +106,7 @@ from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
     ROMS_SEARCH_FULLTEXT_COLUMNS,
+    ROMS_SEARCH_FULLTEXT_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
     exact_collation,
@@ -125,12 +126,14 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
+    force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
     json_array_contains_any,
     json_array_contains_value,
     nulls_last,
     optimizer_hint_on_mysql,
+    straight_join_on_mysql,
 )
 
 from . import sibling_groups
@@ -1867,6 +1870,8 @@ class DBRomsHandler(DBBaseHandler):
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES
             )
+            # A ROM without a group is its own representative, so only grouped
+            # ROMs go through the window.
             group_subquery = self._sibling_window(
                 query,
                 sort_key=sort_key,
@@ -1874,37 +1879,42 @@ class DBRomsHandler(DBBaseHandler):
                 user_id=user_id,
                 rom_user_visible=rom_user_visible,
                 aggregate=aggregates_sort_key,
+                grouped_only=True,
             )
 
             if aggregates_sort_key:
-                # Joining the primary rows carries the group's key out for the
-                # ORDER BY; ids are partition-unique, so the join cannot fan out.
-                dedup_subquery = (
-                    select(group_subquery.c.id, group_subquery.c.group_sort_value)
-                    .where(group_subquery.c.row_num == 1)
-                    .subquery()
-                )
-                # The null-safe match keeps this join outer; made inner, MariaDB
-                # drives from the derived table and probes wide roms rows per group.
+                # ids are partition-unique, so the join cannot fan out, and the
+                # IS NULL arm keeps it outer for the ungrouped ROMs.
                 query = query.outerjoin(
-                    dedup_subquery, Rom.id == dedup_subquery.c.id
-                ).filter(dedup_subquery.c.id.is_not_distinct_from(Rom.id))
+                    group_subquery, Rom.id == group_subquery.c.id
+                ).filter(
+                    or_(group_subquery.c.id.is_(None), group_subquery.c.row_num == 1)
+                )
+                # An ungrouped ROM that survives the visibility filter below is
+                # visible, so its own key is the one its group of one would carry.
+                group_sort_value = case(
+                    (
+                        group_subquery.c.id.is_(None),
+                        _zero_unset_folded(sort_key.column),
+                    ),
+                    else_=group_subquery.c.group_sort_value,
+                )
                 query = query.order_by(None).order_by(
                     *self._gallery_order_clauses(
                         order_by=order_by,
                         order_dir=order_dir,
-                        sort_column=dedup_subquery.c.group_sort_value,
+                        sort_column=group_sort_value,
                         nulls_last=sort_key.nullable,
                         search_term=filters.search_term,
                     )
                 )
             else:
-                # Add a filter to the original query to only include the primary ROM from each group
-                query = query.filter(
-                    Rom.id.in_(
-                        select(group_subquery.c.id).where(group_subquery.c.row_num == 1)
-                    )
-                )
+                # An anti-join, as MariaDB runs a NOT IN over the window as a
+                # rescan per outer row once FULLTEXT drives the query.
+                query = query.outerjoin(
+                    group_subquery,
+                    and_(Rom.id == group_subquery.c.id, group_subquery.c.row_num > 1),
+                ).filter(group_subquery.c.id.is_(None))
 
         if user_id:
             query = query.filter(rom_user_visible)
@@ -1921,6 +1931,7 @@ class DBRomsHandler(DBBaseHandler):
         rom_user_visible: ColumnElement[bool],
         aggregate: bool = False,
         carry: Sequence[Any] = (),
+        grouped_only: bool = False,
     ) -> Subquery:
         """Number each group's versions so its primary one is row 1.
 
@@ -1928,15 +1939,20 @@ class DBRomsHandler(DBBaseHandler):
             query: the filtered rows the groups are built from.
             aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
+            grouped_only: number only the ROMs that belong to a sibling group.
         """
         # Create a subquery that identifies the primary ROM in each group,
         # preferring one visible to this user, then `_representative_order`.
         # Materialize only the columns the dedup window needs (not all of
         # Rom, whose JSON metadata blobs make the derived table huge), and
         # drop the carried-over ORDER BY the window doesn't use.
-        base_subquery = (
+        base = (
             query.order_by(None)
-            .outerjoin(RomSiblingGroup, RomSiblingGroup.rom_id == Rom.id)
+            .join(
+                RomSiblingGroup,
+                RomSiblingGroup.rom_id == Rom.id,
+                isouter=not grouped_only,
+            )
             .with_only_columns(
                 Rom.id,
                 Rom.fs_name_no_ext,
@@ -1945,8 +1961,15 @@ class DBRomsHandler(DBBaseHandler):
                 sibling_group_key().label("group_key"),
                 *carry,
             )
-            .subquery()
         )
+        if grouped_only:
+            # Read roms off the narrow index, or MariaDB drives from
+            # rom_sibling_groups and fetches each grouped ROM's wide row.
+            # A search's MATCH needs its FULLTEXT index in the list too.
+            base = force_index_on_mysql(
+                base, Rom, "idx_roms_sibling_cover", ROMS_SEARCH_FULLTEXT_INDEX
+            )
+        base_subquery = base.subquery()
         partition_key = base_subquery.c.group_key
 
         # Only id, the row number and the group sort key flow downstream;
@@ -1987,7 +2010,7 @@ class DBRomsHandler(DBBaseHandler):
                 .label("group_sort_value")
             )
 
-        group_subquery = (
+        window = (
             select(base_subquery.c.id)
             .select_from(base_subquery)
             .outerjoin(
@@ -1995,9 +2018,11 @@ class DBRomsHandler(DBBaseHandler):
                 and_(base_subquery.c.id == RomUser.rom_id, RomUser.user_id == user_id),
             )
             .add_columns(*window_columns)
-            .subquery()
         )
-        return group_subquery
+        if grouped_only:
+            # The base merges into this select, so the join order is set here.
+            window = straight_join_on_mysql(window)
+        return window.subquery()
 
     def _gallery_index_rows(
         self,
