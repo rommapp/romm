@@ -99,7 +99,7 @@ function onSort(col: ListColumn, dir: RSortDir) {
 
 <template>
   <div v-if="smAndDown" class="game-list-header game-list-header--compact">
-    <div class="game-list-header__select">
+    <div class="game-list-header__select" @click="onSelectAllClick">
       <RCheckbox
         class="game-list-header__check"
         :model-value="selectionState === 'all'"
