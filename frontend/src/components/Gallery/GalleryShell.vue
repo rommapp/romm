@@ -1349,9 +1349,8 @@ html[data-bp~="sm-and-down"] .r-shell {
 html[data-bp~="sm-and-down"] .r-shell__list-header {
   margin-inline: calc(-1 * var(--r-list-bleed, 0px));
 }
-/* Compact rows never scroll sideways. Clipping (not hiding, which would make a
-   scroll container and break the sticky header) keeps stray overflow from
-   letting the page pan the header and bottom nav with the list. */
+/* `clip` stops sideways panning without a new scroll container, so the sticky
+   header keeps working. */
 html[data-bp~="sm-and-down"] .r-shell--list {
   overflow-x: clip;
 }
