@@ -101,7 +101,7 @@ class RedactFilter(logging.Filter):
         try:
             message = record.getMessage()
         except Exception:
-            # Left to the handler's handleError: a logger filter that raises reaches the caller.
+            # A filter that raises reaches the caller, so leave the error for handleError to report.
             return True
         redacted = redact_sensitive(message)
         if redacted != message:
