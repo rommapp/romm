@@ -196,6 +196,7 @@ const COVER_HOSTS: Record<string, string> = {
   "cdn.akamai.steamstatic.com": "Steam",
   "shared.cloudflare.steamstatic.com": "Steam",
   "cdn.cloudflare.steamstatic.com": "Steam",
+  "images.gog-statics.com": "GOG",
   "hasheous.org": "Hasheous",
   "infinity.unstable.life": "Flashpoint",
   "howlongtobeat.com": "HowLongToBeat",

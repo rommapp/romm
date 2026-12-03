@@ -118,6 +118,17 @@ export const PROVIDERS: Provider[] = [
     logo: "/assets/scrappers/steam.png",
     url: (id) => `https://store.steampowered.com/app/${id}`,
   },
+  {
+    key: "gog_id",
+    name: "GOG",
+    color: "var(--r-color-provider-gog)",
+    logo: "/assets/scrappers/gog.png",
+    // GOG store pages live at a slug, so the stored store URL links there;
+    // a ROM matched before it was recorded falls back to a title search.
+    url: (_id, rom) =>
+      rom.gog_metadata?.store_url ??
+      `https://www.gog.com/en/games?query=${encodeURIComponent(rom.name ?? "")}`,
+  },
 ];
 
 /**
