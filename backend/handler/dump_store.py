@@ -117,8 +117,9 @@ class DumpWriter:
 class DumpStore:
     """One read-only SQLite file of key-value tables, swapped in whole by a build.
 
-    Bump `revision`, part of the file name, when a build changes what a table holds.
-    A build that leaves `required_table` empty fails, keeping the previous file.
+    Args:
+        revision: Part of the file name; bump it when a build changes what a table holds.
+        required_table: A build that leaves it empty fails and keeps the previous file.
     """
 
     def __init__(
@@ -211,8 +212,7 @@ class DumpStore:
             # A failed build throws its file away, so it needs no journal.
             conn.execute("PRAGMA journal_mode = OFF")
             conn.execute("PRAGMA synchronous = OFF")
-            # A rowid table packs rows densely in any key order; WITHOUT ROWID
-            # splits pages and spills records over ~1KB onto overflow pages.
+            # Rowid tables, since they pack large values densely in any key order.
             for table in self.tables:
                 conn.execute(
                     f"CREATE TABLE {table} (key TEXT PRIMARY KEY, value BLOB NOT NULL)"
