@@ -1349,6 +1349,11 @@ html[data-bp~="sm-and-down"] .r-shell {
 html[data-bp~="sm-and-down"] .r-shell__list-header {
   margin-inline: calc(-1 * var(--r-list-bleed, 0px));
 }
+/* `clip` stops sideways panning without a new scroll container, so the sticky
+   header keeps working. */
+html[data-bp~="sm-and-down"] .r-shell--list {
+  overflow-x: clip;
+}
 /* Desktop list mode: the column rows and their header run out to the left
    screen edge the same way. The right gutter stays, under the AlphaStrip. */
 html[data-bp~="md-and-up"] .r-shell {
