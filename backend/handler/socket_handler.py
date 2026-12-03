@@ -76,11 +76,8 @@ class SocketHandler:
         return register
 
     def renew_host_id(self) -> None:
-        """Give this process its own pub/sub identity after a fork.
-
-        The manager drops published messages carrying its own host ID, so
-        processes forked from one master would never hear each other's emits.
-        """
+        """Give a forked process its own pub/sub host ID."""
+        # A manager ignores messages stamped with its own host ID.
         self.socket_server.manager.host_id = uuid.uuid4().hex
 
     def _login_session_sockets_key(self, session_id: str) -> str:

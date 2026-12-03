@@ -3,9 +3,8 @@
 import gc
 from typing import Any
 
-# Workers share the master's pages until one writes to them. Collecting while the
-# app imports would free holes that later allocations fill, so the GC stays off
-# until everything the import made is frozen.
+# Collecting during the import would leave holes that later allocations fill,
+# copying shared pages, so the GC stays off until everything is frozen.
 gc.disable()
 
 

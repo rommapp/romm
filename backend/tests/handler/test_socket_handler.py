@@ -50,8 +50,11 @@ def test_a_forked_process_gets_its_own_host_ids():
         os.write(write_end, ",".join(ids).encode())
         os._exit(0)
     os.close(write_end)
-    child_ids = os.read(read_end, 1024).decode().split(",")
-    os.waitpid(pid, 0)
+    try:
+        child_ids = os.read(read_end, 1024).decode().split(",")
+    finally:
+        os.close(read_end)
+        os.waitpid(pid, 0)
 
     assert len(child_ids) == 2
     assert set(child_ids).isdisjoint(parent_ids)
