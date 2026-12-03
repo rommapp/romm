@@ -531,6 +531,8 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
         nullable=False,
         server_default=sa.false(),
     ),
+    sa.Column("gog_id", sa.Integer()),
+    sa.Column("gog_metadata", CustomJSON()),
 ]
 
 

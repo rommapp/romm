@@ -41,6 +41,7 @@ scan:
       - "hasheous" # Hasheous
       - "flashpoint" # Flashpoint Project
       - "steam" # Steam (PC platforms only)
+      - "gog" # GOG (PC platforms only)
       - "hltb" # HowLongToBeat (lowest priority)
     artwork: # Cover art and screenshots
       - "gamelist" # ES-DE gamelist.xml
@@ -52,6 +53,7 @@ scan:
       - "hasheous" # Hasheous
       - "flashpoint" # Flashpoint Project
       - "steam" # Steam (PC platforms only)
+      - "gog" # GOG (PC platforms only)
       - "hltb" # HowLongToBeat
   # Media assets to download
   media:

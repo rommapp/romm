@@ -4142,6 +4142,7 @@ class DBRomsHandler(DBBaseHandler):
         pouet_id: int | None = None,
         csdb_id: int | None = None,
         steam_id: int | None = None,
+        gog_id: int | None = None,
         *,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
@@ -4168,6 +4169,7 @@ class DBRomsHandler(DBBaseHandler):
                 (pouet_id, Rom.pouet_id),
                 (csdb_id, Rom.csdb_id),
                 (steam_id, Rom.steam_id),
+                (gog_id, Rom.gog_id),
             ]
             if value is not None
         ]

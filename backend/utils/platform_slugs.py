@@ -493,6 +493,11 @@ class UniversalPlatformSlug(enum.StrEnum):
     ZXS = "zxs"
 
 
+# The personal computer platforms storefronts like Steam and GOG sell for.
+PC_PLATFORMS: Final[frozenset[UniversalPlatformSlug]] = frozenset(
+    {UniversalPlatformSlug.WIN, UniversalPlatformSlug.LINUX, UniversalPlatformSlug.MAC}
+)
+
 # Slugs for the same hardware, each used by different providers.
 DUPLICATE_PLATFORM_SLUGS: Final[
     tuple[tuple[UniversalPlatformSlug, UniversalPlatformSlug], ...]
