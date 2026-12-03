@@ -1,5 +1,4 @@
 import json
-from itertools import batched
 from pathlib import Path
 from typing import Any, Final
 
@@ -11,6 +10,8 @@ from tasks.tasks import RemoteFilePullTask
 from utils.context import initialize_context
 
 from . import UpdateStats
+
+PROGRESS_INTERVAL: Final = 2000
 
 SWITCH_TITLEDB_TABLE: Final = "titles"
 SWITCH_PRODUCT_ID_TABLE: Final = "product_ids"
@@ -37,25 +38,21 @@ class UpdateSwitchTitleDBTask(RemoteFilePullTask):
 
         index_json = json.loads(content)
         relevant_data = {k: v for k, v in index_json.items() if k and v}
-        total_items = len(relevant_data)
-        processed_items = 0
-
-        # Update initial progress
-        update_stats.update(processed=processed_items, total=total_items)
+        update_stats.update(processed=0, total=len(relevant_data))
 
         with SWITCH_TITLEDB_STORE.build() as writer:
-            for data_batch in batched(relevant_data.items(), 2000, strict=False):
-                for title_id, entry in data_batch:
-                    writer.put(SWITCH_TITLEDB_TABLE, title_id, entry)
-                    # Points at the title rather than copying the entry again.
-                    if entry.get("id"):
-                        writer.put(SWITCH_PRODUCT_ID_TABLE, entry["id"], title_id)
+            for processed_items, (title_id, entry) in enumerate(
+                relevant_data.items(), start=1
+            ):
+                writer.put(SWITCH_TITLEDB_TABLE, title_id, entry)
+                # Points at the title rather than copying the entry again.
+                if entry.get("id"):
+                    writer.put(SWITCH_PRODUCT_ID_TABLE, entry["id"], title_id)
 
-                processed_items += len(data_batch)
-                update_stats.update(processed=processed_items)
+                if processed_items % PROGRESS_INTERVAL == 0:
+                    update_stats.update(processed=processed_items)
 
-        # Final progress update
-        update_stats.update(processed=processed_items)
+        update_stats.update(processed=len(relevant_data))
         log.info("Scheduled switch titledb update completed!")
 
         return update_stats.to_dict()

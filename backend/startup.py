@@ -1,7 +1,7 @@
 """Startup script to run tasks before the main application is started."""
 
 import asyncio
-from typing import Final, cast
+from typing import Final, NamedTuple, cast
 
 from opentelemetry import trace
 from rq.exceptions import DuplicateJobError, NoSuchJobError
@@ -161,19 +161,26 @@ LEGACY_FIXTURE_CACHE_KEYS: Final = tuple(
     for suffix in ("", ":file_hash")
 )
 
-# A provider that is off reclaims its store without queueing a download nothing
-# would read.
-METADATA_DUMP_STORES: Final[
-    tuple[tuple[DumpStore, tuple[str, ...], str, str, bool], ...]
-] = (
-    (
+
+class MetadataDumpStore(NamedTuple):
+    store: DumpStore
+    legacy_keys: tuple[str, ...]
+    task_name: str
+    job_id: str
+    # A provider that is off reclaims its store without queueing a download
+    # nothing would read.
+    rebuild: bool
+
+
+METADATA_DUMP_STORES: Final[tuple[MetadataDumpStore, ...]] = (
+    MetadataDumpStore(
         LAUNCHBOX_METADATA_STORE,
         LEGACY_LAUNCHBOX_CACHE_KEYS,
         "update_launchbox_metadata",
         UPDATE_LAUNCHBOX_METADATA_JOB_ID,
         LAUNCHBOX_API_ENABLED,
     ),
-    (
+    MetadataDumpStore(
         SWITCH_TITLEDB_STORE,
         LEGACY_SWITCH_TITLEDB_CACHE_KEYS,
         "update_switch_titledb",

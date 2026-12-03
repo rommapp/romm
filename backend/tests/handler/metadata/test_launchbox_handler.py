@@ -544,9 +544,7 @@ class TestRemoteSourceGetRom:
 
     async def test_unknown_platform_returns_none(self, source: RemoteSource):
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
-            result = await source.get_rom(
-                "game", "unknown-xyz", assume_cache_present=True
-            )
+            result = await source.get_rom("game", "unknown-xyz")
         assert result is None
 
     async def test_name_match_returns_entry(self, source: RemoteSource):
@@ -555,9 +553,7 @@ class TestRemoteSourceGetRom:
             "get",
             return_value=REMOTE_ENTRY,
         ):
-            result = await source.get_rom(
-                "super mario bros.", "nes", assume_cache_present=True
-            )
+            result = await source.get_rom("super mario bros.", "nes")
         assert result is not None
         assert result.get("DatabaseID", None) == "1234"
 
@@ -581,7 +577,7 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(file_name, "nes", assume_cache_present=True)
+            result = await source.get_rom(file_name, "nes")
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
@@ -594,9 +590,7 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(
-                "super mario bros.", "nes", assume_cache_present=True
-            )
+            result = await source.get_rom("super mario bros.", "nes")
         assert result is None
 
     async def test_reads_a_built_store(self, source: RemoteSource):
@@ -628,9 +622,7 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(
-                "super mario bros.", "nes", assume_cache_present=True
-            )
+            result = await source.get_rom("super mario bros.", "nes")
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
@@ -651,9 +643,7 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(
-                "super mario bros.", "psx", assume_cache_present=True
-            )
+            result = await source.get_rom("super mario bros.", "psx")
         assert result is None
 
     async def test_inverted_article_match(self, source: RemoteSource):
@@ -676,7 +666,6 @@ class TestRemoteSourceGetRom:
             result = await source.get_rom(
                 "legend of zelda, the: ocarina of time",
                 "n64",
-                assume_cache_present=True,
             )
 
         assert result is not None
@@ -712,7 +701,7 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(search_term, "ps2", assume_cache_present=True)
+            result = await source.get_rom(search_term, "ps2")
 
         assert result is not None
         assert result.get("DatabaseID", None) == "77"
@@ -759,22 +748,18 @@ class TestRemoteSourceGetRom:
             return None
 
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom(
-                "burnout revenge", "ps2", assume_cache_present=True
-            )
+            result = await source.get_rom("burnout revenge", "ps2")
 
         assert result is not None
         assert result.get("DatabaseID", None) == "1"
 
     async def test_no_match_returns_none(self, source: RemoteSource):
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
-            result = await source.get_rom(
-                "nonexistent game", "nes", assume_cache_present=True
-            )
+            result = await source.get_rom("nonexistent game", "nes")
         assert result is None
 
     async def test_empty_filename_returns_none(self, source: RemoteSource):
-        result = await source.get_rom("", "nes", assume_cache_present=True)
+        result = await source.get_rom("", "nes")
         assert result is None
 
 
@@ -1736,7 +1721,7 @@ class TestLaunchboxHandlerGetRom:
         ):
             result = await handler.get_rom("game.nes", "nes")
 
-        mock_get_rom.assert_called_once_with("Mario", "nes", assume_cache_present=True)
+        mock_get_rom.assert_called_once_with("Mario", "nes")
         assert result.get("name", None) == "Mario"
 
     async def test_no_local_no_remote_returns_fallback(

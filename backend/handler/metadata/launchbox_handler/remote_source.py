@@ -1,7 +1,5 @@
 from typing import Any, cast
 
-from logger.logger import log
-
 from .platforms import get_platform
 from .types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,
@@ -32,16 +30,8 @@ class RemoteSource:
         return await self.get_by_id(database_id)
 
     async def get_rom(
-        self,
-        file_name: str,
-        platform_slug: str,
-        *,
-        assume_cache_present: bool = False,
+        self, file_name: str, platform_slug: str
     ) -> dict[str, Any] | None:
-        if not assume_cache_present and not LAUNCHBOX_METADATA_STORE.exists():
-            log.error("Could not find a current LaunchBox metadata store")
-            return None
-
         lb_platform = get_platform(platform_slug)
         platform_name = lb_platform.get("name", None)
         if not platform_name:
@@ -123,9 +113,7 @@ class RemoteSource:
             if not game_name:
                 continue
 
-            index_entry = await self.get_rom(
-                game_name, platform_slug, assume_cache_present=True
-            )
+            index_entry = await self.get_rom(game_name, platform_slug)
             if index_entry:
                 return index_entry
 

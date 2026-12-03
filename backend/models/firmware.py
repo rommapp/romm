@@ -82,13 +82,16 @@ class Firmware(FileNamePartsMixin, BaseModel):
             UPS.ARCADE if platform_slug in ARCADE_BIOS_PLATFORMS else platform_slug
         )
         known = fixture_get(KNOWN_BIOS_TABLE, f"{bios_slug}:{file_name}")
-        if known:
-            if file_size_bytes == int(known.get("size", 0)) and (
+        if (
+            known
+            and file_size_bytes == int(known.get("size", 0))
+            and (
                 md5_hash == known.get("md5")
                 or sha1_hash == known.get("sha1")
                 or crc_hash == known.get("crc")
-            ):
-                return True
+            )
+        ):
+            return True
 
         # A renamed or relocated dump still verifies by content. CRC32 is left
         # out here because without the name match it is too weak on its own.

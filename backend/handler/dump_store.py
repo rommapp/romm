@@ -36,18 +36,6 @@ STALE_BUILD_SECONDS: Final[int] = 3600
 _compressor = zstd.ZstdCompressor(level=COMPRESSION_LEVEL)
 
 
-def serialize(value: Any) -> bytes:
-    """Serialize a dump record, which is what the size threshold applies to.
-
-    Args:
-        value: The record to store, as JSON-serializable data.
-
-    Returns:
-        The payload, before any compression.
-    """
-    return json.dumps(value, separators=(",", ":")).encode()
-
-
 def encode(value: Any) -> bytes:
     """Serialize a dump record, compressing it when it is large enough to pay off.
 
@@ -57,7 +45,7 @@ def encode(value: Any) -> bytes:
     Returns:
         The bytes to write into the store.
     """
-    payload = serialize(value)
+    payload = json.dumps(value, separators=(",", ":")).encode()
     if len(payload) < COMPRESS_MIN_BYTES:
         return payload
 

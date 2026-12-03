@@ -89,11 +89,7 @@ class LaunchboxHandler(MetadataHandler):
                 if remote is None:
                     local_title = (local.get("Title") or "").strip()
                     if local_title:
-                        remote = await self._remote.get_rom(
-                            local_title,
-                            platform_slug,
-                            assume_cache_present=True,
-                        )
+                        remote = await self._remote.get_rom(local_title, platform_slug)
             platform_name = get_platform(platform_slug).get("name")
             remote_images = await self._remote.fetch_images(
                 remote=remote, remote_enabled=remote_available
@@ -169,11 +165,7 @@ class LaunchboxHandler(MetadataHandler):
                 search_term = await self._scummvm_format(search_term)
                 fallback_rom = LaunchboxRom(launchbox_id=None, name=search_term)
 
-            index_entry = await self._remote.get_rom(
-                search_term,
-                platform_slug,
-                assume_cache_present=True,
-            )
+            index_entry = await self._remote.get_rom(search_term, platform_slug)
 
         if not index_entry:
             return fallback_rom
