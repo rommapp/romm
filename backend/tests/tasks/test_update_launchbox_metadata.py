@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from config import LAUNCHBOX_API_ENABLED, TASK_TIMEOUT
-from handler.dump_store import DumpWriter, decode
+from handler.dump_store import DumpWriter, EmptyDumpError, decode
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.metadata.launchbox_handler.types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,
@@ -172,16 +172,18 @@ class TestUpdateLaunchboxMetadataTask:
         }
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_records_with_empty_elements_are_skipped(
-        self, mock_super_run, task, empty_elements_zip_content
+    async def test_an_archive_without_records_keeps_the_previous_store(
+        self, mock_super_run, task, sample_zip_content, empty_elements_zip_content
     ):
-        mock_super_run.return_value = empty_elements_zip_content
-
+        """Records with empty elements are skipped, which leaves nothing to swap in."""
+        mock_super_run.return_value = sample_zip_content
         await task.run()
 
-        assert LAUNCHBOX_METADATA_STORE.exists()
-        for table in LAUNCHBOX_METADATA_STORE.tables:
-            assert _rows(table) == {}
+        mock_super_run.return_value = empty_elements_zip_content
+        with pytest.raises(EmptyDumpError):
+            await task.run()
+
+        assert set(_rows(LAUNCHBOX_METADATA_TABLE)) == {"12345", "67890"}
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_a_failed_run_keeps_the_previous_store(

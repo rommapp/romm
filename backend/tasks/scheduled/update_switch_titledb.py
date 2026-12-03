@@ -20,6 +20,7 @@ SWITCH_TITLEDB_STORE: Final = DumpStore(
     "switch_titledb",
     "v1",
     (SWITCH_TITLEDB_TABLE, SWITCH_PRODUCT_ID_TABLE),
+    required_table=SWITCH_TITLEDB_TABLE,
 )
 
 

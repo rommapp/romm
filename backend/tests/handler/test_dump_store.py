@@ -14,6 +14,7 @@ from handler.dump_store import (
     COMPRESS_MIN_BYTES,
     STALE_BUILD_SECONDS,
     DumpStore,
+    EmptyDumpError,
     decode,
     encode,
 )
@@ -133,7 +134,7 @@ class TestDumpStoreReads:
 
         assert [store.get("titles", str(i)) for i in range(10)] == list(range(10))
 
-    def test_each_thread_reads_through_its_own_connection(self, store: DumpStore):
+    def test_reads_from_another_thread(self, store: DumpStore):
         _build(store, {"titles": {"1": SMALL_RECORD}})
         results: list[Any] = []
 
@@ -155,6 +156,50 @@ class TestDumpStoreBuild:
         _build(store, {"titles": {"1": "new"}})
 
         assert store.get("titles", "1") == "new"
+
+    def test_a_rebuild_closes_the_replaced_file(self, store: DumpStore):
+        _build(store, {"titles": {"1": "old"}})
+        store.get("titles", "1")
+        assert store._conn is not None
+        old_conn = store._conn[1]
+
+        _build(store, {"titles": {"1": "new"}})
+
+        assert store._conn is None
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            old_conn.execute("SELECT 1")
+
+    def test_a_swap_by_another_process_closes_the_replaced_file(
+        self, store: DumpStore, tmp_path: Path
+    ):
+        _build(store, {"titles": {"1": "old"}})
+        store.get("titles", "1")
+        assert store._conn is not None
+        old_conn = store._conn[1]
+
+        other = DumpStore(tmp_path, "games", "v2", store.tables)
+        _build(other, {"titles": {"1": "new"}})
+
+        assert store.get("titles", "1") == "new"
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            old_conn.execute("SELECT 1")
+
+    def test_a_build_missing_its_required_rows_keeps_the_previous_file(
+        self, tmp_path: Path
+    ):
+        store = DumpStore(tmp_path, "games", "v2", ("titles", "ids"), "titles")
+        _build(store, {"titles": {"1": "old"}})
+
+        with pytest.raises(EmptyDumpError):
+            _build(store, {"ids": {"a": SMALL_RECORD}})
+
+        assert store.get("titles", "1") == "old"
+        assert store.get("ids", "a") is None
+        assert list(store.directory.iterdir()) == [store.path]
+
+    def test_an_unknown_required_table_is_refused(self, tmp_path: Path):
+        with pytest.raises(ValueError, match="no table"):
+            DumpStore(tmp_path, "games", "v2", ("titles",), "ids")
 
     def test_the_file_appears_only_once_the_build_finishes(self, store: DumpStore):
         with store.build() as writer:

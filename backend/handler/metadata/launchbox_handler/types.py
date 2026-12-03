@@ -29,6 +29,7 @@ LAUNCHBOX_METADATA_STORE: Final[DumpStore] = DumpStore(
         LAUNCHBOX_MAME_TABLE,
         LAUNCHBOX_FILES_TABLE,
     ),
+    required_table=LAUNCHBOX_METADATA_TABLE,
 )
 
 LAUNCHBOX_LOCAL_DIR: Final[Path] = Path(ROMM_BASE_PATH) / "launchbox"

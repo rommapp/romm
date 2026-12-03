@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
+from handler.dump_store import EmptyDumpError
 from tasks.scheduled.update_switch_titledb import (
     SWITCH_PRODUCT_ID_TABLE,
     SWITCH_TITLEDB_STORE,
@@ -124,12 +125,17 @@ class TestUpdateSwitchTitleDBTask:
         assert not SWITCH_TITLEDB_STORE.exists()
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_run_empty_json(self, mock_super_run, task):
-        mock_super_run.return_value = json.dumps({}).encode("utf-8")
-
+    async def test_an_empty_dump_keeps_the_previous_store(
+        self, mock_super_run, task, sample_json_content
+    ):
+        mock_super_run.return_value = sample_json_content
         await task.run()
 
-        assert SWITCH_TITLEDB_STORE.exists()
+        mock_super_run.return_value = json.dumps({}).encode("utf-8")
+        with pytest.raises(EmptyDumpError):
+            await task.run()
+
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "70010000000025")
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_a_refresh_replaces_the_previous_store(

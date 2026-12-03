@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Iterator
 from compression import zstd
 from contextlib import contextmanager
@@ -34,6 +35,23 @@ WRITE_BATCH_SIZE: Final[int] = 2000
 STALE_BUILD_SECONDS: Final[int] = 3600
 
 _compressor = zstd.ZstdCompressor(level=COMPRESSION_LEVEL)
+
+_stores: "weakref.WeakSet[DumpStore]" = weakref.WeakSet()
+
+
+def _reset_stores_after_fork() -> None:
+    # A forked child must not use the parent's connection, nor a lock another
+    # thread held at the moment of the fork.
+    for store in _stores:
+        store._lock = threading.Lock()
+        store._conn = None
+
+
+os.register_at_fork(after_in_child=_reset_stores_after_fork)
+
+
+class EmptyDumpError(RuntimeError):
+    """A build finished without a single row in the store's required table."""
 
 
 def encode(value: Any) -> bytes:
@@ -100,16 +118,29 @@ class DumpStore:
     """One read-only SQLite file of key-value tables, swapped in whole by a build.
 
     Bump `revision`, part of the file name, when a build changes what a table holds.
+    A build that leaves `required_table` empty fails, keeping the previous file.
     """
 
     def __init__(
-        self, directory: Path, name: str, revision: str, tables: tuple[str, ...]
+        self,
+        directory: Path,
+        name: str,
+        revision: str,
+        tables: tuple[str, ...],
+        required_table: str | None = None,
     ) -> None:
+        if required_table is not None and required_table not in tables:
+            raise ValueError(f"{name} has no table {required_table!r}")
+
         self.directory = directory
         self.name = name
         self.revision = revision
         self.tables = tables
-        self._local = threading.local()
+        self.required_table = required_table
+        # One connection per process, so a rebuild leaves at most one stale file open.
+        self._lock = threading.Lock()
+        self._conn: tuple[tuple[int, int], sqlite3.Connection] | None = None
+        _stores.add(self)
 
     @property
     def path(self) -> Path:
@@ -123,41 +154,49 @@ class DumpStore:
         if table not in self.tables:
             raise ValueError(f"{self.name} has no table {table!r}")
 
-        try:
-            conn = self._connection()
-            if conn is None:
-                return None
+        with self._lock:
+            try:
+                conn = self._connection()
+                if conn is None:
+                    return None
 
-            row = conn.execute(
-                f"SELECT value FROM {table} WHERE key = ?", (key,)  # nosec B608
-            ).fetchone()
-        except sqlite3.DatabaseError as exc:
-            log.error(f"Could not read {self.path}: {exc}")
-            self._local.conn = None
-            return None
+                row = conn.execute(
+                    f"SELECT value FROM {table} WHERE key = ?", (key,)  # nosec B608
+                ).fetchone()
+            except sqlite3.DatabaseError as exc:
+                log.error(f"Could not read {self.path}: {exc}")
+                self._close()
+                return None
 
         return decode(row[0]) if row else None
 
     def _connection(self) -> sqlite3.Connection | None:
-        """This thread's connection to the file, reopened after a rebuild or a fork."""
+        """The connection to the current file, reopened once a build swaps it.
+
+        The caller holds `_lock`.
+        """
         try:
             stat = os.stat(self.path)
         except FileNotFoundError:
-            self._local.conn = None
+            self._close()
             return None
 
-        identity = (os.getpid(), stat.st_dev, stat.st_ino)
-        cached: tuple[tuple[int, int, int], sqlite3.Connection] | None = getattr(
-            self._local, "conn", None
-        )
-        if cached is not None and cached[0] == identity:
-            return cached[1]
+        identity = (stat.st_dev, stat.st_ino)
+        if self._conn is not None and self._conn[0] == identity:
+            return self._conn[1]
 
+        self._close()
         # The file is never written in place, so SQLite can skip locking it.
         uri = f"{self.path.resolve().as_uri()}?mode=ro&immutable=1"
-        conn = sqlite3.connect(uri, uri=True)
-        self._local.conn = (identity, conn)
+        conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
+        self._conn = (identity, conn)
         return conn
+
+    def _close(self) -> None:
+        """Close the open connection, releasing a replaced file. The caller holds `_lock`."""
+        if self._conn is not None:
+            self._conn[1].close()
+            self._conn = None
 
     @contextmanager
     def build(self) -> Iterator[DumpWriter]:
@@ -182,6 +221,15 @@ class DumpStore:
             writer = DumpWriter(conn, self.tables)
             yield writer
             writer.flush()
+            if (
+                self.required_table is not None
+                and not conn.execute(
+                    f"SELECT 1 FROM {self.required_table} LIMIT 1"  # nosec B608
+                ).fetchone()
+            ):
+                raise EmptyDumpError(
+                    f"{self.name} build wrote no {self.required_table} rows"
+                )
             conn.commit()
             conn.close()
 
@@ -193,6 +241,8 @@ class DumpStore:
             tmp_path.unlink(missing_ok=True)
             raise
 
+        with self._lock:
+            self._close()
         self.drop_other_revisions()
 
     def drop_other_revisions(self) -> list[Path]:
