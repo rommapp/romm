@@ -87,6 +87,15 @@ async def test_search_products_drops_characters_the_catalog_misreads(session):
     assert "query=like:Caesar+IV+Gold&" in _requested_url(session)
 
 
+async def test_search_products_drops_a_digit_grouping_comma(session):
+    """The catalog finds "40000" but not "40 000"."""
+    session.get.return_value = _response({"productCount": 0, "products": []})
+
+    await GogService().search_products("Warhammer 40,000 - Rogue Trader")
+
+    assert "query=like:Warhammer+40000+-+Rogue+Trader&" in _requested_url(session)
+
+
 async def test_search_products_skips_a_term_with_nothing_searchable(session):
     assert await GogService().search_products(" ™ , ") == []
     session.get.assert_not_awaited()

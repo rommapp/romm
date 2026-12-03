@@ -1,0 +1,428 @@
+import asyncio
+import re
+from collections.abc import Sequence
+from pathlib import PurePosixPath
+from typing import Final, NotRequired, TypedDict
+
+from adapters.services.gog import GogService
+from adapters.services.gog_types import GogCatalogProduct, GogGame
+from config import GOG_API_ENABLED
+from logger.logger import log
+from models.rom import RomFile
+from utils.datetime import parse_utc_timestamp
+from utils.html_text import html_to_text
+
+from .base_handler import (
+    BaseRom,
+    CoverResult,
+    MetadataHandler,
+    provider_tag_regex,
+    store_cover_resource,
+    tag_id_from_filename,
+)
+
+# The Witcher 3: GOG belongs to its publisher, so the product will not go away.
+GOG_HEARTBEAT_PRODUCT_ID: Final[int] = 1207664663
+
+# The CompanyName GOG writes into every offline installer it builds.
+GOG_INSTALLER_COMPANY: Final[str] = "GOG.com"
+
+# How many catalog products the manual match and cover pickers offer.
+GOG_SEARCH_RESULT_LIMIT: Final[int] = 15
+
+# The sizes the catalog serves the portrait and landscape covers at.
+GOG_VERTICAL_COVER_SIZE: Final[tuple[int, int]] = (342, 482)
+GOG_HORIZONTAL_COVER_SIZE: Final[tuple[int, int]] = (1600, 740)
+
+# Regex to detect GOG product ID tags in filenames like (gog-1207664663)
+GOG_TAG_REGEX = provider_tag_regex("gog")
+
+# An installed game carries goggame-<product id>.info in its folder.
+GOG_INFO_FILE_REGEX: Final = re.compile(r"^goggame-(\d+)\.info$", re.IGNORECASE)
+
+# Offline installers: setup_<slug>_<version>.exe for Windows, gog_<slug>_<version>.sh
+# for Linux. Split parts (-1.bin) and patch_ executables don't match.
+GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
+GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_(.+)\.sh$", re.IGNORECASE)
+
+# The token after a slug in an installer name, when it opens the version: a
+# dotted or dashed number (1.4, 2022-01-03) or a build number (401776).
+_VERSION_TOKEN: Final = re.compile(r"^\d+[.\-]\d|^\d{4,}")
+_SLUG_SEPARATORS: Final = re.compile(r"[_\-]+")
+
+# Trailing words that name an edition of the same game, not a different one.
+_EDITION_SUFFIX: Final = re.compile(
+    r"\s+(?:edition|game of the year|goty|complete|deluxe|definitive|enhanced"
+    r"|ultimate|gold|special|directors cut|base)$"
+)
+
+# Installers drop apostrophes that store titles keep ("Dragons Dogma").
+_APOSTROPHES: Final = re.compile(r"['’]")
+_TRADEMARK_SIGNS: Final = re.compile(r"\s*[™®©]")
+_IMAGE_FORMATTER: Final = "_{formatter}"
+
+# GOG feature IDs mapped onto the game-mode vocabulary the other providers use.
+GOG_FEATURE_GAME_MODES: Final[dict[str, str]] = {
+    "single": "Single player",
+    "multi": "Multiplayer",
+    "galaxy_multiplayer": "Multiplayer",
+    "coop": "Co-operative",
+}
+
+# ESRB category names as GOG spells them, mapped onto the board's rating codes.
+GOG_ESRB_CODES: Final[dict[str, str]] = {
+    "Early Childhood": "EC",
+    "Everyone": "E",
+    "Everyone 10+": "E10",
+    "Teen": "T",
+    "Mature 17+": "M",
+    "Adults Only 18+": "AO",
+}
+
+
+class GogAgeRating(TypedDict):
+    category: str
+    rating: str
+
+
+class GogMetadata(TypedDict):
+    # Shared keys keep the other providers' names and shapes, so the UI reads
+    # GOG through the same components.
+    first_release_date: NotRequired[int]
+    genres: NotRequired[list[str]]
+    franchises: NotRequired[list[str]]
+    companies: NotRequired[list[str]]
+    publishers: NotRequired[list[str]]
+    developers: NotRequired[list[str]]
+    game_modes: NotRequired[list[str]]
+    age_ratings: NotRequired[list[GogAgeRating]]
+    # GOG-specific extras.
+    features: NotRequired[list[str]]
+    store_url: NotRequired[str]
+
+
+class GogRom(BaseRom):
+    gog_id: int | None
+    gog_metadata: NotRequired[GogMetadata]
+
+
+class _Installer(TypedDict):
+    file: RomFile
+    # The name after setup_ or gog_, which starts with the product's slug.
+    stem: str
+
+
+def _clean_title(title: str) -> str:
+    return _TRADEMARK_SIGNS.sub("", title).strip()
+
+
+def _full_size_image(url: str) -> str:
+    """A catalog image URL at its original size, without the size placeholder."""
+    return url.replace(_IMAGE_FORMATTER, "")
+
+
+def _depth(rom_file: RomFile) -> int:
+    return len(PurePosixPath(rom_file.file_path).parts)
+
+
+def _slug_tokens(value: str) -> list[str]:
+    return [token for token in _SLUG_SEPARATORS.split(value.lower()) if token]
+
+
+def _slug_starts_installer(slug: str, installer_stem: str) -> bool:
+    """Whether an installer is named after `slug`, with its version right after."""
+    slug_tokens = _slug_tokens(slug)
+    stem_tokens = _slug_tokens(installer_stem)
+    if not slug_tokens or stem_tokens[: len(slug_tokens)] != slug_tokens:
+        return False
+    rest = stem_tokens[len(slug_tokens) :]
+    return not rest or bool(_VERSION_TOKEN.match(rest[0]))
+
+
+def extract_gog_metadata(game: GogGame) -> GogMetadata:
+    """Extract metadata from a GOG product payload."""
+    metadata = GogMetadata()
+    embedded = game["_embedded"]
+
+    release_date = embedded["product"].get("globalReleaseDate")
+    # The date part alone, so a midnight in a European offset stays on its day.
+    timestamp = parse_utc_timestamp((release_date or "")[:10], ("%Y-%m-%d",))
+    if timestamp is not None:
+        metadata["first_release_date"] = timestamp
+
+    genres = [tag["name"] for tag in embedded.get("tags", []) if tag.get("name")]
+    if genres:
+        metadata["genres"] = genres
+
+    series = embedded.get("series")
+    if series and series.get("name"):
+        metadata["franchises"] = [series["name"]]
+
+    developers = [dev["name"] for dev in embedded.get("developers", []) if dev["name"]]
+    publisher = embedded.get("publisher")
+    publishers = [publisher["name"]] if publisher and publisher["name"] else []
+    if developers:
+        metadata["developers"] = developers
+    if publishers:
+        metadata["publishers"] = publishers
+    # dict.fromkeys dedupes while keeping developers ahead of publishers.
+    companies = list(dict.fromkeys(developers + publishers))
+    if companies:
+        metadata["companies"] = companies
+
+    features = embedded.get("features", [])
+    game_modes = list(
+        dict.fromkeys(
+            mode
+            for feature in features
+            if (mode := GOG_FEATURE_GAME_MODES.get(feature["id"]))
+        )
+    )
+    if game_modes:
+        metadata["game_modes"] = game_modes
+    feature_names = [feature["name"] for feature in features if feature["name"]]
+    if feature_names:
+        metadata["features"] = feature_names
+
+    age_ratings: list[GogAgeRating] = []
+    esrb = embedded.get("esrbRating")
+    if esrb and (code := GOG_ESRB_CODES.get(esrb["category"]["name"])):
+        age_ratings.append(GogAgeRating(category="ESRB", rating=code))
+    for board, rating in (
+        ("PEGI", embedded.get("pegiRating")),
+        ("USK", embedded.get("uskRating")),
+    ):
+        if rating:
+            age_ratings.append(
+                GogAgeRating(category=board, rating=str(rating["ageRating"]))
+            )
+    if age_ratings:
+        metadata["age_ratings"] = age_ratings
+
+    store = game["_links"].get("store")
+    if store and store["href"]:
+        metadata["store_url"] = store["href"]
+
+    return metadata
+
+
+class GogHandler(MetadataHandler):
+    """
+    Handler for the GOG store, matched through the offline installers it builds.
+    """
+
+    def __init__(self) -> None:
+        self.gog_service = GogService()
+
+    @classmethod
+    def is_enabled(cls) -> bool:
+        return GOG_API_ENABLED
+
+    async def heartbeat(self) -> bool:
+        async def probe() -> bool:
+            return await self.gog_service.get_game(GOG_HEARTBEAT_PRODUCT_ID) is not None
+
+        return await self._heartbeat("GOG API", probe)
+
+    async def get_rom(self, fs_name: str, files: Sequence[RomFile]) -> GogRom:
+        """
+        Get ROM information from the GOG store.
+
+        :param fs_name: The ROM's file or folder name.
+        :param files: The ROM's files, searched for a GOG installer or installed game.
+        :return: A GogRom object.
+        """
+        from handler.filesystem import fs_rom_handler
+
+        if not self.is_enabled():
+            return GogRom(gog_id=None)
+
+        gog_id = tag_id_from_filename(GOG_TAG_REGEX, fs_name) or self._installed_id(
+            files
+        )
+        if gog_id is not None:
+            return await self.get_rom_by_id(gog_id)
+
+        installer = self._find_installer(files)
+        if installer is None:
+            return GogRom(gog_id=None)
+
+        titles: list[str] = []
+        if GOG_WINDOWS_INSTALLER_REGEX.match(installer["file"].file_name):
+            strings = await asyncio.to_thread(
+                fs_rom_handler.read_installer_version_strings, installer["file"]
+            )
+            # Other publishers ship setup_*.exe installers too.
+            if strings.get("CompanyName") != GOG_INSTALLER_COMPANY:
+                return GogRom(gog_id=None)
+            titles.append(strings.get("ProductName", ""))
+        titles.append(fs_rom_handler.get_file_name_with_no_tags(fs_name))
+
+        for title in dict.fromkeys(_clean_title(title) for title in titles):
+            if not title:
+                continue
+            products = await self.gog_service.search_products(title)
+            product = self._pick_product(title, installer["stem"], products)
+            if product:
+                log.debug("Found GOG match for '%s' -> '%s'", title, product["title"])
+                return await self.get_rom_by_id(int(product["id"]))
+
+        log.debug("No GOG match found for '%s'", fs_name)
+        return GogRom(gog_id=None)
+
+    async def get_rom_by_id(self, gog_id: int) -> GogRom:
+        """Build a ROM from a known GOG product ID."""
+        if not self.is_enabled():
+            return GogRom(gog_id=None)
+
+        game = await self.gog_service.get_game(gog_id)
+        if not game:
+            log.debug("Could not find GOG product %s", gog_id)
+            return GogRom(gog_id=None)
+
+        return self._build_rom(game)
+
+    async def get_matched_rom_by_id(self, gog_id: int) -> GogRom:
+        """Manual match by GOG product ID."""
+        return await self.get_rom_by_id(gog_id)
+
+    async def get_matched_roms_by_name(self, search_term: str) -> list[GogRom]:
+        """Candidate list for the manual match flow.
+
+        Built from the catalog search alone, which already carries each cover;
+        applying a match refetches the chosen product by ID.
+        """
+        if not self.is_enabled() or not search_term:
+            return []
+
+        products = await self.gog_service.search_products(
+            search_term, limit=GOG_SEARCH_RESULT_LIMIT
+        )
+        return [
+            GogRom(
+                gog_id=int(product["id"]),
+                name=_clean_title(product["title"]),
+                url_cover=product.get("coverVertical", ""),
+            )
+            for product in products
+        ]
+
+    async def get_details(self, search_term: str) -> list[CoverResult]:
+        """Store covers for the manual cover search, one entry per product."""
+        if not self.is_enabled() or not search_term:
+            return []
+
+        products = await self.gog_service.search_products(
+            search_term, limit=GOG_SEARCH_RESULT_LIMIT
+        )
+        results: list[CoverResult] = []
+        for product in products:
+            resources = [
+                store_cover_resource(url, size)
+                for url, size in (
+                    (product.get("coverVertical"), GOG_VERTICAL_COVER_SIZE),
+                    (product.get("coverHorizontal"), GOG_HORIZONTAL_COVER_SIZE),
+                )
+                if url
+            ]
+            if resources:
+                results.append(
+                    CoverResult(
+                        name=_clean_title(product["title"]), resources=resources
+                    )
+                )
+        return results
+
+    @staticmethod
+    def _installed_id(files: Sequence[RomFile]) -> int | None:
+        """The product ID an installed game's goggame-<id>.info file names."""
+        matches = sorted(
+            (_depth(rom_file), int(match.group(1)))
+            for rom_file in files
+            if (match := GOG_INFO_FILE_REGEX.match(rom_file.file_name))
+        )
+        return matches[0][1] if matches else None
+
+    @staticmethod
+    def _find_installer(files: Sequence[RomFile]) -> _Installer | None:
+        """The base game's installer: the shallowest one, so DLC folders lose."""
+        installers = sorted(
+            (_depth(rom_file), rom_file.file_name, rom_file, match.group(1))
+            for rom_file in files
+            if (
+                match := GOG_WINDOWS_INSTALLER_REGEX.match(rom_file.file_name)
+                or GOG_LINUX_INSTALLER_REGEX.match(rom_file.file_name)
+            )
+        )
+        if not installers:
+            return None
+        _, _, rom_file, stem = installers[0]
+        return _Installer(file=rom_file, stem=stem)
+
+    def _title_key(self, title: str) -> str:
+        """A title as compared against store titles."""
+        return self.normalize_search_term(_APOSTROPHES.sub("", title))
+
+    def _edition_title(self, title: str) -> str:
+        """A compared title without the edition words trailing it."""
+        title = self._title_key(title)
+        while (stripped := _EDITION_SUFFIX.sub("", title)) != title:
+            title = stripped
+        return title
+
+    def _pick_product(
+        self,
+        title: str,
+        installer_stem: str,
+        products: list[GogCatalogProduct],
+    ) -> GogCatalogProduct | None:
+        """The product a title and installer name point at, by the surest signal.
+
+        An exact title wins, then the slug the installer is named after, then a
+        title that differs only by edition. Looser similarity is not used: it
+        scores a sequel (Darkest Dungeon II) as high as the game itself.
+        """
+        title_key = self._title_key(title)
+        for product in products:
+            if self._title_key(product["title"]) == title_key:
+                return product
+
+        slug_matches = [
+            product
+            for product in products
+            if _slug_starts_installer(product["slug"], installer_stem)
+        ]
+        if slug_matches:
+            return max(slug_matches, key=lambda product: len(product["slug"]))
+
+        edition_title = self._edition_title(title)
+        return next(
+            (
+                product
+                for product in products
+                if self._edition_title(product["title"]) == edition_title
+            ),
+            None,
+        )
+
+    def _build_rom(self, game: GogGame) -> GogRom:
+        product = game["_embedded"]["product"]
+        rom = GogRom(
+            gog_id=product["id"],
+            name=_clean_title(product["title"]),
+            url_screenshots=[
+                _full_size_image(screenshot["_links"]["self"]["href"])
+                for screenshot in game["_embedded"].get("screenshots", [])
+            ],
+            gog_metadata=extract_gog_metadata(game),
+        )
+
+        box_art = game["_links"].get("boxArtImage")
+        if box_art and box_art["href"]:
+            rom["url_cover"] = box_art["href"]
+
+        summary = html_to_text(game.get("description"))
+        if summary:
+            rom["summary"] = summary
+
+        return rom

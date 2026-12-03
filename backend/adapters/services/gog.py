@@ -29,8 +29,10 @@ GOG_CATALOG_URL: Final[str] = "https://catalog.gog.com/v1/catalog"
 GOG_GAMES_URL: Final[str] = "https://api.gog.com/v2/games"
 
 # The catalog misses titles searched with a trademark sign, and reads a comma
-# as a separator between filter values.
+# as a separator between filter values. A digit grouping comma is dropped, since
+# the catalog finds "40000" but not "40 000".
 _UNSEARCHABLE_CHARS: Final = re.compile(r"[™®©,]")
+_DIGIT_GROUPING_COMMA: Final = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 
 class GogService:
@@ -98,7 +100,8 @@ class GogService:
         Returns:
             The matching products, or an empty list when the search fails.
         """
-        search_text = " ".join(_UNSEARCHABLE_CHARS.sub(" ", term).split())
+        search_text = _DIGIT_GROUPING_COMMA.sub("", term)
+        search_text = " ".join(_UNSEARCHABLE_CHARS.sub(" ", search_text).split())
         if not search_text:
             return []
 

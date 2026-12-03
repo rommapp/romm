@@ -71,6 +71,7 @@ from utils.filesystem import (
     iter_files,
 )
 from utils.hashing import crc32_to_hex
+from utils.pe_version_info import read_version_strings
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
 from utils.rom_patcher import is_patch_file_name
@@ -1547,6 +1548,12 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "pkg":
             return None
         return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def read_installer_version_strings(self, rom_file: RomFile) -> dict[str, str]:
+        """Return the version resource strings of a Windows `.exe`, or an empty dict."""
+        if rom_file.file_extension.lower() != "exe":
+            return {}
+        return read_version_strings(self.validate_path(rom_file.full_path))
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
         """Return the rom's `.rap` license for `content_id` and its key as hex.

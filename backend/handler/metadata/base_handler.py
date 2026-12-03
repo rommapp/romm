@@ -126,6 +126,24 @@ class CoverResult(TypedDict):
     resources: list[CoverResource]
 
 
+def store_cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
+    """A storefront asset in the picker's shape; the flags are SteamGridDB's."""
+    width, height = size
+    return CoverResource(
+        thumb=url,
+        url=url,
+        type="static",
+        width=width,
+        height=height,
+        style="",
+        author="",
+        score=0,
+        nsfw=False,
+        humor=False,
+        epilepsy=False,
+    )
+
+
 # This caches results to avoid repeated normalization of the same search term
 @lru_cache(maxsize=1024)
 def _normalize_search_term(

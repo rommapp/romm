@@ -1,0 +1,468 @@
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from tests.pe_files import pe_file
+
+from adapters.services.gog_types import GogCatalogProduct, GogGame
+from handler.filesystem import fs_rom_handler
+from handler.metadata.gog_handler import (
+    GOG_HEARTBEAT_PRODUCT_ID,
+    GOG_HORIZONTAL_COVER_SIZE,
+    GOG_SEARCH_RESULT_LIMIT,
+    GOG_VERTICAL_COVER_SIZE,
+    GogHandler,
+    _slug_starts_installer,
+    extract_gog_metadata,
+)
+from models.rom import RomFile
+
+ROM_DIR = "roms/win/Dungeon Keeper 2 (1999)"
+INSTALLER = "setup_dungeon_keepertm_2_1.7_alttab_hotfix_(77775).exe"
+GOG_INSTALLER_STRINGS = {"CompanyName": "GOG.com", "ProductName": "Dungeon Keeper™ 2"}
+
+DUNGEON_KEEPER_2: GogGame = {
+    "description": "<p>Evil is <b>good</b>.</p>",
+    "_links": {
+        "store": {"href": "https://www.gog.com/en/game/dungeon_keeper_2"},
+        "boxArtImage": {"href": "https://images.gog-statics.com/box.jpg"},
+    },
+    "_embedded": {
+        "product": {
+            "id": 1207658934,
+            "title": "Dungeon Keeper™ 2",
+            "globalReleaseDate": "1999-06-30T00:00:00+02:00",
+        },
+        "productType": "GAME",
+        "developers": [{"name": "Bullfrog"}],
+        "publisher": {"name": "Electronic Arts"},
+        "tags": [
+            {"id": 1, "name": "Strategy", "slug": "strategy"},
+            {"id": 2, "name": "Fantasy", "slug": "fantasy"},
+        ],
+        "features": [
+            {"id": "single", "name": "Single-player"},
+            {"id": "multi", "name": "Multi-player"},
+            {"id": "galaxy_multiplayer", "name": "Multi-player"},
+            {"id": "cloud_saves", "name": "Cloud saves"},
+        ],
+        "series": {"id": 5, "name": "Dungeon Keeper"},
+        "esrbRating": {"category": {"id": 15, "name": "Teen"}},
+        "pegiRating": {"ageRating": 16},
+        "uskRating": None,
+        "screenshots": [
+            {
+                "_links": {
+                    "self": {
+                        "href": "https://images.gog-statics.com/shot_{formatter}.jpg",
+                        "templated": True,
+                    }
+                }
+            }
+        ],
+    },
+}
+
+
+def _product(product_id: str, title: str, slug: str) -> GogCatalogProduct:
+    return {
+        "id": product_id,
+        "slug": slug,
+        "title": title,
+        "productType": "game",
+        "coverVertical": f"https://images.gog-statics.com/{slug}_v.jpg",
+        "coverHorizontal": f"https://images.gog-statics.com/{slug}_h.png",
+    }
+
+
+DK2_PRODUCT = _product("1207658934", "Dungeon Keeper™ 2", "dungeon_keeper_2")
+
+
+def _handler(
+    products: list[GogCatalogProduct] | None = None,
+    game: GogGame | None = DUNGEON_KEEPER_2,
+) -> tuple[GogHandler, MagicMock]:
+    handler = GogHandler()
+    service = MagicMock()
+    service.search_products = AsyncMock(return_value=products or [])
+    service.get_game = AsyncMock(return_value=game)
+    handler.gog_service = service
+    return handler, service
+
+
+def _rom_file(file_name: str, file_path: str = ROM_DIR) -> RomFile:
+    return RomFile(file_name=file_name, file_path=file_path)
+
+
+@pytest.fixture(autouse=True)
+def gog_enabled():
+    """Enabled is the default; the disabled-path tests override it."""
+    with patch("handler.metadata.gog_handler.GOG_API_ENABLED", True):
+        yield
+
+
+@pytest.fixture
+def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(fs_rom_handler, "base_path", str(tmp_path))
+    return tmp_path
+
+
+def _write_installer(
+    library: Path,
+    strings: dict[str, str],
+    file_name: str = INSTALLER,
+    file_path: str = ROM_DIR,
+) -> RomFile:
+    folder = library / file_path
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / file_name).write_bytes(pe_file(strings))
+    return _rom_file(file_name, file_path)
+
+
+class TestSlugStartsInstaller:
+    @pytest.mark.parametrize(
+        ("slug", "stem"),
+        [
+            ("la_mulana", "la-mulana_2.1.0.12"),
+            ("ys_ii", "ys_ii_2022-01-03_(52678)"),
+            ("xcom_enemy_unknown", "xcom_enemy_unknown_401776_(19762)"),
+            (
+                "the_witcher_3_wild_hunt_game_of_the_year_edition",
+                "the_witcher_3_wild_hunt_-_game_of_the_year_edition_5.00c_(94232)",
+            ),
+            ("hollow_knight", "hollow_knight"),
+        ],
+    )
+    def test_matches_a_slug_followed_by_a_version(self, slug: str, stem: str):
+        assert _slug_starts_installer(slug, stem)
+
+    @pytest.mark.parametrize(
+        ("slug", "stem"),
+        [
+            pytest.param("la_mulana_2", "la-mulana_2.1.0.12", id="sequel"),
+            pytest.param("crysis", "crysis_wars_2.0.0.3", id="longer title"),
+            pytest.param("fallout", "fallout_3_1.7.0.3_(12034)", id="numbered title"),
+            pytest.param("", "fallout_3_1.7.0.3", id="empty slug"),
+        ],
+    )
+    def test_rejects_a_slug_that_names_another_game(self, slug: str, stem: str):
+        assert not _slug_starts_installer(slug, stem)
+
+
+class TestExtractMetadata:
+    def test_shapes_shared_keys(self):
+        metadata = extract_gog_metadata(DUNGEON_KEEPER_2)
+
+        assert metadata == {
+            # The calendar day GOG names, though its offset puts it a day earlier in UTC.
+            "first_release_date": 930700800,
+            "genres": ["Strategy", "Fantasy"],
+            "franchises": ["Dungeon Keeper"],
+            "developers": ["Bullfrog"],
+            "publishers": ["Electronic Arts"],
+            "companies": ["Bullfrog", "Electronic Arts"],
+            "game_modes": ["Single player", "Multiplayer"],
+            "features": [
+                "Single-player",
+                "Multi-player",
+                "Multi-player",
+                "Cloud saves",
+            ],
+            "age_ratings": [
+                {"category": "ESRB", "rating": "T"},
+                {"category": "PEGI", "rating": "16"},
+            ],
+            "store_url": "https://www.gog.com/en/game/dungeon_keeper_2",
+        }
+
+    def test_skips_missing_values(self):
+        game: GogGame = {
+            "_links": {},
+            "_embedded": {
+                "product": {"id": 1, "title": "Bare", "globalReleaseDate": None},
+                "productType": "GAME",
+                "series": None,
+                "esrbRating": {"category": {"id": 0, "name": "Rating Pending"}},
+            },
+        }
+
+        assert extract_gog_metadata(game) == {}
+
+
+async def test_get_rom_returns_empty_when_disabled(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
+
+    with patch("handler.metadata.gog_handler.GOG_API_ENABLED", False):
+        rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
+async def test_get_rom_builds_the_rom_from_the_product(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    service.get_game.assert_awaited_once_with(1207658934)
+    assert rom["gog_id"] == 1207658934
+    assert rom.get("name") == "Dungeon Keeper 2"
+    assert rom.get("summary") == "Evil is good."
+    assert rom.get("url_cover") == "https://images.gog-statics.com/box.jpg"
+    assert rom.get("url_screenshots") == ["https://images.gog-statics.com/shot.jpg"]
+    assert rom.get("gog_metadata", {}).get("genres") == ["Strategy", "Fantasy"]
+
+
+async def test_get_rom_honours_the_filename_tag(library: Path):
+    handler, service = _handler()
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (gog-1207658934)", [])
+
+    service.get_game.assert_awaited_once_with(1207658934)
+    service.search_products.assert_not_awaited()
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_reads_the_id_of_an_installed_game(library: Path):
+    handler, service = _handler()
+    files = [
+        _rom_file("goggame-1207658934.info"),
+        _rom_file("goggame-1.info", f"{ROM_DIR}/dlc"),
+        _rom_file("DKII.exe"),
+    ]
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", files)
+
+    service.get_game.assert_awaited_once_with(1207658934)
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_skips_installers_from_other_publishers(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(
+        library, {"CompanyName": "www.LavaLit.com", "ProductName": "OpenBOR"}
+    )
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
+async def test_get_rom_skips_folders_without_an_installer(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+
+    rom = await handler.get_rom(
+        "Rayman Redemption (2020).zip", [_rom_file("Rayman Redemption (2020).zip")]
+    )
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
+async def test_get_rom_reads_the_base_game_installer_over_dlc(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    dlc = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Dungeon Keeper 2 - Soundtrack"},
+        file_name="setup_dungeon_keeper_2_soundtrack_1.0_(1).exe",
+        file_path=f"{ROM_DIR}/dlc/Soundtrack",
+    )
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
+
+    await handler.get_rom("Dungeon Keeper 2 (1999)", [dlc, installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+
+
+async def test_get_rom_matches_the_slug_the_installer_is_named_after(library: Path):
+    renamed = _product("1207658934", "Dungeon Keeper Gold", "dungeon_keeper_2")
+    handler, service = _handler([renamed])
+    installer = _write_installer(
+        library,
+        GOG_INSTALLER_STRINGS,
+        file_name="setup_dungeon_keeper_2_1.7_(77775).exe",
+    )
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_matches_another_edition_of_the_title(library: Path):
+    goty = _product("1454315831", "Fallout 3: Game of the Year Edition", "fallout_3")
+    handler, service = _handler([goty])
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Fallout 3"},
+        file_name="setup_fallout3_1.7.0.3_(12034).exe",
+    )
+
+    await handler.get_rom("Fallout 3 (2008)", [installer])
+
+    service.get_game.assert_awaited_once_with(1454315831)
+
+
+async def test_get_rom_matches_a_title_without_its_apostrophe(library: Path):
+    dogma = _product("1207659065", "Dragon's Dogma: Dark Arisen", "dragons_dogma")
+    handler, service = _handler([dogma])
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Dragons Dogma - Dark Arisen"},
+        file_name="setup_ddda_1.0.0.18_(12573).exe",
+    )
+
+    await handler.get_rom("Dragons Dogma - Dark Arisen (2013)", [installer])
+
+    service.get_game.assert_awaited_once_with(1207659065)
+
+
+async def test_get_rom_rejects_a_sequel(library: Path):
+    sequel = _product("1940915063", "Darkest Dungeon® II", "darkest_dungeon_ii")
+    handler, service = _handler([sequel])
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Darkest Dungeon®"},
+        file_name="setup_darkest_dungeon_26186a_(58812).exe",
+    )
+
+    rom = await handler.get_rom("Darkest Dungeon (2016)", [installer])
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
+
+
+async def test_get_rom_falls_back_to_the_folder_name(library: Path):
+    handler, service = _handler()
+    service.search_products.side_effect = [
+        [],
+        [_product("1207658934", "Dungeon Keeper 2", "dungeon_keeper_2")],
+    ]
+    installer = _write_installer(
+        library, {"CompanyName": "GOG.com", "ProductName": "DK2 Setup"}
+    )
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    assert [call.args[0] for call in service.search_products.await_args_list] == [
+        "DK2 Setup",
+        "Dungeon Keeper 2",
+    ]
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _rom_file("gog_dungeon_keeper_2_2.0.0.1.sh")
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_by_id_missing_product():
+    handler, _ = _handler(game=None)
+
+    assert await handler.get_rom_by_id(999) == {"gog_id": None}
+
+
+async def test_get_rom_by_id_without_artwork():
+    game: GogGame = {
+        "_links": {},
+        "_embedded": {
+            "product": {"id": 1, "title": "Fallout Classic"},
+            "productType": "GAME",
+        },
+    }
+    handler, _ = _handler(game=game)
+
+    rom = await handler.get_rom_by_id(1)
+
+    assert "url_cover" not in rom
+    assert "summary" not in rom
+    assert rom.get("url_screenshots") == []
+
+
+async def test_heartbeat_reports_reachability():
+    handler, service = _handler()
+
+    assert await handler.heartbeat()
+    service.get_game.assert_awaited_once_with(GOG_HEARTBEAT_PRODUCT_ID)
+
+    service.get_game.return_value = None
+    assert not await handler.heartbeat()
+
+
+async def test_heartbeat_false_when_disabled():
+    handler, _ = _handler()
+
+    with patch("handler.metadata.gog_handler.GOG_API_ENABLED", False):
+        assert not await handler.heartbeat()
+
+
+async def test_get_matched_roms_by_name_lists_candidates():
+    handler, service = _handler([DK2_PRODUCT])
+
+    roms = await handler.get_matched_roms_by_name("dungeon keeper")
+
+    service.search_products.assert_awaited_once_with(
+        "dungeon keeper", limit=GOG_SEARCH_RESULT_LIMIT
+    )
+    assert roms == [
+        {
+            "gog_id": 1207658934,
+            "name": "Dungeon Keeper 2",
+            "url_cover": "https://images.gog-statics.com/dungeon_keeper_2_v.jpg",
+        }
+    ]
+
+
+async def test_get_matched_roms_by_name_returns_empty_when_disabled():
+    handler, service = _handler([DK2_PRODUCT])
+
+    with patch("handler.metadata.gog_handler.GOG_API_ENABLED", False):
+        assert await handler.get_matched_roms_by_name("dungeon keeper") == []
+    service.search_products.assert_not_awaited()
+
+
+async def test_get_matched_rom_by_id_returns_the_product():
+    handler, _ = _handler()
+
+    rom = await handler.get_matched_rom_by_id(1207658934)
+
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_details_offers_both_covers_per_product():
+    bare = _product("1", "Bare", "bare")
+    del bare["coverVertical"], bare["coverHorizontal"]
+    handler, _ = _handler([DK2_PRODUCT, bare])
+
+    results = await handler.get_details("dungeon keeper")
+
+    assert [result["name"] for result in results] == ["Dungeon Keeper 2"]
+    assert [
+        (resource["url"], resource["width"], resource["height"])
+        for resource in results[0]["resources"]
+    ] == [
+        (
+            "https://images.gog-statics.com/dungeon_keeper_2_v.jpg",
+            *GOG_VERTICAL_COVER_SIZE,
+        ),
+        (
+            "https://images.gog-statics.com/dungeon_keeper_2_h.png",
+            *GOG_HORIZONTAL_COVER_SIZE,
+        ),
+    ]
+
+
+async def test_get_details_returns_empty_when_disabled():
+    handler, service = _handler([DK2_PRODUCT])
+
+    with patch("handler.metadata.gog_handler.GOG_API_ENABLED", False):
+        assert await handler.get_details("dungeon keeper") == []
+    service.search_products.assert_not_awaited()

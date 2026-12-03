@@ -16,10 +16,10 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from .base_handler import (
     BaseRom,
-    CoverResource,
     CoverResult,
     MetadataHandler,
     provider_tag_regex,
+    store_cover_resource,
     tag_id_from_filename,
 )
 
@@ -95,24 +95,6 @@ def _runs_on(app: SteamStoreSearchItem, platform_slug: str) -> bool:
         return True
 
     return bool(platforms.get(os_key, False))
-
-
-def _cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
-    """A store asset in the picker's shape; the flags are SteamGridDB's."""
-    width, height = size
-    return CoverResource(
-        thumb=url,
-        url=url,
-        type="static",
-        width=width,
-        height=height,
-        style="",
-        author="",
-        score=0,
-        nsfw=False,
-        humor=False,
-        epilepsy=False,
-    )
 
 
 def _parse_release_date(raw_date: str) -> int | None:
@@ -320,7 +302,7 @@ class SteamHandler(MetadataHandler):
         for index, app in enumerate(candidates):
             app_urls = urls[index * len(cover_probes) : (index + 1) * len(cover_probes)]
             resources = [
-                _cover_resource(url, size)
+                store_cover_resource(url, size)
                 for (_, size), url in zip(cover_probes, app_urls, strict=True)
                 if url
             ]
