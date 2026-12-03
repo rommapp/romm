@@ -291,6 +291,8 @@ def test_root_files_revalidate(config, url):
     [
         "/assets/romm/resources/metadata/launchbox.v1.sqlite",
         "/assets/romm/resources/metadata/.launchbox.v1.sqlite.abc.tmp",
+        # A case-insensitive volume would serve the file under any casing.
+        "/assets/romm/resources/Metadata/launchbox.v1.sqlite",
     ],
 )
 def test_metadata_dumps_are_never_served(config, url):

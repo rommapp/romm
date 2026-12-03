@@ -185,24 +185,25 @@ class UpdateLaunchboxMetadataTask(RemoteFilePullTask):
 
         content = await super().run()
 
-        try:
-            with (
-                zipfile.ZipFile(BytesIO(content)) as z,
-                LAUNCHBOX_METADATA_STORE.build() as writer,
-            ):
-                file_list = z.namelist()
-                update_stats.update(processed=0, total=len(file_list))
+        # A failure writing the store itself is raised as is, not as an archive one.
+        with LAUNCHBOX_METADATA_STORE.build() as writer:
+            try:
+                with zipfile.ZipFile(BytesIO(content)) as z:
+                    file_list = z.namelist()
+                    update_stats.update(processed=0, total=len(file_list))
 
-                for processed_files, file in enumerate(file_list, start=1):
-                    importer = ARCHIVE_IMPORTERS.get(file)
-                    if importer is not None:
-                        with z.open(file, "r") as f:
-                            importer(f, writer)
+                    for processed_files, file in enumerate(file_list, start=1):
+                        importer = ARCHIVE_IMPORTERS.get(file)
+                        if importer is not None:
+                            with z.open(file, "r") as f:
+                                importer(f, writer)
 
-                    update_stats.update(processed=processed_files)
+                        update_stats.update(processed=processed_files)
 
-        except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
-            raise RuntimeError("Could not read the LaunchBox metadata archive") from exc
+            except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
+                raise RuntimeError(
+                    "Could not read the LaunchBox metadata archive"
+                ) from exc
 
         log.info("Scheduled launchbox metadata update completed!")
 

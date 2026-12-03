@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -98,6 +99,18 @@ class TestDumpStoreReads:
 
     def test_a_store_never_built_reads_as_none(self, store: DumpStore):
         assert not store.exists()
+        assert store.get("titles", "1") is None
+
+    def test_a_file_that_cannot_be_opened_reads_as_none(
+        self, store: DumpStore, monkeypatch: pytest.MonkeyPatch
+    ):
+        _build(store, {"titles": {"1": SMALL_RECORD}})
+
+        def refuse(*_args: Any, **_kwargs: Any) -> None:
+            raise sqlite3.OperationalError("unable to open database file")
+
+        monkeypatch.setattr(sqlite3, "connect", refuse)
+
         assert store.get("titles", "1") is None
 
     def test_an_unknown_table_is_refused(self, store: DumpStore):

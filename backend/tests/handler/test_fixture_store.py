@@ -69,6 +69,16 @@ def test_the_store_is_built_once_and_named_after_its_sources(
     assert fixture_store.fixture_store() is store
 
 
+def test_a_store_deleted_after_its_build_is_rebuilt_on_read(
+    isolated_fixture_store: Path,
+):
+    fixture_store.fixture_store().path.unlink()
+    with FIXTURE_SOURCES[MAME_TABLE].open() as f:
+        key, value = next(iter(json.load(f).items()))
+
+    assert fixture_get(MAME_TABLE, key) == value
+
+
 def test_changed_sources_get_a_store_of_their_own(
     isolated_fixture_store: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):

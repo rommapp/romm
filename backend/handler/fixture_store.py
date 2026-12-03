@@ -62,4 +62,10 @@ def fixture_store() -> DumpStore:
 
 def fixture_get(table: str, key: str) -> Any:
     """Read one fixture record, or None when the key is not in the index."""
-    return fixture_store().get(table, key)
+    store = fixture_store()
+    if not store.exists():
+        # A tmp cleaner can delete the file long after this process built it.
+        fixture_store.cache_clear()
+        store = fixture_store()
+
+    return store.get(table, key)

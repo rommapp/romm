@@ -98,7 +98,8 @@ server {
     }
 
     # Metadata dumps the backend reads in place; they are not library resources.
-    location ^~ /assets/romm/resources/metadata/ {
+    # Case-insensitive, since the resources volume can be too.
+    location ~* ^/assets/romm/resources/metadata/ {
         return 404;
     }
 

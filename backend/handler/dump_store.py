@@ -135,11 +135,11 @@ class DumpStore:
         if table not in self.tables:
             raise ValueError(f"{self.name} has no table {table!r}")
 
-        conn = self._connection()
-        if conn is None:
-            return None
-
         try:
+            conn = self._connection()
+            if conn is None:
+                return None
+
             row = conn.execute(
                 f"SELECT value FROM {table} WHERE key = ?", (key,)  # nosec B608
             ).fetchone()
@@ -179,14 +179,14 @@ class DumpStore:
         self._drop_abandoned_builds()
 
         tmp_path = self.directory / f".{self.path.name}.{uuid.uuid4().hex}.tmp"
-        conn = sqlite3.connect(tmp_path)
+        # Nothing else opens the file, and locks can fail on a network share.
+        conn = sqlite3.connect(f"{tmp_path.resolve().as_uri()}?nolock=1", uri=True)
         try:
             # A failed build throws its file away, so it needs no journal.
             conn.execute("PRAGMA journal_mode = OFF")
             conn.execute("PRAGMA synchronous = OFF")
-            # A rowid table appends rows densely whatever order the dump lists
-            # keys in, where WITHOUT ROWID splits pages and spills records
-            # over ~1KB onto overflow pages.
+            # A rowid table packs rows densely in any key order; WITHOUT ROWID
+            # splits pages and spills records over ~1KB onto overflow pages.
             for table in self.tables:
                 conn.execute(
                     f"CREATE TABLE {table} (key TEXT PRIMARY KEY, value BLOB NOT NULL)"
