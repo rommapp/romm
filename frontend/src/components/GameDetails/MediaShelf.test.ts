@@ -5,6 +5,7 @@ import { nextTick } from "vue";
 import MediaShelf, {
   type MediaShelfItem,
 } from "@/components/GameDetails/MediaShelf.vue";
+import storeHeartbeat from "@/stores/heartbeat";
 
 vi.mock("vue-i18n");
 
@@ -48,6 +49,32 @@ describe("MediaShelf", () => {
     expect(frame.attributes("loading")).toBe("lazy");
     expect(frame.attributes("credentialless")).toBeDefined();
     expect(wrapper.find("video").exists()).toBe(false);
+  });
+
+  it("builds the embed address from the configured YouTube base URL", () => {
+    setActivePinia(createPinia());
+    storeHeartbeat().value.FRONTEND.YOUTUBE_BASE_URL = "https://yt.example";
+    const wrapper = mountShelf([
+      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
+    ]);
+
+    expect(wrapper.get("iframe").attributes("src")).toBe(
+      "https://yt.example/embed/abc123",
+    );
+  });
+
+  it("reloads a YouTube embed when a local clip starts playing", async () => {
+    setActivePinia(createPinia());
+    const wrapper = mountShelf([
+      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
+      clip,
+    ]);
+    const before = wrapper.get("iframe").element;
+
+    wrapper.get("video").element.dispatchEvent(new Event("play"));
+    await nextTick();
+
+    expect(wrapper.get("iframe").element).not.toBe(before);
   });
 
   it("does not start loading a clip until it is played", () => {

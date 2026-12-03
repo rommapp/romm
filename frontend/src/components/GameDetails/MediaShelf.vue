@@ -36,6 +36,9 @@ const images = computed(() =>
   props.items.filter((item) => !item.isVideo && !item.youtubeId),
 );
 
+// Not in Vue's IframeHTMLAttributes typings yet.
+const embedAttrs = { credentialless: "" } as Record<string, string>;
+
 function youtubeSrc(id: string) {
   return `${heartbeat.value.FRONTEND.YOUTUBE_BASE_URL}/embed/${encodeURIComponent(id)}`;
 }
@@ -69,6 +72,10 @@ const resets = reactive(new Map<string, number>());
 function onClipPlay(event: Event, key: string) {
   const video = event.target as HTMLVideoElement;
   claimMedia(video, () => resets.set(key, (resets.get(key) ?? 0) + 1));
+  // An embed can't report its own playback, so reload them to silence one.
+  for (const item of props.items) {
+    if (item.youtubeId) resets.set(item.key, (resets.get(item.key) ?? 0) + 1);
+  }
   if (video.style.aspectRatio) return;
   const { width, height } = video.getBoundingClientRect();
   // A width held at max-width is the cap, not the poster's shape.
@@ -95,10 +102,11 @@ function onClipPlay(event: Event, key: string) {
         <div class="r-media-shelf__stage">
           <iframe
             v-if="item.youtubeId"
+            :key="`${item.key}:${resets.get(item.key) ?? 0}`"
             class="r-media-shelf__media r-media-shelf__embed"
             :src="youtubeSrc(item.youtubeId)"
             :title="item.label"
-            credentialless
+            v-bind="embedAttrs"
             loading="lazy"
             allow="
               accelerometer;
