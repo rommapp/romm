@@ -27,6 +27,46 @@ def test_redact_filter_masks_the_record_itself() -> None:
     assert record.getMessage() == "Failed: u?api_key=***"
 
 
+def test_redact_filter_keeps_the_template_for_grouping() -> None:
+    error = ValueError("401 for url 'https://x/?api_key=SECRET'")
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "Request %d failed: %s", (7, error), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert record.msg == "Request %d failed: %s"
+    assert record.args == (7, "401 for url 'https://x/?api_key=***'")
+
+
+def test_redact_filter_masks_mapping_args() -> None:
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "Failed: %(url)s", (), None
+    )
+    record.args = {"url": "u?y=SECRET"}
+
+    assert RedactFilter().filter(record)
+    assert record.msg == "Failed: %(url)s"
+    assert record.getMessage() == "Failed: u?y=***"
+
+
+def test_redact_filter_flattens_a_secret_split_across_template_and_args() -> None:
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "u?api_key=%s", ("SECRET",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert (record.msg, record.args) == ("u?api_key=***", None)
+
+
+def test_redact_filter_keeps_a_pprint_message_structured() -> None:
+    payload = {"url": "u?api_key=SECRET"}
+    record = logging.LogRecord("romm", logging.INFO, __file__, 1, payload, (), None)
+    record.pprint = True
+
+    assert RedactFilter().filter(record)
+    assert record.msg is payload
+
+
 def test_redact_filter_leaves_a_clean_record_untouched() -> None:
     record = logging.LogRecord("romm", logging.INFO, __file__, 1, "%s rows", (3,), None)
 

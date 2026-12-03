@@ -1,8 +1,9 @@
 import logging
 import os
 import re
+from collections.abc import Mapping
 from pprint import pformat
-from typing import Final
+from typing import Any, Final
 
 from colorama import Fore, Style, init
 
@@ -104,9 +105,35 @@ class RedactFilter(logging.Filter):
             # A filter that raises reaches the caller, so leave the error for handleError to report.
             return True
         redacted = redact_sensitive(message)
-        if redacted != message:
+        if redacted == message:
+            return True
+        # Keep the template so Sentry still groups the event by it.
+        msg = record.msg if hasattr(record, "pprint") else _redact_part(record.msg)
+        args = _redact_args(record.args)
+        try:
+            kept = (str(msg) % args if args else str(msg)) == redacted
+        except (TypeError, ValueError, KeyError):
+            kept = False
+        if kept:
+            record.msg, record.args = msg, args
+        elif not hasattr(record, "pprint"):
+            # The secret spans the template and an argument, so only the flat text is safe.
             record.msg, record.args = redacted, None
         return True
+
+
+def _redact_part(value: object) -> object:
+    text = str(value)
+    redacted = redact_sensitive(text)
+    return value if redacted == text else redacted
+
+
+def _redact_args(args: Any) -> Any:
+    if isinstance(args, Mapping):
+        return {key: _redact_part(value) for key, value in args.items()}
+    if isinstance(args, tuple):
+        return tuple(_redact_part(value) for value in args)
+    return args
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:
