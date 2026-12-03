@@ -174,6 +174,7 @@ Behaviour worth knowing:
 
 - **A failed startup step exits the container** (`S6_BEHAVIOUR_IF_STAGE2_FAILS=2`). An unreachable database at boot is normal when the daemon's restart policy starts containers before their dependencies, so migrations fail, the container exits non-zero, and the restart policy retries.
 - **A crashed service is restarted on its own**, without taking the rest of the container down. Its leftover children are swept first (`finish`), so a replacement can rebind the port a hard-killed parent's workers were still holding.
+- **Gunicorn imports the app once and forks its workers from it** (`WEB_SERVER_PRELOAD`, on by default), so they share its memory. Importing the app must not open a connection or start a thread, which `tests/test_api_import_is_fork_safe.py` pins, and anything holding a per-process identity is renewed after the fork (`docker/gunicorn/gunicorn.conf.py`, `os.register_at_fork` in `handler/socket_handler.py`).
 - **Shutdown is bounded.** Each service gets `timeout-kill` (10s) before SIGKILL, escalated to the whole process group (`flag-timeout-killpg`). No process can hold PID 1 open indefinitely.
 
 Optional services have no conditional mechanism in `s6-rc`: they start, check their environment variable, and take themselves down with `s6-svc -O` when disabled.
