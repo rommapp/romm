@@ -183,7 +183,7 @@ class UpdateLaunchboxMetadataTask(RemoteFilePullTask):
 
         content = await super().run()
 
-        # A failure writing the store itself is raised as is, not as an archive one.
+        # Only archive errors are wrapped; a failure writing the store keeps its own.
         with LAUNCHBOX_METADATA_STORE.build() as writer:
             try:
                 with zipfile.ZipFile(BytesIO(content)) as z:
