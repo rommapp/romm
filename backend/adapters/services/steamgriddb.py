@@ -23,7 +23,6 @@ from adapters.services.steamgriddb_types import (
 from config import STEAMGRIDDB_API_KEY
 from exceptions.endpoint_exceptions import SGDBInvalidAPIKeyException
 from logger.logger import log
-from utils import get_version
 
 
 class SteamGridDBAuth(httpx2.Auth):
@@ -62,7 +61,6 @@ class SteamGridDBService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 auth=SteamGridDBAuth(),
                 request_timeout=request_timeout,
             )

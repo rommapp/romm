@@ -13,7 +13,6 @@ from adapters.services.steam_types import (
     SteamStoreSearchResponse,
 )
 from logger.logger import log
-from utils import get_version
 from utils.rate_limiter import RateLimiter
 
 # Undocumented, but the storefront starts returning 429 at roughly 200 requests
@@ -60,7 +59,6 @@ class SteamService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 request_timeout=request_timeout,
             )
             res.raise_for_status()
@@ -164,7 +162,6 @@ class SteamService:
             res = await send_request(
                 "HEAD",
                 asset_url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 request_timeout=15,
             )
         except (httpx2.HTTPError, TimeoutError) as exc:

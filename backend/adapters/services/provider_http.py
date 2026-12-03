@@ -11,6 +11,7 @@ import httpx2
 from fastapi import HTTPException, status
 
 from logger.logger import log
+from utils import get_version
 from utils.context import ctx_httpx_client
 from utils.datetime import to_utc
 
@@ -32,19 +33,28 @@ def unavailable(provider: str) -> HTTPException:
 async def send_request(
     method: str, url: str, *, request_timeout: float, **kwargs: Any
 ) -> httpx2.Response:
-    """Send through the shared client, following redirects, with `request_timeout` bounding the whole exchange."""
+    """Send through the shared client as RomM, following redirects, with `request_timeout` bounding the whole exchange."""
     kwargs.setdefault("follow_redirects", True)
+    kwargs["headers"] = {
+        "user-agent": f"RomM/{get_version()}",
+        **kwargs.get("headers", {}),
+    }
     client = ctx_httpx_client.get()
-    # httpx2 times each phase on its own, so a server trickling bytes needs this outer bound.
-    async with asyncio.timeout(request_timeout):
-        try:
+    try:
+        # httpx2 times each phase on its own, so a server trickling bytes needs this outer bound.
+        async with asyncio.timeout(request_timeout):
+            try:
+                return await client.request(
+                    method, url, timeout=request_timeout, **kwargs
+                )
+            except (httpx2.RemoteProtocolError, httpx2.ReadError):
+                if method.upper() not in RESENDABLE_METHODS:
+                    raise
+            # A kept-alive connection can close just as the request goes out.
+            log.debug("Connection to URL=%s dropped. Resending...", url)
             return await client.request(method, url, timeout=request_timeout, **kwargs)
-        except (httpx2.RemoteProtocolError, httpx2.ReadError):
-            if method.upper() not in RESENDABLE_METHODS:
-                raise
-        # A kept-alive connection can close just as the request goes out.
-        log.debug("Connection to URL=%s dropped. Resending...", url)
-        return await client.request(method, url, timeout=request_timeout, **kwargs)
+    except httpx2.TimeoutException as exc:
+        raise TimeoutError(str(exc)) from exc
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -106,14 +116,10 @@ async def send_with_retries[T](
     while True:
         try:
             return await send()
-        # An `asyncio.timeout` raises TimeoutError; httpx2's own timeouts don't
-        # subclass it, so they surface as TimeoutError for the callers.
-        except (TimeoutError, httpx2.TimeoutException) as exc:
+        except TimeoutError:
             failures += 1
             if failures >= attempts:
-                if isinstance(exc, TimeoutError):
-                    raise
-                raise TimeoutError(str(exc)) from exc
+                raise
             log.debug("Request to URL=%s timed out. Retrying...", url)
         except (httpx2.TransportError, httpx2.TooManyRedirects) as exc:
             log.critical(

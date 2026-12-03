@@ -13,7 +13,6 @@ from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import IGDB_CLIENT_ID
 from logger.logger import log
-from utils import get_version
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 from utils.rate_limiter import RateLimiter
@@ -110,10 +109,7 @@ class IGDBService:
                 "POST",
                 url,
                 content=content,
-                headers={
-                    "content-type": "text/plain; charset=utf-8",
-                    "user-agent": f"RomM/{get_version()}",
-                },
+                headers={"content-type": "text/plain; charset=utf-8"},
                 auth=self.auth,
                 request_timeout=request_timeout,
             )

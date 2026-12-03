@@ -17,7 +17,6 @@ from adapters.services.retroachievements_types import (
 )
 from config import RETROACHIEVEMENTS_API_KEY
 from logger.logger import log
-from utils import get_version
 from utils.rate_limiter import RateLimiter
 
 # RetroAchievements does not publish a fixed limit, try to stay
@@ -134,7 +133,6 @@ class RetroAchievementsService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 auth=RetroAchievementsAuth(),
                 request_timeout=request_timeout,
             )

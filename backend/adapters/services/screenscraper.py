@@ -34,7 +34,6 @@ from config import (
 )
 from logger.formatter import redact_sensitive
 from logger.logger import log
-from utils import get_version
 from utils.rate_limiter import ConcurrencyLimiter, RateLimiter
 
 # ScreenScraper answers a refused credential set with a 200 and this marker in the
@@ -358,9 +357,10 @@ def _handle_client_error(
     Args:
         generation: the quota generation the refused request was sent under.
     """
-    if err.response.status_code == http.HTTPStatus.FORBIDDEN:
+    status_code = err.response.status_code
+    if status_code == http.HTTPStatus.FORBIDDEN:
         raise _reject_credentials(url) from err
-    elif err.response.status_code == http.HTTPStatus.UNAUTHORIZED:
+    elif status_code == http.HTTPStatus.UNAUTHORIZED:
         # Both halves come from ScreenScraper's own error table, which gives the
         # closure as the description and the saturation as its cause.
         log.warning(
@@ -368,23 +368,23 @@ def _handle_client_error(
             "it gives server saturation (CPU >60%) as the cause"
         )
         return None
-    elif err.response.status_code == 423:
+    elif status_code == 423:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="ScreenScraper API is currently offline.",
         ) from err
-    elif err.response.status_code == 426:
+    elif status_code == 426:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="ScreenScraper has blacklisted this application version. Please update RomM.",
         ) from err
-    elif err.response.status_code == 430:
+    elif status_code == 430:
         _count_daily_quota_error(generation)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=SS_QUOTA_EXHAUSTED_DETAIL,
         ) from err
-    elif err.response.status_code == 431:
+    elif status_code == 431:
         # This ROM did not match *and* the account has proposed its daily maximum
         # of unknown ROMs for review. Only the first half concerns the scan.
         _note_submission_limit()
@@ -706,7 +706,6 @@ class ScreenScraperService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 auth=ScreenScraperAuth(),
                 request_timeout=request_timeout,
             )

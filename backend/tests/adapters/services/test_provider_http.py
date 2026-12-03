@@ -56,13 +56,8 @@ async def test_a_first_answer_is_returned():
     assert send.await_count == 1
 
 
-@pytest.mark.parametrize(
-    "error",
-    [TimeoutError(), httpx2.ReadTimeout("read timed out")],
-    ids=["total", "socket"],
-)
-async def test_a_timeout_is_retried(error: Exception):
-    result, send = await _send(error, "ok")
+async def test_a_timeout_is_retried():
+    result, send = await _send(TimeoutError(), "ok")
 
     assert result == "ok"
     assert send.await_count == 2
@@ -73,9 +68,17 @@ async def test_the_last_timeout_is_raised():
         await _send(TimeoutError(), TimeoutError())
 
 
-async def test_the_last_httpx_timeout_is_raised_as_a_timeout_error():
-    with pytest.raises(TimeoutError) as exc:
-        await _send(httpx2.ReadTimeout("first"), httpx2.ReadTimeout("last"))
+async def test_send_request_raises_an_httpx_timeout_as_a_timeout_error():
+    def stall(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("read timed out", request=request)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(stall)) as client:
+        token = ctx_httpx_client.set(client)
+        try:
+            with pytest.raises(TimeoutError) as exc:
+                await send_request("GET", "https://provider.test/", request_timeout=5)
+        finally:
+            ctx_httpx_client.reset(token)
 
     assert isinstance(exc.value.__cause__, httpx2.ReadTimeout)
 
@@ -134,6 +137,7 @@ async def test_send_request_uses_the_shared_client():
     assert [(r.method, str(r.url), r.content) for r in seen] == [
         ("POST", "https://provider.test/x", b"body")
     ]
+    assert seen[0].headers["user-agent"].startswith("RomM/")
 
 
 async def _send_through_dropping_server(

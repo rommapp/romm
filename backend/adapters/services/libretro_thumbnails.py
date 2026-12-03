@@ -10,7 +10,6 @@ from adapters.services.libretro_thumbnails_types import LibretroArtType
 from adapters.services.provider_http import send_request
 from handler.redis_handler import async_cache
 from logger.logger import log
-from utils import get_version
 
 LIBRETRO_THUMBNAIL_ROOT = "https://thumbnails.libretro.com"
 LIBRETRO_LISTING_CACHE_KEY = "romm:libretro:listing"
@@ -95,7 +94,6 @@ class LibretroThumbnailsService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 request_timeout=LIBRETRO_LISTING_TIMEOUT,
             )
             res.raise_for_status()
@@ -140,7 +138,6 @@ class LibretroThumbnailsService:
             res = await send_request(
                 "HEAD",
                 str(self.url),
-                headers={"user-agent": f"RomM/{get_version()}"},
                 request_timeout=LIBRETRO_HEAD_TIMEOUT,
             )
             return res.status_code < 500

@@ -16,7 +16,6 @@ from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import MOBYGAMES_API_KEY
 from logger.logger import log
-from utils import get_version
 from utils.rate_limiter import RateLimiter
 
 # MobyGames caps the free/non-commercial tier at 1 request per second.
@@ -63,7 +62,6 @@ class MobyGamesService:
             res = await send_request(
                 "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 auth=MobyGamesAuth(),
                 request_timeout=request_timeout,
             )
