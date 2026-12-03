@@ -1,7 +1,7 @@
 """Gunicorn forks its workers from a master that imported the app, so the import must open nothing."""
 
 import os
-import subprocess  # trunk-ignore(bandit/B404): runs this interpreter with a fixed script
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,7 +30,7 @@ def test_importing_the_api_opens_no_connection_and_starts_no_thread() -> None:
     for name in ("PYTEST_VERSION", "PYTEST_CURRENT_TEST", "SENTRY_DSN"):
         env.pop(name, None)
 
-    result = subprocess.run(  # trunk-ignore(bandit/B603)
+    result = subprocess.run(
         [sys.executable, "-c", REPORT],
         cwd=BACKEND,
         env=env,
