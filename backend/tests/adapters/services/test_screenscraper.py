@@ -82,10 +82,9 @@ def mock_log(monkeypatch):
 
 
 def _session(*responses) -> tuple[AsyncMock, MagicMock]:
-    """A patched shared client answering the given responses in order.
+    """Patch the shared client to answer with the given responses in order.
 
-    A lone response is repeatable; an exception is always raised rather than
-    returned, and a lone one is not repeated.
+    A single response is returned on every call. An exception is raised once.
     """
     session = AsyncMock()
     if len(responses) == 1 and not isinstance(responses[0], BaseException):

@@ -20,7 +20,7 @@ SCRIPTED_ORIGIN: Final = "http://scripted.test"
 def status_error(
     code: int, headers: dict[str, str] | None = None, body: bytes = b""
 ) -> httpx2.HTTPStatusError:
-    """The error `raise_for_status` raises for a `code` answer."""
+    """Build the error that `raise_for_status` raises for a response with status `code`."""
     request = httpx2.Request("GET", f"{SCRIPTED_ORIGIN}/")
     response = httpx2.Response(code, headers=headers, content=body, request=request)
     return httpx2.HTTPStatusError(

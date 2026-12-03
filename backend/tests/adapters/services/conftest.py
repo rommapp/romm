@@ -30,7 +30,7 @@ def disable_metadata_rate_limiters(monkeypatch):
 
 @pytest_asyncio.fixture
 async def real_httpx_client():
-    """Route the shared client to a real one, for the VCR integration tests."""
+    """Make a real httpx2 client the shared client, so VCR can record and replay its requests."""
     async with httpx2.AsyncClient() as client:
         async with set_context_var(ctx_httpx_client, client):
             yield client

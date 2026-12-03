@@ -112,7 +112,7 @@ class LibretroThumbnailsService:
                     cache_key, [], ttl=LIBRETRO_MISSING_LISTING_CACHE_TTL
                 )
             return []
-        # The overall bound raises a bare TimeoutError, not an httpx2 error.
+        # send_request raises every timeout as a bare TimeoutError, not an HTTPError.
         except (httpx2.HTTPError, TimeoutError) as exc:
             log.warning("Libretro listing request failed for URL %s: %s", url, exc)
             return []

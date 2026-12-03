@@ -33,7 +33,7 @@ def unavailable(provider: str) -> HTTPException:
 async def send_request(
     method: str, url: str, *, request_timeout: float, **kwargs: Any
 ) -> httpx2.Response:
-    """Send through the shared client as RomM, following redirects, with `request_timeout` bounding the whole exchange."""
+    """Send a request through the shared client as RomM, following redirects, with `request_timeout` bounding the whole exchange."""
     kwargs.setdefault("follow_redirects", True)
     kwargs["headers"] = {
         "user-agent": f"RomM/{get_version()}",
