@@ -38,11 +38,20 @@ jobs:
   api-types:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Nothing connects to the database; importing the app only needs credentials set.
+    env:
+      ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      DB_HOST: 127.0.0.1
+      DB_USER: unused
+      DB_PASSWD: unused
+      DB_NAME: unused
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Keeps the PR merge commit's first parent, the base the breaking-change report diffs against.
+          fetch-depth: 2
 
       - name: Set up the backend
         uses: ./.github/actions/setup-backend
@@ -50,15 +59,8 @@ jobs:
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
 
-      # Nothing connects to the database; importing the app only needs credentials set.
       - name: Dump the OpenAPI schema
         working-directory: backend
-        env:
-          ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
-          DB_HOST: 127.0.0.1
-          DB_USER: unused
-          DB_PASSWD: unused
-          DB_NAME: unused
         run: |
           mkdir -p "$RUNNER_TEMP/romm" "$RUNNER_TEMP/openapi"
           ROMM_BASE_PATH="$RUNNER_TEMP/romm" uv run python -m tools.dump_openapi "$RUNNER_TEMP/openapi/openapi.json"
@@ -67,22 +69,17 @@ jobs:
       # with the PR's dependencies, so a base that no longer imports under them is skipped.
       - name: Report breaking API changes
         if: github.event_name == 'pull_request'
+        # A download or oasdiff error marks the step failed but still lets the types check run.
+        continue-on-error: true
         # Explicit so pipefail is on and an oasdiff crash before `sed` fails the step.
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OASDIFF_VERSION: 1.41.0
           OASDIFF_SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
-          ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
-          DB_HOST: 127.0.0.1
-          DB_USER: unused
-          DB_PASSWD: unused
-          DB_NAME: unused
         run: |
           base="$RUNNER_TEMP/base"
           mkdir -p "$RUNNER_TEMP/oasdiff" "$RUNNER_TEMP/romm-base"
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git worktree add --detach "$base" "$BASE_SHA"
+          git worktree add --detach "$base" HEAD^1
           if ! (cd "$base/backend" && ROMM_BASE_PATH="$RUNNER_TEMP/romm-base" \
             uv run --no-sync --project "$GITHUB_WORKSPACE" python -m tools.dump_openapi "$RUNNER_TEMP/oasdiff/base.json"); then
             echo "::warning title=Breaking API changes::Could not dump the base branch's OpenAPI schema, so breaking changes were not checked."
