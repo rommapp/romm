@@ -63,6 +63,42 @@ jobs:
           mkdir -p "$RUNNER_TEMP/romm" "$RUNNER_TEMP/openapi"
           ROMM_BASE_PATH="$RUNNER_TEMP/romm" uv run python -m tools.dump_openapi "$RUNNER_TEMP/openapi/openapi.json"
 
+      # Warns without failing, since a break can be intended. The base schema is dumped
+      # with the PR's dependencies, so a base that no longer imports under them is skipped.
+      - name: Report breaking API changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          OASDIFF_VERSION: 1.41.0
+          OASDIFF_SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
+          ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+          DB_HOST: 127.0.0.1
+          DB_USER: unused
+          DB_PASSWD: unused
+          DB_NAME: unused
+        run: |
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$RUNNER_TEMP/oasdiff" "$RUNNER_TEMP/romm-base"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$base" "$BASE_SHA"
+          if ! (cd "$base/backend" && ROMM_BASE_PATH="$RUNNER_TEMP/romm-base" \
+            uv run --no-sync --project "$GITHUB_WORKSPACE" python -m tools.dump_openapi "$RUNNER_TEMP/oasdiff/base.json"); then
+            echo "::warning title=Breaking API changes::Could not dump the base branch's OpenAPI schema, so breaking changes were not checked."
+            exit 0
+          fi
+
+          tarball="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/oasdiff/$tarball" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${tarball}"
+          echo "$OASDIFF_SHA256  $RUNNER_TEMP/oasdiff/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/oasdiff/$tarball" -C "$RUNNER_TEMP/oasdiff" oasdiff
+
+          oasdiff="$RUNNER_TEMP/oasdiff/oasdiff"
+          head_schema="$RUNNER_TEMP/openapi/openapi.json"
+          "$oasdiff" breaking "$RUNNER_TEMP/oasdiff/base.json" "$head_schema" --format githubactions |
+            sed -E 's/^::(error|warning) title=([^,:]+)[^:]*::/::warning title=Breaking API change (\2)::/'
+          "$oasdiff" changelog "$RUNNER_TEMP/oasdiff/base.json" "$head_schema" --format markdown >>"$GITHUB_STEP_SUMMARY"
+
       # Served where `npm run generate` reads it, so the generator flags live in
       # package.json alone.
       - name: Regenerate the types
