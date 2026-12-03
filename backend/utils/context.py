@@ -62,8 +62,10 @@ def create_httpx_client() -> httpx2.Client:
 async def set_context_var(var: ContextVar[_T], value: _T) -> AsyncGenerator[Token[_T]]:
     """Temporarily set a context variables."""
     token = var.set(value)
-    yield token
-    var.reset(token)
+    try:
+        yield token
+    finally:
+        var.reset(token)
 
 
 @asynccontextmanager

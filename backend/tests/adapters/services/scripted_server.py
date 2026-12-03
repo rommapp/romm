@@ -7,7 +7,7 @@ from typing import Any, Final, Literal
 
 import httpx2
 
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 # A float is a delay that outlasts the client's timeout; DISCONNECT drops the
 # connection unanswered; bytes go out as-is.
@@ -66,8 +66,5 @@ async def scripted_server(prefix: str) -> AsyncIterator[tuple[ScriptedServer, st
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(fake.handle)
     ) as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             yield fake, f"{SCRIPTED_ORIGIN}{prefix}"
-        finally:
-            ctx_httpx_client.reset(token)

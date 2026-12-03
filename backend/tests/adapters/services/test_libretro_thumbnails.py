@@ -18,7 +18,7 @@ from adapters.services.libretro_thumbnails import (
 )
 from adapters.services.libretro_thumbnails_types import LibretroArtType
 from handler.redis_handler import async_cache
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 LISTING_BODY = """
 <html><body>
@@ -176,11 +176,8 @@ async def libretro_server(
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(fake.handle)
     ) as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             yield fake, LibretroThumbnailsService(base_url=SCRIPTED_ORIGIN)
-        finally:
-            ctx_httpx_client.reset(token)
 
 
 class TestAgainstAServer:
@@ -272,8 +269,7 @@ class TestAgainstAServer:
     async def test_an_unreachable_server_is_not_reachable(self):
         service = LibretroThumbnailsService(base_url="http://127.0.0.1:9")
         async with httpx2.AsyncClient() as client:
-            token = ctx_httpx_client.set(client)
-            try:
+            async with set_context_var(ctx_httpx_client, client):
                 assert await service.head() is False
                 assert (
                     await service.fetch_listing(
@@ -281,8 +277,6 @@ class TestAgainstAServer:
                     )
                     == []
                 )
-            finally:
-                ctx_httpx_client.reset(token)
 
         key = service._cache_key("Test - Refused", LibretroArtType.BOX_ART)
         assert await async_cache.get(key) is None

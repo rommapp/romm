@@ -14,7 +14,7 @@ from adapters.services.provider_http import (
     send_with_retries,
     unavailable,
 )
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 
 @pytest.fixture(autouse=True)
@@ -89,14 +89,11 @@ async def test_send_request_bounds_the_whole_exchange():
         return httpx2.Response(200)
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(trickle)) as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             with pytest.raises(TimeoutError):
                 await send_request(
                     "GET", "https://provider.test/", request_timeout=0.05
                 )
-        finally:
-            ctx_httpx_client.reset(token)
 
 
 async def test_send_request_follows_redirects():
@@ -106,13 +103,10 @@ async def test_send_request_follows_redirects():
         return httpx2.Response(200, text=request.url.path)
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             res = await send_request(
                 "GET", "https://provider.test/old", request_timeout=5
             )
-        finally:
-            ctx_httpx_client.reset(token)
 
     assert (res.status_code, res.text) == (200, "/new")
 
@@ -125,13 +119,10 @@ async def test_send_request_uses_the_shared_client():
         return httpx2.Response(204)
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             res = await send_request(
                 "POST", "https://provider.test/x", request_timeout=5, content=b"body"
             )
-        finally:
-            ctx_httpx_client.reset(token)
 
     assert res.status_code == 204
     assert [(r.method, str(r.url), r.content) for r in seen] == [

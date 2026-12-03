@@ -17,7 +17,7 @@ from tests.adapters.services.scripted_server import (
 
 from adapters.services import igdb
 from adapters.services.igdb import IGDBService
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 
 class TestIGDBServiceUnit:
@@ -326,11 +326,8 @@ class TestRequestsAgainstAServer:
             )
 
             async with httpx2.AsyncClient() as client:
-                token = ctx_httpx_client.set(client)
-                try:
+                async with set_context_var(ctx_httpx_client, client):
                     with pytest.raises(HTTPException) as exc:
                         await service.list_games(fields=["id"])
-                finally:
-                    ctx_httpx_client.reset(token)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE

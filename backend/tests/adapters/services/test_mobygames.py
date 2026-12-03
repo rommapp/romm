@@ -20,7 +20,7 @@ from tests.adapters.services.scripted_server import (
 from adapters.services import mobygames
 from adapters.services.mobygames import MobyGamesAuth, MobyGamesService
 from adapters.services.mobygames_types import MobyGame
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 INVALID_GAME_ID = 999999
 
@@ -882,11 +882,8 @@ class TestAgainstAServer:
     async def test_an_unreachable_mobygames_is_unavailable(self):
         service = MobyGamesService(base_url="http://127.0.0.1:9/v1")
         async with httpx2.AsyncClient() as client:
-            token = ctx_httpx_client.set(client)
-            try:
+            async with set_context_var(ctx_httpx_client, client):
                 with pytest.raises(HTTPException) as exc:
                     await service.list_groups()
-            finally:
-                ctx_httpx_client.reset(token)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE

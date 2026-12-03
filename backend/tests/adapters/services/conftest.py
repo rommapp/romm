@@ -5,7 +5,7 @@ import pytest
 import pytest_asyncio
 
 from adapters.services.screenscraper import SS_DEFAULT_MAX_THREADS
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 from utils.rate_limiter import ConcurrencyLimiter
 
 
@@ -32,8 +32,5 @@ def disable_metadata_rate_limiters(monkeypatch):
 async def real_httpx_client():
     """Route the shared client to a real one, for the VCR integration tests."""
     async with httpx2.AsyncClient() as client:
-        token = ctx_httpx_client.set(client)
-        try:
+        async with set_context_var(ctx_httpx_client, client):
             yield client
-        finally:
-            ctx_httpx_client.reset(token)
