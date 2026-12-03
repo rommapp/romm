@@ -157,6 +157,11 @@ html[data-bp~="xs"] .r-bottom-nav {
   gap: 0;
 }
 
+/* The primitive's tab blur ignores the glass-bar vars, so reduced motion drops it here. */
+html.r-reduced-motion .r-bottom-nav__group.r-segmented-control--tab {
+  backdrop-filter: var(--r-glass-bar-filter);
+}
+
 .r-bottom-nav__group.r-segmented-control--tab
   :deep(.r-segmented-control__indicator) {
   background: color-mix(
