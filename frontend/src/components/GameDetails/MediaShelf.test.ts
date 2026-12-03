@@ -1,11 +1,9 @@
 import { mount } from "@vue/test-utils";
-import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import MediaShelf, {
   type MediaShelfItem,
 } from "@/components/GameDetails/MediaShelf.vue";
-import storeHeartbeat from "@/stores/heartbeat";
 
 vi.mock("vue-i18n");
 
@@ -36,67 +34,22 @@ function stubLoad() {
 }
 
 describe("MediaShelf", () => {
-  it("renders a YouTube item as a lazy embed through the proxy base URL", () => {
-    setActivePinia(createPinia());
-    const wrapper = mountShelf([
-      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
-    ]);
-    const frame = wrapper.get("iframe");
-
-    expect(frame.attributes("src")).toBe(
-      "https://www.youtube.com/embed/abc123",
-    );
-    expect(frame.attributes("loading")).toBe("lazy");
-    expect(frame.attributes("credentialless")).toBeDefined();
-    expect(wrapper.find("video").exists()).toBe(false);
-  });
-
-  it("builds the embed address from the configured YouTube base URL", () => {
-    setActivePinia(createPinia());
-    const heartbeat = storeHeartbeat();
-    heartbeat.value = {
-      ...heartbeat.value,
-      FRONTEND: {
-        ...heartbeat.value.FRONTEND,
-        YOUTUBE_BASE_URL: "https://yt.example",
+  it("renders a YouTube item as an embed, kept out of the lightbox", () => {
+    const wrapper = mount(MediaShelf, {
+      props: {
+        items: [{ key: "yt", label: "YouTube", url: "", youtubeId: "abc123" }],
+        suspended: true,
       },
-    };
-    const wrapper = mountShelf([
-      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
-    ]);
+      global: { stubs: { RCarousel: true, RIcon: true, YoutubeEmbed: true } },
+    });
+    const embed = wrapper.getComponent({ name: "YoutubeEmbed" });
 
-    expect(wrapper.get("iframe").attributes("src")).toBe(
-      "https://yt.example/embed/abc123",
-    );
-  });
-
-  it("unloads a YouTube embed while the shelf is suspended", async () => {
-    setActivePinia(createPinia());
-    const wrapper = mountShelf([
-      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
-    ]);
-
-    await wrapper.setProps({ suspended: true });
-    expect(wrapper.get("iframe").attributes("src")).toBe("about:blank");
-
-    await wrapper.setProps({ suspended: false });
-    expect(wrapper.get("iframe").attributes("src")).toBe(
-      "https://www.youtube.com/embed/abc123",
-    );
-  });
-
-  it("reloads a YouTube embed when a local clip starts playing", async () => {
-    setActivePinia(createPinia());
-    const wrapper = mountShelf([
-      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
-      clip,
-    ]);
-    const before = wrapper.get("iframe").element;
-
-    wrapper.get("video").element.dispatchEvent(new Event("play"));
-    await nextTick();
-
-    expect(wrapper.get("iframe").element).not.toBe(before);
+    expect(embed.props()).toMatchObject({
+      videoId: "abc123",
+      title: "YouTube",
+      suspended: true,
+    });
+    expect(wrapper.find("button.r-media-shelf__btn").exists()).toBe(false);
   });
 
   it("does not start loading a clip until it is played", () => {

@@ -4,8 +4,8 @@
 import { computed, reactive, ref, type VNode } from "vue";
 import { useI18n } from "vue-i18n";
 import MediaPinButton from "@/components/GameDetails/MediaPinButton.vue";
+import YoutubeEmbed from "@/components/GameDetails/YoutubeEmbed.vue";
 import { RCarousel, RIcon } from "@/lib";
-import storeHeartbeat from "@/stores/heartbeat";
 import { claimMedia, releaseMedia } from "@/utils/releaseMedia";
 
 export type MediaShelfItem = {
@@ -26,24 +26,16 @@ const props = defineProps<{
   captions?: boolean;
   compact?: boolean;
   isPinned?: ((key: string) => boolean) | undefined;
-  /** The shelf sits in a hidden panel; embeds unload so they stop playing. */
+  /** The shelf sits in a hidden panel, so embeds pause. */
   suspended?: boolean;
 }>();
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
 
 const { t } = useI18n();
-const heartbeat = storeHeartbeat();
 
 const images = computed(() =>
   props.items.filter((item) => !item.isVideo && !item.youtubeId),
 );
-
-// Not in Vue's IframeHTMLAttributes typings yet.
-const embedAttrs = { credentialless: "" } as Record<string, string>;
-
-function youtubeSrc(id: string) {
-  return `${heartbeat.value.FRONTEND.YOUTUBE_BASE_URL}/embed/${encodeURIComponent(id)}`;
-}
 
 // Lightbox indexes into the image-only list, so map a clicked card to its
 // position there (videos are skipped).
@@ -74,10 +66,6 @@ const resets = reactive(new Map<string, number>());
 function onClipPlay(event: Event, key: string) {
   const video = event.target as HTMLVideoElement;
   claimMedia(video, () => resets.set(key, (resets.get(key) ?? 0) + 1));
-  // An embed can't report its own playback, so reload them to silence one.
-  for (const item of props.items) {
-    if (item.youtubeId) resets.set(item.key, (resets.get(item.key) ?? 0) + 1);
-  }
   if (video.style.aspectRatio) return;
   const { width, height } = video.getBoundingClientRect();
   // A width held at max-width is the cap, not the poster's shape.
@@ -102,25 +90,11 @@ function onClipPlay(event: Event, key: string) {
     >
       <div class="r-media-shelf__frame">
         <div class="r-media-shelf__stage">
-          <iframe
+          <YoutubeEmbed
             v-if="item.youtubeId"
-            :key="`${item.key}:${resets.get(item.key) ?? 0}`"
-            class="r-media-shelf__media r-media-shelf__embed"
-            :src="suspended ? 'about:blank' : youtubeSrc(item.youtubeId)"
+            :video-id="item.youtubeId"
             :title="item.label"
-            v-bind="embedAttrs"
-            loading="lazy"
-            allow="
-              accelerometer;
-              autoplay;
-              clipboard-write;
-              encrypted-media;
-              gyroscope;
-              picture-in-picture;
-              web-share;
-            "
-            referrerpolicy="strict-origin-when-cross-origin"
-            allowfullscreen
+            :suspended="suspended"
           />
           <!-- Scraped preview clips ship no caption track. -->
           <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
@@ -257,13 +231,6 @@ function onClipPlay(event: Event, key: string) {
 .r-media-shelf__media--video {
   height: var(--art-h);
   aspect-ratio: auto 4 / 3;
-  background: var(--r-color-cover-placeholder);
-}
-
-.r-media-shelf__embed {
-  height: var(--art-h);
-  aspect-ratio: 16 / 9;
-  border: 0;
   background: var(--r-color-cover-placeholder);
 }
 
