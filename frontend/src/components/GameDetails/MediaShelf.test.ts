@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import MediaShelf, {
@@ -34,6 +35,21 @@ function stubLoad() {
 }
 
 describe("MediaShelf", () => {
+  it("renders a YouTube item as a lazy embed through the proxy base URL", () => {
+    setActivePinia(createPinia());
+    const wrapper = mountShelf([
+      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
+    ]);
+    const frame = wrapper.get("iframe");
+
+    expect(frame.attributes("src")).toBe(
+      "https://www.youtube.com/embed/abc123",
+    );
+    expect(frame.attributes("loading")).toBe("lazy");
+    expect(frame.attributes("credentialless")).toBeDefined();
+    expect(wrapper.find("video").exists()).toBe(false);
+  });
+
   it("does not start loading a clip until it is played", () => {
     const wrapper = mountShelf([clip]);
 

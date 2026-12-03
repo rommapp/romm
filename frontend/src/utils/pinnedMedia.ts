@@ -77,7 +77,10 @@ function defaultKeys({
   screenshots,
   artwork,
 }: ReturnType<typeof mediaSources>): string[] {
-  return [...screenshots, ...artwork.filter((entry) => entry.isVideo)]
+  return [
+    ...screenshots,
+    ...artwork.filter((entry) => entry.isVideo || entry.youtubeId),
+  ]
     .map((item) => item.key)
     .slice(0, PINNED_MEDIA_MAX_ITEMS);
 }

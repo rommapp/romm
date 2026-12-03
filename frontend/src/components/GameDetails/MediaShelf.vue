@@ -5,6 +5,7 @@ import { computed, reactive, ref, type VNode } from "vue";
 import { useI18n } from "vue-i18n";
 import MediaPinButton from "@/components/GameDetails/MediaPinButton.vue";
 import { RCarousel, RIcon } from "@/lib";
+import storeHeartbeat from "@/stores/heartbeat";
 import { claimMedia, releaseMedia } from "@/utils/releaseMedia";
 
 export type MediaShelfItem = {
@@ -14,6 +15,8 @@ export type MediaShelfItem = {
   isVideo?: boolean;
   /** Still shown in a clip's box until it plays. */
   poster?: string;
+  /** Renders a YouTube embed instead of an image or clip; `url` is unused. */
+  youtubeId?: string;
 };
 
 defineOptions({ inheritAttrs: false });
@@ -27,8 +30,15 @@ const props = defineProps<{
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
 
 const { t } = useI18n();
+const heartbeat = storeHeartbeat();
 
-const images = computed(() => props.items.filter((item) => !item.isVideo));
+const images = computed(() =>
+  props.items.filter((item) => !item.isVideo && !item.youtubeId),
+);
+
+function youtubeSrc(id: string) {
+  return `${heartbeat.value.FRONTEND.YOUTUBE_BASE_URL}/embed/${encodeURIComponent(id)}`;
+}
 
 // Lightbox indexes into the image-only list, so map a clicked card to its
 // position there (videos are skipped).
@@ -83,10 +93,29 @@ function onClipPlay(event: Event, key: string) {
     >
       <div class="r-media-shelf__frame">
         <div class="r-media-shelf__stage">
+          <iframe
+            v-if="item.youtubeId"
+            class="r-media-shelf__media r-media-shelf__embed"
+            :src="youtubeSrc(item.youtubeId)"
+            :title="item.label"
+            credentialless
+            loading="lazy"
+            allow="
+              accelerometer;
+              autoplay;
+              clipboard-write;
+              encrypted-media;
+              gyroscope;
+              picture-in-picture;
+              web-share;
+            "
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+          />
           <!-- Scraped preview clips ship no caption track. -->
           <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
           <video
-            v-if="item.isVideo"
+            v-else-if="item.isVideo"
             :key="`${item.key}:${resets.get(item.key) ?? 0}`"
             class="r-media-shelf__media r-media-shelf__media--video"
             :src="item.url"
@@ -119,7 +148,11 @@ function onClipPlay(event: Event, key: string) {
         </div>
       </div>
       <figcaption v-if="captions" class="r-media-shelf__caption">
-        <RIcon v-if="item.isVideo" icon="mdi-play-circle-outline" size="13" />
+        <RIcon
+          v-if="item.isVideo || item.youtubeId"
+          icon="mdi-play-circle-outline"
+          size="13"
+        />
         {{ item.label }}
       </figcaption>
     </figure>
@@ -214,6 +247,13 @@ function onClipPlay(event: Event, key: string) {
 .r-media-shelf__media--video {
   height: var(--art-h);
   aspect-ratio: auto 4 / 3;
+  background: var(--r-color-cover-placeholder);
+}
+
+.r-media-shelf__embed {
+  height: var(--art-h);
+  aspect-ratio: 16 / 9;
+  border: 0;
   background: var(--r-color-cover-placeholder);
 }
 
