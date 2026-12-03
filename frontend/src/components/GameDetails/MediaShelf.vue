@@ -26,6 +26,8 @@ const props = defineProps<{
   captions?: boolean;
   compact?: boolean;
   isPinned?: ((key: string) => boolean) | undefined;
+  /** The shelf sits in a hidden panel; embeds unload so they stop playing. */
+  suspended?: boolean;
 }>();
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
 
@@ -104,7 +106,7 @@ function onClipPlay(event: Event, key: string) {
             v-if="item.youtubeId"
             :key="`${item.key}:${resets.get(item.key) ?? 0}`"
             class="r-media-shelf__media r-media-shelf__embed"
-            :src="youtubeSrc(item.youtubeId)"
+            :src="suspended ? 'about:blank' : youtubeSrc(item.youtubeId)"
             :title="item.label"
             v-bind="embedAttrs"
             loading="lazy"

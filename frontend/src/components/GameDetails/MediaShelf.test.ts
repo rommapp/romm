@@ -53,13 +53,35 @@ describe("MediaShelf", () => {
 
   it("builds the embed address from the configured YouTube base URL", () => {
     setActivePinia(createPinia());
-    storeHeartbeat().value.FRONTEND.YOUTUBE_BASE_URL = "https://yt.example";
+    const heartbeat = storeHeartbeat();
+    heartbeat.value = {
+      ...heartbeat.value,
+      FRONTEND: {
+        ...heartbeat.value.FRONTEND,
+        YOUTUBE_BASE_URL: "https://yt.example",
+      },
+    };
     const wrapper = mountShelf([
       { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
     ]);
 
     expect(wrapper.get("iframe").attributes("src")).toBe(
       "https://yt.example/embed/abc123",
+    );
+  });
+
+  it("unloads a YouTube embed while the shelf is suspended", async () => {
+    setActivePinia(createPinia());
+    const wrapper = mountShelf([
+      { key: "yt", label: "YouTube", url: "", youtubeId: "abc123" },
+    ]);
+
+    await wrapper.setProps({ suspended: true });
+    expect(wrapper.get("iframe").attributes("src")).toBe("about:blank");
+
+    await wrapper.setProps({ suspended: false });
+    expect(wrapper.get("iframe").attributes("src")).toBe(
+      "https://www.youtube.com/embed/abc123",
     );
   });
 

@@ -265,7 +265,7 @@ async function deleteSoundtrack(fileId: number) {
         class="r-media__panel"
         v-bind="panelAttrs('artwork')"
       >
-        <ArtworkSubtab :rom="rom" />
+        <ArtworkSubtab :rom="rom" :suspended="subTab !== 'artwork'" />
       </section>
 
       <!-- Soundtrack subtab -->
