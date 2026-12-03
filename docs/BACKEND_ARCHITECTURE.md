@@ -186,7 +186,8 @@ Running with a read-only root filesystem requires `/run` to be mounted **exec**,
 1. alembic upgrade head          # Run database migrations
 2. startup.main()                # Async startup tasks
    ├── Clear stale delayed scans and legacy scheduler keys
-   └── Load fixture caches into Redis (MAME, ScummVM, console serials, known BIOS)
+   ├── Drop metadata stores an older release left, and queue their rebuild
+   └── Build the fixture store (MAME, ScummVM, console serials, known BIOS)
 3. uvicorn.run("main:app")       # Start ASGI server
    └── FastAPI lifespan
        ├── Create aiohttp.ClientSession
@@ -574,7 +575,7 @@ With a secret, a webhook adds `X-RomM-Signature: sha256=<hex HMAC-SHA256 of the 
 
 `adapters/services/` holds one HTTP client per external service (IGDB, MobyGames, ScreenScraper, SteamGridDB, RetroAchievements and others), each wrapping that provider's auth, rate limits and response types. The matching handler in `handler/metadata/` turns its answers into RomM's fields. A provider is active when its keys are set or its `*_API_ENABLED` toggle is on (see `env.template`).
 
-Static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON fixtures under `handler/metadata/fixtures/` and `models/fixtures/` and are loaded into Redis at startup.
+Lookups too large to keep in Redis live in read-only SQLite files (`handler/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/fixture_store.py` builds them into a file under the cache path the first time they are read.
 
 ---
 
@@ -778,7 +779,7 @@ with `skip_title_id_extraction`.
 
 `handler/redis_handler.py` holds a sync client (`redis_client`, decoding responses) for cache queries and session lookups, and an async one (`async_cache`). Tests run against FakeRedis.
 
-Redis holds login sessions, one-time token JTIs, socket and device presence sets, install requests, upload sessions, netplay rooms, the startup fixture indexes and query caches. Each key's prefix and TTL are set where it is written; grep for the prefix to find its owner.
+Redis holds login sessions, one-time token JTIs, socket and device presence sets, install requests, upload sessions, netplay rooms and query caches. Each key's prefix and TTL are set where it is written; grep for the prefix to find its owner.
 
 ---
 
