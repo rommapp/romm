@@ -67,6 +67,8 @@ jobs:
       # with the PR's dependencies, so a base that no longer imports under them is skipped.
       - name: Report breaking API changes
         if: github.event_name == 'pull_request'
+        # Explicit so pipefail is on and an oasdiff crash before `sed` fails the step.
+        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OASDIFF_VERSION: 1.41.0
