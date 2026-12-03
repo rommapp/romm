@@ -1,11 +1,11 @@
-from contextvars import ContextVar
 from unittest.mock import AsyncMock
 
-import aiohttp
+import httpx2
 import pytest
 import pytest_asyncio
 
 from adapters.services.screenscraper import SS_DEFAULT_MAX_THREADS
+from utils.context import ctx_httpx_client
 from utils.rate_limiter import ConcurrencyLimiter
 
 
@@ -29,14 +29,11 @@ def disable_metadata_rate_limiters(monkeypatch):
 
 
 @pytest_asyncio.fixture
-async def mock_ctx_aiohttp_session():
-    """Create a real aiohttp session for integration tests."""
-    session = aiohttp.ClientSession()
-    ctx_aiohttp_session: ContextVar[aiohttp.ClientSession] = ContextVar(
-        "aiohttp_session"
-    )
-    ctx_aiohttp_session.set(session)
-    try:
-        yield ctx_aiohttp_session
-    finally:
-        await session.close()
+async def real_httpx_client():
+    """Route the shared client to a real one, for the VCR integration tests."""
+    async with httpx2.AsyncClient() as client:
+        token = ctx_httpx_client.set(client)
+        try:
+            yield client
+        finally:
+            ctx_httpx_client.reset(token)

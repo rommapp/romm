@@ -5,12 +5,13 @@ import http
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Final
+from typing import Any, Final
 
-import aiohttp
+import httpx2
 from fastapi import HTTPException, status
 
 from logger.logger import log
+from utils.context import ctx_httpx_client
 from utils.datetime import to_utc
 
 RATE_LIMIT_BACKOFF_SECONDS: Final[float] = 2
@@ -24,6 +25,21 @@ def unavailable(provider: str) -> HTTPException:
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail=f"Can't connect to {provider}, check your internet connection",
     )
+
+
+async def send_request(
+    method: str, url: str, *, request_timeout: float, **kwargs: Any
+) -> httpx2.Response:
+    """Send through the shared client, following redirects, with `request_timeout` bounding the whole exchange.
+
+    httpx2 applies a timeout to each phase (connect, each read), so a server that
+    trickles bytes could otherwise hold the request open indefinitely.
+    """
+    kwargs.setdefault("follow_redirects", True)
+    async with asyncio.timeout(request_timeout):
+        return await ctx_httpx_client.get().request(
+            method, url, timeout=request_timeout, **kwargs
+        )
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -44,12 +60,10 @@ def _retry_after_seconds(value: str | None) -> float | None:
 
 
 def _rate_limit_delay(
-    exc: aiohttp.ClientResponseError, backoff: float, rate_limits: int
+    exc: httpx2.HTTPStatusError, backoff: float, rate_limits: int
 ) -> float:
     """The provider's Retry-After when it sends one. Otherwise, a backoff that doubles with each 429."""
-    seconds = _retry_after_seconds(
-        exc.headers.get("Retry-After") if exc.headers else None
-    )
+    seconds = _retry_after_seconds(exc.response.headers.get("Retry-After"))
     if seconds is not None:
         return min(seconds, MAX_RETRY_AFTER_SECONDS)
     return backoff * 2.0 ** (rate_limits - 1)
@@ -63,9 +77,7 @@ async def send_with_retries[T](
     attempts: int = 2,
     rate_limit_attempts: int | None = None,
     backoff: float = RATE_LIMIT_BACKOFF_SECONDS,
-    retry_on_status: (
-        Callable[[aiohttp.ClientResponseError], Awaitable[bool]] | None
-    ) = None,
+    retry_on_status: Callable[[httpx2.HTTPStatusError], Awaitable[bool]] | None = None,
     on_rate_limit: Callable[[float], None] | None = None,
 ) -> T:
     """Send a request, retrying a timeout or a 429 (after its Retry-After or a doubling backoff).
@@ -79,7 +91,7 @@ async def send_with_retries[T](
     Raises:
         HTTPException: A 503 when the provider can't be reached.
         TimeoutError: The last attempt timed out.
-        aiohttp.ClientResponseError: An error status that earns no retry.
+        httpx2.HTTPStatusError: An error status that earns no retry.
     """
     if attempts < 1:
         raise ValueError(f"attempts must be at least 1, got {attempts}")
@@ -89,19 +101,22 @@ async def send_with_retries[T](
     while True:
         try:
             return await send()
-        # A `total` timeout is a bare TimeoutError, not aiohttp's ServerTimeoutError.
-        except TimeoutError:
+        # An `asyncio.timeout` raises TimeoutError; httpx2's own timeouts don't
+        # subclass it, so they surface as TimeoutError for the callers.
+        except (TimeoutError, httpx2.TimeoutException) as exc:
             failures += 1
             if failures >= attempts:
-                raise
+                if isinstance(exc, TimeoutError):
+                    raise
+                raise TimeoutError(str(exc)) from exc
             log.debug("Request to URL=%s timed out. Retrying...", url)
-        except aiohttp.ClientConnectionError as exc:
+        except httpx2.TransportError as exc:
             log.critical(
                 "Connection error: can't connect to %s", provider, exc_info=True
             )
             raise unavailable(provider) from exc
-        except aiohttp.ClientResponseError as exc:
-            if exc.status == http.HTTPStatus.TOO_MANY_REQUESTS:
+        except httpx2.HTTPStatusError as exc:
+            if exc.response.status_code == http.HTTPStatus.TOO_MANY_REQUESTS:
                 rate_limits += 1
                 if rate_limits >= rate_limit_attempts:
                     raise
