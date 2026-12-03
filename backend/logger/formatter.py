@@ -84,7 +84,7 @@ SENSITIVE_KEYS: Final = {
     "y",
 }
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"]*",
+    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
     re.IGNORECASE,
 )
 
@@ -92,6 +92,17 @@ SENSITIVE_KEYS_REGEX: Final = re.compile(
 def redact_sensitive(text: str) -> str:
     """Mask sensitive values (api keys, tokens, …) in a log string."""
     return SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+
+
+class RedactFilter(logging.Filter):
+    """Mask sensitive values in the record itself, before any handler or hook reads it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted = redact_sensitive(message)
+        if redacted != message:
+            record.msg, record.args = redacted, None
+        return True
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:
