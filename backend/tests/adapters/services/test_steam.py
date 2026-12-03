@@ -144,7 +144,7 @@ async def test_request_degrades_when_the_body_is_not_a_mapping(session):
     assert await SteamService().search_apps("portal") == []
 
 
-async def test_request_raises_on_connectionstatus_error(session):
+async def test_request_raises_on_connection_error(session):
     session.request.side_effect = httpx2.ConnectError("refused")
 
     with pytest.raises(HTTPException) as exc_info:

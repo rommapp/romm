@@ -136,6 +136,53 @@ async def test_send_request_uses_the_shared_client():
     ]
 
 
+async def _send_through_dropping_server(
+    method: str, drops: int
+) -> tuple[httpx2.Response | Exception, int]:
+    sent = 0
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        nonlocal sent
+        sent += 1
+        if sent <= drops:
+            raise httpx2.RemoteProtocolError("Server disconnected", request=request)
+        return httpx2.Response(200)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as client:
+        token = ctx_httpx_client.set(client)
+        try:
+            result: httpx2.Response | Exception = await send_request(
+                method, "https://provider.test/x", request_timeout=5
+            )
+        except httpx2.RemoteProtocolError as exc:
+            result = exc
+        finally:
+            ctx_httpx_client.reset(token)
+    return result, sent
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+async def test_send_request_resends_once_when_the_connection_drops(method: str):
+    result, sent = await _send_through_dropping_server(method, drops=1)
+
+    assert isinstance(result, httpx2.Response)
+    assert (result.status_code, sent) == (200, 2)
+
+
+async def test_send_request_raises_a_second_dropped_connection():
+    result, sent = await _send_through_dropping_server("GET", drops=2)
+
+    assert isinstance(result, httpx2.RemoteProtocolError)
+    assert sent == 2
+
+
+async def test_send_request_never_resends_a_post():
+    result, sent = await _send_through_dropping_server("POST", drops=1)
+
+    assert isinstance(result, httpx2.RemoteProtocolError)
+    assert sent == 1
+
+
 async def test_a_rate_limit_backs_off_before_retrying(no_backoff: AsyncMock):
     result, _ = await _send(status_error(429), "ok", backoff=5)
 
@@ -260,6 +307,16 @@ async def test_the_last_rate_limit_is_raised():
 
 async def test_a_lost_connection_is_unavailable_at_once():
     send = AsyncMock(side_effect=httpx2.ConnectError("refused"))
+
+    with pytest.raises(HTTPException) as exc:
+        await send_with_retries(send, provider="Test", url="u")
+
+    assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert send.await_count == 1
+
+
+async def test_a_redirect_loop_is_unavailable_at_once():
+    send = AsyncMock(side_effect=httpx2.TooManyRedirects("Exceeded maximum"))
 
     with pytest.raises(HTTPException) as exc:
         await send_with_retries(send, provider="Test", url="u")

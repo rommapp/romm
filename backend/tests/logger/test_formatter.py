@@ -34,6 +34,15 @@ def test_redact_filter_leaves_a_clean_record_untouched() -> None:
     assert (record.msg, record.args) == ("%s rows", (3,))
 
 
+def test_redact_filter_lets_a_malformed_record_through() -> None:
+    record = logging.LogRecord(
+        "romm", logging.INFO, __file__, 1, "%s and %s", ("only one",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert (record.msg, record.args) == ("%s and %s", ("only one",))
+
+
 def test_the_romm_logger_redacts_before_its_handlers() -> None:
     from logger.logger import log
 

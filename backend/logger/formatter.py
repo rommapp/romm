@@ -98,7 +98,11 @@ class RedactFilter(logging.Filter):
     """Mask sensitive values in the record itself, before any handler or hook reads it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
+        try:
+            message = record.getMessage()
+        except Exception:
+            # Left to the handler's handleError: a logger filter that raises reaches the caller.
+            return True
         redacted = redact_sensitive(message)
         if redacted != message:
             record.msg, record.args = redacted, None

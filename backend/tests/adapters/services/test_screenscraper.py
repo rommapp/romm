@@ -2509,10 +2509,11 @@ class TestAgainstAServer:
         first: Reply,
     ):
         fake, service = ss_server
-        fake.replies["ssinfraInfos.php"] = [first, DISCONNECT]
+        # send_request resends a GET once on a dropped connection.
+        fake.replies["ssinfraInfos.php"] = [first, DISCONNECT, DISCONNECT]
 
         with pytest.raises(HTTPException) as exc:
             await self._infra(service)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-        assert len(fake.requests) == 2
+        assert len(fake.requests) == 3

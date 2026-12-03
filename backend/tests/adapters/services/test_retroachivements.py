@@ -566,7 +566,12 @@ class TestAgainstAServer:
         first: Reply,
     ):
         fake, service = ra_server
-        fake.replies["API_GetAchievementOfTheWeek.php"] = [first, DISCONNECT]
+        # send_request resends a GET once on a dropped connection.
+        fake.replies["API_GetAchievementOfTheWeek.php"] = [
+            first,
+            DISCONNECT,
+            DISCONNECT,
+        ]
 
         with pytest.raises(HTTPException) as exc:
             await service._request(
@@ -577,7 +582,7 @@ class TestAgainstAServer:
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert "connect" in exc.value.detail
-        assert len(fake.requests) == 2
+        assert len(fake.requests) == 3
 
     @pytest.mark.parametrize("retried", [False, True], ids=["first", "retry"])
     async def test_a_reply_that_is_not_json_is_unavailable(

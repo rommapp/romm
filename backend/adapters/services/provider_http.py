@@ -17,6 +17,8 @@ from utils.datetime import to_utc
 RATE_LIMIT_BACKOFF_SECONDS: Final[float] = 2
 # Bounds a provider's Retry-After so one reply can't stall a request for long.
 MAX_RETRY_AFTER_SECONDS: Final[float] = 60
+# Methods safe to resend when the connection drops before an answer arrives.
+RESENDABLE_METHODS: Final = frozenset({"GET", "HEAD"})
 
 
 def unavailable(provider: str) -> HTTPException:
@@ -30,16 +32,19 @@ def unavailable(provider: str) -> HTTPException:
 async def send_request(
     method: str, url: str, *, request_timeout: float, **kwargs: Any
 ) -> httpx2.Response:
-    """Send through the shared client, following redirects, with `request_timeout` bounding the whole exchange.
-
-    httpx2 applies a timeout to each phase (connect, each read), so a server that
-    trickles bytes could otherwise hold the request open indefinitely.
-    """
+    """Send through the shared client, following redirects, with `request_timeout` bounding the whole exchange."""
     kwargs.setdefault("follow_redirects", True)
+    client = ctx_httpx_client.get()
+    # httpx2 times each phase on its own, so a server trickling bytes needs this outer bound.
     async with asyncio.timeout(request_timeout):
-        return await ctx_httpx_client.get().request(
-            method, url, timeout=request_timeout, **kwargs
-        )
+        try:
+            return await client.request(method, url, timeout=request_timeout, **kwargs)
+        except (httpx2.RemoteProtocolError, httpx2.ReadError):
+            if method.upper() not in RESENDABLE_METHODS:
+                raise
+        # A kept-alive connection can close just as the request goes out.
+        log.debug("Connection to URL=%s dropped. Resending...", url)
+        return await client.request(method, url, timeout=request_timeout, **kwargs)
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -110,7 +115,7 @@ async def send_with_retries[T](
                     raise
                 raise TimeoutError(str(exc)) from exc
             log.debug("Request to URL=%s timed out. Retrying...", url)
-        except httpx2.TransportError as exc:
+        except (httpx2.TransportError, httpx2.TooManyRedirects) as exc:
             log.critical(
                 "Connection error: can't connect to %s", provider, exc_info=True
             )
