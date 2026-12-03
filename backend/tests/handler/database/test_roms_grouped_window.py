@@ -163,6 +163,7 @@ FILTER_CASES = {
     "one platform": lambda lib: RomFilterParams(platform_ids=[lib["platform"].id]),
     "now playing": lambda lib: RomFilterParams(statuses=["now_playing"]),
     "hidden": lambda lib: RomFilterParams(statuses=["hidden"]),
+    "fulltext search": lambda lib: RomFilterParams(search_term="usa"),
 }
 
 VISIBILITY_CASES = {

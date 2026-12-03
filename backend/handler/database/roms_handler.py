@@ -1909,11 +1909,12 @@ class DBRomsHandler(DBBaseHandler):
                     )
                 )
             else:
-                query = query.filter(
-                    Rom.id.not_in(
-                        select(group_subquery.c.id).where(group_subquery.c.row_num > 1)
-                    )
-                )
+                # An anti-join, as MariaDB runs a NOT IN over the window as a
+                # rescan per outer row once FULLTEXT drives the query.
+                query = query.outerjoin(
+                    group_subquery,
+                    and_(Rom.id == group_subquery.c.id, group_subquery.c.row_num > 1),
+                ).filter(group_subquery.c.id.is_(None))
 
         if user_id:
             query = query.filter(rom_user_visible)

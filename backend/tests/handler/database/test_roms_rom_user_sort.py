@@ -455,8 +455,12 @@ class TestGroupedRomUserSortQueryShape:
         # group key would disagree with the representative's displayed label.
         assert "group_sort_value" not in sql
         # Outranked versions are excluded, so a ROM without a group passes.
-        assert "NOT IN (SELECT" in sql
-        assert re.search(r"\.row_num > :row_num_\d+\)", sql)
+        assert "NOT IN" not in sql
+        assert re.search(
+            r"\) AS (\w+) ON roms\.id = \1\.id AND \1\.row_num > :row_num_\d+"
+            r"\s+WHERE \1\.id IS NULL",
+            sql,
+        )
         assert order_clause in sql
 
 
