@@ -106,6 +106,7 @@ from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
     ROMS_SEARCH_FULLTEXT_COLUMNS,
+    ROMS_SEARCH_FULLTEXT_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
     exact_collation,
@@ -125,12 +126,14 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
+    force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
     json_array_contains_any,
     json_array_contains_value,
     nulls_last,
     optimizer_hint_on_mysql,
+    straight_join_on_mysql,
 )
 
 from . import sibling_groups
@@ -1942,7 +1945,7 @@ class DBRomsHandler(DBBaseHandler):
         # Materialize only the columns the dedup window needs (not all of
         # Rom, whose JSON metadata blobs make the derived table huge), and
         # drop the carried-over ORDER BY the window doesn't use.
-        base_subquery = (
+        base = (
             query.order_by(None)
             .join(
                 RomSiblingGroup,
@@ -1957,8 +1960,15 @@ class DBRomsHandler(DBBaseHandler):
                 sibling_group_key().label("group_key"),
                 *carry,
             )
-            .subquery()
         )
+        if grouped_only:
+            # Read roms off the narrow index, or MariaDB drives from
+            # rom_sibling_groups and fetches each grouped ROM's wide row.
+            # A search's MATCH needs its FULLTEXT index in the list too.
+            base = force_index_on_mysql(
+                base, Rom, "idx_roms_sibling_cover", ROMS_SEARCH_FULLTEXT_INDEX
+            )
+        base_subquery = base.subquery()
         partition_key = base_subquery.c.group_key
 
         # Only id, the row number and the group sort key flow downstream;
@@ -1999,7 +2009,7 @@ class DBRomsHandler(DBBaseHandler):
                 .label("group_sort_value")
             )
 
-        group_subquery = (
+        window = (
             select(base_subquery.c.id)
             .select_from(base_subquery)
             .outerjoin(
@@ -2007,9 +2017,11 @@ class DBRomsHandler(DBBaseHandler):
                 and_(base_subquery.c.id == RomUser.rom_id, RomUser.user_id == user_id),
             )
             .add_columns(*window_columns)
-            .subquery()
         )
-        return group_subquery
+        if grouped_only:
+            # The base merges into this select, so the join order is set here.
+            window = straight_join_on_mysql(window)
+        return window.subquery()
 
     def _gallery_index_rows(
         self,

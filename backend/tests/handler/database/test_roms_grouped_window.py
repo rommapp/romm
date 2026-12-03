@@ -215,3 +215,14 @@ def test_lone_rom_with_an_unset_rating_sorts_with_the_unrated(
 
     assert ids[: len(rated)] == rated
     assert roms["shadow"].id in ids[len(rated) :]
+
+
+def test_grouped_search_keeps_its_fulltext_index(
+    admin_user: User, library: dict[str, Any]
+):
+    # MariaDB refuses a MATCH when an index hint leaves out the FULLTEXT index.
+    filters = RomFilterParams(search_term="sonic")
+
+    ids = _grouped_ids(admin_user, "name", "asc", filters, UNRESTRICTED)
+
+    assert ids == [library["roms"]["sonic_jpn"].id]
