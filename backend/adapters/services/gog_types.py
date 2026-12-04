@@ -78,7 +78,7 @@ class GogEsrbRating(TypedDict):
     category: GogEsrbCategory
 
 
-class GogAgeRating(TypedDict):
+class GogAgeBoardRating(TypedDict):
     ageRating: int
 
 
@@ -119,8 +119,8 @@ class GogGameEmbedded(TypedDict):
     features: NotRequired[list[GogFeature]]
     series: NotRequired[GogSeries | None]
     esrbRating: NotRequired[GogEsrbRating | None]
-    pegiRating: NotRequired[GogAgeRating | None]
-    uskRating: NotRequired[GogAgeRating | None]
+    pegiRating: NotRequired[GogAgeBoardRating | None]
+    uskRating: NotRequired[GogAgeBoardRating | None]
     localizations: NotRequired[list[GogLocalization]]
     screenshots: NotRequired[list[GogScreenshot]]
 

@@ -32,6 +32,8 @@ from utils.html_text import html_to_text
             "Intro\n\nStory\n\nText",
         ),
         ('<iframe src="https://x"><p>fallback</p></iframe>After', "After"),
+        ('<p>Intro</p><iframe src="https://x" /><p>Story</p>', "Intro\n\nStory"),
+        ('<p>Intro</p><video src="clip.mp4"/><p>Story</p>', "Intro\n\nStory"),
         ("Non&nbsp;breaking", "Non breaking"),
     ],
 )

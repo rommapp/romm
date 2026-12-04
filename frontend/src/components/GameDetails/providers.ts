@@ -19,6 +19,8 @@ export type Provider = {
   url: ((id: string | number, rom: DetailedRom) => string) | null;
 };
 
+const GOG_STORE_URL = /^https:\/\/(www\.)?gog\.com\//;
+
 export const PROVIDERS: Provider[] = [
   {
     key: "igdb_id",
@@ -123,11 +125,14 @@ export const PROVIDERS: Provider[] = [
     name: "GOG",
     color: "var(--r-color-provider-gog)",
     logo: "/assets/scrappers/gog.png",
-    // GOG store pages live at a slug, so the stored store URL links there;
-    // a ROM matched before it was recorded falls back to a title search.
-    url: (_id, rom) =>
-      rom.gog_metadata?.store_url ??
-      `https://www.gog.com/en/games?query=${encodeURIComponent(rom.name ?? "")}`,
+    // GOG store pages live at a slug, so the stored store URL links there. An
+    // editor can rewrite it, so anything but a gog.com page falls back to a search.
+    url: (_id, rom) => {
+      const storeUrl = rom.gog_metadata?.store_url;
+      return storeUrl && GOG_STORE_URL.test(storeUrl)
+        ? storeUrl
+        : `https://www.gog.com/en/games?query=${encodeURIComponent(rom.name ?? "")}`;
+    },
   },
 ];
 

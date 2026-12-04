@@ -9,7 +9,8 @@ Create Date: 2026-12-03 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql
+from utils.age_ratings import compute_min_age
+from utils.database import MIN_AGE_COLUMN, CustomJSON, column_names, is_postgresql
 from utils.roms_columns import (
     DROP_POSTGRES_GOG_AGE_RATINGS_FN,
     ROMS_METADATA_VIEW_COLUMNS,
@@ -66,6 +67,24 @@ _MYSQL_TRIGGERS = {
     "roms_facets_after_update": "AFTER UPDATE",
 }
 
+# (column, key) of each source 0148 rates by, so a downgrade rates without GOG.
+_AGE_SOURCES = (
+    ("manual_metadata", "age_ratings"),
+    ("igdb_metadata", "age_ratings"),
+    ("ss_metadata", "age_ratings"),
+    ("launchbox_metadata", "esrb"),
+    ("steam_metadata", "required_age"),
+)
+_BATCH_SIZE = 1000
+
+_ROMS = sa.table(
+    "roms",
+    sa.column("id", sa.Integer()),
+    sa.column("gog_id", sa.Integer()),
+    sa.column(MIN_AGE_COLUMN, sa.Integer()),
+    *(sa.column(column, CustomJSON()) for column, _ in _AGE_SOURCES),
+)
+
 
 def _rebuild_triggers(pg: bool, mirrored: list[tuple[str, str]]) -> None:
     """Recreate the roms_facets sync triggers over the given column list."""
@@ -101,6 +120,43 @@ END $$
         op.execute(f"CREATE TRIGGER {name} {timing} ON roms\nFOR EACH ROW\n{body}")
 
 
+def _rerate_without_gog(conn: sa.Connection) -> None:
+    """Recompute each GOG-matched ROM's minimum age from the other ratings."""
+    ratings = [_ROMS.c[column][key] for column, key in _AGE_SOURCES]
+    last_id = 0
+    while rows := conn.execute(
+        sa.select(_ROMS.c.id, *ratings)
+        .where(_ROMS.c.gog_id.is_not(None), _ROMS.c.id > last_id)
+        .order_by(_ROMS.c.id)
+        .limit(_BATCH_SIZE)
+    ).all():
+        ages = {
+            rom_id: compute_min_age(
+                {
+                    column: {key: value}
+                    for (column, key), value in zip(_AGE_SOURCES, values, strict=True)
+                }
+            )
+            for rom_id, *values in rows
+        }
+        rated = {rom_id: age for rom_id, age in ages.items() if age is not None}
+        unrated = [rom_id for rom_id, age in ages.items() if age is None]
+        # Separate statements, since an all-NULL CASE types as text on PostgreSQL.
+        if rated:
+            conn.execute(
+                sa.update(_ROMS)
+                .where(_ROMS.c.id.in_(rated))
+                .values({MIN_AGE_COLUMN: sa.case(rated, value=_ROMS.c.id)})
+            )
+        if unrated:
+            conn.execute(
+                sa.update(_ROMS)
+                .where(_ROMS.c.id.in_(unrated))
+                .values({MIN_AGE_COLUMN: None})
+            )
+        last_id = rows[-1][0]
+
+
 def upgrade() -> None:
     conn = op.get_bind()
 
@@ -125,6 +181,7 @@ def downgrade() -> None:
     # collections without GOG; rebuilding a generated column fires none.
     present = column_names(conn, "roms")
     if {"gog_id", "gog_metadata"} <= present:
+        _rerate_without_gog(conn)
         op.execute(
             "UPDATE roms SET gog_id = NULL, gog_metadata = NULL "
             "WHERE gog_id IS NOT NULL OR gog_metadata IS NOT NULL"

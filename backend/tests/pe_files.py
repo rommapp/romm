@@ -55,7 +55,9 @@ def version_block(*tables: dict[str, str]) -> bytes:
     )
 
 
-def _resource_section(resource_type: int, data: bytes) -> bytes:
+def _resource_section(
+    resource_type: int, data: bytes, declared_size: int | None = None
+) -> bytes:
     """A three-level resource tree (type, name, language) over one data entry."""
 
     def directory(entry_id: int, target: int) -> bytes:
@@ -69,7 +71,13 @@ def _resource_section(resource_type: int, data: bytes) -> bytes:
         directory(resource_type, subdirectory | name_dir)
         + directory(1, subdirectory | language_dir)
         + directory(_LANGUAGE_EN_US, data_entry)
-        + struct.pack("<IIII", _SECTION_RVA + data_entry + 16, len(data), 0, 0)
+        + struct.pack(
+            "<IIII",
+            _SECTION_RVA + data_entry + 16,
+            len(data) if declared_size is None else declared_size,
+            0,
+            0,
+        )
         + data
     )
 
@@ -82,6 +90,7 @@ def pe_file(
     resource_type: int = _RT_VERSION,
     with_resources: bool = True,
     trailing_bytes: int = 0,
+    declared_size: int | None = None,
 ) -> bytes:
     """A PE executable whose only section holds a version resource.
 
@@ -92,9 +101,14 @@ def pe_file(
         resource_type: The resource's type ID; anything but 16 hides it.
         with_resources: False leaves the resource directory empty.
         trailing_bytes: Zero bytes appended, standing in for an installer's payload.
+        declared_size: The size the data entry claims, instead of the block's own.
     """
     block = version_block(strings or {}, *extra_tables)
-    section = _resource_section(resource_type, block) if with_resources else b""
+    section = (
+        _resource_section(resource_type, block, declared_size)
+        if with_resources
+        else b""
+    )
 
     optional_size = 224 if magic == PE32_MAGIC else 240
     rva_count_offset = 92 if magic == PE32_MAGIC else 108

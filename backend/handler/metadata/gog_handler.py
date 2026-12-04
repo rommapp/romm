@@ -287,11 +287,7 @@ class GogHandler(MetadataHandler):
         return await self.get_rom_by_id(gog_id)
 
     async def get_matched_roms_by_name(self, search_term: str) -> list[GogRom]:
-        """Candidate list for the manual match flow.
-
-        Built from the catalog search alone, which already carries each cover;
-        applying a match refetches the chosen product by ID.
-        """
+        """Manual match candidates from the catalog search, refetched by ID once one is picked."""
         if not self.is_enabled() or not search_term:
             return []
 
@@ -347,12 +343,16 @@ class GogHandler(MetadataHandler):
     def _find_installer(files: Sequence[RomFile]) -> _Installer | None:
         """The base game's installer: the shallowest one, so DLC folders lose."""
         installers = sorted(
-            (_depth(rom_file), rom_file.file_name, rom_file, match.group(1))
-            for rom_file in files
-            if (
-                match := GOG_WINDOWS_INSTALLER_REGEX.match(rom_file.file_name)
-                or GOG_LINUX_INSTALLER_REGEX.match(rom_file.file_name)
-            )
+            (
+                (_depth(rom_file), rom_file.file_name, rom_file, match.group(1))
+                for rom_file in files
+                if (
+                    match := GOG_WINDOWS_INSTALLER_REGEX.match(rom_file.file_name)
+                    or GOG_LINUX_INSTALLER_REGEX.match(rom_file.file_name)
+                )
+            ),
+            # RomFile has no ordering, so a tie on depth and name keeps file order.
+            key=lambda installer: installer[:2],
         )
         if not installers:
             return None
@@ -376,12 +376,8 @@ class GogHandler(MetadataHandler):
         installer_stem: str,
         products: list[GogCatalogProduct],
     ) -> GogCatalogProduct | None:
-        """The product a title and installer name point at, by the surest signal.
-
-        An exact title wins, then the slug the installer is named after, then a
-        title that differs only by edition. Looser similarity is not used: it
-        scores a sequel (Darkest Dungeon II) as high as the game itself.
-        """
+        """The product an exact title, the installer's slug, or an edition-free title names."""
+        # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
         title_key = self._title_key(title)
         for product in products:
             if self._title_key(product["title"]) == title_key:

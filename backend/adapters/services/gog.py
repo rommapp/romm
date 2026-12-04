@@ -28,19 +28,14 @@ _rate_limiter = RateLimiter(GOG_MAX_REQUESTS_PER_SECOND)
 GOG_CATALOG_URL: Final[str] = "https://catalog.gog.com/v1/catalog"
 GOG_GAMES_URL: Final[str] = "https://api.gog.com/v2/games"
 
-# The catalog misses titles searched with a trademark sign, a colon or a spaced
-# dash, and reads a comma as a separator between filter values. A digit grouping
-# comma is dropped, since the catalog finds "40000" but not "40 000".
+# The catalog misses a title with a trademark sign, colon or spaced dash, and a
+# comma splits filter values. It finds "40000" but not "40 000".
 _UNSEARCHABLE_CHARS: Final = re.compile(r"[™®©,:]|\s[-\u2013\u2014]+(?=\s)")
 _DIGIT_GROUPING_COMMA: Final = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 
 class GogService:
-    """Service to interact with GOG's catalog and product APIs.
-
-    GOG documents neither API, so every failure path degrades to "no result"
-    rather than aborting a scan.
-    """
+    """Client for GOG's undocumented catalog and product APIs, where a failure is no result."""
 
     def __init__(
         self,

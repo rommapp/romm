@@ -18,6 +18,8 @@ _PE32_PLUS_MAGIC: Final[int] = 0x20B
 # The offset of NumberOfRvaAndSizes in the optional header, per format.
 _RVA_COUNT_OFFSETS: Final[dict[int, int]] = {_PE32_MAGIC: 92, _PE32_PLUS_MAGIC: 108}
 _HIGH_BIT: Final[int] = 0x80000000
+# A real version block is a few KB; a corrupt size must not pull in a whole installer.
+_MAX_VERSION_BLOCK_SIZE: Final[int] = 64 * 1024
 
 
 class _MalformedPE(Exception):
@@ -99,6 +101,8 @@ def _version_block(fh: BinaryIO) -> bytes:
         raise _MalformedPE("resource tree too deep")
 
     data_rva, data_size = struct.unpack("<II", _read(fh, root + entry, 8))
+    if data_size > _MAX_VERSION_BLOCK_SIZE:
+        raise _MalformedPE("version block too large")
     return _read(fh, offset_of(data_rva), data_size)
 
 

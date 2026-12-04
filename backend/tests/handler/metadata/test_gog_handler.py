@@ -278,6 +278,18 @@ async def test_get_rom_reads_the_base_game_installer_over_dlc(library: Path):
     service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
 
 
+async def test_get_rom_reads_one_of_two_installers_sharing_a_name(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    english = _write_installer(
+        library, GOG_INSTALLER_STRINGS, file_path=f"{ROM_DIR}/en"
+    )
+    german = _write_installer(library, GOG_INSTALLER_STRINGS, file_path=f"{ROM_DIR}/de")
+
+    rom = await handler.get_rom("Dungeon Keeper 2 (1999)", [english, german])
+
+    assert rom["gog_id"] == 1207658934
+
+
 async def test_get_rom_matches_the_slug_the_installer_is_named_after(library: Path):
     renamed = _product("1207658934", "Dungeon Keeper Gold", "dungeon_keeper_2")
     handler, service = _handler([renamed])

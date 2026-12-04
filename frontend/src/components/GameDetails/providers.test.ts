@@ -29,4 +29,19 @@ describe("GOG provider link", () => {
       "https://www.gog.com/en/games?query=Dungeon%20Keeper%202",
     );
   });
+
+  it.each(["javascript:alert(1)", "https://evil.example/gog.com/", ""])(
+    "searches the store instead of linking %j",
+    (storeUrl) => {
+      const rom = detailedRomFixture({
+        name: "Dungeon Keeper 2",
+        gog_id: 1207658934,
+        gog_metadata: { store_url: storeUrl },
+      });
+
+      expect(gog.url?.(1207658934, rom)).toBe(
+        "https://www.gog.com/en/games?query=Dungeon%20Keeper%202",
+      );
+    },
+  );
 });

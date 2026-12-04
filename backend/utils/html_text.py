@@ -113,6 +113,9 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n\n")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # A self-closed <iframe/> has no content, and no end tag to close a skip.
+        if tag in _SKIP_CONTENT_TAGS:
+            return
         if tag in _KNOWN_TAGS or self._skip_depth:
             self.handle_starttag(tag, attrs)
         else:

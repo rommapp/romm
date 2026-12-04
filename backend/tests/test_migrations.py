@@ -768,8 +768,27 @@ def test_the_gog_revision_reverses_and_replays(platform: Platform):
             "first_release_date": 931305600,
         },
     )
+    also_igdb = make_rom(
+        platform,
+        "Dungeon Keeper",
+        gog_id=1207658934,
+        gog_metadata={"age_ratings": [{"category": "PEGI", "rating": "16"}]},
+        igdb_metadata={"age_ratings": [{"category": "PEGI", "rating": "7"}]},
+    )
+
+    def min_ages(
+        connection: sa.Connection, table: str, key: str
+    ) -> dict[int, int | None]:
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, min_age FROM {table} WHERE {key} IN (:a, :b)"
+            ),  # nosec B608
+            {"a": rom.id, "b": also_igdb.id},
+        )
+        return dict(rows.all())
 
     with sync_engine.begin() as connection:
+        assert min_ages(connection, "roms", "id") == {rom.id: 12, also_igdb.id: 16}
         assert _generated_values(connection, rom.id) == {
             **_GOG_FED_VALUES,
             "generated_first_release_date": 931305600000,
@@ -789,6 +808,12 @@ def test_the_gog_revision_reverses_and_replays(platform: Platform):
             )
             # The triggers re-mirrored the row as its GOG data went.
             assert _facet_genres(connection, rom.id) == []
+            # Only the other providers' ratings set an age once GOG is gone.
+            for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
+                assert min_ages(connection, table, key) == {
+                    rom.id: None,
+                    also_igdb.id: 7,
+                }
             migration.downgrade()
 
             migration.upgrade()

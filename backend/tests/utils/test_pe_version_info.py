@@ -61,6 +61,26 @@ def test_reads_only_the_headers_of_a_large_installer(
     assert _CountingReader.bytes_read < 4096
 
 
+def test_ignores_a_version_block_claiming_a_huge_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = _write(
+        tmp_path,
+        pe_file(
+            GOG_STRINGS,
+            trailing_bytes=8 * 1024 * 1024,
+            declared_size=8 * 1024 * 1024,
+        ),
+    )
+    monkeypatch.setattr(
+        Path, "open", lambda self, mode: _CountingReader(io.FileIO(self, mode))
+    )
+    _CountingReader.bytes_read = 0
+
+    assert read_version_strings(path) == {}
+    assert _CountingReader.bytes_read < 4096
+
+
 @pytest.mark.parametrize(
     "data",
     [
