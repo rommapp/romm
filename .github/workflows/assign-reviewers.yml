@@ -1,8 +1,7 @@
 name: Assign Reviewers
 
-# Requests reviews from the owners that owners.yaml names for a PR's changes.
-# pull_request_target is safe here: the job checks out only the default branch,
-# never the PR's code, and reads the PR's file list through the API.
+# Requests reviews from the owners.yaml owners of a PR's changes. pull_request_target is
+# safe here: the job runs only default-branch code and reads the PR's files through the API.
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, ready_for_review]
