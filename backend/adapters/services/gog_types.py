@@ -109,6 +109,12 @@ class GogScreenshot(TypedDict):
     _links: GogScreenshotLinks
 
 
+class GogVideo(TypedDict):
+    # "youtube" for every video seen so far.
+    provider: str
+    videoId: str
+
+
 class GogGameEmbedded(TypedDict):
     product: GogProduct
     # "GAME", "PACK" or "DLC".
@@ -123,6 +129,7 @@ class GogGameEmbedded(TypedDict):
     uskRating: NotRequired[GogAgeBoardRating | None]
     localizations: NotRequired[list[GogLocalization]]
     screenshots: NotRequired[list[GogScreenshot]]
+    videos: NotRequired[list[GogVideo]]
 
 
 class GogGameLinks(TypedDict):

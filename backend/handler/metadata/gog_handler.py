@@ -98,6 +98,7 @@ class GogMetadata(TypedDict):
     developers: NotRequired[list[str]]
     game_modes: NotRequired[list[str]]
     age_ratings: NotRequired[list[GogAgeRating]]
+    youtube_video_id: NotRequired[str]
     # GOG-specific extras.
     features: NotRequired[list[str]]
     store_url: NotRequired[str]
@@ -200,6 +201,17 @@ def extract_gog_metadata(game: GogGame) -> GogMetadata:
             )
     if age_ratings:
         metadata["age_ratings"] = age_ratings
+
+    youtube_video_id = next(
+        (
+            video["videoId"]
+            for video in embedded.get("videos", [])
+            if video.get("provider") == "youtube" and video.get("videoId")
+        ),
+        None,
+    )
+    if youtube_video_id:
+        metadata["youtube_video_id"] = youtube_video_id
 
     store = game["_links"].get("store")
     if store and store["href"]:

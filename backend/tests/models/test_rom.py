@@ -249,6 +249,16 @@ def test_youtube_video_id_falls_through_to_the_next_valid_source(rom: Rom):
     assert rom.youtube_video_id == "ugPZnsRHUkc"
 
 
+def test_youtube_video_id_reads_gog_after_the_other_providers(rom: Rom):
+    rom.gog_metadata = {"youtube_video_id": "CXRVmtkX7Pc"}
+
+    assert rom.youtube_video_id == "CXRVmtkX7Pc"
+
+    rom.igdb_metadata = {"youtube_video_id": "ugPZnsRHUkc"}
+
+    assert rom.youtube_video_id == "ugPZnsRHUkc"
+
+
 class TestFullPathHash:
     """The digest the unique index reads, since fs_path plus fs_name is 5804
     bytes of utf8mb4 and InnoDB caps a key at 3072."""

@@ -56,6 +56,10 @@ DUNGEON_KEEPER_2: GogGame = {
         "esrbRating": {"category": {"id": 15, "name": "Teen"}},
         "pegiRating": {"ageRating": 16},
         "uskRating": None,
+        "videos": [
+            {"provider": "vimeo", "videoId": "76979871"},
+            {"provider": "youtube", "videoId": "CXRVmtkX7Pc"},
+        ],
         "screenshots": [
             {
                 "_links": {
@@ -178,6 +182,7 @@ class TestExtractMetadata:
                 {"category": "ESRB", "rating": "T"},
                 {"category": "PEGI", "rating": "16"},
             ],
+            "youtube_video_id": "CXRVmtkX7Pc",
             "store_url": "https://www.gog.com/en/game/dungeon_keeper_2",
         }
 

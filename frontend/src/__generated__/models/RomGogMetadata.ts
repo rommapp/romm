@@ -12,6 +12,7 @@ export type RomGogMetadata = {
     developers?: Array<string>;
     game_modes?: Array<string>;
     age_ratings?: Array<GogAgeRating>;
+    youtube_video_id?: string;
     features?: Array<string>;
     store_url?: string;
 };

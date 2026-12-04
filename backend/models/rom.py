@@ -1407,6 +1407,7 @@ class Rom(BaseModel):
             self.launchbox_metadata,
             self.demozoo_metadata,
             self.pouet_metadata,
+            self.gog_metadata,
         ):
             video_id = valid_youtube_id(blob.get("youtube_video_id")) if blob else None
             if video_id:
