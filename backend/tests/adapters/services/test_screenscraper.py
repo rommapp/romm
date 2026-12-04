@@ -963,6 +963,13 @@ class TestScreenScraperServiceIntegration:
         """Create a ScreenScraperService instance for integration testing."""
         return ScreenScraperService()
 
+    @pytest.fixture(autouse=True)
+    def dev_credentials(self, monkeypatch):
+        """Send developer credentials, as the cassettes were recorded with them."""
+        # VCR drops a blank `devid=` when matching, so unset credentials never match.
+        monkeypatch.setattr(ss_module, "SCREENSCRAPER_DEV_ID", "devid")
+        monkeypatch.setattr(ss_module, "SCREENSCRAPER_DEV_PASSWORD", "devpassword")
+
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_game_info_by_crc_real_api(self, service, real_httpx_client):
