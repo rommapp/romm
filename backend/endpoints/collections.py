@@ -351,7 +351,11 @@ def get_collections(
 ) -> list[CollectionSchema]:
     """List the caller's collections and other users' public collections."""
 
-    collections = db_collection_handler.get_collections(updated_after=updated_after)
+    collections = db_collection_handler.get_collections(
+        updated_after=updated_after,
+        user_id=request.user.id,
+        visibility=get_rom_visibility_filter(request),
+    )
 
     return _hide_collection_roms(
         CollectionSchema.for_user(request.user.id, collections), request

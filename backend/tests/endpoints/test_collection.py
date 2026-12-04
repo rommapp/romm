@@ -4,13 +4,20 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import status
+from tests.factories import make_rom
 from tests.utils.test_images import jxl_image_bytes
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 from handler.auth.base_handler import oauth_handler
 from handler.database import db_collection_handler
 from handler.filesystem.resources_handler import FSResourcesHandler
-from models.collection import COLLECTION_NAME_MAX_LENGTH, Collection, SmartCollection
+from models.collection import (
+    COLLECTION_NAME_MAX_LENGTH,
+    MAX_COLLECTION_COVERS,
+    Collection,
+    SmartCollection,
+)
+from models.platform import Platform
 from models.rom import Rom
 from models.user import User
 
@@ -254,6 +261,33 @@ class TestGetCollections:
         assert response.status_code == status.HTTP_200_OK
         ids = [c["id"] for c in response.json()]
         assert public_col.id in ids
+
+    def test_lists_every_member_but_caps_the_covers(
+        self, client, access_token: str, admin_user: User, platform: Platform
+    ):
+        roms = [
+            make_rom(
+                platform,
+                f"capped_{index}",
+                path_cover_s=f"cover_{index}.png",
+                path_cover_l=f"cover_{index}.png",
+            )
+            for index in range(MAX_COLLECTION_COVERS + 4)
+        ]
+        many = db_collection_handler.add_collection(
+            Collection(name="Many", description="", user_id=admin_user.id)
+        )
+        db_collection_handler.add_roms_to_collection(many.id, [r.id for r in roms])
+
+        response = client.get(
+            "/api/collections", headers={"Authorization": f"Bearer {access_token}"}
+        )
+
+        item = next(c for c in response.json() if c["id"] == many.id)
+        assert sorted(item["rom_ids"]) == sorted(r.id for r in roms)
+        assert item["rom_count"] == len(roms)
+        assert len(item["path_covers_small"]) == MAX_COLLECTION_COVERS
+        assert len(item["path_covers_large"]) == MAX_COLLECTION_COVERS
 
     def test_empty_when_no_collections(self, client, access_token: str):
         response = client.get(

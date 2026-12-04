@@ -18,11 +18,17 @@ if TYPE_CHECKING:
 
 COLLECTION_NAME_MAX_LENGTH = 400
 
+# The covers a collection list carries; callers render a handful.
+MAX_COLLECTION_COVERS = 5
+
 
 class Collection(BaseModel):
     __tablename__ = "collections"
 
     __table_args__ = (Index("ix_collections_updated_at", "updated_at"),)
+
+    # The loaded_* attributes below are plain attributes, not columns.
+    __allow_unmapped__ = True
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
@@ -47,17 +53,26 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
+    # Filled by the collections list so it never loads every member row (each a
+    # wide `roms` row) just for ids and a handful of covers. When unset, the
+    # properties below read `roms`.
+    loaded_rom_ids: list[int] | None = None
+    loaded_covers_small: list[str] | None = None
+    loaded_covers_large: list[str] | None = None
+
     @property
     def owner_username(self) -> str:
         return self.user.username
 
     @property
     def rom_ids(self) -> list[int]:
+        if self.loaded_rom_ids is not None:
+            return self.loaded_rom_ids
         return [r.id for r in self.roms]
 
     @property
     def rom_count(self) -> int:
-        return len(self.roms)
+        return len(self.rom_ids)
 
     @property
     def fs_resources_path(self) -> str:
@@ -81,18 +96,26 @@ class Collection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
+        covers = (
+            self.loaded_covers_small
+            if self.loaded_covers_small is not None
+            else [r.path_cover_s for r in self.roms if r.path_cover_s]
+        )
         return [
-            f"{FRONTEND_RESOURCES_PATH}/{r.path_cover_s}?ts={self.updated_at}"
-            for r in self.roms
-            if r.path_cover_s
+            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
+            for cover in covers
         ]
 
     @property
     def path_covers_large(self) -> list[str]:
+        covers = (
+            self.loaded_covers_large
+            if self.loaded_covers_large is not None
+            else [r.path_cover_l for r in self.roms if r.path_cover_l]
+        )
         return [
-            f"{FRONTEND_RESOURCES_PATH}/{r.path_cover_l}?ts={self.updated_at}"
-            for r in self.roms
-            if r.path_cover_l
+            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
+            for cover in covers
         ]
 
     def __repr__(self) -> str:
@@ -213,7 +236,7 @@ class VirtualCollection(BaseModel):
     )
 
 
-SMART_COLLECTION_MAX_COVERS = 5
+SMART_COLLECTION_MAX_COVERS = MAX_COLLECTION_COVERS
 
 
 class SmartCollection(BaseModel):

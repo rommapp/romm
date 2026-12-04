@@ -1,11 +1,14 @@
 from typing import Any
 
+import pytest
+from sqlalchemy.exc import InvalidRequestError
 from tests.factories import make_rom
 
+from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.collections_handler import MAX_VIRTUAL_COLLECTION_COVERS
 from handler.database.rom_filters import RomFilterParams
-from models.collection import Collection, SmartCollection
+from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
@@ -362,3 +365,94 @@ def test_stored_criteria_drops_nested_smart_collection_id(
 
     assert criteria.smart_collection_id is None
     assert criteria.matched is True
+
+
+def _shelf(owner: User, roms: list[Rom], name: str = "Shelf", is_public: bool = False):
+    collection = db_collection_handler.add_collection(
+        Collection(name=name, description="", user_id=owner.id, is_public=is_public)
+    )
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom.id for rom in roms]
+    )
+    return collection
+
+
+def _listed(collection: Collection, **kwargs: Any) -> Collection:
+    return next(
+        c
+        for c in db_collection_handler.get_collections(**kwargs)
+        if c.id == collection.id
+    )
+
+
+def _cover_names(urls: list[str]) -> list[str]:
+    return [url.split("?")[0].rsplit("/", 1)[-1] for url in urls]
+
+
+def test_the_collections_list_keeps_every_member_id_and_caps_the_covers(
+    platform: Platform, admin_user: User
+):
+    roms = [
+        _add_rom(platform, index, {}, cover=f"cover_{index}.png")
+        for index in range(MAX_COLLECTION_COVERS + 3)
+    ]
+
+    listed = _listed(_shelf(admin_user, roms))
+
+    assert set(listed.rom_ids) == {rom.id for rom in roms}
+    assert listed.rom_count == len(roms)
+    assert len(listed.path_covers_small) == MAX_COLLECTION_COVERS
+    assert len(listed.path_covers_large) == MAX_COLLECTION_COVERS
+
+
+def test_the_collections_list_covers_skip_members_without_one(
+    platform: Platform, admin_user: User
+):
+    bare = [_add_rom(platform, index, {}) for index in range(3)]
+    covered = [
+        _add_rom(platform, 10 + index, {}, cover=f"cover_{index}.png")
+        for index in range(2)
+    ]
+
+    listed = _listed(_shelf(admin_user, bare + covered))
+
+    assert listed.rom_count == 5
+    assert _cover_names(listed.path_covers_small) == ["cover_0.png", "cover_1.png"]
+
+
+def test_the_collections_list_takes_covers_only_from_visible_roms(
+    platform: Platform, admin_user: User
+):
+    roms = [
+        _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(3)
+    ]
+    visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({roms[0].id}))
+
+    listed = _listed(_shelf(admin_user, roms), visibility=visibility)
+
+    assert _cover_names(listed.path_covers_small) == ["cover_1.png", "cover_2.png"]
+    # The endpoint drops hidden ids afterwards; the handler lists every member.
+    assert set(listed.rom_ids) == {rom.id for rom in roms}
+
+
+def test_the_collections_list_for_a_user_leaves_out_private_collections_of_others(
+    platform: Platform, admin_user: User, editor_user: User
+):
+    rom = _add_rom(platform, 0, {}, cover="cover_0.png")
+    mine = _shelf(admin_user, [rom], name="Mine")
+    public = _shelf(editor_user, [rom], name="Public", is_public=True)
+    private = _shelf(editor_user, [rom], name="Private")
+
+    ids = {c.id for c in db_collection_handler.get_collections(user_id=admin_user.id)}
+
+    assert {mine.id, public.id} <= ids
+    assert private.id not in ids
+
+
+def test_the_collections_list_never_loads_the_member_rows(
+    platform: Platform, admin_user: User
+):
+    listed = _listed(_shelf(admin_user, [_add_rom(platform, 0, {}, cover="c.png")]))
+
+    with pytest.raises(InvalidRequestError):
+        _ = listed.roms
