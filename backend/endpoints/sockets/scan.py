@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import Counter
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -73,6 +72,11 @@ from handler.redis_handler import (
 )
 from handler.rom_files import loaded_rom_files, refresh_rom_files
 from handler.scan.merge import fs_rom_file_attrs
+from handler.scan.reassociation import (
+    find_missing_rom,
+    find_shared_fs_names,
+    matched_identity,
+)
 from handler.scan.sources import (
     RESCAN_RULES,
     MetadataSource,
@@ -600,17 +604,6 @@ async def _rebuild_rom_files(
 # 3. Create a new ROM entry if it doesn't exist
 # 4. Build the ROM files and calculate the hashes
 # 4. Scan the ROM and update its metadata
-def _reassociation_match(match: Rom, parsed: ParsedRomFiles) -> str:
-    """Name the identity `get_matching_missing_rom` matched, checked in its order."""
-    hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
-    if all(hashes) and (match.crc_hash, match.md5_hash, match.sha1_hash) == hashes:
-        return "file hash"
-    title_id = parsed.identity.title_id
-    if title_id and match.title_id == title_id:
-        return "title id"
-    return "filename"
-
-
 async def _identify_rom(
     platform: Platform,
     fs_rom: FSRom,
@@ -704,16 +697,8 @@ async def _identify_rom(
         rom_attrs["fs_name"] = fs_rom["fs_name"]
         files_built = True
 
-        missing_match = db_rom_handler.get_matching_missing_rom(
-            platform_id=platform.id,
-            crc_hash=parsed_rom_files.crc_hash,
-            md5_hash=parsed_rom_files.md5_hash,
-            sha1_hash=parsed_rom_files.sha1_hash,
-            title_id=parsed_rom_files.identity.title_id,
-            # A filename shared by several discovered files identifies none of them.
-            fs_name=(
-                None if discovered_fs_name in shared_fs_names else discovered_fs_name
-            ),
+        missing_match = find_missing_rom(
+            platform.id, parsed_rom_files, discovered_fs_name, shared_fs_names
         )
         # Files are identified concurrently, so two can match one entry. Only the
         # file whose claim clears the missing flag moves it.
@@ -737,7 +722,7 @@ async def _identify_rom(
             log.info(
                 f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
                 f"{hl(rom.name or rom.fs_name, color=BLUE)} by "
-                f"{_reassociation_match(missing_match, parsed_rom_files)}"
+                f"{matched_identity(missing_match, parsed_rom_files)}"
             )
         else:
             if missing_match is not None:
@@ -1082,10 +1067,7 @@ async def _identify_platform(
     # call below re-syncs and logs, unmarking any entry that got reassociated.
     fs_rom_paths = [f"{rom['fs_path']}/{rom['fs_name']}" for rom in fs_roms]
     db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
-    fs_name_counts = Counter(fs_rom["fs_name"] for fs_rom in fs_roms)
-    shared_fs_names = frozenset(
-        name for name, count in fs_name_counts.items() if count > 1
-    )
+    shared_fs_names = find_shared_fs_names(fs_roms)
 
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)

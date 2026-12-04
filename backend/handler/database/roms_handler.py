@@ -4217,15 +4217,8 @@ class DBRomsHandler(DBBaseHandler):
         fs_name: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
-        """Find a ROM marked missing on a platform that identifies the file.
-
-        Used during scanning to reassociate a renamed or moved file with its
-        existing entry (preserving collections, notes, and assets) instead of
-        creating a duplicate. All three hashes must match; when they match no
-        entry, the binary title id decides, since moving a file into a folder
-        with extra files changes its hashes but not its title id. The exact
-        filename is the last resort, for files that were moved but not renamed,
-        and never claims an entry whose hashes or title id show another file.
+        """Find the missing ROM on a platform that a scanned file matches by all
+        three hashes, then title id, then exact filename.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
@@ -4241,6 +4234,8 @@ class DBRomsHandler(DBBaseHandler):
                 )
             )
         if title_id:
+            # Moving a file into a folder with extra files changes its hashes,
+            # but not its title id.
             identities.append((Rom.title_id == title_id,))
         if fs_name:
             # The plain comparison can use the (platform_id, fs_name) index.
