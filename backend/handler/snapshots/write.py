@@ -125,7 +125,8 @@ class SnapshotWrite:
     rom: Rom
     manifest: Manifest
     channel: ChannelTarget
-    rom_file: RomFile
+    # None for a physical game, which has no file and keys by its name.
+    rom_file: RomFile | None
     # Hides the channel and the parent on a ROM the author may not see.
     visibility: RomVisibilityFilter
     # If left out, the parent is the current the push expects.
@@ -137,6 +138,14 @@ class SnapshotWrite:
     parts: Mapping[str, UploadPart] = field(default_factory=dict)
     # A legacy row, held by no snapshot yet, to hold as the save.
     adopt_save: Save | None = None
+
+    @property
+    def file_key(self) -> FileKey:
+        return FileKey.of_game(self.rom, self.rom_file)
+
+    @property
+    def sigil_features(self) -> int | None:
+        return self.rom_file.sigil_features if self.rom_file else None
 
 
 @dataclass(frozen=True)
@@ -227,7 +236,8 @@ async def _same_save_identity(
     plan.sent_save_identity = await identity_hash(
         await asyncio.to_thread(part_bytes, sent),
         platform_slug=write.rom.platform_slug,
-        features=write.rom_file.sigil_features,
+        features=write.sigil_features,
+        physical=write.rom.is_physical,
     )
     return plan.sent_save_identity == held.save.identity_hash
 
@@ -296,8 +306,10 @@ def _target_channel(write: SnapshotWrite) -> Channel | None:
             raise LabelRequired("a new channel needs a label")
         return None
     _check_visible(channel, write)
-    if not FileKey.of_channel(channel).matches(FileKey.of_file(write.rom_file)):
-        raise FileMismatch("the ROM file does not match the channel's")
+    # A physical game's key is its name, which other platforms' games share.
+    same_platform = channel.platform_id == write.rom.platform_id
+    if not (same_platform and FileKey.of_channel(channel).matches(write.file_key)):
+        raise FileMismatch("the channel belongs to another game")
     return channel
 
 
@@ -513,7 +525,8 @@ async def _store_part(
                 else await identity_hash_of_file(
                     fs_asset_handler.validate_path(path),
                     platform_slug=write.rom.platform_slug,
-                    features=write.rom_file.sigil_features,
+                    features=write.sigil_features,
+                    physical=write.rom.is_physical,
                 )
             ),
             shape=entry.shape,
@@ -677,7 +690,7 @@ def _lock_or_create_channel(
         # Deleted since the plan read it.
         raise NotVisible("channel")
     assert target.label, "the plan refused a new channel with no label"
-    channel = FileKey.of_file(write.rom_file).new_channel(
+    channel = write.file_key.new_channel(
         write.author.id,
         write.rom.id,
         write.rom.platform_id,
