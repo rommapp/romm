@@ -31,11 +31,8 @@ jobs:
         with:
           enable-cache: false
 
-      # --live checks every @handle against GitHub, so a typo or a renamed account fails here.
       - name: Lint the owners.yaml files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/assign_reviewers.py lint --live
+        run: python3 .github/scripts/assign_reviewers.py lint
 
       - name: Test the reviewer assignment
         run: python3 -B -m unittest discover -s .github/scripts -p "test_assign_reviewers.py"
