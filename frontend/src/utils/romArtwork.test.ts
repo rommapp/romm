@@ -283,3 +283,30 @@ describe("resolveRomArtwork (clip posters)", () => {
     ).toBeUndefined();
   });
 });
+
+describe("resolveRomArtwork (YouTube)", () => {
+  it("adds an embed entry from the scraped id", () => {
+    const rom = romWithFiles([], { youtube_video_id: "abc123" });
+    const entry = resolveRomArtwork(rom).find((e) => e.youtubeId);
+
+    expect(entry?.key).toBe("artwork:youtube");
+    expect(entry?.youtubeId).toBe("abc123");
+  });
+
+  it("prefers the manual override over the scraped id", () => {
+    const rom = romWithFiles([], {
+      youtube_video_id: "scraped",
+      manual_metadata: { youtube_video_id: "manual" },
+    });
+
+    expect(resolveRomArtwork(rom).find((e) => e.youtubeId)?.youtubeId).toBe(
+      "manual",
+    );
+  });
+
+  it("adds nothing without an id", () => {
+    expect(resolveRomArtwork(romWithFiles([])).some((e) => e.youtubeId)).toBe(
+      false,
+    );
+  });
+});

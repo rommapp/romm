@@ -78,6 +78,12 @@ describe("defaultPinnedMediaKeys", () => {
     ]);
   });
 
+  it("includes the YouTube embed", () => {
+    const rom = romWithPins(null, { youtube_video_id: "abc123" });
+
+    expect(defaultPinnedMediaKeys(rom)).toContain("artwork:youtube");
+  });
+
   it("caps the selection at the pin limit", () => {
     const rom = romWithPins(null, {
       merged_screenshots: Array.from(

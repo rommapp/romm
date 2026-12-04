@@ -199,5 +199,16 @@ export function resolveRomArtwork(rom: DetailedRom): MediaShelfItem[] {
     });
   }
 
+  const youtubeId =
+    rom.manual_metadata?.youtube_video_id || rom.youtube_video_id;
+  if (youtubeId) {
+    out.push({
+      key: mediaKey.artwork("youtube"),
+      label: i18n.global.t("rom.media-youtube"),
+      url: "",
+      youtubeId,
+    });
+  }
+
   return [...out, ...libraryMedia];
 }
