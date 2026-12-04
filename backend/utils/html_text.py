@@ -64,7 +64,9 @@ _INLINE_TAGS: Final = frozenset(
     }
 )
 _CELL_TAGS: Final = frozenset({"td", "th"})
-_SKIP_CONTENT_TAGS: Final = frozenset({"script", "style"})
+_SKIP_CONTENT_TAGS: Final = frozenset(
+    {"audio", "iframe", "object", "script", "style", "video"}
+)
 _KNOWN_TAGS: Final = (
     _BREAK_TAGS
     | _LINE_TAGS
@@ -88,6 +90,8 @@ class _TextExtractor(HTMLParser):
         self._bullet_pending = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._skip_depth and tag not in _SKIP_CONTENT_TAGS:
+            return
         if tag not in _KNOWN_TAGS:
             # Plain text such as "<Insert Name>" parses as a tag; keep it verbatim.
             self._bullet_pending = False
@@ -109,13 +113,15 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n\n")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _KNOWN_TAGS:
+        if tag in _KNOWN_TAGS or self._skip_depth:
             self.handle_starttag(tag, attrs)
         else:
             self._bullet_pending = False
             self.parts.append(self.get_starttag_text() or "")
 
     def handle_endtag(self, tag: str) -> None:
+        if self._skip_depth and tag not in _SKIP_CONTENT_TAGS:
+            return
         if tag not in _KNOWN_TAGS:
             self.parts.append(f"</{tag}>")
         elif tag in _SKIP_CONTENT_TAGS:

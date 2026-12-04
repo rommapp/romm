@@ -26,6 +26,12 @@ from utils.html_text import html_to_text
             "• Save Hyrule\n\n• Again",
         ),
         ("<script>alert(1)</script>Safe", "Safe"),
+        (
+            '<video muted loop><source src="https://x/clip.mp4" type="video/mp4">'
+            "</video><br>\nIntro<h4>Story</h4>Text",
+            "Intro\n\nStory\n\nText",
+        ),
+        ('<iframe src="https://x"><p>fallback</p></iframe>After', "After"),
         ("Non&nbsp;breaking", "Non breaking"),
     ],
 )
