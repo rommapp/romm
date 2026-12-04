@@ -495,6 +495,7 @@ class RomSchema(BaseModel):
     """The path to the small cover, with a cache-busting timestamp. Empty when there is no cover."""
     path_cover_large: str | None
     """The path to the large cover, with a cache-busting timestamp. Empty when there is no cover."""
+    path_icon: str | None = None
     url_cover: str | None
     """The remote URL the cover was fetched from."""
 

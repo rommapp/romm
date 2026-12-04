@@ -171,6 +171,7 @@ export type SimpleRomSchema = {
      * The path to the large cover, with a cache-busting timestamp. Empty when there is no cover.
      */
     path_cover_large: (string | null);
+    path_icon?: (string | null);
     /**
      * The remote URL the cover was fetched from.
      */

@@ -3091,7 +3091,9 @@ class DBRomsHandler(DBBaseHandler):
         keep_when_unset: frozenset[str] = frozenset()
         if same_content:
             keep_when_unset |= frozenset(SIGIL_FILE_COLUMNS)
-            if scanned.converto_read_at is None:
+            # A failed native-icon read queues the file again instead of
+            # keeping the stale read mark.
+            if scanned.converto_read_at is None and not scanned._native_icon_retry:
                 keep_when_unset |= {"title_id", "title_version", "converto_read_at"}
         _copy_scanned_columns(
             scanned,
