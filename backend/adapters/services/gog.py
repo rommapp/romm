@@ -3,20 +3,21 @@ import json
 import re
 from typing import Final
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 
 from adapters.services.gog_types import (
     GogCatalogProduct,
     GogCatalogResponse,
     GogGame,
 )
-from adapters.services.provider_http import send_with_retries, unavailable
+from adapters.services.provider_http import (
+    send_request,
+    send_with_retries,
+    unavailable,
+)
 from adapters.services.response_validation import parse_response
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import RateLimiter
 
 # GOG publishes no rate limit; a 400-request test run at this pace got no 429.
@@ -48,18 +49,12 @@ class GogService:
     async def _request[T](
         self, url: yarl.URL, tp: type[T], request_timeout: int = 120
     ) -> T | None:
-        aiohttp_session = ctx_aiohttp_session.get()
-
         async def send() -> T | None:
             await _rate_limiter.acquire()
             log.debug("GOG API request: URL=%s, Timeout=%s", url, request_timeout)
-            res = await aiohttp_session.get(
-                str(url),
-                headers={"user-agent": f"RomM/{get_version()}"},
-                timeout=ClientTimeout(total=request_timeout),
-            )
+            res = await send_request("GET", str(url), request_timeout=request_timeout)
             res.raise_for_status()
-            return parse_response(tp, await res.read(), source=f"GOG {url.host}")
+            return parse_response(tp, res.content, source=f"GOG {url.host}")
 
         try:
             return await send_with_retries(
@@ -73,10 +68,11 @@ class GogService:
         except TimeoutError as exc:
             log.error("Request to URL=%s timed out on every attempt", url)
             raise unavailable("GOG") from exc
-        except aiohttp.ClientResponseError as exc:
+        except httpx2.HTTPStatusError as exc:
             # The catalog also answers 400 to some plain queries, a fault on its side.
-            if exc.status in (http.HTTPStatus.NOT_FOUND, http.HTTPStatus.BAD_REQUEST):
-                log.debug("GOG answered %s for URL=%s", exc.status, url)
+            code = exc.response.status_code
+            if code in (http.HTTPStatus.NOT_FOUND, http.HTTPStatus.BAD_REQUEST):
+                log.debug("GOG answered %s for URL=%s", code, url)
                 return None
             log.error(exc)
             raise unavailable("GOG") from exc

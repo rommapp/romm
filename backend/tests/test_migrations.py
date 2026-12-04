@@ -754,8 +754,8 @@ def _facet_genres(connection: sa.Connection, rom_id: int) -> list[str]:
 
 
 def test_the_gog_revision_reverses_and_replays(platform: Platform):
-    """0163 feeds GOG into the generated metadata, and its downgrade takes it out."""
-    migration = _load_migration("0163_add_gog_metadata.py")
+    """0164 feeds GOG into the generated metadata, and its downgrade takes it out."""
+    migration = _load_migration("0164_add_gog_metadata.py")
     rom = make_rom(
         platform,
         "Dungeon Keeper 2",
@@ -1146,7 +1146,7 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
 
 
 def test_the_roms_columns_helper_redefines_a_column_that_predates_gog():
-    """0163 taught the metadata chains to read GOG; an older table is rebuilt."""
+    """0164 taught the metadata chains to read GOG; an older table is rebuilt."""
     with sync_engine.begin() as connection:
         pg = is_postgresql(connection)
         before = _schema_of(connection, "roms")

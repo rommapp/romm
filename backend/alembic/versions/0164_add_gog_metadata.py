@@ -1,7 +1,7 @@
 """Add GOG match id and metadata, and read GOG in the generated metadata columns
 
-Revision ID: 0163_add_gog_metadata
-Revises: 0162_rom_sibling_groups
+Revision ID: 0164_add_gog_metadata
+Revises: 0163_roms_widen_search_indexes
 Create Date: 2026-12-03 00:00:00.000000
 
 """
@@ -22,8 +22,8 @@ from utils.roms_columns import (
 )
 
 # revision identifiers, used by Alembic.
-revision = "0163_add_gog_metadata"
-down_revision = "0162_rom_sibling_groups"
+revision = "0164_add_gog_metadata"
+down_revision = "0163_roms_widen_search_indexes"
 branch_labels = None
 depends_on = None
 

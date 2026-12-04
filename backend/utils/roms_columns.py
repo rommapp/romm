@@ -63,7 +63,7 @@ STEAM_METADATA_COLUMN = "steam_metadata"
 GOG_METADATA_COLUMN = "gog_metadata"
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
-# appended Steam at the lowest precedence, and 0163 GOG after it.
+# appended Steam at the lowest precedence, and 0164 GOG after it.
 STEAM_FED_ARRAY_SOURCES: dict[str, list[str]] = {
     "generated_genres": [
         "manual_metadata",
@@ -136,7 +136,7 @@ _GOG_DATE = (GOG_METADATA_COLUMN, 1000)
 # The providers revisions after 0112 appended to the chains.
 _LATE_SOURCES = (STEAM_METADATA_COLUMN, GOG_METADATA_COLUMN)
 
-# 0098's franchise precedence, which 0163 extends with GOG. Steam has no series.
+# 0098's franchise precedence, which 0164 extends with GOG. Steam has no series.
 _FRANCHISE_SOURCES = [
     "manual_metadata",
     "igdb_metadata",
@@ -192,10 +192,10 @@ INDEXED_GENERATED_COLUMNS = [
     "generated_average_rating",
 ]
 
-# The columns 0123 redefined to read Steam, which 0163 extended with GOG. A
+# The columns 0123 redefined to read Steam, which 0164 extended with GOG. A
 # table still carrying an older expression is rebuilt at the current one.
 STEAM_FED_COLUMNS = [*STEAM_FED_ARRAY_SOURCES, *INDEXED_GENERATED_COLUMNS]
-# The 0098 columns 0163 redefined to read GOG, which Steam does not feed.
+# The 0098 columns 0164 redefined to read GOG, which Steam does not feed.
 GOG_ONLY_FED_COLUMNS = ["generated_franchises", "generated_age_ratings"]
 
 # 0112 added the other two Steam-fed columns; these predate 5.3.0, so this
@@ -521,7 +521,7 @@ def steam_fed_columns(
 
     Args:
         with_gog: Defaults to `with_steam`, since every table that reads Steam
-            reads GOG as well once 0163 has run.
+            reads GOG as well once 0164 has run.
     """
     if with_gog is None:
         with_gog = with_steam
@@ -902,7 +902,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         column for column in generated_columns(pg) if column.name not in present
     ]
     # The engine reports a generated column's expression, so a chain that
-    # predates 0123 or 0163 is recognisable by the provider it does not read yet.
+    # predates 0123 or 0164 is recognisable by the provider it does not read yet.
     outdated = [
         column
         for column in provider_fed_columns(pg, current=True)
