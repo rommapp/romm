@@ -32,7 +32,7 @@ class GogLink(TypedDict):
 
 
 class GogTemplatedLink(TypedDict):
-    # `{formatter}` in the URL picks a size; the image without it is the original.
+    # `{formatter}` in the URL selects a size; the URL without it serves the original.
     href: str
     templated: NotRequired[bool]
     formatters: NotRequired[list[str]]

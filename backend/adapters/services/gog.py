@@ -19,7 +19,7 @@ from utils import get_version
 from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import RateLimiter
 
-# GOG publishes no limit; a 400-request run at this pace drew no 429.
+# GOG publishes no rate limit; a 400-request test run at this pace got no 429.
 GOG_MAX_REQUESTS_PER_SECOND: Final[float] = 2.0
 GOG_MAX_REQUEST_ATTEMPTS: Final[int] = 3
 GOG_RATE_LIMIT_BACKOFF_SECONDS: Final[float] = 5
@@ -90,7 +90,7 @@ class GogService:
 
         Args:
             term: The title to search for.
-            limit: The most products to return.
+            limit: The maximum number of products to return.
 
         Returns:
             The matching products, or an empty list when the search fails.
@@ -124,7 +124,11 @@ class GogService:
 
         product = game.get("_embedded", {}).get("product", {})
         if product.get("id") != product_id:
-            log.debug("GOG answered product %s for %s", product.get("id"), product_id)
+            log.debug(
+                "GOG returned product %s when asked for %s",
+                product.get("id"),
+                product_id,
+            )
             return None
 
         return game

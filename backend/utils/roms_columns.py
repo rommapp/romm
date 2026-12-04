@@ -577,7 +577,7 @@ def gog_fed_columns(pg: bool, *, with_gog: bool) -> list[GeneratedColumn]:
 
 
 def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
-    """Every column a late provider feeds, reading Steam and GOG or neither."""
+    """Every column Steam or GOG feeds, reading both when `current` is true."""
     return [
         *steam_fed_columns(pg, with_steam=current),
         *gog_fed_columns(pg, with_gog=current),

@@ -127,7 +127,7 @@ class CoverResult(TypedDict):
 
 
 def store_cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
-    """A storefront asset in the picker's shape; the flags are SteamGridDB's."""
+    """A storefront asset for the cover picker, with SteamGridDB's fields blank."""
     width, height = size
     return CoverResource(
         thumb=url,

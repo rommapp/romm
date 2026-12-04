@@ -21,7 +21,7 @@ from .base_handler import (
     tag_id_from_filename,
 )
 
-# The Witcher 3: GOG belongs to its publisher, so the product will not go away.
+# The Witcher 3, whose publisher owns GOG, so the product will not go away.
 GOG_HEARTBEAT_PRODUCT_ID: Final[int] = 1207664663
 
 # The CompanyName GOG writes into every offline installer it builds.
@@ -145,7 +145,7 @@ def extract_gog_metadata(game: GogGame) -> GogMetadata:
     embedded = game["_embedded"]
 
     release_date = embedded["product"].get("globalReleaseDate")
-    # The date part alone, so a midnight in a European offset stays on its day.
+    # Keep only the date, so a midnight in a European offset stays on its day.
     timestamp = parse_utc_timestamp((release_date or "")[:10], ("%Y-%m-%d",))
     if timestamp is not None:
         metadata["first_release_date"] = timestamp
@@ -329,7 +329,7 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _installed_id(files: Sequence[RomFile]) -> int | None:
-        """The product ID an installed game's goggame-<id>.info file names."""
+        """The product ID named by an installed game's goggame-<id>.info file."""
         matches = sorted(
             (_depth(rom_file), int(match.group(1)))
             for rom_file in files
@@ -339,7 +339,7 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _find_installer(files: Sequence[RomFile]) -> _Installer | None:
-        """The base game's installer: the shallowest one, so DLC folders lose."""
+        """The base game's installer, the shallowest one, so DLC folders are skipped."""
         installers = sorted(
             (
                 (_depth(rom_file), rom_file.file_name, rom_file, match.group(1))
@@ -358,11 +358,11 @@ class GogHandler(MetadataHandler):
         return _Installer(file=rom_file, stem=stem)
 
     def _title_key(self, title: str) -> str:
-        """A title as compared against store titles."""
+        """A title normalized for comparison against store titles."""
         return self.normalize_search_term(_APOSTROPHES.sub("", title))
 
     def _edition_title(self, title: str) -> str:
-        """A compared title without the edition words trailing it."""
+        """A normalized title with its trailing edition words removed."""
         title = self._title_key(title)
         while (stripped := _EDITION_SUFFIX.sub("", title)) != title:
             title = stripped

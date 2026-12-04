@@ -806,7 +806,7 @@ def test_the_gog_revision_reverses_and_replays(platform: Platform):
                 GOG_METADATA_COLUMN not in expression
                 for expression in _generation_expressions(connection).values()
             )
-            # The triggers re-mirrored the row as its GOG data went.
+            # The triggers re-mirrored the row when its GOG data was cleared.
             assert _facet_genres(connection, rom.id) == []
             # Only the other providers' ratings set an age once GOG is gone.
             for table, key in (("roms", "id"), ("roms_facets", "rom_id")):

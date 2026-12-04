@@ -27,7 +27,7 @@ down_revision = "0162_rom_sibling_groups"
 branch_labels = None
 depends_on = None
 
-# Mirrored into roms_facets by the triggers: 0148's list, in its order.
+# The columns the triggers mirror into roms_facets, as 0148 listed them.
 _MIRRORED_COLUMNS_BEFORE = [
     ("platform_id", "platform_id"),
     ("genres", "generated_genres"),
@@ -177,8 +177,8 @@ def downgrade() -> None:
     conn = op.get_bind()
     pg = is_postgresql(conn)
 
-    # A real write, so the triggers re-mirror roms_facets and the virtual
-    # collections without GOG; rebuilding a generated column fires none.
+    # Clear GOG with a real write so the triggers re-mirror roms_facets and the
+    # virtual collections; rebuilding a generated column fires no trigger.
     present = column_names(conn, "roms")
     if {"gog_id", "gog_metadata"} <= present:
         _rerate_without_gog(conn)

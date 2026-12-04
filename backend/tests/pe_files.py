@@ -102,7 +102,7 @@ def pe_file(
         magic: PE32 or PE32+.
         extra_tables: Further string tables, as other languages would add.
         resource_type: The resource's type ID; anything but 16 hides it.
-        with_resources: False leaves the resource directory empty.
+        with_resources: If False, the resource directory is left empty.
         trailing_bytes: Zero bytes appended, standing in for an installer's payload.
         declared_size: The size the data entry claims, instead of the block's own.
     """
