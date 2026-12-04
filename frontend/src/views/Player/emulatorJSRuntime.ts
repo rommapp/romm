@@ -7,6 +7,7 @@ import {
 } from "@/utils/playerFirmware";
 import { bytesEqual } from "@/utils/saveSync/hash";
 import type { SessionFile } from "@/utils/saveSync/snapshotSession";
+import { ppssppSavesOf } from "./ppssppSaves";
 
 /** Tears the emulator down once, however many owners ask. */
 export function exitEmulatorOnce() {
@@ -252,6 +253,8 @@ export function toArrayBuffer(view: Uint8Array): ArrayBuffer {
  *   SRAM at boot, so a changed save only shows once the core restarts.
  */
 export function loadEmulatorJSSave(save: Uint8Array): boolean {
+  const ppssppSaves = ppssppSavesOf(window.EJS_emulator.gameManager);
+  if (ppssppSaves) return ppssppSaves.write(save);
   const FS = window.EJS_emulator.gameManager.FS;
   const path = window.EJS_emulator.gameManager.getSaveFilePath();
   const paths = path.split("/");

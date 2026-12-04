@@ -17,6 +17,7 @@ import {
   SAVE_SYNC_QUIET_MS,
   writeArrayBuffersAsBytes,
 } from "./emulatorJSRuntime";
+import { adaptPpssppSaves } from "./ppssppSaves";
 
 const STORAGE_KEY = "ejs-7-n64-Test Game-settings";
 
@@ -1006,6 +1007,24 @@ describe("loadEmulatorJSSave", () => {
     bootEmulatorJSSave(new Uint8Array([1, 2]));
 
     expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("hands a PPSSPP save to its save folders, not the save file", () => {
+    const { files, loadSaveFiles } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    Object.assign(emulator.gameManager.FS, {
+      readdir: () => [],
+      stat: () => ({ mode: 0, size: 0, mtime: 0 }),
+      isDir: () => false,
+      rmdir: vi.fn(),
+    });
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(loadEmulatorJSSave(new Uint8Array([1, 2]))).toBe(false);
+    expect(files.has(path)).toBe(false);
+    expect(loadSaveFiles).not.toHaveBeenCalled();
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 });
