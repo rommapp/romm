@@ -308,7 +308,7 @@ def _target_channel(write: SnapshotWrite) -> Channel | None:
     # A physical game's key is its name, which other platforms' games share.
     same_platform = channel.platform_id == write.rom.platform_id
     if not (same_platform and FileKey.of_channel(channel).matches(write.file_key)):
-        raise FileMismatch("the game does not match the channel's")
+        raise FileMismatch("the channel belongs to another game")
     return channel
 
 
