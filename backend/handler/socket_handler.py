@@ -1,4 +1,6 @@
 import asyncio
+import os
+import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Final
@@ -23,6 +25,8 @@ CLIENT_TOKEN_ID_SESSION_KEY: Final = "client_token_id"
 DEVICES_NAMESPACE: Final = "/devices"
 # How often a token socket's tracking is renewed while it stays connected.
 TOKEN_TRACKING_REFRESH_SECONDS: Final = SESSION_MAX_AGE_SECONDS / 2
+# Every signed-in socket joins it, so scan events never reach anonymous sockets.
+AUTHENTICATED_ROOM: Final = "authenticated"
 
 
 def client_token_sockets_key(token_id: int) -> str:
@@ -41,6 +45,22 @@ def raw_client_token_from_handshake(
     if scheme.lower() != "bearer" or not credentials:
         return None
     return credentials.strip()
+
+
+def user_room(user_id: int) -> str:
+    """The room every socket of the user joins on connect."""
+    return f"user:{user_id}"
+
+
+async def emit_to_rooms(
+    emitter: socketio.AsyncServer | socketio.AsyncRedisManager,
+    event: str,
+    payload: Any,
+    rooms: list[str],
+) -> None:
+    # An empty `to` would broadcast to every socket.
+    if rooms:
+        await emitter.emit(event, payload, to=rooms)
 
 
 class SocketHandler:
@@ -77,6 +97,11 @@ class SocketHandler:
 
         return register
 
+    def renew_host_id(self) -> None:
+        """Give a forked process its own pub/sub host ID."""
+        # A manager ignores messages stamped with its own host ID.
+        self.socket_server.manager.host_id = uuid.uuid4().hex
+
     def _login_session_sockets_key(self, session_id: str) -> str:
         # Per channel, since a sid only means something to the server that issued it.
         return f"session_sockets:{self.channel}:{session_id}"
@@ -103,7 +128,7 @@ class SocketHandler:
     ) -> None:
         """Push an event to every open tab of one user, logging a failure."""
         try:
-            await self.write_manager().emit(event, payload, room=f"user:{user_id}")
+            await self.write_manager().emit(event, payload, room=user_room(user_id))
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
 
@@ -308,6 +333,15 @@ socket_handler = SocketHandler(path="/ws/socket.io")
 # Netplay clients may be anonymous guests and name their own rooms, so they must
 # not share a channel where `user:{id}` and `admin` rooms are addressed.
 netplay_socket_handler = SocketHandler(path="/netplay/socket.io", channel="netplay")
+
+
+def _renew_host_ids() -> None:
+    socket_handler.renew_host_id()
+    netplay_socket_handler.renew_host_id()
+
+
+# Gunicorn preloads the app, so every worker is forked with these managers.
+os.register_at_fork(after_in_child=_renew_host_ids)
 
 
 async def close_login_session_sockets(session_ids: Iterable[str]) -> None:

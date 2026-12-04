@@ -2,10 +2,10 @@
 
 Pieces:
 - ``connect`` handler on the main socket server: resolves the session user
-  or client token, joins session users to their own ``user:{id}`` room,
-  and, if they are an admin, also joins the ``admin`` room. Token sockets
-  only get an identity: user rooms carry events their scopes may not cover.
-  It never rejects a connection, so the existing
+  or client token, joins session users to their own ``user:{id}`` room and
+  the ``authenticated`` room, and, if they are an admin, also joins the
+  ``admin`` room. Token sockets only get an identity: user rooms carry events
+  their scopes may not cover. It never rejects a connection, so the existing
   scan/sync sockets keep working for everyone. It also ties the socket to its
   login session, which ``disconnect`` undoes.
 - ``start_log_forwarder``: a single background task (Redis-lock guarded) that
@@ -23,7 +23,7 @@ import socketio
 from config import DISABLE_LOGS_VIEWER
 from endpoints.sockets.activity import activity_on_disconnect, store_authenticated_user
 from handler.redis_handler import async_cache
-from handler.socket_handler import socket_handler
+from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
 from logger.log_stream_handler import LOG_BUFFER_KEY, LOG_CHANNEL
 from logger.logger import log
 from models.user import Role
@@ -58,6 +58,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
             return
 
         await socket_handler.socket_server.enter_room(sid, f"user:{user.id}")
+        await socket_handler.socket_server.enter_room(sid, AUTHENTICATED_ROOM)
         # The log stream stays a browser-session capability: no client-token
         # scope covers it, and device clients have no use for it.
         if not DISABLE_LOGS_VIEWER and user.role == Role.ADMIN:

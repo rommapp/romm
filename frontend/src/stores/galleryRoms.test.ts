@@ -1,4 +1,5 @@
 import { flushPromises } from "@vue/test-utils";
+import axios from "axios";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import storeGalleryFilter from "@/stores/galleryFilter";
@@ -10,11 +11,15 @@ import storeGalleryRoms, {
 } from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import { platformFixture } from "@/utils/platform.fixtures";
+import { romFixture } from "@/utils/rom.fixtures";
 
-const { getRoms } = vi.hoisted(() => ({ getRoms: vi.fn() }));
+const { getRoms, getFilterValues } = vi.hoisted(() => ({
+  getRoms: vi.fn(),
+  getFilterValues: vi.fn(),
+}));
 
 vi.mock("@/services/api/rom", () => ({
-  default: { getRoms },
+  default: { getRoms, getFilterValues },
 }));
 
 interface Deferred {
@@ -37,6 +42,7 @@ function windowResponse(total: number | null = 1000, items: unknown[] = []) {
 describe("galleryRoms windowed fetch", () => {
   beforeEach(() => {
     getRoms.mockReset();
+    getFilterValues.mockReset();
     // Resolve the batched-apply frame yield synchronously so a window's
     // `finally` (which drains the queue) runs without waiting a real frame.
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
@@ -148,13 +154,11 @@ describe("galleryRoms windowed fetch", () => {
 
     await store.fetchInitialMetadata({
       withCharIndex: false,
-      withFilterValues: false,
       withRomIdIndex: false,
     });
 
     const params = getRoms.mock.calls[0]![0];
     expect(params.withCharIndex).toBe(false);
-    expect(params.withFilterValues).toBe(false);
     expect(params.withRomIdIndex).toBe(false);
     // The total still lands: the backend falls back to a plain COUNT when
     // the id index is skipped, and that is all the caller needs to size its
@@ -173,52 +177,231 @@ describe("galleryRoms windowed fetch", () => {
 
     const params = getRoms.mock.calls[0]![0];
     expect(params.withCharIndex).toBeUndefined();
-    expect(params.withFilterValues).toBeUndefined();
     expect(params.withRomIdIndex).toBeUndefined();
     expect(params.withTotal).toBeUndefined();
   });
 
-  it("does not clobber the filter drawer when filter values are skipped", async () => {
-    const galleryFilter = storeGalleryFilter();
-    galleryFilter.setFilterGenres(["RPG", "Shooter"]);
-    // Skipped sidecars come back empty but truthy, which would blank the
-    // drawer if applied.
+  it("fetches the filter values once per scope", async () => {
     getRoms.mockResolvedValue({
-      data: {
-        total: 3,
-        items: [],
-        char_index: {},
-        rom_id_index: [],
-        filter_values: { genres: [], platforms: [] },
-      },
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
     });
+    getFilterValues.mockResolvedValue({
+      data: { genres: ["RPG"], platforms: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
     const store = storeGalleryRoms();
 
-    await store.fetchInitialMetadata({ withFilterValues: false });
+    await store.fetchInitialMetadata();
+    expect(galleryFilter.filterGenres).toEqual([]);
 
-    expect(galleryFilter.filterGenres).toEqual(["RPG", "Shooter"]);
+    await store.fetchFilterValues();
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+    expect(getFilterValues.mock.calls[0]![0]).toMatchObject({
+      searchTerm: null,
+    });
+    expect(galleryFilter.filterGenres).toEqual(["RPG"]);
+
+    // A filter or sort change replaces the result but keeps its scope.
+    store.resultEpoch += 1;
+    await store.fetchFilterValues();
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+
+    store.resultParams = { ...store.resultParams!, searchTerm: "zelda" };
+    await store.fetchFilterValues();
+    expect(getFilterValues).toHaveBeenCalledTimes(2);
+    expect(getFilterValues.mock.calls[1]![0]).toMatchObject({
+      searchTerm: "zelda",
+    });
+  });
+
+  it("empties another scope's lists while the new ones load", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    getFilterValues.mockResolvedValue({
+      data: { genres: ["RPG"], platforms: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
+    const pending = deferred();
+    getFilterValues.mockReturnValue(pending.promise);
+
+    store.resultParams = { ...store.resultParams!, searchTerm: "zelda" };
+    const fetching = store.fetchFilterValues();
+
+    expect(galleryFilter.filterGenres).toEqual([]);
+    pending.resolve({ data: { genres: ["Action"], platforms: [] } });
+    await fetching;
+    expect(galleryFilter.filterGenres).toEqual(["Action"]);
+  });
+
+  it("drops an in-flight fetch for a superseded scope", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    const stale = deferred();
+    const current = deferred();
+    getFilterValues
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(current.promise);
+
+    const first = store.fetchFilterValues();
+    store.resultParams = { ...store.resultParams!, searchTerm: "zelda" };
+    const second = store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(2);
+    expect(getFilterValues.mock.calls[0]![0].signal.aborted).toBe(true);
+    current.resolve({ data: { genres: ["Action"], platforms: [] } });
+    stale.resolve({ data: { genres: ["RPG"], platforms: [] } });
+    await Promise.all([first, second]);
+    expect(galleryFilter.filterGenres).toEqual(["Action"]);
+
+    await store.fetchFilterValues();
+    expect(getFilterValues).toHaveBeenCalledTimes(2);
+  });
+
+  it("flags the filter values as loading until the current scope's request settles", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    const stale = deferred();
+    const current = deferred();
+    getFilterValues
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(current.promise)
+      .mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const first = store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(true);
+    store.resultParams = { ...store.resultParams!, searchTerm: "zelda" };
+    const second = store.fetchFilterValues();
+    stale.resolve({ data: { genres: ["RPG"], platforms: [] } });
+    await first;
+    expect(store.filterValuesLoading).toBe(true);
+
+    current.resolve({ data: { genres: ["Action"], platforms: [] } });
+    await second;
+    expect(store.filterValuesLoading).toBe(false);
+
+    store.resultParams = { ...store.resultParams!, searchTerm: "mario" };
+    await store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(false);
+  });
+
+  it("clears the loading flag when a gallery reset aborts the request", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    getFilterValues.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () =>
+            reject(new axios.CanceledError()),
+          ),
+        ),
+    );
+
+    const fetching = store.fetchFilterValues();
+    expect(store.filterValuesLoading).toBe(true);
+    store.resetGallery();
+    await fetching;
+    expect(store.filterValuesLoading).toBe(false);
+  });
+
+  it("fetches the filter values again after the library changes", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    getFilterValues.mockResolvedValue({
+      data: { genres: ["RPG"], platforms: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
+
+    store.invalidateWindows();
+    await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(2);
+    expect(galleryFilter.filterGenres).toEqual(["RPG"]);
+  });
+
+  it("keeps an in-flight filter values fetch through a refresh of its scope", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    const galleryFilter = storeGalleryFilter();
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    const pending = deferred();
+    getFilterValues.mockReturnValue(pending.promise);
+
+    const fetching = store.fetchFilterValues();
+    galleryFilter.setFilterFavorites(true);
+    await store.refreshResults();
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+    expect(getFilterValues.mock.calls[0]![0].signal.aborted).toBe(false);
+    pending.resolve({ data: { genres: ["RPG"], platforms: [] } });
+    await fetching;
+    expect(galleryFilter.filterGenres).toEqual(["RPG"]);
+  });
+
+  it("reads a platform logic with no platform as the same scope", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    getFilterValues.mockResolvedValue({
+      data: { genres: ["RPG"], platforms: [] },
+    });
+    const store = storeGalleryRoms();
+    await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
+
+    store.resultParams = { ...store.resultParams!, platformsLogic: "none" };
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fetch the filter values before the bootstrap", async () => {
+    const store = storeGalleryRoms();
+
+    await store.fetchFilterValues();
+
+    expect(getFilterValues).not.toHaveBeenCalled();
   });
 
   it("coerces null or missing filter_value lists from the API", async () => {
     // Publishers and developers are omitted, as an older API sends them.
     getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
+    });
+    getFilterValues.mockResolvedValue({
       data: {
-        total: 1,
-        items: [],
-        char_index: {},
-        rom_id_index: [],
-        filter_values: {
-          genres: null,
-          franchises: null,
-          collections: null,
-          companies: null,
-          age_ratings: null,
-          regions: null,
-          languages: null,
-          player_counts: null,
-          tags: null,
-          platforms: null,
-        },
+        genres: null,
+        franchises: null,
+        collections: null,
+        companies: null,
+        age_ratings: null,
+        regions: null,
+        languages: null,
+        player_counts: null,
+        tags: null,
+        platforms: null,
       },
     });
     storePlatforms().set([
@@ -229,8 +412,9 @@ describe("galleryRoms windowed fetch", () => {
     const store = storeGalleryRoms();
 
     await store.fetchInitialMetadata();
+    await store.fetchFilterValues();
 
-    // The bootstrap swallows errors, so this proves nothing threw midway.
+    // The fetches swallow errors, so this proves nothing threw midway.
     expect(store.metadataLoaded).toBe(true);
     expect(galleryFilter.filterPlatforms).toEqual([]);
     expect(galleryFilter.filterGenres).toEqual([]);
@@ -317,6 +501,63 @@ describe("galleryRoms windowed fetch", () => {
     expect(store.total).toBe(300);
   });
 
+  it("loads a window by id once the bootstrap holds the whole id index", async () => {
+    const index = Array.from({ length: 150 }, (_, i) => 1000 + i);
+    getRoms.mockImplementation(
+      (params: { limit?: number; romIds?: number[] }) => {
+        if (params.limit === 1) {
+          return Promise.resolve({
+            data: {
+              total: 150,
+              items: [],
+              char_index: {},
+              rom_id_index: index,
+            },
+          });
+        }
+        // The second id of the window went missing since the index was built.
+        const ids = (params.romIds ?? []).filter((id) => id !== index[73]);
+        return Promise.resolve(
+          windowResponse(
+            null,
+            ids.map((id) => romFixture({ id })),
+          ),
+        );
+      },
+    );
+    const store = storeGalleryRoms();
+
+    await store.fetchInitialMetadata();
+    store.syncVisibleWindows([72]);
+    await flushPromises();
+
+    const windowCall = getRoms.mock.calls.find((c) => c[0].romIds);
+    expect(windowCall?.[0].romIds).toEqual(index.slice(72, 144));
+    expect(store.byPosition.get(72)?.id).toBe(index[72]);
+    expect(store.byPosition.has(73)).toBe(false);
+    expect(store.byPosition.get(74)?.id).toBe(index[74]);
+  });
+
+  it("pages by offset when the id index doesn't cover the result", async () => {
+    getRoms.mockImplementation((params: { limit?: number }) =>
+      Promise.resolve(
+        params.limit === 1
+          ? {
+              data: { total: 500, items: [], char_index: {}, rom_id_index: [] },
+            }
+          : windowResponse(null),
+      ),
+    );
+    const store = storeGalleryRoms();
+
+    await store.fetchInitialMetadata();
+    store.syncVisibleWindows([72]);
+    await flushPromises();
+
+    const windowCall = getRoms.mock.calls.find((c) => c[0].offset === 72);
+    expect(windowCall?.[0].romIds).toBeUndefined();
+  });
+
   it("does not mark a window loaded when the context is invalidated mid-apply", async () => {
     // Controllable frame yield so we can interleave a context switch between
     // the batched-apply's frames.
@@ -396,7 +637,6 @@ describe("galleryRoms whole-result fetch", () => {
     // Whole-result pages skip every sidecar aggregation.
     expect(getRoms.mock.calls[0]![0]).toMatchObject({
       withCharIndex: false,
-      withFilterValues: false,
       withRomIdIndex: false,
       withTotal: false,
     });
@@ -428,6 +668,209 @@ describe("galleryRoms whole-result fetch", () => {
   });
 });
 
+describe("galleryRoms refresh", () => {
+  beforeEach(() => {
+    getRoms.mockReset();
+  });
+
+  function seedOldResult(store: ReturnType<typeof storeGalleryRoms>) {
+    store.total = 2;
+    store.metadataLoaded = true;
+    store.byPosition = new Map([
+      [0, romFixture({ id: 1 })],
+      [1, romFixture({ id: 2 })],
+    ]);
+    store.loadedWindows = new Set([0]);
+  }
+
+  it("keeps the old result until the new page swaps in", async () => {
+    const d = deferred();
+    getRoms.mockReturnValue(d.promise);
+    const store = storeGalleryRoms();
+    seedOldResult(store);
+
+    const refreshing = store.refreshResults();
+
+    expect(store.refreshing).toBe(true);
+    expect(store.total).toBe(2);
+    expect(store.getRomAt(0)?.id).toBe(1);
+
+    d.resolve(windowResponse(1, [{ id: 9 }]));
+
+    expect(await refreshing).toBe(true);
+    expect(store.refreshing).toBe(false);
+    expect(store.total).toBe(1);
+    expect(store.getRomAt(0)?.id).toBe(9);
+    expect(store.getRomAt(1)).toBeNull();
+    expect(store.loadedWindows).toEqual(new Set([0]));
+  });
+
+  it("fetches the page and its metadata in one request", async () => {
+    getRoms.mockResolvedValue(windowResponse(1, [{ id: 9 }]));
+    const store = storeGalleryRoms();
+
+    await store.refreshResults();
+
+    expect(getRoms).toHaveBeenCalledTimes(1);
+    expect(getRoms.mock.calls[0]![0].withCharIndex).toBeUndefined();
+    expect(getRoms.mock.calls[0]![0].offset).toBe(0);
+  });
+
+  it("fills the displayed result with its own request while refreshing", () => {
+    getRoms.mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    const filter = storeGalleryFilter();
+    filter.searchTerm = "mario";
+    store.syncVisibleWindows([0]);
+    seedOldResult(store);
+    store.total = 200;
+    getRoms.mockClear();
+
+    filter.searchTerm = "zelda";
+    void store.refreshResults();
+    store.syncVisibleWindows([100]);
+
+    const [refresh, window] = getRoms.mock.calls.map((c) => c[0]);
+    expect(refresh.searchTerm).toBe("zelda");
+    expect(window.searchTerm).toBe("mario");
+    expect(window.offset).toBe(72);
+  });
+
+  it("keeps the displayed id list while refreshing", () => {
+    getRoms.mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    store.currentSearch = true;
+    seedOldResult(store);
+    store.romIdIndex = [1, 2];
+
+    void store.refreshResults();
+
+    expect(store.filteredRomIds).toEqual([1, 2]);
+  });
+
+  it("ends the old result's window fetches when the new one swaps in", async () => {
+    const refresh = deferred();
+    getRoms
+      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    seedOldResult(store);
+    store.total = 200;
+
+    const done = store.refreshResults();
+    store.syncVisibleWindows([100]);
+    const windowSignal: AbortSignal = getRoms.mock.calls[1]![0].signal;
+    refresh.resolve(windowResponse(1, [{ id: 9 }]));
+    await done;
+
+    expect(windowSignal.aborted).toBe(true);
+    expect(store.pendingWindows.size).toBe(0);
+  });
+
+  it("counts each result that replaces the displayed one", async () => {
+    getRoms.mockResolvedValue(windowResponse(1, [{ id: 9 }]));
+    const store = storeGalleryRoms();
+    const start = store.resultEpoch;
+
+    await store.refreshResults();
+    expect(store.resultEpoch).toBe(start + 1);
+
+    store.invalidateWindows();
+    expect(store.resultEpoch).toBe(start + 2);
+
+    // A superseded refresh replaces nothing.
+    const stale = deferred();
+    getRoms.mockReturnValueOnce(stale.promise);
+    const older = store.refreshResults(() => {});
+    await store.refreshResults();
+    stale.resolve(windowResponse(1, [{ id: 1 }]));
+    await older;
+    expect(store.resultEpoch).toBe(start + 3);
+  });
+
+  it("builds requests from the live filters once no result is displayed", () => {
+    getRoms.mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    const filter = storeGalleryFilter();
+    filter.searchTerm = "mario";
+    store.syncVisibleWindows([0]);
+
+    filter.searchTerm = "zelda";
+    store.invalidateWindows();
+    store.syncVisibleWindows([0]);
+
+    expect(getRoms.mock.calls.map((c) => c[0].searchTerm)).toEqual([
+      "mario",
+      "zelda",
+    ]);
+  });
+
+  it("lets a newer refresh supersede an older one", async () => {
+    const first = deferred();
+    const second = deferred();
+    getRoms
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const store = storeGalleryRoms();
+
+    const older = store.refreshResults();
+    const newer = store.refreshResults();
+    first.resolve(windowResponse(1, [{ id: 1 }]));
+    second.resolve(windowResponse(1, [{ id: 2 }]));
+
+    expect(await older).toBe(false);
+    expect(await newer).toBe(true);
+    expect(store.getRomAt(0)?.id).toBe(2);
+  });
+
+  it("runs the swap through the commit and skips it once superseded", async () => {
+    getRoms.mockResolvedValueOnce(windowResponse(1, [{ id: 9 }]));
+    const store = storeGalleryRoms();
+    seedOldResult(store);
+    let deferredApply: (() => boolean) | undefined;
+
+    const older = store.refreshResults((apply) => {
+      deferredApply = apply;
+    });
+    await flushPromises();
+    getRoms.mockReturnValue(deferred().promise);
+    void store.refreshResults();
+
+    expect(deferredApply!()).toBe(false);
+    expect(await older).toBe(false);
+    expect(store.getRomAt(0)?.id).toBe(1);
+  });
+
+  it("falls back to skeletons when the refresh fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getRoms
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    seedOldResult(store);
+
+    expect(await store.refreshResults()).toBe(false);
+
+    expect(store.refreshing).toBe(false);
+    expect(store.total).toBe(0);
+    expect(store.byPosition.size).toBe(0);
+    expect(store.initialFetching).toBe(true);
+  });
+
+  it("drops the old result when the gallery unmounts mid-refresh", () => {
+    getRoms.mockReturnValue(deferred().promise);
+    const store = storeGalleryRoms();
+    seedOldResult(store);
+
+    void store.refreshResults();
+    store.abortInFlight();
+
+    expect(store.refreshing).toBe(false);
+    expect(store.metadataLoaded).toBe(false);
+    expect(store.byPosition.size).toBe(0);
+  });
+});
+
 describe("galleryRoms length filter", () => {
   beforeEach(() => {
     getRoms.mockReset();
@@ -454,6 +897,41 @@ describe("galleryRoms length filter", () => {
 
     expect(getRoms.mock.calls[0]![0].hltbMainStoryMin).toBeNull();
     expect(getRoms.mock.calls[0]![0].hltbMainStoryMax).toBe(10 * 3600);
+  });
+});
+
+describe("galleryRoms platform exclusion", () => {
+  beforeEach(() => {
+    getRoms.mockReset();
+    getRoms.mockImplementation(() => Promise.resolve(windowResponse()));
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
+  });
+
+  it("sends the multi-select's logic with its platforms", () => {
+    const filter = storeGalleryFilter();
+    filter.setSelectedFilterPlatforms([platformFixture({ id: 4 })]);
+    filter.setPlatformsLogic("none");
+
+    storeGalleryRoms().syncVisibleWindows([0]);
+
+    expect(getRoms.mock.calls[0]![0].platformIds).toEqual([4]);
+    expect(getRoms.mock.calls[0]![0].platformsLogic).toBe("none");
+  });
+
+  it("always includes the platform of a platform route", () => {
+    const filter = storeGalleryFilter();
+    filter.setSelectedFilterPlatforms([platformFixture({ id: 4 })]);
+    filter.setPlatformsLogic("none");
+    const roms = storeGalleryRoms();
+    roms.setCurrentPlatform(platformFixture({ id: 9 }));
+
+    roms.syncVisibleWindows([0]);
+
+    expect(getRoms.mock.calls[0]![0].platformIds).toEqual([9]);
+    expect(getRoms.mock.calls[0]![0].platformsLogic).toBe("any");
   });
 });
 
@@ -514,58 +992,6 @@ describe("galleryRoms relevance order", () => {
 
     expect(store.orderBy).toBeNull();
     expect(store.orderDir).toBe("asc");
-  });
-});
-
-describe("galleryRoms reorder count", () => {
-  it("keeps the count through a re-sort", () => {
-    const store = storeGalleryRoms();
-    store.total = 3;
-    store.metadataLoaded = true;
-
-    store.invalidateWindows({ reorder: true });
-
-    expect(store.total).toBe(0);
-    expect(store.reorderTotal).toBe(3);
-  });
-
-  it("keeps the count through a second re-sort before the first lands", () => {
-    const store = storeGalleryRoms();
-    store.total = 3;
-    store.metadataLoaded = true;
-
-    store.invalidateWindows({ reorder: true });
-    store.invalidateWindows({ reorder: true });
-
-    expect(store.reorderTotal).toBe(3);
-  });
-
-  it("drops the count on any other invalidation", () => {
-    const store = storeGalleryRoms();
-    store.total = 3;
-    store.metadataLoaded = true;
-    store.invalidateWindows({ reorder: true });
-
-    store.invalidateWindows();
-
-    expect(store.reorderTotal).toBeNull();
-  });
-
-  it("keeps a known empty result through a re-sort", () => {
-    const store = storeGalleryRoms();
-    store.metadataLoaded = true;
-
-    store.invalidateWindows({ reorder: true });
-
-    expect(store.reorderTotal).toBe(0);
-  });
-
-  it("knows no count for a re-sort before the first load lands", () => {
-    const store = storeGalleryRoms();
-
-    store.invalidateWindows({ reorder: true });
-
-    expect(store.reorderTotal).toBeNull();
   });
 });
 

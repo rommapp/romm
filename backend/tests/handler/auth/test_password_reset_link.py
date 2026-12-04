@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fakeredis import FakeRedis
+from fastapi import HTTPException
 
 from handler.auth import base_handler
 from handler.auth.base_handler import auth_handler
@@ -89,3 +90,18 @@ def test_a_second_request_within_a_minute_sends_nothing(sent, logged, redis):
 
     sent.assert_called_once()
     assert len(redis.keys("reset-jti:*")) == 1
+
+
+def test_a_reset_token_is_redeemed_once(redis, mocker):
+    from handler.database import db_user_handler
+
+    user = _user()
+    mocker.patch.object(db_user_handler, "get_user_by_username", return_value=user)
+    # A no-op delete stands in for a second worker checking before the first deletes.
+    mocker.patch.object(redis, "delete", return_value=0)
+    token = auth_handler.generate_password_reset_token(user)
+
+    assert auth_handler.verify_password_reset_token(token) is user
+    with pytest.raises(HTTPException) as exc:
+        auth_handler.verify_password_reset_token(token)
+    assert exc.value.status_code == 400

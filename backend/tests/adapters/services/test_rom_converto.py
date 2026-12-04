@@ -28,7 +28,7 @@ from adapters.services.rom_converto import (
     file_format,
     resolve_operation,
 )
-from models.rom import TITLE_ID_MAX_LENGTH
+from models.limits import TITLE_ID_MAX_LENGTH
 from utils.filesystem import SERVED_FILE_MODE
 
 # rom-converto carries the images a file embeds in its info output.
@@ -222,7 +222,8 @@ class TestReadInfos:
         assert infos == {
             Path("/roms/game.nsp"): RomConvertoInfo(
                 title_id="0100ABCD12345000", title_version=65536
-            )
+            ),
+            Path("/roms/junk.bin"): None,
         }
 
     async def test_splits_paths_into_runs_of_the_run_limit(
@@ -291,12 +292,27 @@ class TestReadInfos:
         ):
             assert await service.read_infos([Path("/roms/game.iso")]) == {}
 
-    async def test_unrecognized_files_return_an_empty_dict(
-        self, service: RomConvertoService
-    ):
+    async def test_unrecognized_files_map_to_none(self, service: RomConvertoService):
         records = [{"path": "/roms/game.iso", "ok": False, "error": "could not detect"}]
         with patch.object(
             rom_converto, "_run", return_value=(0, json.dumps(records), "")
+        ):
+            assert await service.read_infos([Path("/roms/game.iso")]) == {
+                Path("/roms/game.iso"): None
+            }
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            pytest.param({"path": "/roms/game.iso", "ok": True}, id="ok-without-info"),
+            pytest.param({"path": "/roms/game.iso", "info": {}}, id="no-ok"),
+        ],
+    )
+    async def test_malformed_records_are_left_out(
+        self, service: RomConvertoService, record: dict[str, Any]
+    ):
+        with patch.object(
+            rom_converto, "_run", return_value=(0, json.dumps([record]), "")
         ):
             assert await service.read_infos([Path("/roms/game.iso")]) == {}
 

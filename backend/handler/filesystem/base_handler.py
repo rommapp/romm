@@ -23,6 +23,8 @@ from models.base import (
     compute_file_extension,
     compute_file_name_no_ext,
     compute_file_name_no_tags,
+    compute_title_file_names,
+    compute_titles,
 )
 from utils.filesystem import (
     LINK_FALLBACK_ERRNOS,
@@ -56,6 +58,7 @@ LANGUAGES = (
     ("No", "Norwegian"),
     ("Pl", "Polish"),
     ("Pt", "Portuguese"),
+    ("Pt-BR", "Brazilian Portuguese"),
     ("Ru", "Russian"),
     ("Sr", "Serbian"),
     ("Sv", "Swedish"),
@@ -172,6 +175,35 @@ def region_name_to_provider_shortcode(region_name: str | None) -> str | None:
     if not region_name:
         return None
     return _REGION_NAME_TO_PROVIDER_SHORTCODE_CI.get(region_name.lower())
+
+
+def preferred_region_codes(region_names: Iterable[str] | None) -> list[str]:
+    """Provider region shortcodes in the order scan.priority.region_mode prefers.
+
+    Args:
+        region_names: The ROM's region tags; the configured priority ranks them.
+
+    Returns:
+        Deduplicated lowercase shortcodes. "prefer_config" puts the configured
+        list first, and "prefer_rom_tags" puts the ROM's tags first.
+    """
+    config = cm.get_config()
+    priority = [code.lower() for code in config.SCAN_REGION_PRIORITY]
+
+    rom_codes = list(
+        dict.fromkeys(
+            code
+            for name in region_names or ()
+            if (code := region_name_to_provider_shortcode(name))
+        )
+    )
+    rom_codes.sort(
+        key=lambda code: priority.index(code) if code in priority else len(priority)
+    )
+
+    if config.SCAN_REGION_MODE == "prefer_config":
+        return list(dict.fromkeys(priority + rom_codes))
+    return list(dict.fromkeys(rom_codes + priority))
 
 
 # Reverse of REGION_NAME_TO_PROVIDER_SHORTCODE. A list per code because two
@@ -315,15 +347,21 @@ _LANGUAGE_BY_PROVIDER_ALIAS = {
     **{code: name for code, name in PROVIDER_LANGUAGES},
 }
 
-# Region shortcodes a filename can also carry, as TOSEC and similar sets write
-# them ("(US)", "(JP)"). Added once both language vocabularies are known, and
-# only for a code neither claims: "(De)" is German, and "(Tr)" marks a
-# translation rather than Turkey (issue #3026).
+# Region codes ("(US)") and full country names ("(Poland)") count only when no
+# language claims them: "(De)" is German, "(Tr)" is a translation (#3026).
 _REGION_BY_ALIAS.update(
     {
         code: names[0]
         for code, names in _REGION_NAMES_BY_PROVIDER_SHORTCODE.items()
         if code not in _LANGUAGE_BY_ALIAS and code not in _LANGUAGE_BY_PROVIDER_ALIAS
+    }
+)
+_REGION_BY_ALIAS.update(
+    {
+        name.lower(): name
+        for name in REGION_NAME_TO_PROVIDER_SHORTCODE
+        if name.lower() not in _LANGUAGE_BY_ALIAS
+        and name.lower() not in _LANGUAGE_BY_PROVIDER_ALIAS
     }
 )
 
@@ -520,6 +558,12 @@ class FSHandler:
 
     def get_file_name_with_no_tags(self, file_name: str) -> str:
         return compute_file_name_no_tags(file_name)
+
+    def get_title_file_names(self, file_name: str) -> list[str]:
+        return compute_title_file_names(file_name)
+
+    def get_titles(self, file_name: str) -> list[str]:
+        return compute_titles(file_name)
 
     def parse_file_extension(self, file_name: str) -> str:
         return compute_file_extension(file_name)

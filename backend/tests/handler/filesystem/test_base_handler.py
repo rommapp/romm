@@ -17,6 +17,7 @@ from handler.filesystem.base_handler import (
     normalize_language,
     normalize_provider_languages,
     normalize_provider_regions,
+    preferred_region_codes,
     provider_language_name,
     provider_region_name,
     region_ranks_for_priority,
@@ -144,6 +145,33 @@ class TestFSHandler:
                 ValueError, match="Path .* contains invalid parent directory references"
             ):
                 handler.validate_path(path)
+
+    def test_validate_path_never_escapes_its_base(self, handler: FSHandler):
+        base = Path(handler.base_path).resolve()
+        hostile = [
+            "..",
+            "../x",
+            "../../etc/passwd",
+            "a/../../x",
+            "a/./../../x",
+            "./../x",
+            "a//../../x",
+            "/etc/passwd",
+            "//etc/passwd",
+            "a/b/../../../x",
+            "...",
+            "a/..x",
+            "x/",
+        ]
+        escaped = []
+        for path in hostile:
+            try:
+                resolved = handler.validate_path(path)
+            except ValueError:
+                continue
+            if not resolved.resolve().is_relative_to(base):
+                escaped.append(path)
+        assert escaped == []
 
     def test_validate_path_absolute(self, handler: FSHandler):
         """Test path validation rejects absolute paths"""
@@ -801,6 +829,39 @@ class TestFSHandlerInit:
         mkdir.assert_not_called()
 
 
+def _region_codes(regions: list[str], priority: list[str], mode: str) -> list[str]:
+    config = Mock(SCAN_REGION_PRIORITY=priority, SCAN_REGION_MODE=mode)
+    with patch("handler.filesystem.base_handler.cm.get_config", return_value=config):
+        return preferred_region_codes(regions)
+
+
+class TestPreferredRegionCodes:
+    def test_prefer_rom_tags_puts_the_rom_s_tags_first(self):
+        assert _region_codes(["Japan"], ["us", "jp"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_prefer_config_puts_the_config_first(self):
+        assert _region_codes(["Japan", "Brazil"], ["us", "jp"], "prefer_config") == [
+            "us",
+            "jp",
+            "br",
+        ]
+
+    def test_the_rom_s_tags_follow_the_configured_order(self):
+        assert _region_codes(["USA", "Japan"], ["jp", "us"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_uppercase_config_codes_match_the_rom_s_tags(self):
+        assert _region_codes(["Japan"], ["JP", "US"], "prefer_config") == ["jp", "us"]
+
+    def test_no_rom_tags_leaves_the_config(self):
+        assert _region_codes([], ["eu", "us"], "prefer_rom_tags") == ["eu", "us"]
+
+
 class TestRegionRanksForPriority:
     """Ranking is per configured shortcode, not per expanded region name."""
 
@@ -846,6 +907,7 @@ class TestTranslationLanguage:
             ("Du", "Dutch"),
             ("Gr", "Greek"),
             ("Jp", "Japanese"),
+            ("Pt-BR", "Brazilian Portuguese"),
         ],
     )
     def test_resolves_the_forms_a_translation_tag_uses(self, code: str, expected: str):

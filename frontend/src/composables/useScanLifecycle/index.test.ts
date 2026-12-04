@@ -245,6 +245,31 @@ describe("installScanLifecycle", () => {
     expect(platforms.get(1)?.rom_count).toBe(3);
   });
 
+  it("reconciles against a list read after the scan, not one already loading", async () => {
+    let answerStale = () => {};
+    vi.mocked(platformApi.getPlatforms)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerStale = () =>
+              resolve({ data: [platform({ rom_count: 2 })] } as never);
+          }),
+      )
+      .mockResolvedValueOnce({
+        data: [platform({ rom_count: 5 })],
+      } as never);
+    install();
+    const platforms = storePlatforms();
+    void platforms.fetchPlatforms();
+
+    fire("scan:done", makeStats());
+    answerStale();
+    await flushPromises();
+
+    expect(platformApi.getPlatforms).toHaveBeenCalledTimes(2);
+    expect(platforms.get(1)?.rom_count).toBe(5);
+  });
+
   it("counts a new ROM once when a scan fails with its next emit queued", async () => {
     install();
     const platforms = storePlatforms();
