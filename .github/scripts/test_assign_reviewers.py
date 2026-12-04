@@ -121,6 +121,10 @@ class RepositoryOwnersTest(unittest.TestCase):
             "backend/handler/metadata/igdb_handler.py": ["@sdornan", "@gantoine"],
             "frontend/src/lib/forms/RInput.vue": ["@zurdi15", "@gantoine"],
             "backend/endpoints/roms/__init__.py": ["@gantoine", "@sdornan"],
+            "backend/endpoints/streaming.py": ["@LoneAngelFayt", "@gantoine"],
+            "frontend/src/views/Player/Stream.vue": ["@LoneAngelFayt", "@gantoine"],
+            "backend/handler/database/snapshots_handler.py": ["@tmgast", "@gantoine"],
+            "frontend/src/utils/snapshots.ts": ["@tmgast", "@gantoine"],
         }
         resolutions = assign_reviewers.resolve(expected)
         self.assertEqual({p: r["owners"] for p, r in resolutions.items()}, expected)

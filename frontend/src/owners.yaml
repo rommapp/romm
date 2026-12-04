@@ -30,3 +30,18 @@ rules:
       - /composables/useScanLifecycle/
       - /composables/useScanProviders/
     owners: ["@sdornan", "@gantoine"]
+  - match:
+      - /components/Player/StreamStage.*
+      - /components/Settings/StreamingSection.*
+      - /composables/useJoinStreamConfirm/
+      - /services/api/streaming.*
+      - /stores/streaming.*
+      - /test-utils/streamingStore.ts
+      - /views/Player/Stream.*
+    owners: ["@LoneAngelFayt", "@gantoine"]
+  - match:
+      - /components/GameDetails/SaveChannels/Snapshot*
+      - /services/api/snapshot.ts
+      - /utils/saveSync/snapshotSession.*
+      - /utils/snapshots.*
+    owners: ["@tmgast", "@gantoine"]
