@@ -1,0 +1,41 @@
+name: Owners
+
+on:
+  pull_request:
+    paths:
+      - "**/owners.yaml"
+      - ".github/scripts/assign_reviewers.py"
+      - ".github/scripts/test_assign_reviewers.py"
+      - ".github/workflows/assign-reviewers.yml"
+      - ".github/workflows/owners.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      # --live checks every @handle against GitHub, so a typo or a renamed account fails here.
+      - name: Lint the owners.yaml files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/assign_reviewers.py lint --live
+
+      - name: Test the reviewer assignment
+        run: python3 -B -m unittest discover -s .github/scripts -p "test_assign_reviewers.py"

@@ -1,0 +1,32 @@
+version: 1
+owners: ["@gantoine", "@zurdi15"]
+rules:
+  - match:
+      - /lib/
+      - /styles/
+      - /tokens/
+      - /layouts/
+      - /components/AppShell/
+      - /components/Collections/
+      - /components/Dialogs/
+      - /components/GameActions/
+      - /components/MatchRom/
+      - /components/Notifications/
+      - /components/Platforms/
+      - /components/Settings/
+      - /components/shared/
+      - /composables/useNotificationInbox/
+      - /views/CollectionsIndex.*
+      - /views/Notifications.*
+      - /views/Upload.*
+    owners: ["@zurdi15", "@gantoine"]
+  - match: /components/Gallery/
+    owners: ["@zurdi15", "@sdornan"]
+  - match:
+      - /views/Gallery/
+      - /components/Scan/
+      - /views/Scan.vue
+      - /composables/useRomSync/
+      - /composables/useScanLifecycle/
+      - /composables/useScanProviders/
+    owners: ["@sdornan", "@gantoine"]

@@ -1,0 +1,13 @@
+# Review routing for .github/scripts/assign_reviewers.py. Format: https://owners-yaml.posthog.dev
+# The first owner of a path is asked to review; the next one stands in when the first wrote the PR.
+version: 1
+owners: ["@gantoine", "@sdornan"]
+github_org: rommapp
+alias_files: []
+rules:
+  - match: [/frontend/src/__generated__/, /uv.lock, /frontend/package-lock.json]
+    status: generated
+  - match: [/.trunk/, /pyproject.toml, /renovate.json]
+    owners: ["@sdornan", "@gantoine"]
+  - match: /frontend/scripts/build-tokens.ts
+    owners: ["@zurdi15", "@gantoine"]

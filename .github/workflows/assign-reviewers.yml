@@ -1,0 +1,35 @@
+name: Assign Reviewers
+
+# Requests reviews from the owners that owners.yaml names for a PR's changes.
+# pull_request_target is safe here: the job checks out only the default branch,
+# never the PR's code, and reads the PR's file list through the API.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  assign:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      - name: Request reviews
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/assign_reviewers.py assign
