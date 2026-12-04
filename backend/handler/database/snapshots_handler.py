@@ -144,12 +144,12 @@ def _reattach(
     )
 
 
-def link_channels_to_files(
-    session: Session, rom_id: int, platform_id: int, files: Sequence[RomFile]
+def link_channels_to_keys(
+    session: Session, rom_id: int, platform_id: int, keys: Sequence[FileKey]
 ) -> None:
-    """After a scan: reattach detached channels whose file is back, and rekey
-    the ROM's name-keyed channels to a hash the scan just computed."""
-    keys = [FileKey.of_file(rom_file) for rom_file in files]
+    """After a scan or a physical game's creation: reattach detached channels
+    whose key is back, and rekey the ROM's name-keyed channels to a hash the
+    scan just computed."""
     if not keys:
         return
     candidates = session.scalars(
@@ -193,7 +193,7 @@ def reattach_archival_snapshots(
         _reattach(session, Snapshot.id.in_(ids), rom_id)
 
 
-def _move_channels(
+def move_channels(
     session: Session, rom_id: int, moves: Mapping[FileKey, Sequence[FileKey]]
 ) -> int:
     """Move the ROM's channels on each replaced file to the first of its targets
@@ -346,13 +346,16 @@ def channel_for_slot(
     if linked is not None:
         return linked
 
-    platform_id = session.scalar(select(Rom.platform_id).where(Rom.id == rom_id))
+    rom = session.get(Rom, rom_id)
+    if rom is None:
+        return None
     files = channel_files(
         session.scalars(select(RomFile).where(RomFile.rom_id == rom_id))
     )
-    key = sync_key(files)
-    if platform_id is None or key is None:
+    key = FileKey.of_physical(rom) if rom.is_physical else sync_key(files)
+    if key is None:
         return None
+    platform_id = rom.platform_id
     named = (
         select(Channel.id)
         .where(
@@ -731,21 +734,27 @@ class DBSnapshotsHandler(DBBaseHandler):
         ).all()
 
     @begin_session
+    def link_physical_rom(self, rom: Rom, session: Session = INJECTED_SESSION) -> None:
+        """Reattach detached channels keyed to a physical game's name, as a
+        scan reattaches those keyed to a file it finds."""
+        link_channels_to_keys(
+            session, rom.id, rom.platform_id, [FileKey.of_physical(rom)]
+        )
+
+    @begin_session
     def attach_channel(
         self,
         channel_id: uuid.UUID,
-        rom_file: RomFile,
+        rom_id: int,
+        key: FileKey,
         session: Session = INJECTED_SESSION,
     ) -> Channel:
-        """Key a detached channel to `rom_file` and bring its content back to
-        that file's ROM."""
+        """Key a detached channel to `key` and bring its content back to `rom_id`."""
         channel = session.get_one(Channel, channel_id)
-        channel.rom_id = rom_file.rom_id
-        for column, value in FileKey.of_file(rom_file).channel_columns().items():
+        channel.rom_id = rom_id
+        for column, value in key.channel_columns().items():
             setattr(channel, column, value)
-        _reattach(
-            session, Snapshot.channel_id == channel_id, rom_file.rom_id, channel_id
-        )
+        _reattach(session, Snapshot.channel_id == channel_id, rom_id, channel_id)
         session.flush()
         return channel
 
@@ -785,7 +794,7 @@ class DBSnapshotsHandler(DBBaseHandler):
                 .values(disc_file_id=new_id, updated_at=State.updated_at)
                 .execution_options(synchronize_session=False)
             )
-        return _move_channels(session, rom_id, channels)
+        return move_channels(session, rom_id, channels)
 
     @begin_session
     def count_snapshots_by_channel(

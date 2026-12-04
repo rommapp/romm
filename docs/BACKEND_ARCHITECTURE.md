@@ -275,7 +275,7 @@ Every model inherits `BaseModel` (`models/base.py`), which adds `created_at` and
 - A **platform** owns its **roms** and its **firmware**.
 - A **rom** owns its files, aggregated metadata and notes, and relates to sibling roms.
 - A **user** owns saves, states and screenshots (each tied to a rom), per-rom user data, collections, devices, client tokens and play sessions.
-- A **channel** is one playthrough of one ROM file, keyed by its SHA-1 (or name and size when unhashed). It points at its current **snapshot**, a fixed save plus a bank of states (`snapshot_states`); earlier snapshots form its history and stale pushes become branches. Devices record the snapshot they hold per channel (`device_channel_sync`), and pins keep a snapshot from pruning.
+- A **channel** is one playthrough of one ROM file, keyed by its SHA-1 (or name and size when unhashed). A physical game has no file, so its channels key to its `fs_name` at size 0, and routes name it by `rom_id` instead of `rom_file_id`. It points at its current **snapshot**, a fixed save plus a bank of states (`snapshot_states`); earlier snapshots form its history and stale pushes become branches. Devices record the snapshot they hold per channel (`device_channel_sync`), and pins keep a snapshot from pruning.
 - **Collections** come in three kinds: hand-picked (`collections_roms`), smart (saved filters) and virtual (a view over metadata).
 - **Permission groups** hold entity and action grants, hidden entities and age settings. A user adds their own grant overrides and hidden entities, and their age settings replace the group's when set.
 

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Self
 
 from models.channel import Channel
-from models.rom import RomFile
+from models.rom import Rom, RomFile
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,17 @@ class FileKey:
             name=rom_file.file_name,
             size=rom_file.file_size_bytes,
         )
+
+    @classmethod
+    def of_physical(cls, rom: Rom) -> Self:
+        """A physical game's key: its `fs_name`, unique on its platform, at size 0.
+
+        Raises:
+            ValueError: the ROM is not a physical game.
+        """
+        if not rom.is_physical:
+            raise ValueError(f"ROM {rom.id} is not a physical game")
+        return cls(sha1=None, name=rom.fs_name, size=0)
 
     @classmethod
     def of_channel(cls, channel: Channel) -> Self:

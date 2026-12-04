@@ -88,6 +88,7 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
+    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.rom_filters import RomFilterParams, RomFiltersDict
@@ -1975,6 +1976,7 @@ async def create_physical_rom(
             pass
         raise
 
+    db_snapshot_handler.link_physical_rom(added_rom)
     db_rom_handler.invalidate_filter_values_cache()
     refresh_affected_smart_collections([added_rom.id])
     record(

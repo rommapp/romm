@@ -44,7 +44,7 @@ async def hold_legacy_upload(
     ):
         return
     rom_file = db_snapshot_handler.get_channel_file(channel)
-    if rom_file is None:
+    if rom_file is None and not rom.is_physical:
         return
 
     path = fs_asset_handler.validate_path(save.full_path)
@@ -56,7 +56,7 @@ async def hold_legacy_upload(
             "identity_hash": await identity_hash_of_file(
                 path,
                 platform_slug=rom.platform_slug,
-                features=rom_file.sigil_features,
+                features=rom_file.sigil_features if rom_file else None,
             ),
         },
         touch=False,
