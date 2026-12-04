@@ -786,10 +786,10 @@ async def push_snapshot(
     except NotVisible as exc:
         raise _not_found(exc.what.capitalize()) from exc
     except (FileMismatch, ContentMismatch, LabelRequired) as exc:
-        if not isinstance(exc, FileMismatch):
-            field = "manifest"
-        else:
+        if isinstance(exc, FileMismatch):
             field = "rom_file_id" if payload.rom_file_id is not None else "rom_id"
+        else:
+            field = "manifest"
         raise _unprocessable(field, str(exc)) from exc
     except HardcoreDowngrade:
         return JSONResponse(

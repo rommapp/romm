@@ -355,12 +355,11 @@ def channel_for_slot(
     key = FileKey.of_physical(rom) if rom.is_physical else sync_key(files)
     if key is None:
         return None
-    platform_id = rom.platform_id
     named = (
         select(Channel.id)
         .where(
             Channel.user_id == user_id,
-            Channel.platform_id == platform_id,
+            Channel.platform_id == rom.platform_id,
             # Clients vary a slot's case; MariaDB's collation ignores it, PostgreSQL's doesn't.
             func.lower(Channel.label) == label.lower(),
         )
@@ -377,7 +376,7 @@ def channel_for_slot(
         )
     if existing is not None or not create:
         return existing
-    channel = key.new_channel(user_id, rom_id, platform_id, label)
+    channel = key.new_channel(user_id, rom_id, rom.platform_id, label)
     session.add(channel)
     session.flush()
     return channel.id
