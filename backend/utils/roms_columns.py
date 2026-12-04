@@ -551,7 +551,7 @@ def steam_fed_columns(
         _average_expr(ratings),
     )
 
-    # A flag repeats its value's expression, so `_reads` finds a provider in
+    # A flag repeats its value's expression, so `_reads_source` finds a provider in
     # both and the pair is always rebuilt together.
     columns += [release_date, release_date.unset_flag]
     columns += [average_rating, average_rating.unset_flag]
@@ -908,7 +908,8 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         for column in provider_fed_columns(pg, current=True)
         if column.name in present
         and any(
-            source in column.expression and not _reads(present[column.name], source)
+            source in column.expression
+            and not _reads_source(present[column.name], source)
             for source in _LATE_SOURCES
         )
     ]
@@ -972,7 +973,7 @@ def drop_roms_columns(conn: sa.Connection) -> None:
         for column in provider_fed_columns(pg, current=False)
         if column.name in INHERITED_COLUMNS
         and column.name in present
-        and any(_reads(present[column.name], source) for source in _LATE_SOURCES)
+        and any(_reads_source(present[column.name], source) for source in _LATE_SOURCES)
     ]
 
     if drop or late_reading:
@@ -1004,7 +1005,7 @@ def _drop_sort_indexes(conn: sa.Connection) -> None:
                 conn.execute(sa.text(_drop_index_sql(conn, name)))
 
 
-def _reads(column: ReflectedColumn, source: str) -> bool:
+def _reads_source(column: ReflectedColumn, source: str) -> bool:
     """Whether a reflected generated column already has `source` in its chain."""
     # A column the engine did not report as generated counts as not reading
     # it, so `ensure_roms_columns` rebuilds it rather than raising.

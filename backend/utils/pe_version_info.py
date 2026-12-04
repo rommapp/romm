@@ -1,8 +1,6 @@
 """Read the string table of a Windows executable's version resource.
 
-Only the headers, the resource directory and the version block are read, a few
-KB in all, so a multi-GB installer on a network share costs no more than a
-small one.
+Only the headers and the version block are read, so file size does not matter.
 """
 
 import struct
@@ -11,13 +9,13 @@ from typing import BinaryIO, Final
 
 # The PE format caps a file at 96 sections.
 _MAX_SECTIONS: Final[int] = 96
-_RESOURCE_DIRECTORY_INDEX: Final[int] = 2
-_RT_VERSION: Final[int] = 16
-_PE32_MAGIC: Final[int] = 0x10B
-_PE32_PLUS_MAGIC: Final[int] = 0x20B
+RESOURCE_DIRECTORY_INDEX: Final[int] = 2
+RT_VERSION: Final[int] = 16
+PE32_MAGIC: Final[int] = 0x10B
+PE32_PLUS_MAGIC: Final[int] = 0x20B
 # The offset of NumberOfRvaAndSizes in the optional header, per format.
-_RVA_COUNT_OFFSETS: Final[dict[int, int]] = {_PE32_MAGIC: 92, _PE32_PLUS_MAGIC: 108}
-_HIGH_BIT: Final[int] = 0x80000000
+RVA_COUNT_OFFSETS: Final[dict[int, int]] = {PE32_MAGIC: 92, PE32_PLUS_MAGIC: 108}
+HIGH_BIT: Final[int] = 0x80000000
 # A real version block is a few KB; a corrupt size must not pull in a whole installer.
 _MAX_VERSION_BLOCK_SIZE: Final[int] = 64 * 1024
 
@@ -47,14 +45,14 @@ def _resource_section(fh: BinaryIO) -> tuple[int, int, int]:
     section_count, optional_size = struct.unpack("<H12xH", _read(fh, coff + 2, 16))
     optional = coff + 20
     (magic,) = struct.unpack("<H", _read(fh, optional, 2))
-    rva_count_offset = _RVA_COUNT_OFFSETS.get(magic)
+    rva_count_offset = RVA_COUNT_OFFSETS.get(magic)
     if rva_count_offset is None:
         raise _MalformedPE("unknown optional header")
 
     (rva_count,) = struct.unpack("<I", _read(fh, optional + rva_count_offset, 4))
-    if rva_count <= _RESOURCE_DIRECTORY_INDEX:
+    if rva_count <= RESOURCE_DIRECTORY_INDEX:
         raise _MalformedPE("no resource directory")
-    directory = optional + rva_count_offset + 4 + 8 * _RESOURCE_DIRECTORY_INDEX
+    directory = optional + rva_count_offset + 4 + 8 * RESOURCE_DIRECTORY_INDEX
     resource_rva, resource_size = struct.unpack("<II", _read(fh, directory, 8))
     if not resource_rva or not resource_size:
         raise _MalformedPE("no resources")
@@ -87,17 +85,17 @@ def _version_block(fh: BinaryIO) -> bytes:
         named, ids = struct.unpack("<HH", _read(fh, root + directory + 12, 4))
         entries = _read(fh, root + directory + 16, 8 * (named + ids))
         for name, target in struct.iter_unpack("<II", entries):
-            if wanted_id is None or (not name & _HIGH_BIT and name == wanted_id):
+            if wanted_id is None or (not name & HIGH_BIT and name == wanted_id):
                 return int(target)
         raise _MalformedPE("no version resource")
 
     # Type, then name, then language: the first two levels point at directories.
-    entry = first_entry(0, _RT_VERSION)
+    entry = first_entry(0, RT_VERSION)
     for _ in range(2):
-        if not entry & _HIGH_BIT:
+        if not entry & HIGH_BIT:
             raise _MalformedPE("resource tree too shallow")
-        entry = first_entry(entry & ~_HIGH_BIT)
-    if entry & _HIGH_BIT:
+        entry = first_entry(entry & ~HIGH_BIT)
+    if entry & HIGH_BIT:
         raise _MalformedPE("resource tree too deep")
 
     data_rva, data_size = struct.unpack("<II", _read(fh, root + entry, 8))

@@ -9,6 +9,7 @@ from handler.filesystem import fs_rom_handler
 from handler.metadata.gog_handler import (
     GOG_HEARTBEAT_PRODUCT_ID,
     GOG_HORIZONTAL_COVER_SIZE,
+    GOG_INSTALLER_COMPANY,
     GOG_SEARCH_RESULT_LIMIT,
     GOG_VERTICAL_COVER_SIZE,
     GogHandler,
@@ -19,7 +20,10 @@ from models.rom import RomFile
 
 ROM_DIR = "roms/win/Dungeon Keeper 2 (1999)"
 INSTALLER = "setup_dungeon_keepertm_2_1.7_alttab_hotfix_(77775).exe"
-GOG_INSTALLER_STRINGS = {"CompanyName": "GOG.com", "ProductName": "Dungeon Keeper™ 2"}
+GOG_INSTALLER_STRINGS = {
+    "CompanyName": GOG_INSTALLER_COMPANY,
+    "ProductName": "Dungeon Keeper™ 2",
+}
 
 DUNGEON_KEEPER_2: GogGame = {
     "description": "<p>Evil is <b>good</b>.</p>",

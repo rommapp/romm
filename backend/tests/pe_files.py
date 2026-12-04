@@ -3,13 +3,17 @@ for real installers in tests."""
 
 import struct
 
-PE32_MAGIC = 0x10B
-PE32_PLUS_MAGIC = 0x20B
+from utils.pe_version_info import (
+    HIGH_BIT,
+    PE32_MAGIC,
+    RESOURCE_DIRECTORY_INDEX,
+    RT_VERSION,
+    RVA_COUNT_OFFSETS,
+)
 
 _PE_OFFSET = 0x40
 _SECTION_RVA = 0x1000
 _SECTION_OFFSET = 0x200
-_RT_VERSION = 16
 _LANGUAGE_EN_US = 0x409
 
 
@@ -65,11 +69,10 @@ def _resource_section(
             "<II", entry_id, target
         )
 
-    subdirectory = 0x80000000
     name_dir, language_dir, data_entry = 24, 48, 72
     return (
-        directory(resource_type, subdirectory | name_dir)
-        + directory(1, subdirectory | language_dir)
+        directory(resource_type, HIGH_BIT | name_dir)
+        + directory(1, HIGH_BIT | language_dir)
         + directory(_LANGUAGE_EN_US, data_entry)
         + struct.pack(
             "<IIII",
@@ -87,7 +90,7 @@ def pe_file(
     *,
     magic: int = PE32_MAGIC,
     extra_tables: tuple[dict[str, str], ...] = (),
-    resource_type: int = _RT_VERSION,
+    resource_type: int = RT_VERSION,
     with_resources: bool = True,
     trailing_bytes: int = 0,
     declared_size: int | None = None,
@@ -111,13 +114,17 @@ def pe_file(
     )
 
     optional_size = 224 if magic == PE32_MAGIC else 240
-    rva_count_offset = 92 if magic == PE32_MAGIC else 108
+    rva_count_offset = RVA_COUNT_OFFSETS[magic]
     optional = bytearray(optional_size)
     struct.pack_into("<H", optional, 0, magic)
     struct.pack_into("<I", optional, rva_count_offset, 16)
     if with_resources:
         struct.pack_into(
-            "<II", optional, rva_count_offset + 4 + 8 * 2, _SECTION_RVA, len(section)
+            "<II",
+            optional,
+            rva_count_offset + 4 + 8 * RESOURCE_DIRECTORY_INDEX,
+            _SECTION_RVA,
+            len(section),
         )
 
     coff = struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, optional_size, 0)

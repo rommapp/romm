@@ -207,9 +207,7 @@ def extract_gog_metadata(game: GogGame) -> GogMetadata:
 
 
 class GogHandler(MetadataHandler):
-    """
-    Handler for the GOG store, matched through the offline installers it builds.
-    """
+    """Handler for the GOG store, matched through the offline installers it builds."""
 
     def __init__(self) -> None:
         self.gog_service = GogService()

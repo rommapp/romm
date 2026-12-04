@@ -2,9 +2,9 @@ import io
 from pathlib import Path
 
 import pytest
-from tests.pe_files import PE32_MAGIC, PE32_PLUS_MAGIC, pe_file
+from tests.pe_files import pe_file
 
-from utils.pe_version_info import read_version_strings
+from utils.pe_version_info import PE32_MAGIC, PE32_PLUS_MAGIC, read_version_strings
 
 GOG_STRINGS = {
     "CompanyName": "GOG.com",
