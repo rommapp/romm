@@ -92,12 +92,12 @@ FROM alpine:${ALPINE_VERSION}@${ALPINE_DIGEST} AS rom-converto-fetch
 ARG TARGETARCH
 ARG ROM_CONVERTO_VERSION=v0.26.0
 RUN case "${TARGETARCH}" in \
-        amd64) rc="linux-x64-musl"; sum="0c120d433231160a571e774fc53471abaa2677831ca808bab329c7f3c4a90bb9" ;; \
-        arm64) rc="linux-arm64-musl"; sum="04d990dcba7c6a36f386bac13d5812e97c2284448af359d432711e832350501f" ;; \
+        amd64) rc="linux-x64-musl"; sum="dc8780b14c270aa865c887acb3e510512e08120e286b5b4a9b575413be97e57f" ;; \
+        arm64) rc="linux-arm64-musl"; sum="9442cb34954917a958e3bab0670b6d5b1622fc0836c45474ac43320e6349ed1f" ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     wget -qO /rom-converto \
-        "https://github.com/DevYukine/rom-converto/releases/download/${ROM_CONVERTO_VERSION}/rom-converto-cli-${rc}" && \
+        "https://github.com/DevYukine/rom-converto/releases/download/${ROM_CONVERTO_VERSION}/rom-converto-cli-keyless-${rc}" && \
     echo "${sum}  /rom-converto" | sha256sum -c - && \
     chmod 0755 /rom-converto
 
