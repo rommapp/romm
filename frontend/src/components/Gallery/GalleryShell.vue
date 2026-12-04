@@ -525,7 +525,7 @@ const listHeaderPinned = computed(() =>
   toolbarPosition.value === "floating" ? listHeaderAtTop.value : pinned.value,
 );
 // The AlphaStrip follows the toolbar down until it pins: a scroll-driven
-// animation, else a style write on the strip alone.
+// animation, or else a style write on the strip alone.
 const supportsScrollTimeline =
   typeof CSS !== "undefined" && CSS.supports("animation-timeline: scroll()");
 const stripRef = ref<InstanceType<typeof AlphaStrip> | null>(null);
@@ -546,9 +546,16 @@ const viewportRange = ref<{ first: number; last: number }>({
   first: 0,
   last: -1,
 });
+const visibleRange = ref<{ first: number; last: number }>({
+  first: 0,
+  last: -1,
+});
 function onViewportRangeChange(range: { first: number; last: number }) {
   viewportRange.value = range;
   void scheduleFetchSync(range);
+}
+function onVisibleRangeChange(range: { first: number; last: number }) {
+  visibleRange.value = range;
 }
 
 // A budget in cards, not rows: every mounted card is restyled each frame, so a
@@ -613,8 +620,8 @@ watchEffect(() => {
 const visibleLettersSet = computed(() =>
   lettersInRange(
     virtualItems.value,
-    viewportRange.value.first,
-    viewportRange.value.last,
+    visibleRange.value.first,
+    visibleRange.value.last,
   ),
 );
 
@@ -732,16 +739,20 @@ function scrollToItem(idx: number, smooth: boolean) {
   });
 }
 
+const scrollerTopInset = computed(stickyOffset);
+
 // Content scrolls under the phone bottom nav, which only renders below md.
 const bottomChromeHeight = useCssLength(
   "calc(var(--r-bottom-nav-h) + var(--r-safe-b))",
+);
+const scrollerBottomInset = computed(() =>
+  smAndDown.value ? bottomChromeHeight.value : 0,
 );
 
 const resultsTransition = useResultsTransition({
   container: () => scrollerRef.value?.containerEl ?? null,
   visibleTop: stickyOffset,
-  visibleBottom: () =>
-    window.innerHeight - (smAndDown.value ? bottomChromeHeight.value : 0),
+  visibleBottom: () => window.innerHeight - scrollerBottomInset.value,
   rows: () => layout.value === "list",
 });
 
@@ -1031,6 +1042,8 @@ defineExpose({
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
       :overscan="virtualOverscan"
+      :top-inset="scrollerTopInset"
+      :bottom-inset="scrollerBottomInset"
       :min-content-width="
         layout === 'list' && !smAndDown ? listMinWidth : undefined
       "
@@ -1041,6 +1054,7 @@ defineExpose({
       @pointerdown.passive="endLetterJump"
       @keydown="endLetterJump"
       @update:viewport-range="onViewportRangeChange"
+      @update:visible-range="onVisibleRangeChange"
     >
       <!-- HEADER (Section 1) + TOOLBAR (Section 2). The header scrolls
            away under the top bar, and the toolbar pins right below it as a
@@ -1334,6 +1348,11 @@ html[data-bp~="sm-and-down"] .r-shell {
 }
 html[data-bp~="sm-and-down"] .r-shell__list-header {
   margin-inline: calc(-1 * var(--r-list-bleed, 0px));
+}
+/* `clip` stops sideways panning without a new scroll container, so the sticky
+   header keeps working. */
+html[data-bp~="sm-and-down"] .r-shell--list {
+  overflow-x: clip;
 }
 /* Desktop list mode: the column rows and their header run out to the left
    screen edge the same way. The right gutter stays, under the AlphaStrip. */

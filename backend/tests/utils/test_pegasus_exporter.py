@@ -47,6 +47,9 @@ def _mock_rom(**overrides) -> Rom:
         "path_screenshots": None,
         "path_video": None,
         "metadatum": None,
+        "hltb_metadata": None,
+        "ra_id": None,
+        "ra_metadata": None,
     }
     defaults.update(overrides)
     mock = MagicMock(spec=Rom)
@@ -472,6 +475,62 @@ class TestGameEntry:
         for key, path in exported_assets.items():
             assert f"assets.{key}: {path}" in entry
 
+    def test_game_entry_with_hltb_and_retroachievements(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": 3600,
+                "main_plus_extra": 7200,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={
+                "achievements": [
+                    {"points": 10},
+                    {"points": 5},
+                    {"points": 0},
+                ]
+            },
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main: 3600" in entry
+        assert "x-hltb-extra: 7200" in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count: 3" in entry
+        assert "x-ra-points: 15" in entry
+
+    def test_game_entry_skips_malformed_hltb_and_ra_values(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": "abc",
+                "main_plus_extra": True,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={"achievements": ["bad", {"points": "x"}, {"points": 7}]},
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main" not in entry
+        assert "x-hltb-extra" not in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-count: 2" in entry
+        assert "x-ra-points: 7" in entry
+
+    def test_game_entry_ra_id_without_achievements(self):
+        rom = _mock_rom(id=42, ra_id=123, ra_metadata={"achievements": []})
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count" not in entry
+        assert "x-ra-points" not in entry
+
 
 @pytest.fixture
 def snes_platform(admin_user: User) -> Platform:
@@ -625,6 +684,29 @@ file: hack.sfc
         assert mario["game"] == "Super Mario World"
         assert mario["file"] == "Super Mario World (USA).sfc"
         assert mario["x-note"] == "multi"
+
+    async def test_drops_stale_hltb_and_retroachievements_keys(
+        self, snes_platform: Platform, metadata_file: Path
+    ):
+        """A ROM with no HLTB or RA match loses the values an earlier export wrote."""
+        _write_metadata(
+            metadata_file,
+            "collection: SNES\nshortname: snes\n\n"
+            "game: Old\nfile: Super Mario World (USA).sfc\n"
+            "x-hltb-main: 3600\nx-hltb-extra: 7200\nx-hltb-100: 18000\n"
+            "x-ra-id: 123\nx-ra-count: 3\nx-ra-points: 15\nx-favorite: yes\n",
+        )
+
+        exporter = PegasusExporter(local_export=True)
+        assert (
+            await exporter.export_platform_to_file(snes_platform.id, request=None)
+            is True
+        )
+
+        content = _read_metadata(metadata_file)
+        assert "x-hltb-" not in content
+        assert "x-ra-" not in content
+        assert _parse_pegasus(content)["games"][0]["x-favorite"] == "yes"
 
     async def test_refuses_to_overwrite_undecodable_file(
         self, snes_platform: Platform, metadata_file: Path

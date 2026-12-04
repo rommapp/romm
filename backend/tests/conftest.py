@@ -53,6 +53,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.database.base_handler import sync_engine
+from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from logger.formatter import SENSITIVE_KEYS
 from models import load_all_models
 from models.assets import MemoryCard, MemoryCardVersion
@@ -61,6 +62,7 @@ from models.permission import PermissionGroup, PermissionGroupGrant, SystemGroup
 from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.user import Role, User
+from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 from utils.database import get_db_url
 
 engine = create_engine(get_db_url(), pool_pre_ping=True)
@@ -170,6 +172,15 @@ def _drop_database() -> None:
 @pytest.fixture(autouse=True)
 def raise_on_response_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(response_validation, "RAISE_ON_MISMATCH", True)
+
+
+@pytest.fixture(autouse=True)
+def metadata_dump_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point the metadata dump stores at an empty folder of the test's own."""
+    directory = tmp_path / "metadata"
+    for store in (LAUNCHBOX_METADATA_STORE, SWITCH_TITLEDB_STORE):
+        monkeypatch.setattr(store, "directory", directory)
+    return directory
 
 
 @pytest.fixture

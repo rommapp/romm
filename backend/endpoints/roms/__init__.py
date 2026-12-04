@@ -88,6 +88,7 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
+    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.rom_filters import RomFilterParams, RomFiltersDict
@@ -975,15 +976,15 @@ def get_random_rom(
     ] = None,
     collection_id: Annotated[
         int | None,
-        Query(description="Collection internal id.", ge=1),
+        Query(description="The ID of the collection.", ge=1),
     ] = None,
     virtual_collection_id: Annotated[
         VirtualCollectionId,
-        Query(description="Virtual collection internal id."),
+        Query(description="The ID of the virtual collection."),
     ] = None,
     smart_collection_id: Annotated[
         int | None,
-        Query(description="Smart collection internal id.", ge=1),
+        Query(description="The ID of the smart collection.", ge=1),
     ] = None,
 ) -> SimpleRomSchema | None:
     """Retrieve one rom picked at random, or null when the scope holds none.
@@ -1475,8 +1476,8 @@ FormatQuery = Annotated[
     Query(
         alias="format",
         description="Comma-separated formats the client can read, such as "
-        "`zso,iso`. The stored file is served when its format is listed, else "
-        "a converted copy: 202 with Retry-After while it converts, 406 when no "
+        "`zso,iso`. The stored file is served when its format is listed. "
+        "Otherwise, a converted copy is served: 202 with Retry-After while it converts, 406 when no "
         "listed format can be produced. Single-file downloads only.",
     ),
 ]
@@ -1967,6 +1968,7 @@ async def create_physical_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
         )
+        db_snapshot_handler.link_channels_to_physical_rom(added_rom)
     except Exception:
         db_rom_handler.delete_rom(rom.id)
         try:
@@ -2003,7 +2005,7 @@ _MEDIA_RAW_METADATA_FORM_KEYS: Final = frozenset(
 
 def _parse_match_id(field: str, value: str | None) -> int | str | None:
     if field in _STRING_MATCH_ID_FIELDS:
-        return value or None
+        return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
         return scene_id_or_none(value, field.removesuffix("_id"))
     return int_or_none(value)
@@ -2026,20 +2028,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
-def _ra_miss(rom: Rom) -> dict[str, Any]:
-    # The kept blob's hash match was earned against the previous game.
-    if rom.ra_metadata and rom.ra_metadata.get("hash_match"):
-        return {"ra_metadata": {**rom.ra_metadata, "hash_match": False}}
-    return {}
-
-
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
 
     source: MetadataSource
     fetch: Callable[[Rom, Any], Awaitable[Mapping[str, object]]]
-    on_miss: Callable[[Rom], dict[str, Any]] = lambda _rom: {}
 
     @property
     def id_field(self) -> str:
@@ -2060,7 +2054,6 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(
         MetadataSource.RA,
         lambda rom, i: meta_ra_handler.get_rom_by_id(rom, ra_id=i, ra_hash=rom.ra_hash),
-        on_miss=_ra_miss,
     ),
     _MatchRefetch(
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
@@ -2096,7 +2089,7 @@ async def _refetch_changed_matches(
     rom: Rom, cleaned_data: dict[str, Any]
 ) -> frozenset[str]:
     """Refetch each provider whose id the edit set or replaced, and drop the
-    metadata of each provider whose id it cleared.
+    metadata of each provider whose id it cleared or whose refetch missed.
 
     Returns:
         The id fields that were refetched.
@@ -2108,9 +2101,12 @@ async def _refetch_changed_matches(
         new_id = cleaned_data[refetch.id_field]
         if new_id:
             fetched = await refetch.fetch(rom, new_id)
-            cleaned_data.update(
-                fetched if fetched.get(refetch.id_field) else refetch.on_miss(rom)
-            )
+            if fetched.get(refetch.id_field):
+                cleaned_data.update(fetched)
+            elif refetch.metadata_field:
+                # The typed id is kept, so the previous game's metadata must not
+                # ride along; raw metadata sent with the same edit still stands.
+                cleaned_data.setdefault(refetch.metadata_field, {})
             refetched.add(refetch.id_field)
         else:
             cleaned_data[refetch.id_field] = None

@@ -72,6 +72,7 @@ from utils.filesystem import (
 )
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
@@ -868,6 +869,9 @@ class FSRomsHandler(FSHandler):
                 sigil_platform
                 and _may_hold_title_id(path, rom_file.category)
                 and not rom_file.n64_md5
+                and not (
+                    is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
+                )
             ):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
@@ -1530,6 +1534,32 @@ class FSRomsHandler(FSHandler):
 
         log.info(f"Embedded Switch title id: renamed {name} to {new_name}")
         return new_name
+
+    def read_package_content_id(self, rom_file: RomFile) -> str | None:
+        """Return the content ID in the header of a PlayStation `.pkg` file, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
+        """Return the rom's `.rap` license for `content_id` and its key as hex.
+
+        The license named after `content_id` wins. A rom with one license uses it,
+        unless that license is named after another content ID.
+        """
+        raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
+        content_id = content_id.upper()
+        rap = next((f for f in raps if f.file_name_no_ext.upper() == content_id), None)
+        # A license named after another content ID holds that content's key
+        if (
+            not rap
+            and len(raps) == 1
+            and not CONTENT_ID_REGEX.match(raps[0].file_name_no_ext.upper())
+        ):
+            rap = raps[0]
+        if not rap:
+            return None
+        return rap, read_rap_key(self.validate_path(rap.full_path)) or ""
 
     def get_pico8_cover_url(
         self, platform_slug: str, fs_name: str, fs_path: str

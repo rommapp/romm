@@ -1,13 +1,15 @@
 import importlib
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
-from tests.factories import make_rom
+from tests.factories import make_pkg_header, make_rom
 from tests.timezones import local_timezone
 
 from endpoints.feeds import format_release_date
 from handler.database import db_platform_handler, db_rom_handler
+from handler.filesystem import fs_rom_handler
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
@@ -220,6 +222,50 @@ def test_pkgi_ps3_feed(
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["content-disposition"] == "filename=pkgi_game.txt"
     assert "Test PS3" in response.text
+
+
+def test_pkgi_ps3_feed_reads_content_id_and_rap_key(
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    content_id = "UP9000-NPUA80001_00-FLOWPLAYSTATION3"
+    monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path)
+    platform = db_platform_handler.update_platform(
+        platform.id, {"name": "PlayStation 3", "slug": UPS.PS3, "fs_slug": UPS.PS3}
+    )
+    rom = make_rom(platform, "Flow", fs_extension="")
+    rom_dir = tmp_path / rom.full_path
+    rom_dir.mkdir(parents=True)
+
+    files = {
+        "Flow.pkg": make_pkg_header(content_id),
+        f"{content_id}.rap": bytes(range(16)),
+        "UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16),
+    }
+    for name, data in files.items():
+        (rom_dir / name).write_bytes(data)
+        db_rom_handler.add_rom_file(
+            RomFile(
+                rom_id=rom.id,
+                file_name=name,
+                file_path=rom.full_path,
+                file_size_bytes=len(data),
+                category=RomFileCategory.GAME,
+            )
+        )
+
+    response = client.get(
+        "/api/feeds/pkgi/ps3/game",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    (line,) = response.text.splitlines()
+    fields = line.split(",")
+    assert fields[0] == content_id
+    assert fields[4] == "000102030405060708090A0B0C0D0E0F"
 
 
 def test_pkgi_psvita_feed(

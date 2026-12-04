@@ -5,25 +5,22 @@ from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
+import httpx2
 import pytest
 import pytest_asyncio
-import yarl
 from fastapi import HTTPException, status
 from tests.adapters.services.scripted_server import (
     DISCONNECT,
     Reply,
     ScriptedServer,
     scripted_server,
+    status_error,
 )
 
 from adapters.services import mobygames
-from adapters.services.mobygames import (
-    MobyGamesService,
-    auth_middleware,
-)
+from adapters.services.mobygames import MobyGamesAuth, MobyGamesService
 from adapters.services.mobygames_types import MobyGame
-from utils.context import ctx_aiohttp_session
+from utils.context import ctx_httpx_client, set_context_var
 
 INVALID_GAME_ID = 999999
 
@@ -51,47 +48,32 @@ GAME: MobyGame = {
 MockResponse = dict[str, list[dict[str, int]]]
 
 
-class TestAuthMiddleware:
+class TestMobyGamesAuth:
     @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "test_api_key")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_adds_api_key(self):
-        """Test that auth middleware adds API key to request URL."""
-        # Create a real request-like object
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://api.mobygames.com/v1/games")
+    def test_adds_the_api_key_to_the_query(self):
+        request = httpx2.Request("GET", "https://api.mobygames.com/v1/games?limit=1")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(MobyGamesAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        # Check that the URL now contains the API key
-        expected_url = yarl.URL("https://api.mobygames.com/v1/games").with_query(
-            api_key="test_api_key"
+        assert sent.url.params == httpx2.QueryParams(
+            {"limit": "1", "api_key": "test_api_key"}
         )
-        assert mock_request.url == expected_url
-        mock_handler.assert_called_once_with(mock_request)
-        assert result == mock_response
 
     @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_with_empty_api_key(self):
-        """Test that auth middleware adds empty API key when none configured."""
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://api.mobygames.com/v1/games")
+    def test_adds_an_empty_api_key_when_none_is_configured(self):
+        request = httpx2.Request("GET", "https://api.mobygames.com/v1/games")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(MobyGamesAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
+        assert sent.url.params["api_key"] == ""
 
-        expected_url = yarl.URL("https://api.mobygames.com/v1/games").with_query(
-            api_key=""
-        )
-        assert mock_request.url == expected_url
-        assert result == mock_response
+    @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", None)
+    def test_sends_no_api_key_when_unset(self):
+        request = httpx2.Request("GET", "https://api.mobygames.com/v1/games")
+
+        sent = next(MobyGamesAuth().auth_flow(request))
+
+        assert "api_key" not in sent.url.params
 
 
 class TestMobyGamesServiceUnit:
@@ -120,32 +102,29 @@ class TestMobyGamesServiceUnit:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(
-            return_value=json.dumps(
-                {"games": [{"game_id": 1, "title": "Test Game"}]}
-            ).encode()
-        )
+        mock_response.content = json.dumps(
+            {"games": [{"game_id": 1, "title": "Test Game"}]}
+        ).encode()
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object
             )
 
         assert result == {"games": [{"game_id": 1, "title": "Test Game"}]}
-        mock_session.get.assert_called_once()
+        mock_session.request.assert_called_once()
         mock_response.raise_for_status.assert_called_once()
-        mock_response.read.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_request_acquires_rate_limiter(self, service):
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({"games": []}).encode())
+        mock_response.content = json.dumps({"games": []}).encode()
         mock_response.raise_for_status.return_value = None
 
         # Record the order in which the rate limiter is acquired and the request is sent
@@ -158,17 +137,17 @@ class TestMobyGamesServiceUnit:
             return mock_response
 
         mock_session = AsyncMock()
-        mock_session.get.side_effect = record_get
+        mock_session.request.side_effect = record_get
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request("https://api.mobygames.com/v1/games", object)
 
         # The rate-limiter slot must be reserved, and before the request is sent.
         acquire_mock.assert_awaited_once()
-        mock_session.get.assert_awaited_once()
+        mock_session.request.assert_awaited_once()
         assert call_order == [
             "acquire",
             "get",
@@ -178,13 +157,11 @@ class TestMobyGamesServiceUnit:
     async def test_request_connection_error(self, service):
         """Test request with connection error."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientConnectionError(
-            "Connection failed"
-        )
+        mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request("https://api.mobygames.com/v1/games", object)
 
@@ -196,41 +173,37 @@ class TestMobyGamesServiceUnit:
         """Test request timeout with successful retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({"games": []}).encode())
+        mock_response.content = json.dumps({"games": []}).encode()
         mock_response.raise_for_status.return_value = None
 
         # First call times out, second succeeds
-        mock_session.get.side_effect = [
-            aiohttp.ServerTimeoutError("Timeout"),
+        mock_session.request.side_effect = [
+            httpx2.ReadTimeout("Timeout"),
             mock_response,
         ]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object
             )
 
         assert result == {"games": []}
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_request_unauthorized_returns_empty_dict(self, service):
         """Test that 401 Unauthorized returns empty dict."""
         mock_session = AsyncMock()
-        unauthorized_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.UNAUTHORIZED,
-        )
-        mock_session.get.side_effect = unauthorized_error
+        unauthorized_error = status_error(http.HTTPStatus.UNAUTHORIZED)
+        mock_session.request.side_effect = unauthorized_error
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object
             )
@@ -242,21 +215,17 @@ class TestMobyGamesServiceUnit:
         """Test rate limit handling with retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({"games": []}).encode())
+        mock_response.content = json.dumps({"games": []}).encode()
         mock_response.raise_for_status.return_value = None
 
         # First call hits rate limit, second succeeds
-        rate_limit_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.TOO_MANY_REQUESTS,
-        )
-        mock_session.get.side_effect = [rate_limit_error, mock_response]
+        rate_limit_error = status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
+        mock_session.request.side_effect = [rate_limit_error, mock_response]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with patch("asyncio.sleep") as mock_sleep:
                 result = await service._request(
                     "https://api.mobygames.com/v1/games", object
@@ -273,13 +242,13 @@ class TestMobyGamesServiceUnit:
         mock_session = AsyncMock()
         mock_response = MagicMock()
         mock_response.raise_for_status.return_value = None
-        mock_response.read = AsyncMock(return_value=b"not json")
-        mock_session.get.return_value = mock_response
+        mock_response.content = b"not json"
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object
             )
@@ -290,17 +259,13 @@ class TestMobyGamesServiceUnit:
     async def test_request_other_client_error(self, service):
         """Test handling of other client errors."""
         mock_session = AsyncMock()
-        client_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.BAD_REQUEST,
-        )
-        mock_session.get.side_effect = client_error
+        client_error = status_error(http.HTTPStatus.BAD_REQUEST)
+        mock_session.request.side_effect = client_error
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object
             )
@@ -504,12 +469,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_list_games_real_api(self, service, real_httpx_client):
         """Test list_games with real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(limit=5)
+        result = await service.list_games(limit=5)
 
         # Verify response structure
         assert isinstance(result, list)
@@ -521,13 +483,10 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_platform_filter_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test list_games with platform filter using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(platform_ids=[1], limit=3)  # PC platform
+        result = await service.list_games(platform_ids=[1], limit=3)  # PC platform
 
         # Verify response structure
         assert isinstance(result, list)
@@ -540,13 +499,10 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_title_search_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test list_games with title search using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(title="Sonic", limit=5)
+        result = await service.list_games(title="Sonic", limit=5)
 
         # Verify response structure
         assert isinstance(result, list)
@@ -559,14 +515,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_brief_format_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_list_games_brief_format_real_api(self, service, real_httpx_client):
         """Test list_games with brief output format using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(output_format="brief", limit=3)
+        result = await service.list_games(output_format="brief", limit=3)
 
         # Verify response structure for brief format
         assert isinstance(result, list)
@@ -581,14 +532,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_id_format_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_list_games_id_format_real_api(self, service, real_httpx_client):
         """Test list_games with ID output format using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(output_format="id", limit=5)
+        result = await service.list_games(output_format="id", limit=5)
 
         # Verify response structure for ID format
         assert isinstance(result, list)
@@ -598,14 +544,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_normal_format_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_list_games_normal_format_real_api(self, service, real_httpx_client):
         """Test list_games with normal output format using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(output_format="normal", limit=2)
+        result = await service.list_games(output_format="normal", limit=2)
 
         # Verify response structure for normal format
         assert isinstance(result, list)
@@ -626,26 +567,20 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_error_handling_real_api(self, service, real_httpx_client):
         """Test error handling with real API calls."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            with patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "invalid_key"):
-                # This should handle the error gracefully
-                result = await service.list_games(game_id=INVALID_GAME_ID)
-                assert isinstance(result, list)
+        with patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "invalid_key"):
+            # This should handle the error gracefully
+            result = await service.list_games(game_id=INVALID_GAME_ID)
+            assert isinstance(result, list)
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_pagination_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test list_games with pagination using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(limit=2, offset=0)
+        result = await service.list_games(limit=2, offset=0)
 
         # Verify response structure
         assert isinstance(result, list)
@@ -654,13 +589,10 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_genre_filter_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test list_games with genre filter using real API call."""
-        with patch(
-            "adapters.services.mobygames.ctx_aiohttp_session", mock_ctx_aiohttp_session
-        ):
-            result = await service.list_games(genre_ids=[1], limit=3)  # Action genre
+        result = await service.list_games(genre_ids=[1], limit=3)  # Action genre
 
         # Verify response structure
         assert isinstance(result, list)
@@ -702,25 +634,23 @@ class TestMobyGamesServicePerformance:
         mock_session = AsyncMock()
 
         # Simulate timeout on first call, success on retry
-        timeout_error = aiohttp.ServerTimeoutError("Request timeout")
+        timeout_error = httpx2.ReadTimeout("Request timeout")
         success_response = MagicMock()
-        success_response.read = AsyncMock(
-            return_value=json.dumps({"games": []}).encode()
-        )
+        success_response.content = json.dumps({"games": []}).encode()
         success_response.raise_for_status.return_value = None
 
-        mock_session.get.side_effect = [timeout_error, success_response]
+        mock_session.request.side_effect = [timeout_error, success_response]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object, request_timeout=1
             )
 
         assert result == {"games": []}
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
 
 
 # Edge case tests
@@ -801,22 +731,22 @@ class TestMobyGamesServiceEdgeCases:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({"games": []}).encode())
+        mock_response.content = json.dumps({"games": []}).encode()
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.mobygames.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.mobygames.com/v1/games", object, request_timeout=30
             )
 
         assert result == {"games": []}
         # Verify timeout was passed correctly
-        call_kwargs = mock_session.get.call_args[1]
-        assert call_kwargs["timeout"].total == 30
+        call_kwargs = mock_session.request.call_args[1]
+        assert call_kwargs["timeout"] == 30
 
 
 @pytest_asyncio.fixture
@@ -828,7 +758,7 @@ async def moby_server() -> AsyncIterator[tuple[ScriptedServer, MobyGamesService]
 @pytest.fixture
 def no_backoff(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    # Swap only this module's reference, so the test server and aiohttp still sleep.
+    # Swap only this module's reference, so the scripted transport still sleeps.
     monkeypatch.setattr(
         "adapters.services.provider_http.asyncio", MagicMock(wraps=asyncio, sleep=sleep)
     )
@@ -851,7 +781,7 @@ class TestAgainstAServer:
         assert await service.list_groups(limit=1) == GROUPS["groups"]
 
         [request] = fake.requests
-        assert dict(request.query) == {"limit": "1", "api_key": "key"}
+        assert dict(request.url.params) == {"limit": "1", "api_key": "key"}
         assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_timed_out_request_is_retried_once(
@@ -938,7 +868,7 @@ class TestAgainstAServer:
         first: Reply,
     ):
         fake, service = moby_server
-        # aiohttp itself resends an idempotent request once on a dropped connection.
+        # send_request resends a GET once on a dropped connection.
         fake.replies["groups"] = [first, DISCONNECT, DISCONNECT]
 
         with pytest.raises(HTTPException) as exc:
@@ -951,12 +881,9 @@ class TestAgainstAServer:
 
     async def test_an_unreachable_mobygames_is_unavailable(self):
         service = MobyGamesService(base_url="http://127.0.0.1:9/v1")
-        async with aiohttp.ClientSession() as session:
-            token = ctx_aiohttp_session.set(session)
-            try:
+        async with httpx2.AsyncClient() as client:
+            async with set_context_var(ctx_httpx_client, client):
                 with pytest.raises(HTTPException) as exc:
                     await service.list_groups()
-            finally:
-                ctx_aiohttp_session.reset(token)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE

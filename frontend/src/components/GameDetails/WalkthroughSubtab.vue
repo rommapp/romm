@@ -79,7 +79,7 @@ const entries = computed<WalkthroughEntry[]>(() => {
     out.push({
       id: `file-${file.id}`,
       fileId: file.id,
-      // Prefer the scraped guide title when present, else the file name.
+      // Prefer the scraped guide title when present, or else the file name.
       label: file.doc_meta?.title ?? file.file_name.replace(/\.[^.]+$/, ""),
       url: versionedRomFileUrl(file),
       kind: kindFor(file.file_name),

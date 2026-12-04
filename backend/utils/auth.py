@@ -88,7 +88,7 @@ def request_client_token_id(conn: HTTPConnection) -> int | None:
 
 
 def current_device_id(conn: HTTPConnection) -> str | None:
-    """The device a request comes from: its client token's, else its web session's."""
+    """The device a request comes from: its client token's, or else its web session's."""
     return token_device_id(conn) or (conn.scope.get("session") or {}).get("device_id")
 
 

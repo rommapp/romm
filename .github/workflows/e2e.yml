@@ -7,7 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/e2e.yml"
       - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -19,7 +19,7 @@ on:
       - "backend/**"
       - ".github/workflows/e2e.yml"
       - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version

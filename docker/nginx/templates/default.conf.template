@@ -97,6 +97,12 @@ server {
         try_files $uri $uri/ =404;
     }
 
+    # Metadata dumps the backend reads in place; they are not library resources.
+    # Case-insensitive, since the resources volume can be too.
+    location ~* ^/assets/romm/resources/metadata/ {
+        return 404;
+    }
+
     location ^~ /assets/easyrpg/games/ {
         if ($easyrpg_backend_uri = "") {
             return 404;

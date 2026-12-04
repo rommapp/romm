@@ -123,6 +123,7 @@ Here are some cool projects maintained by members of our community. Please note 
 ### Consoles
 
 - [RommPS][rommps]: Client for jailbroken PS5s with game downloads and save sync by [@s0liton](https://github.com/s0liton)
+- [SwitchRomM][switchromm]: Homebrew Switch client for browsing and downloading from your RomM server by [@Shalasere](https://github.com/Shalasere)
 
 ### Sync
 
@@ -223,4 +224,5 @@ Here are a few projects that we think you might like:
 [romp]: https://github.com/RompEmu/RomP
 [rommps]: https://github.com/s0liton/RommPS
 [syncthing-sync]: https://github.com/amn-96/romm_syncthing_sync
+[switchromm]: https://github.com/Shalasere/SwitchRomM
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher

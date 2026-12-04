@@ -59,15 +59,22 @@ export default defineConfig(({ mode }) => {
       vue(),
       VitePWA({
         injectRegister: null,
+        useCredentials: true,
         manifest: {
-          icons: [
-            {
-              src: "favicon.ico",
-              sizes: "256x256",
-              type: "image/ico",
-              purpose: "any maskable",
-            },
-          ],
+          name: "RomM",
+          short_name: "RomM",
+          theme_color: "#2a0145",
+          background_color: "#2a0145",
+          // The artwork is full-bleed with the logo inside the safe zone, so
+          // the same files serve as the launcher's maskable icon.
+          icons: [192, 512].flatMap((size) =>
+            ["any", "maskable"].map((purpose) => ({
+              src: `/android-chrome-${size}x${size}.png`,
+              sizes: `${size}x${size}`,
+              type: "image/png",
+              purpose,
+            })),
+          ),
         },
         devOptions: {
           enabled: pwaDevEnabled,

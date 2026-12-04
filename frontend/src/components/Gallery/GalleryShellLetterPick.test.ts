@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { h, ref, type SetupContext } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import storeGalleryRoms from "@/stores/galleryRoms";
+import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import AlphaJumpMenu from "./AlphaJumpMenu.vue";
 import GalleryShell from "./GalleryShell.vue";
+import { LIST_HEADER_HEIGHT_PX } from "./listColumns";
 
 const { getRoms } = vi.hoisted(() => ({ getRoms: vi.fn() }));
 
@@ -29,7 +31,11 @@ vi.mock("@/composables/useBreakpoint", () => ({
 
 const ScrollerStub = {
   name: "RVirtualScroller",
-  emits: ["update:viewportRange"],
+  props: {
+    topInset: { type: Number, default: 0 },
+    bottomInset: { type: Number, default: 0 },
+  },
+  emits: ["update:viewportRange", "update:visibleRange"],
   setup(_: unknown, { slots, expose }: SetupContext) {
     expose({
       scrollToIndex: vi.fn(),
@@ -77,13 +83,15 @@ async function mountShell() {
   const menu = () => wrapper.findComponent(AlphaJumpMenu);
   return {
     galleryRoms,
+    scroller,
     current: () => menu().props("current") as string,
     pick: async (letter: string) => {
       menu().vm.$emit("pick", letter);
       await flushPromises();
     },
-    show: async (first: number, last: number) => {
+    show: async (first: number, last: number, visibleLast = last) => {
       scroller.vm.$emit("update:viewportRange", { first, last });
+      scroller.vm.$emit("update:visibleRange", { first, last: visibleLast });
       await flushPromises();
     },
     userScroll: async () => {
@@ -149,5 +157,51 @@ describe("GalleryShell jump menu letter", () => {
     await flushPromises();
 
     expect(shell.current()).toBe("S");
+  });
+
+  it("ignores rows behind the phone bottom nav when marking the current letter", async () => {
+    const shell = await mountShell();
+    await shell.pick("T");
+    await shell.show(6, 13);
+    expect(shell.current()).toBe("T");
+
+    // Row 10, the first T row, is now behind the bottom nav: it is in
+    // viewportRange but not in visibleRange.
+    await shell.userScroll();
+    await shell.show(6, 10, 9);
+
+    expect(shell.current()).toBe("S");
+  });
+
+  it("hands the phone bottom nav's height to the scroller as its bottom inset", async () => {
+    const { resize } = stubResizeObserver();
+    const shell = await mountShell();
+    const probe = [
+      ...document.body.querySelectorAll<HTMLElement>("div[aria-hidden]"),
+    ]
+      .filter((el) => el.style.height.includes("--r-bottom-nav-h"))
+      .at(-1);
+    expect(probe).toBeDefined();
+
+    resize(probe!, 0, 114);
+    await flushPromises();
+
+    expect(shell.scroller.props("bottomInset")).toBe(114);
+  });
+
+  it("hands the top bar and list header height to the scroller as its top inset", async () => {
+    const { resize } = stubResizeObserver();
+    const shell = await mountShell();
+    const probe = [
+      ...document.body.querySelectorAll<HTMLElement>("div[aria-hidden]"),
+    ]
+      .filter((el) => el.style.height === "var(--r-nav-h)")
+      .at(-1);
+    expect(probe).toBeDefined();
+
+    resize(probe!, 0, 56);
+    await flushPromises();
+
+    expect(shell.scroller.props("topInset")).toBe(56 + LIST_HEADER_HEIGHT_PX);
   });
 });

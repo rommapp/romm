@@ -36,7 +36,8 @@ exec "${wrap[@]}" gunicorn \
 	--no-control-socket \
 	--forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7}" \
 	--worker-class uvicorn_worker.UvicornWorker \
-	--workers "${WEB_SERVER_CONCURRENCY:-4}" \
+	--workers "${WEB_SERVER_CONCURRENCY:-2}" \
+	--config /etc/gunicorn/gunicorn.conf.py \
 	--timeout "${WEB_SERVER_TIMEOUT:-300}" \
 	--keep-alive "${WEB_SERVER_KEEPALIVE:-65}" \
 	--max-requests "${WEB_SERVER_MAX_REQUESTS:-1000}" \
