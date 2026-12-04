@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import resource
 import stat
 import threading
 from pathlib import Path
@@ -502,6 +503,28 @@ class TestIsolation:
 
         [(cwd, sandbox)] = seen
         assert cwd == sandbox
+
+    async def test_the_cli_runs_without_core_dumps(self):
+        soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        if hard == 0:
+            pytest.skip("core dumps are already off for this process")
+        resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+        limits: list[int] = []
+
+        async def spawn(*args, **kwargs):
+            limits.append(resource.getrlimit(resource.RLIMIT_CORE)[0])
+            return FakeProc()
+
+        try:
+            with (
+                patch("shutil.which", return_value="/usr/bin/rom-converto"),
+                patch("asyncio.create_subprocess_exec", spawn),
+            ):
+                await rom_converto._run(["capabilities"], timeout_seconds=1)
+        finally:
+            resource.setrlimit(resource.RLIMIT_CORE, (soft, hard))
+
+        assert limits == [0]
 
     async def test_a_run_cancelled_while_making_its_dir_still_removes_it(self):
         made: list[Path] = []

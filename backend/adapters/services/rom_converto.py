@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import re
+import resource
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -360,6 +361,11 @@ async def _run(
         creating.add_done_callback(_discard_sandbox)
         raise
     try:
+        # The CLI inherits this, and a crash would otherwise dump a core (RomM's env
+        # included) into the bios folder it runs from.
+        resource.setrlimit(
+            resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1])
+        )
         # The CLI otherwise asks api.github.com for a newer release on every run.
         proc = await asyncio.create_subprocess_exec(
             binary,
