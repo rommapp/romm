@@ -28,10 +28,10 @@ _rate_limiter = RateLimiter(GOG_MAX_REQUESTS_PER_SECOND)
 GOG_CATALOG_URL: Final[str] = "https://catalog.gog.com/v1/catalog"
 GOG_GAMES_URL: Final[str] = "https://api.gog.com/v2/games"
 
-# The catalog misses titles searched with a trademark sign, and reads a comma
-# as a separator between filter values. A digit grouping comma is dropped, since
-# the catalog finds "40000" but not "40 000".
-_UNSEARCHABLE_CHARS: Final = re.compile(r"[™®©,]")
+# The catalog misses titles searched with a trademark sign, a colon or a spaced
+# dash, and reads a comma as a separator between filter values. A digit grouping
+# comma is dropped, since the catalog finds "40000" but not "40 000".
+_UNSEARCHABLE_CHARS: Final = re.compile(r"[™®©,:]|\s[-\u2013\u2014]+(?=\s)")
 _DIGIT_GROUPING_COMMA: Final = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 

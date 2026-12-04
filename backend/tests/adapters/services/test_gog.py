@@ -93,7 +93,28 @@ async def test_search_products_drops_a_digit_grouping_comma(session):
 
     await GogService().search_products("Warhammer 40,000 - Rogue Trader")
 
-    assert "query=like:Warhammer+40000+-+Rogue+Trader&" in _requested_url(session)
+    assert "query=like:Warhammer+40000+Rogue+Trader&" in _requested_url(session)
+
+
+@pytest.mark.parametrize(
+    "term",
+    ["FTL - Advanced Edition", "FTL: Advanced Edition", "FTL \u2013 Advanced Edition"],
+)
+async def test_search_products_drops_title_separators(session, term: str):
+    """The catalog finds "FTL Advanced Edition" but not "FTL - Advanced Edition"."""
+    session.get.return_value = _response({"productCount": 0, "products": []})
+
+    await GogService().search_products(term)
+
+    assert "query=like:FTL+Advanced+Edition&" in _requested_url(session)
+
+
+async def test_search_products_keeps_a_hyphen_inside_a_word(session):
+    session.get.return_value = _response({"productCount": 0, "products": []})
+
+    await GogService().search_products("Half-Life")
+
+    assert "query=like:Half-Life&" in _requested_url(session)
 
 
 async def test_search_products_skips_a_term_with_nothing_searchable(session):
