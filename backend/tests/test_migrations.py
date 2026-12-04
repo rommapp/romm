@@ -566,6 +566,75 @@ def test_the_sibling_groups_revision_reverses_replays_and_backfills(
     assert sorted(row[0] for row in siblings) == sorted([bridge.id, last.id])
 
 
+def test_the_rom_search_text_revision_resumes_from_every_partial_state(
+    platform: Platform,
+):
+    """0164 recovers from a run that died before, during or after its fill."""
+    migration = _load_migration("0164_rom_search_text.py")
+    names = {
+        make_rom(platform, name).id: name
+        for name in ("Alpha One", "Beta Two", "Gamma Three")
+    }
+
+    def mirror(connection: sa.Connection) -> dict[int, str]:
+        rows = connection.execute(sa.text("SELECT rom_id, name FROM rom_search_text"))
+        return dict(rows.all())
+
+    def triggers(connection: sa.Connection) -> set[str]:
+        if connection.dialect.name == "postgresql":
+            query = (
+                "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal "
+                "AND tgname LIKE 'rom_search_text%'"
+            )
+        else:
+            query = (
+                "SELECT trigger_name FROM information_schema.triggers "
+                "WHERE trigger_schema = database() AND trigger_name LIKE 'rom_search_text%'"
+            )
+        return {row[0] for row in connection.execute(sa.text(query))}
+
+    def drop_triggers(connection: sa.Connection) -> None:
+        for name in ("rom_search_text_after_insert", "rom_search_text_after_update"):
+            suffix = " ON roms" if connection.dialect.name == "postgresql" else ""
+            connection.execute(sa.text(f"DROP TRIGGER IF EXISTS {name}{suffix}"))
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "rom_search_text")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("rom_search_text")
+            assert triggers(connection) == set()
+            migration.downgrade()
+
+            # Died before the table, or never started.
+            migration.upgrade()
+            assert mirror(connection) == names
+            assert len(triggers(connection)) == 2
+
+            # Died after creating the table: empty, no triggers.
+            drop_triggers(connection)
+            connection.execute(sa.text("DELETE FROM rom_search_text"))
+            migration.upgrade()
+            assert mirror(connection) == names
+            assert len(triggers(connection)) == 2
+
+            # Died partway through the fill: triggers exist, some rows missing.
+            missing = next(iter(names))
+            connection.execute(
+                sa.text("DELETE FROM rom_search_text WHERE rom_id = :id"),
+                {"id": missing},
+            )
+            migration.upgrade()
+            assert mirror(connection) == names
+
+        # The replayed triggers keep the mirror in step with `roms`.
+        connection.execute(
+            sa.text("UPDATE roms SET name = 'Renamed' WHERE id = :id"), {"id": missing}
+        )
+        assert mirror(connection)[missing] == "Renamed"
+        assert _schema_of(connection, "rom_search_text") == before
+
+
 def test_the_rom_file_title_ids_revision_reverses_and_replays():
     migration = _load_migration("0147_rom_file_title_ids.py")
 

@@ -89,6 +89,7 @@ from models.rom import (
     RomInstallTarget,
     RomMetadata,
     RomNote,
+    RomSearchText,
     RomSiblingGroup,
     RomUser,
     RomUserStatus,
@@ -271,6 +272,27 @@ def _name_like(word: str) -> ColumnElement[bool]:
     return or_(
         *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
     )
+
+
+ROM_SEARCH_TEXT_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
+    getattr(RomSearchText, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
+)
+
+
+def _mirror_name_like(words: Sequence[str]) -> ColumnElement[bool]:
+    """Whether `roms.id` is among the mirror rows where every word matches the text."""
+    every_word = and_(
+        *(
+            or_(
+                *(
+                    column.icontains(word, autoescape=True)
+                    for column in ROM_SEARCH_TEXT_COLUMNS
+                )
+            )
+            for word in words
+        )
+    )
+    return Rom.id.in_(select(RomSearchText.rom_id).where(every_word))
 
 
 def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
@@ -1380,7 +1402,7 @@ class DBRomsHandler(DBBaseHandler):
                 split_fulltext_words(words, settings) if settings else ([], words)
             )
             if not indexed:
-                conditions.append(like)
+                conditions.append(_mirror_name_like(words))
                 continue
             # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
             # FULLTEXT drives the query and LIKE checks the words it can't hold.

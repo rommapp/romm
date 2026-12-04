@@ -781,6 +781,33 @@ class RomFacets(BaseModel):
     )
 
 
+class RomSearchText(BaseModel):
+    """Narrow mirror of the text a gallery search matches against.
+
+    A short search term has no FULLTEXT index to use, so matching it against
+    `roms` reads every wide row twice. This table holds the same three columns
+    (a few tens of MB) and is kept in sync by triggers on `roms`. It is only
+    ever read as an id subquery inside a `roms` query, so visibility filters
+    still apply to every row it yields.
+    """
+
+    __tablename__ = "rom_search_text"
+
+    rom_id: Mapped[int] = mapped_column(
+        ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str | None] = mapped_column(String(length=350))
+    fs_name: Mapped[str] = mapped_column(String(length=FILE_NAME_MAX_LENGTH))
+    search_titles: Mapped[str | None] = mapped_column(Text())
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+
+
 class RomVisibility(NamedTuple):
     """The columns a ROM's visibility check reads, without a full `Rom`."""
 
