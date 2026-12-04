@@ -3,6 +3,7 @@ import binascii
 import copy
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import struct
@@ -1554,6 +1555,15 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "exe":
             return {}
         return read_version_strings(self.validate_path(rom_file.full_path))
+
+    def read_small_json(self, rom_file: RomFile, max_size: int) -> object | None:
+        """Parse a JSON file of at most `max_size` bytes, or return None."""
+        try:
+            with open(self.validate_path(rom_file.full_path), "rb") as fh:
+                data = fh.read(max_size + 1)
+            return json.loads(data) if len(data) <= max_size else None
+        except OSError, ValueError:
+            return None
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
         """Return the rom's `.rap` license for `content_id` and its key as hex.

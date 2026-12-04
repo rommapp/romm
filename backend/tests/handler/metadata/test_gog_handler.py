@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException, status
 from tests.pe_files import pe_file
 
 from adapters.services.gog_types import GogCatalogProduct, GogGame
@@ -244,6 +246,39 @@ async def test_get_rom_reads_the_id_of_an_installed_game(library: Path):
     assert rom["gog_id"] == 1207658934
 
 
+def _write_info(library: Path, game_id: int, root_game_id: int) -> RomFile:
+    folder = library / ROM_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    file_name = f"goggame-{game_id}.info"
+    (folder / file_name).write_text(
+        json.dumps({"gameId": str(game_id), "rootGameId": str(root_game_id)})
+    )
+    return _rom_file(file_name)
+
+
+async def test_get_rom_reads_the_base_game_among_installed_dlc(library: Path):
+    handler, service = _handler()
+    files = [
+        _write_info(library, 1207658934, 1207658934),
+        _write_info(library, 1, 1207658934),
+    ]
+
+    await handler.get_rom("Dungeon Keeper 2 (1999)", files)
+
+    service.get_game.assert_awaited_once_with(1207658934)
+
+
+async def test_get_rom_takes_the_smallest_id_when_no_info_names_the_root(
+    library: Path,
+):
+    handler, service = _handler()
+    files = [_rom_file("goggame-1207658934.info"), _rom_file("goggame-1.info")]
+
+    await handler.get_rom("Dungeon Keeper 2 (1999)", files)
+
+    service.get_game.assert_awaited_once_with(1)
+
+
 async def test_get_rom_skips_installers_from_other_publishers(library: Path):
     handler, service = _handler([DK2_PRODUCT])
     installer = _write_installer(
@@ -378,6 +413,61 @@ async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
 
     service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
     assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_tries_the_next_installer_when_the_first_is_dlc(library: Path):
+    handler, service = _handler()
+    witcher = _product(
+        "1495134320",
+        "The Witcher 3: Wild Hunt - Game of the Year Edition",
+        "the_witcher_3_wild_hunt_game_of_the_year_edition",
+    )
+    service.search_products.side_effect = [[], [witcher]]
+    dlc = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Blood and Wine"},
+        file_name="setup_the_witcher_3_wild_hunt_-_blood_and_wine_1.0.exe",
+    )
+    game = _write_installer(
+        library,
+        {
+            "CompanyName": "GOG.com",
+            "ProductName": "The Witcher 3: Wild Hunt - Game of the Year Edition",
+        },
+        file_name="setup_the_witcher_3_wild_hunt_-_game_of_the_year_edition_4.04.exe",
+    )
+
+    await handler.get_rom("The Witcher 3", [game, dlc])
+
+    service.get_game.assert_awaited_once_with(1495134320)
+
+
+async def test_get_rom_searches_each_title_once(library: Path):
+    handler, service = _handler()
+    installer = _write_installer(
+        library, {"CompanyName": "GOG.com", "ProductName": "DK2 Setup"}
+    )
+
+    rom = await handler.get_rom("Dungeon Keeper ~ Dungeon Keeper 2 (1999)", [installer])
+
+    assert [call.args[0] for call in service.search_products.await_args_list] == [
+        "DK2 Setup",
+        "Dungeon Keeper ~ Dungeon Keeper 2",
+        "Dungeon Keeper",
+        "Dungeon Keeper 2",
+    ]
+    assert rom == {"gog_id": None}
+
+
+async def test_get_rom_raises_when_gog_is_down(library: Path):
+    handler, service = _handler()
+    service.search_products.side_effect = HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
+
+    with pytest.raises(HTTPException):
+        await handler.get_rom("Dungeon Keeper 2 (1999)", [installer])
 
 
 async def test_get_rom_by_id_missing_product():

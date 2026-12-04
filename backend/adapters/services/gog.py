@@ -12,7 +12,7 @@ from adapters.services.gog_types import (
     GogCatalogResponse,
     GogGame,
 )
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_with_retries, unavailable
 from adapters.services.response_validation import parse_response
 from logger.logger import log
 from utils import get_version
@@ -35,7 +35,7 @@ _DIGIT_GROUPING_COMMA: Final = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 
 class GogService:
-    """Client for GOG's undocumented catalog and product APIs; any failure returns no result."""
+    """Client for GOG's undocumented catalog and product APIs."""
 
     def __init__(
         self,
@@ -69,16 +69,17 @@ class GogService:
                 attempts=GOG_MAX_REQUEST_ATTEMPTS,
                 backoff=GOG_RATE_LIMIT_BACKOFF_SECONDS,
             )
-        except TimeoutError:
-            log.debug("Request to URL=%s timed out on every attempt", url)
-            return None
+        # An outage raises, so a scan keeps the GOG match it already has.
+        except TimeoutError as exc:
+            log.error("Request to URL=%s timed out on every attempt", url)
+            raise unavailable("GOG") from exc
         except aiohttp.ClientResponseError as exc:
             # The catalog also answers 400 to some plain queries, a fault on its side.
             if exc.status in (http.HTTPStatus.NOT_FOUND, http.HTTPStatus.BAD_REQUEST):
                 log.debug("GOG answered %s for URL=%s", exc.status, url)
-            else:
-                log.error(exc)
-            return None
+                return None
+            log.error(exc)
+            raise unavailable("GOG") from exc
         except json.JSONDecodeError as exc:
             log.error("Error decoding JSON response from GOG: %s", exc)
             return None
@@ -93,7 +94,10 @@ class GogService:
             limit: The maximum number of products to return.
 
         Returns:
-            The matching products, or an empty list when the search fails.
+            The matching products, or an empty list when GOG finds none.
+
+        Raises:
+            HTTPException: A 503 when GOG can't be reached or keeps failing.
         """
         search_text = _DIGIT_GROUPING_COMMA.sub("", term)
         search_text = " ".join(_UNSEARCHABLE_CHARS.sub(" ", search_text).split())
@@ -116,6 +120,9 @@ class GogService:
 
         Returns:
             The product, or None when GOG has no product with that ID.
+
+        Raises:
+            HTTPException: A 503 when GOG can't be reached or keeps failing.
         """
         url = self.games_url.joinpath(str(product_id)).with_query(locale="en-US")
         game = await self._request(url, GogGame)

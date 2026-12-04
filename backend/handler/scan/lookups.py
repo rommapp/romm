@@ -191,11 +191,8 @@ async def resolve_gog_rom(
     if gog_id:
         return await meta_gog_handler.get_rom_by_id(gog_id)
 
-    return await lookup_by_file_name(
-        MetadataSource.GOG,
-        fs_name,
-        lambda name: meta_gog_handler.get_rom(name, files),
-    )
+    # get_rom searches each title alias itself, after the installer's own name.
+    return await meta_gog_handler.get_rom(fs_name, files)
 
 
 @dataclass

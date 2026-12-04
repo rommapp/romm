@@ -161,12 +161,24 @@ async def test_request_retries_after_rate_limit(session):
     assert session.get.await_count == 2
 
 
-async def test_request_swallows_other_status_errors(session):
-    """A GOG outage must not abort the surrounding scan."""
+async def test_request_raises_on_a_server_error(session):
+    """An outage raises, so a scan marks GOG inconclusive instead of a miss."""
     session.get.side_effect = _error(http.HTTPStatus.INTERNAL_SERVER_ERROR)
 
-    assert await GogService().get_game(1308320804) is None
+    with pytest.raises(HTTPException) as exc_info:
+        await GogService().get_game(1308320804)
+
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
     assert session.get.await_count == 1
+
+
+async def test_request_raises_when_every_attempt_times_out(session):
+    session.get.side_effect = TimeoutError()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await GogService().search_products("Hollow Knight")
+
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
 
 async def test_request_degrades_when_the_body_is_not_json(session):
