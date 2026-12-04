@@ -1,11 +1,13 @@
+import { ref } from "vue";
+import api from "@/services/api";
 import type {
   Body_add_user_api_users_post as AddUserInput,
   Body_create_user_from_invite_api_users_register_post as RegisterUserInput,
   Body_refresh_retro_achievements_api_users__id__ra_refresh_post as RefreshRetroAchievementsInput,
+  EarnedAchievementsSchema,
   InviteLinkSchema,
   UserSchema,
 } from "@/__generated__";
-import api from "@/services/api";
 
 export const userApi = api;
 
@@ -94,6 +96,52 @@ async function updateUser({
 
 async function deleteUser(user: UserSchema) {
   return api.delete(`/users/${user.id}`);
+}
+
+const earnedAchievementsPayload = ref<EarnedAchievementsSchema | null>(null);
+let earnedAchievementsInFlight: Promise<void> | null = null;
+let earnedAchievementsGeneration = 0;
+
+export function resetEarnedAchievements(): void {
+  earnedAchievementsGeneration += 1;
+  earnedAchievementsInFlight = null;
+  earnedAchievementsPayload.value = null;
+}
+
+export function useEarnedAchievementsState() {
+  return {
+    payload: earnedAchievementsPayload,
+    load: loadEarnedAchievements,
+  };
+}
+
+// Drops a request that started before a sync finished, then reloads.
+export function refreshEarnedAchievements(): Promise<void> {
+  earnedAchievementsGeneration += 1;
+  earnedAchievementsInFlight = null;
+  return loadEarnedAchievements();
+}
+
+// A failed request keeps the last results, so the Home row does not vanish.
+function loadEarnedAchievements(): Promise<void> {
+  if (earnedAchievementsInFlight) return earnedAchievementsInFlight;
+  const generation = earnedAchievementsGeneration;
+  earnedAchievementsInFlight = (async () => {
+    try {
+      const { data } = await api.get<EarnedAchievementsSchema>(
+        "/users/me/earned-achievements",
+      );
+      if (generation !== earnedAchievementsGeneration) return;
+      earnedAchievementsPayload.value = data;
+    } catch (error) {
+      console.error("Couldn't load earned achievements", error);
+    } finally {
+      if (generation === earnedAchievementsGeneration) {
+        earnedAchievementsInFlight = null;
+      }
+    }
+  })();
+  return earnedAchievementsInFlight;
 }
 
 async function refreshRetroAchievements({
