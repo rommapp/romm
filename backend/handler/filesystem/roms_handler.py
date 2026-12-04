@@ -826,7 +826,7 @@ class FSRomsHandler(FSHandler):
         abs_fs_path: Path,
         rel_roms_path: str,
     ) -> NativeIconResult | None:
-        ordered = sorted(rom_files, key=_rom_file_order)
+        ordered = sorted(rom_files, key=lambda f: f.listing_order)
         primary = None
         if platform_slug in SWITCH_PLATFORM_SLUGS:
             primary = next(
@@ -857,6 +857,13 @@ class FSRomsHandler(FSHandler):
             # A changed file set can promote an already-read secondary, which
             # still needs a fresh result before its icon replaces the old one.
             fresh_infos.update(await self._read_converto_infos([(path, primary)]))
+            if path not in fresh_infos:
+                # The failed read leaves the old primary's icon in place, so
+                # queue the promoted file for the next scan's read batch
+                # rather than marking it read.
+                primary.converto_read_at = None
+                primary._native_icon_retry = True
+                return None
         if path not in fresh_infos:
             return None
         info = fresh_infos[path]

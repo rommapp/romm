@@ -716,6 +716,69 @@ class TestGetRomFilesWithConverto:
         assert promoted.icon is not None and promoted.icon.png == b"disc-2"
         read_promoted.assert_awaited()
 
+    @pytest.mark.asyncio
+    async def test_a_failed_promoted_read_queues_the_file_for_retry(
+        self, scan_env, mocker
+    ):
+        # The promoted file must be nested so removing the old primary leaves
+        # its stored row reused, read mark and all.
+        disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
+        disc2 = scan_env.rom_dir / "nested" / "Game (Disc 2).iso"
+        disc2.parent.mkdir()
+        (scan_env.rom_dir / "Game (Disc 2).iso").rename(disc2)
+        mocker.patch.object(
+            rom_converto_service,
+            "read_infos",
+            mocker.AsyncMock(
+                return_value={
+                    disc1: _info(title_id="SLUS-00001", icon_png=b"disc-1"),
+                    disc2: _info(title_id="SLUS-00001", icon_png=b"disc-2"),
+                }
+            ),
+        )
+        first = await scan_env.handler.get_rom_files(
+            scan_env.rom, calculate_hashes=False
+        )
+        scan_env.rom.title_id = first.identity.title_id
+        disc1.unlink()
+        mocker.patch.object(
+            rom_converto_service,
+            "read_infos",
+            mocker.AsyncMock(return_value={}),
+        )
+
+        failed = await scan_env.handler.get_rom_files(
+            scan_env.rom,
+            calculate_hashes=False,
+            existing_files=first.rom_files,
+        )
+
+        # No fresh result means the stored icon stays, but the promoted file
+        # must not keep its old read mark.
+        assert failed.icon is None
+        promoted = next(
+            f for f in failed.rom_files if f.file_name == "Game (Disc 2).iso"
+        )
+        assert promoted.converto_read_at is None
+        assert promoted._native_icon_retry
+
+        # The queued file joins the next scan's read batch even with the file
+        # set unchanged, so the icon catches up then.
+        mocker.patch.object(
+            rom_converto_service,
+            "read_infos",
+            mocker.AsyncMock(
+                return_value={disc2: _info(title_id="SLUS-00001", icon_png=b"disc-2")}
+            ),
+        )
+        retried = await scan_env.handler.get_rom_files(
+            scan_env.rom,
+            calculate_hashes=False,
+            existing_files=failed.rom_files,
+        )
+
+        assert retried.icon is not None and retried.icon.png == b"disc-2"
+
 
 class TestSigilIdentityOfAFlatFile:
     """What sigil reads off a lone file: N64's whole-ROM identity, a playlist's discs."""
