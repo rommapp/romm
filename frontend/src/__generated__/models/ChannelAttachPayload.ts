@@ -8,7 +8,7 @@ export type ChannelAttachPayload = {
      */
     rom_file_id?: (number | null);
     /**
-     * The ID of a physical game, which has no file. Any other game is named by `rom_file_id`.
+     * The ID of a physical game, which has no files. Name any other game by one of its files in `rom_file_id`.
      */
     rom_id?: (number | null);
 };

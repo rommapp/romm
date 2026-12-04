@@ -24,10 +24,10 @@ class FileKey:
 
     @classmethod
     def of_physical(cls, rom: Rom) -> Self:
-        """A physical game's key: its `fs_name`, unique on its platform, at size 0.
+        """Key a physical game by its `fs_name`, which is unique on its platform, at size 0.
 
         Raises:
-            ValueError: the ROM is not a physical game.
+            ValueError: If the ROM is not a physical game.
         """
         if not rom.is_physical:
             raise ValueError(f"ROM {rom.id} is not a physical game")

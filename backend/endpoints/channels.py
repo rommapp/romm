@@ -67,8 +67,8 @@ class ChannelAttachPayload(ChannelKeyPayload):
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": (
-                "A game in `rom_id` is not a physical game, so one of its files is"
-                " named by `rom_file_id` instead."
+                "A game in `rom_id` is not a physical game, so name one of its files"
+                " in `rom_file_id`."
             )
         },
     },
@@ -89,9 +89,10 @@ def get_channels(
         list[int] | None,
         Query(
             description=(
-                "The ID of a physical game, which has no file, whose channels to"
-                " list. Repeat the parameter for several games. A game that is"
-                " unknown or hidden returns 404, and one that is not physical returns 422."
+                "The ID of a physical game whose channels to list. A physical game"
+                " has no files. Repeat the parameter for several games. A game that"
+                " is unknown or hidden returns 404, and one that is not physical"
+                " returns 422."
             )
         ),
     ] = None,
@@ -110,7 +111,7 @@ def get_channels(
     ] = None,
     device_id: Annotated[str | None, Query(description=FEED_DEVICE_DESCRIPTION)] = None,
 ) -> list[ChannelSchema]:
-    """List your channels on the named files and physical games, empty ones included, plus public channels named by id, each with its current snapshot or null."""
+    """List your channels on the given files and physical games, including empty ones, and the public channels given in `channel_id`, each with its current snapshot or null."""
     viewer = request.user
     device = request_device(request, device_id)
     channels: dict[uuid.UUID, Channel] = {}
@@ -145,15 +146,16 @@ def get_channels(
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": (
-                "The game in `rom_id` is not a physical game, so one of its files is"
-                " named by `rom_file_id` instead."
+                "The game in `rom_id` is not a physical game, so name one of its files"
+                " in `rom_file_id`."
             )
         },
     },
 )
 def create_channel(request: Request, payload: ChannelCreatePayload) -> ChannelSchema:
-    """Create an empty channel on a ROM file or a physical game. A device's first
-    push into an unknown channel id creates it too; creating it first is recommended."""
+    """Create an empty channel on a ROM file or a physical game. A device's
+    first push to an unknown channel ID also creates it, but creating it first
+    is recommended."""
     viewer = request.user
     target = channel_key_target(request, payload.rom_file_id, payload.rom_id)
     if payload.id is not None and db_snapshot_handler.get_channel(payload.id):
@@ -206,9 +208,9 @@ def update_channel(
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": (
-                "The game is on another platform than the channel, or the game in"
-                " `rom_id` is not a physical game, so one of its files is named by"
-                " `rom_file_id` instead."
+                "The game and the channel are on different platforms, or the game in"
+                " `rom_id` is not a physical game, so name one of its files in"
+                " `rom_file_id`."
             )
         },
     },
@@ -230,7 +232,7 @@ def attach_channel(
     if target.rom.platform_id != channel.platform_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="The game is on another platform than the channel",
+            detail="The game and the channel are on different platforms",
         )
     attached = db_snapshot_handler.attach_channel(channel.id, target.rom.id, target.key)
     return build_channel_schema(attached, request.user)

@@ -147,9 +147,8 @@ def _reattach(
 def link_channels_to_keys(
     session: Session, rom_id: int, platform_id: int, keys: Sequence[FileKey]
 ) -> None:
-    """After a scan or a physical game's creation: reattach detached channels
-    whose key is back, and rekey the ROM's name-keyed channels to a hash the
-    scan just computed."""
+    """After a scan or a physical game's creation, reattach detached channels
+    whose key is back and rekey the ROM's name-keyed channels to a hash in `keys`."""
     if not keys:
         return
     candidates = session.scalars(

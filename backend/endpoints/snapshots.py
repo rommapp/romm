@@ -111,12 +111,12 @@ SlotName = Annotated[
 
 
 class ChannelKeyPayload(BaseModel):
-    """The game a channel belongs to: one of its files, or a physical game, which has none."""
+    """The game a channel belongs to, named by one of its files or, for a physical game, by its ID."""
 
     rom_file_id: int | None = None
     """The ID of the ROM file the channel belongs to."""
     rom_id: int | None = None
-    """The ID of a physical game, which has no file. Any other game is named by `rom_file_id`."""
+    """The ID of a physical game, which has no files. Name any other game by one of its files in `rom_file_id`."""
 
     @model_validator(mode="after")
     def _one_key(self) -> Self:
@@ -141,7 +141,7 @@ def _physical_game_target(request: Request, rom: Rom | None) -> ChannelKeyTarget
     if not rom.is_physical:
         raise _unprocessable(
             "rom_id",
-            "this is not a physical game: name one of its files by `rom_file_id`",
+            "this is not a physical game, so name one of its files in `rom_file_id`",
         )
     return ChannelKeyTarget(rom, None)
 
@@ -149,7 +149,7 @@ def _physical_game_target(request: Request, rom: Rom | None) -> ChannelKeyTarget
 def channel_key_target(
     request: Request, rom_file_id: int | None, rom_id: int | None
 ) -> ChannelKeyTarget:
-    """The game a channel is keyed to, by one of its files or as a physical game.
+    """The visible game and channel key named by a file ID or a physical game's ID.
 
     Raises:
         HTTPException: 404 when the file or game is missing or hidden, 422 when
