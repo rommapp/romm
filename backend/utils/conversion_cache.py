@@ -32,6 +32,7 @@ from config import (
     ROM_CONVERTO_MAX_CONCURRENCY,
 )
 from config.config_manager import config_manager as cm
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from logger.formatter import highlight as hl
 from logger.logger import log
 from utils.background_tasks import fire_and_forget
@@ -282,7 +283,13 @@ async def resolve_format_download(
             return _PENDING
         # The conversion finishes into the cache even when this request stops waiting.
         conversion = fire_and_forget(
-            get_or_convert(rom.id, file, rom.platform_slug, target)
+            get_or_convert(
+                rom.id,
+                file,
+                rom.platform_slug,
+                target,
+                firmware_dir=platform_firmware_dir(rom.platform_fs_slug),
+            )
         )
         _started_conversions.add(conversion)
         conversion.add_done_callback(_started_conversions.discard)
@@ -299,6 +306,7 @@ async def get_or_convert(
     rom_file: RomFile,
     platform_slug: str,
     target: str,
+    firmware_dir: Path | None = None,
 ) -> Path | None:
     """The converted file, converting it under a lock on its key dir, or None when it can't be."""
     found = _lookup(rom_id, rom_file, platform_slug, target)
@@ -337,7 +345,7 @@ async def get_or_convert(
                     )
                     return None
                 converted = await _convert(
-                    rom_id, rom_file, target, operation, final_path
+                    rom_id, rom_file, target, operation, final_path, firmware_dir
                 )
         if converted:
             try:
@@ -355,7 +363,12 @@ async def get_or_convert(
 
 
 async def _convert(
-    rom_id: int, rom_file: RomFile, target: str, operation: Operation, final_path: Path
+    rom_id: int,
+    rom_file: RomFile,
+    target: str,
+    operation: Operation,
+    final_path: Path,
+    firmware_dir: Path | None,
 ) -> Path | None:
     """Convert into a partial file and rename it into place; the caller holds the key dir lock."""
     partial_dir = final_path.parent / PARTIAL_DIR
@@ -363,7 +376,10 @@ async def _convert(
     try:
         partial_dir.mkdir()
         await rom_converto_service.convert(
-            operation, src=Path(LIBRARY_BASE_PATH) / rom_file.full_path, out=produced
+            operation,
+            src=Path(LIBRARY_BASE_PATH) / rom_file.full_path,
+            out=produced,
+            firmware_dir=firmware_dir,
         )
         os.replace(produced, final_path)
     except Exception as e:

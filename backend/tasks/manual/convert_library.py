@@ -25,6 +25,7 @@ from adapters.services.rom_converto import (
 from config.config_manager import config_manager as cm
 from handler.database import db_platform_handler, db_rom_handler, db_snapshot_handler
 from handler.filesystem import fs_rom_handler
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.rom_files import refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
@@ -144,7 +145,11 @@ def _replace_sources(sources: list[Path], final: Path) -> int:
 
 
 async def _convert_beside(
-    src: Path, final: Path, operation: Operation, stage_parent: Path
+    src: Path,
+    final: Path,
+    operation: Operation,
+    stage_parent: Path,
+    firmware_dir: Path | None,
 ) -> None:
     """Convert `src` to `final` beside it, staging in `stage_parent` and leaving `src` in place."""
     stage_dir = Path(
@@ -154,7 +159,7 @@ async def _convert_beside(
     )
     try:
         await rom_converto_service.convert(
-            operation, src=src, out=stage_dir / final.name
+            operation, src=src, out=stage_dir / final.name, firmware_dir=firmware_dir
         )
         await asyncio.to_thread(_publish, stage_dir, final)
     finally:
@@ -318,6 +323,7 @@ class ConvertLibraryTask(Task):
         # A rom folder lists dot-prefixed subfolders as its files, so stage beside it.
         stage_parent = fs_rom_handler.validate_path(rom.fs_path)
         await asyncio.to_thread(_drop_stale_stages, stage_parent)
+        firmware_dir = platform_firmware_dir(rom.platform_fs_slug)
         # Originals go only once the rom and its playlists point at the new files.
         published: list[tuple[Path, Path, list[Path]]] = []
         for rom_file, operation, input_ext in planned:
@@ -329,7 +335,7 @@ class ConvertLibraryTask(Task):
                     taken := _names_taken(rom, [t.name for t in sources[1:]])
                 ):
                     raise ValueError(f"{taken} belong to other roms")
-                await _convert_beside(src, final, operation, stage_parent)
+                await _convert_beside(src, final, operation, stage_parent, firmware_dir)
             except (RomConvertoError, OSError, ValueError) as exc:
                 log.warning(f"Could not convert {hl(rom_file.file_name)}: {exc}")
                 stats.failed += 1

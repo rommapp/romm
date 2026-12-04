@@ -298,7 +298,7 @@ def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue that reaches outside its folder."""
     if src.name.lower().endswith(CUE_EXT):
         cue_tracks(src)
-    # Absolute, since the CLI runs from its own dir.
+    # Absolute, since the CLI runs from another dir.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 
 
@@ -320,15 +320,21 @@ def _listable(path: Path) -> bool:
     return True
 
 
-def _make_sandbox() -> tuple[Path, Path]:
-    """A new empty dir to run the CLI from, and the empty config file inside it."""
+def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
+    """A new dir holding an empty config file, that file, and the dir the CLI runs from."""
     sandbox = Path(tempfile.mkdtemp(prefix="rom-converto-"))
     config = sandbox / "config.toml"
     config.touch()
-    return sandbox, config
+    if (
+        firmware_dir is not None
+        and firmware_dir.is_dir()
+        and os.access(firmware_dir, os.X_OK)
+    ):
+        return sandbox, config, firmware_dir
+    return sandbox, config, sandbox
 
 
-def _discard_sandbox(creating: "asyncio.Future[tuple[Path, Path]]") -> None:
+def _discard_sandbox(creating: "asyncio.Future[tuple[Path, Path, Path]]") -> None:
     if not creating.cancelled() and creating.exception() is None:
         shutil.rmtree(creating.result()[0], ignore_errors=True)
 
@@ -337,16 +343,18 @@ def _tail(text: str) -> str:
     return text.strip()[-_STDERR_TAIL_BYTES:]
 
 
-async def _run(argv: list[str], timeout_seconds: float) -> tuple[int, str, str]:
+async def _run(
+    argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+) -> tuple[int, str, str]:
     """Run a rom-converto subcommand and return (returncode, stdout, stderr)."""
     binary = await asyncio.to_thread(shutil.which, _BINARY)
     if binary is None:
         raise RomConvertoBinaryNotFoundError(f"{_BINARY} binary not found on PATH")
-    # The CLI reads `.env`, `rom-converto.toml` and its hash cache from the cwd and
-    # home, so it runs from an empty dir with an empty config and no cache.
-    creating = asyncio.ensure_future(asyncio.to_thread(_make_sandbox))
+    # rom-converto finds key files in its cwd, so it runs from the platform's
+    # firmware folder; the empty config and --no-cache keep its toml and hash cache out.
+    creating = asyncio.ensure_future(asyncio.to_thread(_make_sandbox, firmware_dir))
     try:
-        sandbox, config = await asyncio.shield(creating)
+        sandbox, config, cwd = await asyncio.shield(creating)
     except asyncio.CancelledError:
         # The thread still finishes making the dir, so remove it once it has.
         creating.add_done_callback(_discard_sandbox)
@@ -360,7 +368,7 @@ async def _run(argv: list[str], timeout_seconds: float) -> tuple[int, str, str]:
             "--config",
             str(config),
             *argv,
-            cwd=sandbox,
+            cwd=cwd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -536,7 +544,9 @@ class RomConvertoService:
             return True
         return path.suffix.lower() in self._info_extensions
 
-    async def read_infos(self, paths: list[Path]) -> dict[Path, RomConvertoInfo | None]:
+    async def read_infos(
+        self, paths: list[Path], firmware_dir: Path | None = None
+    ) -> dict[Path, RomConvertoInfo | None]:
         """Inspect files in `info` runs of up to `INFO_RUN_MAX_FILES`; never raises.
 
         Returns:
@@ -546,10 +556,12 @@ class RomConvertoService:
         listed = await asyncio.to_thread(lambda: [p for p in paths if _listable(p)])
         infos: dict[Path, RomConvertoInfo | None] = {}
         for chunk in batched(listed, INFO_RUN_MAX_FILES, strict=False):
-            infos.update(await self._read_run(list(chunk)))
+            infos.update(await self._read_run(list(chunk), firmware_dir))
         return infos
 
-    async def _read_run(self, listed: list[Path]) -> dict[Path, RomConvertoInfo | None]:
+    async def _read_run(
+        self, listed: list[Path], firmware_dir: Path | None
+    ) -> dict[Path, RomConvertoInfo | None]:
         log.debug(
             f"Executing {hl('rom-converto', color=LIGHTMAGENTA)} info on {len(listed)} file(s)"
         )
@@ -561,7 +573,9 @@ class RomConvertoService:
                 paths_file = fh.name
                 fh.write("".join(f"{p}\n" for p in listed))
             code, stdout, stderr = await _run(
-                ["info", "--json", "--paths-file", paths_file], ROM_CONVERTO_TIMEOUT
+                ["info", "--json", "--paths-file", paths_file],
+                ROM_CONVERTO_TIMEOUT,
+                firmware_dir=firmware_dir,
             )
         except (RomConvertoError, OSError) as exc:
             log.warning(f"rom-converto info failed: {exc}")
@@ -598,7 +612,13 @@ class RomConvertoService:
                 )
         return infos
 
-    async def convert(self, operation: Operation, src: Path, out: Path) -> None:
+    async def convert(
+        self,
+        operation: Operation,
+        src: Path,
+        out: Path,
+        firmware_dir: Path | None = None,
+    ) -> None:
         """Run `operation` on `src`, writing `out`, which must be alone in its directory.
 
         Raises:
@@ -606,7 +626,9 @@ class RomConvertoService:
             RomConvertoOperationError: The command failed or wrote more than `out`.
         """
         argv = await asyncio.to_thread(_convert_argv, operation, src, out)
-        code, stdout, stderr = await _run(argv, ROM_CONVERTO_TIMEOUT)
+        code, stdout, stderr = await _run(
+            argv, ROM_CONVERTO_TIMEOUT, firmware_dir=firmware_dir
+        )
         if code != 0:
             diagnostic = _tail(stderr) or _tail(stdout)
             raise RomConvertoOperationError(
