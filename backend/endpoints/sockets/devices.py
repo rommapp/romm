@@ -45,7 +45,7 @@ def _claim_presence_key(device_id: str) -> str:
 
 
 def _raw_client_token(environ: dict[str, Any], auth: Any) -> str | None:
-    """The token from the handshake's auth payload, else its bearer header."""
+    """The token from the handshake's auth payload, or else its bearer header."""
     return raw_client_token_from_handshake(environ, auth)
 
 

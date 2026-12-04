@@ -36,7 +36,7 @@ def client_token_sockets_key(token_id: int) -> str:
 def raw_client_token_from_handshake(
     environ: dict[str, Any], auth: Any = None
 ) -> str | None:
-    """The token from the handshake's auth payload, else its bearer header."""
+    """The token from the handshake's auth payload, or else its bearer header."""
     token = auth.get("token") if isinstance(auth, dict) else None
     if isinstance(token, str) and token:
         return token
@@ -217,7 +217,19 @@ class SocketHandler:
         """Renew a token socket's tracking until it disconnects or its token expires."""
         server = self.socket_server
         while True:
-            await server.sleep(TOKEN_TRACKING_REFRESH_SECONDS)
+            # Wake at expiry even when it lands before the next refresh, so an
+            # expired token stops its socket right away instead of running on
+            # until the refresh interval ends.
+            wait = TOKEN_TRACKING_REFRESH_SECONDS
+            if expires_at:
+                wait = min(
+                    wait,
+                    max(
+                        (expires_at - datetime.now(timezone.utc)).total_seconds(),
+                        0,
+                    ),
+                )
+            await server.sleep(wait)
             if not server.manager.is_connected(sid, namespace or "/"):
                 return
             if expires_at and expires_at <= datetime.now(timezone.utc):

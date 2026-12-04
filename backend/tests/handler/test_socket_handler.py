@@ -543,3 +543,26 @@ class TestKeepTokenTracked:
             "sid-1",
             SESSION_MAX_AGE_SECONDS,
         )
+
+    async def test_wakes_at_expiry_when_it_beats_the_refresh_interval(
+        self, mocker, handler
+    ):
+        sleep = mocker.patch.object(handler.socket_server, "sleep", AsyncMock())
+        mocker.patch.object(
+            handler.socket_server.manager, "is_connected", side_effect=[True, False]
+        )
+        track = mocker.patch.object(handler, "track", AsyncMock())
+
+        remaining_seconds = 30
+        await handler._keep_token_tracked(
+            "sid-1",
+            42,
+            datetime.now(timezone.utc) + timedelta(seconds=remaining_seconds),
+            None,
+        )
+
+        # Each wait ends at expiry rather than half a session age late.
+        assert sleep.await_args_list
+        for call in sleep.await_args_list:
+            assert 0 < call.args[0] <= remaining_seconds
+        track.assert_awaited_once()
