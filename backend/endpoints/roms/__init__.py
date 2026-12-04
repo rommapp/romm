@@ -1968,7 +1968,7 @@ async def create_physical_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
         )
-        db_snapshot_handler.link_physical_rom(added_rom)
+        db_snapshot_handler.link_channels_to_physical_rom(added_rom)
     except Exception:
         db_rom_handler.delete_rom(rom.id)
         try:

@@ -9,9 +9,9 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from tests.endpoints.roms.test_physical import _fake_scan_rom
-from tests.factories import make_rom
+from tests.factories import make_physical_rom
 from tests.handler.snapshots.pushes import SRAM, md5
+from tests.scan_rom_stubs import fake_scan_rom
 
 from handler.database import db_rom_handler, db_snapshot_handler
 from handler.database.base_handler import sync_session
@@ -24,22 +24,9 @@ from models.user import User
 pytestmark = pytest.mark.usefixtures("_isolated_assets_dir")
 
 
-def add_physical(platform: Platform, user: User, name: str = "Hades") -> Rom:
-    rom = make_rom(
-        platform,
-        name,
-        fs_extension="",
-        fs_path=f"{platform.slug}/roms/.physical",
-        fs_size_bytes=0,
-        is_physical=True,
-    )
-    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
-    return rom
-
-
 @pytest.fixture
 def physical(platform: Platform, admin_user: User) -> Rom:
-    return add_physical(platform, admin_user)
+    return make_physical_rom(platform, admin_user)
 
 
 def push(client: TestClient, headers: dict[str, str], body: dict[str, Any]) -> Response:
@@ -107,7 +94,7 @@ def test_a_push_is_refused_into_a_channel_of_the_same_name_on_another_platform(
     physical: Rom,
 ):
     first = first_push(client, headers, physical)
-    namesake = add_physical(other_platform, admin_user)
+    namesake = make_physical_rom(other_platform, admin_user)
 
     crossed = push(
         client,
@@ -200,7 +187,7 @@ def test_a_deleted_physical_game_comes_back_with_its_channel_when_added_again(
 
     with (
         patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock),
-        patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom),
+        patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom),
     ):
         readded = client.post(
             "/api/roms/physical",
@@ -231,7 +218,7 @@ def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
 ):
     first = first_push(client, headers, physical)
     db_rom_handler.delete_rom(physical.id)
-    renamed = add_physical(platform, admin_user, "Hades II")
+    renamed = make_physical_rom(platform, admin_user, "Hades II")
 
     attached = client.post(
         f"/api/channels/{first['channel_id']}/attach",
@@ -268,7 +255,7 @@ def test_renaming_a_physical_game_to_a_deleted_ones_name_takes_its_channels(
     admin_user: User,
     physical: Rom,
 ):
-    sequel = add_physical(platform, admin_user, "Hades II")
+    sequel = make_physical_rom(platform, admin_user, "Hades II")
     first = first_push(client, headers, sequel)
     db_rom_handler.delete_rom(sequel.id)
 

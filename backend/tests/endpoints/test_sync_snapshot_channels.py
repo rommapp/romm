@@ -10,7 +10,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_rom
+from tests.factories import make_physical_rom
 from tests.handler.snapshots.pushes import (
     md5,
     part,
@@ -569,14 +569,7 @@ async def test_a_legacy_upload_for_a_physical_game_becomes_its_channels_current(
     platform: Platform,
     legacy_device: Device,
 ):
-    physical = make_rom(
-        platform,
-        "Hades",
-        fs_extension="",
-        fs_path=f"{platform.slug}/roms/.physical",
-        is_physical=True,
-    )
-    db_rom_handler.add_rom_user(rom_id=physical.id, user_id=admin_user.id)
+    physical = make_physical_rom(platform, admin_user)
     pushed = await snapshot_push(admin_user, physical, None)
     synced_to(legacy_device, held_save(pushed))
 

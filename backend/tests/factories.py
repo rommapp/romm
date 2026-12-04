@@ -11,6 +11,7 @@ from handler.database import (
     db_screenshot_handler,
     db_state_handler,
 )
+from handler.scan_handler import PHYSICAL_FS_SUBDIR
 from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
@@ -57,6 +58,20 @@ def make_rom(
         "fs_path": f"{platform.slug}/roms",
     }
     return db_rom_handler.add_rom(Rom(**(fields | overrides)))
+
+
+def make_physical_rom(platform: Platform, user: User, name: str = "Hades") -> Rom:
+    """Persist a physical game named `name` and give `user` its per-rom data row."""
+    rom = make_rom(
+        platform,
+        name,
+        fs_extension="",
+        fs_path=f"{platform.slug}/roms/{PHYSICAL_FS_SUBDIR}",
+        fs_size_bytes=0,
+        is_physical=True,
+    )
+    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    return rom
 
 
 def make_pkg_header(content_id: str, /, *, magic: bytes = PKG_MAGIC) -> bytes:

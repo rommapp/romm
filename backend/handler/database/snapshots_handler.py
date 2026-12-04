@@ -733,9 +733,10 @@ class DBSnapshotsHandler(DBBaseHandler):
         ).all()
 
     @begin_session
-    def link_physical_rom(self, rom: Rom, session: Session = INJECTED_SESSION) -> None:
-        """Reattach detached channels keyed to a physical game's name, as a
-        scan reattaches those keyed to a file it finds."""
+    def link_channels_to_physical_rom(
+        self, rom: Rom, session: Session = INJECTED_SESSION
+    ) -> None:
+        """Reattach the detached channels keyed to a physical game's name."""
         link_channels_to_keys(
             session, rom.id, rom.platform_id, [FileKey.of_physical(rom)]
         )
