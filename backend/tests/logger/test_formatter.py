@@ -1,4 +1,6 @@
-from logger.formatter import redact_sensitive
+import logging
+
+from logger.formatter import RedactFilter, redact_sensitive
 
 
 def test_redacts_a_token_query_parameter() -> None:
@@ -14,3 +16,80 @@ def test_keeps_other_query_parameters() -> None:
     assert redact_sensitive("/api/roms?platform_id=3&limit=10") == (
         "/api/roms?platform_id=3&limit=10"
     )
+
+
+def test_redact_filter_masks_the_record_itself() -> None:
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "Failed: %s", ("u?api_key=SECRET",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert record.getMessage() == "Failed: u?api_key=***"
+
+
+def test_redact_filter_keeps_the_template_for_grouping() -> None:
+    error = ValueError("401 for url 'https://x/?api_key=SECRET'")
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "Request %d failed: %s", (7, error), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert record.msg == "Request %d failed: %s"
+    assert record.args == (7, "401 for url 'https://x/?api_key=***'")
+
+
+def test_redact_filter_masks_mapping_args() -> None:
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "Failed: %(url)s", (), None
+    )
+    record.args = {"url": "u?y=SECRET"}
+
+    assert RedactFilter().filter(record)
+    assert record.msg == "Failed: %(url)s"
+    assert record.getMessage() == "Failed: u?y=***"
+
+
+def test_redact_filter_flattens_a_secret_split_across_template_and_args() -> None:
+    record = logging.LogRecord(
+        "romm", logging.ERROR, __file__, 1, "u?api_key=%s", ("SECRET",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert (record.msg, record.args) == ("u?api_key=***", None)
+
+
+def test_redact_filter_keeps_a_pprint_message_structured() -> None:
+    payload = {"url": "u?api_key=SECRET"}
+    record = logging.LogRecord("romm", logging.INFO, __file__, 1, payload, (), None)
+    record.pprint = True
+
+    assert RedactFilter().filter(record)
+    assert record.msg is payload
+
+
+def test_redact_filter_leaves_a_clean_record_untouched() -> None:
+    record = logging.LogRecord("romm", logging.INFO, __file__, 1, "%s rows", (3,), None)
+
+    assert RedactFilter().filter(record)
+    assert (record.msg, record.args) == ("%s rows", (3,))
+
+
+def test_redact_filter_lets_a_malformed_record_through() -> None:
+    record = logging.LogRecord(
+        "romm", logging.INFO, __file__, 1, "%s and %s", ("only one",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert (record.msg, record.args) == ("%s and %s", ("only one",))
+
+
+def test_the_romm_logger_redacts_before_its_handlers() -> None:
+    from logger.logger import log
+
+    assert any(isinstance(f, RedactFilter) for f in log.filters)
+
+
+def test_httpx2_request_lines_are_not_emitted() -> None:
+    import logger.logger  # noqa: F401
+
+    assert not logging.getLogger("httpx2").isEnabledFor(logging.INFO)

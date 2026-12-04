@@ -1,8 +1,9 @@
 import logging
 import os
 import re
+from collections.abc import Mapping
 from pprint import pformat
-from typing import Final
+from typing import Any, Final
 
 from colorama import Fore, Style, init
 
@@ -84,7 +85,7 @@ SENSITIVE_KEYS: Final = {
     "y",
 }
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"]*",
+    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
     re.IGNORECASE,
 )
 
@@ -92,6 +93,47 @@ SENSITIVE_KEYS_REGEX: Final = re.compile(
 def redact_sensitive(text: str) -> str:
     """Mask sensitive values (api keys, tokens, …) in a log string."""
     return SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+
+
+class RedactFilter(logging.Filter):
+    """Mask sensitive values in the record itself, before any handler or hook reads it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            # A filter that raises reaches the caller, so leave the error for handleError to report.
+            return True
+        redacted = redact_sensitive(message)
+        if redacted == message:
+            return True
+        # Keep the template so Sentry still groups the event by it.
+        msg = record.msg if hasattr(record, "pprint") else _redact_part(record.msg)
+        args = _redact_args(record.args)
+        try:
+            kept = (str(msg) % args if args else str(msg)) == redacted
+        except (TypeError, ValueError, KeyError):
+            kept = False
+        if kept:
+            record.msg, record.args = msg, args
+        elif not hasattr(record, "pprint"):
+            # The secret spans the template and an argument, so only the flat text is safe.
+            record.msg, record.args = redacted, None
+        return True
+
+
+def _redact_part(value: object) -> object:
+    text = str(value)
+    redacted = redact_sensitive(text)
+    return value if redacted == text else redacted
+
+
+def _redact_args(args: Any) -> Any:
+    if isinstance(args, Mapping):
+        return {key: _redact_part(value) for key, value in args.items()}
+    if isinstance(args, tuple):
+        return tuple(_redact_part(value) for value in args)
+    return args
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:

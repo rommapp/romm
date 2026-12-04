@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?u=Scott&g=1
+      uri: https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?u=Scott&g=1&y=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string:
@@ -146,8 +146,6 @@ interactions:
           - DYNAMIC
         Connection:
           - keep-alive
-        Content-Encoding:
-          - gzip
         Content-Type:
           - application/json
         Date:

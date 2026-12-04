@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException, status
@@ -16,6 +17,7 @@ from tests.adapters.services.scripted_server import (
 
 from adapters.services import igdb
 from adapters.services.igdb import IGDBService
+from utils.context import ctx_httpx_client, set_context_var
 
 
 class TestIGDBServiceUnit:
@@ -30,7 +32,7 @@ class TestIGDBServiceUnit:
     async def test_request_acquires_rate_limiter(self, service):
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps([{"id": 1}]).encode())
+        mock_response.content = json.dumps([{"id": 1}]).encode()
         mock_response.raise_for_status.return_value = None
 
         # Record the order in which the rate limiter is acquired and the request is sent
@@ -43,18 +45,18 @@ class TestIGDBServiceUnit:
             return mock_response
 
         mock_session = AsyncMock()
-        mock_session.post.side_effect = record_post
+        mock_session.request.side_effect = record_post
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.igdb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request("https://api.igdb.com/v4/games", object)
 
         assert result == [{"id": 1}]
         # The rate-limiter slot must be reserved, and before the request is sent.
         acquire_mock.assert_awaited_once()
-        mock_session.post.assert_awaited_once()
+        mock_session.request.assert_awaited_once()
         assert call_order == [
             "acquire",
             "post",
@@ -77,7 +79,7 @@ async def igdb_server(
 @pytest.fixture
 def no_backoff(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    # Swap only this module's reference, so the test server and aiohttp still sleep.
+    # Swap only this module's reference, so the scripted transport still sleeps.
     monkeypatch.setattr(
         "adapters.services.provider_http.asyncio", MagicMock(wraps=asyncio, sleep=sleep)
     )
@@ -139,7 +141,6 @@ class TestAgainstAServer:
         first: Any,
     ):
         fake, service, _ = igdb_server
-        # aiohttp resends only idempotent requests on a dropped connection, not a POST.
         fake.replies["games"] = [first, DISCONNECT]
 
         with pytest.raises(HTTPException) as exc:
@@ -208,7 +209,7 @@ class TestRequestsAgainstAServer:
         [request] = fake.endpoint(endpoint)
         prefix = "" if version else "versions."
         assert (
-            await request.text()
+            request.content.decode()
             == f"fields platform_logo.url,{prefix}platform_version_release_dates.y; where id=4; limit 1;"
         )
 
@@ -255,7 +256,7 @@ class TestRequestsAgainstAServer:
         assert games == GAMES
         [request] = fake.endpoint("games")
         assert (
-            await request.text()
+            request.content.decode()
             == 'search "Pokemon Red"; fields id,name; where platforms=4; limit 5;'
         )
         assert request.headers["Authorization"] == "Bearer token"
@@ -324,7 +325,9 @@ class TestRequestsAgainstAServer:
                 twitch_auth=twitch_auth, base_url=f"http://127.0.0.1:{port}/v4"
             )
 
-            with pytest.raises(HTTPException) as exc:
-                await service.list_games(fields=["id"])
+            async with httpx2.AsyncClient() as client:
+                async with set_context_var(ctx_httpx_client, client):
+                    with pytest.raises(HTTPException) as exc:
+                        await service.list_games(fields=["id"])
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
