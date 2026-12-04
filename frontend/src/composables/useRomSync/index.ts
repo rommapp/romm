@@ -113,6 +113,8 @@ export function useRomSync() {
     // Only the server knows which virtual collections this write moved the ROM
     // between.
     void collectionsStore.refreshVirtualCollections();
+    // The write can add or drop a value the filter drawer offers.
+    galleryRomsStore.filterValuesStale = true;
     if (!galleryRomsStore.onGalleryView) return;
     if (!galleryFilter.isFiltered() && !sortValueChanged(previous, rom)) return;
     galleryRomsStore.invalidateWindows();

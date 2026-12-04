@@ -1113,6 +1113,168 @@ def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform):
     assert match is None
 
 
+def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
+    """A moved file can be recovered when its exact filename is unchanged."""
+    missing = _add_missing_rom(platform, "Moved")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id, fs_name="Moved.zip"
+    )
+
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
+    platform: Platform,
+):
+    """A ROM that is still on disk must not be reassociated by filename."""
+    make_rom(platform, "Present", missing_from_fs=False)
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Present.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platform):
+    """A case-insensitive collation must not let `game.zip` claim `Game.zip`."""
+    _add_missing_rom(platform, "Game")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="game.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
+    platform: Platform,
+):
+    """When two missing ROMs share a filename, neither one is picked."""
+    for folder in ("one", "two"):
+        make_rom(
+            platform,
+            "Duplicate",
+            fs_path=f"{platform.slug}/roms/{folder}",
+            missing_from_fs=True,
+        )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Duplicate.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
+    platform: Platform,
+):
+    """When the hashes match two entries, the filename must not pick a third."""
+    hashes = {"crc_hash": "aabbccdd", "md5_hash": "md5val", "sha1_hash": "sha1val"}
+    _add_missing_rom(platform, "copy_one", **hashes)
+    _add_missing_rom(platform, "copy_two", **hashes)
+    _add_missing_rom(platform, "Scanned")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id,
+            crc_hash="aabbccdd",
+            md5_hash="md5val",
+            sha1_hash="sha1val",
+            fs_name="Scanned.zip",
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_hashes(
+    platform: Platform,
+):
+    """Stored hashes that differ prove the namesake held another file."""
+    _add_missing_rom(
+        platform, "Game", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id,
+            crc_hash="11223344",
+            md5_hash="othermd5",
+            sha1_hash="othersha1",
+            fs_name="Game.zip",
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_matches_unhashed_entry(
+    platform: Platform,
+):
+    """An entry stored without hashes can still be claimed by its filename."""
+    missing = _add_missing_rom(platform, "Game")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id,
+        crc_hash="11223344",
+        md5_hash="othermd5",
+        sha1_hash="othersha1",
+        fs_name="Game.zip",
+    )
+
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_title_id(
+    platform: Platform,
+):
+    """A different stored title id proves the namesake held another game."""
+    _add_missing_rom(platform, "Game", title_id="0100AAAA00000000")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, title_id="0100BBBB00000000", fs_name="Game.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
+    """A physical game flagged missing must not be moved onto a file."""
+    make_rom(
+        platform, "Physical", fs_extension="", is_physical=True, missing_from_fs=True
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Physical"
+        )
+        is None
+    )
+
+
+def test_claim_missing_rom_succeeds_once(platform: Platform):
+    """Two files matching one entry must not both move it."""
+    missing = _add_missing_rom(platform, "Contested")
+
+    assert db_rom_handler.claim_missing_rom(missing.id) is True
+    assert db_rom_handler.claim_missing_rom(missing.id) is False
+    claimed = db_rom_handler.get_rom(missing.id)
+    assert claimed is not None
+    assert claimed.missing_from_fs is False
+
+
+def test_claim_missing_rom_rejects_present_rom(platform: Platform):
+    present = make_rom(platform, "Present", missing_from_fs=False)
+
+    assert db_rom_handler.claim_missing_rom(present.id) is False
+
+
 def test_users(admin_user):
     db_user_handler.add_user(
         User(
@@ -1161,7 +1323,7 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
         file_size_bytes=1.0,
     )
 
-    refreshed = db_rom_handler.get_rom(save.rom_id)
+    refreshed = db_rom_handler.get_rom(save.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.saves) == 2
 
@@ -1176,7 +1338,7 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
 
     db_save_handler.delete_save(new_save.id)
 
-    refreshed = db_rom_handler.get_rom(save.rom_id)
+    refreshed = db_rom_handler.get_rom(save.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.saves) == 1
 
@@ -1184,7 +1346,7 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
 def test_states(state: State, rom: Rom, admin_user: User):
     make_state(rom, admin_user, "test_state_2.state", file_size_bytes=1.0)
 
-    refreshed = db_rom_handler.get_rom(id=state.rom_id)
+    refreshed = db_rom_handler.get_rom(id=state.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.states) == 2
 
@@ -1199,7 +1361,7 @@ def test_states(state: State, rom: Rom, admin_user: User):
 
     db_state_handler.delete_state(id=new_state.id)
 
-    refreshed = db_rom_handler.get_rom(id=state.rom_id)
+    refreshed = db_rom_handler.get_rom(id=state.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.states) == 1
 

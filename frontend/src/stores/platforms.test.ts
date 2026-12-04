@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import { platformFixture } from "@/utils/platform.fixtures";
+
+const { getPlatforms } = vi.hoisted(() => ({ getPlatforms: vi.fn() }));
+
+vi.mock("@/services/api/platform", () => ({ default: { getPlatforms } }));
 
 function platform(id: number, displayName: string, romCount: number): Platform {
   return platformFixture({
@@ -21,5 +25,60 @@ describe("platform store lists", () => {
 
     expect(store.allPlatforms).toEqual([filled, empty]);
     expect(store.filledPlatforms).toEqual([filled]);
+  });
+});
+
+describe("platform store loading", () => {
+  it("gives a second caller the list already on its way", async () => {
+    const list = [platform(1, "Game Boy", 3)];
+    getPlatforms.mockResolvedValue({ data: list });
+    const store = storePlatforms();
+
+    const first = store.fetchPlatforms();
+    const second = store.fetchPlatforms();
+
+    expect(await second).toEqual(list);
+    expect(await first).toEqual(list);
+    expect(getPlatforms).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again once the previous load has settled", async () => {
+    getPlatforms.mockResolvedValue({ data: [] });
+    const store = storePlatforms();
+
+    await store.fetchPlatforms();
+    await store.fetchPlatforms();
+
+    expect(getPlatforms).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a new load after the running one when forced", async () => {
+    const before = [platform(1, "Game Boy", 3)];
+    const after = [platform(1, "Game Boy", 4)];
+    getPlatforms
+      .mockResolvedValueOnce({ data: before })
+      .mockResolvedValueOnce({ data: after });
+    const store = storePlatforms();
+
+    const running = store.fetchPlatforms();
+    const forced = store.fetchPlatforms({ force: true });
+
+    expect(await running).toEqual(before);
+    expect(await forced).toEqual(after);
+    expect(getPlatforms).toHaveBeenCalledTimes(2);
+    expect(store.allPlatforms).toEqual(after);
+  });
+
+  it("hands a second caller the failure of the load it joined", async () => {
+    getPlatforms.mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = storePlatforms();
+
+    const first = store.fetchPlatforms();
+    const second = store.fetchPlatforms();
+
+    await expect(second).rejects.toThrow("offline");
+    await expect(first).rejects.toThrow("offline");
+    expect(store.fetchingPlatforms).toBe(false);
   });
 });

@@ -18,7 +18,7 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
 import {
-  RBtn,
+  RButton,
   RDialog,
   REmptyState,
   RIcon,
@@ -152,7 +152,7 @@ function coverArtSrc(entry: ActivityEntry): string | null {
 }
 
 // Main image: the "where they are" screenshot (already a full URL) if the
-// session has one, else the cover art.
+// session has one, or else the cover art.
 function coverSrc(entry: ActivityEntry): string | null {
   return entry.screenshot_path || coverArtSrc(entry);
 }
@@ -345,7 +345,7 @@ function elapsedLabel(startedAt: string): string {
               </template>
             </span>
           </div>
-          <RBtn
+          <RButton
             variant="outlined"
             size="small"
             color="danger"
@@ -354,7 +354,7 @@ function elapsedLabel(startedAt: string): string {
             @click="promptRelease(session)"
           >
             {{ t("activity.release-session") }}
-          </RBtn>
+          </RButton>
         </li>
       </ul>
     </section>
@@ -383,9 +383,9 @@ function elapsedLabel(startedAt: string): string {
         </RTextField>
       </template>
       <template #footer>
-        <RBtn variant="flat" color="danger" @click="confirmRelease">
+        <RButton variant="flat" color="danger" @click="confirmRelease">
           {{ t("activity.release-session") }}
-        </RBtn>
+        </RButton>
       </template>
     </RDialog>
   </div>

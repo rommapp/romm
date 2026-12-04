@@ -2,9 +2,10 @@ import http
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
+import httpx2
 import pytest
 from fastapi import HTTPException, status
+from tests.adapters.services.scripted_server import status_error
 
 from adapters.services.steam import (
     STEAM_HEADER_IMAGE_URL,
@@ -16,14 +17,8 @@ from adapters.services.steam import (
 def _response(json_body: object) -> MagicMock:
     response = MagicMock()
     response.raise_for_status = MagicMock()
-    response.read = AsyncMock(return_value=json.dumps(json_body).encode())
+    response.content = json.dumps(json_body).encode()
     return response
-
-
-def _error(status_code: int) -> aiohttp.ClientResponseError:
-    return aiohttp.ClientResponseError(
-        request_info=MagicMock(), history=(), status=status_code
-    )
 
 
 @pytest.fixture(autouse=True)
@@ -35,30 +30,30 @@ def no_backoff_sleep():
 @pytest.fixture
 def session():
     mock_session = AsyncMock()
-    with patch("adapters.services.steam.ctx_aiohttp_session") as mock_ctx:
+    with patch("adapters.services.provider_http.ctx_httpx_client") as mock_ctx:
         mock_ctx.get.return_value = mock_session
         yield mock_session
 
 
 async def test_search_apps_returns_items(session):
-    session.get.return_value = _response(
+    session.request.return_value = _response(
         {"total": 1, "items": [{"type": "app", "name": "Portal", "id": 400}]}
     )
 
     items = await SteamService().search_apps("portal")
 
     assert items == [{"type": "app", "name": "Portal", "id": 400}]
-    assert "storesearch" in str(session.get.await_args.args[0])
+    assert "storesearch" in str(session.request.await_args.args[1])
 
 
 async def test_search_apps_handles_empty_payload(session):
-    session.get.return_value = _response({"total": 0, "items": []})
+    session.request.return_value = _response({"total": 0, "items": []})
 
     assert await SteamService().search_apps("nothing at all") == []
 
 
 async def test_get_app_details_unwraps_envelope(session):
-    session.get.return_value = _response(
+    session.request.return_value = _response(
         {
             "400": {
                 "success": True,
@@ -75,7 +70,7 @@ async def test_get_app_details_unwraps_envelope(session):
 
 async def test_get_app_details_unwraps_envelope_keyed_by_another_id(session):
     """Steam keys some apps' details by a DLC ID instead of the requested one."""
-    session.get.return_value = _response(
+    session.request.return_value = _response(
         {
             "662290": {
                 "success": True,
@@ -90,7 +85,7 @@ async def test_get_app_details_unwraps_envelope_keyed_by_another_id(session):
 
 
 async def test_get_app_details_rejects_envelope_for_another_app(session):
-    session.get.return_value = _response(
+    session.request.return_value = _response(
         {
             "662290": {
                 "success": True,
@@ -104,53 +99,53 @@ async def test_get_app_details_rejects_envelope_for_another_app(session):
 
 @pytest.mark.usefixtures("lenient")
 async def test_get_app_details_rejects_a_sole_value_that_is_not_an_envelope(session):
-    session.get.return_value = _response({"error": "unavailable"})
+    session.request.return_value = _response({"error": "unavailable"})
 
     assert await SteamService().get_app_details(242820) is None
 
 
 async def test_get_app_details_returns_none_on_unsuccessful_envelope(session):
     """Steam reports an unknown or region-locked app as success: false."""
-    session.get.return_value = _response({"400": {"success": False}})
+    session.request.return_value = _response({"400": {"success": False}})
 
     assert await SteamService().get_app_details(400) is None
 
 
 async def test_request_retries_once_after_rate_limit(session):
-    session.get.side_effect = [
-        _error(http.HTTPStatus.TOO_MANY_REQUESTS),
+    session.request.side_effect = [
+        status_error(http.HTTPStatus.TOO_MANY_REQUESTS),
         _response({"total": 0, "items": []}),
     ]
 
     assert await SteamService().search_apps("portal") == []
-    assert session.get.await_count == 2
+    assert session.request.await_count == 2
 
 
 async def test_request_gives_up_after_repeated_rate_limits(session):
-    session.get.side_effect = _error(http.HTTPStatus.TOO_MANY_REQUESTS)
+    session.request.side_effect = status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
 
     assert await SteamService().search_apps("portal") == []
-    assert session.get.await_count == 3
+    assert session.request.await_count == 3
 
 
 async def test_request_swallows_other_status_errors(session):
     """A storefront hiccup must not abort the surrounding scan."""
-    session.get.side_effect = _error(http.HTTPStatus.INTERNAL_SERVER_ERROR)
+    session.request.side_effect = status_error(http.HTTPStatus.INTERNAL_SERVER_ERROR)
 
     assert await SteamService().get_app_details(400) is None
-    assert session.get.await_count == 1
+    assert session.request.await_count == 1
 
 
 async def test_request_degrades_when_the_body_is_not_a_mapping(session):
     """A throttled storefront answers 200 with a bare `null`."""
-    session.get.return_value = _response(None)
+    session.request.return_value = _response(None)
 
     assert await SteamService().get_app_details(400) is None
     assert await SteamService().search_apps("portal") == []
 
 
 async def test_request_raises_on_connection_error(session):
-    session.get.side_effect = aiohttp.ClientConnectionError()
+    session.request.side_effect = httpx2.ConnectError("refused")
 
     with pytest.raises(HTTPException) as exc_info:
         await SteamService().search_apps("portal")
@@ -159,7 +154,7 @@ async def test_request_raises_on_connection_error(session):
 
 
 async def test_get_app_details_passes_filters(session):
-    session.get.return_value = _response(
+    session.request.return_value = _response(
         {
             "220": {
                 "success": True,
@@ -170,13 +165,13 @@ async def test_get_app_details_passes_filters(session):
 
     await SteamService().get_app_details(220, filters="basic")
 
-    await_args = session.get.await_args
+    await_args = session.request.await_args
     assert await_args is not None
-    assert "filters=basic" in str(await_args.args[0])
+    assert "filters=basic" in str(await_args.args[1])
 
 
 async def test_library_capsule_url_when_the_cdn_serves_one(session):
-    session.head.return_value = MagicMock(status=http.HTTPStatus.OK)
+    session.request.return_value = MagicMock(status_code=http.HTTPStatus.OK)
 
     url = await SteamService().get_library_capsule_url(400)
 
@@ -184,20 +179,20 @@ async def test_library_capsule_url_when_the_cdn_serves_one(session):
 
 
 async def test_library_capsule_url_is_none_when_missing(session):
-    session.head.return_value = MagicMock(status=http.HTTPStatus.NOT_FOUND)
+    session.request.return_value = MagicMock(status_code=http.HTTPStatus.NOT_FOUND)
 
     assert await SteamService().get_library_capsule_url(400) is None
 
 
 async def test_library_capsule_url_is_none_when_the_probe_fails(session):
     """A CDN hiccup must fall through to the caller's header-image fallback."""
-    session.head.side_effect = aiohttp.ClientConnectionError()
+    session.request.side_effect = httpx2.ConnectError("refused")
 
     assert await SteamService().get_library_capsule_url(400) is None
 
 
 async def test_header_image_url_when_the_cdn_serves_one(session):
-    session.head.return_value = MagicMock(status=http.HTTPStatus.OK)
+    session.request.return_value = MagicMock(status_code=http.HTTPStatus.OK)
 
     url = await SteamService().get_header_image_url(400)
 
@@ -205,6 +200,6 @@ async def test_header_image_url_when_the_cdn_serves_one(session):
 
 
 async def test_header_image_url_is_none_when_missing(session):
-    session.head.return_value = MagicMock(status=http.HTTPStatus.NOT_FOUND)
+    session.request.return_value = MagicMock(status_code=http.HTTPStatus.NOT_FOUND)
 
     assert await SteamService().get_header_image_url(400) is None

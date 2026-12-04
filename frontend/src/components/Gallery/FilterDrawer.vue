@@ -6,8 +6,9 @@
 //   • Tri-state boolean filters: matched / favourites / duplicates /
 //     playables / missing / physical / verified / RA. Each maps null → "all",
 //     true → positive, false → negative.
-//   • Optional platform multi-select (only on Search / Collection views
-//     where you can mix platforms).
+//   • Optional platform multi-select with an ANY/NONE toggle, the first
+//     attribute row (only on Search / Collection views where you can mix
+//     platforms).
 //   • 11 multi-select filter groups (genres / franchises / collections /
 //     companies / age-ratings / regions / languages / tags /
 //     player-counts / metadata-providers / statuses): each paired with
@@ -28,7 +29,7 @@ import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import {
-  RBtn,
+  RButton,
   RDrawer,
   RIcon,
   RSelect,
@@ -38,7 +39,9 @@ import {
 } from "@/lib";
 import storeGalleryFilter, {
   type FilterLogicOperator,
+  type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
+import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
@@ -64,6 +67,7 @@ const { t } = useI18n();
 const emitter = inject<Emitter<Events>>("emitter");
 const filter = storeGalleryFilter();
 const platformsStore = storePlatforms();
+const { filterValuesLoading } = storeToRefs(storeGalleryRoms());
 const {
   filterMatched,
   filterFavorites,
@@ -77,6 +81,7 @@ const {
   filterStates,
   filterSoundtrack,
   selectedPlatforms,
+  platformsLogic,
   filterGenres,
   selectedGenres,
   genresLogic,
@@ -298,6 +303,8 @@ interface MultiConfig {
   setLogic: (logic: FilterLogicOperator) => void;
   /** Optional title transformer (Statuses use a friendly label). */
   toTitle?: (raw: string) => string;
+  /** Items are a fixed list, not fetched with the filter values. */
+  fixedItems?: boolean;
 }
 
 const statusTitle = (raw: string): string => {
@@ -402,6 +409,7 @@ const multiSections = computed<MultiConfig[]>(() => [
     logic: metadataProvidersLogic,
     setLogic: (l) => filter.setMetadataProvidersLogic(l),
     toTitle: providerTitle,
+    fixedItems: true,
   },
   {
     label: t("platform.status"),
@@ -411,6 +419,7 @@ const multiSections = computed<MultiConfig[]>(() => [
     logic: statusesLogic,
     setLogic: (l) => filter.setStatusesLogic(l),
     toTitle: statusTitle,
+    fixedItems: true,
   },
 ]);
 
@@ -436,6 +445,13 @@ const LOGIC_ITEMS = computed(() => [
 ]);
 
 // ── Platform multi-select ──────────────────────────────────────
+const PLATFORM_LOGIC_ITEMS = computed(() =>
+  LOGIC_ITEMS.value.filter(
+    (item): item is typeof item & { id: PlatformFilterLogic } =>
+      item.id !== "all",
+  ),
+);
+
 const selectedPlatformIds = computed({
   get: () => selectedPlatforms.value.map((p) => p.id),
   set: (ids: number[]) => {
@@ -496,6 +512,7 @@ function close() {
 function resetAll() {
   for (const f of boolFilters) f.value.value = null;
   filter.setSelectedFilterPlatforms([]);
+  filter.setPlatformsLogic("any");
   for (const s of multiSections.value) {
     s.selected.value = [];
     s.setLogic("any");
@@ -527,7 +544,7 @@ function saveAsSmartCollection() {
         {{ activeCount }}
       </RTag>
       <div style="flex: 1" />
-      <RBtn
+      <RButton
         size="small"
         variant="outlined"
         color="primary"
@@ -536,7 +553,7 @@ function saveAsSmartCollection() {
         @click="saveAsSmartCollection"
       >
         {{ t("collection.save-as-smart") }}
-      </RBtn>
+      </RButton>
     </template>
 
     <!-- ── Boolean tri-state filters ────────────────────────── -->
@@ -565,30 +582,37 @@ function saveAsSmartCollection() {
       </div>
     </section>
 
-    <!-- ── Platforms (optional) ─────────────────────────────── -->
-    <section v-if="showPlatformsFilter" class="r-fd__section">
-      <h3 class="r-fd__heading">{{ t("common.platforms") }}</h3>
-      <PlatformSelect
-        v-model="selectedPlatformIds"
-        :items="allPlatforms"
-        multiple
-        clearable
-        hide-details
-        promote-filled
-        prefix-label="stacked"
-        :placeholder="t('common.all-platforms')"
-      >
-        <template #prefix-label>
-          <RIcon icon="mdi-monitor" size="14" />
-          {{ t("common.platforms") }}
-        </template>
-      </PlatformSelect>
-    </section>
-
-    <!-- ── Multi-select groups + logic toggle ──────────────── -->
+    <!-- ── Attributes: multi-selects + logic toggle ────────── -->
     <section class="r-fd__section">
-      <h3 class="r-fd__heading">{{ t("platform.tags") }}</h3>
+      <h3 class="r-fd__heading">{{ t("platform.attributes") }}</h3>
       <div class="r-fd__multi-rows">
+        <div v-if="showPlatformsFilter" class="r-fd__multi-row">
+          <PlatformSelect
+            v-model="selectedPlatformIds"
+            :items="allPlatforms"
+            multiple
+            clearable
+            hide-details
+            promote-filled
+            prefix-label="stacked"
+            :placeholder="t('common.all-platforms')"
+            class="r-fd__multi-select"
+          >
+            <template #prefix-label>
+              <RIcon icon="mdi-monitor" size="14" />
+              {{ t("common.platforms") }}
+            </template>
+          </PlatformSelect>
+          <RSegmentedControl
+            :model-value="platformsLogic"
+            :items="PLATFORM_LOGIC_ITEMS"
+            size="small"
+            class="r-fd__logic"
+            @update:model-value="
+              (v: PlatformFilterLogic) => filter.setPlatformsLogic(v)
+            "
+          />
+        </div>
         <div v-for="s in multiSections" :key="s.label" class="r-fd__multi-row">
           <RSelect
             :model-value="s.selected.value"
@@ -602,6 +626,7 @@ function saveAsSmartCollection() {
             searchable
             clearable
             hide-details
+            :loading="filterValuesLoading && !s.fixedItems"
             prefix-label="stacked"
             class="r-fd__multi-select"
             @update:model-value="(v) => (s.selected.value = v as string[])"
@@ -609,6 +634,9 @@ function saveAsSmartCollection() {
             <template #prefix-label>
               <RIcon :icon="s.icon" size="14" />
               {{ s.label }}
+            </template>
+            <template v-if="filterValuesLoading && !s.fixedItems" #no-data>
+              {{ t("common.loading") }}
             </template>
           </RSelect>
           <RSegmentedControl
@@ -661,18 +689,18 @@ function saveAsSmartCollection() {
     </section>
 
     <template #footer>
-      <RBtn
+      <RButton
         variant="outlined"
         prepend-icon="mdi-restore"
         :disabled="activeCount === 0"
         @click="resetAll"
       >
         {{ t("platform.reset-filters") }}
-      </RBtn>
+      </RButton>
       <div style="flex: 1" />
-      <RBtn variant="flat" color="primary" @click="close">
+      <RButton variant="flat" color="primary" @click="close">
         {{ t("common.close") }}
-      </RBtn>
+      </RButton>
     </template>
   </RDrawer>
 </template>
@@ -736,16 +764,26 @@ function saveAsSmartCollection() {
 }
 
 /* ── Multi-select rows ───────────────────────────────────────── */
+/* Rows share one column grid so the selects line up even though the
+   platforms toggle has one button fewer. */
 .r-fd__multi-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 14px;
 }
 .r-fd__multi-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: end;
-  gap: 8px;
+}
+/* Chrome and Edge below 117 ignore subgrid: size each row on its own. */
+@supports not (grid-template-columns: subgrid) {
+  .r-fd__multi-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
 }
 .r-fd__multi-select {
   min-width: 0;
@@ -767,6 +805,7 @@ function saveAsSmartCollection() {
 
 .r-fd__logic {
   flex-shrink: 0;
+  justify-self: end;
   /* Visually align with the select's field box (the stacked label
      sits above, so the row baseline is the field, not the label). */
 }
