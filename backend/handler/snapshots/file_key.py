@@ -1,9 +1,12 @@
 import uuid
 from dataclasses import dataclass
-from typing import Self
+from typing import Final, Self
 
 from models.channel import Channel
 from models.rom import Rom, RomFile
+
+# No file has this size, so a physical game's key never matches a real file's.
+PHYSICAL_KEY_SIZE: Final = -1
 
 
 @dataclass(frozen=True)
@@ -24,14 +27,14 @@ class FileKey:
 
     @classmethod
     def of_physical(cls, rom: Rom) -> Self:
-        """Key a physical game by its `fs_name`, which is unique on its platform, at size 0.
+        """Key a physical game by its `fs_name`, which is unique on its platform.
 
         Raises:
             ValueError: If the ROM is not a physical game.
         """
         if not rom.is_physical:
             raise ValueError(f"ROM {rom.id} is not a physical game")
-        return cls(sha1=None, name=rom.fs_name, size=0)
+        return cls(sha1=None, name=rom.fs_name, size=PHYSICAL_KEY_SIZE)
 
     @classmethod
     def of_game(cls, rom: Rom, rom_file: RomFile | None) -> Self:

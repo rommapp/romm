@@ -1,7 +1,9 @@
 """Snapshot channels on a physical game, which has no file and keys by its name."""
 
+import io
 import json
 import uuid
+import zipfile
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -9,6 +11,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from tests._zipfile_shim import reload_zipfile
 from tests.factories import make_physical_rom
 from tests.handler.snapshots.pushes import SRAM, md5
 from tests.scan_rom_stubs import fake_scan_rom
@@ -20,6 +23,7 @@ from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.user import User
+from utils.memory_cards import content_hash_of_bytes
 
 pytestmark = pytest.mark.usefixtures("_isolated_assets_dir")
 
@@ -263,6 +267,70 @@ def test_renaming_a_physical_game_to_a_deleted_ones_name_takes_its_channels(
 
     channel = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
     assert channel is not None and channel.rom_id == physical.id
+
+
+def zipped(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_a_physical_games_folder_save_changed_only_in_an_rtc_file_is_new(
+    client: TestClient, headers: dict[str, str], physical: Rom
+):
+    def push_folder(rtc: bytes, **fields: Any) -> Response:
+        reload_zipfile()
+        folder = zipped({"profile.sav": SRAM, "world.rtc": rtc})
+        entry = {
+            "hash": content_hash_of_bytes(folder),
+            "shape": "FOLDER",
+            "format": "native",
+        }
+        return client.post(
+            "/api/snapshots",
+            data={
+                "manifest": json.dumps({"rom_id": physical.id, "save": entry, **fields})
+            },
+            files={"save": ("Hades.zip", folder)},
+            headers=headers,
+        )
+
+    first = push_folder(b"run 1", expected_current_id=None, label="default")
+    second = push_folder(
+        b"run 2",
+        channel_id=first.json()["channel_id"],
+        expected_current_id=first.json()["id"],
+    )
+
+    assert first.status_code == status.HTTP_201_CREATED, first.text
+    assert second.status_code == status.HTTP_201_CREATED, second.text
+
+
+def test_a_physical_game_shares_no_channel_with_an_empty_file_of_its_name(
+    rom: Rom, physical: Rom
+):
+    empty = RomFile(rom_id=rom.id, file_name=physical.fs_name, file_size_bytes=0)
+
+    assert not FileKey.of_physical(physical).matches(FileKey.of_file(empty))
+
+
+def test_physical_games_whose_names_differ_only_in_case_keep_their_own_channels(
+    client: TestClient,
+    headers: dict[str, str],
+    platform: Platform,
+    admin_user: User,
+    physical: Rom,
+):
+    shouting = make_physical_rom(platform, admin_user, "HADES")
+    first_push(client, headers, physical)
+
+    listed = client.get(
+        "/api/channels", params={"rom_id": shouting.id}, headers=headers
+    ).json()
+
+    assert listed == []
 
 
 def test_a_game_with_files_has_no_physical_key(rom: Rom):

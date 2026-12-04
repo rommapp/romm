@@ -37,6 +37,7 @@ from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotPin, SnapshotState
 from utils.database import is_postgresql
+from utils.sql_dialect import DialectCase
 
 from .base_handler import DBBaseHandler
 
@@ -99,8 +100,14 @@ class StoredContent:
 
 def _keyed_to(key: FileKey) -> ColumnElement[bool]:
     """Channels keyed to this file, in SQL, as `FileKey.matches` decides in Python."""
+    same_name = Channel.target_file_name == key.name
     by_name = and_(
-        Channel.target_file_name == key.name,
+        # MariaDB's collation ignores case and `matches` doesn't; the plain
+        # comparison still reads the index.
+        DialectCase(
+            postgresql=same_name,
+            mysql=and_(same_name, func.binary(Channel.target_file_name) == key.name),
+        ),
         Channel.target_file_size == key.size,
     )
     if not key.sha1:

@@ -59,6 +59,7 @@ async def hold_legacy_upload(
                 path,
                 platform_slug=rom.platform_slug,
                 features=rom_file.sigil_features if rom_file else None,
+                physical=rom.is_physical,
             ),
         },
         touch=False,
