@@ -376,7 +376,7 @@ class GogHandler(MetadataHandler):
         installer_stem: str,
         products: list[GogCatalogProduct],
     ) -> GogCatalogProduct | None:
-        """The product an exact title, the installer's slug, or an edition-free title names."""
+        """Return the product whose exact title, installer slug or edition-free title matches."""
         # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
         title_key = self._title_key(title)
         for product in products:

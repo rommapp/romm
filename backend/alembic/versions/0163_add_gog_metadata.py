@@ -67,7 +67,7 @@ _MYSQL_TRIGGERS = {
     "roms_facets_after_update": "AFTER UPDATE",
 }
 
-# (column, key) of each source 0148 rates by, so a downgrade rates without GOG.
+# The (column, key) pairs migration 0148 rates by, so the downgrade can re-rate without GOG.
 _AGE_SOURCES = (
     ("manual_metadata", "age_ratings"),
     ("igdb_metadata", "age_ratings"),

@@ -35,7 +35,7 @@ _DIGIT_GROUPING_COMMA: Final = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 
 class GogService:
-    """Client for GOG's undocumented catalog and product APIs, where a failure is no result."""
+    """Client for GOG's undocumented catalog and product APIs; any failure returns no result."""
 
     def __init__(
         self,
