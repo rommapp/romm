@@ -1,4 +1,4 @@
-"""Add GOG match id and metadata
+"""Add GOG match id and metadata, and read GOG in the generated metadata columns
 
 Revision ID: 0163_add_gog_metadata
 Revises: 0162_rom_sibling_groups
@@ -10,7 +10,15 @@ import sqlalchemy as sa
 from alembic import op
 
 from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql
-from utils.roms_columns import TAG_COLUMNS, ensure_roms_columns
+from utils.roms_columns import (
+    DROP_POSTGRES_GOG_AGE_RATINGS_FN,
+    ROMS_METADATA_VIEW_COLUMNS,
+    TAG_COLUMNS,
+    ensure_roms_columns,
+    gog_fed_columns,
+    rebuild_generated_columns,
+    steam_fed_columns,
+)
 
 # revision identifiers, used by Alembic.
 revision = "0163_add_gog_metadata"
@@ -111,8 +119,30 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conn = op.get_bind()
+    pg = is_postgresql(conn)
 
-    _rebuild_triggers(is_postgresql(conn), _MIRRORED_COLUMNS_BEFORE)
+    # A real write, so the triggers re-mirror roms_facets and the virtual
+    # collections without GOG; rebuilding a generated column fires none.
+    present = column_names(conn, "roms")
+    if {"gog_id", "gog_metadata"} <= present:
+        op.execute(
+            "UPDATE roms SET gog_id = NULL, gog_metadata = NULL "
+            "WHERE gog_id IS NOT NULL OR gog_metadata IS NOT NULL"
+        )
+    if "gog_metadata" in present:
+        rebuild_generated_columns(
+            conn,
+            add=[
+                *steam_fed_columns(pg, with_steam=True, with_gog=False),
+                *gog_fed_columns(pg, with_gog=False),
+            ],
+            drop=[],
+            view_columns=ROMS_METADATA_VIEW_COLUMNS,
+        )
+    if pg:
+        op.execute(DROP_POSTGRES_GOG_AGE_RATINGS_FN)
+
+    _rebuild_triggers(pg, _MIRRORED_COLUMNS_BEFORE)
     with op.batch_alter_table("roms", schema=None) as batch_op:
         batch_op.drop_index("idx_roms_gog_id", if_exists=True)
     # MySQL has no DROP COLUMN IF EXISTS.
