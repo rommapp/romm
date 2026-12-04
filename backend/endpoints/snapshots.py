@@ -130,7 +130,20 @@ class ChannelKeyTarget:
     rom: Rom
     # None for a physical game.
     rom_file: RomFile | None
-    key: FileKey
+
+    @property
+    def key(self) -> FileKey:
+        return FileKey.of_game(self.rom, self.rom_file)
+
+
+def _physical_game_target(request: Request, rom: Rom | None) -> ChannelKeyTarget:
+    rom = visible_rom_or_404(request, rom, "ROM not found")
+    if not rom.is_physical:
+        raise _unprocessable(
+            "rom_id",
+            "this is not a physical game: name one of its files by `rom_file_id`",
+        )
+    return ChannelKeyTarget(rom, None)
 
 
 def channel_key_target(
@@ -140,20 +153,17 @@ def channel_key_target(
 
     Raises:
         HTTPException: 404 when the file or game is missing or hidden, 422 when
-            `rom_id` names a game that has files.
+            `rom_id` names a game that is not a physical game.
     """
     if rom_file_id is not None:
         found = db_rom_handler.get_rom_file_by_id(rom_file_id)
         rom_file, rom = _visible_rom_file_or_404(
             request, found, db_rom_handler.get_rom(found.rom_id) if found else None
         )
-        return ChannelKeyTarget(rom, rom_file, FileKey.of_file(rom_file))
-    rom = visible_rom_or_404(
-        request, db_rom_handler.get_rom(rom_id) if rom_id else None, "ROM not found"
+        return ChannelKeyTarget(rom, rom_file)
+    return _physical_game_target(
+        request, db_rom_handler.get_rom(rom_id) if rom_id else None
     )
-    if not rom.is_physical:
-        raise _unprocessable("rom_id", "this game has files: name one by `rom_file_id`")
-    return ChannelKeyTarget(rom, None, FileKey.of_physical(rom))
 
 
 class SaveEntryPayload(BaseModel):
@@ -292,8 +302,10 @@ def channels_on_keys(
             request, found, found.rom if found else None
         )
         keyed.append((rom.platform_id, FileKey.of_file(rom_file)))
-    for rom_id in dict.fromkeys(rom_ids):
-        target = channel_key_target(request, None, rom_id)
+    game_ids = list(dict.fromkeys(rom_ids))
+    games = {rom.id: rom for rom in db_rom_handler.get_roms_by_ids(game_ids)}
+    for rom_id in game_ids:
+        target = _physical_game_target(request, games.get(rom_id))
         keyed.append((target.rom.platform_id, target.key))
     channels: dict[uuid.UUID, Channel] = {}
     for platform_id, key in keyed:

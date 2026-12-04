@@ -2654,7 +2654,9 @@ class DBRomsHandler(DBBaseHandler):
             sibling_groups.regroup(session, [id])
         rom = session.scalars(select(Rom).filter_by(id=id)).one()
         if physical_key is not None:
-            move_channels(session, id, {physical_key: [FileKey.of_physical(rom)]})
+            renamed = FileKey.of_physical(rom)
+            move_channels(session, id, {physical_key: [renamed]})
+            link_channels_to_keys(session, id, rom.platform_id, [renamed])
         return rom
 
     @begin_session

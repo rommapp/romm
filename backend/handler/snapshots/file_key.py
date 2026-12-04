@@ -34,6 +34,15 @@ class FileKey:
         return cls(sha1=None, name=rom.fs_name, size=0)
 
     @classmethod
+    def of_game(cls, rom: Rom, rom_file: RomFile | None) -> Self:
+        """`rom_file`'s key, or else the key of `rom` as a physical game.
+
+        Raises:
+            ValueError: there is no file and the ROM is not a physical game.
+        """
+        return cls.of_file(rom_file) if rom_file else cls.of_physical(rom)
+
+    @classmethod
     def of_channel(cls, channel: Channel) -> Self:
         return cls(
             sha1=channel.target_file_hash,

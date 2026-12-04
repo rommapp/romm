@@ -99,6 +99,31 @@ def test_a_physical_game_takes_a_push_and_answers_a_repeat_as_unchanged(
     assert content.content == SRAM
 
 
+def test_a_push_is_refused_into_a_channel_of_the_same_name_on_another_platform(
+    client: TestClient,
+    headers: dict[str, str],
+    other_platform: Platform,
+    admin_user: User,
+    physical: Rom,
+):
+    first = first_push(client, headers, physical)
+    namesake = add_physical(other_platform, admin_user)
+
+    crossed = push(
+        client,
+        headers,
+        {
+            "rom_id": namesake.id,
+            "channel_id": first["channel_id"],
+            "expected_current_id": first["id"],
+            "save": save_entry(),
+        },
+    )
+
+    assert crossed.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, crossed.text
+    assert "rom_id" in crossed.json()["detail"]
+
+
 def test_a_physical_game_gets_a_channel_made_ahead_of_its_first_push(
     client: TestClient, headers: dict[str, str], physical: Rom
 ):
@@ -234,6 +259,23 @@ def test_renaming_a_physical_games_file_name_keeps_its_channels(
     assert channel is not None
     assert FileKey.of_channel(channel) == FileKey.of_physical(renamed)
     assert [c["id"] for c in listed] == [first["channel_id"]]
+
+
+def test_renaming_a_physical_game_to_a_deleted_ones_name_takes_its_channels(
+    client: TestClient,
+    headers: dict[str, str],
+    platform: Platform,
+    admin_user: User,
+    physical: Rom,
+):
+    sequel = add_physical(platform, admin_user, "Hades II")
+    first = first_push(client, headers, sequel)
+    db_rom_handler.delete_rom(sequel.id)
+
+    db_rom_handler.update_rom(physical.id, {"fs_name": "Hades II"})
+
+    channel = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
+    assert channel is not None and channel.rom_id == physical.id
 
 
 def test_a_game_with_files_has_no_physical_key(rom: Rom):

@@ -1968,6 +1968,7 @@ async def create_physical_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
         )
+        db_snapshot_handler.link_physical_rom(added_rom)
     except Exception:
         db_rom_handler.delete_rom(rom.id)
         try:
@@ -1976,7 +1977,6 @@ async def create_physical_rom(
             pass
         raise
 
-    db_snapshot_handler.link_physical_rom(added_rom)
     db_rom_handler.invalidate_filter_values_cache()
     refresh_affected_smart_collections([added_rom.id])
     record(

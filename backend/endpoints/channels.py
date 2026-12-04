@@ -66,7 +66,10 @@ class ChannelAttachPayload(ChannelKeyPayload):
             )
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
-            "description": "A game in `rom_id` has files, so it is named by `rom_file_id`."
+            "description": (
+                "A game in `rom_id` is not a physical game, so one of its files is"
+                " named by `rom_file_id` instead."
+            )
         },
     },
 )
@@ -88,7 +91,7 @@ def get_channels(
             description=(
                 "The ID of a physical game, which has no file, whose channels to"
                 " list. Repeat the parameter for several games. A game that is"
-                " unknown or hidden returns 404, and one that has files returns 422."
+                " unknown or hidden returns 404, and one that is not physical returns 422."
             )
         ),
     ] = None,
@@ -141,7 +144,10 @@ def get_channels(
             "description": "A channel with the requested `id` already exists."
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
-            "description": "The game in `rom_id` has files, so it is named by `rom_file_id`."
+            "description": (
+                "The game in `rom_id` is not a physical game, so one of its files is"
+                " named by `rom_file_id` instead."
+            )
         },
     },
 )
@@ -201,7 +207,8 @@ def update_channel(
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": (
                 "The game is on another platform than the channel, or the game in"
-                " `rom_id` has files, so it is named by `rom_file_id`."
+                " `rom_id` is not a physical game, so one of its files is named by"
+                " `rom_file_id` instead."
             )
         },
     },

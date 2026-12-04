@@ -141,9 +141,7 @@ class SnapshotWrite:
 
     @property
     def file_key(self) -> FileKey:
-        if self.rom_file is None:
-            return FileKey.of_physical(self.rom)
-        return FileKey.of_file(self.rom_file)
+        return FileKey.of_game(self.rom, self.rom_file)
 
     @property
     def sigil_features(self) -> int | None:
@@ -307,8 +305,10 @@ def _target_channel(write: SnapshotWrite) -> Channel | None:
             raise LabelRequired("a new channel needs a label")
         return None
     _check_visible(channel, write)
-    if not FileKey.of_channel(channel).matches(write.file_key):
-        raise FileMismatch("the ROM file does not match the channel's")
+    # A physical game's key is its name, which other platforms' games share.
+    same_platform = channel.platform_id == write.rom.platform_id
+    if not (same_platform and FileKey.of_channel(channel).matches(write.file_key)):
+        raise FileMismatch("the game does not match the channel's")
     return channel
 
 

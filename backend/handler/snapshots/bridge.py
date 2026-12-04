@@ -43,9 +43,11 @@ async def hold_legacy_upload(
         or not may_load(held, [save.emulator], [save.core])
     ):
         return
-    rom_file = db_snapshot_handler.get_channel_file(channel)
-    if rom_file is None and not rom.is_physical:
-        return
+    rom_file = None
+    if not rom.is_physical:
+        rom_file = db_snapshot_handler.get_channel_file(channel)
+        if rom_file is None:
+            return
 
     path = fs_asset_handler.validate_path(save.full_path)
     save = db_save_handler.update_save(
