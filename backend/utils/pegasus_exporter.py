@@ -193,7 +193,7 @@ HLTB_PEGASUS_FIELDS: Final[dict[str, str]] = {
     "100": "completionist",
 }
 
-# Only RomM writes these, so an existing value is dropped once RomM stops emitting it.
+# Existing values for these keys are never kept, so one the export omits is dropped.
 ROMM_OWNED_GAME_KEYS: Final = frozenset(
     {
         *(f"x-hltb-{key}" for key in HLTB_PEGASUS_FIELDS),

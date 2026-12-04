@@ -387,7 +387,7 @@ Files under `/assets/romm/resources/` are served by nginx without auth and are o
 
 ### 7.1 Scanning (`handler/scan_handler.py`, `handler/scan/`)
 
-The core of RomM. Orchestrates library scanning and metadata enrichment. The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, and the merge of their answers into a rom's columns in `handler/scan/merge.py`.
+The core of RomM. Orchestrates library scanning and metadata enrichment. The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, the merge of their answers into a rom's columns in `handler/scan/merge.py`, and the matching of a moved or renamed file to its missing entry in `handler/scan/reassociation.py`.
 
 | Type            | Behavior                                                                                  |
 | --------------- | ----------------------------------------------------------------------------------------- |

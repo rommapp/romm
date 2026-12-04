@@ -32,7 +32,6 @@ from endpoints.sockets.scan import (
     ScanStats,
     _ancestor_paths,
     _identify_rom,
-    _reassociation_match,
     _scan_selected_roms,
     _should_extract_title_ids,
     _should_hash_incrementally,
@@ -61,6 +60,7 @@ from handler.filesystem.roms_handler import (
 from handler.metadata import meta_gamelist_handler
 from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.rom_files import RomFilesRefresh
+from handler.scan import reassociation as reassociation_module
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
 from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
@@ -938,6 +938,7 @@ class TestIdentifyRomTagReparse:
         mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
         db = mocker.patch.object(scan_module, "db_rom_handler")
+        mocker.patch.object(reassociation_module, "db_rom_handler", db)
         db.add_rom.return_value = MagicMock(
             is_identified=False,
             id=1,
@@ -1135,6 +1136,7 @@ def patch_identify_rom(
     )
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(is_identified=False, id=99)
 
     platform = Platform(name=platform_slug, slug=platform_slug, fs_slug=platform_slug)
@@ -1211,30 +1213,6 @@ async def test_a_rescan_keeps_the_stored_placeholder_of_an_unchanged_file(mocker
 
     scanned = scan_rom.call_args.kwargs["rom"]
     assert scanned.fs_name_no_tags == "celeste.p8"
-
-
-class TestReassociationMatch:
-    """The log names the identity `get_matching_missing_rom` decided on."""
-
-    PARSED = ParsedRomFiles(
-        rom_files=[],
-        crc_hash="crc",
-        md5_hash="md5",
-        sha1_hash="sha1",
-        ra_hash="",
-        identity=RomIdentity(title_id="0100ABCD12340000"),
-    )
-
-    def test_matching_hashes(self):
-        match = Rom(crc_hash="crc", md5_hash="md5", sha1_hash="sha1")
-        assert _reassociation_match(match, self.PARSED) == "file hash"
-
-    def test_matching_title_id(self):
-        match = Rom(crc_hash="other", title_id="0100ABCD12340000")
-        assert _reassociation_match(match, self.PARSED) == "title id"
-
-    def test_filename_only(self):
-        assert _reassociation_match(Rom(), self.PARSED) == "filename"
 
 
 class TestIdentifyRomReassociation:
@@ -3290,6 +3268,7 @@ def identify_harness(mocker):
     mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(
         is_identified=False, id=1, url_cover="", url_manual="", url_screenshots=[]
     )
