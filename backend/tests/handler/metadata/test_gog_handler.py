@@ -771,3 +771,47 @@ async def test_get_matched_rom_by_id_records_no_logo_path():
         rom = await handler.get_matched_rom_by_id(1207658934)
 
     assert "logo_path" not in rom.get("gog_metadata", {})
+
+
+def _unavailable() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+async def test_get_rom_by_id_matches_without_gamesdb_during_an_outage():
+    handler, service = _handler()
+    service.get_gamesdb_release.side_effect = _unavailable()
+
+    rom = await handler.get_rom_by_id(ROM, 1207658934)
+
+    assert rom.get("gog_id") == 1207658934
+
+
+async def test_get_rom_by_id_skips_a_dlc_gog_cannot_serve():
+    handler = _dlc_handler(release=None)
+    second_expansion = _dlc(12, "Dungeon Keeper 2 - Second Expansion", installable=True)
+    games: dict[int, GogGame | HTTPException] = {
+        11: _unavailable(),
+        12: second_expansion,
+        1207658934: DK2_WITH_DLCS,
+    }
+
+    async def get_game(product_id: int) -> GogGame | None:
+        game = games.get(product_id)
+        if isinstance(game, HTTPException):
+            raise game
+        return game
+
+    cast(MagicMock, handler.gog_service).get_game = AsyncMock(side_effect=get_game)
+
+    rom = await handler.get_rom_by_id(ROM, 1207658934)
+
+    dlcs = rom.get("gog_metadata", {}).get("dlcs", [])
+    assert [dlc["id"] for dlc in dlcs] == [12]
+
+
+async def test_get_rom_by_id_raises_when_the_product_is_unavailable():
+    handler, service = _handler()
+    service.get_game.side_effect = _unavailable()
+
+    with pytest.raises(HTTPException):
+        await handler.get_rom_by_id(ROM, 1207658934)

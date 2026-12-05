@@ -1,8 +1,10 @@
 import asyncio
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from pathlib import PurePosixPath
 from typing import Final, NotRequired, TypedDict
+
+from fastapi import HTTPException, status
 
 from adapters.services.gog import GogService
 from adapters.services.gog_types import (
@@ -290,6 +292,17 @@ def extract_gog_metadata(
     return metadata
 
 
+async def _unless_unavailable[T](request: Awaitable[T | None], what: str) -> T | None:
+    """Await a secondary request, so a GOG outage drops its data, not the match."""
+    try:
+        return await request
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_503_SERVICE_UNAVAILABLE:
+            raise
+        log.warning("Skipping GOG %s: %s", what, exc.detail)
+        return None
+
+
 class GogHandler(MetadataHandler):
     """Handler for the GOG store, matched through the offline installers it builds."""
 
@@ -378,7 +391,10 @@ class GogHandler(MetadataHandler):
 
         game, release = await asyncio.gather(
             self.gog_service.get_game(gog_id),
-            self.gog_service.get_gamesdb_release(gog_id),
+            _unless_unavailable(
+                self.gog_service.get_gamesdb_release(gog_id),
+                f"gamesdb release {gog_id}",
+            ),
         )
         if not game:
             log.debug("Could not find GOG product %s", gog_id)
@@ -418,7 +434,12 @@ class GogHandler(MetadataHandler):
             dlc_ids = [dlc_id for dlc_id in dlc_ids if str(dlc_id) in content_ids]
 
         dlcs = await asyncio.gather(
-            *(self.gog_service.get_game(dlc_id) for dlc_id in dlc_ids[:GOG_DLC_LIMIT])
+            *(
+                _unless_unavailable(
+                    self.gog_service.get_game(dlc_id), f"DLC product {dlc_id}"
+                )
+                for dlc_id in dlc_ids[:GOG_DLC_LIMIT]
+            )
         )
         return [
             _related_game(dlc)
