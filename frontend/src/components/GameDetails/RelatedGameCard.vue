@@ -207,7 +207,7 @@ function onClick(e: MouseEvent) {
     void router.push(`/rom/${romId.value}`);
     return;
   }
-  // Open the external link in a new tab, preserves the current
+  // Open the external link in a new tab, which keeps the current
   // ROM's detail view so the user doesn't lose context.
   const url = EXTERNAL_URL[props.source](props.game);
   window.open(url, "_blank", "noopener,noreferrer");

@@ -116,7 +116,7 @@ def _rom_file(file_name: str, file_path: str = ROM_DIR) -> RomFile:
 
 @pytest.fixture(autouse=True)
 def gog_enabled():
-    """Enabled is the default; the disabled-path tests override it."""
+    """Enable GOG by default; the tests for a disabled GOG override this."""
     with patch("handler.metadata.gog_handler.GOG_API_ENABLED", True):
         yield
 

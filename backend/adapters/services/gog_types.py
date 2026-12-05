@@ -90,7 +90,7 @@ class GogLanguage(TypedDict):
 
 
 class GogLocalizationScope(TypedDict):
-    # "text" or "audio".
+    # Either "text" or "audio".
     type: str
 
 
@@ -119,7 +119,7 @@ class GogVideo(TypedDict):
 
 class GogGameEmbedded(TypedDict):
     product: GogProduct
-    # "GAME", "PACK" or "DLC".
+    # One of "GAME", "PACK" or "DLC".
     productType: str
     developers: NotRequired[list[GogCompany]]
     publisher: NotRequired[GogCompany]
