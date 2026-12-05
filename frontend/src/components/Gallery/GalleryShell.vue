@@ -816,7 +816,10 @@ watch(
 );
 
 // ── Search filter (debounced) ───────────────────────────────────────
-const { input: searchInput, setSearch } = useDebouncedSearch(searchTerm);
+// One letter matches most of the library, so it would be a slow, unfiltered search.
+const { input: searchInput, setSearch } = useDebouncedSearch(searchTerm, {
+  minLength: 2,
+});
 
 // ── Sort ──────────────────────────────────────────────────────────
 // Both affordances (list column headers, grid direction toggle) only
