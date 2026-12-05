@@ -97,6 +97,73 @@ GOG_MACOS_PACKAGE_ID: Final[str] = "com.gog.pkg-installer"
 # dotted or dashed number (1.4, 2022-01-03) or a build number (401776).
 _VERSION_TOKEN: Final = re.compile(r"^\d+[.\-]\d|^\d{4,}")
 _SLUG_SEPARATORS: Final = re.compile(r"[_\-]+")
+# macOS installers put a language between the slug and the version
+# (dungeon_keeper_2_enUS_1_7_.pkg), sometimes followed by "gog". Lowercase.
+GOG_INSTALLER_LANGUAGES: Final = frozenset(
+    {
+        "ar",
+        "cs",
+        "cz",
+        "da",
+        "de",
+        "en",
+        "es",
+        "fi",
+        "fr",
+        "hu",
+        "it",
+        "ja",
+        "ko",
+        "nb",
+        "nl",
+        "no",
+        "pl",
+        "pt",
+        "ru",
+        "sv",
+        "th",
+        "tr",
+        "uk",
+        "zh",
+        "arar",
+        "cscz",
+        "dadk",
+        "dede",
+        "enus",
+        "engb",
+        "eses",
+        "esmx",
+        "fifi",
+        "frfr",
+        "huhu",
+        "itit",
+        "jajp",
+        "kokr",
+        "nbno",
+        "nlnl",
+        "plpl",
+        "ptbr",
+        "ptpt",
+        "roro",
+        "ruru",
+        "svse",
+        "thth",
+        "trtr",
+        "ukua",
+        "zhhans",
+        "zhhant",
+        "english",
+        "german",
+        "french",
+        "spanish",
+        "italian",
+        "polish",
+        "russian",
+    }
+)
+_GOG_INSTALLER_MARK: Final[str] = "gog"
+# After a language, a version may be written with underscores (1_7_, v2_01).
+_UNDERSCORED_VERSION_TOKEN: Final = re.compile(r"^v?\d")
 
 # Trailing words that name an edition of the same game, not a different one.
 _EDITION_SUFFIX: Final = re.compile(
@@ -246,7 +313,14 @@ def _slug_starts_installer(slug: str, installer_stem: str) -> bool:
     if not slug_tokens or stem_tokens[: len(slug_tokens)] != slug_tokens:
         return False
     rest = stem_tokens[len(slug_tokens) :]
-    return not rest or bool(_VERSION_TOKEN.match(rest[0]))
+    if not rest or _VERSION_TOKEN.match(rest[0]):
+        return True
+    if rest[0] not in GOG_INSTALLER_LANGUAGES:
+        return False
+    rest = rest[1:]
+    if rest[:1] == [_GOG_INSTALLER_MARK]:
+        rest = rest[1:]
+    return not rest or bool(_UNDERSCORED_VERSION_TOKEN.match(rest[0]))
 
 
 def extract_gog_metadata(

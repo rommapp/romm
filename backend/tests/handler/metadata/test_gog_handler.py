@@ -175,6 +175,15 @@ class TestSlugStartsInstaller:
                 "the_witcher_3_wild_hunt_-_game_of_the_year_edition_5.00c_(94232)",
             ),
             ("hollow_knight", "hollow_knight"),
+            ("dungeon_keeper_2", "dungeon_keeper_2_enUS_1_7_"),
+            ("teenagent", "teenagent_plPL_gog_4_35100"),
+            ("into_the_breach", "into_the_breach_zhHans_1_2_93b_"),
+            ("planescape_torment", "planescape_torment_en_2.0.0.14"),
+            (
+                "the_witcher_enhanced_edition",
+                "the_witcher__enhanced_edition_english_2_3a",
+            ),
+            ("crosscode", "crosscode_enUS"),
         ],
     )
     def test_matches_a_slug_followed_by_a_version(self, slug: str, stem: str):
@@ -187,6 +196,11 @@ class TestSlugStartsInstaller:
             pytest.param("crysis", "crysis_wars_2.0.0.3", id="longer title"),
             pytest.param("fallout", "fallout_3_1.7.0.3_(12034)", id="numbered title"),
             pytest.param("", "fallout_3_1.7.0.3", id="empty slug"),
+            pytest.param("syberia", "syberia_2_en_1_0_0_gog_15710", id="pkg sequel"),
+            pytest.param(
+                "crosscode", "crosscode__a_new_home_enUS_1_4_2_3_", id="pkg DLC"
+            ),
+            pytest.param("xenonauts", "xenonauts_enUS_extras", id="pkg no version"),
         ],
     )
     def test_rejects_a_slug_that_names_another_game(self, slug: str, stem: str):
