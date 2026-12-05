@@ -254,7 +254,8 @@ async def resolve_format_download(
     if file_format(file.file_name) in formats:
         return FormatResolution(FormatOutcome.ORIGINAL)
 
-    converto = cm.get_config().CONVERTO
+    cnfg = cm.get_config()
+    converto = cnfg.CONVERTO
     if (
         not converto.download_conversion_enabled
         or not await rom_converto_service.is_enabled()
@@ -288,7 +289,7 @@ async def resolve_format_download(
                 file,
                 rom.platform_slug,
                 target,
-                firmware_dir=platform_firmware_dir(rom.platform_fs_slug),
+                firmware_dir=platform_firmware_dir(rom.platform_fs_slug, cnfg),
             )
         )
         _started_conversions.add(conversion)

@@ -299,7 +299,7 @@ def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue that reaches outside its folder."""
     if src.name.lower().endswith(CUE_EXT):
         cue_tracks(src)
-    # Absolute, since the CLI runs from another dir.
+    # Absolute, since the CLI's cwd is not RomM's.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 
 
