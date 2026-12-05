@@ -366,7 +366,9 @@ def test_stored_criteria_drops_nested_smart_collection_id(
     assert criteria.matched is True
 
 
-def _shelf(owner: User, roms: list[Rom], name: str = "Shelf", is_public: bool = False):
+def _add_collection(
+    owner: User, roms: list[Rom], name: str = "Shelf", is_public: bool = False
+) -> Collection:
     collection = db_collection_handler.add_collection(
         Collection(name=name, description="", user_id=owner.id, is_public=is_public)
     )
@@ -376,7 +378,7 @@ def _shelf(owner: User, roms: list[Rom], name: str = "Shelf", is_public: bool = 
     return collection
 
 
-def _listed(
+def _listed_collection(
     collection: Collection, visibility: RomVisibilityFilter = UNRESTRICTED
 ) -> Collection:
     return next(
@@ -398,7 +400,7 @@ def test_the_collections_list_keeps_every_member_id_and_caps_the_covers(
         for index in range(MAX_COLLECTION_COVERS + 3)
     ]
 
-    listed = _listed(_shelf(admin_user, roms))
+    listed = _listed_collection(_add_collection(admin_user, roms))
 
     assert set(listed.rom_ids) == {rom.id for rom in roms}
     assert listed.rom_count == len(roms)
@@ -415,7 +417,7 @@ def test_the_collections_list_covers_skip_members_without_one(
         for index in range(2)
     ]
 
-    listed = _listed(_shelf(admin_user, bare + covered))
+    listed = _listed_collection(_add_collection(admin_user, bare + covered))
 
     assert listed.rom_count == 5
     assert _cover_names(listed.path_covers_small) == ["cover_0.png", "cover_1.png"]
@@ -438,7 +440,7 @@ def test_the_collections_list_fills_each_cover_size_from_its_own_members(
         for index in range(2)
     ]
 
-    listed = _listed(_shelf(admin_user, large_only + both))
+    listed = _listed_collection(_add_collection(admin_user, large_only + both))
 
     assert _cover_names(listed.path_covers_small) == ["both_0.png", "both_1.png"]
     assert len(listed.path_covers_large) == MAX_COLLECTION_COVERS
@@ -452,7 +454,9 @@ def test_the_collections_list_takes_covers_only_from_visible_roms(
     ]
     visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({roms[0].id}))
 
-    listed = _listed(_shelf(admin_user, roms), visibility=visibility)
+    listed = _listed_collection(
+        _add_collection(admin_user, roms), visibility=visibility
+    )
 
     assert _cover_names(listed.path_covers_small) == ["cover_1.png", "cover_2.png"]
     # The endpoint drops hidden ids afterwards; the handler lists every member.
@@ -469,7 +473,9 @@ def test_the_collections_list_fills_the_cover_cap_from_the_visible_roms(
     hidden = roms[:MAX_COLLECTION_COVERS]
     visibility = RomVisibilityFilter(hidden_rom_ids=frozenset(rom.id for rom in hidden))
 
-    listed = _listed(_shelf(admin_user, roms), visibility=visibility)
+    listed = _listed_collection(
+        _add_collection(admin_user, roms), visibility=visibility
+    )
 
     assert _cover_names(listed.path_covers_small) == [
         f"cover_{index}.png"
@@ -481,9 +487,9 @@ def test_the_collections_list_for_a_user_leaves_out_private_collections_of_other
     platform: Platform, admin_user: User, editor_user: User
 ):
     rom = _add_rom(platform, 0, {}, cover="cover_0.png")
-    mine = _shelf(admin_user, [rom], name="Mine")
-    public = _shelf(editor_user, [rom], name="Public", is_public=True)
-    private = _shelf(editor_user, [rom], name="Private")
+    mine = _add_collection(admin_user, [rom], name="Mine")
+    public = _add_collection(editor_user, [rom], name="Public", is_public=True)
+    private = _add_collection(editor_user, [rom], name="Private")
 
     ids = {
         c.id
@@ -499,7 +505,9 @@ def test_the_collections_list_for_a_user_leaves_out_private_collections_of_other
 def test_the_collections_list_never_loads_the_member_rows(
     platform: Platform, admin_user: User
 ):
-    listed = _listed(_shelf(admin_user, [_add_rom(platform, 0, {}, cover="c.png")]))
+    listed = _listed_collection(
+        _add_collection(admin_user, [_add_rom(platform, 0, {}, cover="c.png")])
+    )
 
     with pytest.raises(InvalidRequestError):
         _ = listed.roms
@@ -511,15 +519,15 @@ def test_a_single_collection_lists_its_covers_in_the_collections_list_order(
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(8)
     ]
-    shelf = _shelf(admin_user, roms)
+    collection = _add_collection(admin_user, roms)
 
-    single = db_collection_handler.get_collection(shelf.id)
+    single = db_collection_handler.get_collection(collection.id)
 
     assert single is not None
     assert _cover_names(single.path_covers_small) == [
         f"cover_{index}.png" for index in range(8)
     ]
     assert (
-        _cover_names(_listed(shelf).path_covers_small)
+        _cover_names(_listed_collection(collection).path_covers_small)
         == _cover_names(single.path_covers_small)[:MAX_COLLECTION_COVERS]
     )
