@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import batched
 from typing import Any
@@ -198,9 +199,12 @@ class DBCollectionsHandler(DBBaseHandler):
                 )
             return query.order_by(CollectionRom.rom_id).limit(MAX_COLLECTION_COVERS)
 
+        # Direct hides are applied in Python: as a NOT IN list, MariaDB turns them
+        # into thousands of index ranges. Only the platform and age rules reach SQL.
+        row_rules = replace(visibility, hidden_rom_ids=frozenset())
         sizes = {"small": Rom.path_cover_s, "large": Rom.path_cover_l}
         members: dict[int, list[int]] = {c.id: [] for c in collections}
-        visible: dict[int, list[int]] = {c.id: [] for c in collections}
+        visible: dict[int, list[int]] = {}
         hidden: dict[int, list[int]] = {}
         covers: dict[tuple[int, str], list[str]] = {}
         for batch in batched(collections, COLLECTIONS_BATCH_SIZE, strict=False):
@@ -211,17 +215,25 @@ class DBCollectionsHandler(DBBaseHandler):
             )
             for collection_id, rom_id in session.execute(members_query).all():
                 members[collection_id].append(rom_id)
-            if visibility.is_unrestricted:
-                for collection in batch:
-                    visible[collection.id] = members[collection.id]
-            else:
-                # One restricted statement per batch, so the hidden ids are sent once.
-                restricted = visibility.restrict(members_query, CollectionRom.rom_id)
-                for collection_id, rom_id in session.execute(restricted).all():
-                    visible[collection_id].append(rom_id)
+            row_visible: set[int] | None = None
+            if not row_rules.is_unrestricted:
+                row_visible = set(
+                    session.scalars(
+                        row_rules.restrict(
+                            members_query.with_only_columns(CollectionRom.rom_id),
+                            CollectionRom.rom_id,
+                        )
+                    ).all()
+                )
 
             selects = []
             for collection in batch:
+                visible[collection.id] = [
+                    r
+                    for r in members[collection.id]
+                    if r not in visibility.hidden_rom_ids
+                    and (row_visible is None or r in row_visible)
+                ]
                 shown = visible[collection.id]
                 kept = set(shown)
                 hidden[collection.id] = [
