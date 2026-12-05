@@ -16,7 +16,7 @@ from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import _mirror_name_like, _name_like
 from models.platform import Platform
 from models.rom import Rom, RomSearchText
-from utils.database import is_postgresql
+from utils.database import ROMS_SEARCH_FULLTEXT_COLUMNS, is_postgresql
 from utils.fulltext import DEFAULT_FULLTEXT_SETTINGS
 
 
@@ -256,7 +256,7 @@ def test_the_mirror_returns_the_same_ordered_ids_as_matching_roms_directly(
     assert via_mirror == via_roms
 
 
-@pytest.mark.parametrize("column", ["name", "fs_name", "search_titles"])
+@pytest.mark.parametrize("column", ROMS_SEARCH_FULLTEXT_COLUMNS)
 def test_the_mirror_columns_match_the_roms_columns(column: str):
     schema = "current_schema()" if is_postgresql(sync_engine) else "database()"
     sql = text(
