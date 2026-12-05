@@ -34,6 +34,8 @@ from fastapi import HTTPException
 from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
+from handler import ra_login
+from handler.database import db_user_handler
 from handler.redis_handler import sync_cache
 from handler.streaming import broker
 from handler.streaming.config import ResolvedContainer
@@ -342,6 +344,20 @@ def core_library_name(container: ResolvedContainer, core: str) -> str | None:
     return cached[1].library_names.get(core) if cached is not None else None
 
 
+def _with_ra_login(body: dict[str, Any], user: User) -> dict[str, Any]:
+    """`body` plus the user's stored login when it activates a game, for any emulator."""
+    if "rom" not in body:
+        return body
+    login = _current_ra_login(user)
+    return body if login is None else {**body, "retroachievements": login}
+
+
+def _current_ra_login(user: User) -> dict[str, str] | None:
+    """The user's stored login as the database holds it now, not as `user` was loaded."""
+    fresh = db_user_handler.get_user(user.id)
+    return None if fresh is None else ra_login.ra_login_for_activate(fresh)
+
+
 def activate(
     container: ResolvedContainer,
     *,
@@ -399,7 +415,10 @@ def activate(
     path = container.protocol.session_route("/activate")
     try:
         resp = broker.request(
-            container, path, body=body, timeout=STREAMING_LAUNCH_TIMEOUT
+            container,
+            path,
+            body=_with_ra_login(body, user),
+            timeout=STREAMING_LAUNCH_TIMEOUT,
         )
     except urllib.error.HTTPError as exc:
         broker.raise_http_error(exc)
