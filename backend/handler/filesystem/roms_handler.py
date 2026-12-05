@@ -72,6 +72,11 @@ from utils.filesystem import (
     iter_files,
 )
 from utils.hashing import crc32_to_hex
+from utils.installer_metadata import (
+    XarDistribution,
+    read_makeself_label,
+    read_xar_distribution,
+)
 from utils.pe_version_info import read_version_strings
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
@@ -1555,6 +1560,18 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "exe":
             return {}
         return read_version_strings(self.validate_path(rom_file.full_path))
+
+    def read_shell_installer_label(self, rom_file: RomFile) -> str | None:
+        """Return the label a Makeself `.sh` installer shows, or None."""
+        if rom_file.file_extension.lower() != "sh":
+            return None
+        return read_makeself_label(self.validate_path(rom_file.full_path))
+
+    def read_package_distribution(self, rom_file: RomFile) -> XarDistribution | None:
+        """Return the title and package IDs of a macOS `.pkg` installer, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_xar_distribution(self.validate_path(rom_file.full_path))
 
     def read_small_json(self, rom_file: RomFile, max_size: int) -> object | None:
         """Parse a JSON file of at most `max_size` bytes, or return None."""
