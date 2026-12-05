@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import AfterValidator
@@ -18,8 +20,17 @@ if TYPE_CHECKING:
 
 COLLECTION_NAME_MAX_LENGTH = 400
 
-# The covers a collection list carries; callers render a handful.
+# Callers render a handful of covers, and every member's cover on a large
+# library is megabytes per request.
 MAX_COLLECTION_COVERS = 5
+
+
+def _cover_urls(covers: Iterable[str | None], updated_at: datetime) -> list[str]:
+    return [
+        f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={updated_at}"
+        for cover in covers
+        if cover
+    ]
 
 
 class Collection(BaseModel):
@@ -27,7 +38,6 @@ class Collection(BaseModel):
 
     __table_args__ = (Index("ix_collections_updated_at", "updated_at"),)
 
-    # The loaded_* attributes below are plain attributes, not columns.
     __allow_unmapped__ = True
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -53,7 +63,8 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
-    # Filled by the collections list; when unset, the properties below read `roms`.
+    # Plain attributes filled by the collections list; when unset, the
+    # properties below read `roms`.
     loaded_rom_ids: list[int] | None = None
     loaded_covers_small: list[str] | None = None
     loaded_covers_large: list[str] | None = None
@@ -98,27 +109,19 @@ class Collection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        covers = (
-            self.loaded_covers_small
-            if self.loaded_covers_small is not None
-            else [r.path_cover_s for r in self._roms_by_id() if r.path_cover_s]
+        if self.loaded_covers_small is not None:
+            return _cover_urls(self.loaded_covers_small, self.updated_at)
+        return _cover_urls(
+            (r.path_cover_s for r in self._roms_by_id()), self.updated_at
         )
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in covers
-        ]
 
     @property
     def path_covers_large(self) -> list[str]:
-        covers = (
-            self.loaded_covers_large
-            if self.loaded_covers_large is not None
-            else [r.path_cover_l for r in self._roms_by_id() if r.path_cover_l]
+        if self.loaded_covers_large is not None:
+            return _cover_urls(self.loaded_covers_large, self.updated_at)
+        return _cover_urls(
+            (r.path_cover_l for r in self._roms_by_id()), self.updated_at
         )
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in covers
-        ]
 
     def __repr__(self) -> str:
         return self.name
@@ -178,8 +181,6 @@ class VirtualCollection(BaseModel):
     )
 
     # Resolved by the collections handler, capped at MAX_COLLECTION_COVERS.
-    # Aggregating every member's cover in the view costs megabytes per request on
-    # a large library, and the UI only ever renders a handful.
     path_covers_s: list[str] = []
     path_covers_l: list[str] = []
 
@@ -215,19 +216,11 @@ class VirtualCollection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in self.path_covers_s
-            if cover
-        ]
+        return _cover_urls(self.path_covers_s, self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in self.path_covers_l
-            if cover
-        ]
+        return _cover_urls(self.path_covers_l, self.updated_at)
 
     __table_args__ = (
         UniqueConstraint(

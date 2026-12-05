@@ -166,13 +166,16 @@ class DBCollectionsHandler(DBBaseHandler):
         if not collections:
             return
 
+        # Each size takes its own first covers, so members with only one size
+        # never crowd the other list out of its cap.
         def covers_select(
-            collection_id: int, cover: InstrumentedAttribute[str | None]
+            collection_id: int, size: str, cover: InstrumentedAttribute[str | None]
         ) -> Select[*tuple[Any, ...]]:
             query = visibility.restrict(
                 select(
                     CollectionRom.collection_id,
                     CollectionRom.rom_id,
+                    literal(size).label("size"),
                     cover.label("cover"),
                 ).join(Rom, Rom.id == CollectionRom.rom_id),
                 CollectionRom.rom_id,
@@ -183,23 +186,11 @@ class DBCollectionsHandler(DBBaseHandler):
                 .limit(MAX_COLLECTION_COVERS)
             )
 
-        # Each size takes its own first covers, so members with only one size
-        # never crowd the other list out of its cap.
-        def covers_by_collection(
-            collection_ids: list[int], cover: InstrumentedAttribute[str | None]
-        ) -> dict[int, list[str]]:
-            selects = [covers_select(id_, cover) for id_ in collection_ids]
-            statement = selects[0] if len(selects) == 1 else union_all(*selects)
-            covers: dict[int, list[str]] = {}
-            for row in sorted(session.execute(statement).all(), key=lambda r: r.rom_id):
-                covers.setdefault(row.collection_id, []).append(row.cover)
-            return covers
-
+        sizes = {"small": Rom.path_cover_s, "large": Rom.path_cover_l}
         rom_ids: dict[int, list[int]] = {
             collection.id: [] for collection in collections
         }
-        covers_small: dict[int, list[str]] = {}
-        covers_large: dict[int, list[str]] = {}
+        covers: dict[tuple[int, str], list[str]] = {}
         for batch in batched(collections, COLLECTIONS_BATCH_SIZE, strict=False):
             collection_ids = [collection.id for collection in batch]
 
@@ -210,13 +201,19 @@ class DBCollectionsHandler(DBBaseHandler):
             ).all():
                 rom_ids[collection_id].append(rom_id)
 
-            covers_small |= covers_by_collection(collection_ids, Rom.path_cover_s)
-            covers_large |= covers_by_collection(collection_ids, Rom.path_cover_l)
+            selects = [
+                covers_select(id_, size, cover)
+                for id_ in collection_ids
+                for size, cover in sizes.items()
+            ]
+            rows = session.execute(union_all(*selects)).all()
+            for row in sorted(rows, key=lambda r: r.rom_id):
+                covers.setdefault((row.collection_id, row.size), []).append(row.cover)
 
         for collection in collections:
             collection.loaded_rom_ids = rom_ids[collection.id]
-            collection.loaded_covers_small = covers_small.get(collection.id, [])
-            collection.loaded_covers_large = covers_large.get(collection.id, [])
+            collection.loaded_covers_small = covers.get((collection.id, "small"), [])
+            collection.loaded_covers_large = covers.get((collection.id, "large"), [])
 
     @begin_session
     def get_collection_ids(
