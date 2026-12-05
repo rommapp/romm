@@ -769,7 +769,7 @@ class DBCollectionsHandler(DBBaseHandler):
         user_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[int]:
-        """Every member's id in order, ids only so a sort-key index can serve it."""
+        """Every member's id in collection order, selected alone so a sort-key index can serve it."""
         members_query = self._smart_collection_members_query(
             smart_collection, user_id=user_id, session=session
         ).with_only_columns(Rom.id)
@@ -786,7 +786,7 @@ class DBCollectionsHandler(DBBaseHandler):
         visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> tuple[list[str], list[str]]:
-        """The first members' small and large cover paths, capped separately."""
+        """Up to MAX_COLLECTION_COVERS small and large cover paths each, in collection order."""
         head = rom_ids[:SMART_COLLECTION_COVERS_BATCH_SIZE]
         if not head:
             return [], []
