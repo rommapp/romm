@@ -784,7 +784,7 @@ class RomFacets(BaseModel):
 
 
 class RomSearchText(BaseModel):
-    """The text a gallery search matches when no index on `roms` serves its words, kept in sync by triggers on `roms`."""
+    """The searchable text of each ROM, which triggers on `roms` keep in sync."""
 
     __tablename__ = "rom_search_text"
 
