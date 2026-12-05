@@ -109,7 +109,7 @@ class User(BaseModel, SimpleUser):
         String(length=TEXT_FIELD_LENGTH), default=""
     )
     # The RetroAchievements login, sealed with utils.secret_box; never part of a
-    # schema or a response.
+    # schema or a response (only `ra_login_stored` says whether there is one).
     ra_login_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
     ra_progression: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
@@ -191,6 +191,11 @@ class User(BaseModel, SimpleUser):
         """Whether the provider owns the email: it overwrites a linked account's
         at every sign-in, and finds an unlinked password-less account by it."""
         return OIDC_ENABLED and (self.oidc_sub is not None or not self.has_password)
+
+    @property
+    def ra_login_stored(self) -> bool:
+        """Whether a RetroAchievements login is linked, without exposing it."""
+        return self.ra_login_sealed is not None
 
     @property
     def fs_safe_folder_name(self) -> str:

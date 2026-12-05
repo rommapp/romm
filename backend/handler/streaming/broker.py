@@ -10,12 +10,10 @@ read open indefinitely; reading in chunks against a wall clock is what ends it,
 and the byte caps are what keep a misbehaving broker from filling memory.
 """
 
-import http.client
 import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
 from email.message import Message
 from typing import Any, NoReturn
 
@@ -118,10 +116,6 @@ def broker_error_body(exc: urllib.error.HTTPError) -> str:
     except OSError as read_exc:
         log.warning("could not read broker error body, %s", read_exc)
         return ""
-    except http.client.HTTPException as read_exc:
-        # A chunked body cut short; its message would quote what was read.
-        log.warning("could not read broker error body, %s", type(read_exc).__name__)
-        return ""
     finally:
         exc.close()
 
@@ -175,10 +169,6 @@ def request(
     return json.loads(raw) if raw else {}
 
 
-# (container key, path) of each missing_ok route already reported missing.
-_missing_routes_reported: set[tuple[str, str]] = set()
-
-
 def request_safe(
     container: ResolvedContainer,
     path: str,
@@ -187,32 +177,16 @@ def request_safe(
     method: str = "POST",
     body: dict[str, Any] | None = None,
     timeout: float,
-    missing_ok: bool = False,
 ) -> Any | None:
     """
     Best-effort variant of request: returns the parsed body, or None if
     the broker is unreachable or errors. Never raises, control ops must not 500
-    on a broker hiccup. `missing_ok` warns once per container about a 404, for
-    a route an older broker does not serve, and logs it at debug after that.
+    on a broker hiccup.
     """
     try:
         return request(container, path, method=method, body=body, timeout=timeout)
     except Exception as exc:
-        missing = isinstance(exc, urllib.error.HTTPError) and exc.code == 404
-        if missing_ok and missing:
-            route = (container.key, path)
-            if route in _missing_routes_reported:
-                log.debug("broker %s failed, %s", label, exc)
-            else:
-                _missing_routes_reported.add(route)
-                log.warning(
-                    "broker %s failed, %s; the broker may predate this route, "
-                    "reported once per container",
-                    label,
-                    exc,
-                )
-        else:
-            log.warning("broker %s failed, %s", label, exc)
+        log.warning("broker %s failed, %s", label, exc)
         # An HTTPError is an open response, and these routes are called often.
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()
@@ -350,20 +324,14 @@ def _str_or_none(value: Any) -> str | None:
 def raise_http_error(exc: urllib.error.HTTPError) -> NoReturn:
     """Translate a broker error response into the 502 the frontend parses, or
     an ImportRefusedError when the broker refused a declared import."""
-    raise http_error(exc) from exc
-
-
-def http_error(
-    exc: urllib.error.HTTPError, *, redact: Sequence[str] = ()
-) -> HTTPException | ImportRefusedError:
-    """What raise_http_error raises, unchained from `exc`, with each `redact` value taken out of the body."""
     error_body = broker_error_body(exc)
+    log.error(
+        "broker HTTP error %d: %s", exc.code, error_body[:_BROKER_ERROR_SHOWN_CHARS]
+    )
     try:
-        detail: Any = _redacted_json(json.loads(error_body), redact)
-        logged = json.dumps(detail, ensure_ascii=False)
+        detail: Any = json.loads(error_body)
     except Exception:
-        detail = logged = _redacted(error_body, redact)
-    log.error("broker HTTP error %d: %s", exc.code, logged[:_BROKER_ERROR_SHOWN_CHARS])
+        detail = error_body
     refusal = None
     if isinstance(detail, dict):
         wrapped = detail.get("detail")
@@ -386,47 +354,18 @@ def http_error(
         ]
         truncated_raw = refusal.get("truncated", 0)
         truncated = truncated_raw if isinstance(truncated_raw, int) else 0
-        return ImportRefusedError(refusals, truncated)
-    shown = str(detail)[:_BROKER_ERROR_SHOWN_CHARS]
-    return HTTPException(status_code=502, detail=f"Broker returned {exc.code}: {shown}")
-
-
-def _redacted(text: str, secrets: Sequence[str]) -> str:
-    """`text` with every non-empty secret, raw and JSON-escaped, replaced."""
-    for secret in secrets:
-        if not secret:
-            continue
-        for form in dict.fromkeys((json.dumps(secret)[1:-1], secret)):
-            text = text.replace(form, "[redacted]")
-    return text
-
-
-def _redacted_json(value: Any, secrets: Sequence[str]) -> Any:
-    """A parsed JSON value with `secrets` taken out of every string, keys included."""
-    if isinstance(value, str):
-        return _redacted(value, secrets)
-    if isinstance(value, list):
-        return [_redacted_json(item, secrets) for item in value]
-    if isinstance(value, dict):
-        return {
-            _redacted(key, secrets): _redacted_json(item, secrets)
-            for key, item in value.items()
-        }
-    return value
+        raise ImportRefusedError(refusals, truncated) from exc
+    raise HTTPException(
+        status_code=502,
+        detail=f"Broker returned {exc.code}: {str(detail)[:_BROKER_ERROR_SHOWN_CHARS]}",
+    ) from exc
 
 
 def raise_unreachable(
     exc: BaseException, subject: str, url: str, hint: str
 ) -> NoReturn:
     """Translate a transport failure into a 503 naming what to check."""
-    raise unreachable_error(exc, subject, url, hint) from exc
-
-
-def unreachable_error(
-    exc: BaseException, subject: str, url: str, hint: str
-) -> HTTPException:
-    """What raise_unreachable raises, for a caller that must not chain to `exc`."""
     log.error("broker unreachable at %s: %s", url, exc)
-    return HTTPException(
+    raise HTTPException(
         status_code=503, detail=f"Could not reach {subject} at {url}. {hint}"
-    )
+    ) from exc

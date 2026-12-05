@@ -23,6 +23,9 @@ def upgrade() -> None:
             sa.Column("ra_login_sealed", sa.Text(), nullable=True),
             if_not_exists=True,
         )
+    # A value from the old emulator-collect flow may be for an account the user
+    # never linked in RomM, so every user links once again.
+    op.execute(sa.text("UPDATE users SET ra_login_sealed = NULL"))
 
 
 def downgrade() -> None:

@@ -1268,9 +1268,6 @@ async def save_and_exit_session(
         await memory_cards.wipe_session_card(container)
 
     await lifecycle.close_session_record(session_key, session)
-    # Before the key goes, as on every other exit: the broker drops the change
-    # when the next claim activates.
-    await lifecycle.collect_ra_login(container, session)
     # Before the key goes, so a claim that wins it next waits for the pull.
     await lifecycle.start_exit_save_pull(container, session, settled=settled)
 

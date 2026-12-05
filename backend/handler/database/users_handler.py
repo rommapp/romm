@@ -132,24 +132,6 @@ class DBUsersHandler(DBBaseHandler):
         return session.scalars(select(User).filter_by(id=id)).one()
 
     @begin_session
-    def fill_empty_ra_username(
-        self,
-        id: int,
-        ra_username: str,
-        session: Session = INJECTED_SESSION,
-    ) -> bool:
-        """Set `ra_username` only while it is still empty; whether it was set."""
-        result = session.execute(
-            update(User)
-            .where(
-                User.id == id, or_(User.ra_username.is_(None), User.ra_username == "")
-            )
-            .values(ra_username=ra_username)
-            .execution_options(synchronize_session=False)
-        )
-        return affected_rows(result) > 0
-
-    @begin_session
     def set_ra_progression(
         self,
         id: int,

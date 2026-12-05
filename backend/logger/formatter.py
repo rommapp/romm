@@ -83,9 +83,13 @@ SENSITIVE_KEYS: Final = {
     "devpassword",
     "token",
     "y",
+    "password",
+    "p",
 }
+# Anchored so a short key like `p` masks `p=...` but not `step=` or `group=`.
+# `_` may precede a key, so `access_token=` stays masked.
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
+    rf"(?<![A-Za-z0-9])({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
     re.IGNORECASE,
 )
 
@@ -112,7 +116,7 @@ class RedactFilter(logging.Filter):
         args = _redact_args(record.args)
         try:
             kept = (str(msg) % args if args else str(msg)) == redacted
-        except (TypeError, ValueError, KeyError):
+        except TypeError, ValueError, KeyError:
             kept = False
         if kept:
             record.msg, record.args = msg, args

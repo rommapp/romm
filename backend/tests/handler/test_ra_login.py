@@ -1,20 +1,37 @@
 import logging
 
+import httpx2
 import pytest
 from cryptography.fernet import Fernet
 from tests.audit_events import recorded_events
+from tests.ra_connect_stub import (
+    INVALID_CREDENTIALS,
+    RA_PASSWORD,
+    RA_TOKEN,
+    RA_USER,
+    UNVERIFIED_EMAIL,
+    json_reply,
+    ra_connect,
+    success,
+)
 
+from handler.audit_handler import AuditActor
 from handler.database import db_user_handler
 from handler.ra_login import (
-    clear_ra_login,
+    RA_CONNECT_URL,
+    Linked,
+    LoginOutcome,
+    Rejected,
+    Unreachable,
     drop_ra_login_not_for,
+    link,
+    ra_connect_login,
     ra_login_for_activate,
-    store_ra_login,
+    unlink,
 )
 from models.user import User
-from utils.secret_box import seal
-
-TOKEN = "tok456secret"  # nosec B105
+from utils import get_version
+from utils.secret_box import seal, unseal
 
 
 def _user(user_id: int) -> User:
@@ -23,129 +40,281 @@ def _user(user_id: int) -> User:
     return user
 
 
-def test_the_stored_login_is_sealed_and_opens_back_up(admin_user: User):
-    assert store_ra_login(admin_user.id, "alice", TOKEN) is True
+def _store(user_id: int, username: str = "alice", token: str = RA_TOKEN) -> None:
+    db_user_handler.update_user(
+        user_id, {"ra_login_sealed": seal({"username": username, "token": token})}
+    )
 
+
+async def _link(user: User, username: str = "alice") -> LoginOutcome:
+    return await link(user, username, RA_PASSWORD, AuditActor.for_user(user))
+
+
+# ── login2 client ───────────────────────────────────────────────────────────
+
+
+async def test_login2_posts_a_form_with_ras_user_agent():
+    with ra_connect(json_reply(success())) as stub:
+        outcome = await ra_connect_login("alice", RA_PASSWORD)
+
+    assert outcome == Linked(RA_USER, RA_TOKEN)
+    [request] = stub.requests
+    assert request.method == "POST"
+    assert str(request.url) == RA_CONNECT_URL
+    assert request.url.query == b""
+    assert RA_PASSWORD not in str(request.url)
+    assert request.headers["content-type"] == "application/x-www-form-urlencoded"
+    assert stub.form() == {"r": ["login2"], "u": ["alice"], "p": [RA_PASSWORD]}
+    assert request.headers["user-agent"] == f"RomM/{get_version()} (Server)"
+
+
+def test_a_linked_outcome_never_shows_its_token():
+    assert RA_TOKEN not in repr(Linked(RA_USER, RA_TOKEN))
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        pytest.param(INVALID_CREDENTIALS, "invalid_credentials", id="invalid"),
+        pytest.param(UNVERIFIED_EMAIL, "access_denied", id="unverified"),
+        pytest.param({"Success": False}, None, id="bare-failure"),
+    ],
+)
+async def test_a_refusal_is_rejected_and_never_retried(reply, code):
+    with ra_connect(json_reply(reply, status=reply.get("Status", 200))) as stub:
+        assert await ra_connect_login("alice", RA_PASSWORD) == Rejected(code)
+
+    assert len(stub.requests) == 1
+
+
+async def test_a_refusal_is_read_from_the_body_not_the_status_line():
+    with ra_connect(json_reply(INVALID_CREDENTIALS, status=200)):
+        assert await ra_connect_login("alice", RA_PASSWORD) == Rejected(
+            "invalid_credentials"
+        )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(httpx2.Response(200, text="<html>oops</html>"), id="not-json"),
+        pytest.param(httpx2.Response(502, text="Bad Gateway"), id="gateway"),
+        pytest.param(json_reply([1, 2]), id="not-an-object"),
+        pytest.param(json_reply({"Success": True, "User": "a"}), id="no-token"),
+        pytest.param(json_reply({"Success": "yes"}), id="no-success-flag"),
+        pytest.param(httpx2.Response(200, content=b"{" * 70_000), id="oversized"),
+    ],
+)
+async def test_an_unreadable_reply_is_unreachable(reply):
+    with ra_connect(reply):
+        assert await ra_connect_login("alice", RA_PASSWORD) == Unreachable("bad_reply")
+
+
+async def test_a_timeout_is_not_retried():
+    with ra_connect(httpx2.ReadTimeout("slow")) as stub:
+        assert await ra_connect_login("alice", RA_PASSWORD) == Unreachable("timeout")
+
+    assert len(stub.requests) == 1
+
+
+async def test_a_connection_error_is_retried_once():
+    with ra_connect(httpx2.ConnectError("refused"), json_reply(success())) as stub:
+        assert await ra_connect_login("alice", RA_PASSWORD) == Linked(RA_USER, RA_TOKEN)
+
+    assert len(stub.requests) == 2
+
+
+async def test_two_connection_errors_are_unreachable():
+    with ra_connect(
+        httpx2.ConnectError("refused"), httpx2.ConnectError("refused")
+    ) as stub:
+        assert await ra_connect_login("alice", RA_PASSWORD) == Unreachable("network")
+
+    assert len(stub.requests) == 2
+
+
+async def test_another_transport_error_is_unreachable_without_a_retry():
+    with ra_connect(httpx2.RemoteProtocolError("reset")) as stub:
+        assert await ra_connect_login("alice", RA_PASSWORD) == Unreachable("network")
+
+    assert len(stub.requests) == 1
+
+
+# ── link ────────────────────────────────────────────────────────────────────
+
+
+async def test_linking_seals_only_the_username_and_token(admin_user: User):
+    with ra_connect(json_reply(success())):
+        outcome = await _link(_user(admin_user.id))
+
+    assert isinstance(outcome, Linked)
     stored = _user(admin_user.id)
     assert stored.ra_login_sealed is not None
-    assert TOKEN not in stored.ra_login_sealed
-    assert "alice" not in stored.ra_login_sealed
-    assert ra_login_for_activate(stored) == {"username": "alice", "token": TOKEN}
+    assert RA_TOKEN not in stored.ra_login_sealed
+    assert RA_PASSWORD not in stored.ra_login_sealed
+    assert unseal(stored.ra_login_sealed) == {"username": RA_USER, "token": RA_TOKEN}
+    assert stored.ra_username == RA_USER
 
 
-def test_storing_fills_an_empty_ra_username(admin_user: User):
-    store_ra_login(admin_user.id, "alice", TOKEN)
+async def test_linking_takes_ras_spelling_of_the_account(admin_user: User):
+    db_user_handler.update_user(admin_user.id, {"ra_username": "alice_ra"})
 
-    assert _user(admin_user.id).ra_username == "alice"
+    with ra_connect(json_reply(success(user="Alice_RA"))):
+        await _link(_user(admin_user.id), "alice_ra")
+
+    assert _user(admin_user.id).ra_username == "Alice_RA"
 
 
-def test_storing_keeps_a_different_ra_username(admin_user: User, caplog):
-    db_user_handler.update_user(admin_user.id, {"ra_username": "profile-name"})
+async def test_linking_keeps_progression_for_the_same_account(admin_user: User):
+    progression = {"count": 1, "results": []}
+    db_user_handler.update_user(
+        admin_user.id, {"ra_username": RA_USER, "ra_progression": progression}
+    )
 
-    with caplog.at_level(logging.INFO, logger="romm"):
-        store_ra_login(admin_user.id, "alice", TOKEN)
+    with ra_connect(json_reply(success())):
+        await _link(_user(admin_user.id))
+
+    assert _user(admin_user.id).ra_progression == progression
+
+
+async def test_linking_another_account_drops_the_old_progression(admin_user: User):
+    db_user_handler.update_user(
+        admin_user.id,
+        {"ra_username": "bob", "ra_progression": {"count": 1, "results": []}},
+    )
+
+    with ra_connect(json_reply(success())):
+        await _link(_user(admin_user.id))
+
+    assert _user(admin_user.id).ra_progression == {}
+
+
+async def test_linking_again_replaces_the_login(admin_user: User):
+    with ra_connect(
+        json_reply(success(user="Alice_RA", token="first-token")),
+        json_reply(success(user="Bob_RA", token="second-token")),
+    ):
+        await _link(_user(admin_user.id), "alice")
+        await _link(_user(admin_user.id), "bob")
 
     stored = _user(admin_user.id)
-    assert stored.ra_username == "profile-name"
-    assert ra_login_for_activate(stored) == {"username": "alice", "token": TOKEN}
-    assert str(admin_user.id) in caplog.text
-    assert "alice" not in caplog.text
-    assert TOKEN not in caplog.text
+    assert ra_login_for_activate(stored) == {
+        "username": "Bob_RA",
+        "token": "second-token",
+    }
+    assert stored.ra_username == "Bob_RA"
 
 
-def test_storing_records_a_set_event_with_no_data(admin_user: User):
-    store_ra_login(admin_user.id, "alice", TOKEN)
+async def test_linking_records_a_set_event_with_no_data(admin_user: User):
+    with ra_connect(json_reply(success())):
+        await _link(_user(admin_user.id))
 
     [event] = [e for e in recorded_events() if e.action == "user.ra_login_set"]
     assert event.actor_id == admin_user.id
     assert event.target_id == str(admin_user.id)
-    assert event.data == {}
+    assert not event.data
+    assert RA_TOKEN not in str(vars(event))
+    assert RA_PASSWORD not in str(vars(event))
 
 
-def test_filling_ra_username_records_an_edit_naming_only_the_field(
-    admin_user: User,
-):
-    store_ra_login(admin_user.id, "alice", TOKEN)
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(json_reply(INVALID_CREDENTIALS, status=401), id="wrong-password"),
+        pytest.param(json_reply(INVALID_CREDENTIALS, status=401), id="unknown-user"),
+        pytest.param(json_reply({"Success": False}), id="success-false"),
+        pytest.param(json_reply(UNVERIFIED_EMAIL, status=403), id="unverified"),
+        pytest.param(httpx2.Response(200, text="<html/>"), id="not-json"),
+        pytest.param(httpx2.ReadTimeout("slow"), id="timeout"),
+        pytest.param(httpx2.ConnectError("refused"), id="connection-error"),
+    ],
+)
+async def test_a_failed_link_changes_nothing(admin_user: User, caplog, reply):
+    _store(admin_user.id, "old", "old-token")
+    db_user_handler.update_user(admin_user.id, {"ra_username": "old"})
+    before = _user(admin_user.id)
 
-    [event] = [e for e in recorded_events() if e.action == "user.edit"]
-    assert event.actor_id == admin_user.id
-    assert event.target_id == str(admin_user.id)
-    assert event.data == {"changed": ["ra_username"]}
+    with caplog.at_level(logging.DEBUG, logger="romm"):
+        # A connection error is retried once, so it is answered twice.
+        with ra_connect(reply, reply):
+            outcome = await _link(before)
 
-
-def test_a_kept_ra_username_records_no_edit(admin_user: User):
-    db_user_handler.update_user(admin_user.id, {"ra_username": "profile-name"})
-
-    store_ra_login(admin_user.id, "alice", TOKEN)
-
-    assert [e.action for e in recorded_events()] == ["user.ra_login_set"]
-
-
-def test_an_ra_username_set_after_the_read_is_not_overwritten(
-    admin_user: User, monkeypatch: pytest.MonkeyPatch
-):
-    """Another exit or a profile edit can fill it between the read and the write."""
-    stale = _user(admin_user.id)
-    db_user_handler.update_user(admin_user.id, {"ra_username": "first"})
-    monkeypatch.setattr(db_user_handler, "get_user", lambda _id: stale)
-
-    store_ra_login(admin_user.id, "alice", TOKEN)
-
-    monkeypatch.undo()
-    assert _user(admin_user.id).ra_username == "first"
-    assert "user.edit" not in [e.action for e in recorded_events()]
+    assert not isinstance(outcome, Linked)
+    after = _user(admin_user.id)
+    assert after.ra_login_sealed == before.ra_login_sealed
+    assert after.ra_username == "old"
+    assert [e for e in recorded_events() if e.action == "user.ra_login_set"] == []
+    assert RA_PASSWORD not in caplog.text
 
 
-def test_clearing_nulls_the_column_and_keeps_ra_username(admin_user: User):
-    store_ra_login(admin_user.id, "alice", TOKEN)
+async def test_the_link_logs_neither_password_nor_token(admin_user: User, caplog):
+    with caplog.at_level(logging.DEBUG):
+        with ra_connect(json_reply(success())):
+            await _link(_user(admin_user.id))
+        with ra_connect(json_reply(INVALID_CREDENTIALS, status=401)):
+            await _link(_user(admin_user.id))
+        unlink(_user(admin_user.id), AuditActor.for_user(admin_user))
 
-    assert clear_ra_login(admin_user.id) is True
+    assert RA_PASSWORD not in caplog.text
+    assert RA_TOKEN not in caplog.text
+
+
+async def test_a_refusal_logs_the_code_and_username(admin_user: User, caplog):
+    with caplog.at_level(logging.INFO, logger="romm"):
+        with ra_connect(json_reply(INVALID_CREDENTIALS, status=401)):
+            await _link(_user(admin_user.id))
+
+    assert "invalid_credentials" in caplog.text
+    assert "alice" in caplog.text
+    assert "Invalid user/password" not in caplog.text
+
+
+# ── unlink ──────────────────────────────────────────────────────────────────
+
+
+def test_unlinking_nulls_the_login_and_keeps_the_account(admin_user: User):
+    progression = {"count": 1, "results": []}
+    db_user_handler.update_user(
+        admin_user.id, {"ra_username": "alice", "ra_progression": progression}
+    )
+    _store(admin_user.id)
+
+    assert unlink(_user(admin_user.id), AuditActor.for_user(admin_user)) is True
 
     stored = _user(admin_user.id)
     assert stored.ra_login_sealed is None
     assert stored.ra_username == "alice"
-    assert ra_login_for_activate(stored) is None
-    assert [
-        e.action for e in recorded_events() if e.action.startswith("user.ra_login")
-    ] == [
-        "user.ra_login_clear",
-        "user.ra_login_set",
-    ]
-    assert recorded_events()[0].data == {}
+    assert stored.ra_progression == progression
+    [event] = [e for e in recorded_events() if e.action == "user.ra_login_clear"]
+    assert event.actor_id == admin_user.id
+    assert not event.data
 
 
-def test_clearing_keeps_a_login_stored_after_the_read(
-    admin_user: User, monkeypatch: pytest.MonkeyPatch
-):
-    """Another exit can store a fresh login between the read and the clear."""
-    store_ra_login(admin_user.id, "alice", TOKEN)
+def test_unlinking_twice_records_one_event(admin_user: User):
+    _store(admin_user.id)
+    actor = AuditActor.for_user(admin_user)
+
+    assert unlink(_user(admin_user.id), actor) is True
+    assert unlink(_user(admin_user.id), actor) is False
+
+    assert len([e for e in recorded_events() if e.action == "user.ra_login_clear"]) == 1
+
+
+def test_unlinking_keeps_a_login_linked_after_the_read(admin_user: User):
+    _store(admin_user.id, "alice")
     stale = _user(admin_user.id)
-    store_ra_login(admin_user.id, "alice", "fresh-token")
-    monkeypatch.setattr(db_user_handler, "get_user", lambda _id: stale)
+    _store(admin_user.id, "bob", "fresh-token")
 
-    assert clear_ra_login(admin_user.id) is False
+    assert unlink(stale, AuditActor.for_user(admin_user)) is False
 
-    monkeypatch.undo()
     assert ra_login_for_activate(_user(admin_user.id)) == {
-        "username": "alice",
+        "username": "bob",
         "token": "fresh-token",
     }
-    assert "user.ra_login_clear" not in [e.action for e in recorded_events()]
-
-
-def test_clearing_nothing_records_nothing(admin_user: User):
-    assert clear_ra_login(admin_user.id) is False
-
     assert recorded_events() == []
 
 
-def test_an_unknown_user_stores_and_clears_nothing(caplog):
-    with caplog.at_level(logging.WARNING, logger="romm"):
-        assert store_ra_login(999_999, "alice", TOKEN) is False
-        assert clear_ra_login(999_999) is False
-
-    assert TOKEN not in caplog.text
-    assert recorded_events() == []
+# ── activate ────────────────────────────────────────────────────────────────
 
 
 def test_no_stored_login_is_none(admin_user: User):
@@ -171,9 +340,9 @@ def test_a_login_sealed_under_another_key_is_none_and_warns(admin_user: User, ca
     "value",
     [
         {"username": "alice"},
-        {"token": TOKEN},
-        {"username": "", "token": TOKEN},
-        {"username": 1, "token": TOKEN},
+        {"token": RA_TOKEN},
+        {"username": "", "token": RA_TOKEN},
+        {"username": 1, "token": RA_TOKEN},
     ],
 )
 def test_a_sealed_value_without_a_usable_login_is_none(admin_user: User, caplog, value):
@@ -182,35 +351,46 @@ def test_a_sealed_value_without_a_usable_login_is_none(admin_user: User, caplog,
     with caplog.at_level(logging.WARNING, logger="romm"):
         assert ra_login_for_activate(_user(admin_user.id)) is None
 
-    assert TOKEN not in caplog.text
+    assert RA_TOKEN not in caplog.text
+
+
+# ── profile edit (R5) ───────────────────────────────────────────────────────
 
 
 def test_dropping_for_another_account_clears_the_login(admin_user: User):
-    store_ra_login(admin_user.id, "alice", TOKEN)
+    _store(admin_user.id, "alice")
 
     assert drop_ra_login_not_for(admin_user.id, "bob") is True
 
     assert _user(admin_user.id).ra_login_sealed is None
 
 
+def test_dropping_for_no_account_clears_the_login(admin_user: User):
+    _store(admin_user.id, "alice")
+
+    assert drop_ra_login_not_for(admin_user.id, None) is True
+
+    assert _user(admin_user.id).ra_login_sealed is None
+
+
 def test_dropping_for_the_logins_own_account_keeps_it(admin_user: User):
-    store_ra_login(admin_user.id, "Alice", TOKEN)
+    _store(admin_user.id, "Alice")
 
     assert drop_ra_login_not_for(admin_user.id, "alice") is False
 
     assert ra_login_for_activate(_user(admin_user.id)) == {
         "username": "Alice",
-        "token": TOKEN,
+        "token": RA_TOKEN,
     }
 
 
 def test_dropping_keeps_a_login_stored_after_the_read(
     admin_user: User, monkeypatch: pytest.MonkeyPatch
 ):
-    """An exit can store a login for the new name between the read and the clear."""
-    store_ra_login(admin_user.id, "alice", TOKEN)
+    """A link for the new name can land between the read and the clear."""
+    _store(admin_user.id, "alice")
     stale = _user(admin_user.id)
-    store_ra_login(admin_user.id, "bob", "fresh-token")
+    _store(admin_user.id, "bob", "fresh-token")
     monkeypatch.setattr(db_user_handler, "get_user", lambda _id: stale)
 
     assert drop_ra_login_not_for(admin_user.id, "bob") is False

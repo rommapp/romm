@@ -1,12 +1,10 @@
 import asyncio
-import http.client
 import io
 import json
 import logging
 import re
 import threading
 import time
-import urllib.error
 import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +20,6 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from main import app
 from sqlalchemy import update
-from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer, hide
 from tests.factories import (
     make_platform,
@@ -55,7 +52,6 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
-from handler.ra_login import clear_ra_login, ra_login_for_activate, store_ra_login
 from handler.redis_handler import async_cache, sync_cache
 from handler.streaming import (
     access,
@@ -93,7 +89,7 @@ from handler.streaming.config import (
     resolve_containers,
     resolve_entry,
 )
-from handler.streaming.protocol import ACK_TIMEOUT, protocol_for
+from handler.streaming.protocol import protocol_for
 from handler.streaming.session_store import (
     STREAMING_SESSION_DRAIN_SECONDS,
     STREAMING_SESSION_TTL_SECONDS,
@@ -122,6 +118,7 @@ from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from models.user import Role, User
 from utils.memory_cards import content_hash_of_bytes
+from utils.secret_box import seal
 from utils.uploads import apply_datetime_tag
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
@@ -165,13 +162,6 @@ def clear_import_spec_cache():
 def clear_cores_cache():
     """Isolate webstation's cores-route cache per test."""
     with patch.dict(webstation._cores_cache, clear=True):
-        yield
-
-
-@pytest.fixture(autouse=True)
-def clear_missing_routes_reported():
-    """Isolate the once-per-container missing-route warning per test."""
-    with patch.object(broker, "_missing_routes_reported", set()):
         yield
 
 
@@ -9470,713 +9460,6 @@ def test_an_abandoned_teardown_marks_its_save_pull_before_stopping_the_emulator(
     assert at_stop == [True]
 
 
-# ── RetroAchievements login collection ───────────────────────────────────────
-
-RA_TOKEN = "tok456secret"  # nosec B105
-
-
-def _collect_reply(
-    session_id: str, change: str, login: dict[str, str] | None
-) -> dict[str, Any]:
-    return {"session_id": session_id, "change": change, "retroachievements": login}
-
-
-def _stored_login(user_id: int) -> dict[str, str] | None:
-    user = db_user_handler.get_user(user_id)
-    assert user is not None
-    return ra_login_for_activate(user)
-
-
-def _release_with_collect(
-    client, token, rom: Rom, collect_result: Any, *, side_effect=None
-):
-    """Release a webstation game with exit stubbed and collect answering
-    `collect_result`; returns the collect mock."""
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, token, rom.id)
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.request_safe",
-                return_value=collect_result,
-                side_effect=side_effect,
-            ) as request_safe,
-        ):
-            response = client.delete(
-                f"/api/streaming/sessions/{rom.platform_slug}", headers=bearer(token)
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-    return request_safe
-
-
-def _collect_calls(request_safe) -> list[Any]:
-    return [c for c in request_safe.call_args_list if c.args[2] == "ra login collect"]
-
-
-def test_a_released_session_collects_a_set_login_and_stores_it(
-    client, access_token, admin_user: User, rom: Rom
-):
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        session = json.loads(_session_raw(container))
-    request_safe = _release_with_collect(
-        client,
-        access_token,
-        rom,
-        _collect_reply(
-            session["broker_session_id"],
-            "set",
-            {"username": "alice", "token": RA_TOKEN},
-        ),
-    )
-
-    [call] = _collect_calls(request_safe)
-    assert call.args[1].endswith("/api/session/retroachievements/collect")
-    assert call.kwargs["body"] == {"session_id": session["broker_session_id"]}
-    assert call.kwargs["timeout"] == ACK_TIMEOUT
-    assert _stored_login(admin_user.id) == {"username": "alice", "token": RA_TOKEN}
-    [event] = [e for e in recorded_events() if e.action == "user.ra_login_set"]
-    assert event.target_id == str(admin_user.id)
-    assert event.data == {}
-
-
-def test_a_released_session_collects_a_cleared_login_and_drops_it(
-    client, access_token, admin_user: User, rom: Rom
-):
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        session = json.loads(_session_raw(container))
-    _release_with_collect(
-        client,
-        access_token,
-        rom,
-        _collect_reply(session["broker_session_id"], "cleared", None),
-    )
-
-    assert _stored_login(admin_user.id) is None
-    admin = db_user_handler.get_user(admin_user.id)
-    assert admin is not None
-    assert admin.ra_username == "alice"
-    assert [
-        e.action for e in recorded_events() if e.action.startswith("user.ra_login")
-    ] == [
-        "user.ra_login_clear",
-        "user.ra_login_set",
-    ]
-
-
-def test_collect_runs_after_the_exit_state_while_the_claim_is_held(
-    client, access_token, admin_user: User, rom: Rom
-):
-    order: list[Any] = []
-    container = _webstation_for(rom)
-
-    async def state(_container, _session, _state_slot):
-        order.append("state")
-
-    def collect(_container, _session):
-        order.append(("collect", _session_raw(container) is not None))
-
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.lifecycle.collect_exit_state", new=state),
-            patch("handler.streaming.webstation.collect_ra_login", new=collect),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-        ):
-            client.delete(
-                f"/api/streaming/sessions/{rom.platform_slug}",
-                headers=bearer(access_token),
-            )
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-        assert _session_raw(container) is None
-
-    assert order == ["state", ("collect", True)]
-
-
-def test_an_abandoned_teardown_collects_after_the_exit_state_while_the_claim_is_held(
-    client, access_token, admin_user: User, rom: Rom
-):
-    order: list[Any] = []
-    container = _webstation_for(rom)
-
-    async def state(_container, _session, _state_slot):
-        order.append("state")
-
-    def collect(_container, _session):
-        order.append(("collect", _session_raw(container) is not None))
-
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
-        session = json.loads(_session_raw(container))
-        with (
-            patch(
-                "handler.streaming.lifecycle.quiesce_container",
-                new=AsyncMock(return_value=commands.StopOutcome()),
-            ),
-            patch("handler.streaming.lifecycle.collect_exit_state", new=state),
-            patch("handler.streaming.webstation.collect_ra_login", new=collect),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-        ):
-            torn = asyncio.run(
-                lifecycle.teardown_abandoned_session(
-                    _resolved(container),
-                    _key_of(container),
-                    session,
-                    claimed_by=admin_user.id,
-                )
-            )
-        for spawned in (c.args[0] for c in spawn.call_args_list):
-            spawned.close()
-
-    assert torn is True
-    assert order == ["state", ("collect", True)]
-
-
-def test_an_abandoned_session_collects_the_login_too(
-    client, access_token, admin_user: User, rom: Rom
-):
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
-        session = json.loads(_session_raw(container))
-        reply = _collect_reply(
-            session["broker_session_id"],
-            "set",
-            {"username": "alice", "token": RA_TOKEN},
-        )
-        with (
-            patch(
-                "handler.streaming.lifecycle.quiesce_container",
-                new=AsyncMock(return_value=commands.StopOutcome()),
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.request_safe", return_value=reply
-            ) as request_safe,
-        ):
-            torn = asyncio.run(
-                lifecycle.teardown_abandoned_session(
-                    _resolved(container),
-                    _key_of(container),
-                    session,
-                    claimed_by=admin_user.id,
-                )
-            )
-        for spawned in (c.args[0] for c in spawn.call_args_list):
-            spawned.close()
-
-    assert torn is True
-    assert len(_collect_calls(request_safe)) == 1
-    assert _stored_login(admin_user.id) == {"username": "alice", "token": RA_TOKEN}
-
-
-@pytest.mark.parametrize("wait", [True, False], ids=["button", "navigate-away"])
-def test_save_and_exit_collects_the_login_while_the_claim_is_held(
-    client, access_token, admin_user: User, rom: Rom, wait: bool
-):
-    """The exit button and leaving the page both go out through save-and-exit,
-    and the broker drops the change at the next activate."""
-    container = _webstation_for(rom)
-    held: list[bool] = []
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        session = json.loads(_session_raw(container))
-        reply = _collect_reply(
-            session["broker_session_id"],
-            "set",
-            {"username": "alice", "token": RA_TOKEN},
-        )
-
-        def request_safe(_container, _path, operation, **_kwargs):
-            if operation != "ra login collect":
-                return None
-            held.append(_session_raw(container) is not None)
-            return reply
-
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch("handler.streaming.broker.request_safe", side_effect=request_safe),
-        ):
-            response = client.post(
-                f"/api/streaming/sessions/{rom.platform_slug}/save-and-exit",
-                json={"wait": wait},
-                headers=bearer(access_token),
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-
-    assert held == [True]
-    assert _stored_login(admin_user.id) == {"username": "alice", "token": RA_TOKEN}
-
-
-def test_a_204_from_collect_changes_nothing(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    """`broker.request` answers an empty body with {}: the true 204 shape,
-    distinct from a malformed reply, and it must stay silent."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-    romm_logger = logging.getLogger("romm")
-    romm_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.DEBUG, logger="romm"):
-            _release_with_collect(client, access_token, rom, {})
-    finally:
-        romm_logger.removeHandler(caplog.handler)
-
-    assert _stored_login(admin_user.id) == {"username": "alice", "token": RA_TOKEN}
-    assert [
-        e.action for e in recorded_events() if e.action.startswith("user.ra_login")
-    ] == ["user.ra_login_set"]
-    assert "ra login" not in caplog.text
-
-
-def test_a_force_released_sessions_collect_lands_on_the_session_owner(
-    client,
-    access_token,
-    viewer_access_token,
-    admin_user: User,
-    viewer_user: User,
-    rom: Rom,
-):
-    """An admin force-releasing someone else's session must file the
-    collected login under the session's owner, never the acting admin."""
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, viewer_access_token, rom.id)
-        session = json.loads(_session_raw(container))
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.request_safe",
-                return_value=_collect_reply(
-                    session["broker_session_id"],
-                    "set",
-                    {"username": "alice", "token": RA_TOKEN},
-                ),
-            ),
-        ):
-            response = client.delete(
-                f"/api/streaming/sessions/{rom.platform_slug}",
-                headers=bearer(access_token),
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-
-    assert _stored_login(viewer_user.id) == {"username": "alice", "token": RA_TOKEN}
-    assert _stored_login(admin_user.id) is None
-
-
-def test_a_release_all_collects_the_login_for_the_session_owner(
-    client,
-    access_token,
-    viewer_access_token,
-    admin_user: User,
-    viewer_user: User,
-    rom: Rom,
-):
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, viewer_access_token, rom.id)
-        session = json.loads(_session_raw(container))
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.request_safe",
-                return_value=_collect_reply(
-                    session["broker_session_id"],
-                    "set",
-                    {"username": "alice", "token": RA_TOKEN},
-                ),
-            ) as request_safe,
-        ):
-            response = client.delete(
-                "/api/streaming/sessions", headers=bearer(access_token)
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-
-    assert len(_collect_calls(request_safe)) == 1
-    assert _stored_login(viewer_user.id) == {"username": "alice", "token": RA_TOKEN}
-    assert _stored_login(admin_user.id) is None
-
-
-def test_a_release_all_collects_after_the_exit_state_while_the_key_exists(
-    client, access_token, viewer_access_token, rom: Rom
-):
-    order: list[Any] = []
-    container = _webstation_for(rom)
-
-    async def state(_container, _session, _state_slot):
-        order.append("state")
-
-    def collect(_container, _session):
-        order.append(("collect", _session_raw(container) is not None))
-
-    with _streaming(container):
-        _claim_webstation_ok(client, viewer_access_token, rom.id)
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.lifecycle.collect_exit_state", new=state),
-            patch("handler.streaming.webstation.collect_ra_login", new=collect),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-        ):
-            response = client.delete(
-                "/api/streaming/sessions", headers=bearer(access_token)
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-        assert _session_raw(container) is None
-
-    assert order == ["state", ("collect", True)]
-
-
-def test_a_collect_reply_for_another_session_is_discarded(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    reply = _collect_reply(
-        "someone-elses", "set", {"username": "mallory", "token": RA_TOKEN}
-    )
-
-    _warnings_of(
-        caplog, lambda: _release_with_collect(client, access_token, rom, reply)
-    )
-
-    assert _stored_login(admin_user.id) is None
-    assert "someone-elses" in caplog.text
-    assert RA_TOKEN not in caplog.text
-    assert "mallory" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        {"session_id": "{sid}", "change": "set", "retroachievements": None},
-        {
-            "session_id": "{sid}",
-            "change": "set",
-            "retroachievements": {"username": "", "token": RA_TOKEN},
-        },
-        {
-            "session_id": "{sid}",
-            "change": "set",
-            "retroachievements": {"username": "alice"},
-        },
-        {"session_id": "{sid}", "change": "rotated", "retroachievements": None},
-        {
-            "session_id": "{sid}",
-            "change": "set",
-            "retroachievements": "alice:" + RA_TOKEN,
-        },
-        ["not", "a", "dict"],
-    ],
-)
-def test_a_malformed_collect_reply_changes_nothing(
-    client, access_token, admin_user: User, rom: Rom, caplog, reply
-):
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, access_token, rom.id)
-        sid = json.loads(_session_raw(container))["broker_session_id"]
-    if isinstance(reply, dict):
-        reply = {**reply, "session_id": sid}
-
-    _warnings_of(
-        caplog, lambda: _release_with_collect(client, access_token, rom, reply)
-    )
-
-    assert _stored_login(admin_user.id) is None
-    assert "ra login" in caplog.text
-    assert RA_TOKEN not in caplog.text
-    assert recorded_events() == [
-        e for e in recorded_events() if not e.action.startswith("user.ra_login")
-    ]
-
-
-def _release_with_urlopen_error(client, token, rom: Rom, urlopen_effect: Any):
-    """Release a webstation game with exit stubbed and the broker's own
-    `urlopen` raising, so `request_safe`'s real handling writes the log."""
-    container = _webstation_for(rom)
-    with _streaming(container):
-        _claim_webstation_ok(client, token, rom.id)
-        with (
-            patch(
-                "handler.streaming.webstation.exit_session",
-                return_value={"state_saved": False},
-            ),
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.urllib.request.urlopen",
-                side_effect=urlopen_effect,
-            ),
-        ):
-            response = client.delete(
-                f"/api/streaming/sessions/{rom.platform_slug}", headers=bearer(token)
-            )
-            assert response.status_code == 200, response.text
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-
-
-@pytest.mark.parametrize("code", [409, 500])
-def test_a_collect_the_broker_refuses_is_logged_and_the_teardown_still_completes(
-    client, access_token, admin_user: User, rom: Rom, caplog, code
-):
-    """A real `HTTPError`, body included to prove it is never read, becomes
-    `request_safe`'s warning and None."""
-    import http.client
-    import urllib.error
-
-    container = _webstation_for(rom)
-    error = urllib.error.HTTPError(
-        "http://broker/api/session/retroachievements/collect",
-        code,
-        "err",
-        http.client.HTTPMessage(),
-        io.BytesIO(json.dumps({"token": RA_TOKEN}).encode()),
-    )
-
-    _warnings_of(
-        caplog,
-        lambda: _release_with_urlopen_error(client, access_token, rom, error),
-    )
-
-    with _streaming(container):
-        assert _session_raw(container) is None
-    assert f"HTTP Error {code}" in caplog.text
-    assert RA_TOKEN not in caplog.text
-    assert _stored_login(admin_user.id) is None
-
-
-def test_a_broker_without_the_collect_route_warns_once_then_logs_at_debug(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    """A broker older than the route answers 404 on every teardown, so only the
-    first one per container is worth a warning."""
-    container = _webstation_for(rom)
-
-    def not_found() -> urllib.error.HTTPError:
-        return urllib.error.HTTPError(
-            "http://broker/api/session/retroachievements/collect",
-            404,
-            "Not Found",
-            http.client.HTTPMessage(),
-            io.BytesIO(json.dumps({"token": RA_TOKEN}).encode()),
-        )
-
-    romm_logger = logging.getLogger("romm")
-    romm_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.DEBUG, logger="romm"):
-            _release_with_urlopen_error(client, access_token, rom, not_found())
-            _release_with_urlopen_error(client, access_token, rom, not_found())
-    finally:
-        romm_logger.removeHandler(caplog.handler)
-
-    collect_lines = [r for r in caplog.records if "ra login collect" in r.getMessage()]
-    assert [r.levelno for r in collect_lines] == [logging.WARNING, logging.DEBUG]
-    assert "reported once per container" in collect_lines[0].getMessage()
-    assert RA_TOKEN not in caplog.text
-    with _streaming(container):
-        assert _session_raw(container) is None
-    assert _stored_login(admin_user.id) is None
-
-
-def test_a_collect_that_times_out_is_logged_and_the_teardown_still_completes(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    container = _webstation_for(rom)
-
-    _warnings_of(
-        caplog,
-        lambda: _release_with_urlopen_error(
-            client, access_token, rom, TimeoutError("timed out")
-        ),
-    )
-
-    with _streaming(container):
-        assert _session_raw(container) is None
-    assert "ra login collect failed" in caplog.text
-    assert RA_TOKEN not in caplog.text
-
-
-def test_collect_is_skipped_for_a_desktop_or_an_ownerless_session(rom: Rom):
-    container = _resolved(_webstation_for(rom))
-    with patch("handler.streaming.broker.request_safe") as request_safe:
-        webstation.collect_ra_login(
-            container, {"broker_session_id": "abc", "user_id": 1, "desktop": True}
-        )
-        webstation.collect_ra_login(
-            container,
-            cast(StreamingSession, {"broker_session_id": "abc", "user_id": "1"}),
-        )
-        webstation.collect_ra_login(container, {"broker_session_id": "abc"})
-        webstation.collect_ra_login(container, {"user_id": 1})
-    request_safe.assert_not_called()
-
-
-def test_collect_never_raises_out_of_teardown(rom: Rom, caplog):
-    container = _resolved(_webstation_for(rom))
-    with patch(
-        "handler.ra_login.store_ra_login",
-        side_effect=RuntimeError("db gone"),
-    ):
-        with patch(
-            "handler.streaming.broker.request_safe",
-            return_value=_collect_reply(
-                "abc", "set", {"username": "alice", "token": RA_TOKEN}
-            ),
-        ):
-            _warnings_of(
-                caplog,
-                lambda: webstation.collect_ra_login(
-                    container, {"broker_session_id": "abc", "user_id": 1}
-                ),
-            )
-    assert "ra login collect failed, RuntimeError" in caplog.text
-    # The type names the cause; the message could carry anything.
-    assert "db gone" not in caplog.text
-    assert "Traceback" not in caplog.text
-    assert RA_TOKEN not in caplog.text
-
-
-def test_a_raising_collect_does_not_skip_the_exit_save_pull(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    """A `store_ra_login` that raises must not keep the teardown from the exit
-    save pull, or the next claim would wait out the whole pull budget."""
-    container = _webstation_for(rom)
-
-    def release() -> None:
-        with _streaming(container):
-            _claim_webstation_ok(client, access_token, rom.id)
-            session = json.loads(_session_raw(container))
-            reply = _collect_reply(
-                session["broker_session_id"],
-                "set",
-                {"username": "alice", "token": RA_TOKEN},
-            )
-            with (
-                patch(
-                    "handler.streaming.webstation.exit_session",
-                    return_value={"state_saved": False},
-                ),
-                patch(
-                    "handler.ra_login.store_ra_login",
-                    side_effect=RuntimeError("db gone"),
-                ),
-                patch("handler.streaming.broker.request_safe", return_value=reply),
-                patch("handler.streaming.lifecycle.streaming_queue") as queue,
-                patch("handler.streaming.background.spawn_sync_task") as spawn,
-            ):
-                response = client.delete(
-                    f"/api/streaming/sessions/{rom.platform_slug}",
-                    headers=bearer(access_token),
-                )
-                assert response.status_code == 200, response.text
-                for spawned in (c.args[0] for c in spawn.call_args_list):
-                    spawned.close()
-            assert queue.enqueue.called, "collect_exit_saves never ran"
-
-    _warnings_of(caplog, release)
-
-    with _streaming(container):
-        assert _session_raw(container) is None
-    assert "ra login collect failed" in caplog.text
-    assert RA_TOKEN not in caplog.text
-    assert _stored_login(admin_user.id) is None
-
-
-def test_the_ra_token_never_leaves_through_logs_audit_or_responses(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    """Sentinel sweep over the whole round trip: activate, release, collect."""
-    container = _webstation_for(rom)
-    romm_logger = logging.getLogger("romm")
-    romm_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.DEBUG, logger="romm"):
-            with _streaming(container):
-                _claim_webstation_ok(client, access_token, rom.id)
-                sid = json.loads(_session_raw(container))["broker_session_id"]
-            _release_with_collect(
-                client,
-                access_token,
-                rom,
-                _collect_reply(sid, "set", {"username": "alice", "token": RA_TOKEN}),
-            )
-            with _streaming(container):
-                body = _activate_body(client, access_token, rom)
-            me = client.get("/api/users/me", headers=bearer(access_token))
-            events = client.get("/api/audit-events", headers=bearer(access_token))
-    finally:
-        romm_logger.removeHandler(caplog.handler)
-
-    assert body["retroachievements"]["token"] == RA_TOKEN
-    assert RA_TOKEN not in caplog.text
-    assert RA_TOKEN not in me.text
-    assert events.status_code == 200
-    assert RA_TOKEN not in events.text
-    for event in recorded_events():
-        assert RA_TOKEN not in str(event.data)
-
-
-def test_a_mod_container_is_never_asked_to_collect(
-    client, access_token, admin_user: User, rom: Rom
-):
-    with _streaming(_container_for(rom)):
-        _claim_ok(client, access_token, rom.id)
-        with (
-            patch("handler.streaming.background.spawn_sync_task") as spawn,
-            patch(
-                "handler.streaming.broker.request_safe", return_value={}
-            ) as request_safe,
-        ):
-            client.delete(
-                f"/api/streaming/sessions/{rom.platform_slug}",
-                headers=bearer(access_token),
-            )
-            for spawned in (c.args[0] for c in spawn.call_args_list):
-                spawned.close()
-    assert _collect_calls(request_safe) == []
-
-
 def test_a_release_that_fails_before_its_pull_leaves_nothing_pending(
     client, access_token, admin_user: User, rom: Rom
 ):
@@ -12181,56 +11464,6 @@ def test_raise_http_error_still_raises_502_for_a_plain_broker_error():
     assert raised.value.status_code == 502
 
 
-def test_http_error_redacts_a_secret_in_both_its_raw_and_json_escaped_form(caplog):
-    """A secret inside a JSON string comes back escaped, so the raw form alone
-    would miss a token with a quote or backslash in it."""
-    secret = 'tok"456\\secret'  # nosec B105
-    escaped = json.dumps(secret)[1:-1]
-    assert escaped != secret
-    body = json.dumps({"detail": {"msg": "bad login", "input": secret}}).encode()
-    exc = _http_error(422)
-    with patch.object(exc, "read", side_effect=_reads(body)):
-        result = _warnings_of(caplog, lambda: broker.http_error(exc, redact=(secret,)))
-
-    assert isinstance(result, HTTPException)
-    assert result.status_code == 502
-    assert "bad login" in result.detail
-    assert "[redacted]" in result.detail
-    assert secret not in result.detail
-    assert escaped not in result.detail
-    assert "bad login" in caplog.text
-    assert secret not in caplog.text
-    assert escaped not in caplog.text
-
-
-def test_http_error_redacts_a_secret_the_broker_escaped_another_way():
-    """JSON lets any character be a unicode escape, which json.dumps never
-    writes for a letter; the parsed detail decodes it back to the secret."""
-    secret = "tok456secret"  # nosec B105
-    body = b'{"detail": "bad login \\u0074ok456secret"}'
-    exc = _http_error(422)
-    with patch.object(exc, "read", side_effect=_reads(body)):
-        result = broker.http_error(exc, redact=(secret,))
-
-    assert isinstance(result, HTTPException)
-    assert "bad login" in result.detail
-    assert "[redacted]" in result.detail
-    assert secret not in result.detail
-
-
-def test_http_error_logs_no_escaped_form_of_the_secret(caplog):
-    """The log line must not carry an escape that decodes back to the secret."""
-    secret = "tok456/secret"  # nosec B105
-    body = b'{"detail": {"msg": "bad login", "input": "\\u0074ok456\\/secret"}}'
-    exc = _http_error(422)
-    with patch.object(exc, "read", side_effect=_reads(body)):
-        _warnings_of(caplog, lambda: broker.http_error(exc, redact=(secret,)))
-
-    assert "bad login" in caplog.text
-    assert "[redacted]" in caplog.text
-    assert "ok456" not in caplog.text
-
-
 def test_broker_error_body_gives_up_on_a_slow_body():
     exc = _http_error(500)
     with (
@@ -13954,51 +13187,87 @@ def test_the_activate_body_carries_the_rom_language(client, access_token, rom: R
     assert _activate_body(client, access_token, rom)["rom"]["language"] == "fr"
 
 
-def test_the_activate_body_carries_the_stored_ra_login(
+# ── RetroAchievements login on activate ──────────────────────────────────────
+
+RA_TOKEN = "tok456secret"  # nosec B105
+
+
+def _seal_login_for(user_id: int, username: str = "alice") -> str:
+    """Store a linked login the way `ra_login.link` does; returns the sealed value."""
+    sealed = seal({"username": username, "token": RA_TOKEN})
+    db_user_handler.update_user(
+        user_id, {"ra_login_sealed": sealed, "ra_username": username}
+    )
+    return sealed
+
+
+def _sealed_of(user_id: int) -> str | None:
+    user = db_user_handler.get_user(user_id)
+    assert user is not None
+    return user.ra_login_sealed
+
+
+def test_the_activate_body_carries_the_linked_ra_login(
     client, access_token, admin_user: User, rom: Rom
 ):
     """Every game session gets the login, whatever the emulator: the broker
     decides which emulator can use it."""
-    store_ra_login(admin_user.id, "alice", "tok456secret")
+    _seal_login_for(admin_user.id)
 
     body = _activate_body(client, access_token, rom)
 
-    assert body["retroachievements"] == {"username": "alice", "token": "tok456secret"}
+    assert body["retroachievements"] == {"username": "alice", "token": RA_TOKEN}
     assert "retroachievements" not in body["user"]
 
 
-def test_the_activate_body_carries_the_login_for_a_retroarch_platform(
-    client, access_token, admin_user: User, rom: Rom
-):
-    store_ra_login(admin_user.id, "alice", "tok456secret")
-    with _streaming(_webstation(platforms={rom.platform_slug: "retroarch"})):
-        with patch(
-            "handler.streaming.broker.request", return_value={"url": "/room/x"}
-        ) as request:
-            client.post(
-                "/api/streaming/sessions",
-                json={"rom_id": rom.id},
-                headers=bearer(access_token),
-            )
-
-    activate = next(
-        c for c in request.call_args_list if c.args[1].endswith("/activate")
-    )
-    body = activate.kwargs["body"]
-    assert body["emulator"] == "retroarch"
-    assert body["retroachievements"] == {"username": "alice", "token": "tok456secret"}
-
-
-def test_the_activate_body_has_no_login_block_when_none_is_stored(
+def test_the_activate_body_has_no_login_block_when_none_is_linked(
     client, access_token, rom: Rom
 ):
     assert "retroachievements" not in _activate_body(client, access_token, rom)
 
 
+def test_the_activate_body_has_no_login_block_after_unlinking(
+    client, access_token, admin_user: User, rom: Rom
+):
+    _seal_login_for(admin_user.id)
+    response = client.delete(
+        f"/api/users/{admin_user.id}/ra/login", headers=bearer(access_token)
+    )
+    assert response.status_code == 200, response.text
+
+    assert "retroachievements" not in _activate_body(client, access_token, rom)
+
+
+def test_an_unsealable_login_sends_nothing_and_still_launches(
+    client, access_token, admin_user: User, rom: Rom, caplog
+):
+    db_user_handler.update_user(admin_user.id, {"ra_login_sealed": "not-a-seal"})
+    romm_logger = logging.getLogger("romm")
+    romm_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger="romm"):
+            with _streaming(_ws_for(rom)):
+                with patch(
+                    "handler.streaming.broker.request", return_value={"url": "/room/x"}
+                ) as request:
+                    response = client.post(
+                        "/api/streaming/sessions",
+                        json={"rom_id": rom.id},
+                        headers=bearer(access_token),
+                    )
+    finally:
+        romm_logger.removeHandler(caplog.handler)
+
+    assert response.status_code == 202, response.text
+    assert "retroachievements" not in request.call_args.kwargs["body"]
+    assert "could not unseal" in caplog.text
+    assert "not-a-seal" not in caplog.text
+
+
 def test_the_desktop_activate_carries_no_ra_login(
     client, access_token, admin_user: User
 ):
-    store_ra_login(admin_user.id, "alice", "tok456secret")
+    _seal_login_for(admin_user.id)
     with _streaming(_webstation()):
         with patch(
             "handler.streaming.broker.request", return_value={"url": "/room/x"}
@@ -14014,179 +13283,11 @@ def test_the_desktop_activate_carries_no_ra_login(
     assert "retroachievements" not in request.call_args.kwargs["body"]
 
 
-def test_activate_logs_the_broker_reply_and_never_the_login(
-    client, access_token, admin_user: User, rom: Rom, caplog
-):
-    store_ra_login(admin_user.id, "alice", "tok456secret")
-    romm_logger = logging.getLogger("romm")
-    romm_logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.DEBUG, logger="romm"):
-            _activate_body(client, access_token, rom)
-    finally:
-        romm_logger.removeHandler(caplog.handler)
-
-    assert "tok456secret" not in caplog.text
-
-
-def _holds(value: Any, secret: str, depth: int = 0) -> bool:
-    """Whether `value`, walked the way Sentry serializes a frame's locals,
-    shows `secret`: containers are entered, anything else is its repr."""
-    if isinstance(value, str):
-        return secret in value
-    if isinstance(value, bytes | bytearray):
-        return secret.encode() in value
-    if depth < 8 and isinstance(value, dict):
-        return any(
-            _holds(k, secret, depth + 1) or _holds(v, secret, depth + 1)
-            for k, v in value.items()
-        )
-    if depth < 8 and isinstance(value, list | tuple | set | frozenset):
-        return any(_holds(v, secret, depth + 1) for v in value)
-    return secret in repr(value)
-
-
-def _leaks_through(exc: BaseException, secret: str) -> list[str]:
-    """Every place along `exc`'s chain and tracebacks that shows `secret`."""
-    leaks: list[str] = []
-    pending: list[BaseException] = [exc]
-    seen: set[int] = set()
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        if _holds(
-            [current.args, str(current), getattr(current, "detail", None)], secret
-        ):
-            leaks.append(f"{type(current).__name__} itself")
-        tb = current.__traceback__
-        while tb is not None:
-            frame = tb.tb_frame
-            if _holds(dict(frame.f_locals), secret):
-                leaks.append(f"{frame.f_code.co_name} locals")
-            tb = tb.tb_next
-        if current.__cause__ is not None:
-            pending.append(current.__cause__)
-        if current.__context__ is not None and not current.__suppress_context__:
-            pending.append(current.__context__)
-    return leaks
-
-
-def _activate_failure(container: ResolvedContainer, user_id: int) -> BaseException:
-    """Run activate for a user with a stored login; return what it raised."""
-    user = db_user_handler.get_user(user_id)
-    assert user is not None
-    try:
-        webstation.activate(
-            container,
-            session_id="s",
-            user=user,
-            emulator="retroarch",
-            rom={"id": 1, "name": "Game", "platform": "snes"},
-        )
-    except BaseException as exc:  # noqa: BLE001 - the test inspects any of them
-        return exc
-    raise AssertionError("activate did not fail")
-
-
-def _unreadable_reply() -> MagicMock:
-    response = MagicMock()
-    response.__enter__.return_value.read.side_effect = [b"<html>oops</html>", b""]
-    return response
-
-
-def _broker_http_error() -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(
-        "http://broker/activate",
-        500,
-        "err",
-        http.client.HTTPMessage(),
-        io.BytesIO(b'{"detail": "boom"}'),
-    )
-
-
-@pytest.mark.parametrize(
-    ("transport", "status"),
-    [
-        pytest.param({"return_value": _unreadable_reply()}, 502, id="not-json"),
-        pytest.param({"side_effect": _broker_http_error}, 502, id="http-error"),
-        pytest.param(
-            {"side_effect": urllib.error.URLError("refused")}, 503, id="url-error"
-        ),
-        pytest.param(
-            {"side_effect": http.client.BadStatusLine("garbage")},
-            502,
-            id="http-client",
-        ),
-        pytest.param({"side_effect": RuntimeError("bug")}, 502, id="unexpected"),
-    ],
-)
-def test_a_failed_activate_carries_no_ra_token_anywhere(
-    admin_user: User, transport: dict[str, Any], status: int
-):
-    """Sentry records every frame's locals and the whole exception chain, so
-    nothing raised out of activate may reach the request it sent."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-    effect = transport.get("side_effect")
-    if callable(effect) and not isinstance(effect, BaseException):
-        transport = {"side_effect": effect()}
-
-    with patch("handler.streaming.broker.urllib.request.urlopen", **transport):
-        exc = _activate_failure(_snes("retroarch"), admin_user.id)
-
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == status
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-def test_a_wrong_core_activate_carries_no_ra_token_anywhere(admin_user: User):
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-
-    with (
-        patch("handler.streaming.broker.request", return_value={"url": "/room/x"}),
-        patch(
-            "handler.streaming.webstation.exit_session",
-            return_value={"state_saved": False},
-        ),
-    ):
-        exc = _activate_failure(_snes("retroarch:bsnes"), admin_user.id)
-
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == 502
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-def _truncated_broker_http_error() -> urllib.error.HTTPError:
-    body = MagicMock()
-    body.read.side_effect = http.client.IncompleteRead(b'{"det')
-    return urllib.error.HTTPError(
-        "http://broker/activate", 500, "err", http.client.HTTPMessage(), body
-    )
-
-
-def test_a_truncated_broker_error_carries_no_ra_token_anywhere(admin_user: User):
-    """A 5xx whose chunked body breaks off fails while it is being turned into
-    the 502, which must not chain back to the request that carried the login."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-
-    with patch(
-        "handler.streaming.broker.urllib.request.urlopen",
-        side_effect=_truncated_broker_http_error(),
-    ):
-        exc = _activate_failure(_snes("retroarch"), admin_user.id)
-
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == 502
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-def test_activate_sends_a_login_stored_after_the_user_was_loaded(admin_user: User):
-    """A stale-session takeover collects the abandoned session's login on the
-    claim request, after that request loaded the user it launches for."""
+def test_activate_sends_a_login_linked_after_the_user_was_loaded(admin_user: User):
+    """The claim loads the user before it launches; a link in between counts."""
     user = db_user_handler.get_user(admin_user.id)
     assert user is not None
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
+    _seal_login_for(admin_user.id)
 
     with patch(
         "handler.streaming.broker.request", return_value={"url": "/room/x"}
@@ -14205,151 +13306,92 @@ def test_activate_sends_a_login_stored_after_the_user_was_loaded(admin_user: Use
     }
 
 
-def _echoing_broker_http_error(
-    code: int, body: dict[str, Any]
-) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(
-        "http://broker/activate",
-        code,
-        "err",
-        http.client.HTTPMessage(),
-        io.BytesIO(json.dumps(body).encode()),
-    )
-
-
-def test_a_broker_error_that_echoes_the_activate_body_is_relayed_without_the_token(
-    admin_user: User, caplog
+def test_activate_and_its_failure_log_no_ra_token(
+    client, access_token, admin_user: User, rom: Rom, caplog
 ):
-    """FastAPI's stock 422 quotes each failing value as `input`, so a broker or
-    proxy that does that for the activate body hands RomM the token it just
-    sent. The log line and the 502 keep the broker's text, minus the token."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-    echoed = {
-        "detail": [
-            {
-                "type": "missing",
-                "loc": ["body", "emulator"],
-                "msg": "Field required",
-                "input": {
-                    "rom": {"id": 1, "name": "Game", "platform": "snes"},
-                    "retroachievements": {"username": "alice", "token": RA_TOKEN},
-                },
-            }
-        ]
-    }
-
-    with patch(
-        "handler.streaming.broker.urllib.request.urlopen",
-        side_effect=_echoing_broker_http_error(422, echoed),
-    ):
-        exc = _warnings_of(
-            caplog, lambda: _activate_failure(_snes("retroarch"), admin_user.id)
-        )
-
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == 502
-    assert exc.detail.startswith("Broker returned 422: ")
-    assert "Field required" in exc.detail
-    assert "alice" in exc.detail
-    assert RA_TOKEN not in exc.detail
-    assert "broker HTTP error 422" in caplog.text
-    assert "Field required" in caplog.text
-    assert RA_TOKEN not in caplog.text
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(clear_ra_login, id="cleared"),
-        pytest.param(
-            lambda user_id: store_ra_login(user_id, "bob", "other-token"),
-            id="replaced",
-        ),
-    ],
-)
-def test_an_echoed_token_is_redacted_when_the_stored_login_changed_meanwhile(
-    admin_user: User, caplog, change: Any
-):
-    """Another session's exit can clear or replace the login while activate waits."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-    echoed = {"detail": [{"msg": "Field required", "input": {"token": RA_TOKEN}}]}
-
-    def broker_request(*_args: Any, **_kwargs: Any) -> Any:
-        change(admin_user.id)
-        raise _echoing_broker_http_error(422, echoed)
-
-    with patch("handler.streaming.broker.request", side_effect=broker_request):
-        exc = _warnings_of(
-            caplog, lambda: _activate_failure(_snes("retroarch"), admin_user.id)
-        )
-
-    assert isinstance(exc, HTTPException)
-    assert "Field required" in exc.detail
-    assert RA_TOKEN not in exc.detail
-    assert RA_TOKEN not in caplog.text
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-@pytest.mark.parametrize(
-    ("translator", "transport"),
-    [
-        pytest.param("http_error", _broker_http_error, id="http-error"),
-        pytest.param(
-            "unreachable_error",
-            lambda: urllib.error.URLError("refused"),
-            id="unreachable",
-        ),
-    ],
-)
-def test_a_failing_error_translation_carries_no_ra_token_anywhere(
-    admin_user: User, translator: str, transport: Any
-):
-    """Whatever turning a broker failure into a reply raises, it is answered
-    as a 502 that reaches neither the failure nor the request behind it."""
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
-
-    with (
-        patch(
-            "handler.streaming.broker.urllib.request.urlopen",
-            side_effect=transport(),
-        ),
-        patch(f"handler.streaming.broker.{translator}", side_effect=RuntimeError("x")),
-    ):
-        exc = _activate_failure(_snes("retroarch"), admin_user.id)
-
-    assert isinstance(exc, HTTPException)
-    assert exc.status_code == 502
-    assert _leaks_through(exc, RA_TOKEN) == []
-
-
-def test_broker_error_body_gives_up_on_a_truncated_body(caplog):
-    exc = _http_error(500)
+    _seal_login_for(admin_user.id)
     romm_logger = logging.getLogger("romm")
     romm_logger.addHandler(caplog.handler)
     try:
-        with patch.object(exc, "read", side_effect=http.client.IncompleteRead(b"bo")):
-            assert broker.broker_error_body(exc) == ""
+        with caplog.at_level(logging.DEBUG, logger="romm"):
+            _activate_body(client, access_token, rom)
+            with _streaming(_ws_for(rom)):
+                with patch(
+                    "handler.streaming.broker.request",
+                    side_effect=OSError("refused"),
+                ):
+                    failed = client.post(
+                        "/api/streaming/sessions",
+                        json={"rom_id": rom.id},
+                        headers=bearer(access_token),
+                    )
     finally:
         romm_logger.removeHandler(caplog.handler)
 
-    assert "could not read broker error body, IncompleteRead" in caplog.text
+    assert RA_TOKEN not in caplog.text
+    assert RA_TOKEN not in failed.text
 
 
-def test_an_activate_that_fails_after_sending_still_sent_the_login(
-    admin_user: User,
+@pytest.mark.parametrize(
+    "how", ["release", "save-and-exit", "release-all", "abandoned"]
+)
+def test_no_exit_path_touches_the_linked_login(
+    client, access_token, admin_user: User, rom: Rom, how: str
 ):
-    store_ra_login(admin_user.id, "alice", RA_TOKEN)
+    """The login flows one way, RomM to broker: no exit asks the broker for it
+    or writes the column."""
+    sealed = _seal_login_for(admin_user.id)
+    container = _webstation_for(rom)
+    with _streaming(container):
+        _claim_webstation_ok(client, access_token, rom.id)
+        with (
+            patch(
+                "handler.streaming.webstation.exit_session",
+                return_value={"state_saved": False},
+            ),
+            patch("handler.streaming.background.spawn_sync_task") as spawn,
+            patch("handler.streaming.broker.request_safe", return_value={}) as safe,
+            patch(
+                "handler.streaming.broker.request", return_value={"state_saved": False}
+            ) as request,
+        ):
+            if how == "release":
+                response = client.delete(
+                    f"/api/streaming/sessions/{rom.platform_slug}",
+                    headers=bearer(access_token),
+                )
+            elif how == "save-and-exit":
+                response = client.post(
+                    f"/api/streaming/sessions/{rom.platform_slug}/save-and-exit",
+                    json={"wait": False},
+                    headers=bearer(access_token),
+                )
+            elif how == "release-all":
+                response = client.delete(
+                    "/api/streaming/sessions", headers=bearer(access_token)
+                )
+            else:
+                _age_session_on(
+                    container, session_store._STREAMING_SESSION_STALE_SECONDS + 60
+                )
+                session = json.loads(_session_raw(container))
+                asyncio.run(
+                    lifecycle.teardown_abandoned_session(
+                        _resolved(container),
+                        _key_of(container),
+                        session,
+                        claimed_by=admin_user.id,
+                    )
+                )
+                response = None
+            for spawned in (c.args[0] for c in spawn.call_args_list):
+                spawned.close()
 
-    with patch(
-        "handler.streaming.broker.request", side_effect=ValueError("not json")
-    ) as request:
-        _activate_failure(_snes("retroarch"), admin_user.id)
-
-    assert request.call_args.kwargs["body"]["retroachievements"] == {
-        "username": "alice",
-        "token": RA_TOKEN,
-    }
+    if response is not None:
+        assert response.status_code == 200, response.text
+    paths = [c.args[1] for c in safe.call_args_list + request.call_args_list]
+    assert not [p for p in paths if "retroachievements" in p]
+    assert _sealed_of(admin_user.id) == sealed
 
 
 def test_the_rom_language_is_reduced_to_an_iso_code(client, access_token, rom: Rom):

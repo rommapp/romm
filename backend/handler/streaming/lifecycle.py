@@ -16,14 +16,7 @@ from handler.activity_handler import activity_handler
 from handler.database import db_user_handler
 from handler.play_session_handler import ingest_play_sessions
 from handler.redis_handler import streaming_queue
-from handler.streaming import (
-    background,
-    commands,
-    memory_cards,
-    saves,
-    states,
-    webstation,
-)
+from handler.streaming import background, commands, memory_cards, saves, states
 from handler.streaming.config import (
     ResolvedContainer,
     container_for_session,
@@ -272,14 +265,6 @@ async def collect_exit_state(
     )
 
 
-async def collect_ra_login(
-    container: ResolvedContainer, session: StreamingSession
-) -> None:
-    """File the RetroAchievements login change the session ended with, in a thread like collect_exit_state."""
-    if container.is_webstation:
-        await asyncio.to_thread(webstation.collect_ra_login, container, session)
-
-
 # Streaming sessions shorter than this are treated as accidental (a claim that
 # was released almost immediately) and not recorded as playtime.
 _MIN_PLAY_SESSION_MS = 5_000
@@ -423,7 +408,6 @@ async def _stop_and_collect(
     stopped = await quiesce_container(container, session, save=save)
     await close_session_record(session_key, session)
     await collect_exit_state(container, session, stopped.state_slot)
-    await collect_ra_login(container, session)
     await collect_exit_saves(container, session, pull_mark, settled=stopped.settled)
 
 

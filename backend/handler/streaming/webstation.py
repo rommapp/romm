@@ -40,11 +40,6 @@ from handler.redis_handler import sync_cache
 from handler.streaming import broker
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
-from handler.streaming.session_store import (
-    StreamingSession,
-    broker_session_id,
-    session_is_desktop,
-)
 from logger.logger import log
 from models.user import User
 
@@ -363,64 +358,6 @@ def _current_ra_login(user: User) -> dict[str, str] | None:
     return None if fresh is None else ra_login.ra_login_for_activate(fresh)
 
 
-def _send_activate(
-    container: ResolvedContainer, path: str, body: dict[str, Any], user: User
-) -> tuple[Any, Exception | None]:
-    """The broker's reply to activate, or the error to raise in its place."""
-    # The sent login stays in this frame, which returns, not in activate's.
-    sent = _with_ra_login(body, user)
-    caught: Exception
-    try:
-        return (
-            broker.request(
-                container, path, body=sent, timeout=STREAMING_LAUNCH_TIMEOUT
-            ),
-            None,
-        )
-    except Exception as exc:  # noqa: BLE001 - answered below, outside the handler
-        caught = exc
-    # Sentry reads every chained frame's locals, and the request's hold the login.
-    caught.__traceback__ = None
-    login = sent.get("retroachievements")
-    redact = () if login is None else (login["token"],)
-    return None, _activate_failure(caught, container, path, redact)
-
-
-def _activate_failure(
-    exc: Exception, container: ResolvedContainer, path: str, redact: tuple[str, ...]
-) -> Exception:
-    """The reply to a failed activate request, as commands.launch would give; never raises."""
-    try:
-        if isinstance(exc, urllib.error.HTTPError):
-            # The error body may quote the request, and this one carried the token.
-            return broker.http_error(exc, redact=redact)
-        if isinstance(exc, urllib.error.URLError | OSError):
-            return broker.unreachable_error(
-                exc,
-                "the webstation broker",
-                broker.broker_url(container, path),
-                "Check that the container is running and its broker port is "
-                "reachable from the RomM host.",
-            )
-        if isinstance(exc, HTTPException):
-            return HTTPException(
-                status_code=exc.status_code, detail=exc.detail, headers=exc.headers
-            )
-        failed = type(exc).__name__
-    except HTTPException as build_exc:
-        return HTTPException(
-            status_code=build_exc.status_code,
-            detail=build_exc.detail,
-            headers=build_exc.headers,
-        )
-    except Exception as build_exc:  # noqa: BLE001 - a reply is all that may leave
-        failed = type(build_exc).__name__
-    log.error("webstation broker activate request failed, %s", failed)
-    return HTTPException(
-        status_code=502, detail="The webstation broker activate request failed."
-    )
-
-
 def activate(
     container: ResolvedContainer,
     *,
@@ -476,9 +413,23 @@ def activate(
         body["save"] = save
 
     path = container.protocol.session_route("/activate")
-    resp, failure = _send_activate(container, path, body, user)
-    if failure is not None:
-        raise failure from None
+    try:
+        resp = broker.request(
+            container,
+            path,
+            body=_with_ra_login(body, user),
+            timeout=STREAMING_LAUNCH_TIMEOUT,
+        )
+    except urllib.error.HTTPError as exc:
+        broker.raise_http_error(exc)
+    except (urllib.error.URLError, OSError) as exc:
+        broker.raise_unreachable(
+            exc,
+            "the webstation broker",
+            broker.broker_url(container, path),
+            "Check that the container is running and its broker port is "
+            "reachable from the RomM host.",
+        )
 
     resp = resp if isinstance(resp, dict) else {}
     log.info("broker activated session, %s", resp)
@@ -571,79 +522,6 @@ def exit_session(
         timeout=STREAMING_SAVE_TIMEOUT,
     )
     return body if isinstance(body, dict) else None
-
-
-def collect_ra_login(container: ResolvedContainer, session: StreamingSession) -> None:
-    """POST /retroachievements/collect: file the login change the session ended with, best-effort."""
-    session_id = broker_session_id(session)
-    user_id = session.get("user_id")
-    if (
-        session_is_desktop(session)
-        or session_id is None
-        or not isinstance(user_id, int)
-    ):
-        return
-    try:
-        reply = broker.request_safe(
-            container,
-            container.protocol.session_route("/retroachievements/collect"),
-            "ra login collect",
-            body={"session_id": session_id},
-            # The broker pops the change or refuses at once; a hung one must
-            # not hold the teardown, which still owes the save pull.
-            timeout=ACK_TIMEOUT,
-            missing_ok=True,
-        )
-        if reply is None:
-            # request_safe logged the failure, status code included.
-            return
-        if reply == {}:
-            # The 204: nothing pending.
-            return
-        if not isinstance(reply, dict) or "change" not in reply:
-            log.warning(
-                "session %s: ra login collect answered something unexpected", session_id
-            )
-            return
-        if reply.get("session_id") != session_id:
-            log.warning(
-                "session %s: ra login collect answered for session %s, discarded",
-                session_id,
-                reply.get("session_id"),
-            )
-            return
-        change = reply.get("change")
-        if change == "set":
-            login = ra_login.usable_login(reply.get("retroachievements"))
-            if login is None:
-                log.warning(
-                    "session %s: ra login collect answered a set change without a login",
-                    session_id,
-                )
-                return
-            filed = ra_login.store_ra_login(user_id, login["username"], login["token"])
-        elif change == "cleared":
-            filed = ra_login.clear_ra_login(user_id)
-        else:
-            log.warning(
-                "session %s: ra login collect answered an unknown change", session_id
-            )
-            return
-        if filed:
-            log.info(
-                "session %s: ra login %s collected for user %s",
-                session_id,
-                change,
-                user_id,
-            )
-    except Exception as exc:  # noqa: BLE001 - a teardown finishes whatever this did
-        # The type alone: the message or a traceback could carry the reply.
-        log.warning(
-            "session %s: ra login collect failed, %s",
-            session_id,
-            type(exc).__name__,
-            exc_info=False,
-        )
 
 
 def upload_archive(
