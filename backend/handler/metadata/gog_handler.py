@@ -436,14 +436,16 @@ class GogHandler(MetadataHandler):
         """Manual match by GOG product ID."""
         return await self.get_rom_by_id(None, gog_id)
 
-    async def get_matched_roms_by_name(self, search_term: str) -> list[GogRom]:
-        """Manual match candidates from the catalog search, refetched by ID once one is picked."""
+    async def _search_products(self, search_term: str) -> list[GogCatalogProduct]:
         if not self.is_enabled() or not search_term:
             return []
-
-        products = await self.gog_service.search_products(
+        return await self.gog_service.search_products(
             search_term, limit=GOG_SEARCH_RESULT_LIMIT
         )
+
+    async def get_matched_roms_by_name(self, search_term: str) -> list[GogRom]:
+        """Manual match candidates from the catalog search, refetched by ID once one is picked."""
+        products = await self._search_products(search_term)
         return [
             GogRom(
                 gog_id=int(product["id"]),
@@ -455,12 +457,7 @@ class GogHandler(MetadataHandler):
 
     async def get_details(self, search_term: str) -> list[CoverResult]:
         """Store covers for the manual cover search, one entry per product."""
-        if not self.is_enabled() or not search_term:
-            return []
-
-        products = await self.gog_service.search_products(
-            search_term, limit=GOG_SEARCH_RESULT_LIMIT
-        )
+        products = await self._search_products(search_term)
         results: list[CoverResult] = []
         for product in products:
             resources = [
