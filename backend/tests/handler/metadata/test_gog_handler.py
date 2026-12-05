@@ -564,6 +564,26 @@ async def test_get_rom_skips_packages_gog_did_not_build(library: Path):
     service.search_products.assert_not_awaited()
 
 
+async def test_get_rom_searches_a_macos_disk_image_by_folder_name(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    disk_image = _rom_file("dungeon_keeper_2_2.0.0.4.dmg")
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [disk_image])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_skips_disk_images_not_named_like_gogs(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    disk_image = _rom_file("Dungeon Keeper 2.dmg")
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [disk_image])
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
 async def test_get_rom_skips_language_patches(library: Path):
     handler, service = _handler([DK2_PRODUCT])
     patch_file = _write_pkg(

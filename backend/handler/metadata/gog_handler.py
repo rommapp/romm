@@ -63,6 +63,11 @@ GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNOREC
 GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^(?:gog_)?(.+)\.sh$", re.IGNORECASE)
 GOG_LEGACY_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_.+\.sh$", re.IGNORECASE)
 GOG_MACOS_INSTALLER_REGEX: Final = re.compile(r"^(dlc_)?(.+)\.pkg$", re.IGNORECASE)
+# Older macOS builds are disk images named <slug>_<four-part version>.dmg, with no
+# title or GOG marker outside their compressed filesystem, so the name is trusted.
+GOG_MACOS_DISK_IMAGE_REGEX: Final = re.compile(
+    r"^(.+_\d+(?:\.\d+){3})\.dmg$", re.IGNORECASE
+)
 # A language patch installs on top of the game and names no product of its own.
 _LANGUAGE_PATCH: Final = re.compile(r"_language_patch_", re.IGNORECASE)
 
@@ -569,6 +574,8 @@ class GogHandler(MetadataHandler):
                 name
             ) or GOG_LINUX_INSTALLER_REGEX.match(name):
                 installers.append((_depth(rom_file), False, name, rom_file, match[1]))
+            elif match := GOG_MACOS_DISK_IMAGE_REGEX.match(name):
+                installers.append((_depth(rom_file), False, name, rom_file, match[1]))
             elif match := GOG_MACOS_INSTALLER_REGEX.match(name):
                 is_dlc = bool(match[1])
                 installers.append((_depth(rom_file), is_dlc, name, rom_file, match[2]))
@@ -604,6 +611,9 @@ class GogHandler(MetadataHandler):
                 return _clean_title(label.removesuffix(GOG_LINUX_LABEL_SUFFIX))
             # The gog_ prefix alone marks the older installers as GOG's.
             return "" if GOG_LEGACY_LINUX_INSTALLER_REGEX.match(name) else None
+
+        if GOG_MACOS_DISK_IMAGE_REGEX.match(name):
+            return ""
 
         distribution = await asyncio.to_thread(
             fs_rom_handler.read_package_distribution, rom_file
