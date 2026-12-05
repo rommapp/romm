@@ -334,7 +334,7 @@ def _finds_dotenv(cwd: Path) -> bool:
 
 
 def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
-    """A new dir holding an empty config file, that file, and the dir the CLI runs from."""
+    """A new dir with an empty config file, that file, and the CLI's cwd: `firmware_dir` if it can be entered, otherwise the new dir."""
     sandbox = Path(tempfile.mkdtemp(prefix="rom-converto-"))
     config = sandbox / "config.toml"
     config.touch()
@@ -378,8 +378,8 @@ async def _run(
         creating.add_done_callback(_discard_sandbox)
         raise
     try:
-        # The CLI inherits this, and a crash would otherwise dump a core (RomM's env
-        # included) into the bios folder it runs from.
+        # Turns core dumps off for this whole process, so the CLI inherits it and a
+        # crash can't dump a core (RomM's env included) into the bios folder.
         resource.setrlimit(
             resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1])
         )
