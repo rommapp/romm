@@ -1,8 +1,5 @@
 """Mirror the searchable ROM text into a narrow, trigger-maintained table
 
-Short searches scan the wide ``roms`` rows. ``rom_search_text`` holds only the
-searchable text columns, kept in sync by triggers on ``roms``.
-
 Revision ID: 0164_rom_search_text
 Revises: 0163_roms_widen_search_indexes
 Create Date: 2026-12-04 00:00:00.000000
