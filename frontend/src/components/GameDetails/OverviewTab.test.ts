@@ -1,7 +1,7 @@
 import { shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import type { IGDBRelatedGame, SimilarRomSchema } from "@/__generated__";
+import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 import type { MediaShelfItem } from "./MediaShelf.vue";
 import OverviewTab from "./OverviewTab.vue";
@@ -53,7 +53,7 @@ vi.mock("@/utils/collectionCovers", () => ({
   collectionCoverList: () => [],
 }));
 
-function game(id: number, name: string): IGDBRelatedGame {
+function game(id: number, name: string): RelatedGame {
   return { id, name, slug: name, type: "port", cover_url: "" };
 }
 
@@ -103,7 +103,7 @@ function sourcePicker(wrapper: ReturnType<typeof mount>) {
 function gridItems(wrapper: ReturnType<typeof mount>) {
   return wrapper
     .findAllComponents({ name: "RelatedGamesGrid" })
-    .map((c) => c.props("items") as IGDBRelatedGame[]);
+    .map((c) => c.props("items") as RelatedGame[]);
 }
 
 describe("OverviewTab summary", () => {

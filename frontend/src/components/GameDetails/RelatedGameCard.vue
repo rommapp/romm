@@ -18,8 +18,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type {
-  GogRelatedGame,
-  IGDBRelatedGame,
+  RelatedGame,
   RomMetadataSchema,
   RomUserSchema,
 } from "@/__generated__";
@@ -34,16 +33,13 @@ export type RelatedGameSource = "igdb" | "gog";
 
 const props = withDefaults(
   defineProps<{
-    game: IGDBRelatedGame | GogRelatedGame;
+    game: RelatedGame;
     source?: RelatedGameSource;
   }>(),
   { source: "igdb" },
 );
 
-const EXTERNAL_URL: Record<
-  RelatedGameSource,
-  (game: IGDBRelatedGame | GogRelatedGame) => string
-> = {
+const EXTERNAL_URL: Record<RelatedGameSource, (game: RelatedGame) => string> = {
   igdb: (game) => `https://www.igdb.com/games/${game.slug}`,
   // A GOG product without a store page has no slug, so the store is searched.
   gog: (game) =>

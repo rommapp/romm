@@ -6,7 +6,7 @@
 // tab? Render this component multiple times: one per section. Each
 // card is a RelatedGameCard, which owns the per-card cross-reference
 // against the local RomM library: so this grid stays a thin renderer.
-import type { GogRelatedGame, IGDBRelatedGame } from "@/__generated__";
+import type { RelatedGame } from "@/__generated__";
 import RelatedGameCard, {
   type RelatedGameSource,
 } from "@/components/GameDetails/RelatedGameCard.vue";
@@ -16,7 +16,7 @@ defineOptions({ inheritAttrs: false });
 withDefaults(
   defineProps<{
     title?: string;
-    items: IGDBRelatedGame[] | GogRelatedGame[];
+    items: RelatedGame[];
     source?: RelatedGameSource;
   }>(),
   { title: "", source: "igdb" },

@@ -104,6 +104,16 @@ async def mame_title(shortname: str) -> str | None:
     return entry.get("description") if entry else None
 
 
+class RelatedGame(TypedDict):
+    """A game linked to a ROM's game (DLC, expansion, remake), as its provider names it."""
+
+    id: int
+    name: str
+    slug: str
+    type: str
+    cover_url: str
+
+
 class CoverResource(TypedDict):
     """One piece of artwork the manual cover search offers, in the shape
     SteamGridDB grids have, so every provider fills the same picker."""

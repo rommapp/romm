@@ -23,6 +23,7 @@ from .base_handler import (
     BaseRom,
     CoverResult,
     MetadataHandler,
+    RelatedGame,
     provider_tag_regex,
     store_cover_resource,
     tag_id_from_filename,
@@ -99,15 +100,6 @@ class GogAgeRating(TypedDict):
     rating: str
 
 
-class GogRelatedGame(TypedDict):
-    # The shape of IGDBRelatedGame, so the same cards render both.
-    id: int
-    name: str
-    slug: str
-    type: str
-    cover_url: str
-
-
 class GogMetadata(TypedDict):
     # Shared keys keep the other providers' names and shapes, so the UI reads
     # GOG through the same components.
@@ -122,7 +114,7 @@ class GogMetadata(TypedDict):
     youtube_video_id: NotRequired[str]
     # The gamesdb critic score, 0-100.
     total_rating: NotRequired[float]
-    dlcs: NotRequired[list[GogRelatedGame]]
+    dlcs: NotRequired[list[RelatedGame]]
     logo_url: NotRequired[str]
     # Set only when logos are among the media to download.
     logo_path: NotRequired[str]
@@ -161,11 +153,11 @@ def _gamesdb_summary(release: GogGamesdbRelease | None) -> str:
     return ""
 
 
-def _related_game(game: GogGame) -> GogRelatedGame:
+def _related_game(game: GogGame) -> RelatedGame:
     product = game["_embedded"]["product"]
     store = game["_links"].get("store")
     box_art = game["_links"].get("boxArtImage")
-    return GogRelatedGame(
+    return RelatedGame(
         id=product["id"],
         name=_clean_title(product["title"]),
         slug=store["href"].rstrip("/").rpartition("/")[2] if store else "",
@@ -412,7 +404,7 @@ class GogHandler(MetadataHandler):
 
     async def _dlcs(
         self, game: GogGame, release: GogGamesdbRelease | None
-    ) -> list[GogRelatedGame]:
+    ) -> list[RelatedGame]:
         """The product's content DLCs, without goodies such as soundtracks."""
         dlc_ids = [
             int(match.group(1))

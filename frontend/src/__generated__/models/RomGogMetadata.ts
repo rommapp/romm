@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { GogAgeRating } from './GogAgeRating';
-import type { GogRelatedGame } from './GogRelatedGame';
+import type { RelatedGame } from './RelatedGame';
 export type RomGogMetadata = {
     first_release_date?: number;
     genres?: Array<string>;
@@ -15,7 +15,7 @@ export type RomGogMetadata = {
     age_ratings?: Array<GogAgeRating>;
     youtube_video_id?: string;
     total_rating?: number;
-    dlcs?: Array<GogRelatedGame>;
+    dlcs?: Array<RelatedGame>;
     logo_url?: string;
     logo_path?: string;
     features?: Array<string>;

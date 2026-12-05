@@ -5,7 +5,7 @@
 import type { IGDBAgeRating } from './IGDBAgeRating';
 import type { IGDBMetadataMultiplayerMode } from './IGDBMetadataMultiplayerMode';
 import type { IGDBMetadataPlatform } from './IGDBMetadataPlatform';
-import type { IGDBRelatedGame } from './IGDBRelatedGame';
+import type { RelatedGame } from './RelatedGame';
 export type RomIGDBMetadata = {
     total_rating?: (string | null);
     total_rating_count?: (number | null);
@@ -27,12 +27,12 @@ export type RomIGDBMetadata = {
     platforms?: Array<IGDBMetadataPlatform>;
     multiplayer_modes?: Array<IGDBMetadataMultiplayerMode>;
     player_count?: string;
-    expansions?: Array<IGDBRelatedGame>;
-    dlcs?: Array<IGDBRelatedGame>;
-    remasters?: Array<IGDBRelatedGame>;
-    remakes?: Array<IGDBRelatedGame>;
-    expanded_games?: Array<IGDBRelatedGame>;
-    ports?: Array<IGDBRelatedGame>;
-    similar_games?: Array<IGDBRelatedGame>;
+    expansions?: Array<RelatedGame>;
+    dlcs?: Array<RelatedGame>;
+    remasters?: Array<RelatedGame>;
+    remakes?: Array<RelatedGame>;
+    expanded_games?: Array<RelatedGame>;
+    ports?: Array<RelatedGame>;
+    similar_games?: Array<RelatedGame>;
 };
 

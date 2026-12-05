@@ -34,6 +34,7 @@ from .base_handler import (
     BaseRom,
     IndexedFormatPlatforms,
     MetadataHandler,
+    RelatedGame,
     provider_tag_regex,
     tag_id_from_filename,
 )
@@ -99,14 +100,6 @@ class IGDBAgeRating(TypedDict):
     rating_cover_url: str
 
 
-class IGDBRelatedGame(TypedDict):
-    id: int
-    name: str
-    slug: str
-    type: str
-    cover_url: str
-
-
 class IGDBMetadataMultiplayerMode(TypedDict):
     campaigncoop: bool
     dropin: bool
@@ -144,13 +137,13 @@ class IGDBMetadata(TypedDict):
     platforms: list[IGDBMetadataPlatform]
     multiplayer_modes: list[IGDBMetadataMultiplayerMode]
     player_count: str
-    expansions: list[IGDBRelatedGame]
-    dlcs: list[IGDBRelatedGame]
-    remasters: list[IGDBRelatedGame]
-    remakes: list[IGDBRelatedGame]
-    expanded_games: list[IGDBRelatedGame]
-    ports: list[IGDBRelatedGame]
-    similar_games: list[IGDBRelatedGame]
+    expansions: list[RelatedGame]
+    dlcs: list[RelatedGame]
+    remasters: list[RelatedGame]
+    remakes: list[RelatedGame]
+    expanded_games: list[RelatedGame]
+    ports: list[RelatedGame]
+    similar_games: list[RelatedGame]
 
 
 class IGDBRom(BaseRom):
@@ -161,12 +154,12 @@ class IGDBRom(BaseRom):
 
 def build_related_game(
     handler: MetadataHandler, rom: Game, game_type: str
-) -> IGDBRelatedGame:
+) -> RelatedGame:
     cover = rom.get("cover")
     assert mark_expanded(cover)
     cover_url = cover.get("url", "") if cover else ""
 
-    return IGDBRelatedGame(
+    return RelatedGame(
         id=rom["id"],
         slug=rom.get("slug", ""),
         name=rom.get("name", ""),

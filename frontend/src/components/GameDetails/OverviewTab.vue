@@ -21,8 +21,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type {
-  GogRelatedGame,
-  IGDBRelatedGame,
+  RelatedGame,
   RomHLTBMetadata,
   SimilarRomSchema,
   UserCollectionSchema,
@@ -61,12 +60,12 @@ const props = defineProps<{
   lastPlayed: string | null;
   revision: string | null;
   version: string | null;
-  expansions: IGDBRelatedGame[];
-  dlcs: IGDBRelatedGame[] | GogRelatedGame[];
+  expansions: RelatedGame[];
+  dlcs: RelatedGame[];
   dlcsSource: RelatedGameSource;
-  remakes: IGDBRelatedGame[];
-  remasters: IGDBRelatedGame[];
-  ports: IGDBRelatedGame[];
+  remakes: RelatedGame[];
+  remasters: RelatedGame[];
+  ports: RelatedGame[];
   similarRoms: SimilarRomSchema[];
 }>();
 
