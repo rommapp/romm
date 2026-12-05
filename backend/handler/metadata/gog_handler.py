@@ -458,8 +458,13 @@ class GogHandler(MetadataHandler):
         if gog_id is not None:
             return await self.get_rom_by_id(rom, gog_id)
 
+        # Only the shallowest GOG installers, so DLC folders are skipped.
         installers: list[tuple[_Installer, str]] = []
         for installer in self._find_installers(files):
+            if installers and _depth(installer["file"]) > _depth(
+                installers[0][0]["file"]
+            ):
+                break
             product_name = await self._installer_title(installer["file"])
             if product_name is not None:
                 installers.append((installer, product_name))
@@ -710,8 +715,8 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
-        """The shallowest installers, so DLC folders are skipped, with a macOS DLC
-        installer last so the game's title is searched first."""
+        """Files named like a GOG installer, shallowest first, with a macOS DLC
+        installer last at its depth so the game's title is searched first."""
         installers: list[tuple[int, bool, str, RomFile, str]] = []
         for rom_file in files:
             name = rom_file.file_name
@@ -729,9 +734,7 @@ class GogHandler(MetadataHandler):
         # RomFile has no ordering, so a tie on depth and name keeps file order.
         installers.sort(key=lambda installer: installer[:3])
         return [
-            _Installer(file=rom_file, stem=stem)
-            for depth, _, _, rom_file, stem in installers
-            if depth == installers[0][0]
+            _Installer(file=rom_file, stem=stem) for *_, rom_file, stem in installers
         ]
 
     @staticmethod
