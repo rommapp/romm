@@ -133,7 +133,7 @@ _DATE_SOURCES = [
 ]
 _STEAM_DATE = (STEAM_METADATA_COLUMN, 1000)
 _GOG_DATE = (GOG_METADATA_COLUMN, 1000)
-# The providers revisions after 0112 appended to the chains.
+# The providers that revisions after 0112 appended to the chains.
 _LATE_SOURCES = (STEAM_METADATA_COLUMN, GOG_METADATA_COLUMN)
 
 # 0098's franchise precedence, which 0164 extends with GOG. Steam has no series.
@@ -197,7 +197,7 @@ INDEXED_GENERATED_COLUMNS = [
 # The columns 0123 redefined to read Steam, which 0164 extended with GOG. A
 # table still carrying an older expression is rebuilt at the current one.
 STEAM_FED_COLUMNS = [*STEAM_FED_ARRAY_SOURCES, *INDEXED_GENERATED_COLUMNS]
-# The 0098 columns 0164 redefined to read GOG, which Steam does not feed.
+# The 0098 columns that 0164 redefined to read GOG, which Steam does not feed.
 GOG_ONLY_FED_COLUMNS = ["generated_franchises", "generated_age_ratings"]
 
 # 0112 added the other two Steam-fed columns; these predate 5.3.0, so this

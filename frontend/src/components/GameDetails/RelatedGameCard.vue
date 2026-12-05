@@ -62,8 +62,8 @@ onMounted(async () => {
     });
     romId.value = res.data.id;
   } catch {
-    // Stay on the external fallback, game isn't in the local
-    // library or the endpoint denied the lookup.
+    // Stay on the external fallback: the game isn't in the local
+    // library, or the endpoint denied the lookup.
   }
 });
 
