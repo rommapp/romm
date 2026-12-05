@@ -782,14 +782,7 @@ class RomFacets(BaseModel):
 
 
 class RomSearchText(BaseModel):
-    """Narrow mirror of the text a gallery search matches against.
-
-    A short search term has no FULLTEXT index to use, so matching it against
-    `roms` reads every wide row twice. This table holds the same three columns
-    (a few tens of MB) and is kept in sync by triggers on `roms`. It is only
-    ever read as an id subquery inside a `roms` query, so visibility filters
-    still apply to every row it yields.
-    """
+    """The text a short gallery search matches, kept in sync by triggers on `roms`."""
 
     __tablename__ = "rom_search_text"
 

@@ -56,6 +56,16 @@ def test_the_mirror_follows_inserts_updates_and_deletes(platform: Platform):
     assert _mirror_rows() == _rom_rows()
 
 
+def test_a_rename_the_collation_treats_as_equal_still_reaches_the_mirror(
+    platform: Platform,
+):
+    rom = make_rom(platform, "Straße")
+
+    db_rom_handler.update_rom(rom.id, {"name": "Strasse"})
+
+    assert _mirror_rows()[rom.id][0] == "Strasse"
+
+
 def test_an_update_that_leaves_the_text_alone_keeps_the_mirror_row(platform: Platform):
     rom = make_rom(platform, "Chrono Trigger")
     before = _mirror_rows()[rom.id]

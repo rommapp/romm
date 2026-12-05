@@ -1,14 +1,7 @@
 """Mirror the searchable ROM text into a narrow, trigger-maintained table
 
-A search term shorter than the FULLTEXT minimum token size is matched with
-``LIKE '%x%'`` against ``roms.name``, ``fs_name`` and ``search_titles``. Those
-rows are wide (provider metadata), so the match scans the whole table, twice in
-the gallery statement, and a TEXT column in the query forces a two-pass sort
-that re-reads the wide rows: tens of seconds cold on a ~100k library.
-
-``rom_search_text`` holds only the three text columns and is kept in sync by
-triggers on ``roms``. Deletes ride the ``ON DELETE CASCADE`` foreign key. The
-update triggers skip rows where none of the three columns changed.
+Short searches scan the wide ``roms`` rows. ``rom_search_text`` holds only the
+searchable text columns, kept in sync by triggers on ``roms``.
 
 Revision ID: 0164_rom_search_text
 Revises: 0163_roms_widen_search_indexes
@@ -45,7 +38,9 @@ _MYSQL_UPSERT = (
     + ",\nupdated_at = CURRENT_TIMESTAMP"
 )
 
-_MYSQL_UNCHANGED = " AND ".join(f"OLD.{c} <=> NEW.{c}" for c in _COLUMNS)
+# BINARY compares bytes, so a change the column collation treats as equal
+# (`Straße` to `Strasse`) still reaches the mirror.
+_MYSQL_UNCHANGED = " AND ".join(f"BINARY OLD.{c} <=> BINARY NEW.{c}" for c in _COLUMNS)
 
 _MYSQL_TRIGGERS = {
     "rom_search_text_after_insert": (
@@ -83,8 +78,25 @@ _POSTGRES_TRIGGERS = {
 }
 
 
+def _roms_collations(conn: sa.Connection) -> dict[str, str | None]:
+    """The collation each mirrored column has on `roms`, None for the default."""
+    schema = "current_schema()" if is_postgresql(conn) else "database()"
+    rows = conn.execute(
+        sa.text(
+            "SELECT column_name, collation_name FROM information_schema.columns "  # nosec B608
+            f"WHERE table_schema = {schema} AND table_name = 'roms' "
+            "AND column_name IN :columns"
+        ).bindparams(sa.bindparam("columns", expanding=True)),
+        {"columns": list(_COLUMNS)},
+    )
+    return {row[0]: row[1] for row in rows}
+
+
 def upgrade() -> None:
     conn = op.get_bind()
+    # The mirror must collate like `roms` or it matches other rows. PostgreSQL
+    # reports the database default as no collation, which stays implicit.
+    collations = _roms_collations(conn)
 
     # Every step is guarded so a re-run after a partial failure recovers cleanly.
     op.create_table(
@@ -95,9 +107,21 @@ def upgrade() -> None:
             sa.ForeignKey("roms.id", ondelete="CASCADE"),
             primary_key=True,
         ),
-        sa.Column("name", sa.String(length=350), nullable=True),
-        sa.Column("fs_name", sa.String(length=450), nullable=False),
-        sa.Column("search_titles", sa.Text(), nullable=True),
+        sa.Column(
+            "name",
+            sa.String(length=350, collation=collations.get("name")),
+            nullable=True,
+        ),
+        sa.Column(
+            "fs_name",
+            sa.String(length=450, collation=collations.get("fs_name")),
+            nullable=False,
+        ),
+        sa.Column(
+            "search_titles",
+            sa.Text(collation=collations.get("search_titles")),
+            nullable=True,
+        ),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(timezone=True),

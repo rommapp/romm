@@ -635,6 +635,68 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
         assert _schema_of(connection, "rom_search_text") == before
 
 
+def test_the_rom_search_text_revision_copies_the_roms_column_collation():
+    migration = _load_migration("0164_rom_search_text.py")
+    postgres = sync_engine.dialect.name == "postgresql"
+    schema = "current_schema()" if postgres else "database()"
+    types = {
+        "name": ("VARCHAR(350)", "NULL"),
+        "fs_name": ("VARCHAR(450)", "NOT NULL"),
+        "search_titles": ("TEXT", "NULL"),
+    }
+
+    def collations(connection: sa.Connection, table: str) -> dict[str, str | None]:
+        rows = connection.execute(
+            sa.text(
+                "SELECT column_name, collation_name FROM information_schema.columns "
+                f"WHERE table_schema = {schema} AND table_name = '{table}' "  # nosec B608
+                "AND column_name IN ('name', 'fs_name', 'search_titles')"
+            )
+        )
+        return dict(rows.all())
+
+    def set_roms_collations(
+        connection: sa.Connection, wanted: dict[str, str | None]
+    ) -> None:
+        # MariaDB wants the columns of one FULLTEXT index to share a collation.
+        if postgres:
+            for column, name in wanted.items():
+                quoted = f'"{name}"' if name else '"default"'
+                column_type = types[column][0]
+                connection.execute(
+                    sa.text(
+                        f"ALTER TABLE roms ALTER COLUMN {column} TYPE {column_type} "
+                        f"COLLATE {quoted}"
+                    )
+                )
+        else:
+            changes = ", ".join(
+                f"MODIFY {column} {types[column][0]} "
+                f"CHARACTER SET utf8mb4 COLLATE {name} {types[column][1]}"
+                for column, name in wanted.items()
+            )
+            connection.execute(sa.text(f"ALTER TABLE roms {changes}"))  # nosec B608
+
+    with sync_engine.begin() as connection:
+        original = collations(connection, "roms")
+        changed = "C" if postgres else "utf8mb4_unicode_ci"
+        if changed in original.values():
+            changed = "POSIX" if postgres else "utf8mb4_general_ci"
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            set_roms_collations(connection, dict.fromkeys(types, changed))
+            try:
+                migration.upgrade()
+                assert set(collations(connection, "roms").values()) == {changed}
+                assert collations(connection, "rom_search_text") == collations(
+                    connection, "roms"
+                )
+            finally:
+                migration.downgrade()
+                set_roms_collations(connection, original)
+                migration.upgrade()
+
+
 def test_the_rom_file_title_ids_revision_reverses_and_replays():
     migration = _load_migration("0147_rom_file_title_ids.py")
 
