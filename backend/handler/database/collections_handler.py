@@ -1,8 +1,7 @@
-import functools
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from itertools import batched
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import (
     Select,
@@ -23,8 +22,6 @@ from sqlalchemy.orm import (
     QueryableAttribute,
     Session,
     load_only,
-    raiseload,
-    selectinload,
 )
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.sql.elements import ColumnElement
@@ -50,76 +47,81 @@ from .base_handler import DBBaseHandler, affected_rows
 COLLECTIONS_BATCH_SIZE = 100
 
 
-def _roms_load_options() -> list[Any]:
-    return [
-        selectinload(Collection.roms)
-        .load_only(
-            Rom.id,
-            Rom.path_cover_s,
-            Rom.path_cover_l,
-        )
-        .options(raiseload(Rom.platform), raiseload(Rom.metadatum))
-    ]
-
-
-# Default for a `query` parameter that with_roms fills before the body runs.
-INJECTED_COLLECTION_QUERY = cast(Select[Collection], None)
-
-
-def with_roms[**P, R](func: Callable[P, R]) -> Callable[P, R]:
-    @functools.wraps(func)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        kwargs["query"] = select(Collection).options(*_roms_load_options())
-        return func(*args, **kwargs)
-
-    return wrapper
-
-
 class DBCollectionsHandler(DBBaseHandler):
+    def _with_members(
+        self,
+        session: Session,
+        collection: Collection | None,
+        visibility: RomVisibilityFilter,
+    ) -> Collection | None:
+        if collection is not None:
+            self._load_members(session, [collection], visibility)
+        return collection
+
+    def _reload(
+        self, session: Session, id: int, visibility: RomVisibilityFilter
+    ) -> Collection:
+        collection = session.scalars(select(Collection).filter_by(id=id).limit(1)).one()
+        self._load_members(session, [collection], visibility)
+        return collection
+
     @begin_session
-    @with_roms
     def add_collection(
         self,
         collection: Collection,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         collection = session.merge(collection)
         session.flush()
-
-        return session.scalars(query.filter_by(id=collection.id).limit(1)).one()
+        return self._reload(session, collection.id, visibility)
 
     @begin_session
-    @with_roms
     def get_collection(
         self,
         id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(query.filter_by(id=id).limit(1))
+        return self._with_members(
+            session,
+            session.scalar(select(Collection).filter_by(id=id).limit(1)),
+            visibility,
+        )
 
     @begin_session
-    @with_roms
     def get_collection_by_name(
         self,
         name: str,
         user_id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(query.filter_by(name=name, user_id=user_id).limit(1))
+        return self._with_members(
+            session,
+            session.scalar(
+                select(Collection).filter_by(name=name, user_id=user_id).limit(1)
+            ),
+            visibility,
+        )
 
     @begin_session
-    @with_roms
     def get_favorite_collection(
         self,
         user_id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(
-            query.filter_by(is_favorite=True, user_id=user_id).limit(1)
+        return self._with_members(
+            session,
+            session.scalar(
+                select(Collection).filter_by(is_favorite=True, user_id=user_id).limit(1)
+            ),
+            visibility,
         )
 
     def _collections_query(
@@ -136,16 +138,18 @@ class DBCollectionsHandler(DBBaseHandler):
     @begin_session
     def get_collections(
         self,
+        *,
         visibility: RomVisibilityFilter,
+        user_id: int | None,
         updated_after: datetime | None = None,
-        user_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Collection]:
-        """Return the collections with their member ids and capped visible covers.
+        """Return the collections with their visible members and capped covers.
 
         Args:
-            user_id: If given, return only this user's collections and public ones.
-            visibility: Limits which ROMs can supply a cover.
+            visibility: Limits which ROMs count as members and supply covers.
+            user_id: Return this user's collections and public ones, or every
+                collection for None.
         """
         query = self._collections_query(updated_after=updated_after)
         if user_id is not None:
@@ -162,56 +166,83 @@ class DBCollectionsHandler(DBBaseHandler):
         collections: Sequence[Collection],
         visibility: RomVisibilityFilter,
     ) -> None:
-        """Fill in each collection's member ids and capped covers."""
+        """Fill in each collection's visible and hidden member ids and capped covers."""
         if not collections:
             return
 
         # Small and large covers are capped separately, so members that have
         # only one size don't use up the other size's slots.
         def covers_select(
-            collection_id: int, size: str, cover: InstrumentedAttribute[str | None]
+            collection_id: int,
+            size: str,
+            cover: InstrumentedAttribute[str | None],
+            shown: list[int],
+            hidden: list[int],
         ) -> Select[*tuple[Any, ...]]:
-            query = visibility.restrict(
+            query = (
                 select(
                     CollectionRom.collection_id,
                     CollectionRom.rom_id,
                     literal(size).label("size"),
                     cover.label("cover"),
-                ).join(Rom, Rom.id == CollectionRom.rom_id),
-                CollectionRom.rom_id,
+                )
+                .join(Rom, Rom.id == CollectionRom.rom_id)
+                .where(CollectionRom.collection_id == collection_id, cover != "")
             )
-            return (
-                query.where(CollectionRom.collection_id == collection_id, cover != "")
-                .order_by(CollectionRom.rom_id)
-                .limit(MAX_COLLECTION_COVERS)
-            )
+            # The shorter id list bounds the statement by this collection's size.
+            if hidden:
+                query = query.where(
+                    CollectionRom.rom_id.in_(shown)
+                    if len(shown) < len(hidden)
+                    else CollectionRom.rom_id.not_in(hidden)
+                )
+            return query.order_by(CollectionRom.rom_id).limit(MAX_COLLECTION_COVERS)
 
         sizes = {"small": Rom.path_cover_s, "large": Rom.path_cover_l}
-        rom_ids: dict[int, list[int]] = {
-            collection.id: [] for collection in collections
-        }
+        members: dict[int, list[int]] = {c.id: [] for c in collections}
+        visible: dict[int, list[int]] = {c.id: [] for c in collections}
+        hidden: dict[int, list[int]] = {}
         covers: dict[tuple[int, str], list[str]] = {}
         for batch in batched(collections, COLLECTIONS_BATCH_SIZE, strict=False):
-            collection_ids = [collection.id for collection in batch]
+            members_query = (
+                select(CollectionRom.collection_id, CollectionRom.rom_id)
+                .where(CollectionRom.collection_id.in_([c.id for c in batch]))
+                .order_by(CollectionRom.rom_id)
+            )
+            for collection_id, rom_id in session.execute(members_query).all():
+                members[collection_id].append(rom_id)
+            if visibility.is_unrestricted:
+                for collection in batch:
+                    visible[collection.id] = members[collection.id]
+            else:
+                # One restricted statement per batch, so the hidden ids are sent once.
+                restricted = visibility.restrict(members_query, CollectionRom.rom_id)
+                for collection_id, rom_id in session.execute(restricted).all():
+                    visible[collection_id].append(rom_id)
 
-            for collection_id, rom_id in session.execute(
-                select(CollectionRom.collection_id, CollectionRom.rom_id).where(
-                    CollectionRom.collection_id.in_(collection_ids)
-                )
-            ).all():
-                rom_ids[collection_id].append(rom_id)
-
-            selects = [
-                covers_select(id_, size, cover)
-                for id_ in collection_ids
-                for size, cover in sizes.items()
-            ]
+            selects = []
+            for collection in batch:
+                shown = visible[collection.id]
+                kept = set(shown)
+                hidden[collection.id] = [
+                    r for r in members[collection.id] if r not in kept
+                ]
+                if shown:
+                    selects += [
+                        covers_select(
+                            collection.id, size, cover, shown, hidden[collection.id]
+                        )
+                        for size, cover in sizes.items()
+                    ]
+            if not selects:
+                continue
             rows = session.execute(union_all(*selects)).all()
             for row in sorted(rows, key=lambda r: r.rom_id):
                 covers.setdefault((row.collection_id, row.size), []).append(row.cover)
 
         for collection in collections:
-            collection.loaded_rom_ids = rom_ids[collection.id]
+            collection.loaded_rom_ids = visible[collection.id]
+            collection.loaded_hidden_rom_ids = hidden[collection.id]
             collection.loaded_covers_small = covers.get((collection.id, "small"), [])
             collection.loaded_covers_large = covers.get((collection.id, "large"), [])
 
@@ -221,7 +252,7 @@ class DBCollectionsHandler(DBBaseHandler):
         updated_after: datetime | None = None,
         session: Session = INJECTED_SESSION,
     ) -> list[Row[int, int, bool]]:
-        """Id, owner and visibility only, so neither eager load fires."""
+        """Id, owner and visibility only, so the joined owner load never fires."""
         query = self._collections_query(updated_after=updated_after)
         return list(
             session.execute(
@@ -232,13 +263,13 @@ class DBCollectionsHandler(DBBaseHandler):
         )
 
     @begin_session
-    @with_roms
     def update_collection(
         self,
         id: int,
         data: dict[str, Any],
         rom_ids: list[int] | None = None,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         session.execute(
@@ -269,15 +300,15 @@ class DBCollectionsHandler(DBBaseHandler):
                         ],
                     )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
-    @with_roms
     def add_roms_to_collection(
         self,
         id: int,
         rom_ids: list[int],
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         if rom_ids:
@@ -312,15 +343,15 @@ class DBCollectionsHandler(DBBaseHandler):
                     .execution_options(synchronize_session="evaluate")
                 )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
-    @with_roms
     def remove_roms_from_collection(
         self,
         id: int,
         rom_ids: list[int],
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         if rom_ids:
@@ -338,7 +369,7 @@ class DBCollectionsHandler(DBBaseHandler):
                     .execution_options(synchronize_session="evaluate")
                 )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
     def delete_collection(

@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy.exc import InvalidRequestError
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_collection_handler, db_rom_handler
@@ -153,10 +153,11 @@ def test_filter_roms_by_collection(platform: Platform, admin_user: User):
     outside = _add_rom(platform, 99, {})
 
     collection = db_collection_handler.add_collection(
-        Collection(name="Shelf", description="", user_id=admin_user.id)
+        Collection(name="Shelf", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
     db_collection_handler.add_roms_to_collection(
-        collection.id, [rom.id for rom in in_collection]
+        collection.id, [rom.id for rom in in_collection], visibility=UNRESTRICTED
     )
 
     roms = db_rom_handler.get_roms_scalar(
@@ -172,9 +173,12 @@ def test_filter_roms_by_another_users_private_collection_returns_nothing(
 ):
     rom = _add_rom(platform, 0, {})
     collection = db_collection_handler.add_collection(
-        Collection(name="Shelf", description="", user_id=admin_user.id)
+        Collection(name="Shelf", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom.id], visibility=UNRESTRICTED
+    )
 
     assert db_rom_handler.get_roms_scalar(collection_id=collection.id) == []
     assert (
@@ -209,9 +213,12 @@ def test_filter_roms_by_favorite_follows_the_users_own_collection(
                 description="",
                 user_id=user.id,
                 is_favorite=True,
-            )
+            ),
+            visibility=UNRESTRICTED,
         )
-        db_collection_handler.add_roms_to_collection(favorites.id, [rom.id])
+        db_collection_handler.add_roms_to_collection(
+            favorites.id, [rom.id], visibility=UNRESTRICTED
+        )
 
     admin_roms = db_rom_handler.get_roms_scalar(favorite=True, user_id=admin_user.id)
     editor_roms = db_rom_handler.get_roms_scalar(favorite=True, user_id=editor_user.id)
@@ -370,10 +377,11 @@ def _add_collection(
     owner: User, roms: list[Rom], name: str = "Shelf", is_public: bool = False
 ) -> Collection:
     collection = db_collection_handler.add_collection(
-        Collection(name=name, description="", user_id=owner.id, is_public=is_public)
+        Collection(name=name, description="", user_id=owner.id, is_public=is_public),
+        visibility=UNRESTRICTED,
     )
     db_collection_handler.add_roms_to_collection(
-        collection.id, [rom.id for rom in roms]
+        collection.id, [rom.id for rom in roms], visibility=UNRESTRICTED
     )
     return collection
 
@@ -383,7 +391,9 @@ def _listed_collection(
 ) -> Collection:
     return next(
         c
-        for c in db_collection_handler.get_collections(visibility)
+        for c in db_collection_handler.get_collections(
+            visibility=visibility, user_id=None
+        )
         if c.id == collection.id
     )
 
@@ -459,8 +469,45 @@ def test_the_collections_list_takes_covers_only_from_visible_roms(
     )
 
     assert _cover_names(listed.path_covers_small) == ["cover_1.png", "cover_2.png"]
-    # The endpoint drops hidden ids afterwards; the handler lists every member.
-    assert set(listed.rom_ids) == {rom.id for rom in roms}
+    assert listed.rom_ids == [roms[1].id, roms[2].id]
+    assert listed.rom_count == 2
+    assert listed.hidden_rom_ids == [roms[0].id]
+
+
+def test_the_collections_list_covers_skip_most_members_hidden(
+    platform: Platform, admin_user: User
+):
+    roms = [
+        _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(9)
+    ]
+    shown = [roms[2], roms[6]]
+    visibility = RomVisibilityFilter(
+        hidden_rom_ids=frozenset(rom.id for rom in roms if rom not in shown)
+    )
+
+    listed = _listed_collection(
+        _add_collection(admin_user, roms), visibility=visibility
+    )
+
+    assert listed.rom_ids == [rom.id for rom in shown]
+    assert _cover_names(listed.path_covers_small) == ["cover_2.png", "cover_6.png"]
+
+
+def test_the_collections_list_leaves_out_members_on_a_hidden_platform(
+    platform: Platform, admin_user: User
+):
+    other = make_platform("other_platform")
+    shown = _add_rom(platform, 0, {}, cover="shown.png")
+    hidden = make_rom(other, "on_hidden", path_cover_s="hidden.png")
+    visibility = RomVisibilityFilter(hidden_platform_ids=frozenset({other.id}))
+
+    listed = _listed_collection(
+        _add_collection(admin_user, [shown, hidden]), visibility=visibility
+    )
+
+    assert listed.rom_ids == [shown.id]
+    assert listed.hidden_rom_ids == [hidden.id]
+    assert _cover_names(listed.path_covers_small) == ["shown.png"]
 
 
 def test_the_collections_list_fills_the_cover_cap_from_the_visible_roms(
@@ -494,7 +541,7 @@ def test_the_collections_list_for_a_user_leaves_out_private_collections_of_other
     ids = {
         c.id
         for c in db_collection_handler.get_collections(
-            UNRESTRICTED, user_id=admin_user.id
+            visibility=UNRESTRICTED, user_id=admin_user.id
         )
     }
 
@@ -502,18 +549,21 @@ def test_the_collections_list_for_a_user_leaves_out_private_collections_of_other
     assert private.id not in ids
 
 
-def test_the_collections_list_never_loads_the_member_rows(
+def test_a_loaded_collection_never_loads_the_member_rows(
     platform: Platform, admin_user: User
 ):
-    listed = _listed_collection(
-        _add_collection(admin_user, [_add_rom(platform, 0, {}, cover="c.png")])
+    collection = _add_collection(admin_user, [_add_rom(platform, 0, {}, cover="c.png")])
+    single = db_collection_handler.get_collection(
+        collection.id, visibility=UNRESTRICTED
     )
 
-    with pytest.raises(InvalidRequestError):
-        _ = listed.roms
+    for loaded in (_listed_collection(collection), single):
+        assert loaded is not None
+        with pytest.raises(InvalidRequestError):
+            _ = loaded.roms
 
 
-def test_a_single_collection_lists_its_covers_in_the_collections_list_order(
+def test_a_single_collection_caps_its_covers_like_the_collections_list(
     platform: Platform, admin_user: User
 ):
     roms = [
@@ -521,13 +571,30 @@ def test_a_single_collection_lists_its_covers_in_the_collections_list_order(
     ]
     collection = _add_collection(admin_user, roms)
 
-    single = db_collection_handler.get_collection(collection.id)
+    single = db_collection_handler.get_collection(
+        collection.id, visibility=UNRESTRICTED
+    )
 
     assert single is not None
+    assert single.rom_count == len(roms)
     assert _cover_names(single.path_covers_small) == [
-        f"cover_{index}.png" for index in range(8)
+        f"cover_{index}.png" for index in range(MAX_COLLECTION_COVERS)
     ]
-    assert (
-        _cover_names(_listed_collection(collection).path_covers_small)
-        == _cover_names(single.path_covers_small)[:MAX_COLLECTION_COVERS]
+    assert single.path_covers_small == _listed_collection(collection).path_covers_small
+
+
+def test_a_collection_mutation_returns_the_visible_members(
+    platform: Platform, admin_user: User
+):
+    shown = _add_rom(platform, 0, {}, cover="shown.png")
+    hidden = _add_rom(platform, 1, {}, cover="hidden.png")
+    visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({hidden.id}))
+    collection = _add_collection(admin_user, [])
+
+    updated = db_collection_handler.add_roms_to_collection(
+        collection.id, [shown.id, hidden.id], visibility=visibility
     )
+
+    assert updated.rom_ids == [shown.id]
+    assert updated.hidden_rom_ids == [hidden.id]
+    assert _cover_names(updated.path_covers_small) == ["shown.png"]

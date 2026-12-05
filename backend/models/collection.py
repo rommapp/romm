@@ -33,6 +33,14 @@ def _cover_urls(covers: Iterable[str | None], updated_at: datetime) -> list[str]
     ]
 
 
+def _loaded[T](value: T | None) -> T:
+    if value is None:
+        raise RuntimeError(
+            "Collection members are read through the collections handler"
+        )
+    return value
+
+
 class Collection(BaseModel):
     __tablename__ = "collections"
 
@@ -63,9 +71,9 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
-    # Plain attributes set by get_collections. When they are None, the
-    # properties below read `roms`.
+    # Plain attributes the collections handler fills when it loads a collection.
     loaded_rom_ids: list[int] | None = None
+    loaded_hidden_rom_ids: list[int] | None = None
     loaded_covers_small: list[str] | None = None
     loaded_covers_large: list[str] | None = None
 
@@ -75,9 +83,13 @@ class Collection(BaseModel):
 
     @property
     def rom_ids(self) -> list[int]:
-        if self.loaded_rom_ids is not None:
-            return self.loaded_rom_ids
-        return [r.id for r in self.roms]
+        """The members visible to the caller the collection was loaded for."""
+        return _loaded(self.loaded_rom_ids)
+
+    @property
+    def hidden_rom_ids(self) -> list[int]:
+        """The members hidden from the caller the collection was loaded for."""
+        return _loaded(self.loaded_hidden_rom_ids)
 
     @property
     def rom_count(self) -> int:
@@ -103,25 +115,13 @@ class Collection(BaseModel):
             else None
         )
 
-    def _roms_by_id(self) -> list[Rom]:
-        # `roms` is a set; rom id order keeps the covers in the list's order.
-        return sorted(self.roms, key=lambda r: r.id)
-
     @property
     def path_covers_small(self) -> list[str]:
-        if self.loaded_covers_small is not None:
-            return _cover_urls(self.loaded_covers_small, self.updated_at)
-        return _cover_urls(
-            (r.path_cover_s for r in self._roms_by_id()), self.updated_at
-        )
+        return _cover_urls(_loaded(self.loaded_covers_small), self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        if self.loaded_covers_large is not None:
-            return _cover_urls(self.loaded_covers_large, self.updated_at)
-        return _cover_urls(
-            (r.path_cover_l for r in self._roms_by_id()), self.updated_at
-        )
+        return _cover_urls(_loaded(self.loaded_covers_large), self.updated_at)
 
     def __repr__(self) -> str:
         return self.name

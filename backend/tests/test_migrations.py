@@ -22,6 +22,7 @@ from tests.factories import make_platform, make_rom, make_save
 
 import models
 from config.config_manager import config_manager as cm
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.base_handler import sync_engine
 from models.base import BaseModel
@@ -402,7 +403,8 @@ def test_the_cross_user_smart_scopes_revision_empties_only_those_caches(
         db_collection_handler.add_collection(
             Collection(
                 name=name, description="", user_id=admin_user.id, is_public=is_public
-            )
+            ),
+            visibility=UNRESTRICTED,
         )
         for name, is_public in (("Secret", False), ("Shared", True))
     )
