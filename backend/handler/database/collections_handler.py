@@ -46,7 +46,7 @@ from .base_handler import DBBaseHandler, affected_rows
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
-# Leading members whose covers are read by id before the criteria rerun.
+# How many leading members get their covers read by id before the criteria query runs again.
 SMART_COLLECTION_COVERS_BATCH_SIZE = 10 * MAX_COLLECTION_COVERS
 
 
@@ -745,7 +745,7 @@ class DBCollectionsHandler(DBBaseHandler):
         user_id: int | None,
         session: Session,
     ) -> Select[*tuple[Any, ...]]:
-        """The collection's criteria as a ROM query, in the collection's own order."""
+        """Build the collection's criteria as a ROM query, sorted in the collection's own order."""
         from handler.database import db_rom_handler
 
         criteria = smart_collection.filter_criteria
@@ -807,7 +807,7 @@ class DBCollectionsHandler(DBBaseHandler):
             ).where(*visibility.clauses())
 
             def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
-                # One capped query, however few members past the head have covers.
+                # One query with a limit, however few of the remaining members have covers.
                 paths = session.scalars(
                     criteria.with_only_columns(cover)
                     .where(cover != "")

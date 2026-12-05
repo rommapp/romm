@@ -264,7 +264,7 @@ def test_refresh_smart_collection_updates_the_cached_columns(
 def test_refresh_smart_collection_caps_covers_in_collection_order(
     platform: Platform, admin_user: User, mocker, head_size: int
 ):
-    # A head too short to fill the covers sends each size back to the criteria.
+    # When the head is too short to fill the covers, each size reruns the criteria query.
     mocker.patch(
         "handler.database.collections_handler.SMART_COLLECTION_COVERS_BATCH_SIZE",
         head_size,
