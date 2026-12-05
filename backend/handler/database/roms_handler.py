@@ -274,8 +274,6 @@ def _name_like(
     return or_(*(column.icontains(word, autoescape=True) for column in columns))
 
 
-TRIGRAM_MIN_LENGTH = 3
-
 ROM_SEARCH_TEXT_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
     getattr(RomSearchText, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
 )
@@ -298,6 +296,9 @@ def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
 # A shorter one-word search matches most of a library, and ranking it would
 # sort every match instead of walking the name index.
 SEARCH_RANK_MIN_LENGTH = 3
+
+# pg_trgm needs 3 characters to form a trigram, so a shorter word has no index.
+TRIGRAM_MIN_LENGTH = 3
 
 
 def _search_terms(search_term: str) -> list[str]:
@@ -1393,26 +1394,23 @@ class DBRomsHandler(DBBaseHandler):
             indexed, unindexed = (
                 split_fulltext_words(words, settings) if settings else ([], words)
             )
+            mirror = _mirror_name_like(words)
+            # PostgreSQL's pg_trgm indexes serve the ILIKE when a word is long
+            # enough to hold a trigram, otherwise the narrow mirror is cheaper.
+            postgresql = (
+                like
+                if any(len(word) >= TRIGRAM_MIN_LENGTH for word in words)
+                else mirror
+            )
             if not indexed:
-                # A trigram index serves an ILIKE word of 3+ characters, which
-                # the mirror has no index for.
-                conditions.append(
-                    DialectCase(
-                        postgresql=(
-                            like
-                            if any(len(word) >= TRIGRAM_MIN_LENGTH for word in words)
-                            else _mirror_name_like(words)
-                        ),
-                        mysql=_mirror_name_like(words),
-                    )
-                )
+                conditions.append(DialectCase(postgresql=postgresql, mysql=mirror))
                 continue
-            # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
-            # FULLTEXT drives the query and LIKE checks the words it can't hold.
+            # On MariaDB and MySQL FULLTEXT drives the query and LIKE checks the
+            # words it can't hold.
             match = _fulltext_match(" ".join(f"+{word}*" for word in indexed))
             conditions.append(
                 DialectCase(
-                    postgresql=like,
+                    postgresql=postgresql,
                     mysql=and_(match, *(likes[word] for word in unindexed)),
                 )
             )

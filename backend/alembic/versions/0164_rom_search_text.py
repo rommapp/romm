@@ -22,6 +22,9 @@ depends_on = None
 
 _COLUMNS = ("name", "fs_name", "search_titles")
 _TARGET_COLUMNS = ", ".join(_COLUMNS)
+_NEW_VALUES = ", ".join(f"NEW.{c}" for c in _COLUMNS)
+_INSERT_TRIGGER = "rom_search_text_after_insert"
+_UPDATE_TRIGGER = "rom_search_text_after_update"
 
 # The anti-join keeps the backfill idempotent, and it runs after the triggers exist.
 _BACKFILL_SQL = (
@@ -34,7 +37,7 @@ _BACKFILL_SQL = (
 
 _MYSQL_UPSERT = (
     f"INSERT INTO rom_search_text (rom_id, {_TARGET_COLUMNS})\n"  # nosec B608
-    f"VALUES (NEW.id, {', '.join(f'NEW.{c}' for c in _COLUMNS)})\n"
+    f"VALUES (NEW.id, {_NEW_VALUES})\n"
     "ON DUPLICATE KEY UPDATE\n"
     + ",\n".join(f"{c} = VALUES({c})" for c in _COLUMNS)
     + ",\nupdated_at = CURRENT_TIMESTAMP"
@@ -47,10 +50,8 @@ _MYSQL_UNCHANGED = " AND ".join(
 )
 
 _MYSQL_TRIGGERS = {
-    "rom_search_text_after_insert": (
-        "AFTER INSERT ON roms FOR EACH ROW\n" + _MYSQL_UPSERT
-    ),
-    "rom_search_text_after_update": (
+    _INSERT_TRIGGER: "AFTER INSERT ON roms FOR EACH ROW\n" + _MYSQL_UPSERT,
+    _UPDATE_TRIGGER: (
         "AFTER UPDATE ON roms FOR EACH ROW\n"
         f"BEGIN\nIF NOT ({_MYSQL_UNCHANGED}) THEN\n{_MYSQL_UPSERT};\nEND IF;\nEND"
     ),
@@ -68,7 +69,7 @@ BEGIN
         RETURN NULL;
     END IF;
     INSERT INTO rom_search_text (rom_id, {_TARGET_COLUMNS})
-    VALUES (NEW.id, {", ".join(f"NEW.{c}" for c in _COLUMNS)})
+    VALUES (NEW.id, {_NEW_VALUES})
     ON CONFLICT (rom_id) DO UPDATE SET
         {", ".join(f"{c} = EXCLUDED.{c}" for c in _COLUMNS)},
         updated_at = NOW();
@@ -77,21 +78,21 @@ END $$
 """  # nosec B608
 
 _POSTGRES_TRIGGERS = {
-    "rom_search_text_after_insert": "AFTER INSERT",
-    "rom_search_text_after_update": "AFTER UPDATE",
+    _INSERT_TRIGGER: "AFTER INSERT",
+    _UPDATE_TRIGGER: "AFTER UPDATE",
 }
 
 
-def _roms_collations(conn: sa.Connection) -> dict[str, str | None]:
-    """The collation each mirrored column has on `roms`, None for the default."""
+def _column_collations(conn: sa.Connection, table: str) -> dict[str, str | None]:
+    """The collation each mirrored column has on `table`, None for the default."""
     schema = "current_schema()" if is_postgresql(conn) else "database()"
     rows = conn.execute(
         sa.text(
             "SELECT column_name, collation_name FROM information_schema.columns "  # nosec B608
-            f"WHERE table_schema = {schema} AND table_name = 'roms' "
+            f"WHERE table_schema = {schema} AND table_name = :table "
             "AND column_name IN :columns"
         ).bindparams(sa.bindparam("columns", expanding=True)),
-        {"columns": list(_COLUMNS)},
+        {"table": table, "columns": list(_COLUMNS)},
     )
     return {row[0]: row[1] for row in rows}
 
@@ -100,7 +101,7 @@ def upgrade() -> None:
     conn = op.get_bind()
     # The mirror must collate like `roms` or it matches other rows. PostgreSQL
     # reports the database default as no collation, which stays implicit.
-    collations = _roms_collations(conn)
+    collations = _column_collations(conn, "roms")
 
     # Every step is guarded so a re-run after a partial failure recovers cleanly.
     op.create_table(

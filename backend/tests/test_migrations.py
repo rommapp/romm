@@ -594,8 +594,8 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
         return {row[0] for row in connection.execute(sa.text(query))}
 
     def drop_triggers(connection: sa.Connection) -> None:
-        for name in ("rom_search_text_after_insert", "rom_search_text_after_update"):
-            suffix = " ON roms" if is_postgresql(connection) else ""
+        suffix = " ON roms" if is_postgresql(connection) else ""
+        for name in (migration._INSERT_TRIGGER, migration._UPDATE_TRIGGER):
             connection.execute(sa.text(f"DROP TRIGGER IF EXISTS {name}{suffix}"))
 
     with sync_engine.begin() as connection:
@@ -638,22 +638,12 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
 def test_the_rom_search_text_revision_copies_the_roms_column_collation():
     migration = _load_migration("0164_rom_search_text.py")
     postgres = is_postgresql(sync_engine)
-    schema = "current_schema()" if postgres else "database()"
+    collations = migration._column_collations
     types = {
         "name": ("VARCHAR(350)", "NULL"),
         "fs_name": ("VARCHAR(450)", "NOT NULL"),
         "search_titles": ("TEXT", "NULL"),
     }
-
-    def collations(connection: sa.Connection, table: str) -> dict[str, str | None]:
-        rows = connection.execute(
-            sa.text(
-                "SELECT column_name, collation_name FROM information_schema.columns "
-                f"WHERE table_schema = {schema} AND table_name = '{table}' "  # nosec B608
-                "AND column_name IN ('name', 'fs_name', 'search_titles')"
-            )
-        )
-        return dict(rows.all())
 
     def set_roms_collations(
         connection: sa.Connection, wanted: dict[str, str | None]

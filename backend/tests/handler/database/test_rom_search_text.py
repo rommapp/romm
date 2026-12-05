@@ -5,11 +5,12 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import and_, select, text
 from sqlalchemy.engine import Dialect
+from sqlalchemy.orm import InstrumentedAttribute
 from tests.conftest import session as session_factory
 from tests.factories import make_esrb_rated_rom, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
-from handler.auth.rom_visibility import RomVisibilityFilter
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import _mirror_name_like, _name_like
@@ -19,33 +20,29 @@ from utils.database import is_postgresql
 from utils.fulltext import DEFAULT_FULLTEXT_SETTINGS
 
 
-def _search_ids(term: str) -> list[int]:
-    return [r.id for r in db_rom_handler.get_roms_scalar(search_term=term)]
+def _search_ids(term: str, visibility: RomVisibilityFilter = UNRESTRICTED) -> list[int]:
+    return [
+        r.id
+        for r in db_rom_handler.get_roms_scalar(search_term=term, visibility=visibility)
+    ]
+
+
+def _text_rows(
+    model: type[Rom] | type[RomSearchText], id_column: InstrumentedAttribute[int]
+) -> dict[int, tuple[str | None, str, str | None]]:
+    with session_factory() as session:
+        rows = session.execute(
+            select(id_column, model.name, model.fs_name, model.search_titles)
+        )
+        return {row[0]: (row[1], row[2], row[3]) for row in rows}
 
 
 def _mirror_rows() -> dict[int, tuple[str | None, str, str | None]]:
-    with session_factory() as session:
-        return {
-            row.rom_id: (row.name, row.fs_name, row.search_titles)
-            for row in session.execute(
-                select(
-                    RomSearchText.rom_id,
-                    RomSearchText.name,
-                    RomSearchText.fs_name,
-                    RomSearchText.search_titles,
-                )
-            )
-        }
+    return _text_rows(RomSearchText, RomSearchText.rom_id)
 
 
 def _rom_rows() -> dict[int, tuple[str | None, str, str | None]]:
-    with session_factory() as session:
-        return {
-            row.id: (row.name, row.fs_name, row.search_titles)
-            for row in session.execute(
-                select(Rom.id, Rom.name, Rom.fs_name, Rom.search_titles)
-            )
-        }
+    return _text_rows(Rom, Rom.id)
 
 
 def test_the_mirror_follows_inserts_updates_and_deletes(platform: Platform):
@@ -111,13 +108,7 @@ def test_a_short_term_finds_the_same_roms_as_a_scan_of_roms(
 
     with session_factory() as session:
         scanned = session.scalars(
-            select(Rom.id)
-            .where(
-                Rom.name.icontains(term, autoescape=True)
-                | Rom.fs_name.icontains(term, autoescape=True)
-                | Rom.search_titles.icontains(term, autoescape=True)
-            )
-            .order_by(Rom.id)
+            select(Rom.id).where(_name_like(term)).order_by(Rom.id)
         ).all()
 
     assert sorted(_search_ids(term)) == list(scanned)
@@ -178,20 +169,13 @@ def test_postgresql_leaves_words_a_trigram_index_serves_on_roms(
     assert ("rom_search_text" in compile_sql(condition, dialect)) is uses_mirror
 
 
-def _visible_search_ids(term: str, visibility: RomVisibilityFilter) -> list[int]:
-    return [
-        r.id
-        for r in db_rom_handler.get_roms_scalar(search_term=term, visibility=visibility)
-    ]
-
-
 def test_a_rom_hidden_by_id_stays_out_of_a_short_search(platform: Platform):
     shown = make_rom(platform, "Ax Shown")
     hidden = make_rom(platform, "Ax Hidden")
 
     visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({hidden.id}))
 
-    assert _visible_search_ids("ax", visibility) == [shown.id]
+    assert _search_ids("ax", visibility) == [shown.id]
     assert sorted(_search_ids("ax")) == sorted([shown.id, hidden.id])
 
 
@@ -203,7 +187,7 @@ def test_a_rom_on_a_hidden_platform_stays_out_of_a_short_search(
 
     visibility = RomVisibilityFilter(hidden_platform_ids=frozenset({other_platform.id}))
 
-    assert _visible_search_ids("ax", visibility) == [shown.id]
+    assert _search_ids("ax", visibility) == [shown.id]
 
 
 def test_a_rom_above_the_age_limit_stays_out_of_a_short_search(platform: Platform):
@@ -212,7 +196,7 @@ def test_a_rom_above_the_age_limit_stays_out_of_a_short_search(platform: Platfor
 
     visibility = RomVisibilityFilter(age_limit=12)
 
-    assert _visible_search_ids("ax", visibility) == [everyone.id]
+    assert _search_ids("ax", visibility) == [everyone.id]
 
 
 GOLDEN_NAMES = [
