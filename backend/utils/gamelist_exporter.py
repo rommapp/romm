@@ -152,6 +152,7 @@ class GamelistExporter:
         ss = rom.ss_metadata or {}
         gl = rom.gamelist_metadata or {}
         lb = rom.launchbox_metadata or {}
+        gog = rom.gog_metadata or {}
 
         # Each gamelist asset key may be sourced from screenscraper, gamelist or
         # launchbox metadata, in that order of preference.
@@ -167,7 +168,11 @@ class GamelistExporter:
                 lb.get("box2d_back_path", ""),
             ],
             "fanart": [ss.get("fanart_path", ""), gl.get("fanart_path", "")],
-            "marquee": [ss.get("logo_path", ""), gl.get("marquee_path", "")],
+            "marquee": [
+                ss.get("logo_path", ""),
+                gl.get("marquee_path", ""),
+                gog.get("logo_path", ""),
+            ],
             "miximage": [ss.get("miximage_path", ""), gl.get("miximage_path", "")],
             "miximage_v2": [
                 ss.get("miximage_v2_path", ""),

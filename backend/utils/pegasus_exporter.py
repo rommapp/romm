@@ -373,6 +373,7 @@ class PegasusExporter:
         ss = rom.ss_metadata or {}
         gl = rom.gamelist_metadata or {}
         lb = rom.launchbox_metadata or {}
+        gog = rom.gog_metadata or {}
 
         extended: dict[str, list[str]] = {
             "box_full": [
@@ -385,7 +386,7 @@ class PegasusExporter:
                 gl.get("box2d_back_path", ""),
                 lb.get("box2d_back_path", ""),
             ],
-            "logo": [ss.get("logo_path", "")],
+            "logo": [ss.get("logo_path", ""), gog.get("logo_path", "")],
             "marquee": [gl.get("marquee_path", "")],
             "cartridge": [ss.get("physical_path", ""), gl.get("physical_path", "")],
             "background": [ss.get("fanart_path", ""), gl.get("fanart_path", "")],
