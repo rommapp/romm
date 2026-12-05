@@ -32,6 +32,7 @@ from config import (
     ROM_CONVERTO_MAX_CONCURRENCY,
 )
 from config.config_manager import config_manager as cm
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from logger.formatter import highlight as hl
 from logger.logger import log
 from utils.background_tasks import fire_and_forget
@@ -118,6 +119,28 @@ def _stat_files(key_dir: Path) -> tuple[dict[str, os.stat_result], float]:
     """The stats of `key_dir`'s files and the newest mtime among them."""
     stats = {p.name: p.stat() for p in _files(key_dir)}
     return stats, max((st.st_mtime for st in stats.values()), default=0.0)
+
+
+def _firmware_changed_at(firmware_dir: Path | None) -> float:
+    """The newest mtime of `firmware_dir` and its entries, or 0 when it can't be read."""
+    if firmware_dir is None:
+        return 0.0
+    try:
+        with os.scandir(firmware_dir) as entries:
+            times = [e.stat(follow_symlinks=False).st_mtime for e in entries]
+        return max([firmware_dir.stat().st_mtime, *times])
+    except OSError:
+        return 0.0
+
+
+def _failed(key_dir: Path, firmware_dir: Path | None) -> bool:
+    """Whether a conversion into `key_dir` failed since `firmware_dir` last changed."""
+    try:
+        failed_at = (key_dir / FAILED_FILE).stat().st_mtime
+    except FileNotFoundError:
+        return False
+    # Uploading missing key files to the firmware folder can fix a failure.
+    return _firmware_changed_at(firmware_dir) <= failed_at
 
 
 def cache_size_bytes() -> int:
@@ -253,7 +276,8 @@ async def resolve_format_download(
     if file_format(file.file_name) in formats:
         return FormatResolution(FormatOutcome.ORIGINAL)
 
-    converto = cm.get_config().CONVERTO
+    cnfg = cm.get_config()
+    converto = cnfg.CONVERTO
     if (
         not converto.download_conversion_enabled
         or not await rom_converto_service.is_enabled()
@@ -271,8 +295,9 @@ async def resolve_format_download(
     if not allowed:
         return _UNAVAILABLE
 
+    firmware_dir = platform_firmware_dir(rom.platform_fs_slug, cnfg)
     for target, final_path in candidates:
-        if (final_path.parent / FAILED_FILE).exists():
+        if _failed(final_path.parent, firmware_dir):
             continue
         if (
             not start
@@ -282,7 +307,13 @@ async def resolve_format_download(
             return _PENDING
         # The conversion finishes into the cache even when this request stops waiting.
         conversion = fire_and_forget(
-            get_or_convert(rom.id, file, rom.platform_slug, target)
+            get_or_convert(
+                rom.id,
+                file,
+                rom.platform_slug,
+                target,
+                firmware_dir=firmware_dir,
+            )
         )
         _started_conversions.add(conversion)
         conversion.add_done_callback(_started_conversions.discard)
@@ -299,6 +330,7 @@ async def get_or_convert(
     rom_file: RomFile,
     platform_slug: str,
     target: str,
+    firmware_dir: Path | None = None,
 ) -> Path | None:
     """The converted file, converting it under a lock on its key dir, or None when it can't be."""
     found = _lookup(rom_id, rom_file, platform_slug, target)
@@ -319,8 +351,9 @@ async def get_or_convert(
             if final_path.exists():
                 _record_served(final_path.parent)
                 return final_path
-            if (final_path.parent / FAILED_FILE).exists():
+            if _failed(final_path.parent, firmware_dir):
                 return None
+            (final_path.parent / FAILED_FILE).unlink(missing_ok=True)
             async with _convert_semaphore:
                 await asyncio.to_thread(
                     shutil.rmtree, final_path.parent / PARTIAL_DIR, True
@@ -337,7 +370,7 @@ async def get_or_convert(
                     )
                     return None
                 converted = await _convert(
-                    rom_id, rom_file, target, operation, final_path
+                    rom_id, rom_file, target, operation, final_path, firmware_dir
                 )
         if converted:
             try:
@@ -355,7 +388,12 @@ async def get_or_convert(
 
 
 async def _convert(
-    rom_id: int, rom_file: RomFile, target: str, operation: Operation, final_path: Path
+    rom_id: int,
+    rom_file: RomFile,
+    target: str,
+    operation: Operation,
+    final_path: Path,
+    firmware_dir: Path | None,
 ) -> Path | None:
     """Convert into a partial file and rename it into place; the caller holds the key dir lock."""
     partial_dir = final_path.parent / PARTIAL_DIR
@@ -363,7 +401,10 @@ async def _convert(
     try:
         partial_dir.mkdir()
         await rom_converto_service.convert(
-            operation, src=Path(LIBRARY_BASE_PATH) / rom_file.full_path, out=produced
+            operation,
+            src=Path(LIBRARY_BASE_PATH) / rom_file.full_path,
+            out=produced,
+            firmware_dir=firmware_dir,
         )
         os.replace(produced, final_path)
     except Exception as e:

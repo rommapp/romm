@@ -1,13 +1,23 @@
 import binascii
 import hashlib
+from pathlib import Path
 from typing import Any
 
 from config import LIBRARY_BASE_PATH
+from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from exceptions.fs_exceptions import FirmwareNotFoundException
 from utils.hashing import crc32_to_hex
 
 from .base_handler import FSHandler
+
+
+def platform_firmware_dir(fs_slug: str, cnfg: Config | None = None) -> Path | None:
+    """The absolute path of a platform's firmware folder, or None if it points outside the library."""
+    rel = Path((cnfg or cm.get_config()).firmware_structure.firmware_dir(fs_slug))
+    if rel.is_absolute() or ".." in rel.parts:
+        return None
+    return Path(LIBRARY_BASE_PATH) / rel
 
 
 class FSFirmwareHandler(FSHandler):

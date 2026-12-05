@@ -9,6 +9,7 @@ import pytest
 from adapters.services.rom_converto import RomConvertoInfo, rom_converto_service
 from adapters.services.sigil import SigilExtractionResult
 from config.config_manager import Config, ConvertoConfig
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.filesystem.roms_handler import FSRom, FSRomsHandler, _rom_level_identity
 from handler.scan.sources import ScanType
 from handler.scan_handler import scan_rom
@@ -96,6 +97,17 @@ class TestReadConvertoInfos:
         await handler._read_converto_infos([])
 
         read_infos.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_reads_from_the_firmware_dir(self, handler, mocker, tmp_path):
+        rom_file = RomFile(file_name="game.chd", file_path="psx/roms")
+        path = Path("/romm/library/psx/roms/game.chd")
+        read_infos = mocker.AsyncMock(return_value={})
+        _patch_service(mocker, read_infos)
+
+        await handler._read_converto_infos([(path, rom_file)], firmware_dir=tmp_path)
+
+        read_infos.assert_awaited_once_with([path], firmware_dir=tmp_path)
 
     @pytest.mark.asyncio
     async def test_idless_info_still_sets_version(self, handler, mocker):
@@ -229,6 +241,22 @@ class TestGetRomFilesWithConverto:
         assert ids["readme.nfo"] == (None, None)
         assert parsed.identity.title_id == "SLUS-10001"
         assert parsed.identity.save_target == "SIGIL-TARGET"
+
+    @pytest.mark.asyncio
+    async def test_reads_from_the_rom_platform_firmware_dir(
+        self, scan_env, sigil_reads, mocker
+    ):
+        read_infos = mocker.AsyncMock(return_value={})
+        mocker.patch.object(rom_converto_service, "read_infos", read_infos)
+        scan_env.rom.platform = Platform(
+            name="PlayStation 2", slug="ps2", fs_slug="sony-ps2"
+        )
+
+        await scan_env.handler.get_rom_files(scan_env.rom, calculate_hashes=False)
+
+        await_args = read_infos.await_args
+        assert await_args is not None
+        assert await_args.kwargs == {"firmware_dir": platform_firmware_dir("sony-ps2")}
 
     @pytest.mark.asyncio
     async def test_sigil_reads_every_disc_converto_does_not_recognize(

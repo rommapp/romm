@@ -84,6 +84,7 @@ from .base_handler import (
     normalize_region,
     translation_language,
 )
+from .firmware_handler import platform_firmware_dir
 
 NON_HASHABLE_PLATFORMS = frozenset(
     (
@@ -781,7 +782,9 @@ class FSRomsHandler(FSHandler):
             and await rom_converto_service.is_enabled()
         )
 
-    async def _read_converto_infos(self, sources: list[tuple[Path, RomFile]]) -> bool:
+    async def _read_converto_infos(
+        self, sources: list[tuple[Path, RomFile]], firmware_dir: Path | None = None
+    ) -> bool:
         """Write title ids onto recognized files and mark stored rows it couldn't read.
 
         Returns:
@@ -789,7 +792,9 @@ class FSRomsHandler(FSHandler):
         """
         if not sources:
             return False
-        infos = await rom_converto_service.read_infos([p for p, _ in sources])
+        infos = await rom_converto_service.read_infos(
+            [p for p, _ in sources], firmware_dir=firmware_dir
+        )
         read_at = datetime.now(timezone.utc)
         recognized = False
         for path, rom_file in sources:
@@ -1213,7 +1218,9 @@ class FSRomsHandler(FSHandler):
                 rom_file.category,
             )
         ]
-        converto_recognized = await self._read_converto_infos(converto_sources)
+        converto_recognized = await self._read_converto_infos(
+            converto_sources, platform_firmware_dir(rom.platform_fs_slug, cnfg)
+        )
 
         # Same bytes parse to the same ids, and the stored rows already hold
         # what an earlier parse settled, categories included.

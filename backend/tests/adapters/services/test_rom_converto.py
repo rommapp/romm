@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import resource
 import stat
 import threading
 from pathlib import Path
@@ -266,6 +267,23 @@ class TestReadInfos:
         paths_file = calls[0][calls[0].index("--paths-file") + 1]
         assert not await anyio.Path(paths_file).exists()
 
+    async def test_runs_from_the_firmware_dir(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        cwds: list[Path] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            cwds.append(Path(cwd))
+            return FakeProc(stdout=b"[]")
+
+        with (
+            patch("shutil.which", return_value="rc"),
+            patch("asyncio.create_subprocess_exec", spawn),
+        ):
+            await service.read_infos([Path("/roms/game.iso")], firmware_dir=tmp_path)
+
+        assert cwds == [tmp_path]
+
     async def test_nonzero_returns_empty(self, service: RomConvertoService):
         proc = FakeProc(returncode=2, stderr=b"error: bad arguments")
         with (
@@ -407,15 +425,152 @@ class TestIsolation:
         assert config_size == 0
         assert not await asyncio.to_thread(cwd.exists)
 
+    async def test_runs_from_the_firmware_dir_with_the_config_in_a_sandbox(
+        self, tmp_path: Path
+    ):
+        firmware_dir = tmp_path / "bios"
+        firmware_dir.mkdir()
+        seen: list[tuple[Path, Path]] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            config = Path(args[args.index("--config") + 1])
+            assert os.listdir(config.parent) == ["config.toml"]
+            assert await asyncio.to_thread(os.path.getsize, config) == 0
+            assert {"--no-update-check", "--no-cache"} <= set(args)
+            seen.append((Path(cwd), config.parent))
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+        ):
+            await rom_converto._run(
+                ["capabilities"], timeout_seconds=1, firmware_dir=firmware_dir
+            )
+
+        [(cwd, sandbox)] = seen
+        assert cwd == firmware_dir
+        assert sandbox != firmware_dir
+        assert not await asyncio.to_thread(sandbox.exists)
+        assert firmware_dir.is_dir()
+
+    @pytest.mark.parametrize(
+        "firmware_dir_name",
+        [pytest.param(None, id="none"), pytest.param("missing", id="missing-dir")],
+    )
+    async def test_no_existing_firmware_dir_runs_from_the_sandbox(
+        self, tmp_path: Path, firmware_dir_name: str | None
+    ):
+        firmware_dir = (
+            None if firmware_dir_name is None else tmp_path / firmware_dir_name
+        )
+        seen: list[tuple[Path, Path]] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            config = Path(args[args.index("--config") + 1])
+            seen.append((Path(cwd), config.parent))
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+        ):
+            await rom_converto._run(
+                ["capabilities"], timeout_seconds=1, firmware_dir=firmware_dir
+            )
+
+        [(cwd, sandbox)] = seen
+        assert cwd == sandbox
+
+    async def test_a_firmware_dir_it_cannot_enter_runs_from_the_sandbox(
+        self, tmp_path: Path
+    ):
+        seen: list[tuple[Path, Path]] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            config = Path(args[args.index("--config") + 1])
+            seen.append((Path(cwd), config.parent))
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+            patch("adapters.services.rom_converto.os.access", return_value=False),
+        ):
+            await rom_converto._run(
+                ["capabilities"], timeout_seconds=1, firmware_dir=tmp_path
+            )
+
+        [(cwd, sandbox)] = seen
+        assert cwd == sandbox
+
+    @pytest.mark.parametrize(
+        ("dotenv_dir", "runs_from_firmware_dir"),
+        [
+            pytest.param("library/bios/psp", False, id="in-firmware-dir"),
+            pytest.param("library", False, id="in-library-root"),
+            pytest.param(".", True, id="above-library"),
+        ],
+    )
+    async def test_a_dotenv_the_cli_would_load_runs_it_from_the_sandbox(
+        self, tmp_path: Path, dotenv_dir: str, runs_from_firmware_dir: bool
+    ):
+        firmware_dir = tmp_path / "library" / "bios" / "psp"
+        firmware_dir.mkdir(parents=True)
+        (tmp_path / dotenv_dir / ".env").write_text("RUST_LOG=trace\n")
+        seen: list[tuple[Path, Path]] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            config = Path(args[args.index("--config") + 1])
+            seen.append((Path(cwd), config.parent))
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+            patch(
+                "adapters.services.rom_converto.LIBRARY_BASE_PATH",
+                str(tmp_path / "library"),
+            ),
+        ):
+            await rom_converto._run(
+                ["capabilities"], timeout_seconds=1, firmware_dir=firmware_dir
+            )
+
+        [(cwd, sandbox)] = seen
+        assert cwd == (firmware_dir if runs_from_firmware_dir else sandbox)
+
+    async def test_the_cli_runs_without_core_dumps(self):
+        soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        if hard == 0:
+            pytest.skip("core dumps are already off for this process")
+        resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+        limits: list[int] = []
+
+        async def spawn(*args, **kwargs):
+            limits.append(resource.getrlimit(resource.RLIMIT_CORE)[0])
+            return FakeProc()
+
+        try:
+            with (
+                patch("shutil.which", return_value="/usr/bin/rom-converto"),
+                patch("asyncio.create_subprocess_exec", spawn),
+            ):
+                await rom_converto._run(["capabilities"], timeout_seconds=1)
+        finally:
+            resource.setrlimit(resource.RLIMIT_CORE, (soft, hard))
+
+        assert limits == [0]
+
     async def test_a_run_cancelled_while_making_its_dir_still_removes_it(self):
         made: list[Path] = []
         release = threading.Event()
 
-        def slow_sandbox() -> tuple[Path, Path]:
+        def slow_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
             release.wait(timeout=5)
-            sandbox, config = make_sandbox()
+            sandbox, config, cwd = make_sandbox(firmware_dir)
             made.append(sandbox)
-            return sandbox, config
+            return sandbox, config, cwd
 
         make_sandbox = rom_converto._make_sandbox
         with (
@@ -853,7 +1008,9 @@ class TestConvert:
         out = tmp_path / "stage" / "game.chd"
         out.parent.mkdir()
 
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             recorded.append(argv)
             out.write_bytes(b"converted")
             return 0, "", ""
@@ -863,12 +1020,41 @@ class TestConvert:
 
         assert recorded == [["chd", "compress", str(src), str(out)]]
 
+    async def test_runs_from_the_firmware_dir(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        firmware_dir = tmp_path / "bios"
+        firmware_dir.mkdir()
+        cwds: list[Path] = []
+        out = tmp_path / "stage" / "game.chd"
+        out.parent.mkdir()
+
+        async def spawn(*args, cwd, **kwargs):
+            cwds.append(Path(cwd))
+            out.write_bytes(b"converted")
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+        ):
+            await service.convert(
+                self._op(),
+                tmp_path / "game.iso",
+                out,
+                firmware_dir=firmware_dir,
+            )
+
+        assert cwds == [firmware_dir]
+
     async def test_an_owner_only_output_is_made_readable_for_nginx(
         self, service: RomConvertoService, tmp_path: Path
     ):
         out = tmp_path / "game.chd"
 
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             out.write_bytes(b"converted")
             out.chmod(0o600)
             return 0, "", ""
@@ -888,7 +1074,9 @@ class TestConvert:
     async def test_output_other_than_out_raises_operation_error(
         self, service: RomConvertoService, tmp_path: Path, written: list[str]
     ):
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             for name in written:
                 (tmp_path / name).write_bytes(b"x")
             return 0, "", ""
@@ -902,7 +1090,9 @@ class TestConvert:
     async def test_nonzero_raises_operation_error_with_diagnostic(
         self, service: RomConvertoService, tmp_path: Path
     ):
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             return 1, "", "error: bad disc key"
 
         src = tmp_path / "game.iso"
@@ -921,7 +1111,9 @@ class TestConvert:
         cue = tmp_path / "game.cue"
         cue.write_text('FILE "/romm/config/config.yml" BINARY\n')
 
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             raise AssertionError("rom-converto must not run")
 
         with (
