@@ -55,10 +55,23 @@ GOG_INFO_FILE_REGEX: Final = re.compile(r"^goggame-(\d+)\.info$", re.IGNORECASE)
 # A real .info file is a few hundred bytes.
 GOG_INFO_FILE_MAX_SIZE: Final[int] = 64 * 1024
 # An installer's file list names goggame-<product id> files: the .info, or in older
-# builds a .dll, .ico and .released. Unicode Inno Setup stores the names in UTF-16.
+# builds a .dll, .ico and .released.
 GOG_INSTALLER_ID_FILE: Final = re.compile(r"(?:^|/)goggame-(\d+)\.[^/]*$")
-GOG_INNO_SETUP_ID_FILE: Final = re.compile(
-    rb"g\0?o\0?g\0?g\0?a\0?m\0?e\0?-\0?((?:\d\0?)+)\."
+
+
+def _inno_setup_text(text: str) -> bytes:
+    """A pattern for text as Inno Setup stores it: UTF-16 in Unicode builds, ANSI before."""
+    return b"".join(re.escape(char.encode()) + rb"\0?" for char in text)
+
+
+# Windows builds older still name the product only in their registry key.
+GOG_INNO_SETUP_ID: Final = re.compile(
+    rb"(?:"
+    + _inno_setup_text("goggame-")
+    + rb"|"
+    + _inno_setup_text("SOFTWARE\\GOG.com\\")
+    + rb")((?:\d\0?)+)(?!\d)",
+    re.IGNORECASE,
 )
 GOG_DLC_PRODUCT_TYPE: Final[str] = "DLC"
 
@@ -575,7 +588,8 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     async def _installer_ids(rom_file: RomFile) -> list[int]:
-        """The product IDs a Windows or Linux installer's file list names."""
+        """The product IDs a Windows or Linux installer names in its file list,
+        or in an older Windows build, its registry key."""
         from handler.filesystem import fs_rom_handler
 
         name = rom_file.file_name
@@ -583,7 +597,7 @@ class GogHandler(MetadataHandler):
             found = await asyncio.to_thread(
                 fs_rom_handler.find_in_installer_header,
                 rom_file,
-                GOG_INNO_SETUP_ID_FILE,
+                GOG_INNO_SETUP_ID,
             )
             return sorted({int(match.replace(b"\0", b"")) for match in found})
         if GOG_LINUX_INSTALLER_REGEX.match(name):

@@ -490,18 +490,20 @@ async def test_get_rom_falls_back_to_the_folder_name(library: Path):
 
 
 @pytest.mark.parametrize(
-    "id_file",
-    ["goggame-1207658934.info", "goggame-1207658934.dll"],
-    ids=["info file", "older build without one"],
+    "listed",
+    [
+        "{app}\\goggame-1207658934.info",
+        "{app}\\goggame-1207658934.dll",
+        "SOFTWARE\\GOG.COM\\1207658934",
+    ],
+    ids=["info file", "older build without one", "registry key of an older one"],
 )
 async def test_get_rom_reads_the_product_id_a_windows_installer_lists(
-    library: Path, id_file: str
+    library: Path, listed: str
 ):
     handler, service = _handler([DK2_PRODUCT])
     installer = _write_file(
-        library,
-        INSTALLER,
-        inno_setup_installer(GOG_INSTALLER_STRINGS, [f"{{app}}\\{id_file}"]),
+        library, INSTALLER, inno_setup_installer(GOG_INSTALLER_STRINGS, [listed])
     )
 
     rom = await handler.get_rom(ROM, "DK2", [installer])
