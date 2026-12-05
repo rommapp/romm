@@ -35,7 +35,6 @@ from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.rom_filters import RomFilterParams
 from models.collection import (
     MAX_COLLECTION_COVERS,
-    SMART_COLLECTION_MAX_COVERS,
     Collection,
     CollectionRom,
     SmartCollection,
@@ -46,8 +45,6 @@ from models.rom import Rom, RomFacets
 from utils.sql_dialect import json_array_contains_value
 
 from .base_handler import DBBaseHandler, affected_rows
-
-MAX_VIRTUAL_COLLECTION_COVERS = MAX_COLLECTION_COVERS
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
@@ -371,7 +368,7 @@ class DBCollectionsHandler(DBBaseHandler):
         is megabytes of cover paths per request, while callers render a handful.
 
         Each collection gets its own primary-key lookup capped at
-        MAX_VIRTUAL_COLLECTION_COVERS rows, batched into UNION ALL statements,
+        MAX_COLLECTION_COVERS rows, batched into UNION ALL statements,
         so the cost follows the number of collections rather than the size of
         the library.
         """
@@ -398,7 +395,7 @@ class DBCollectionsHandler(DBBaseHandler):
                     ),
                 )
                 .order_by(VirtualCollectionRom.rom_id)
-                .limit(MAX_VIRTUAL_COLLECTION_COVERS)
+                .limit(MAX_COLLECTION_COVERS)
             )
 
         covers: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
@@ -756,12 +753,12 @@ class DBCollectionsHandler(DBBaseHandler):
             f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_s}"
             for member in members
             if member.path_cover_s
-        ][:SMART_COLLECTION_MAX_COVERS]
+        ][:MAX_COLLECTION_COVERS]
         covers_large = [
             f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_l}"
             for member in members
             if member.path_cover_l
-        ][:SMART_COLLECTION_MAX_COVERS]
+        ][:MAX_COLLECTION_COVERS]
 
         # Compare without the cache-buster: it is read from `updated_at` before
         # the write bumps it, so a stored URL never carries the row's current

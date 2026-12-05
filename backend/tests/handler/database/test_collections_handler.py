@@ -6,7 +6,6 @@ from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.collections_handler import MAX_VIRTUAL_COLLECTION_COVERS
 from handler.database.rom_filters import RomFilterParams
 from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
 from models.platform import Platform
@@ -125,14 +124,14 @@ def test_get_virtual_collection_by_id_returns_covers(
 
 
 def test_virtual_collection_covers_are_capped(platform: Platform, admin_user: User):
-    for index in range(MAX_VIRTUAL_COLLECTION_COVERS + 3):
+    for index in range(MAX_COLLECTION_COVERS + 3):
         _add_rom(platform, index, {"genres": ["Rhythm"]}, cover=f"cover_{index}.png")
 
     collection = _virtual_collection("genre", "Rhythm")
 
     assert collection is not None
-    assert len(collection.path_covers_s) == MAX_VIRTUAL_COLLECTION_COVERS
-    assert len(collection.path_covers_l) == MAX_VIRTUAL_COLLECTION_COVERS
+    assert len(collection.path_covers_s) == MAX_COLLECTION_COVERS
+    assert len(collection.path_covers_l) == MAX_COLLECTION_COVERS
 
 
 def test_filter_roms_by_virtual_collection(platform: Platform, admin_user: User):
@@ -504,3 +503,23 @@ def test_the_collections_list_never_loads_the_member_rows(
 
     with pytest.raises(InvalidRequestError):
         _ = listed.roms
+
+
+def test_a_single_collection_lists_its_covers_in_the_collections_list_order(
+    platform: Platform, admin_user: User
+):
+    roms = [
+        _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(8)
+    ]
+    shelf = _shelf(admin_user, roms)
+
+    single = db_collection_handler.get_collection(shelf.id)
+
+    assert single is not None
+    assert _cover_names(single.path_covers_small) == [
+        f"cover_{index}.png" for index in range(8)
+    ]
+    assert (
+        _cover_names(_listed(shelf).path_covers_small)
+        == _cover_names(single.path_covers_small)[:MAX_COLLECTION_COVERS]
+    )

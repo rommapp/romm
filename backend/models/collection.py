@@ -92,12 +92,16 @@ class Collection(BaseModel):
             else None
         )
 
+    def _roms_by_id(self) -> list[Rom]:
+        # `roms` is a set; rom id order keeps the covers in the list's order.
+        return sorted(self.roms, key=lambda r: r.id)
+
     @property
     def path_covers_small(self) -> list[str]:
         covers = (
             self.loaded_covers_small
             if self.loaded_covers_small is not None
-            else [r.path_cover_s for r in self.roms if r.path_cover_s]
+            else [r.path_cover_s for r in self._roms_by_id() if r.path_cover_s]
         )
         return [
             f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
@@ -109,7 +113,7 @@ class Collection(BaseModel):
         covers = (
             self.loaded_covers_large
             if self.loaded_covers_large is not None
-            else [r.path_cover_l for r in self.roms if r.path_cover_l]
+            else [r.path_cover_l for r in self._roms_by_id() if r.path_cover_l]
         )
         return [
             f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
@@ -173,7 +177,7 @@ class VirtualCollection(BaseModel):
         CustomJSON(), default=[], doc="Rom IDs that belong to this collection"
     )
 
-    # Resolved by the collections handler, capped at MAX_VIRTUAL_COLLECTION_COVERS.
+    # Resolved by the collections handler, capped at MAX_COLLECTION_COVERS.
     # Aggregating every member's cover in the view costs megabytes per request on
     # a large library, and the UI only ever renders a handful.
     path_covers_s: list[str] = []
@@ -232,9 +236,6 @@ class VirtualCollection(BaseModel):
             name="unique_virtual_collection_name_type",
         ),
     )
-
-
-SMART_COLLECTION_MAX_COVERS = MAX_COLLECTION_COVERS
 
 
 class SmartCollection(BaseModel):
