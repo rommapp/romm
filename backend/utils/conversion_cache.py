@@ -121,6 +121,28 @@ def _stat_files(key_dir: Path) -> tuple[dict[str, os.stat_result], float]:
     return stats, max((st.st_mtime for st in stats.values()), default=0.0)
 
 
+def _firmware_changed_at(firmware_dir: Path | None) -> float:
+    """The newest mtime of `firmware_dir` and its entries, or 0 when it can't be read."""
+    if firmware_dir is None:
+        return 0.0
+    try:
+        with os.scandir(firmware_dir) as entries:
+            times = [e.stat(follow_symlinks=False).st_mtime for e in entries]
+        return max([firmware_dir.stat().st_mtime, *times])
+    except OSError:
+        return 0.0
+
+
+def _failed(key_dir: Path, firmware_dir: Path | None) -> bool:
+    """Whether a conversion into `key_dir` failed since `firmware_dir` last changed."""
+    try:
+        failed_at = (key_dir / FAILED_FILE).stat().st_mtime
+    except FileNotFoundError:
+        return False
+    # Uploading missing key files to the firmware folder can fix a failure.
+    return _firmware_changed_at(firmware_dir) <= failed_at
+
+
 def cache_size_bytes() -> int:
     """Bytes every key dir holds on disk, partial output included."""
     return _dir_size(Path(ROM_CONVERTO_CACHE_PATH))
@@ -273,8 +295,9 @@ async def resolve_format_download(
     if not allowed:
         return _UNAVAILABLE
 
+    firmware_dir = platform_firmware_dir(rom.platform_fs_slug, cnfg)
     for target, final_path in candidates:
-        if (final_path.parent / FAILED_FILE).exists():
+        if _failed(final_path.parent, firmware_dir):
             continue
         if (
             not start
@@ -289,7 +312,7 @@ async def resolve_format_download(
                 file,
                 rom.platform_slug,
                 target,
-                firmware_dir=platform_firmware_dir(rom.platform_fs_slug, cnfg),
+                firmware_dir=firmware_dir,
             )
         )
         _started_conversions.add(conversion)
@@ -328,8 +351,9 @@ async def get_or_convert(
             if final_path.exists():
                 _record_served(final_path.parent)
                 return final_path
-            if (final_path.parent / FAILED_FILE).exists():
+            if _failed(final_path.parent, firmware_dir):
                 return None
+            (final_path.parent / FAILED_FILE).unlink(missing_ok=True)
             async with _convert_semaphore:
                 await asyncio.to_thread(
                     shutil.rmtree, final_path.parent / PARTIAL_DIR, True

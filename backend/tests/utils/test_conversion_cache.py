@@ -526,6 +526,45 @@ class TestGetOrConvert:
         assert await_args is not None
         assert await_args.kwargs["firmware_dir"] == firmware_dir
 
+    @pytest.mark.parametrize("key_file", ["seeddb.bin", "aes_keys.txt"])
+    async def test_a_firmware_change_retries_a_failed_conversion(
+        self, cache_root, mocker, tmp_path, key_file
+    ):
+        firmware_dir = tmp_path / "bios"
+        firmware_dir.mkdir()
+        (firmware_dir / "aes_keys.txt").write_bytes(b"old keys")
+        f = _rom_file()
+        final = _final_path(f)
+        marker = final.parent / FAILED_FILE
+        convert_mock = mocker.patch(
+            "utils.conversion_cache.rom_converto_service.convert",
+            side_effect=RomConvertoOperationError("missing keys"),
+        )
+
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) is None
+        )
+        failed_at = time.time() - 10
+        for path in (*firmware_dir.iterdir(), firmware_dir):
+            os.utime(path, (failed_at - 5, failed_at - 5))
+        os.utime(marker, (failed_at, failed_at))
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) is None
+        )
+        convert_mock.assert_awaited_once()
+
+        # A new file changes the folder's mtime; a rewritten one changes only its own.
+        (firmware_dir / key_file).write_bytes(b"new keys")
+
+        async def succeed(op, src, out, firmware_dir=None) -> None:
+            out.write_bytes(b"converted")
+
+        convert_mock.side_effect = succeed
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) == final
+        )
+        assert not marker.exists()
+
 
 class TestOfferedDownloadFormats:
     @staticmethod
