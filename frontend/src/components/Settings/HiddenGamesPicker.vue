@@ -14,10 +14,17 @@ import type { SimpleRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ modelValue: number[] }>();
+const props = defineProps<{
+  modelValue: number[];
+  placeholder?: string;
+  disabled?: boolean;
+}>();
 const emit = defineEmits<{ "update:modelValue": [number[]] }>();
 
 const { t } = useI18n();
+const searchPlaceholder = computed(
+  () => props.placeholder ?? t("settings.hidden-games-search"),
+);
 
 const term = ref<string | null>(null);
 const { input: query, setSearch } = useDebouncedSearch(term);
@@ -117,7 +124,8 @@ function remove(id: number) {
       prefix-label="inline"
       density="compact"
       hide-details
-      :placeholder="t('settings.hidden-games-search')"
+      :disabled="props.disabled"
+      :placeholder="searchPlaceholder"
       @update:model-value="setSearch"
     >
       <template #prefix-label>
@@ -133,6 +141,7 @@ function remove(id: number) {
         <button
           type="button"
           class="r-hgames__row r-hgames__row--add"
+          :disabled="props.disabled"
           @click="add(rom)"
         >
           <span class="r-hgames__thumb">
@@ -155,6 +164,7 @@ function remove(id: number) {
           icon="mdi-close"
           size="small"
           class="r-hgames__remove"
+          :disabled="props.disabled"
           :aria-label="t('common.remove')"
           @click="remove(s.id)"
         />

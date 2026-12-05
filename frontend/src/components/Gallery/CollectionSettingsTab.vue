@@ -32,7 +32,7 @@ import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import CollectionMosaic from "@/components/Collections/CollectionMosaic.vue";
+import CollectionCoverPicker from "@/components/Collections/CollectionCoverPicker.vue";
 import type { Kind as CollectionKind } from "@/components/Collections/CollectionTile.vue";
 import DangerZone from "@/components/shared/DangerZone.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
@@ -98,8 +98,6 @@ const pendingUrlCover = ref<string | null>(null);
 const artworkUrl = useObjectUrl(pendingArtwork);
 const removeCover = ref(false);
 const saving = ref(false);
-
-const fileInputRef = ref<HTMLInputElement | null>(null);
 
 // Ownership / permission gate. Both v1 drawers gate edit / delete on
 // `user_id === auth.user.id && scopes.includes("collections.write")`.
@@ -213,20 +211,10 @@ function openSearchCover() {
   });
 }
 
-function triggerFileInput() {
-  fileInputRef.value?.click();
-}
-
-function onFilePicked(evt: Event) {
-  const input = evt.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+function onFilePicked(file: File) {
   pendingArtwork.value = file;
   pendingUrlCover.value = null;
   removeCover.value = false;
-
-  // Reset the input so re-picking the same file fires `change` again.
-  input.value = "";
 }
 
 function clearArtwork() {
@@ -366,59 +354,16 @@ async function setVisibility(next: boolean) {
     <!-- Cover artwork: regular collections only. Smart collections
          derive their cover from the contained ROMs at runtime, so an
          upload UI here would be misleading. -->
-    <section v-if="kind === 'regular'" class="r-coll-set__section">
-      <header class="r-section-head">
-        <RIcon icon="mdi-image-outline" size="14" />
-        <span>{{ t("collection.cover", "Cover artwork") }}</span>
-      </header>
-      <div class="r-coll-set__cover">
-        <div class="r-coll-set__cover-preview">
-          <img
-            v-if="coverSrc"
-            :src="coverSrc"
-            :alt="collection.name"
-            class="r-coll-set__cover-img"
-          />
-          <CollectionMosaic
-            v-else
-            :covers="mosaicFallback"
-            aspect-ratio="140 / 188"
-          />
-        </div>
-        <div v-if="canEdit" class="r-coll-set__cover-actions">
-          <RButton
-            icon="mdi-image-search-outline"
-            variant="outlined"
-            density="compact"
-            :tooltip="t('rom.search-cover', 'Search cover')"
-            @click="openSearchCover"
-          />
-          <RButton
-            icon="mdi-pencil"
-            variant="outlined"
-            density="compact"
-            :tooltip="t('rom.upload-cover', 'Upload cover')"
-            @click="triggerFileInput"
-          />
-          <RButton
-            icon="mdi-delete"
-            variant="outlined"
-            density="compact"
-            color="danger"
-            :tooltip="t('common.remove', 'Remove')"
-            @click="clearArtwork"
-          />
-          <input
-            ref="fileInputRef"
-            type="file"
-            accept="image/*"
-            class="r-coll-set__file"
-            :aria-label="t('rom.upload-cover', 'Upload cover')"
-            @change="onFilePicked"
-          />
-        </div>
-      </div>
-    </section>
+    <CollectionCoverPicker
+      v-if="kind === 'regular'"
+      :cover-src="coverSrc"
+      :mosaic-covers="mosaicFallback"
+      :alt="collection.name"
+      :disabled="!canEdit"
+      @search="openSearchCover"
+      @upload="onFilePicked"
+      @remove="clearArtwork"
+    />
 
     <!-- Details (edit form): both kinds. -->
     <section class="r-coll-set__section">
@@ -543,43 +488,6 @@ async function setVisibility(next: boolean) {
 </template>
 
 <style scoped>
-/* ── Cover ──────────────────────────────────────────────────────── */
-.r-coll-set__cover {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 14px;
-  background: var(--r-color-bg-elevated);
-  border: 1px solid var(--r-color-border);
-  border-radius: var(--r-radius-md);
-}
-.r-coll-set__cover-preview {
-  width: 140px;
-  height: 188px;
-  flex-shrink: 0;
-  border-radius: var(--r-radius-md);
-  border: 1px solid var(--r-color-border-strong);
-  overflow: hidden;
-  background: var(--r-color-surface);
-}
-.r-coll-set__cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.r-coll-set__cover-actions {
-  display: flex;
-  gap: 4px;
-}
-.r-coll-set__file {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* ── Form ───────────────────────────────────────────────────────── */
 .r-coll-set__form {
   display: flex;

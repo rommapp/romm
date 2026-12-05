@@ -266,8 +266,17 @@ async def add_collection(
                 overwrite=True,
                 url_cover=_added_collection.url_cover,
             )
-    except ValidationError as e:
+    except (HTTPException, ValidationError) as e:
+        db_collection_handler.delete_collection(_added_collection.id)
+        try:
+            await fs_resource_handler.remove_directory(
+                _added_collection.fs_resources_path
+            )
+        except FileNotFoundError:
+            pass
         log.error(f"Invalid cover URL in add_collection: {str(e)}")
+        if isinstance(e, HTTPException):
+            raise
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     _added_collection.path_cover_s = path_cover_s
