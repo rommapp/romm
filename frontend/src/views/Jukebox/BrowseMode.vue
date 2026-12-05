@@ -59,7 +59,7 @@ const {
   input: search,
   setSearch,
   flush: flushSearch,
-} = useDebouncedSearch(searchTerm, 250);
+} = useDebouncedSearch(searchTerm, { delayMs: 250 });
 const entriesPhase = useLoadingPhase(
   loadingEntries,
   () => entriesFailed.value || !entries.value.length,

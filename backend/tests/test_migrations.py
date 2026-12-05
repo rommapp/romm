@@ -566,6 +566,127 @@ def test_the_sibling_groups_revision_reverses_replays_and_backfills(
     assert sorted(row[0] for row in siblings) == sorted([bridge.id, last.id])
 
 
+def test_the_rom_search_text_revision_resumes_from_every_partial_state(
+    platform: Platform,
+):
+    """0164 recovers from a run that died before, during or after its fill."""
+    migration = _load_migration("0164_rom_search_text.py")
+    names = {
+        make_rom(platform, name).id: name
+        for name in ("Alpha One", "Beta Two", "Gamma Three")
+    }
+
+    def mirror(connection: sa.Connection) -> dict[int, str]:
+        rows = connection.execute(sa.text("SELECT rom_id, name FROM rom_search_text"))
+        return dict(rows.all())
+
+    def triggers(connection: sa.Connection) -> set[str]:
+        if is_postgresql(connection):
+            query = (
+                "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal "
+                "AND tgname LIKE 'rom_search_text%'"
+            )
+        else:
+            query = (
+                "SELECT trigger_name FROM information_schema.triggers "
+                "WHERE trigger_schema = database() AND trigger_name LIKE 'rom_search_text%'"
+            )
+        return {row[0] for row in connection.execute(sa.text(query))}
+
+    def drop_triggers(connection: sa.Connection) -> None:
+        suffix = " ON roms" if is_postgresql(connection) else ""
+        for name in (migration._INSERT_TRIGGER, migration._UPDATE_TRIGGER):
+            connection.execute(sa.text(f"DROP TRIGGER IF EXISTS {name}{suffix}"))
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "rom_search_text")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("rom_search_text")
+            assert triggers(connection) == set()
+            migration.downgrade()
+
+            # The run died before creating the table, or never started.
+            migration.upgrade()
+            assert mirror(connection) == names
+            assert len(triggers(connection)) == 2
+
+            # The run died after creating the table, so it is empty and has no triggers.
+            drop_triggers(connection)
+            connection.execute(sa.text("DELETE FROM rom_search_text"))
+            migration.upgrade()
+            assert mirror(connection) == names
+            assert len(triggers(connection)) == 2
+
+            # The run died partway through the fill, so some rows are missing.
+            missing = next(iter(names))
+            connection.execute(
+                sa.text("DELETE FROM rom_search_text WHERE rom_id = :id"),
+                {"id": missing},
+            )
+            migration.upgrade()
+            assert mirror(connection) == names
+
+        # The replayed triggers keep the mirror in step with `roms`.
+        connection.execute(
+            sa.text("UPDATE roms SET name = 'Renamed' WHERE id = :id"), {"id": missing}
+        )
+        assert mirror(connection)[missing] == "Renamed"
+        assert _schema_of(connection, "rom_search_text") == before
+
+
+def test_the_rom_search_text_revision_copies_the_roms_column_collation():
+    migration = _load_migration("0164_rom_search_text.py")
+    postgres = is_postgresql(sync_engine)
+    collations = migration._column_collations
+    types = {
+        "name": ("VARCHAR(350)", "NULL"),
+        "fs_name": ("VARCHAR(450)", "NOT NULL"),
+        "search_titles": ("TEXT", "NULL"),
+    }
+
+    def set_roms_collations(
+        connection: sa.Connection, wanted: dict[str, str | None]
+    ) -> None:
+        # MariaDB requires the columns of one FULLTEXT index to share a collation.
+        if postgres:
+            for column, name in wanted.items():
+                quoted = f'"{name}"' if name else '"default"'
+                column_type = types[column][0]
+                connection.execute(
+                    sa.text(
+                        f"ALTER TABLE roms ALTER COLUMN {column} TYPE {column_type} "
+                        f"COLLATE {quoted}"
+                    )
+                )
+        else:
+            # The collation implies its character set, whichever the server uses.
+            changes = ", ".join(
+                f"MODIFY {column} {types[column][0]} COLLATE {name} {types[column][1]}"
+                for column, name in wanted.items()
+            )
+            connection.execute(sa.text(f"ALTER TABLE roms {changes}"))  # nosec B608
+
+    with sync_engine.begin() as connection:
+        original = collations(connection, "roms")
+        changed = "C" if postgres else "utf8mb4_unicode_ci"
+        if changed in original.values():
+            changed = "POSIX" if postgres else "utf8mb4_general_ci"
+        with Operations.context(MigrationContext.configure(connection)):
+            try:
+                migration.downgrade()
+                set_roms_collations(connection, dict.fromkeys(types, changed))
+                migration.upgrade()
+                assert set(collations(connection, "roms").values()) == {changed}
+                assert collations(connection, "rom_search_text") == collations(
+                    connection, "roms"
+                )
+            finally:
+                migration.downgrade()
+                set_roms_collations(connection, original)
+                migration.upgrade()
+
+
 def test_the_rom_file_title_ids_revision_reverses_and_replays():
     migration = _load_migration("0147_rom_file_title_ids.py")
 

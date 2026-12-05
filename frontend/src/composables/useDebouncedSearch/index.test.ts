@@ -14,9 +14,9 @@ describe("useDebouncedSearch", () => {
     scope.stop();
   });
 
-  function setup(initial: string | null) {
+  function setup(initial: string | null, minLength = 1) {
     const term = ref<string | null>(initial);
-    const search = scope.run(() => useDebouncedSearch(term))!;
+    const search = scope.run(() => useDebouncedSearch(term, { minLength }))!;
     return { term, ...search };
   }
 
@@ -102,5 +102,30 @@ describe("useDebouncedSearch", () => {
 
     expect(term.value).toBe("mario");
     expect(input.value).toBe("mario ");
+  });
+
+  it("does not search for a term shorter than the minimum", () => {
+    const { term, input, setSearch, flush } = setup(null, 2);
+
+    setSearch(" a ");
+    vi.advanceTimersByTime(300);
+    expect(term.value).toBeNull();
+    expect(flush()).toBe(false);
+    expect(input.value).toBe(" a ");
+
+    setSearch("as");
+    vi.advanceTimersByTime(300);
+    expect(term.value).toBe("as");
+  });
+
+  it("clears the term but keeps the box when it drops under the minimum", async () => {
+    const { term, input, setSearch } = setup("as", 2);
+
+    setSearch("a");
+    vi.advanceTimersByTime(300);
+    await nextTick();
+
+    expect(term.value).toBeNull();
+    expect(input.value).toBe("a");
   });
 });
