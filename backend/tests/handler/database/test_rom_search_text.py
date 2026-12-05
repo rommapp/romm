@@ -94,7 +94,7 @@ def test_an_update_that_leaves_the_text_alone_keeps_the_mirror_row(platform: Pla
 @pytest.mark.parametrize(
     "term",
     [
-        # Under the FULLTEXT minimum token size, so these use the mirror.
+        # These are under the FULLTEXT minimum token size, so they use the mirror.
         "c",
         "ch",
         "tr",

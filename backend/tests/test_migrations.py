@@ -648,7 +648,7 @@ def test_the_rom_search_text_revision_copies_the_roms_column_collation():
     def set_roms_collations(
         connection: sa.Connection, wanted: dict[str, str | None]
     ) -> None:
-        # MariaDB wants the columns of one FULLTEXT index to share a collation.
+        # MariaDB requires the columns of one FULLTEXT index to share a collation.
         if postgres:
             for column, name in wanted.items():
                 quoted = f'"{name}"' if name else '"default"'

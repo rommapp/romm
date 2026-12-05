@@ -26,7 +26,7 @@ _NEW_VALUES = ", ".join(f"NEW.{c}" for c in _COLUMNS)
 _INSERT_TRIGGER = "rom_search_text_after_insert"
 _UPDATE_TRIGGER = "rom_search_text_after_update"
 
-# The anti-join keeps the backfill idempotent, and it runs after the triggers exist.
+# The backfill runs after the triggers exist, and the anti-join makes it idempotent.
 _BACKFILL_SQL = (
     f"INSERT INTO rom_search_text (rom_id, {_TARGET_COLUMNS})\n"  # nosec B608
     f"SELECT id, {_TARGET_COLUMNS} FROM roms\n"  # nosec B608
@@ -84,7 +84,7 @@ _POSTGRES_TRIGGERS = {
 
 
 def _column_collations(conn: sa.Connection, table: str) -> dict[str, str | None]:
-    """The collation each mirrored column has on `table`, None for the default."""
+    """Map each mirrored column to its collation on `table`, or None for the default."""
     schema = "current_schema()" if is_postgresql(conn) else "database()"
     rows = conn.execute(
         sa.text(
@@ -99,11 +99,11 @@ def _column_collations(conn: sa.Connection, table: str) -> dict[str, str | None]
 
 def upgrade() -> None:
     conn = op.get_bind()
-    # The mirror must collate like `roms` or it matches other rows. PostgreSQL
-    # reports the database default as no collation, which stays implicit.
+    # The mirror must collate like `roms`, or a search matches different rows.
+    # PostgreSQL reports the database default as no collation, which stays implicit.
     collations = _column_collations(conn, "roms")
 
-    # Every step is guarded so a re-run after a partial failure recovers cleanly.
+    # Every step is guarded, so a re-run after a partial failure can finish.
     op.create_table(
         "rom_search_text",
         sa.Column(
