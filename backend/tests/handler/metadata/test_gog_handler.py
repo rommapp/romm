@@ -734,14 +734,14 @@ async def test_get_matched_rom_by_id_fetches_no_dlcs():
 
 
 @pytest.mark.parametrize(
-    ("media_types", "expected_path"),
+    ("media_types", "records_path"),
     [
         ([MetadataMediaType.LOGO], True),
         ([MetadataMediaType.SCREENSHOT], False),
     ],
 )
 async def test_get_rom_by_id_records_the_logo_when_logos_are_wanted(
-    media_types: list[MetadataMediaType], expected_path: bool
+    media_types: list[MetadataMediaType], records_path: bool
 ):
     handler, _ = _handler()
 
@@ -757,7 +757,7 @@ async def test_get_rom_by_id_records_the_logo_when_logos_are_wanted(
         3, 7, MetadataMediaType.LOGO
     )
     assert metadata.get("logo_path") == (
-        f"{logo_folder}/logo.png" if expected_path else None
+        f"{logo_folder}/logo.png" if records_path else None
     )
 
 

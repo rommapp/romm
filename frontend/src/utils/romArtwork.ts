@@ -49,7 +49,7 @@ type ArtworkDef = Omit<MediaShelfItem, "url"> & {
   isAbsolute?: boolean;
 };
 
-/** The rom's stored logo, from ScreenScraper or else GOG. */
+/** The rom's stored logo, preferring ScreenScraper's over GOG's. */
 export function romLogoPath(
   rom: Pick<DetailedRom, "ss_metadata" | "gog_metadata">,
 ): string | null {

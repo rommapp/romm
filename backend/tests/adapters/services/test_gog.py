@@ -172,7 +172,7 @@ async def test_request_retries_after_rate_limit(session):
     assert session.request.await_count == 2
 
 
-async def test_request_raises_on_a_serverstatus_error(session):
+async def test_request_raises_on_a_server_error(session):
     """An outage raises, so a scan marks GOG inconclusive instead of a miss."""
     session.request.side_effect = status_error(http.HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -208,7 +208,7 @@ async def test_get_game_degrades_when_the_body_is_not_an_object(session):
     assert await GogService().get_game(1308320804) is None
 
 
-async def test_request_raises_on_connectionstatus_error(session):
+async def test_request_raises_on_a_connection_error(session):
     session.request.side_effect = httpx2.ConnectError("refused")
 
     with pytest.raises(HTTPException) as exc_info:
