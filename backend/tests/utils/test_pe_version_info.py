@@ -4,7 +4,13 @@ from pathlib import Path
 import pytest
 from tests.pe_files import pe_file
 
-from utils.pe_version_info import PE32_MAGIC, PE32_PLUS_MAGIC, read_version_strings
+from utils.pe_version_info import (
+    PE32_MAGIC,
+    PE32_PLUS_MAGIC,
+    RT_RCDATA,
+    read_resource,
+    read_version_strings,
+)
 
 GOG_STRINGS = {
     "CompanyName": "GOG.com",
@@ -100,3 +106,37 @@ def test_returns_nothing_for_files_without_a_version_resource(
 
 def test_returns_nothing_for_a_missing_file(tmp_path: Path):
     assert read_version_strings(tmp_path / "missing.exe") == {}
+
+
+class TestReadResource:
+    def test_reads_a_resource_by_type_and_name(self, tmp_path: Path):
+        path = _write(
+            tmp_path,
+            pe_file(GOG_STRINGS, extra_resources=[(RT_RCDATA, 11111, b"table")]),
+        )
+
+        assert read_resource(path, RT_RCDATA, 11111, 64) == b"table"
+
+    def test_returns_none_for_another_name(self, tmp_path: Path):
+        path = _write(
+            tmp_path,
+            pe_file(GOG_STRINGS, extra_resources=[(RT_RCDATA, 22222, b"table")]),
+        )
+
+        assert read_resource(path, RT_RCDATA, 11111, 64) is None
+
+    def test_returns_none_for_a_resource_over_the_size_cap(self, tmp_path: Path):
+        path = _write(
+            tmp_path,
+            pe_file(GOG_STRINGS, extra_resources=[(RT_RCDATA, 11111, b"x" * 128)]),
+        )
+
+        assert read_resource(path, RT_RCDATA, 11111, 64) is None
+
+    def test_keeps_reading_version_strings_beside_other_resources(self, tmp_path: Path):
+        path = _write(
+            tmp_path,
+            pe_file(GOG_STRINGS, extra_resources=[(RT_RCDATA, 11111, b"table")]),
+        )
+
+        assert read_version_strings(path) == GOG_STRINGS

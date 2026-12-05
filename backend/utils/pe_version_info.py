@@ -1,6 +1,6 @@
-"""Read the string table of a Windows executable's version resource.
+"""Read resources out of a Windows executable, such as its version strings.
 
-Only the headers and the version block are read, so file size does not matter.
+Only the headers and the resource asked for are read, so file size does not matter.
 """
 
 import struct
@@ -10,6 +10,7 @@ from typing import BinaryIO, Final
 # The PE format caps a file at 96 sections.
 _MAX_SECTIONS: Final[int] = 96
 RESOURCE_DIRECTORY_INDEX: Final[int] = 2
+RT_RCDATA: Final[int] = 10
 RT_VERSION: Final[int] = 16
 PE32_MAGIC: Final[int] = 0x10B
 PE32_PLUS_MAGIC: Final[int] = 0x20B
@@ -72,7 +73,10 @@ def _resource_section(fh: BinaryIO) -> tuple[int, int, int]:
     raise _MalformedPE("resource directory outside every section")
 
 
-def _version_block(fh: BinaryIO) -> bytes:
+def _resource_data(
+    fh: BinaryIO, resource_type: int, resource_name: int | None, max_size: int
+) -> bytes:
+    """The data of a resource, in its first language, by type and name ID."""
     resource_rva, section_rva, section_offset = _resource_section(fh)
 
     def offset_of(rva: int) -> int:
@@ -87,21 +91,43 @@ def _version_block(fh: BinaryIO) -> bytes:
         for name, target in struct.iter_unpack("<II", entries):
             if wanted_id is None or (not name & HIGH_BIT and name == wanted_id):
                 return int(target)
-        raise _MalformedPE("no version resource")
+        raise _MalformedPE("no such resource")
 
     # Type, then name, then language: the first two levels point at directories.
-    entry = first_entry(0, RT_VERSION)
-    for _ in range(2):
+    entry = first_entry(0, resource_type)
+    for wanted_id in (resource_name, None):
         if not entry & HIGH_BIT:
             raise _MalformedPE("resource tree too shallow")
-        entry = first_entry(entry & ~HIGH_BIT)
+        entry = first_entry(entry & ~HIGH_BIT, wanted_id)
     if entry & HIGH_BIT:
         raise _MalformedPE("resource tree too deep")
 
     data_rva, data_size = struct.unpack("<II", _read(fh, root + entry, 8))
-    if data_size > _MAX_VERSION_BLOCK_SIZE:
-        raise _MalformedPE("version block too large")
+    if data_size > max_size:
+        raise _MalformedPE("resource too large")
     return _read(fh, offset_of(data_rva), data_size)
+
+
+def read_resource(
+    path: Path, resource_type: int, resource_name: int, max_size: int
+) -> bytes | None:
+    """The data of one of an executable's resources.
+
+    Args:
+        path: The executable to read.
+        resource_type: The resource type ID, such as RT_RCDATA.
+        resource_name: The resource's numeric name.
+        max_size: The largest resource returned.
+
+    Returns:
+        The resource's data, or None when the file is not a PE executable, has no
+        such resource, or the resource is larger than `max_size`.
+    """
+    try:
+        with path.open("rb") as fh:
+            return _resource_data(fh, resource_type, resource_name, max_size)
+    except (_MalformedPE, struct.error, OSError):
+        return None
 
 
 def _align(offset: int) -> int:
@@ -178,7 +204,7 @@ def read_version_strings(path: Path) -> dict[str, str]:
     """
     try:
         with path.open("rb") as fh:
-            block = _version_block(fh)
+            block = _resource_data(fh, RT_VERSION, None, _MAX_VERSION_BLOCK_SIZE)
         return _parse_strings(block)
     except (_MalformedPE, struct.error, OSError):
         return {}

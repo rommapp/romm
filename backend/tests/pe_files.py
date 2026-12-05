@@ -2,6 +2,7 @@
 for real installers in tests."""
 
 import struct
+from collections.abc import Sequence
 
 from utils.pe_version_info import (
     HIGH_BIT,
@@ -60,29 +61,44 @@ def version_block(*tables: dict[str, str]) -> bytes:
 
 
 def _resource_section(
-    resource_type: int, data: bytes, declared_size: int | None = None
+    resources: Sequence[tuple[int, int, bytes, int | None]],
 ) -> bytes:
-    """A three-level resource tree (type, name, language) over one data entry."""
+    """A three-level resource tree (type, name, language), one data entry per
+    resource of (type ID, name ID, data, declared size)."""
 
-    def directory(entry_id: int, target: int) -> bytes:
-        return struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1) + struct.pack(
-            "<II", entry_id, target
+    def directory(entries: Sequence[tuple[int, int]]) -> bytes:
+        return struct.pack("<IIHHHH", 0, 0, 0, 0, 0, len(entries)) + b"".join(
+            struct.pack("<II", entry_id, target) for entry_id, target in entries
         )
 
-    name_dir, language_dir, data_entry = 24, 48, 72
-    return (
-        directory(resource_type, HIGH_BIT | name_dir)
-        + directory(1, HIGH_BIT | language_dir)
-        + directory(_LANGUAGE_EN_US, data_entry)
-        + struct.pack(
-            "<IIII",
-            _SECTION_RVA + data_entry + 16,
-            len(data) if declared_size is None else declared_size,
-            0,
-            0,
-        )
-        + data
+    resources = sorted(resources, key=lambda resource: resource[:2])
+    # Root, then per resource a name directory, a language directory and a data entry.
+    subtree_size = 24 + 24 + 16
+    root_size = 16 + 8 * len(resources)
+    data_start = root_size + subtree_size * len(resources)
+    root = directory(
+        [
+            (resource_type, HIGH_BIT | (root_size + subtree_size * index))
+            for index, (resource_type, *_) in enumerate(resources)
+        ]
     )
+    subtrees = b""
+    blobs = b""
+    for index, (_, name, data, declared_size) in enumerate(resources):
+        base = root_size + subtree_size * index
+        subtrees += (
+            directory([(name, HIGH_BIT | (base + 24))])
+            + directory([(_LANGUAGE_EN_US, base + 48)])
+            + struct.pack(
+                "<IIII",
+                _SECTION_RVA + data_start + len(blobs),
+                len(data) if declared_size is None else declared_size,
+                0,
+                0,
+            )
+        )
+        blobs += _pad4(data)
+    return root + subtrees + blobs
 
 
 def pe_file(
@@ -94,6 +110,7 @@ def pe_file(
     with_resources: bool = True,
     trailing_bytes: int = 0,
     declared_size: int | None = None,
+    extra_resources: Sequence[tuple[int, int, bytes]] = (),
 ) -> bytes:
     """A PE executable whose only section holds a version resource.
 
@@ -105,10 +122,16 @@ def pe_file(
         with_resources: If False, the resource directory is left empty.
         trailing_bytes: Zero bytes appended, standing in for an installer's payload.
         declared_size: The size the data entry claims, instead of the block's own.
+        extra_resources: Further resources, as (type ID, name ID, data).
     """
     block = version_block(strings or {}, *extra_tables)
     section = (
-        _resource_section(resource_type, block, declared_size)
+        _resource_section(
+            [
+                (resource_type, 1, block, declared_size),
+                *((kind, name, data, None) for kind, name, data in extra_resources),
+            ]
+        )
         if with_resources
         else b""
     )

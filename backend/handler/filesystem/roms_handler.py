@@ -74,8 +74,10 @@ from utils.filesystem import (
 from utils.hashing import crc32_to_hex
 from utils.installer_metadata import (
     XarDistribution,
+    find_in_inno_setup_header,
     read_makeself_label,
     read_xar_distribution,
+    read_zip_member_names,
 )
 from utils.pe_version_info import read_version_strings
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -1566,6 +1568,26 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "sh":
             return None
         return read_makeself_label(self.validate_path(rom_file.full_path))
+
+    def find_in_installer_header(
+        self, rom_file: RomFile, pattern: re.Pattern[bytes]
+    ) -> set[bytes]:
+        """Search the file list of an Inno Setup `.exe` installer for `pattern`.
+
+        Returns:
+            The first group of each match, or an empty set.
+        """
+        if rom_file.file_extension.lower() != "exe":
+            return set()
+        return find_in_inno_setup_header(
+            self.validate_path(rom_file.full_path), pattern
+        )
+
+    def read_shell_installer_member_names(self, rom_file: RomFile) -> list[str]:
+        """Return the files a Makeself `.sh` installer's zip payload holds, or []."""
+        if rom_file.file_extension.lower() != "sh":
+            return []
+        return read_zip_member_names(self.validate_path(rom_file.full_path))
 
     def read_package_distribution(self, rom_file: RomFile) -> XarDistribution | None:
         """Return the title and package IDs of a macOS `.pkg` installer, or None."""
