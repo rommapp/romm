@@ -75,7 +75,7 @@ stay attributable.
 
 1. **`security-audit`** over `$RANGE`. Read-only. Stop on a `malicious`
    verdict; `needs attention` is a finding for step 2, not a stop.
-2. **`code-review` at `xhigh` with `--fix`**, targeting the resolved target
+2. **`code-review` at `high` with `--fix`**, targeting the resolved target
    rather than "the current diff", so it sees the whole change.
 3. **`simplify`**, so it can simplify the correctness fixes too.
 4. **`review-polish`**: §A to §D shape the code, and the §E verification gate
