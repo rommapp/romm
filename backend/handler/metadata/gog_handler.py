@@ -76,7 +76,7 @@ GOG_INNO_SETUP_ID: Final = re.compile(
 GOG_DLC_PRODUCT_TYPE: Final[str] = "DLC"
 
 # Offline installers: setup_<slug>_<version>.exe, [gog_]<slug>_<version>.sh and
-# [dlc_]<slug>_<lang>_<version>.pkg; split parts (-1.bin) and patch_ files don't match.
+# <slug>_<lang>_<version>.pkg, dlc_ before a DLC's; split parts and patch_ files don't.
 GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
 GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^(?:gog_)?(.+)\.sh$", re.IGNORECASE)
 GOG_LEGACY_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_.+\.sh$", re.IGNORECASE)

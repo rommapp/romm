@@ -64,7 +64,7 @@ _INLINE_TAGS: Final = frozenset(
     }
 )
 _CELL_TAGS: Final = frozenset({"td", "th"})
-# Media elements, whose content is the text a browser shows when it can't play them.
+# A media element's content is fallback text for a browser that can't play it.
 _MEDIA_TAGS: Final = frozenset({"audio", "object", "video"})
 _SKIP_CONTENT_TAGS: Final = frozenset({"iframe", "script", "style"}) | _MEDIA_TAGS
 _KNOWN_TAGS: Final = (
