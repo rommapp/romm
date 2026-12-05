@@ -801,19 +801,20 @@ class DBCollectionsHandler(DBBaseHandler):
         small = [r.path_cover_s for r in ordered if r.path_cover_s]
         large = [r.path_cover_l for r in ordered if r.path_cover_l]
 
-        def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
-            # One capped query, however few members past the head have covers.
-            query = self._smart_collection_members_query(
-                smart_collection, user_id=user_id, session=session
-            )
-            paths = session.scalars(
-                query.with_only_columns(cover)
-                .where(cover != "", *visibility.clauses())
-                .limit(MAX_COLLECTION_COVERS)
-            ).all()
-            return [path for path in paths if path]
-
         if len(rom_ids) > len(head):
+            criteria = self._smart_collection_members_query(
+                smart_collection, user_id=user_id, session=session
+            ).where(*visibility.clauses())
+
+            def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
+                # One capped query, however few members past the head have covers.
+                paths = session.scalars(
+                    criteria.with_only_columns(cover)
+                    .where(cover != "")
+                    .limit(MAX_COLLECTION_COVERS)
+                ).all()
+                return [path for path in paths if path]
+
             if len(small) < MAX_COLLECTION_COVERS:
                 small = first_covers(Rom.path_cover_s)
             if len(large) < MAX_COLLECTION_COVERS:
