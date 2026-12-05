@@ -63,7 +63,7 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
-    # Plain attributes filled by the collections list; when unset, the
+    # Plain attributes set by get_collections. When they are None, the
     # properties below read `roms`.
     loaded_rom_ids: list[int] | None = None
     loaded_covers_small: list[str] | None = None

@@ -141,11 +141,11 @@ class DBCollectionsHandler(DBBaseHandler):
         user_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Collection]:
-        """The collections, each with its member ids and a few visible covers.
+        """Return the collections with their member ids and capped visible covers.
 
         Args:
-            user_id: When given, only this user's collections and public ones.
-            visibility: Which ROMs may supply a cover.
+            user_id: If given, return only this user's collections and public ones.
+            visibility: Limits which ROMs can supply a cover.
         """
         query = self._collections_query(updated_after=updated_after)
         if user_id is not None:
@@ -166,8 +166,8 @@ class DBCollectionsHandler(DBBaseHandler):
         if not collections:
             return
 
-        # Each size takes its own first covers, so members with only one size
-        # never crowd the other list out of its cap.
+        # Small and large covers are capped separately, so members that have
+        # only one size don't use up the other size's slots.
         def covers_select(
             collection_id: int, size: str, cover: InstrumentedAttribute[str | None]
         ) -> Select[*tuple[Any, ...]]:
