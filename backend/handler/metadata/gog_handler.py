@@ -84,6 +84,20 @@ _EDITION_SUFFIX: Final = re.compile(
 # Installers drop apostrophes that store titles keep ("Dragons Dogma").
 _APOSTROPHES: Final = re.compile(r"['’]")
 _TRADEMARK_SIGNS: Final = re.compile(r"\s*[™®©]")
+# Installer and store titles disagree on a trailing year, language or alias
+# ("Beneath a Steel Sky (1994)", "Fantasy General (German)"), on numerals
+# ("Syberia 2", "Syberia II"), on "+" against "and", and on a possessive 's.
+_TRAILING_PARENTHETICAL: Final = re.compile(r"\s*\([^()]*\)\s*$")
+_POSSESSIVE: Final = re.compile(r"['’]s\b", re.IGNORECASE)
+_AMPERSAND_OR_PLUS: Final = re.compile(r"\s+[&+]\s+")
+# "I" is left alone: it is also a word.
+_ROMAN_NUMERALS: Final[dict[str, str]] = {
+    roman: str(value)
+    for value, roman in enumerate(
+        "ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split(),
+        start=2,
+    )
+}
 _IMAGE_FORMATTER: Final = "_{formatter}"
 
 # GOG feature IDs mapped onto the game-mode vocabulary the other providers use.
@@ -147,6 +161,12 @@ class _Installer(TypedDict):
 
 def _clean_title(title: str) -> str:
     return _TRADEMARK_SIGNS.sub("", title).strip()
+
+
+def _without_trailing_brackets(title: str) -> str:
+    while (stripped := _TRAILING_PARENTHETICAL.sub("", title)) != title:
+        title = stripped
+    return title
 
 
 def _full_size_image(url: str) -> str:
@@ -353,7 +373,12 @@ class GogHandler(MetadataHandler):
         # Every title is checked against every installer, since a DLC installer
         # can sit beside the base game's.
         titles = dict.fromkeys(
-            [product_name for _, product_name in installers]
+            [
+                title
+                for _, product_name in installers
+                # Catalog search misses "Fantasy General (German)".
+                for title in (product_name, _without_trailing_brackets(product_name))
+            ]
             + [
                 _clean_title(fs_rom_handler.get_file_name_with_no_tags(name))
                 for name in (fs_name, *fs_rom_handler.get_title_file_names(fs_name))
@@ -591,9 +616,18 @@ class GogHandler(MetadataHandler):
         """A title normalized for comparison against store titles."""
         return self.normalize_search_term(_APOSTROPHES.sub("", title))
 
+    def _loose_key(self, title: str) -> str:
+        """A title key that also ignores trailing brackets, numeral style, "+"
+        against "and", and possessives."""
+        title = _without_trailing_brackets(_TRADEMARK_SIGNS.sub("", title))
+        title = _AMPERSAND_OR_PLUS.sub(" and ", _POSSESSIVE.sub("", title))
+        return " ".join(
+            _ROMAN_NUMERALS.get(word, word) for word in self._title_key(title).split()
+        )
+
     def _edition_title(self, title: str) -> str:
-        """A normalized title with its trailing edition words removed."""
-        title = self._title_key(title)
+        """A loose title key with its trailing edition words removed."""
+        title = self._loose_key(title)
         while (stripped := _EDITION_SUFFIX.sub("", title)) != title:
             title = stripped
         return title
@@ -604,7 +638,9 @@ class GogHandler(MetadataHandler):
         installer_stem: str,
         products: list[GogCatalogProduct],
     ) -> GogCatalogProduct | None:
-        """Return the product whose exact title, installer slug or edition-free title matches."""
+        """Return the product whose title or installer slug matches, trying the
+        exact title, the slug, the loose title, the edition-free title, then the
+        one product whose title on either side of its colon matches."""
         # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
         title_key = self._title_key(title)
         for product in products:
@@ -619,15 +655,27 @@ class GogHandler(MetadataHandler):
         if slug_matches:
             return max(slug_matches, key=lambda product: len(product["slug"]))
 
+        loose_key = self._loose_key(title)
+        for product in products:
+            if self._loose_key(product["title"]) == loose_key:
+                return product
+
         edition_title = self._edition_title(title)
-        return next(
-            (
-                product
-                for product in products
-                if self._edition_title(product["title"]) == edition_title
-            ),
-            None,
-        )
+        for product in products:
+            if self._edition_title(product["title"]) == edition_title:
+                return product
+
+        # Older installers drop the subtitle ("Ultima IV" for "Ultima IV: Quest of
+        # the Avatar") or the series ("Demon Stone" for "Forgotten Realms: Demon
+        # Stone"); two products sharing that part make it ambiguous.
+        part_matches = [
+            product
+            for product in products
+            if ":" in product["title"]
+            and loose_key
+            in {self._loose_key(part) for part in product["title"].split(":", 1)}
+        ]
+        return part_matches[0] if len(part_matches) == 1 else None
 
     def _build_rom(self, game: GogGame, release: GogGamesdbRelease | None) -> GogRom:
         product = game["_embedded"]["product"]

@@ -187,6 +187,50 @@ class TestSlugStartsInstaller:
         assert not _slug_starts_installer(slug, stem)
 
 
+class TestPickProduct:
+    @pytest.mark.parametrize(
+        ("title", "store_title"),
+        [
+            ("Beneath a Steel Sky", "Beneath a Steel Sky (1994)"),
+            ("Fantasy General (German)", "Fantasy General"),
+            ("Syberia 2", "Syberia II"),
+            ("Ultima™ 9 - Ascension", "Ultima™ IX: Ascension"),
+            ("Alan Wake American Nightmare", "Alan Wake's American Nightmare"),
+            ("Zeus and Poseidon", "Zeus + Poseidon (Acropolis)"),
+            ("Jotun", "Jotun: Valhalla Edition"),
+            ("Ultima IV™", "Ultima™ IV: Quest of the Avatar"),
+            ("Demon Stone", "Forgotten Realms: Demon Stone"),
+        ],
+    )
+    def test_matches_a_store_title_written_another_way(
+        self, title: str, store_title: str
+    ):
+        product = _product("1", store_title, "unrelated_slug")
+
+        assert GogHandler()._pick_product(title, "no_slug_1_0", [product]) == product
+
+    def test_prefers_the_exact_title_over_a_looser_one(self):
+        doom_1993 = _product("1", "DOOM (1993)", "doom_1993")
+        doom = _product("2", "DOOM", "doom_2016")
+
+        picked = GogHandler()._pick_product("DOOM", "no_slug_1_0", [doom_1993, doom])
+
+        assert picked == doom
+
+    def test_rejects_a_series_shared_by_two_products(self):
+        products = [
+            _product("1", "Fallout: New Vegas", "fallout_new_vegas"),
+            _product("2", "Fallout: A Post Nuclear Role Playing Game", "fallout"),
+        ]
+
+        assert GogHandler()._pick_product("Fallout", "no_slug_1_0", products) is None
+
+    def test_keeps_numerals_that_name_another_game(self):
+        product = _product("1", "Syberia II", "syberia_2")
+
+        assert GogHandler()._pick_product("Syberia", "no_slug_1_0", [product]) is None
+
+
 class TestExtractMetadata:
     def test_shapes_shared_keys(self):
         metadata = extract_gog_metadata(DUNGEON_KEEPER_2)
@@ -460,6 +504,24 @@ async def test_get_rom_reads_the_title_of_a_linux_installer(library: Path):
     rom = await handler.get_rom(ROM, "DK2", [installer])
 
     assert service.search_products.await_args_list[0].args[0] == "Dungeon Keeper 2"
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_an_installer_title_without_its_language(
+    library: Path,
+):
+    handler, service = _handler()
+    service.search_products.side_effect = [[], [DK2_PRODUCT]]
+    installer = _write_file(
+        library,
+        "dungeon_keeper_2_german_1_7_77777.sh",
+        makeself_script(f"Dungeon Keeper 2 (German){GOG_LINUX_LABEL_SUFFIX}"),
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    searched = [call.args[0] for call in service.search_products.await_args_list]
+    assert searched == ["Dungeon Keeper 2 (German)", "Dungeon Keeper 2"]
     assert rom["gog_id"] == 1207658934
 
 
