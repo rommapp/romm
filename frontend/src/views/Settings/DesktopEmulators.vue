@@ -110,7 +110,9 @@ const rows = computed<Row[]>(() => {
   return filledPlatforms.value.flatMap((platform) => {
     const slug = platform.slug.toLowerCase();
     const answer = answers[slug];
-    return answer ? [{ slug, name: platform.display_name, overview: answer }] : [];
+    return answer
+      ? [{ slug, name: platform.display_name, overview: answer }]
+      : [];
   });
 });
 
@@ -188,7 +190,9 @@ function itemsFor(row: Row): SelectItem[] {
 
 /** A row in the config file leaves nothing to choose. */
 function isLocked(row: Row): boolean {
-  return row.overview.source === "config-row" && row.overview.options.length === 0;
+  return (
+    row.overview.source === "config-row" && row.overview.options.length === 0
+  );
 }
 
 function valueFor(row: Row): string {
@@ -203,7 +207,8 @@ function explanationFor(row: Row): string {
 async function onPick(row: Row, value: string | undefined): Promise<void> {
   if (!value || value === valueFor(row)) return;
   const option = row.overview.options.find((entry) => entry.id === value);
-  const choice = value === AUTO ? null : option ? choiceForOption(option) : null;
+  const choice =
+    value === AUTO ? null : option ? choiceForOption(option) : null;
   if (value !== AUTO && !choice) return;
 
   saving.value = row.slug;
@@ -243,7 +248,8 @@ async function onOpenConfig(): Promise<void> {
 }
 
 function howKey(emulator: EmulatorStatus): string | null {
-  if (emulator.how === "folder") return "settings.desktop-emulators-found-folder";
+  if (emulator.how === "folder")
+    return "settings.desktop-emulators-found-folder";
   if (emulator.how === "standard")
     return "settings.desktop-emulators-found-standard";
   return null;
@@ -313,7 +319,9 @@ function howKey(emulator: EmulatorStatus): string | null {
             {{ emulator.path }}
           </span>
           <span
-            v-if="emulator.id === 'retroarch' && emulator.coreCount !== undefined"
+            v-if="
+              emulator.id === 'retroarch' && emulator.coreCount !== undefined
+            "
             class="r-emulators__meta"
           >
             {{
@@ -322,12 +330,11 @@ function howKey(emulator: EmulatorStatus): string | null {
               })
             }}
           </span>
-          <div v-if="emulator.id === 'retroarch'" class="r-emulators__card-actions">
-            <RButton
-              variant="outlined"
-              size="small"
-              @click="onLocateRetroArch"
-            >
+          <div
+            v-if="emulator.id === 'retroarch'"
+            class="r-emulators__card-actions"
+          >
+            <RButton variant="outlined" size="small" @click="onLocateRetroArch">
               {{ t("settings.desktop-emulators-locate-retroarch") }}
             </RButton>
           </div>
@@ -393,10 +400,7 @@ function howKey(emulator: EmulatorStatus): string | null {
           </div>
         </template>
         <template #cell.status="{ row }">
-          <RChip
-            size="small"
-            :color="statusOf((row as Row).overview).tone"
-          >
+          <RChip size="small" :color="statusOf((row as Row).overview).tone">
             {{ t(statusOf((row as Row).overview).key) }}
           </RChip>
         </template>

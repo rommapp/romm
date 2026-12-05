@@ -370,7 +370,9 @@ describe("emulator settings", () => {
     expect(save).toHaveBeenLastCalledWith("snes", null);
 
     installBridge({
-      setPlatformEmulator: vi.fn().mockRejectedValue({ code: "invalid-request" }),
+      setPlatformEmulator: vi
+        .fn()
+        .mockRejectedValue({ code: "invalid-request" }),
     });
     expect(await setPlatformEmulator("snes", null)).toBe(false);
   });

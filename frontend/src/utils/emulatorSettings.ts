@@ -5,7 +5,6 @@
 // picked. Its own `why` sentence is English and meant for logs, so the page
 // builds the sentence it shows here, as a locale key and its parameters, and the
 // view runs it through vue-i18n.
-
 import type {
   EmulatorOption,
   PlatformEmulatorChoice,
