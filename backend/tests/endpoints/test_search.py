@@ -303,6 +303,7 @@ def test_cover_search_needs_one_cover_provider(client, access_token):
     with (
         patch("endpoints.search.meta_sgdb_handler.is_enabled", return_value=False),
         patch("endpoints.search.meta_steam_handler.is_enabled", return_value=False),
+        patch("endpoints.search.meta_gog_handler.is_enabled", return_value=False),
     ):
         response = client.get(
             "/api/search/cover?search_term=Blur",
