@@ -1,7 +1,10 @@
 """The rom_search_text mirror that short search terms are matched against."""
 
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import and_, select, text
+from sqlalchemy.engine import Dialect
 from tests.conftest import session as session_factory
 from tests.factories import make_esrb_rated_rom, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
@@ -66,13 +69,26 @@ def test_a_rename_the_collation_treats_as_equal_still_reaches_the_mirror(
     assert _mirror_rows()[rom.id][0] == "Strasse"
 
 
+def _mirror_updated_at(rom_id: int) -> datetime:
+    with session_factory() as session:
+        return session.scalars(
+            select(RomSearchText.updated_at).where(RomSearchText.rom_id == rom_id)
+        ).one()
+
+
 def test_an_update_that_leaves_the_text_alone_keeps_the_mirror_row(platform: Platform):
     rom = make_rom(platform, "Chrono Trigger")
-    before = _mirror_rows()[rom.id]
+    # A rewrite would move the mirror row's timestamp off this marker.
+    with session_factory.begin() as session:
+        session.execute(
+            text("UPDATE rom_search_text SET updated_at = :marked WHERE rom_id = :id"),
+            {"marked": datetime(2000, 1, 1, tzinfo=timezone.utc), "id": rom.id},
+        )
+    before = _mirror_rows()[rom.id], _mirror_updated_at(rom.id)
 
     db_rom_handler.update_rom(rom.id, {"igdb_id": 1234})
 
-    assert _mirror_rows()[rom.id] == before
+    assert (_mirror_rows()[rom.id], _mirror_updated_at(rom.id)) == before
 
 
 @pytest.mark.parametrize(
@@ -131,11 +147,28 @@ def test_every_word_of_a_short_term_must_match(platform: Platform):
 
 
 @pytest.mark.parametrize("dialect", [MARIADB_DIALECT, POSTGRESQL_DIALECT])
-def test_the_match_reads_the_mirror_the_same_way_on_every_engine(dialect):
+def test_the_match_reads_the_mirror_the_same_way_on_every_engine(dialect: Dialect):
     sql = compile_sql(_mirror_name_like(["a"]), dialect)
 
     assert "rom_search_text" in sql
     assert "LIMIT" not in sql.upper()
+
+
+@pytest.mark.parametrize(
+    ("term", "dialect", "uses_mirror"),
+    [
+        ("the", MARIADB_DIALECT, True),
+        ("the", POSTGRESQL_DIALECT, False),
+        ("as", POSTGRESQL_DIALECT, True),
+        ("the as", POSTGRESQL_DIALECT, False),
+    ],
+)
+def test_postgresql_leaves_words_a_trigram_index_serves_on_roms(
+    term: str, dialect: Dialect, uses_mirror: bool
+):
+    (condition,) = db_rom_handler._build_name_conditions([term])
+
+    assert ("rom_search_text" in compile_sql(condition, dialect)) is uses_mirror
 
 
 def _visible_search_ids(term: str, visibility: RomVisibilityFilter) -> list[int]:
@@ -233,10 +266,11 @@ def test_the_mirror_returns_the_same_ordered_ids_as_matching_roms_directly(
 
 
 @pytest.mark.parametrize("column", ["name", "fs_name", "search_titles"])
-def test_the_mirror_columns_collate_like_the_roms_columns(column: str):
+def test_the_mirror_columns_match_the_roms_columns(column: str):
     schema = "database()" if _is_mysql_family() else "current_schema()"
     sql = text(
-        "SELECT character_set_name, collation_name FROM information_schema.columns "  # nosec B608
+        "SELECT data_type, character_maximum_length, character_set_name, "  # nosec B608
+        "collation_name FROM information_schema.columns "
         f"WHERE table_schema = {schema} AND table_name = :table AND column_name = :column"
     )
     with session_factory() as session:

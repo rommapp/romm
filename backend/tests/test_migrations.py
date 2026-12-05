@@ -606,19 +606,19 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
             assert triggers(connection) == set()
             migration.downgrade()
 
-            # Died before the table, or never started.
+            # The run died before creating the table, or never started.
             migration.upgrade()
             assert mirror(connection) == names
             assert len(triggers(connection)) == 2
 
-            # Died after creating the table: empty, no triggers.
+            # The run died after creating the table, so it is empty and has no triggers.
             drop_triggers(connection)
             connection.execute(sa.text("DELETE FROM rom_search_text"))
             migration.upgrade()
             assert mirror(connection) == names
             assert len(triggers(connection)) == 2
 
-            # Died partway through the fill: triggers exist, some rows missing.
+            # The run died partway through the fill, so some rows are missing.
             missing = next(iter(names))
             connection.execute(
                 sa.text("DELETE FROM rom_search_text WHERE rom_id = :id"),
@@ -683,9 +683,9 @@ def test_the_rom_search_text_revision_copies_the_roms_column_collation():
         if changed in original.values():
             changed = "POSIX" if postgres else "utf8mb4_general_ci"
         with Operations.context(MigrationContext.configure(connection)):
-            migration.downgrade()
-            set_roms_collations(connection, dict.fromkeys(types, changed))
             try:
+                migration.downgrade()
+                set_roms_collations(connection, dict.fromkeys(types, changed))
                 migration.upgrade()
                 assert set(collations(connection, "roms").values()) == {changed}
                 assert collations(connection, "rom_search_text") == collations(

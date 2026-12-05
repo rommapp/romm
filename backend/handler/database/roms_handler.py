@@ -268,11 +268,13 @@ ROM_SEARCH_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
 )
 
 
-def _name_like(word: str) -> ColumnElement[bool]:
-    return or_(
-        *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
-    )
+def _name_like(
+    word: str, columns: Sequence[QueryableAttribute[Any]] = ROM_SEARCH_COLUMNS
+) -> ColumnElement[bool]:
+    return or_(*(column.icontains(word, autoescape=True) for column in columns))
 
+
+TRIGRAM_MIN_LENGTH = 3
 
 ROM_SEARCH_TEXT_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
     getattr(RomSearchText, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
@@ -280,18 +282,8 @@ ROM_SEARCH_TEXT_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
 
 
 def _mirror_name_like(words: Sequence[str]) -> ColumnElement[bool]:
-    """Whether `roms.id` is among the mirror rows where every word matches the text."""
-    every_word = and_(
-        *(
-            or_(
-                *(
-                    column.icontains(word, autoescape=True)
-                    for column in ROM_SEARCH_TEXT_COLUMNS
-                )
-            )
-            for word in words
-        )
-    )
+    """Whether the ROM has a `rom_search_text` row whose text contains every word."""
+    every_word = and_(*(_name_like(word, ROM_SEARCH_TEXT_COLUMNS) for word in words))
     return Rom.id.in_(select(RomSearchText.rom_id).where(every_word))
 
 
@@ -1402,7 +1394,18 @@ class DBRomsHandler(DBBaseHandler):
                 split_fulltext_words(words, settings) if settings else ([], words)
             )
             if not indexed:
-                conditions.append(_mirror_name_like(words))
+                # A trigram index serves an ILIKE word of 3+ characters, which
+                # the mirror has no index for.
+                conditions.append(
+                    DialectCase(
+                        postgresql=(
+                            like
+                            if any(len(word) >= TRIGRAM_MIN_LENGTH for word in words)
+                            else _mirror_name_like(words)
+                        ),
+                        mysql=_mirror_name_like(words),
+                    )
+                )
                 continue
             # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
             # FULLTEXT drives the query and LIKE checks the words it can't hold.

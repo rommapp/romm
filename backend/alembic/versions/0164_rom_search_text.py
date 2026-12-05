@@ -27,7 +27,9 @@ _TARGET_COLUMNS = ", ".join(_COLUMNS)
 _BACKFILL_SQL = (
     f"INSERT INTO rom_search_text (rom_id, {_TARGET_COLUMNS})\n"  # nosec B608
     f"SELECT id, {_TARGET_COLUMNS} FROM roms\n"  # nosec B608
-    "WHERE id NOT IN (SELECT rom_id FROM rom_search_text)"
+    "WHERE NOT EXISTS (\n"
+    "    SELECT 1 FROM rom_search_text WHERE rom_search_text.rom_id = roms.id\n"
+    ")"
 )
 
 _MYSQL_UPSERT = (
@@ -38,9 +40,11 @@ _MYSQL_UPSERT = (
     + ",\nupdated_at = CURRENT_TIMESTAMP"
 )
 
-# BINARY compares bytes, so a change the column collation treats as equal
+# A byte comparison, so a change the column collation treats as equal
 # (`Straße` to `Strasse`) still reaches the mirror.
-_MYSQL_UNCHANGED = " AND ".join(f"BINARY OLD.{c} <=> BINARY NEW.{c}" for c in _COLUMNS)
+_MYSQL_UNCHANGED = " AND ".join(
+    f"CAST(OLD.{c} AS BINARY) <=> CAST(NEW.{c} AS BINARY)" for c in _COLUMNS
+)
 
 _MYSQL_TRIGGERS = {
     "rom_search_text_after_insert": (
