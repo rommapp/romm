@@ -75,10 +75,8 @@ GOG_INNO_SETUP_ID: Final = re.compile(
 )
 GOG_DLC_PRODUCT_TYPE: Final[str] = "DLC"
 
-# Offline installers: setup_<slug>_<version>.exe for Windows, <slug>_<version>.sh
-# (once gog_<slug>_<version>.sh) for Linux and <slug>_<lang>_<version>.pkg for
-# macOS, with dlc_ before a DLC's. Split parts (-1.bin) and patch_ executables
-# don't match.
+# Offline installers: setup_<slug>_<version>.exe, [gog_]<slug>_<version>.sh and
+# [dlc_]<slug>_<lang>_<version>.pkg; split parts (-1.bin) and patch_ files don't match.
 GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
 GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^(?:gog_)?(.+)\.sh$", re.IGNORECASE)
 GOG_LEGACY_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_.+\.sh$", re.IGNORECASE)
@@ -109,9 +107,8 @@ _EDITION_SUFFIX: Final = re.compile(
 # Installers drop apostrophes that store titles keep ("Dragons Dogma").
 _APOSTROPHES: Final = re.compile(r"['’]")
 _TRADEMARK_SIGNS: Final = re.compile(r"\s*[™®©]")
-# Installer and store titles disagree on a trailing year, language or alias
-# ("Beneath a Steel Sky (1994)", "Fantasy General (German)"), on numerals
-# ("Syberia 2", "Syberia II"), on "+" against "and", and on a possessive 's.
+# Installer and store titles disagree on a trailing "(1994)" or "(German)", on
+# numerals ("Syberia 2", "Syberia II"), on "+" against "and", and on a possessive 's.
 _TRAILING_PARENTHETICAL: Final = re.compile(r"\s*\([^()]*\)\s*$")
 _POSSESSIVE: Final = re.compile(r"['’]s\b", re.IGNORECASE)
 _AMPERSAND_OR_PLUS: Final = re.compile(r"\s+[&+]\s+")
@@ -615,20 +612,27 @@ class GogHandler(MetadataHandler):
 
     async def _installer_product_id(self, installers: Sequence[RomFile]) -> int | None:
         """The product the installers' file lists name, preferring a game to its DLC."""
-        ids: list[int] = []
-        for rom_file in installers:
-            ids.extend(await self._installer_ids(rom_file))
-        ids = list(dict.fromkeys(ids))
-        if len(ids) < 2:
-            return ids[0] if ids else None
+        listed = [
+            await self._installer_ids(rom_file)
+            for rom_file in installers
+            if GOG_WINDOWS_INSTALLER_REGEX.match(rom_file.file_name)
+            or GOG_LINUX_INSTALLER_REGEX.match(rom_file.file_name)
+        ]
+        ids = sorted({gog_id for found in listed for gog_id in found})
+        # An installer that lists no ID may be the game's, so a lone ID may be a DLC.
+        if len(ids) == 1 and all(listed):
+            return ids[0]
 
-        # A DLC installer can sit beside its game's.
-        games = await asyncio.gather(*(self.gog_service.get_game(i) for i in ids))
-        found = [(i, game) for i, game in zip(ids, games, strict=True) if game]
-        for gog_id, game in found:
+        # A game's ID predates its DLCs', so ascending order usually stops at the first.
+        dlc_id: int | None = None
+        for gog_id in ids[:GOG_DLC_LIMIT]:
+            game = await self.gog_service.get_game(gog_id)
+            if not game:
+                continue
             if game["_embedded"]["productType"].upper() != GOG_DLC_PRODUCT_TYPE:
                 return gog_id
-        return found[0][0] if found else None
+            dlc_id = dlc_id or gog_id
+        return dlc_id if all(listed) else None
 
     @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
@@ -747,9 +751,8 @@ class GogHandler(MetadataHandler):
             if self._edition_title(product["title"]) == edition_title:
                 return product
 
-        # Older installers drop the subtitle ("Ultima IV" for "Ultima IV: Quest of
-        # the Avatar") or the series ("Demon Stone" for "Forgotten Realms: Demon
-        # Stone"); two products sharing that part make it ambiguous.
+        # Older installers drop the subtitle or series ("Demon Stone" for "Forgotten
+        # Realms: Demon Stone"); two products sharing that part make it ambiguous.
         part_matches = [
             product
             for product in products

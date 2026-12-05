@@ -94,8 +94,16 @@ class XarDistribution:
     package_ids: frozenset[str]
 
 
-class _MalformedXar(Exception):
+class _MalformedArchive(Exception):
     pass
+
+
+def _read_exact(fh: BinaryIO, offset: int, size: int) -> bytes:
+    fh.seek(offset)
+    data = fh.read(size)
+    if len(data) != size:
+        raise _MalformedArchive("truncated file")
+    return data
 
 
 def read_makeself_label(path: Path) -> str | None:
@@ -113,35 +121,27 @@ def read_makeself_label(path: Path) -> str | None:
     return _SHELL_ESCAPE.sub(r"\1", match.group(1).decode("utf-8", "replace"))
 
 
-def _read(fh: BinaryIO, offset: int, size: int) -> bytes:
-    fh.seek(offset)
-    data = fh.read(size)
-    if len(data) != size:
-        raise _MalformedXar("truncated file")
-    return data
-
-
 def _decompress(data: bytes, encoding: str, max_size: int) -> bytes:
     if encoding not in _XAR_DECOMPRESSORS:
-        raise _MalformedXar(f"unknown encoding {encoding}")
+        raise _MalformedArchive(f"unknown encoding {encoding}")
     factory = _XAR_DECOMPRESSORS[encoding]
     if factory is None:
         return data
     # max_length + 1 tells a payload at the cap from one past it.
     out = factory().decompress(data, max_size + 1)
     if len(out) > max_size:
-        raise _MalformedXar("payload too large")
+        raise _MalformedArchive("payload too large")
     return out
 
 
 def _distribution_bytes(fh: BinaryIO) -> bytes:
     magic, header_size, _, toc_size, toc_full_size, _ = _XAR_HEADER.unpack(
-        _read(fh, 0, _XAR_HEADER.size)
+        _read_exact(fh, 0, _XAR_HEADER.size)
     )
     if magic != XAR_MAGIC or toc_size > _MAX_XAR_TOC_SIZE:
-        raise _MalformedXar("not a xar archive")
+        raise _MalformedArchive("not a xar archive")
     toc = _decompress(
-        _read(fh, header_size, toc_size),
+        _read_exact(fh, header_size, toc_size),
         "application/x-gzip",
         min(toc_full_size, _MAX_XAR_TOC_SIZE),
     )
@@ -153,14 +153,14 @@ def _distribution_bytes(fh: BinaryIO) -> bytes:
             continue
         length = int(data.findtext("length") or -1)
         if not 0 <= length <= _MAX_DISTRIBUTION_SIZE:
-            raise _MalformedXar("bad Distribution length")
+            raise _MalformedArchive("bad Distribution length")
         encoding = data.find("encoding")
         return _decompress(
-            _read(fh, heap + int(data.findtext("offset") or -1), length),
+            _read_exact(fh, heap + int(data.findtext("offset") or -1), length),
             encoding.get("style", "") if encoding is not None else "",
             _MAX_DISTRIBUTION_SIZE,
         )
-    raise _MalformedXar("no Distribution")
+    raise _MalformedArchive("no Distribution")
 
 
 def read_xar_distribution(path: Path) -> XarDistribution | None:
@@ -177,7 +177,7 @@ def read_xar_distribution(path: Path) -> XarDistribution | None:
         with path.open("rb") as fh:
             distribution = ET.fromstring(_distribution_bytes(fh))
     except (
-        _MalformedXar,
+        _MalformedArchive,
         struct.error,
         OSError,  # bz2's corrupt-data error
         ValueError,  # defusedxml's refusals
@@ -192,18 +192,6 @@ def read_xar_distribution(path: Path) -> XarDistribution | None:
             ref.get("id", "") for ref in distribution.iter("pkg-ref") if ref.get("id")
         ),
     )
-
-
-class _MalformedArchive(Exception):
-    pass
-
-
-def _read_exact(fh: BinaryIO, offset: int, size: int) -> bytes:
-    fh.seek(offset)
-    data = fh.read(size)
-    if len(data) != size:
-        raise _MalformedArchive("truncated file")
-    return data
 
 
 def _zip_directory(fh: BinaryIO) -> bytes:

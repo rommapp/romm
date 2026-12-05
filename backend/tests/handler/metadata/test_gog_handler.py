@@ -575,6 +575,32 @@ async def test_get_rom_prefers_the_game_to_a_dlc_beside_it_by_id(library: Path):
     assert rom["gog_id"] == 1207658934
 
 
+async def test_get_rom_searches_the_title_when_only_a_dlc_lists_its_id(
+    library: Path,
+):
+    handler, service = _handler([DK2_PRODUCT])
+    dlc_game: GogGame = {
+        **DUNGEON_KEEPER_2,
+        "_embedded": {**DUNGEON_KEEPER_2["_embedded"], "productType": "DLC"},
+    }
+    service.get_game.side_effect = lambda gog_id: (
+        dlc_game if gog_id == 1 else DUNGEON_KEEPER_2
+    )
+    dlc = _write_file(
+        library,
+        "setup_dungeon_keeper_2_bonus_pack_1.0.exe",
+        inno_setup_installer(GOG_INSTALLER_STRINGS, ["{app}\\goggame-1.info"]),
+    )
+    game = _write_file(
+        library, INSTALLER, inno_setup_installer(GOG_INSTALLER_STRINGS, [])
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [dlc, game])
+
+    service.search_products.assert_awaited()
+    assert rom["gog_id"] == 1207658934
+
+
 async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
     handler, service = _handler([DK2_PRODUCT])
     installer = _rom_file("gog_dungeon_keeper_2_2.0.0.1.sh")
