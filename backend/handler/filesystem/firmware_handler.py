@@ -13,7 +13,7 @@ from .base_handler import FSHandler
 
 
 def platform_firmware_dir(fs_slug: str, cnfg: Config | None = None) -> Path | None:
-    """A platform's absolute firmware folder, or None if it escapes the library."""
+    """The absolute path of a platform's firmware folder, or None if it points outside the library."""
     rel = Path((cnfg or cm.get_config()).firmware_structure.firmware_dir(fs_slug))
     if rel.is_absolute() or ".." in rel.parts:
         return None

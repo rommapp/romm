@@ -299,7 +299,7 @@ def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue that reaches outside its folder."""
     if src.name.lower().endswith(CUE_EXT):
         cue_tracks(src)
-    # Absolute, since the CLI's cwd is not RomM's.
+    # The paths are absolute because the CLI runs from a different folder.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 
 
@@ -334,7 +334,11 @@ def _finds_dotenv(cwd: Path) -> bool:
 
 
 def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
-    """A new dir with an empty config file, that file, and the CLI's cwd: `firmware_dir` if it can be entered, otherwise the new dir."""
+    """Make a temp dir with an empty config file; return both and the CLI's cwd.
+
+    The cwd is `firmware_dir` when it can be entered and the CLI wouldn't load a
+    `.env` there, otherwise the temp dir.
+    """
     sandbox = Path(tempfile.mkdtemp(prefix="rom-converto-"))
     config = sandbox / "config.toml"
     config.touch()
@@ -368,8 +372,8 @@ async def _run(
     binary = await asyncio.to_thread(shutil.which, _BINARY)
     if binary is None:
         raise RomConvertoBinaryNotFoundError(f"{_BINARY} binary not found on PATH")
-    # rom-converto finds key files in its cwd, so it runs from the platform's
-    # firmware folder; the empty config and --no-cache keep its toml and hash cache out.
+    # rom-converto looks for key files in its cwd, so it runs from the platform's firmware
+    # folder. The empty config and --no-cache stop it reading a toml or writing a hash cache.
     creating = asyncio.ensure_future(asyncio.to_thread(_make_sandbox, firmware_dir))
     try:
         sandbox, config, cwd = await asyncio.shield(creating)
@@ -378,8 +382,8 @@ async def _run(
         creating.add_done_callback(_discard_sandbox)
         raise
     try:
-        # Turns core dumps off for this whole process, so the CLI inherits it and a
-        # crash can't dump a core (RomM's env included) into the bios folder.
+        # Turns core dumps off for this whole process, and the CLI inherits that, so a
+        # crash can't write a core file (holding RomM's env) into the bios folder.
         resource.setrlimit(
             resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1])
         )
