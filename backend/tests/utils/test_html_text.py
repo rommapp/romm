@@ -35,6 +35,12 @@ from utils.html_text import html_to_text
         ('<p>Intro</p><iframe src="https://x" /><p>Story</p>', "Intro\n\nStory"),
         ('<p>Intro</p><video src="clip.mp4"/><p>Story</p>', "Intro\n\nStory"),
         ("Non&nbsp;breaking", "Non breaking"),
+        (
+            "<p>\r\nIntro\r\n</p>\r\n<p>\r\n&nbsp;\r\n</p>\r\n\r\n"
+            '<p>\r\n<img src="https://x/a.jpg">\r\n</p>\r\n<h3>Story</h3>',
+            "Intro\n\nStory",
+        ),
+        ("One. \r\n \r\nTwo.", "One.\n\nTwo."),
     ],
 )
 def test_html_to_text(value: str | None, expected: str):

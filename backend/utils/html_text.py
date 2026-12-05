@@ -76,6 +76,7 @@ _KNOWN_TAGS: Final = (
     | _SKIP_CONTENT_TAGS
 )
 
+_LINE_ENDING = re.compile(r"\r\n?")
 _TRAILING_SPACE = re.compile(r"[ \t]+\n")
 _LEADING_SPACE = re.compile(r"\n[ \t]+")
 _EXTRA_BLANK_LINES = re.compile(r"\n{3,}")
@@ -148,7 +149,7 @@ def html_to_text(value: str | None) -> str:
     if not value:
         return ""
     if "<" not in value and "&" not in value:
-        return value.strip()
+        return _tidy_whitespace(value)
 
     parser = _TextExtractor()
     parser.feed(value)
@@ -159,7 +160,12 @@ def html_to_text(value: str | None) -> str:
         parser.rawdata = parser.rawdata[:tail_start]
     parser.close()
     parser.parts.append(tail)
-    text = "".join(parser.parts).replace("\xa0", " ")
+    return _tidy_whitespace("".join(parser.parts))
+
+
+def _tidy_whitespace(text: str) -> str:
+    """Collapse the blank runs that spacer paragraphs and CRLF line endings leave."""
+    text = _LINE_ENDING.sub("\n", text).replace("\xa0", " ")
     text = _TRAILING_SPACE.sub("\n", text)
     text = _LEADING_SPACE.sub("\n", text)
     return _EXTRA_BLANK_LINES.sub("\n\n", text).strip()
