@@ -76,7 +76,7 @@ def save_entry(data: bytes = SRAM, fmt: SaveFormat = SaveFormat.NEUTRAL) -> Save
 def push(
     user: User,
     rom: Rom,
-    rom_file: RomFile,
+    rom_file: RomFile | None,
     manifest: Manifest,
     expected: int | None,
     channel_id: uuid.UUID | None = None,

@@ -64,6 +64,7 @@ from handler.database.rom_filters import (
 )
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.redis_handler import sync_cache
+from handler.snapshots.file_key import FileKey
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
@@ -139,7 +140,7 @@ from utils.sql_dialect import (
 from . import sibling_groups
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
 from .sibling_groups import sibling_group_key
-from .snapshots_handler import link_channels_to_files
+from .snapshots_handler import link_channels_to_keys, move_channels
 
 type RomSelect = Select[Rom]
 
@@ -2626,6 +2627,7 @@ class DBRomsHandler(DBBaseHandler):
                 "fs_extension": parts.extension,
             }
 
+        physical_key: FileKey | None = None
         if "fs_name" in data or "fs_path" in data:
             # The unique index reads the digest, so whichever half the caller
             # left out has to come from the stored row.
@@ -2637,6 +2639,8 @@ class DBRomsHandler(DBBaseHandler):
                     data.get("fs_name", stored.fs_name),
                 ),
             }
+            if stored.is_physical and data.get("fs_name") not in (None, stored.fs_name):
+                physical_key = FileKey.of_physical(stored)
 
         session.execute(
             update(Rom)
@@ -2646,7 +2650,12 @@ class DBRomsHandler(DBBaseHandler):
         )
         if data.keys() & IDENTITY_KEY_SOURCE_COLUMNS:
             sibling_groups.regroup(session, [id])
-        return session.scalars(select(Rom).filter_by(id=id)).one()
+        rom = session.scalars(select(Rom).filter_by(id=id)).one()
+        if physical_key is not None:
+            renamed = FileKey.of_physical(rom)
+            move_channels(session, id, {physical_key: [renamed]})
+            link_channels_to_keys(session, id, rom.platform_id, [renamed])
+        return rom
 
     @begin_session
     def convert_rom_to_folder(
@@ -3213,7 +3222,9 @@ class DBRomsHandler(DBBaseHandler):
         session.flush()
         platform_id = session.scalar(select(Rom.platform_id).where(Rom.id == rom_id))
         if platform_id is not None:
-            link_channels_to_files(session, rom_id, platform_id, saved)
+            link_channels_to_keys(
+                session, rom_id, platform_id, [FileKey.of_file(f) for f in saved]
+            )
         return SyncedRomFiles(files=saved, orphaned_cover_paths=orphaned_cover_paths)
 
     @begin_session
@@ -4217,15 +4228,8 @@ class DBRomsHandler(DBBaseHandler):
         fs_name: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
-        """Find a ROM marked missing on a platform that identifies the file.
-
-        Used during scanning to reassociate a renamed or moved file with its
-        existing entry (preserving collections, notes, and assets) instead of
-        creating a duplicate. All three hashes must match; when they match no
-        entry, the binary title id decides, since moving a file into a folder
-        with extra files changes its hashes but not its title id. The exact
-        filename is the last resort, for files that were moved but not renamed,
-        and never claims an entry whose hashes or title id show another file.
+        """Find the missing ROM on a platform that a scanned file matches by all
+        three hashes, then title id, then exact filename.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
@@ -4241,6 +4245,8 @@ class DBRomsHandler(DBBaseHandler):
                 )
             )
         if title_id:
+            # Moving a file into a folder with extra files changes its hashes,
+            # but not its title id.
             identities.append((Rom.title_id == title_id,))
         if fs_name:
             # The plain comparison can use the (platform_id, fs_name) index.
