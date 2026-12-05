@@ -149,7 +149,7 @@ def html_to_text(value: str | None) -> str:
     if not value:
         return ""
     if "<" not in value and "&" not in value:
-        return _tidy_whitespace(value)
+        return _tidy_whitespace(value, keep_indent=True)
 
     parser = _TextExtractor()
     parser.feed(value)
@@ -163,9 +163,11 @@ def html_to_text(value: str | None) -> str:
     return _tidy_whitespace("".join(parser.parts))
 
 
-def _tidy_whitespace(text: str) -> str:
+def _tidy_whitespace(text: str, *, keep_indent: bool = False) -> str:
     """Collapse the blank runs that spacer paragraphs and CRLF line endings leave."""
     text = _LINE_ENDING.sub("\n", text).replace("\xa0", " ")
     text = _TRAILING_SPACE.sub("\n", text)
-    text = _LEADING_SPACE.sub("\n", text)
+    # In HTML, leading spaces are source formatting; in plain text, they're indentation.
+    if not keep_indent:
+        text = _LEADING_SPACE.sub("\n", text)
     return _EXTRA_BLANK_LINES.sub("\n\n", text).strip()

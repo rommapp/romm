@@ -41,6 +41,7 @@ from utils.html_text import html_to_text
             "Intro\n\nStory",
         ),
         ("One. \r\n \r\nTwo.", "One.\n\nTwo."),
+        ("Goals:\n  - Escape\n  - Survive", "Goals:\n  - Escape\n  - Survive"),
     ],
 )
 def test_html_to_text(value: str | None, expected: str):
