@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
+    InstrumentedAttribute,
     QueryableAttribute,
     Session,
     load_only,
@@ -46,7 +47,7 @@ from utils.sql_dialect import json_array_contains_value
 
 from .base_handler import DBBaseHandler, affected_rows
 
-MAX_VIRTUAL_COLLECTION_COVERS = 5
+MAX_VIRTUAL_COLLECTION_COVERS = MAX_COLLECTION_COVERS
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
@@ -138,9 +139,9 @@ class DBCollectionsHandler(DBBaseHandler):
     @begin_session
     def get_collections(
         self,
+        visibility: RomVisibilityFilter,
         updated_after: datetime | None = None,
         user_id: int | None = None,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Collection]:
         """The collections, each with its member ids and a few visible covers.
@@ -164,40 +165,44 @@ class DBCollectionsHandler(DBBaseHandler):
         collections: Sequence[Collection],
         visibility: RomVisibilityFilter,
     ) -> None:
-        """Fill in each collection's member ids and capped covers.
-
-        Loading `Collection.roms` reads a wide `roms` row per member, thousands
-        per request on a large library, for two cover paths each. The ids come
-        from the link table alone, and each collection gets its own capped
-        lookup for covers, batched into UNION ALL statements, so the cost
-        follows the number of collections rather than their size.
-        """
+        """Fill in each collection's member ids and capped covers."""
         if not collections:
             return
 
-        def covers_select(collection_id: int) -> Select[*tuple[Any, ...]]:
+        def covers_select(
+            collection_id: int, cover: InstrumentedAttribute[str | None]
+        ) -> Select[*tuple[Any, ...]]:
             query = visibility.restrict(
                 select(
                     CollectionRom.collection_id,
                     CollectionRom.rom_id,
-                    Rom.path_cover_s,
-                    Rom.path_cover_l,
+                    cover.label("cover"),
                 ).join(Rom, Rom.id == CollectionRom.rom_id),
                 CollectionRom.rom_id,
             )
             return (
-                query.where(
-                    CollectionRom.collection_id == collection_id,
-                    or_(Rom.path_cover_s != "", Rom.path_cover_l != ""),
-                )
+                query.where(CollectionRom.collection_id == collection_id, cover != "")
                 .order_by(CollectionRom.rom_id)
                 .limit(MAX_COLLECTION_COVERS)
             )
 
+        # Each size takes its own first covers, so members with only one size
+        # never crowd the other list out of its cap.
+        def covers_by_collection(
+            collection_ids: list[int], cover: InstrumentedAttribute[str | None]
+        ) -> dict[int, list[str]]:
+            selects = [covers_select(id_, cover) for id_ in collection_ids]
+            statement = selects[0] if len(selects) == 1 else union_all(*selects)
+            covers: dict[int, list[str]] = {}
+            for row in sorted(session.execute(statement).all(), key=lambda r: r.rom_id):
+                covers.setdefault(row.collection_id, []).append(row.cover)
+            return covers
+
         rom_ids: dict[int, list[int]] = {
             collection.id: [] for collection in collections
         }
-        cover_rows: dict[int, list[Row[Any]]] = {}
+        covers_small: dict[int, list[str]] = {}
+        covers_large: dict[int, list[str]] = {}
         for batch in batched(collections, COLLECTIONS_BATCH_SIZE, strict=False):
             collection_ids = [collection.id for collection in batch]
 
@@ -208,20 +213,13 @@ class DBCollectionsHandler(DBBaseHandler):
             ).all():
                 rom_ids[collection_id].append(rom_id)
 
-            selects = [covers_select(collection_id) for collection_id in collection_ids]
-            statement = selects[0] if len(selects) == 1 else union_all(*selects)
-            for row in session.execute(statement).all():
-                cover_rows.setdefault(row.collection_id, []).append(row)
+            covers_small |= covers_by_collection(collection_ids, Rom.path_cover_s)
+            covers_large |= covers_by_collection(collection_ids, Rom.path_cover_l)
 
         for collection in collections:
-            rows = sorted(cover_rows.get(collection.id, []), key=lambda r: r.rom_id)
             collection.loaded_rom_ids = rom_ids[collection.id]
-            collection.loaded_covers_small = [
-                row.path_cover_s for row in rows if row.path_cover_s
-            ]
-            collection.loaded_covers_large = [
-                row.path_cover_l for row in rows if row.path_cover_l
-            ]
+            collection.loaded_covers_small = covers_small.get(collection.id, [])
+            collection.loaded_covers_large = covers_large.get(collection.id, [])
 
     @begin_session
     def get_collection_ids(

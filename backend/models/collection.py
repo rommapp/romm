@@ -53,9 +53,7 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
-    # Filled by the collections list so it never loads every member row (each a
-    # wide `roms` row) just for ids and a handful of covers. When unset, the
-    # properties below read `roms`.
+    # Filled by the collections list; when unset, the properties below read `roms`.
     loaded_rom_ids: list[int] | None = None
     loaded_covers_small: list[str] | None = None
     loaded_covers_large: list[str] | None = None
