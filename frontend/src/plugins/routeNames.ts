@@ -31,6 +31,7 @@ export const ROUTES = {
   METADATA_SOURCES: "metadata-sources",
   CLIENT_API_TOKENS: "client-api-tokens",
   DEVICES: "devices",
+  DESKTOP_EMULATORS: "desktop-emulators",
   ADMINISTRATION: "administration",
   SERVER_STATS: "server-stats",
   LOGS: "logs",
