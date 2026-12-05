@@ -132,6 +132,7 @@ export type { FrontendDict } from './models/FrontendDict';
 export type { GenericTaskMeta } from './models/GenericTaskMeta';
 export type { GenericTaskStatusResponse } from './models/GenericTaskStatusResponse';
 export type { GogAgeRating } from './models/GogAgeRating';
+export type { GogRelatedGame } from './models/GogRelatedGame';
 export type { GrantSchema } from './models/GrantSchema';
 export type { GrantSchemaIO } from './models/GrantSchemaIO';
 export type { GroupedTasksDict } from './models/GroupedTasksDict';

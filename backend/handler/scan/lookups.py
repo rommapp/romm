@@ -189,10 +189,10 @@ async def resolve_gog_rom(
     """Resolve a ROM's GOG match by its stored product ID, or otherwise from its files."""
     gog_id = stored_match_id(MetadataSource.GOG, scan_type=scan_type, rom=rom)
     if gog_id:
-        return await meta_gog_handler.get_rom_by_id(gog_id)
+        return await meta_gog_handler.get_rom_by_id(rom, gog_id)
 
     # get_rom searches each title alias itself, after the installer's own name.
-    return await meta_gog_handler.get_rom(fs_name, files)
+    return await meta_gog_handler.get_rom(rom, fs_name, files)
 
 
 @dataclass

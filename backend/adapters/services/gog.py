@@ -10,6 +10,7 @@ from adapters.services.gog_types import (
     GogCatalogProduct,
     GogCatalogResponse,
     GogGame,
+    GogGamesdbRelease,
 )
 from adapters.services.provider_http import (
     send_request,
@@ -28,6 +29,8 @@ _rate_limiter = RateLimiter(GOG_MAX_REQUESTS_PER_SECOND)
 
 GOG_CATALOG_URL: Final[str] = "https://catalog.gog.com/v1/catalog"
 GOG_GAMES_URL: Final[str] = "https://api.gog.com/v2/games"
+# GOG Galaxy's game database, keyed here by the store's product ID.
+GOG_GAMESDB_URL: Final[str] = "https://gamesdb.gog.com/platforms/gog/external_releases"
 
 # The catalog misses a title with a trademark sign, colon or spaced dash, and a
 # comma splits filter values. It finds "40000" but not "40 000".
@@ -42,9 +45,11 @@ class GogService:
         self,
         catalog_url: str | None = None,
         games_url: str | None = None,
+        gamesdb_url: str | None = None,
     ) -> None:
         self.catalog_url = yarl.URL(catalog_url or GOG_CATALOG_URL)
         self.games_url = yarl.URL(games_url or GOG_GAMES_URL)
+        self.gamesdb_url = yarl.URL(gamesdb_url or GOG_GAMESDB_URL)
 
     async def _request[T](
         self, url: yarl.URL, tp: type[T], request_timeout: int = 120
@@ -135,3 +140,16 @@ class GogService:
             return None
 
         return game
+
+    async def get_gamesdb_release(self, product_id: int) -> GogGamesdbRelease | None:
+        """Fetch a product's entry in GOG Galaxy's game database.
+
+        Returns:
+            The release, or None when the database has no entry for the product.
+
+        Raises:
+            HTTPException: A 503 when GOG can't be reached or keeps failing.
+        """
+        url = self.gamesdb_url.joinpath(str(product_id))
+        release = await self._request(url, GogGamesdbRelease)
+        return release if isinstance(release, dict) else None

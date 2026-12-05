@@ -146,6 +146,22 @@ async def test_get_game_rejects_a_different_product(session):
     assert await GogService().get_game(1308320804) is None
 
 
+async def test_get_gamesdb_release_returns_the_release(session):
+    release = {"summary": {"*": "A 2D metroidvania."}, "dlcs": []}
+    session.request.return_value = _response(release)
+
+    assert await GogService().get_gamesdb_release(1308320804) == release
+    assert _requested_url(session) == (
+        "https://gamesdb.gog.com/platforms/gog/external_releases/1308320804"
+    )
+
+
+async def test_get_gamesdb_release_returns_none_for_an_unknown_product(session):
+    session.request.side_effect = status_error(http.HTTPStatus.NOT_FOUND)
+
+    assert await GogService().get_gamesdb_release(999) is None
+
+
 async def test_request_retries_after_rate_limit(session):
     session.request.side_effect = [
         status_error(http.HTTPStatus.TOO_MANY_REQUESTS),

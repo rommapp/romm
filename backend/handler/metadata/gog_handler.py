@@ -5,10 +5,15 @@ from pathlib import PurePosixPath
 from typing import Final, NotRequired, TypedDict
 
 from adapters.services.gog import GogService
-from adapters.services.gog_types import GogCatalogProduct, GogGame
+from adapters.services.gog_types import (
+    GogCatalogProduct,
+    GogGame,
+    GogGamesdbRelease,
+)
 from config import GOG_API_ENABLED
+from config.config_manager import MetadataMediaType
 from logger.logger import log
-from models.rom import RomFile
+from models.rom import Rom, RomFile
 from utils.datetime import parse_utc_timestamp
 from utils.html_text import html_to_text
 
@@ -29,6 +34,11 @@ GOG_INSTALLER_COMPANY: Final[str] = "GOG.com"
 
 # How many catalog products the manual match and cover pickers offer.
 GOG_SEARCH_RESULT_LIMIT: Final[int] = 15
+
+# How many of a product's DLCs are fetched, one request each.
+GOG_DLC_LIMIT: Final[int] = 20
+_PRODUCT_ID_IN_URL: Final = re.compile(r"/games/(\d+)")
+GOG_GAMESDB_PLATFORM: Final[str] = "gog"
 
 # The sizes the catalog serves the portrait and landscape covers at.
 GOG_VERTICAL_COVER_SIZE: Final[tuple[int, int]] = (342, 482)
@@ -87,6 +97,15 @@ class GogAgeRating(TypedDict):
     rating: str
 
 
+class GogRelatedGame(TypedDict):
+    # The shape of IGDBRelatedGame, so the same cards render both.
+    id: int
+    name: str
+    slug: str
+    type: str
+    cover_url: str
+
+
 class GogMetadata(TypedDict):
     # Shared keys keep the other providers' names and shapes, so the UI reads
     # GOG through the same components.
@@ -99,6 +118,12 @@ class GogMetadata(TypedDict):
     game_modes: NotRequired[list[str]]
     age_ratings: NotRequired[list[GogAgeRating]]
     youtube_video_id: NotRequired[str]
+    # The gamesdb critic score, 0-100.
+    total_rating: NotRequired[float]
+    dlcs: NotRequired[list[GogRelatedGame]]
+    logo_url: NotRequired[str]
+    # Set only when logos are among the media to download.
+    logo_path: NotRequired[str]
     # GOG-specific extras.
     features: NotRequired[list[str]]
     store_url: NotRequired[str]
@@ -124,6 +149,41 @@ def _full_size_image(url: str) -> str:
     return url.replace(_IMAGE_FORMATTER, "")
 
 
+def _gamesdb_summary(release: GogGamesdbRelease | None) -> str:
+    """The release's short blurb, or the game's when the release has none."""
+    if not release:
+        return ""
+    for text in (release.get("summary"), release.get("game", {}).get("summary")):
+        if text and (summary := html_to_text(text.get("*"))):
+            return summary
+    return ""
+
+
+def _related_game(game: GogGame) -> GogRelatedGame:
+    product = game["_embedded"]["product"]
+    store = game["_links"].get("store")
+    box_art = game["_links"].get("boxArtImage")
+    return GogRelatedGame(
+        id=product["id"],
+        name=_clean_title(product["title"]),
+        slug=store["href"].rstrip("/").rpartition("/")[2] if store else "",
+        type="dlc",
+        cover_url=box_art["href"] if box_art else "",
+    )
+
+
+def _record_logo_path(rom: Rom, metadata: GogMetadata) -> None:
+    """Point the metadata at the rom's logo file, which the scan then downloads."""
+    from handler.filesystem import fs_resource_handler
+    from handler.metadata.ss_handler import get_preferred_media_types
+
+    if MetadataMediaType.LOGO in get_preferred_media_types():
+        folder = fs_resource_handler.get_media_resources_path(
+            rom.platform_id, rom.id, MetadataMediaType.LOGO
+        )
+        metadata["logo_path"] = f"{folder}/logo.png"
+
+
 def _depth(rom_file: RomFile) -> int:
     return len(PurePosixPath(rom_file.file_path).parts)
 
@@ -142,8 +202,10 @@ def _slug_starts_installer(slug: str, installer_stem: str) -> bool:
     return not rest or bool(_VERSION_TOKEN.match(rest[0]))
 
 
-def extract_gog_metadata(game: GogGame) -> GogMetadata:
-    """Extract metadata from a GOG product payload."""
+def extract_gog_metadata(
+    game: GogGame, release: GogGamesdbRelease | None = None
+) -> GogMetadata:
+    """Extract metadata from a GOG product payload and its gamesdb release."""
     metadata = GogMetadata()
     embedded = game["_embedded"]
 
@@ -217,6 +279,14 @@ def extract_gog_metadata(game: GogGame) -> GogMetadata:
     if store and store["href"]:
         metadata["store_url"] = store["href"]
 
+    logo = game["_links"].get("logo")
+    if logo and logo["href"]:
+        metadata["logo_url"] = logo["href"]
+
+    critic_score = (release or {}).get("game", {}).get("aggregated_rating")
+    if critic_score is not None:
+        metadata["total_rating"] = critic_score
+
     return metadata
 
 
@@ -236,10 +306,11 @@ class GogHandler(MetadataHandler):
 
         return await self._heartbeat("GOG API", probe)
 
-    async def get_rom(self, fs_name: str, files: Sequence[RomFile]) -> GogRom:
+    async def get_rom(self, rom: Rom, fs_name: str, files: Sequence[RomFile]) -> GogRom:
         """
         Get ROM information from the GOG store.
 
+        :param rom: The ROM the match is for, whose media folder the logo goes in.
         :param fs_name: The ROM's file or folder name; each of its title aliases is searched too.
         :param files: The ROM's files, searched for a GOG installer or installed game.
         :return: A GogRom object.
@@ -253,7 +324,7 @@ class GogHandler(MetadataHandler):
             GOG_TAG_REGEX, fs_name
         ) or await self._installed_id(files)
         if gog_id is not None:
-            return await self.get_rom_by_id(gog_id)
+            return await self.get_rom_by_id(rom, gog_id)
 
         installers: list[tuple[_Installer, str]] = []
         for installer in self._find_installers(files):
@@ -289,26 +360,79 @@ class GogHandler(MetadataHandler):
                     log.debug(
                         "Found GOG match for '%s' -> '%s'", title, product["title"]
                     )
-                    return await self.get_rom_by_id(int(product["id"]))
+                    return await self.get_rom_by_id(rom, int(product["id"]))
 
         log.debug("No GOG match found for '%s'", fs_name)
         return GogRom(gog_id=None)
 
-    async def get_rom_by_id(self, gog_id: int) -> GogRom:
-        """Build a ROM from a known GOG product ID."""
+    async def get_rom_by_id(self, rom: Rom | None, gog_id: int) -> GogRom:
+        """Build a ROM from a known GOG product ID.
+
+        Args:
+            rom: The ROM the match is for, or None for a match candidate, which
+                downloads no media.
+            gog_id: The GOG product ID.
+        """
         if not self.is_enabled():
             return GogRom(gog_id=None)
 
-        game = await self.gog_service.get_game(gog_id)
+        game, release = await asyncio.gather(
+            self.gog_service.get_game(gog_id),
+            self.gog_service.get_gamesdb_release(gog_id),
+        )
         if not game:
             log.debug("Could not find GOG product %s", gog_id)
             return GogRom(gog_id=None)
 
-        return self._build_rom(game)
+        gog_rom = self._build_rom(game, release)
+        metadata = gog_rom.setdefault("gog_metadata", GogMetadata())
+        dlcs = await self._dlcs(game, release)
+        if dlcs:
+            metadata["dlcs"] = dlcs
+        if rom and metadata.get("logo_url"):
+            _record_logo_path(rom, metadata)
+        return gog_rom
+
+    async def _dlcs(
+        self, game: GogGame, release: GogGamesdbRelease | None
+    ) -> list[GogRelatedGame]:
+        """The product's content DLCs, without goodies such as soundtracks."""
+        dlc_ids = [
+            int(match.group(1))
+            for link in game["_links"].get("isRequiredByGames", [])
+            if (match := _PRODUCT_ID_IN_URL.search(link["href"]))
+        ]
+        # gamesdb also lists retired products, so the store's list leads.
+        content_ids = (
+            {
+                ref["external_id"]
+                for ref in release.get("dlcs", [])
+                if ref["platform_id"] == GOG_GAMESDB_PLATFORM
+            }
+            if release
+            else None
+        )
+        if content_ids is not None:
+            dlc_ids = [dlc_id for dlc_id in dlc_ids if str(dlc_id) in content_ids]
+
+        dlcs = await asyncio.gather(
+            *(self.gog_service.get_game(dlc_id) for dlc_id in dlc_ids[:GOG_DLC_LIMIT])
+        )
+        return [
+            _related_game(dlc)
+            for dlc in dlcs
+            if dlc
+            # Without gamesdb, the installable flag is the best goodies filter,
+            # though it also drops DLC that ships inside the base game's updates.
+            and (
+                content_ids is not None
+                or dlc["_embedded"]["product"].get("isInstallable") is not False
+            )
+        ]
 
     async def get_matched_rom_by_id(self, gog_id: int) -> GogRom:
         """Manual match by GOG product ID."""
-        return await self.get_rom_by_id(gog_id)
+        return await self.get_rom_by_id(None, gog_id)
 
     async def get_matched_roms_by_name(self, search_term: str) -> list[GogRom]:
         """Manual match candidates from the catalog search, refetched by ID once one is picked."""
@@ -451,7 +575,7 @@ class GogHandler(MetadataHandler):
             None,
         )
 
-    def _build_rom(self, game: GogGame) -> GogRom:
+    def _build_rom(self, game: GogGame, release: GogGamesdbRelease | None) -> GogRom:
         product = game["_embedded"]["product"]
         rom = GogRom(
             gog_id=product["id"],
@@ -460,14 +584,15 @@ class GogHandler(MetadataHandler):
                 _full_size_image(screenshot["_links"]["self"]["href"])
                 for screenshot in game["_embedded"].get("screenshots", [])
             ],
-            gog_metadata=extract_gog_metadata(game),
+            gog_metadata=extract_gog_metadata(game, release),
         )
 
         box_art = game["_links"].get("boxArtImage")
         if box_art and box_art["href"]:
             rom["url_cover"] = box_art["href"]
 
-        summary = html_to_text(game.get("description"))
+        # The store description is the full sales page; gamesdb has the blurb.
+        summary = _gamesdb_summary(release) or html_to_text(game.get("description"))
         if summary:
             rom["summary"] = summary
 

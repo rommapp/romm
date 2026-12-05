@@ -2076,7 +2076,7 @@ _MATCH_REFETCHES: Final = (
         MetadataSource.STEAM, lambda _rom, i: meta_steam_handler.get_rom_by_id(i)
     ),
     _MatchRefetch(
-        MetadataSource.GOG, lambda _rom, i: meta_gog_handler.get_rom_by_id(i)
+        MetadataSource.GOG, lambda rom, i: meta_gog_handler.get_rom_by_id(rom, i)
     ),
     _MatchRefetch(
         MetadataSource.IGDB, lambda rom, i: meta_igdb_handler.get_rom_by_id(rom, i)
@@ -2435,6 +2435,7 @@ async def update_rom(
     for id_key, column in (
         ("ss_id", "ss_metadata"),
         ("launchbox_id", "launchbox_metadata"),
+        ("gog_id", "gog_metadata"),
     ):
         if _match_changed(rom, cleaned_data, id_key):
             rematched = True

@@ -22,6 +22,7 @@ import { useGameActions } from "@/composables/useGameActions";
 import { useUISettings } from "@/composables/useUISettings";
 import { RIcon, RTag, RTooltip } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
+import { romLogoPath } from "@/utils/romArtwork";
 import { versionedResourceUrl } from "@/utils/romFiles";
 import { searchLocation } from "@/utils/searchLocation";
 
@@ -46,7 +47,7 @@ const actions = useGameActions(() => props.rom);
 const { showLogoTitle } = useUISettings();
 
 const logoSrc = computed(() => {
-  const path = props.rom.ss_metadata?.logo_path;
+  const path = romLogoPath(props.rom);
   return path ? versionedResourceUrl(path, props.rom.updated_at) : null;
 });
 // Load state is keyed on the URL, so a rescan that replaces the logo gets a

@@ -184,6 +184,8 @@ _RATING_SOURCES = [
 ]
 # Steam carries the Metacritic score, already on a 0-100 scale.
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
+# GOG carries the gamesdb critic score, also on a 0-100 scale.
+_GOG_RATING = (GOG_METADATA_COLUMN, "total_rating", 1)
 
 # Single-column indexes on generated columns that PostgreSQL drops with the
 # column, so a rebuild recreates them.
@@ -544,6 +546,7 @@ def steam_fed_columns(
 
     rating_expr = _postgres_rating if pg else _maria_rating
     rating_sources = _RATING_SOURCES + ([_STEAM_RATING] if with_steam else [])
+    rating_sources += [_GOG_RATING] if with_gog else []
     ratings = [rating_expr(src, key, mult) for src, key, mult in rating_sources]
     average_rating = GeneratedColumn(
         "generated_average_rating",

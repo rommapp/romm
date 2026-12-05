@@ -79,6 +79,7 @@ function mount(props: Record<string, unknown> = {}) {
       version: null,
       expansions: [],
       dlcs: [],
+      dlcsSource: "igdb",
       remakes: [],
       remasters: [],
       ports: [],

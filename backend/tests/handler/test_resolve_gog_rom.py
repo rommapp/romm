@@ -43,30 +43,32 @@ def lookups():
 
 async def test_rom_with_no_id_is_matched_from_its_files(lookups):
     lookups.by_files.return_value = MATCH
+    rom = _rom()
 
     result = await resolve_gog_rom(
-        rom=_rom(),
+        rom=rom,
         fs_name="Dungeon Keeper 2 (1999)",
         files=FILES,
         scan_type=ScanType.COMPLETE,
     )
 
     lookups.by_id.assert_not_awaited()
-    lookups.by_files.assert_awaited_once_with("Dungeon Keeper 2 (1999)", FILES)
+    lookups.by_files.assert_awaited_once_with(rom, "Dungeon Keeper 2 (1999)", FILES)
     assert result["gog_id"] == 1207658934
 
 
 async def test_update_scan_refetches_the_stored_id(lookups):
     lookups.by_id.return_value = MATCH
+    rom = _rom(gog_id=1207658934, gog_metadata={"genres": ["Strategy"]})
 
     result = await resolve_gog_rom(
-        rom=_rom(gog_id=1207658934, gog_metadata={"genres": ["Strategy"]}),
+        rom=rom,
         fs_name="Dungeon Keeper 2 (1999)",
         files=FILES,
         scan_type=ScanType.UPDATE,
     )
 
-    lookups.by_id.assert_awaited_once_with(1207658934)
+    lookups.by_id.assert_awaited_once_with(rom, 1207658934)
     lookups.by_files.assert_not_awaited()
     assert result["gog_id"] == 1207658934
 

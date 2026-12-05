@@ -1,20 +1,26 @@
 <script setup lang="ts">
-// RelatedGamesGrid: one labelled grid of IGDBRelatedGame tiles.
+// RelatedGamesGrid: one labelled grid of related-game tiles from one provider.
 //
 // Used by both the "Additional content" tab (Expansions / DLC) and the
 // "Related" tab (Remakes / Remasters / Similar). Multiple sections per
 // tab? Render this component multiple times: one per section. Each
 // card is a RelatedGameCard, which owns the per-card cross-reference
 // against the local RomM library: so this grid stays a thin renderer.
-import type { IGDBRelatedGame } from "@/__generated__";
-import RelatedGameCard from "@/components/GameDetails/RelatedGameCard.vue";
+import type { GogRelatedGame, IGDBRelatedGame } from "@/__generated__";
+import RelatedGameCard, {
+  type RelatedGameSource,
+} from "@/components/GameDetails/RelatedGameCard.vue";
 
 defineOptions({ inheritAttrs: false });
 
-defineProps<{
-  title?: string;
-  items: IGDBRelatedGame[];
-}>();
+withDefaults(
+  defineProps<{
+    title?: string;
+    items: IGDBRelatedGame[] | GogRelatedGame[];
+    source?: RelatedGameSource;
+  }>(),
+  { title: "", source: "igdb" },
+);
 </script>
 
 <template>
@@ -23,7 +29,12 @@ defineProps<{
       {{ title }}
     </h3>
     <div class="r-related__grid">
-      <RelatedGameCard v-for="g in items" :key="g.id" :game="g" />
+      <RelatedGameCard
+        v-for="g in items"
+        :key="g.id"
+        :game="g"
+        :source="source"
+      />
     </div>
   </section>
 </template>

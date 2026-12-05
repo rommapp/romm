@@ -162,6 +162,8 @@ const RATING_SCORES: Partial<
   hltb_id: (rom) => rom.hltb_metadata?.review_score ?? Number.NaN,
   // Steam carries the Metacritic score, already on a 0-100 scale.
   steam_id: (rom) => parseFloat(rom.steam_metadata?.total_rating ?? ""),
+  // GOG carries the gamesdb critic score, also on a 0-100 scale.
+  gog_id: (rom) => rom.gog_metadata?.total_rating ?? Number.NaN,
 };
 
 /**

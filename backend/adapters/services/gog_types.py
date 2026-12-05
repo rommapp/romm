@@ -46,6 +46,8 @@ class GogProduct(TypedDict):
     id: int
     title: str
     globalReleaseDate: NotRequired[str | None]
+    # False for goodies such as soundtracks and artbooks.
+    isInstallable: NotRequired[bool | None]
     _links: NotRequired[GogProductLinks]
 
 
@@ -135,9 +137,38 @@ class GogGameEmbedded(TypedDict):
 class GogGameLinks(TypedDict):
     store: NotRequired[GogLink]
     boxArtImage: NotRequired[GogLink]
+    # A transparent PNG with wide margins.
+    logo: NotRequired[GogLink]
+    # The DLCs that need this product.
+    isRequiredByGames: NotRequired[list[GogLink]]
 
 
 class GogGame(TypedDict):
     description: NotRequired[str]
     _links: GogGameLinks
     _embedded: GogGameEmbedded
+
+
+# A gamesdb text field, keyed by locale with "*" as the default.
+GogGamesdbText = TypedDict("GogGamesdbText", {"*": str}, total=False)
+
+
+class GogGamesdbGame(TypedDict):
+    summary: NotRequired[GogGamesdbText | None]
+    # A 0-100 critic score.
+    aggregated_rating: NotRequired[float | None]
+
+
+class GogGamesdbReleaseRef(TypedDict):
+    # "gog" for a GOG store product, whose ID is then `external_id`.
+    platform_id: str
+    external_id: str
+
+
+class GogGamesdbRelease(TypedDict):
+    """A store release in GOG Galaxy's game database."""
+
+    summary: NotRequired[GogGamesdbText | None]
+    game: NotRequired[GogGamesdbGame]
+    # Content DLCs only: soundtracks, artbooks and tools are left out.
+    dlcs: NotRequired[list[GogGamesdbReleaseRef]]

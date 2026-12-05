@@ -571,6 +571,7 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
     ("ss_metadata", MetadataSource.SS, add_ss_auth_to_url),
     ("gamelist_metadata", MetadataSource.GAMELIST, None),
     ("launchbox_metadata", MetadataSource.LAUNCHBOX, None),
+    ("gog_metadata", MetadataSource.GOG, None),
 )
 
 

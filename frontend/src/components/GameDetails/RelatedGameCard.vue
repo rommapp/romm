@@ -8,16 +8,17 @@
 // all suppressed by `static + showPlatformIcon=false`, we only want
 // "a tile that looks like a game".
 //
-// IGDB → RomM cross-reference (per v1's
+// Provider → RomM cross-reference (per v1's
 // `frontend/src/components/common/Game/Card/Related.vue`): on mount
-// the card asks the backend whether the IGDB id resolves to a local
+// the card asks the backend whether the provider id resolves to a local
 // ROM. If it does, the click jumps to the internal detail page via
-// the router; otherwise the click opens the IGDB game page in a new
+// the router; otherwise the click opens the provider's game page in a new
 // tab so the user can still reach metadata for games they don't own.
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type {
+  GogRelatedGame,
   IGDBRelatedGame,
   RomMetadataSchema,
   RomUserSchema,
@@ -29,7 +30,20 @@ import type { SimpleRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ game: IGDBRelatedGame }>();
+export type RelatedGameSource = "igdb" | "gog";
+
+const props = withDefaults(
+  defineProps<{
+    game: IGDBRelatedGame | GogRelatedGame;
+    source?: RelatedGameSource;
+  }>(),
+  { source: "igdb" },
+);
+
+const EXTERNAL_URL: Record<RelatedGameSource, (slug: string) => string> = {
+  igdb: (slug) => `https://www.igdb.com/games/${slug}`,
+  gog: (slug) => `https://www.gog.com/en/game/${slug}`,
+};
 
 const { t } = useI18n();
 const router = useRouter();
@@ -39,12 +53,12 @@ const inLibrary = computed(() => romId.value !== null);
 onMounted(async () => {
   try {
     const res = await romApi.getRomByMetadataProvider({
-      field: "igdb_id",
+      field: `${props.source}_id`,
       id: props.game.id,
     });
     romId.value = res.data.id;
   } catch {
-    // Stay on the IGDB external fallback, game isn't in the local
+    // Stay on the external fallback, game isn't in the local
     // library or the endpoint denied the lookup.
   }
 });
@@ -88,7 +102,7 @@ const EMPTY_USER: RomUserSchema = {
 
 const syntheticRom = computed<SimpleRom>(() => ({
   id: 0,
-  igdb_id: props.game.id,
+  igdb_id: props.source === "igdb" ? props.game.id : null,
   sgdb_id: null,
   moby_id: null,
   ss_id: null,
@@ -102,7 +116,7 @@ const syntheticRom = computed<SimpleRom>(() => ({
   pouet_id: null,
   csdb_id: null,
   steam_id: null,
-  gog_id: null,
+  gog_id: props.source === "gog" ? props.game.id : null,
   gamelist_id: null,
   libretro_id: null,
   platform_id: 0,
@@ -180,15 +194,15 @@ const syntheticRom = computed<SimpleRom>(() => ({
 }));
 
 // Static-mode GameCard emits @click for the consumer. Resolve the
-// destination based on the IGDB → RomM lookup result.
+// destination based on the provider → RomM lookup result.
 function onClick(e: MouseEvent) {
   if (inLibrary.value) {
     void router.push(`/rom/${romId.value}`);
     return;
   }
-  // Open the IGDB external link in a new tab, preserves the current
+  // Open the external link in a new tab, preserves the current
   // ROM's detail view so the user doesn't lose context.
-  const url = `https://www.igdb.com/games/${props.game.slug}`;
+  const url = EXTERNAL_URL[props.source](props.game.slug);
   window.open(url, "_blank", "noopener,noreferrer");
   // The static-mode keyboard activator (`onStaticKeydown`) hands us a
   // KeyboardEvent cast to MouseEvent, both go through the same path.
