@@ -1,0 +1,86 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RelatedGame } from "@/__generated__";
+import romApi from "@/services/api/rom";
+import RelatedGameCard, { type RelatedGameSource } from "./RelatedGameCard.vue";
+
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("vue-i18n");
+vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/services/api/rom", () => ({
+  default: { getRomByMetadataProvider: vi.fn() },
+}));
+vi.mock("@/lib", () => ({ RIcon: { template: "<i />" } }));
+vi.mock("@/components/GameCard/GameCard.vue", () => ({
+  default: {
+    emits: ["click"],
+    template: `<button data-test="card" @click="$emit('click', $event)"><slot name="overlay" /></button>`,
+  },
+}));
+
+const lookup = vi.mocked(romApi.getRomByMetadataProvider);
+
+const DLC: RelatedGame = {
+  id: 1207664643,
+  name: "Hearts of Stone",
+  slug: "the_witcher_3_wild_hunt_hearts_of_stone",
+  type: "dlc",
+  cover_url: "https://images.gog-statics.com/hos.jpg",
+};
+
+async function mountCard(game: RelatedGame, source: RelatedGameSource) {
+  const wrapper = mount(RelatedGameCard, { props: { game, source } });
+  await flushPromises();
+  return wrapper;
+}
+
+describe("RelatedGameCard with GOG games", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    lookup.mockRejectedValue(new Error("not found"));
+  });
+
+  it("looks the game up by its GOG product ID", async () => {
+    await mountCard(DLC, "gog");
+
+    expect(lookup).toHaveBeenCalledWith({ field: "gog_id", id: DLC.id });
+  });
+
+  it("opens the GOG store page when the game isn't in the library", async () => {
+    const wrapper = await mountCard(DLC, "gog");
+
+    await wrapper.get('[data-test="card"]').trigger("click");
+
+    expect(window.open).toHaveBeenCalledWith(
+      "https://www.gog.com/en/game/the_witcher_3_wild_hunt_hearts_of_stone",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
+  it("searches the GOG store for a game without a store page", async () => {
+    const wrapper = await mountCard({ ...DLC, slug: "" }, "gog");
+
+    await wrapper.get('[data-test="card"]').trigger("click");
+
+    expect(window.open).toHaveBeenCalledWith(
+      "https://www.gog.com/en/games?query=Hearts%20of%20Stone",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
+  it("opens the local ROM when the library has the game", async () => {
+    lookup.mockResolvedValue({ data: { id: 42 } } as Awaited<
+      ReturnType<typeof romApi.getRomByMetadataProvider>
+    >);
+    const wrapper = await mountCard(DLC, "gog");
+
+    await wrapper.get('[data-test="card"]').trigger("click");
+
+    expect(push).toHaveBeenCalledWith("/rom/42");
+    expect(window.open).not.toHaveBeenCalled();
+  });
+});
