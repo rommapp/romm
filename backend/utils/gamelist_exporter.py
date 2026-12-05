@@ -154,8 +154,8 @@ class GamelistExporter:
         lb = rom.launchbox_metadata or {}
         gog = rom.gog_metadata or {}
 
-        # Each gamelist asset key may be sourced from screenscraper, gamelist or
-        # launchbox metadata, in that order of preference.
+        # Each gamelist asset key may be sourced from screenscraper, gamelist,
+        # launchbox or GOG metadata, in that order of preference.
         extended: dict[str, list[str]] = {
             "box3d": [
                 ss.get("box3d_path", ""),

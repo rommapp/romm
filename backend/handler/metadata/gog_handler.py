@@ -636,11 +636,8 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
-        """The shallowest installers by name, so installers in DLC folders are skipped.
-
-        A macOS DLC installer sorts after the others, so the game's title is
-        searched first when both share a folder.
-        """
+        """The shallowest installers, so DLC folders are skipped, with a macOS DLC
+        installer last so the game's title is searched first."""
         installers: list[tuple[int, bool, str, RomFile, str]] = []
         for rom_file in files:
             name = rom_file.file_name
@@ -724,9 +721,8 @@ class GogHandler(MetadataHandler):
         installer_stem: str,
         products: list[GogCatalogProduct],
     ) -> GogCatalogProduct | None:
-        """Return the product whose title or installer slug matches, trying the
-        exact title, the slug, the loose title, the edition-free title, then the
-        one product whose title on either side of its colon matches."""
+        """Return the product matching by exact title, installer slug, loose title,
+        edition-free title, then the one title whose part around a colon matches."""
         # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
         title_key = self._title_key(title)
         for product in products:

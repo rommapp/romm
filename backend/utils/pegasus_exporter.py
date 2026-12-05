@@ -369,7 +369,7 @@ class PegasusExporter:
         if rom.path_video:
             assets["video"] = fs_resource_handler.validate_path(rom.path_video)
 
-        # Extended media from screenscraper / gamelist / launchbox metadata
+        # Extended media from screenscraper, gamelist, launchbox and GOG metadata
         ss = rom.ss_metadata or {}
         gl = rom.gamelist_metadata or {}
         lb = rom.launchbox_metadata or {}
