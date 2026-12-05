@@ -56,7 +56,7 @@ GOG_INFO_FILE_REGEX: Final = re.compile(r"^goggame-(\d+)\.info$", re.IGNORECASE)
 GOG_INFO_FILE_MAX_SIZE: Final[int] = 64 * 1024
 # An installer's file list names goggame-<product id> files: the .info, or in older
 # builds a .dll, .ico and .released.
-GOG_INSTALLER_ID_FILE: Final = re.compile(r"(?:^|/)goggame-(\d+)\.[^/]*$")
+GOG_INSTALLER_ID_FILE: Final = re.compile(r"(?:^|/)goggame-(\d{1,20})\.[^/]*$")
 
 
 def _inno_setup_text(text: str) -> bytes:
@@ -70,7 +70,7 @@ GOG_INNO_SETUP_ID: Final = re.compile(
     + _inno_setup_text("goggame-")
     + rb"|"
     + _inno_setup_text("SOFTWARE\\GOG.com\\")
-    + rb")((?:\d\0?)+)(?!\d)",
+    + rb")((?:\d\0?){1,20})(?!\0?\d)",
     re.IGNORECASE,
 )
 GOG_DLC_PRODUCT_TYPE: Final[str] = "DLC"

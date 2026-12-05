@@ -530,6 +530,37 @@ async def test_get_rom_reads_the_product_id_a_linux_installer_lists(library: Pat
     assert rom["gog_id"] == 1207658934
 
 
+@pytest.mark.parametrize(
+    "file_name, contents",
+    [
+        (
+            INSTALLER,
+            inno_setup_installer(
+                GOG_INSTALLER_STRINGS, [f"{{app}}\\goggame-{'1' * 5000}.info"]
+            ),
+        ),
+        (
+            "dungeon_keeper_2_1_7_77777.sh",
+            makeself_installer(
+                f"Dungeon Keeper™ 2{GOG_LINUX_LABEL_SUFFIX}",
+                [f"data/noarch/game/goggame-{'1' * 5000}.info"],
+            ),
+        ),
+    ],
+    ids=["windows", "linux"],
+)
+async def test_get_rom_ignores_an_overlong_listed_product_id(
+    library: Path, file_name: str, contents: bytes
+):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_file(library, file_name, contents)
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    assert rom["gog_id"] == 1207658934
+
+
 async def test_get_rom_searches_the_title_when_gog_has_no_product_for_the_id(
     library: Path,
 ):
