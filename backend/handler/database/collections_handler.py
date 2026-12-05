@@ -46,7 +46,7 @@ from .base_handler import DBBaseHandler, affected_rows
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
-# Members looked up per query for a smart collection's covers.
+# Leading members whose covers are read by id before the criteria rerun.
 SMART_COLLECTION_COVERS_BATCH_SIZE = 10 * MAX_COLLECTION_COVERS
 
 
@@ -738,18 +738,14 @@ class DBCollectionsHandler(DBBaseHandler):
             session=session,
         )
 
-    @begin_session
-    def get_smart_collection_members(
+    def _smart_collection_members_query(
         self,
         smart_collection: SmartCollection,
-        user_id: int | None = None,
-        session: Session = INJECTED_SESSION,
-    ) -> Sequence[int]:
-        """Every member's id, in the collection's own order.
-
-        Ids only, so an index on the sort key can serve it without reading the
-        wide `roms` rows.
-        """
+        *,
+        user_id: int | None,
+        session: Session,
+    ) -> Select[*tuple[Any, ...]]:
+        """The collection's criteria as a ROM query, in the collection's own order."""
         from handler.database import db_rom_handler
 
         criteria = smart_collection.filter_criteria
@@ -759,11 +755,23 @@ class DBCollectionsHandler(DBBaseHandler):
             search_term=criteria.get("search_term"),
             user_id=user_id,
         )
-        members_query = self.build_smart_collection_query(
+        return self.build_smart_collection_query(
             query=query,
             smart_collection=smart_collection,
             user_id=user_id,
             session=session,
+        )
+
+    @begin_session
+    def get_smart_collection_members(
+        self,
+        smart_collection: SmartCollection,
+        user_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> Sequence[int]:
+        """Every member's id in order, ids only so a sort-key index can serve it."""
+        members_query = self._smart_collection_members_query(
+            smart_collection, user_id=user_id, session=session
         ).with_only_columns(Rom.id)
 
         return session.scalars(members_query).all()
@@ -771,34 +779,46 @@ class DBCollectionsHandler(DBBaseHandler):
     @begin_session
     def get_smart_collection_covers(
         self,
+        smart_collection: SmartCollection,
         rom_ids: Sequence[int],
+        *,
+        user_id: int | None,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> tuple[list[str], list[str]]:
-        """The first members' small and large cover paths, capped separately.
+        """The first members' small and large cover paths, capped separately."""
+        head = rom_ids[:SMART_COLLECTION_COVERS_BATCH_SIZE]
+        if not head:
+            return [], []
 
-        Looked up by id in member order, so the criteria and sort are not run
-        again; most members have covers, so the first batch usually suffices.
-        """
-        small: list[str] = []
-        large: list[str] = []
-        for batch in batched(rom_ids, SMART_COLLECTION_COVERS_BATCH_SIZE, strict=False):
-            rows = session.execute(
-                select(Rom.id, Rom.path_cover_s, Rom.path_cover_l).where(
-                    Rom.id.in_(batch)
-                )
+        rows = session.execute(
+            select(Rom.id, Rom.path_cover_s, Rom.path_cover_l).where(
+                Rom.id.in_(head), *visibility.clauses()
+            )
+        ).all()
+        by_id = {row.id: row for row in rows}
+        ordered = [by_id[rom_id] for rom_id in head if rom_id in by_id]
+        small = [r.path_cover_s for r in ordered if r.path_cover_s]
+        large = [r.path_cover_l for r in ordered if r.path_cover_l]
+
+        def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
+            # One capped query, however few members past the head have covers.
+            query = self._smart_collection_members_query(
+                smart_collection, user_id=user_id, session=session
+            )
+            paths = session.scalars(
+                query.with_only_columns(cover)
+                .where(cover != "", *visibility.clauses())
+                .limit(MAX_COLLECTION_COVERS)
             ).all()
-            by_id = {row.id: row for row in rows}
-            for rom_id in batch:
-                row = by_id.get(rom_id)
-                if row is None:
-                    continue
-                if row.path_cover_s and len(small) < MAX_COLLECTION_COVERS:
-                    small.append(row.path_cover_s)
-                if row.path_cover_l and len(large) < MAX_COLLECTION_COVERS:
-                    large.append(row.path_cover_l)
-            if len(small) == len(large) == MAX_COLLECTION_COVERS:
-                break
-        return small, large
+            return [path for path in paths if path]
+
+        if len(rom_ids) > len(head):
+            if len(small) < MAX_COLLECTION_COVERS:
+                small = first_covers(Rom.path_cover_s)
+            if len(large) < MAX_COLLECTION_COVERS:
+                large = first_covers(Rom.path_cover_l)
+        return small[:MAX_COLLECTION_COVERS], large[:MAX_COLLECTION_COVERS]
 
     @begin_session
     def refresh_smart_collection(
@@ -824,7 +844,13 @@ class DBCollectionsHandler(DBBaseHandler):
                 smart_collection, user_id=smart_collection.user_id, session=session
             )
         )
-        small, large = self.get_smart_collection_covers(rom_ids, session=session)
+        small, large = self.get_smart_collection_covers(
+            smart_collection,
+            rom_ids,
+            user_id=smart_collection.user_id,
+            visibility=UNRESTRICTED,
+            session=session,
+        )
         covers_small = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in small]
         covers_large = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in large]
 

@@ -8,10 +8,12 @@ memory and writing it back on every read (see #4029).
 from collections.abc import Sequence
 from typing import Any
 
+import pytest
 from tests.factories import make_rom, make_save
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
+from handler.database.collections_handler import SMART_COLLECTION_COVERS_BATCH_SIZE
 from models.assets import Save
 from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
 from models.platform import Platform
@@ -24,6 +26,7 @@ def _add_rom(
     name: str,
     *,
     cover: str = "",
+    cover_large: str | None = None,
     manual_metadata: dict[str, Any] | None = None,
     regions: list[str] | None = None,
 ) -> Rom:
@@ -34,7 +37,7 @@ def _add_rom(
         manual_metadata=manual_metadata or {},
         regions=regions or [],
         path_cover_s=cover,
-        path_cover_l=cover,
+        path_cover_l=cover if cover_large is None else cover_large,
     )
 
 
@@ -257,28 +260,36 @@ def test_refresh_smart_collection_updates_the_cached_columns(
     assert len(refreshed.path_covers_large) == 3
 
 
+@pytest.mark.parametrize("head_size", [SMART_COLLECTION_COVERS_BATCH_SIZE, 2])
 def test_refresh_smart_collection_caps_covers_in_collection_order(
-    platform: Platform, admin_user: User
+    platform: Platform, admin_user: User, mocker, head_size: int
 ):
+    # A head too short to fill the covers sends each size back to the criteria.
+    mocker.patch(
+        "handler.database.collections_handler.SMART_COLLECTION_COVERS_BATCH_SIZE",
+        head_size,
+    )
     smart_collection = _add_smart_collection(admin_user, {"genres": ["Racing"]})
     roms = [
         _add_rom(
             platform,
             f"Rally {index:02d}",
-            cover="" if index % 2 else f"cover_{index:02d}.png",
+            cover="" if index % 2 else f"small_{index:02d}.png",
+            cover_large="" if index % 3 else f"large_{index:02d}.png",
             manual_metadata={"genres": ["Racing"]},
         )
-        for index in range(2 * MAX_COLLECTION_COVERS + 2)
+        for index in range(3 * MAX_COLLECTION_COVERS + 2)
     ]
 
     refreshed = db_collection_handler.refresh_smart_collection(smart_collection.id)
 
     assert refreshed is not None
     assert refreshed.rom_ids == [rom.id for rom in roms]
-    expected = [rom.path_cover_s for rom in roms if rom.path_cover_s][
-        :MAX_COLLECTION_COVERS
-    ]
-    for covers in (refreshed.path_covers_small, refreshed.path_covers_large):
+    for covers, paths in (
+        (refreshed.path_covers_small, [rom.path_cover_s for rom in roms]),
+        (refreshed.path_covers_large, [rom.path_cover_l for rom in roms]),
+    ):
+        expected = [path for path in paths if path][:MAX_COLLECTION_COVERS]
         assert [c.split("?", 1)[0].rsplit("/", 1)[1] for c in covers] == expected
 
 
