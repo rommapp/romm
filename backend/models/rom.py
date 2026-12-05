@@ -58,6 +58,8 @@ from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, is_non_blank
 
+# Max length of `Rom.name`, which `RomSearchText.name` mirrors.
+ROM_NAME_MAX_LENGTH = 350
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
@@ -782,14 +784,14 @@ class RomFacets(BaseModel):
 
 
 class RomSearchText(BaseModel):
-    """The text a short gallery search matches, kept in sync by triggers on `roms`."""
+    """The text a gallery search matches when no index on `roms` serves its words, kept in sync by triggers on `roms`."""
 
     __tablename__ = "rom_search_text"
 
     rom_id: Mapped[int] = mapped_column(
         ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
     )
-    name: Mapped[str | None] = mapped_column(String(length=350))
+    name: Mapped[str | None] = mapped_column(String(length=ROM_NAME_MAX_LENGTH))
     fs_name: Mapped[str] = mapped_column(String(length=FILE_NAME_MAX_LENGTH))
     search_titles: Mapped[str | None] = mapped_column(Text())
 
@@ -1024,7 +1026,7 @@ class Rom(BaseModel):
     full_path_hash: Mapped[str] = mapped_column(String(length=FULL_PATH_HASH_LENGTH))
     fs_size_bytes: Mapped[int] = mapped_column(BigInteger(), default=0)
 
-    name: Mapped[str | None] = mapped_column(String(length=350))
+    name: Mapped[str | None] = mapped_column(String(length=ROM_NAME_MAX_LENGTH))
     name_sort_key: Mapped[str | None] = mapped_column(
         String(length=NAME_SORT_KEY_MAX_LENGTH), default=None
     )

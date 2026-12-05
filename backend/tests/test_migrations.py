@@ -581,7 +581,7 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
         return dict(rows.all())
 
     def triggers(connection: sa.Connection) -> set[str]:
-        if connection.dialect.name == "postgresql":
+        if is_postgresql(connection):
             query = (
                 "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal "
                 "AND tgname LIKE 'rom_search_text%'"
@@ -595,7 +595,7 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
 
     def drop_triggers(connection: sa.Connection) -> None:
         for name in ("rom_search_text_after_insert", "rom_search_text_after_update"):
-            suffix = " ON roms" if connection.dialect.name == "postgresql" else ""
+            suffix = " ON roms" if is_postgresql(connection) else ""
             connection.execute(sa.text(f"DROP TRIGGER IF EXISTS {name}{suffix}"))
 
     with sync_engine.begin() as connection:
@@ -637,7 +637,7 @@ def test_the_rom_search_text_revision_resumes_from_every_partial_state(
 
 def test_the_rom_search_text_revision_copies_the_roms_column_collation():
     migration = _load_migration("0164_rom_search_text.py")
-    postgres = sync_engine.dialect.name == "postgresql"
+    postgres = is_postgresql(sync_engine)
     schema = "current_schema()" if postgres else "database()"
     types = {
         "name": ("VARCHAR(350)", "NULL"),
@@ -670,9 +670,9 @@ def test_the_rom_search_text_revision_copies_the_roms_column_collation():
                     )
                 )
         else:
+            # The collation implies its character set, whichever the server uses.
             changes = ", ".join(
-                f"MODIFY {column} {types[column][0]} "
-                f"CHARACTER SET utf8mb4 COLLATE {name} {types[column][1]}"
+                f"MODIFY {column} {types[column][0]} COLLATE {name} {types[column][1]}"
                 for column, name in wanted.items()
             )
             connection.execute(sa.text(f"ALTER TABLE roms {changes}"))  # nosec B608

@@ -11,9 +11,12 @@ from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_rom_handler
+from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import _mirror_name_like, _name_like
 from models.platform import Platform
 from models.rom import Rom, RomSearchText
+from utils.database import is_postgresql
+from utils.fulltext import DEFAULT_FULLTEXT_SETTINGS
 
 
 def _search_ids(term: str) -> list[int]:
@@ -164,8 +167,12 @@ def test_the_match_reads_the_mirror_the_same_way_on_every_engine(dialect: Dialec
     ],
 )
 def test_postgresql_leaves_words_a_trigram_index_serves_on_roms(
-    term: str, dialect: Dialect, uses_mirror: bool
+    monkeypatch: pytest.MonkeyPatch, term: str, dialect: Dialect, uses_mirror: bool
 ):
+    monkeypatch.setattr(
+        "handler.database.roms_handler.fulltext_settings",
+        lambda _engine: DEFAULT_FULLTEXT_SETTINGS,
+    )
     (condition,) = db_rom_handler._build_name_conditions([term])
 
     assert ("rom_search_text" in compile_sql(condition, dialect)) is uses_mirror
@@ -267,7 +274,7 @@ def test_the_mirror_returns_the_same_ordered_ids_as_matching_roms_directly(
 
 @pytest.mark.parametrize("column", ["name", "fs_name", "search_titles"])
 def test_the_mirror_columns_match_the_roms_columns(column: str):
-    schema = "database()" if _is_mysql_family() else "current_schema()"
+    schema = "current_schema()" if is_postgresql(sync_engine) else "database()"
     sql = text(
         "SELECT data_type, character_maximum_length, character_set_name, "  # nosec B608
         "collation_name FROM information_schema.columns "
@@ -280,8 +287,3 @@ def test_the_mirror_columns_match_the_roms_columns(column: str):
         ).one()
 
     assert tuple(mirror) == tuple(roms)
-
-
-def _is_mysql_family() -> bool:
-    with session_factory() as session:
-        return session.get_bind().dialect.name in ("mysql", "mariadb")
