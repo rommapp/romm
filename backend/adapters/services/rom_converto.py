@@ -11,7 +11,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any, Final
 
-from config import ROM_CONVERTO_ENABLED, ROM_CONVERTO_TIMEOUT
+from config import LIBRARY_BASE_PATH, ROM_CONVERTO_ENABLED, ROM_CONVERTO_TIMEOUT
 from logger.formatter import LIGHTMAGENTA
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -321,6 +321,18 @@ def _listable(path: Path) -> bool:
     return True
 
 
+def _finds_dotenv(cwd: Path) -> bool:
+    """Whether the CLI, run from `cwd`, would load a `.env` from it or a library folder above it."""
+    # It loads the first `.env` up from its cwd, and an upload can name a file `.env`.
+    library = Path(LIBRARY_BASE_PATH)
+    for folder in (cwd, *cwd.parents):
+        if (folder / ".env").exists():
+            return True
+        if folder == library or library not in folder.parents:
+            return False
+    return False
+
+
 def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
     """A new dir holding an empty config file, that file, and the dir the CLI runs from."""
     sandbox = Path(tempfile.mkdtemp(prefix="rom-converto-"))
@@ -331,7 +343,12 @@ def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
         and firmware_dir.is_dir()
         and os.access(firmware_dir, os.X_OK)
     ):
-        return sandbox, config, firmware_dir
+        if not _finds_dotenv(firmware_dir):
+            return sandbox, config, firmware_dir
+        log.warning(
+            f"Running {_BINARY} outside {firmware_dir}, since it would load "
+            "a .env file from that folder or one above it"
+        )
     return sandbox, config, sandbox
 
 

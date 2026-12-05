@@ -504,6 +504,42 @@ class TestIsolation:
         [(cwd, sandbox)] = seen
         assert cwd == sandbox
 
+    @pytest.mark.parametrize(
+        ("dotenv_dir", "runs_from_firmware_dir"),
+        [
+            pytest.param("library/bios/psp", False, id="in-firmware-dir"),
+            pytest.param("library", False, id="in-library-root"),
+            pytest.param(".", True, id="above-library"),
+        ],
+    )
+    async def test_a_dotenv_the_cli_would_load_runs_it_from_the_sandbox(
+        self, tmp_path: Path, dotenv_dir: str, runs_from_firmware_dir: bool
+    ):
+        firmware_dir = tmp_path / "library" / "bios" / "psp"
+        firmware_dir.mkdir(parents=True)
+        (tmp_path / dotenv_dir / ".env").write_text("RUST_LOG=trace\n")
+        seen: list[tuple[Path, Path]] = []
+
+        async def spawn(*args, cwd, **kwargs):
+            config = Path(args[args.index("--config") + 1])
+            seen.append((Path(cwd), config.parent))
+            return FakeProc()
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/rom-converto"),
+            patch("asyncio.create_subprocess_exec", spawn),
+            patch(
+                "adapters.services.rom_converto.LIBRARY_BASE_PATH",
+                str(tmp_path / "library"),
+            ),
+        ):
+            await rom_converto._run(
+                ["capabilities"], timeout_seconds=1, firmware_dir=firmware_dir
+            )
+
+        [(cwd, sandbox)] = seen
+        assert cwd == (firmware_dir if runs_from_firmware_dir else sandbox)
+
     async def test_the_cli_runs_without_core_dumps(self):
         soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
         if hard == 0:
