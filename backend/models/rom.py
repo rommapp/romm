@@ -770,7 +770,7 @@ class RomFacets(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
-    gog_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    gog_id: Mapped[int | None] = mapped_column(BigInteger(), default=None)
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
@@ -868,7 +868,7 @@ class Rom(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
-    gog_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    gog_id: Mapped[int | None] = mapped_column(BigInteger(), default=None)
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
 

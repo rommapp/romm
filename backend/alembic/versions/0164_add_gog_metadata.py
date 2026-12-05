@@ -80,7 +80,7 @@ _BATCH_SIZE = 1000
 _ROMS = sa.table(
     "roms",
     sa.column("id", sa.Integer()),
-    sa.column("gog_id", sa.Integer()),
+    sa.column("gog_id", sa.BigInteger()),
     sa.column(MIN_AGE_COLUMN, sa.Integer()),
     *(sa.column(column, CustomJSON()) for column, _ in _AGE_SOURCES),
 )
@@ -167,7 +167,7 @@ def upgrade() -> None:
         )
     op.add_column(
         "roms_facets",
-        sa.Column("gog_id", sa.Integer(), nullable=True),
+        sa.Column("gog_id", sa.BigInteger(), nullable=True),
         if_not_exists=True,
     )
     _rebuild_triggers(is_postgresql(conn), _MIRRORED_COLUMNS_AFTER)

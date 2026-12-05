@@ -153,7 +153,7 @@ def _gamesdb_summary(release: GogGamesdbRelease | None) -> str:
     """The release's short blurb, or the game's when the release has none."""
     if not release:
         return ""
-    for text in (release.get("summary"), release.get("game", {}).get("summary")):
+    for text in (release.get("summary"), (release.get("game") or {}).get("summary")):
         if text and (summary := html_to_text(text.get("*"))):
             return summary
     return ""
@@ -283,7 +283,7 @@ def extract_gog_metadata(
     if logo and logo["href"]:
         metadata["logo_url"] = logo["href"]
 
-    critic_score = (release or {}).get("game", {}).get("aggregated_rating")
+    critic_score = ((release or {}).get("game") or {}).get("aggregated_rating")
     if critic_score is not None:
         metadata["total_rating"] = critic_score
 
@@ -370,7 +370,7 @@ class GogHandler(MetadataHandler):
 
         Args:
             rom: The ROM the match is for, or None for a match candidate, which
-                downloads no media.
+                fetches no DLCs and downloads no media.
             gog_id: The GOG product ID.
         """
         if not self.is_enabled():
@@ -386,7 +386,8 @@ class GogHandler(MetadataHandler):
 
         gog_rom = self._build_rom(game, release)
         metadata = gog_rom.setdefault("gog_metadata", GogMetadata())
-        dlcs = await self._dlcs(game, release)
+        # A candidate's DLCs never reach the match picker, and cost a request each.
+        dlcs = await self._dlcs(game, release) if rom else []
         if dlcs:
             metadata["dlcs"] = dlcs
         if rom and metadata.get("logo_url"):
@@ -403,13 +404,14 @@ class GogHandler(MetadataHandler):
             if (match := _PRODUCT_ID_IN_URL.search(link["href"]))
         ]
         # gamesdb also lists retired products, so the store's list leads.
+        refs = release.get("dlcs") if release else None
         content_ids = (
             {
                 ref["external_id"]
-                for ref in release.get("dlcs", [])
+                for ref in refs
                 if ref["platform_id"] == GOG_GAMESDB_PLATFORM
             }
-            if release
+            if refs is not None
             else None
         )
         if content_ids is not None:

@@ -40,9 +40,16 @@ const props = withDefaults(
   { source: "igdb" },
 );
 
-const EXTERNAL_URL: Record<RelatedGameSource, (slug: string) => string> = {
-  igdb: (slug) => `https://www.igdb.com/games/${slug}`,
-  gog: (slug) => `https://www.gog.com/en/game/${slug}`,
+const EXTERNAL_URL: Record<
+  RelatedGameSource,
+  (game: IGDBRelatedGame | GogRelatedGame) => string
+> = {
+  igdb: (game) => `https://www.igdb.com/games/${game.slug}`,
+  // A GOG product without a store page has no slug, so the store is searched.
+  gog: (game) =>
+    game.slug
+      ? `https://www.gog.com/en/game/${game.slug}`
+      : `https://www.gog.com/en/games?query=${encodeURIComponent(game.name)}`,
 };
 
 const { t } = useI18n();
@@ -202,7 +209,7 @@ function onClick(e: MouseEvent) {
   }
   // Open the external link in a new tab, preserves the current
   // ROM's detail view so the user doesn't lose context.
-  const url = EXTERNAL_URL[props.source](props.game.slug);
+  const url = EXTERNAL_URL[props.source](props.game);
   window.open(url, "_blank", "noopener,noreferrer");
   // The static-mode keyboard activator (`onStaticKeydown`) hands us a
   // KeyboardEvent cast to MouseEvent, both go through the same path.

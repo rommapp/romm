@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -700,6 +701,34 @@ async def test_get_rom_by_id_lists_installable_dlcs_without_gamesdb():
 
 async def test_get_rom_by_id_has_no_dlcs_when_gamesdb_lists_none():
     rom = await _dlc_handler(release={"dlcs": []}).get_rom_by_id(ROM, 1207658934)
+
+    assert "dlcs" not in rom.get("gog_metadata", {})
+
+
+@pytest.mark.parametrize("release", [{}, {"dlcs": None}])
+async def test_get_rom_by_id_lists_installable_dlcs_when_gamesdb_omits_them(
+    release: GogGamesdbRelease,
+):
+    rom = await _dlc_handler(release=release).get_rom_by_id(ROM, 1207658934)
+
+    dlcs = rom.get("gog_metadata", {}).get("dlcs", [])
+    assert [dlc["id"] for dlc in dlcs] == [11]
+
+
+async def test_get_rom_by_id_reads_a_release_without_a_game():
+    release = cast(GogGamesdbRelease, {"summary": None, "game": None})
+    handler, _ = _handler(release=release)
+
+    rom = await handler.get_rom_by_id(ROM, 1207658934)
+
+    assert rom["gog_id"] == 1207658934
+    assert "total_rating" not in rom.get("gog_metadata", {})
+
+
+async def test_get_matched_rom_by_id_fetches_no_dlcs():
+    handler = _dlc_handler(release=None)
+
+    rom = await handler.get_matched_rom_by_id(1207658934)
 
     assert "dlcs" not in rom.get("gog_metadata", {})
 

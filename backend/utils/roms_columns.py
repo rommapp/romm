@@ -659,7 +659,8 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
         nullable=False,
         server_default=sa.false(),
     ),
-    sa.Column("gog_id", sa.Integer()),
+    # GOG product IDs already pass 1.9 billion, close to the INTEGER ceiling.
+    sa.Column("gog_id", sa.BigInteger()),
     sa.Column("gog_metadata", CustomJSON()),
 ]
 
