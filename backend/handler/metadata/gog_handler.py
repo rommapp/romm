@@ -646,11 +646,11 @@ class GogHandler(MetadataHandler):
             name = rom_file.file_name
             if _LANGUAGE_PATCH.search(name):
                 continue
-            if match := GOG_WINDOWS_INSTALLER_REGEX.match(
-                name
-            ) or GOG_LINUX_INSTALLER_REGEX.match(name):
-                installers.append((_depth(rom_file), False, name, rom_file, match[1]))
-            elif match := GOG_MACOS_DISK_IMAGE_REGEX.match(name):
+            if match := (
+                GOG_WINDOWS_INSTALLER_REGEX.match(name)
+                or GOG_LINUX_INSTALLER_REGEX.match(name)
+                or GOG_MACOS_DISK_IMAGE_REGEX.match(name)
+            ):
                 installers.append((_depth(rom_file), False, name, rom_file, match[1]))
             elif match := GOG_MACOS_INSTALLER_REGEX.match(name):
                 is_dlc = bool(match[1])
@@ -705,7 +705,7 @@ class GogHandler(MetadataHandler):
     def _loose_key(self, title: str) -> str:
         """A title key that also ignores trailing brackets, numeral style, "+"
         against "and", and possessives."""
-        title = _without_trailing_brackets(_TRADEMARK_SIGNS.sub("", title))
+        title = _without_trailing_brackets(_clean_title(title))
         title = _AMPERSAND_OR_PLUS.sub(" and ", _POSSESSIVE.sub("", title))
         return " ".join(
             _ROMAN_NUMERALS.get(word, word) for word in self._title_key(title).split()

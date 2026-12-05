@@ -23,6 +23,7 @@ import type {
   RomUserSchema,
 } from "@/__generated__";
 import GameCard from "@/components/GameCard/GameCard.vue";
+import { gogStoreSearchUrl } from "@/components/GameDetails/providers";
 import { RIcon } from "@/lib";
 import romApi from "@/services/api/rom";
 import type { SimpleRom } from "@/stores/roms";
@@ -45,7 +46,7 @@ const EXTERNAL_URL: Record<RelatedGameSource, (game: RelatedGame) => string> = {
   gog: (game) =>
     game.slug
       ? `https://www.gog.com/en/game/${game.slug}`
-      : `https://www.gog.com/en/games?query=${encodeURIComponent(game.name)}`,
+      : gogStoreSearchUrl(game.name),
 };
 
 const { t } = useI18n();

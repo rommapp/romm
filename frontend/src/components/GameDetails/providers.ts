@@ -21,6 +21,10 @@ export type Provider = {
 
 const GOG_STORE_URL = /^https:\/\/(www\.)?gog\.com\//;
 
+export function gogStoreSearchUrl(title: string): string {
+  return `https://www.gog.com/en/games?query=${encodeURIComponent(title)}`;
+}
+
 export const PROVIDERS: Provider[] = [
   {
     key: "igdb_id",
@@ -131,7 +135,7 @@ export const PROVIDERS: Provider[] = [
       const storeUrl = rom.gog_metadata?.store_url;
       return storeUrl && GOG_STORE_URL.test(storeUrl)
         ? storeUrl
-        : `https://www.gog.com/en/games?query=${encodeURIComponent(rom.name ?? "")}`;
+        : gogStoreSearchUrl(rom.name ?? "");
     },
   },
 ];
