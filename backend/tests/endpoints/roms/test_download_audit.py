@@ -4,6 +4,7 @@ from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer
 
 from endpoints import roms as rom_endpoints
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_audit_event_handler,
     db_collection_handler,
@@ -181,9 +182,12 @@ def test_someone_elses_private_collection_is_not_downloaded(
             is_public=False,
             is_favorite=False,
             user_id=editor_user.id,
-        )
+        ),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(private.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        private.id, [rom.id], visibility=UNRESTRICTED
+    )
 
     response = client.get(
         "/api/roms/download",

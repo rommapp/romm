@@ -18,6 +18,7 @@ from tests.utils.test_images import png_header_bytes
 from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import PROVIDER_METADATA_FIELDS
 from exceptions.fs_exceptions import RomAlreadyExistsException
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.rom_filters import RomFiltersDict
 from handler.filesystem.resources_handler import FSResourcesHandler
@@ -140,9 +141,12 @@ def test_get_rom_lists_standard_and_smart_collections(
     """The detail response lists both standard and smart collections the ROM
     belongs to, tagging smart ones with `is_smart` (issue #3934)."""
     standard = db_collection_handler.add_collection(
-        Collection(name="My Standard", description="", user_id=admin_user.id)
+        Collection(name="My Standard", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(standard.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        standard.id, [rom.id], visibility=UNRESTRICTED
+    )
 
     smart = db_collection_handler.add_smart_collection(
         SmartCollection(
@@ -407,9 +411,12 @@ def test_download_roms_by_collection(
             is_public=False,
             is_favorite=False,
             user_id=admin_user.id,
-        )
+        ),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [rom_file.rom_id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom_file.rom_id], visibility=UNRESTRICTED
+    )
 
     response = client.get(
         f"/api/roms/download?collection_id={collection.id}",
@@ -974,9 +981,12 @@ def test_get_filter_values_ignore_another_users_private_collections(
 ) -> None:
     db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
     collection = db_collection_handler.add_collection(
-        Collection(name="Private", description="", user_id=admin_user.id)
+        Collection(name="Private", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom.id], visibility=UNRESTRICTED
+    )
     smart = db_collection_handler.add_smart_collection(
         SmartCollection(
             name="Private Smart",

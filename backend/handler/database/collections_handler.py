@@ -1,8 +1,8 @@
-import functools
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import batched
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import (
     Select,
@@ -19,11 +19,10 @@ from sqlalchemy import (
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
+    InstrumentedAttribute,
     QueryableAttribute,
     Session,
     load_only,
-    raiseload,
-    selectinload,
 )
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.sql.elements import ColumnElement
@@ -33,7 +32,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.rom_filters import RomFilterParams
 from models.collection import (
-    SMART_COLLECTION_MAX_COVERS,
+    MAX_COLLECTION_COVERS,
     Collection,
     CollectionRom,
     SmartCollection,
@@ -45,82 +44,85 @@ from utils.sql_dialect import json_array_contains_value
 
 from .base_handler import DBBaseHandler, affected_rows
 
-MAX_VIRTUAL_COLLECTION_COVERS = 5
-
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
 
 
-def _roms_load_options() -> list[Any]:
-    return [
-        selectinload(Collection.roms)
-        .load_only(
-            Rom.id,
-            Rom.path_cover_s,
-            Rom.path_cover_l,
-        )
-        .options(raiseload(Rom.platform), raiseload(Rom.metadatum))
-    ]
-
-
-# Default for a `query` parameter that with_roms fills before the body runs.
-INJECTED_COLLECTION_QUERY = cast(Select[Collection], None)
-
-
-def with_roms[**P, R](func: Callable[P, R]) -> Callable[P, R]:
-    @functools.wraps(func)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        kwargs["query"] = select(Collection).options(*_roms_load_options())
-        return func(*args, **kwargs)
-
-    return wrapper
-
-
 class DBCollectionsHandler(DBBaseHandler):
+    def _with_members(
+        self,
+        session: Session,
+        collection: Collection | None,
+        visibility: RomVisibilityFilter,
+    ) -> Collection | None:
+        if collection is not None:
+            self._load_members(session, [collection], visibility)
+        return collection
+
+    def _reload(
+        self, session: Session, id: int, visibility: RomVisibilityFilter
+    ) -> Collection:
+        collection = session.scalars(select(Collection).filter_by(id=id).limit(1)).one()
+        self._load_members(session, [collection], visibility)
+        return collection
+
     @begin_session
-    @with_roms
     def add_collection(
         self,
         collection: Collection,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         collection = session.merge(collection)
         session.flush()
-
-        return session.scalars(query.filter_by(id=collection.id).limit(1)).one()
+        return self._reload(session, collection.id, visibility)
 
     @begin_session
-    @with_roms
     def get_collection(
         self,
         id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(query.filter_by(id=id).limit(1))
+        return self._with_members(
+            session,
+            session.scalar(select(Collection).filter_by(id=id).limit(1)),
+            visibility,
+        )
 
     @begin_session
-    @with_roms
     def get_collection_by_name(
         self,
         name: str,
         user_id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(query.filter_by(name=name, user_id=user_id).limit(1))
+        return self._with_members(
+            session,
+            session.scalar(
+                select(Collection).filter_by(name=name, user_id=user_id).limit(1)
+            ),
+            visibility,
+        )
 
     @begin_session
-    @with_roms
     def get_favorite_collection(
         self,
         user_id: int,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection | None:
-        return session.scalar(
-            query.filter_by(is_favorite=True, user_id=user_id).limit(1)
+        return self._with_members(
+            session,
+            session.scalar(
+                select(Collection).filter_by(is_favorite=True, user_id=user_id).limit(1)
+            ),
+            visibility,
         )
 
     def _collections_query(
@@ -137,11 +139,124 @@ class DBCollectionsHandler(DBBaseHandler):
     @begin_session
     def get_collections(
         self,
+        *,
+        visibility: RomVisibilityFilter,
+        user_id: int | None,
         updated_after: datetime | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Collection]:
+        """Return the collections with their visible members and capped covers.
+
+        Args:
+            visibility: Limits which ROMs count as members and supply covers.
+            user_id: Return this user's collections and public ones, or every
+                collection for None.
+        """
         query = self._collections_query(updated_after=updated_after)
-        return session.scalars(query.options(*_roms_load_options())).unique().all()
+        if user_id is not None:
+            query = query.where(
+                or_(Collection.user_id == user_id, Collection.is_public.is_(True))
+            )
+        collections = session.scalars(query).unique().all()
+        self._load_members(session, collections, visibility)
+        return collections
+
+    def _load_members(
+        self,
+        session: Session,
+        collections: Sequence[Collection],
+        visibility: RomVisibilityFilter,
+    ) -> None:
+        """Fill in each collection's visible and hidden member ids and capped covers."""
+        if not collections:
+            return
+
+        # Small and large covers are capped separately, so members that have
+        # only one size don't use up the other size's slots.
+        def covers_select(
+            collection_id: int,
+            size: str,
+            cover: InstrumentedAttribute[str | None],
+            shown: list[int],
+            hidden: list[int],
+        ) -> Select[*tuple[Any, ...]]:
+            query = (
+                select(
+                    CollectionRom.collection_id,
+                    CollectionRom.rom_id,
+                    literal(size).label("size"),
+                    cover.label("cover"),
+                )
+                .join(Rom, Rom.id == CollectionRom.rom_id)
+                .where(CollectionRom.collection_id == collection_id, cover != "")
+            )
+            # The shorter id list bounds the statement by this collection's size.
+            if hidden:
+                query = query.where(
+                    CollectionRom.rom_id.in_(shown)
+                    if len(shown) < len(hidden)
+                    else CollectionRom.rom_id.not_in(hidden)
+                )
+            return query.order_by(CollectionRom.rom_id).limit(MAX_COLLECTION_COVERS)
+
+        # Direct hides are applied in Python: as a NOT IN list, MariaDB turns them
+        # into thousands of index ranges. Only the platform and age rules reach SQL.
+        row_rules = replace(visibility, hidden_rom_ids=frozenset())
+        sizes = {"small": Rom.path_cover_s, "large": Rom.path_cover_l}
+        members: dict[int, list[int]] = {c.id: [] for c in collections}
+        visible: dict[int, list[int]] = {}
+        hidden: dict[int, list[int]] = {}
+        covers: dict[tuple[int, str], list[str]] = {}
+        for batch in batched(collections, COLLECTIONS_BATCH_SIZE, strict=False):
+            members_query = (
+                select(CollectionRom.collection_id, CollectionRom.rom_id)
+                .where(CollectionRom.collection_id.in_([c.id for c in batch]))
+                .order_by(CollectionRom.rom_id)
+            )
+            for collection_id, rom_id in session.execute(members_query).all():
+                members[collection_id].append(rom_id)
+            row_visible: set[int] | None = None
+            if not row_rules.is_unrestricted:
+                row_visible = set(
+                    session.scalars(
+                        row_rules.restrict(
+                            members_query.with_only_columns(CollectionRom.rom_id),
+                            CollectionRom.rom_id,
+                        )
+                    ).all()
+                )
+
+            selects = []
+            for collection in batch:
+                visible[collection.id] = [
+                    r
+                    for r in members[collection.id]
+                    if r not in visibility.hidden_rom_ids
+                    and (row_visible is None or r in row_visible)
+                ]
+                shown = visible[collection.id]
+                kept = set(shown)
+                hidden[collection.id] = [
+                    r for r in members[collection.id] if r not in kept
+                ]
+                if shown:
+                    selects += [
+                        covers_select(
+                            collection.id, size, cover, shown, hidden[collection.id]
+                        )
+                        for size, cover in sizes.items()
+                    ]
+            if not selects:
+                continue
+            rows = session.execute(union_all(*selects)).all()
+            for row in sorted(rows, key=lambda r: r.rom_id):
+                covers.setdefault((row.collection_id, row.size), []).append(row.cover)
+
+        for collection in collections:
+            collection.loaded_rom_ids = visible[collection.id]
+            collection.loaded_hidden_rom_ids = hidden[collection.id]
+            collection.loaded_covers_small = covers.get((collection.id, "small"), [])
+            collection.loaded_covers_large = covers.get((collection.id, "large"), [])
 
     @begin_session
     def get_collection_ids(
@@ -149,7 +264,7 @@ class DBCollectionsHandler(DBBaseHandler):
         updated_after: datetime | None = None,
         session: Session = INJECTED_SESSION,
     ) -> list[Row[int, int, bool]]:
-        """Id, owner and visibility only, so neither eager load fires."""
+        """Id, owner and visibility only, so the joined owner load never fires."""
         query = self._collections_query(updated_after=updated_after)
         return list(
             session.execute(
@@ -160,13 +275,13 @@ class DBCollectionsHandler(DBBaseHandler):
         )
 
     @begin_session
-    @with_roms
     def update_collection(
         self,
         id: int,
         data: dict[str, Any],
         rom_ids: list[int] | None = None,
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         session.execute(
@@ -197,15 +312,15 @@ class DBCollectionsHandler(DBBaseHandler):
                         ],
                     )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
-    @with_roms
     def add_roms_to_collection(
         self,
         id: int,
         rom_ids: list[int],
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         if rom_ids:
@@ -240,15 +355,15 @@ class DBCollectionsHandler(DBBaseHandler):
                     .execution_options(synchronize_session="evaluate")
                 )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
-    @with_roms
     def remove_roms_from_collection(
         self,
         id: int,
         rom_ids: list[int],
-        query: Select[Collection] = INJECTED_COLLECTION_QUERY,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         if rom_ids:
@@ -266,7 +381,7 @@ class DBCollectionsHandler(DBBaseHandler):
                     .execution_options(synchronize_session="evaluate")
                 )
 
-        return session.scalars(query.filter_by(id=id).limit(1)).one()
+        return self._reload(session, id, visibility)
 
     @begin_session
     def delete_collection(
@@ -293,7 +408,7 @@ class DBCollectionsHandler(DBBaseHandler):
         is megabytes of cover paths per request, while callers render a handful.
 
         Each collection gets its own primary-key lookup capped at
-        MAX_VIRTUAL_COLLECTION_COVERS rows, batched into UNION ALL statements,
+        MAX_COLLECTION_COVERS rows, batched into UNION ALL statements,
         so the cost follows the number of collections rather than the size of
         the library.
         """
@@ -320,7 +435,7 @@ class DBCollectionsHandler(DBBaseHandler):
                     ),
                 )
                 .order_by(VirtualCollectionRom.rom_id)
-                .limit(MAX_VIRTUAL_COLLECTION_COVERS)
+                .limit(MAX_COLLECTION_COVERS)
             )
 
         covers: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
@@ -678,12 +793,12 @@ class DBCollectionsHandler(DBBaseHandler):
             f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_s}"
             for member in members
             if member.path_cover_s
-        ][:SMART_COLLECTION_MAX_COVERS]
+        ][:MAX_COLLECTION_COVERS]
         covers_large = [
             f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_l}"
             for member in members
             if member.path_cover_l
-        ][:SMART_COLLECTION_MAX_COVERS]
+        ][:MAX_COLLECTION_COVERS]
 
         # Compare without the cache-buster: it is read from `updated_at` before
         # the write bumps it, so a stored URL never carries the row's current

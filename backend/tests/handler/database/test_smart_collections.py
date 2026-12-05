@@ -10,6 +10,7 @@ from typing import Any
 
 from tests.factories import make_rom, make_save
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from models.assets import Save
 from models.collection import Collection, SmartCollection
@@ -62,10 +63,11 @@ def _favorite(user: User, roms: Sequence[Rom]) -> Collection:
             description="",
             user_id=user.id,
             is_favorite=True,
-        )
+        ),
+        visibility=UNRESTRICTED,
     )
     db_collection_handler.add_roms_to_collection(
-        collection.id, [rom.id for rom in roms]
+        collection.id, [rom.id for rom in roms], visibility=UNRESTRICTED
     )
     return collection
 
@@ -162,9 +164,12 @@ def test_filter_roms_by_smart_collection_scoped_to_a_regular_collection(
     _add_rom(platform, "Rally Two", manual_metadata={"genres": ["Racing"]})
 
     collection = db_collection_handler.add_collection(
-        Collection(name="Shelf", description="", user_id=admin_user.id)
+        Collection(name="Shelf", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [inside.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [inside.id], visibility=UNRESTRICTED
+    )
 
     smart_collection = _add_smart_collection(
         admin_user, {"genres": ["Racing"], "collection_id": collection.id}
