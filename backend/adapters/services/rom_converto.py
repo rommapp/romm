@@ -323,7 +323,7 @@ def _listable(path: Path) -> bool:
 
 def _finds_dotenv(cwd: Path) -> bool:
     """Whether the CLI, run from `cwd`, would load a `.env` from it or a library folder above it."""
-    # It loads the first `.env` up from its cwd, and an upload can name a file `.env`.
+    # The CLI loads the first `.env` in its cwd or a parent folder, and uploads can be named `.env`.
     library = Path(LIBRARY_BASE_PATH)
     for folder in (cwd, *cwd.parents):
         if (folder / ".env").exists():
@@ -350,8 +350,8 @@ def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
         if not _finds_dotenv(firmware_dir):
             return sandbox, config, firmware_dir
         log.warning(
-            f"Running {_BINARY} outside {firmware_dir}, since it would load "
-            "a .env file from that folder or one above it"
+            f"Running {_BINARY} from a temp folder instead of {firmware_dir}, "
+            "because it would load a .env file from that folder or a folder above it"
         )
     return sandbox, config, sandbox
 
