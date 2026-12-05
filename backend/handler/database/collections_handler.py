@@ -46,6 +46,8 @@ from .base_handler import DBBaseHandler, affected_rows
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
+# Members looked up per query for a smart collection's covers.
+SMART_COLLECTION_COVERS_BATCH_SIZE = 10 * MAX_COLLECTION_COVERS
 
 
 class DBCollectionsHandler(DBBaseHandler):
@@ -742,11 +744,11 @@ class DBCollectionsHandler(DBBaseHandler):
         smart_collection: SmartCollection,
         user_id: int | None = None,
         session: Session = INJECTED_SESSION,
-    ) -> Sequence[Row[int, str | None, str | None]]:
-        """Every member's id and cover paths, in the collection's own order.
+    ) -> Sequence[int]:
+        """Every member's id, in the collection's own order.
 
-        Only the columns the cached membership needs, so refreshing never
-        hydrates ROM metadata.
+        Ids only, so an index on the sort key can serve it without reading the
+        wide `roms` rows.
         """
         from handler.database import db_rom_handler
 
@@ -757,14 +759,46 @@ class DBCollectionsHandler(DBBaseHandler):
             search_term=criteria.get("search_term"),
             user_id=user_id,
         )
-        covers_query = self.build_smart_collection_query(
+        members_query = self.build_smart_collection_query(
             query=query,
             smart_collection=smart_collection,
             user_id=user_id,
             session=session,
-        ).with_only_columns(Rom.id, Rom.path_cover_s, Rom.path_cover_l)
+        ).with_only_columns(Rom.id)
 
-        return session.execute(covers_query).all()
+        return session.scalars(members_query).all()
+
+    @begin_session
+    def get_smart_collection_covers(
+        self,
+        rom_ids: Sequence[int],
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[list[str], list[str]]:
+        """The first members' small and large cover paths, capped separately.
+
+        Looked up by id in member order, so the criteria and sort are not run
+        again; most members have covers, so the first batch usually suffices.
+        """
+        small: list[str] = []
+        large: list[str] = []
+        for batch in batched(rom_ids, SMART_COLLECTION_COVERS_BATCH_SIZE, strict=False):
+            rows = session.execute(
+                select(Rom.id, Rom.path_cover_s, Rom.path_cover_l).where(
+                    Rom.id.in_(batch)
+                )
+            ).all()
+            by_id = {row.id: row for row in rows}
+            for rom_id in batch:
+                row = by_id.get(rom_id)
+                if row is None:
+                    continue
+                if row.path_cover_s and len(small) < MAX_COLLECTION_COVERS:
+                    small.append(row.path_cover_s)
+                if row.path_cover_l and len(large) < MAX_COLLECTION_COVERS:
+                    large.append(row.path_cover_l)
+            if len(small) == len(large) == MAX_COLLECTION_COVERS:
+                break
+        return small, large
 
     @begin_session
     def refresh_smart_collection(
@@ -785,20 +819,14 @@ class DBCollectionsHandler(DBBaseHandler):
         if not smart_collection:
             return None
 
-        members = self.get_smart_collection_members(
-            smart_collection, user_id=smart_collection.user_id, session=session
+        rom_ids = list(
+            self.get_smart_collection_members(
+                smart_collection, user_id=smart_collection.user_id, session=session
+            )
         )
-        rom_ids = [member.id for member in members]
-        covers_small = [
-            f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_s}"
-            for member in members
-            if member.path_cover_s
-        ][:MAX_COLLECTION_COVERS]
-        covers_large = [
-            f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_l}"
-            for member in members
-            if member.path_cover_l
-        ][:MAX_COLLECTION_COVERS]
+        small, large = self.get_smart_collection_covers(rom_ids, session=session)
+        covers_small = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in small]
+        covers_large = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in large]
 
         # Compare without the cache-buster: it is read from `updated_at` before
         # the write bumps it, so a stored URL never carries the row's current

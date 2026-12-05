@@ -13,7 +13,7 @@ from tests.factories import make_rom, make_save
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from models.assets import Save
-from models.collection import Collection, SmartCollection
+from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
@@ -255,6 +255,31 @@ def test_refresh_smart_collection_updates_the_cached_columns(
     assert set(refreshed.rom_ids) == {rom.id for rom in roms}
     assert len(refreshed.path_covers_small) == 3
     assert len(refreshed.path_covers_large) == 3
+
+
+def test_refresh_smart_collection_caps_covers_in_collection_order(
+    platform: Platform, admin_user: User
+):
+    smart_collection = _add_smart_collection(admin_user, {"genres": ["Racing"]})
+    roms = [
+        _add_rom(
+            platform,
+            f"Rally {index:02d}",
+            cover="" if index % 2 else f"cover_{index:02d}.png",
+            manual_metadata={"genres": ["Racing"]},
+        )
+        for index in range(2 * MAX_COLLECTION_COVERS + 2)
+    ]
+
+    refreshed = db_collection_handler.refresh_smart_collection(smart_collection.id)
+
+    assert refreshed is not None
+    assert refreshed.rom_ids == [rom.id for rom in roms]
+    expected = [rom.path_cover_s for rom in roms if rom.path_cover_s][
+        :MAX_COLLECTION_COVERS
+    ]
+    for covers in (refreshed.path_covers_small, refreshed.path_covers_large):
+        assert [c.split("?", 1)[0].rsplit("/", 1)[1] for c in covers] == expected
 
 
 def test_refresh_smart_collection_is_a_noop_when_nothing_moved(
