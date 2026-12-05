@@ -1312,6 +1312,7 @@ def get_rom_by_metadata_provider(
         hltb_id=hltb_id,
         steam_id=steam_id,
         gog_id=gog_id,
+        visibility=get_rom_visibility_filter(request),
     )
     rom = visible_rom_or_404(request, rom, "ROM not found with given metadata IDs")
 
