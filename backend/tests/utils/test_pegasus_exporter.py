@@ -3,10 +3,10 @@ from typing import TypedDict, cast
 from unittest.mock import MagicMock
 
 import pytest
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 
 from config.config_manager import PLATFORM_MEDIA_DIRS
-from handler.database import db_platform_handler, db_rom_handler
+from handler.database import db_rom_handler
 from handler.filesystem import (
     fs_platform_handler,
     fs_resource_handler,
@@ -42,10 +42,14 @@ def _mock_rom(**overrides) -> Rom:
         "tags": None,
         "ss_metadata": None,
         "gamelist_metadata": None,
+        "launchbox_metadata": None,
         "path_cover_l": None,
         "path_screenshots": None,
         "path_video": None,
         "metadatum": None,
+        "hltb_metadata": None,
+        "ra_id": None,
+        "ra_metadata": None,
     }
     defaults.update(overrides)
     mock = MagicMock(spec=Rom)
@@ -111,10 +115,7 @@ def _parse_pegasus(content: str) -> ParsedPegasus:
 
 class TestExportMetadata:
     def test_full_metadata(self, admin_user: User):
-        platform = Platform(
-            name="Super Nintendo", slug="snes", fs_slug="snes", custom_name="SNES"
-        )
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("snes", name="Super Nintendo", custom_name="SNES")
 
         rom = make_rom(
             platform,
@@ -168,8 +169,7 @@ class TestExportMetadata:
         assert "sort-by" not in game
 
     def test_prefers_explicit_publisher_developer(self, admin_user: User):
-        platform = Platform(name="NES", slug="nes", fs_slug="nes")
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("nes", name="NES")
 
         rom = make_rom(platform, "Test Game", fs_stem="test", fs_extension="nes")
         db_rom_handler.add_rom_user(rom_id=rom.id, user_id=admin_user.id)
@@ -197,8 +197,7 @@ class TestExportMetadata:
         assert game["publisher"] == "Atari"
 
     def test_minimal_rom(self, admin_user: User):
-        platform = Platform(name="Game Boy", slug="gb", fs_slug="gb")
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("gb", name="Game Boy")
 
         make_rom(platform, "unknown", fs_extension="gb", name=None)
 
@@ -214,8 +213,7 @@ class TestExportMetadata:
             assert key not in game
 
     def test_skips_missing_roms(self, admin_user: User):
-        platform = Platform(name="NES", slug="nes", fs_slug="nes")
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("nes", name="NES")
 
         make_rom(
             platform,
@@ -233,8 +231,7 @@ class TestExportMetadata:
         assert len(parsed["games"]) == 0
 
     def test_skips_physical_roms(self, admin_user: User):
-        platform = Platform(name="NES", slug="nes", fs_slug="nes")
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("nes", name="NES")
 
         make_rom(
             platform,
@@ -259,10 +256,7 @@ class TestExportMetadata:
 
     def test_collection_name_mapped_slug(self, admin_user: User):
         """Known slug → canonical Pegasus name overrides RomM custom_name."""
-        platform = Platform(
-            name="Game Boy Advance", slug="gba", fs_slug="gba", custom_name="GBA"
-        )
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("gba", name="Game Boy Advance", custom_name="GBA")
 
         parsed = _parse_pegasus(
             PegasusExporter(local_export=True).export_platform_to_pegasus(
@@ -276,13 +270,9 @@ class TestExportMetadata:
 
     def test_collection_name_unmapped_slug_uses_custom_name(self, admin_user: User):
         """Unknown slug → falls back to custom_name (or name) and raw slug."""
-        platform = Platform(
-            name="My Homebrew Console",
-            slug="my-homebrew",
-            fs_slug="my-homebrew",
-            custom_name="Homebrew",
+        platform = make_platform(
+            "my-homebrew", name="My Homebrew Console", custom_name="Homebrew"
         )
-        platform = db_platform_handler.add_platform(platform)
 
         parsed = _parse_pegasus(
             PegasusExporter(local_export=True).export_platform_to_pegasus(
@@ -296,12 +286,7 @@ class TestExportMetadata:
 
     def test_collection_name_unmapped_slug_no_custom_name(self, admin_user: User):
         """Unknown slug, no custom_name → falls back to platform.name and raw slug."""
-        platform = Platform(
-            name="Obscure Platform",
-            slug="obscure-plat",
-            fs_slug="obscure-plat",
-        )
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("obscure-plat", name="Obscure Platform")
 
         parsed = _parse_pegasus(
             PegasusExporter(local_export=True).export_platform_to_pegasus(
@@ -314,8 +299,7 @@ class TestExportMetadata:
         }
 
     def test_multiline_description(self, admin_user: User):
-        platform = Platform(name="GBA", slug="gba", fs_slug="gba")
-        platform = db_platform_handler.add_platform(platform)
+        platform = make_platform("gba", name="GBA")
 
         make_rom(
             platform,
@@ -331,6 +315,38 @@ class TestExportMetadata:
         assert "description: First line." in content
         assert "  ." in content
         assert "  Third line." in content
+
+    def test_line_breaks_cannot_add_fields(self, admin_user: User):
+        platform = make_platform(
+            "my-homebrew", name="Homebrew", custom_name="Homebrew\nlaunch: evil"
+        )
+        rom = make_rom(
+            platform,
+            "Innocent Game\nlaunch: /tmp/pwned.sh",
+            fs_stem="innocent",
+            fs_extension="nes",
+        )
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "manual_metadata": {
+                    "developers": ["Dev\r\nlaunch: dev"],
+                    "publishers": ["Pub launch: pub"],
+                    "genres": ["Action\rlaunch: genre"],
+                }
+            },
+        )
+
+        content = PegasusExporter(local_export=True).export_platform_to_pegasus(
+            platform.id, request=None
+        )
+        blocks = parse_pegasus(content)
+        assert all("launch" not in block.keys() for block in blocks)
+        assert "collection: Homebrew launch: evil" in content
+        assert "game: Innocent Game launch: /tmp/pwned.sh" in content
+        assert "developer: Dev launch: dev" in content
+        assert "publisher: Pub launch: pub" in content
+        assert "genre: Action launch: genre" in content
 
 
 class TestFormatHelpers:
@@ -417,6 +433,25 @@ class TestCollectAssets:
         assets = PegasusExporter(local_export=True)._collect_assets(rom)
         assert assets[expected_pegasus_key] == f
 
+    @pytest.mark.parametrize(
+        "lb_key, lb_value, expected_pegasus_key",
+        [
+            ("box3d_path", "roms/1/1/box3d/box3d.png", "box_full"),
+            ("box2d_back_path", "roms/1/1/box2d_back/box2d_back.png", "box_back"),
+        ],
+    )
+    def test_launchbox_metadata(
+        self, tmp_path, monkeypatch, lb_key, lb_value, expected_pegasus_key
+    ):
+        monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
+        f = tmp_path / lb_value
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+
+        rom = _mock_rom(launchbox_metadata={lb_key: lb_value})
+        assets = PegasusExporter(local_export=True)._collect_assets(rom)
+        assert assets[expected_pegasus_key] == f
+
 
 class TestGameEntry:
     def test_game_entry_with_assets(self):
@@ -440,12 +475,66 @@ class TestGameEntry:
         for key, path in exported_assets.items():
             assert f"assets.{key}: {path}" in entry
 
+    def test_game_entry_with_hltb_and_retroachievements(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": 3600,
+                "main_plus_extra": 7200,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={
+                "achievements": [
+                    {"points": 10},
+                    {"points": 5},
+                    {"points": 0},
+                ]
+            },
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main: 3600" in entry
+        assert "x-hltb-extra: 7200" in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count: 3" in entry
+        assert "x-ra-points: 15" in entry
+
+    def test_game_entry_skips_malformed_hltb_and_ra_values(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": "abc",
+                "main_plus_extra": True,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={"achievements": ["bad", {"points": "x"}, {"points": 7}]},
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main" not in entry
+        assert "x-hltb-extra" not in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-count: 2" in entry
+        assert "x-ra-points: 7" in entry
+
+    def test_game_entry_ra_id_without_achievements(self):
+        rom = _mock_rom(id=42, ra_id=123, ra_metadata={"achievements": []})
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count" not in entry
+        assert "x-ra-points" not in entry
+
 
 @pytest.fixture
 def snes_platform(admin_user: User) -> Platform:
-    platform = db_platform_handler.add_platform(
-        Platform(name="Super Nintendo", slug="snes", fs_slug="snes")
-    )
+    platform = make_platform("snes", name="Super Nintendo")
     rom = make_rom(
         platform,
         "Super Mario World",
@@ -595,6 +684,29 @@ file: hack.sfc
         assert mario["game"] == "Super Mario World"
         assert mario["file"] == "Super Mario World (USA).sfc"
         assert mario["x-note"] == "multi"
+
+    async def test_drops_stale_hltb_and_retroachievements_keys(
+        self, snes_platform: Platform, metadata_file: Path
+    ):
+        """A ROM with no HLTB or RA match loses the values an earlier export wrote."""
+        _write_metadata(
+            metadata_file,
+            "collection: SNES\nshortname: snes\n\n"
+            "game: Old\nfile: Super Mario World (USA).sfc\n"
+            "x-hltb-main: 3600\nx-hltb-extra: 7200\nx-hltb-100: 18000\n"
+            "x-ra-id: 123\nx-ra-count: 3\nx-ra-points: 15\nx-favorite: yes\n",
+        )
+
+        exporter = PegasusExporter(local_export=True)
+        assert (
+            await exporter.export_platform_to_file(snes_platform.id, request=None)
+            is True
+        )
+
+        content = _read_metadata(metadata_file)
+        assert "x-hltb-" not in content
+        assert "x-ra-" not in content
+        assert _parse_pegasus(content)["games"][0]["x-favorite"] == "yes"
 
     async def test_refuses_to_overwrite_undecodable_file(
         self, snes_platform: Platform, metadata_file: Path
@@ -757,6 +869,7 @@ asset.wheel: keep-logo.png
         monkeypatch,
         rom_fields: dict[str, object],
         sources: dict[str, bytes],
+        fs_stem: str = "Super Mario World (USA)",
     ) -> tuple[Path, str]:
         """Export one SNES ROM with ``rom_fields`` applied and ``sources``
         present under the resources base. Returns the platform dir and the
@@ -766,13 +879,11 @@ asset.wheel: keep-logo.png
         monkeypatch.setattr(fs_resource_handler, "base_path", resources_base)
         monkeypatch.setattr(fs_platform_handler, "base_path", library_base)
 
-        platform = db_platform_handler.add_platform(
-            Platform(name="Super Nintendo", slug="snes", fs_slug="snes")
-        )
+        platform = make_platform("snes", name="Super Nintendo")
         rom = make_rom(
             platform,
             "Super Mario World",
-            fs_stem="Super Mario World (USA)",
+            fs_stem=fs_stem,
             fs_extension="sfc",
             fs_name_no_tags="Super Mario World",
         )
@@ -839,6 +950,23 @@ asset.wheel: keep-logo.png
         assert written_dirs
         assert fs_rom_handler.exclude_multi_roms(written_dirs) == []
 
+    async def test_line_breaks_in_file_names_cannot_add_fields(
+        self, admin_user: User, tmp_path, monkeypatch
+    ):
+        platform_dir, content = await self._export(
+            admin_user,
+            tmp_path,
+            monkeypatch,
+            {"path_cover_l": "snes/covers/smw.jpg"},
+            {"snes/covers/smw.jpg": b"cover"},
+            fs_stem="Game\nlaunch: evil\nend",
+        )
+
+        assert (platform_dir / "covers/Game\nlaunch: evil\nend.jpg").is_file()
+        assert all("launch" not in block.keys() for block in parse_pegasus(content))
+        assert "assets.box_front: covers/Game launch: evil end.jpg" in content
+        assert "file: Game launch: evil end.sfc" in content
+
     async def test_logo_and_marquee_both_survive(
         self, admin_user: User, tmp_path, monkeypatch
     ):
@@ -892,9 +1020,7 @@ def structured_platform(tmp_path, monkeypatch, admin_user: User) -> Platform:
     """A platform whose roms sit in nested folders, as a custom library structure
     leaves them, with two of them sharing a file name."""
     monkeypatch.setattr(fs_platform_handler, "base_path", tmp_path / "library")
-    platform = db_platform_handler.add_platform(
-        Platform(name="Apple IIGS", slug="apple-iigs", fs_slug="apple-iigs")
-    )
+    platform = make_platform("apple-iigs", name="Apple IIGS")
     platform_fs_path = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
     (fs_platform_handler.base_path / platform_fs_path).mkdir(parents=True)
 

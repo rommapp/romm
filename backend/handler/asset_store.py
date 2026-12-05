@@ -5,36 +5,80 @@ Shared by the upload routes and the streaming sync. What differs between them
 renaming a save or state, which takes its thumbnail along.
 """
 
+import asyncio
 import os
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from io import BytesIO
 from tempfile import SpooledTemporaryFile
 from typing import Any, BinaryIO, TypeAlias, cast
 
 from fastapi import HTTPException, UploadFile, status
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_save_handler,
     db_screenshot_handler,
+    db_snapshot_handler,
     db_state_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.saves_handler import UnhashedVersions
 from handler.filesystem import fs_asset_handler
+from handler.redis_handler import async_cache
 from handler.scan_handler import scan_screenshot, scan_state
 from logger.formatter import highlight as hl
 from logger.logger import log
-from models.assets import Save, Screenshot, State
+from models.assets import Save, SaveLineage, Screenshot, State
 from models.base import compute_file_name_no_ext
 from models.rom import Rom
 from models.user import User
 from utils.filesystem import check_filename_length, sanitize_filename
+from utils.uploads import apply_datetime_tag
 
 # What `fs_asset_handler.write_file` accepts: an upload straight off a request,
 # or bytes a sync already holds.
 AssetContent: TypeAlias = (
     UploadFile | BinaryIO | BytesIO | bytes | SpooledTemporaryFile[bytes]
 )
+
+
+# Long enough to cover the write that follows, after which the file holds it.
+_VERSION_NAME_HOLD_SECONDS = 600
+_VERSION_NAME_ATTEMPTS = 60
+
+
+async def reserve_version_name(
+    user_id: int, rom_id: int, saves_path: str, file_name: str
+) -> str:
+    """A tagged name for a new version of ``file_name`` that no other version holds.
+
+    Raises:
+        RuntimeError: No free name within a minute of now.
+    """
+    # Tags repeat when clocks go back, so a taken name moves on a second, and the
+    # Redis claim keeps concurrent uploads apart.
+    start = datetime.now()
+    for offset in range(_VERSION_NAME_ATTEMPTS):
+        name = apply_datetime_tag(file_name, start + timedelta(seconds=offset))
+        if await fs_asset_handler.file_exists(f"{saves_path}/{name}"):
+            continue
+        if await asyncio.to_thread(
+            db_save_handler.get_save_by_path,
+            user_id=user_id,
+            rom_id=rom_id,
+            file_path=saves_path,
+            file_name=name,
+        ):
+            continue
+        if await async_cache.set(
+            f"save_version_name:{saves_path}/{name}",
+            "1",
+            nx=True,
+            ex=_VERSION_NAME_HOLD_SECONDS,
+        ):
+            return name
+    raise RuntimeError(f"No free version name for {file_name} in {saves_path}")
 
 
 async def store_state_file(
@@ -51,6 +95,11 @@ async def store_state_file(
     the file left at the old location goes. `fields` carries columns only one
     caller owns, so a caller that does not set them never clears them.
     """
+    existing = db_state_handler.get_state_by_filename(
+        user_id=user.id, rom_id=rom.id, file_name=filename
+    )
+    if existing is not None:
+        assert_backup(existing)
     states_path = fs_asset_handler.build_states_file_path(
         user=user,
         platform_fs_slug=rom.platform.fs_slug,
@@ -66,9 +115,6 @@ async def store_state_file(
         rom_id=rom.id,
         emulator=emulator,
     )
-    existing = db_state_handler.get_state_by_filename(
-        user_id=user.id, rom_id=rom.id, file_name=filename
-    )
     if existing is None:
         scanned.rom_id = rom.id
         scanned.user_id = user.id
@@ -83,6 +129,7 @@ async def store_state_file(
         {
             "file_size_bytes": scanned.file_size_bytes,
             "file_path": scanned.file_path,
+            "content_hash": scanned.content_hash,
             "emulator": emulator,
             **(fields or {}),
         },
@@ -96,12 +143,20 @@ async def store_state_file(
 
 
 async def store_screenshot(
-    user: User, rom: Rom, content: AssetContent, filename: str
+    user: User,
+    rom: Rom,
+    content: AssetContent,
+    filename: str,
+    is_public: bool = False,
 ) -> Screenshot:
     """Write a screenshot and file its row, updating one already at that name.
 
     `State.screenshot` matches by filename stem, so a state thumbnail binds
     itself by reusing the state's stem with a .png extension.
+
+    Args:
+        is_public: the visibility of the save or state it pictures, which the
+            screenshot route checks on its own row.
     """
     screenshots_path = fs_asset_handler.build_screenshots_file_path(
         user=user, platform_fs_slug=rom.platform_slug, rom_id=rom.id
@@ -122,10 +177,12 @@ async def store_screenshot(
     if existing is None:
         scanned.rom_id = rom.id
         scanned.user_id = user.id
+        scanned.is_public = is_public
         return db_screenshot_handler.add_screenshot(screenshot=scanned)
 
     return db_screenshot_handler.update_screenshot(
-        existing.id, {"file_size_bytes": scanned.file_size_bytes}
+        existing.id,
+        {"file_size_bytes": scanned.file_size_bytes, "is_public": is_public},
     )
 
 
@@ -156,17 +213,48 @@ async def release_thumbnail(screenshot: Screenshot | None) -> None:
     await remove_asset_file(path, "Screenshot file")
 
 
+def assert_backup(asset: Save | State) -> None:
+    """409 when sync manages the row: only a new snapshot changes or drops it."""
+    assert_backups([asset])  # type: ignore[arg-type]
+
+
+def assert_backups(assets: Sequence[Save] | Sequence[State]) -> None:
+    """`assert_backup` for a batch, checked before any of it changes."""
+    frozen = db_snapshot_handler.get_frozen_ids(assets)
+    if held := next((asset for asset in assets if asset.id in frozen), None):
+        raise frozen_conflict(held)
+
+
+def frozen_conflict(asset: Save | State) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"{asset.file_name} belongs to a sync channel and can't be changed directly",
+    )
+
+
 async def remove_save(save: Save) -> None:
     """Drop a save row with its file and screenshot."""
+    # Read first: a screenshot linked by `save_id` goes with the row.
+    screenshot = save.screenshot
     db_save_handler.delete_save(
         save.id, content_hash=await fs_asset_handler.unrecorded_hash(save)
     )
     await remove_asset_file(save.full_path, "Save file")
-    await release_thumbnail(save.screenshot)
+    await release_thumbnail(screenshot)
 
 
-async def prune_save_slot(user_id: int, rom_id: int, slot: str, keep: int) -> None:
-    """Drop every version of ``slot`` past the ``keep`` newest, files included."""
+async def prune_save_slot(
+    user_id: int,
+    rom_id: int,
+    slot: str,
+    keep: int,
+    lineage: SaveLineage | None = None,
+) -> None:
+    """Drop every version of ``slot`` past the ``keep`` newest, files included.
+
+    Args:
+        lineage: Count and prune only this lineage's versions, not the whole slot's.
+    """
     # Hashed outside the slot's lock, recorded by the prune that deletes them.
     # Each pass hashes only what the last one lacked.
     file_hashes: dict[int, str | None] = {}
@@ -178,6 +266,7 @@ async def prune_save_slot(user_id: int, rom_id: int, slot: str, keep: int) -> No
                 slot=slot,
                 keep=keep,
                 fallback_hashes=file_hashes,
+                lineage=lineage,
             )
             break
         except UnhashedVersions as unhashed:
@@ -289,11 +378,17 @@ async def rename_asset[AssetT: (Save, State)](asset: AssetT, file_name: str) -> 
             detail="Invalid filename: it needs a name before the extension",
         )
 
+    rom_id = asset.rom_id
+    if rom_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{asset.file_name} has no ROM to rename it under",
+        )
     saves: Sequence[Save] = db_save_handler.get_saves(
-        user_id=asset.user_id, rom_ids=[asset.rom_id]
+        user_id=asset.user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
     )
     states: Sequence[State] = db_state_handler.get_states(
-        user_id=asset.user_id, rom_ids=[asset.rom_id]
+        user_id=asset.user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
     )
     everything: list[Save | State] = [*saves, *states]
     others = [a for a in everything if not _is_same(a, asset)]
@@ -309,7 +404,7 @@ async def rename_asset[AssetT: (Save, State)](asset: AssetT, file_name: str) -> 
     # show that one, and delete it along with the asset.
     thumbnail = asset.screenshot
     bound = db_screenshot_handler.get_screenshot(
-        rom_id=asset.rom_id,
+        rom_id=rom_id,
         user_id=asset.user_id,
         file_name=new_name,
         file_name_no_ext=new_stem,
@@ -368,7 +463,7 @@ async def rename_asset[AssetT: (Save, State)](asset: AssetT, file_name: str) -> 
             if thumbnail and copy_thumbnail:
                 db_screenshot_handler.add_screenshot(
                     Screenshot(
-                        rom_id=asset.rom_id,
+                        rom_id=rom_id,
                         user_id=asset.user_id,
                         file_name=thumbnail_name,
                         file_path=thumbnail.file_path,

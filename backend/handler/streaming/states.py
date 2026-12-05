@@ -23,6 +23,7 @@ import os
 import re
 import zipfile
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, NamedTuple
@@ -32,8 +33,10 @@ from fastapi import HTTPException
 
 from config import STREAMING_STATE_HISTORY_LIMIT
 from handler.asset_store import release_thumbnail, store_screenshot, store_state_file
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_rom_handler,
+    db_snapshot_handler,
     db_state_handler,
     db_user_handler,
 )
@@ -41,11 +44,20 @@ from handler.filesystem import fs_asset_handler
 from handler.streaming import broker, commands, webstation
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.session_store import set_session_disc
+from handler.sync.retroarch.emulator_names import retroarch_aliases
+from handler.sync.retroarch.sync_handler import (
+    disc_names,
+    emulator_from_dir_name,
+    group_states_by_slot,
+    state_game_name,
+)
 from logger.logger import log
-from models.assets import State
+from models.assets import EMULATOR_MAX_LENGTH, State
 from models.rom import Rom
 from models.user import User
 from utils.filesystem import check_filename_length, sanitize_filename
+from utils.memory_cards import content_hash_of_bytes
+from utils.uploads import is_emulator_folder_name
 
 # Slot number encoded in each emulator's state filename, e.g. PCSX2 writes
 # "SERIAL (CRC).03.p2s" for slot 3 and Dolphin writes "GAMEID.s03". Resuming
@@ -57,8 +69,9 @@ _SLOT_PATTERNS = {
     "dolphin": re.compile(r"\.s(\d{2})$"),
     "xemu": re.compile(r"\.x(\d{2})$"),
     # RetroArch leaves the number off its default slot: "GAME.state" is slot 0
-    # and "GAME.state3" is slot 3.
-    "retroarch": re.compile(r"\.state(\d{0,2})$"),
+    # and "GAME.state3" is slot 3. The broker files any pushed state into its
+    # working slot, so the auto state "GAME.state.auto" resumes from 0 too.
+    "retroarch": re.compile(r"\.state(?:(\d{1,2})|\.auto)?$"),
     # DuckStation and RPCS3 write one exit state per game with no slot in the
     # name, so the empty group reads as the working slot 0.
     "duckstation": re.compile(r"()\.sav$"),
@@ -121,7 +134,7 @@ def resolve_resume_state(
     Visibility follows the same rule as the state list the picker was built
     from: the claiming user's own states plus other users' public ones.
     Raises 404 for anything invisible, 400 for a foreign state the broker
-    will not import.
+    will not import, and 503 when the broker couldn't be asked.
     """
     state = next(
         (
@@ -137,20 +150,21 @@ def resolve_resume_state(
         raise HTTPException(status_code=404, detail="State not found")
 
     emulator = container.emulator
-    native = (state.emulator or "").lower() == emulator
+    core = state_core_for(container)
+    # Another core's file would land where this one's quick-load reads it.
+    by_stream = _filed_by_stream(state, emulator)
+    if by_stream and core is not None and not core.matches(state.core):
+        raise HTTPException(
+            status_code=400,
+            detail="State was made by a different RetroArch core",
+        )
+    native = is_native_state(state, emulator, core)
     if native:
-        # Another core's file would land where this one's quick-load reads it.
-        core = state_core_for(container)
-        if core is not None and not core.matches(state.core):
-            raise HTTPException(
-                status_code=400,
-                detail="State was made by a different RetroArch core",
-            )
         slot = slot_from_state_filename(emulator, state.file_name)
         if slot is not None:
             return state, slot, False
 
-    spec = webstation.import_spec(container, emulator, container.platform)
+    spec = webstation.require_import_spec(container, emulator, container.platform)
     import_slot = spec.resume_slot() if spec is not None else None
     if import_slot is not None:
         return state, import_slot, True
@@ -173,6 +187,8 @@ class PulledState(NamedTuple):
     content: bytes
     # The libretro core that wrote it; None from a broker too old to say.
     core: str | None = None
+    # RetroArch's folder name for that core, its library name.
+    library_name: str | None = None
 
 
 def fetch_state_file(container: ResolvedContainer, slot: int) -> PulledState | None:
@@ -196,7 +212,12 @@ def fetch_state_file(container: ResolvedContainer, slot: int) -> PulledState | N
     if not filename:
         log.warning("broker state-file response missing a filename")
         return None
-    return PulledState(filename, content, headers.get("X-State-Core") or None)
+    return PulledState(
+        filename,
+        content,
+        headers.get("X-State-Core") or None,
+        headers.get("X-State-Library") or None,
+    )
 
 
 def push_state_file(
@@ -273,7 +294,7 @@ def fetch_state_screenshot(container: ResolvedContainer, slot: int) -> bytes | N
 
 
 async def store_state_screenshot(
-    user: User, rom: Rom, state_filename: str, image: bytes
+    user: User, rom: Rom, state_filename: str, image: bytes, is_public: bool = False
 ) -> None:
     """Bind a thumbnail to a state so the resume picker shows the right frame.
 
@@ -292,6 +313,7 @@ async def store_state_screenshot(
         rom,
         image,
         sanitize_filename(f"{os.path.splitext(state_filename)[0]}.png"),
+        is_public=is_public,
     )
 
 
@@ -303,6 +325,18 @@ class StateCore:
     # Whether `expected` is the platform's default core, which wrote every
     # state stored before cores were recorded.
     default_matches: bool
+    # The emulator other clients file the core's states under, from its
+    # RetroArch folder; None when the broker can't name it.
+    folder: str | None = None
+
+    @property
+    def filed_as(self) -> str:
+        return self.folder or self.expected
+
+    @property
+    def folders(self) -> list[str]:
+        """The emulators, lowercased, whose states Cloud Sync slots with this core's."""
+        return sorted({a.lower() for a in retroarch_aliases(self.filed_as) if a})
 
     def matches(self, core: str | None) -> bool:
         return core == self.expected or (core is None and self.default_matches)
@@ -322,12 +356,104 @@ def state_core_for(
     reply = launched if isinstance(launched, dict) else {}
     booted = reply.get("core")
     if isinstance(booted, str) and booted:
-        return StateCore(booted, reply.get("core_tier") == "default")
+        return StateCore(
+            booted,
+            reply.get("core_tier") == "default",
+            library_folder(reply.get("library_name")),
+        )
     default = webstation.default_core(container)
     expected = container.core or default
     if expected is None:
         return None
-    return StateCore(expected, default is not None and expected == default)
+    return StateCore(
+        expected,
+        default is not None and expected == default,
+        # From the cores reply default_core just cached, so no second request.
+        library_folder(webstation.core_library_name(container, expected)),
+    )
+
+
+def folder_name(name: Any) -> str | None:
+    """`name` when it can be an emulator column and one folder, else None."""
+    if (
+        isinstance(name, str)
+        and name
+        and len(name) <= EMULATOR_MAX_LENGTH
+        and is_emulator_folder_name(name)
+    ):
+        return name
+    return None
+
+
+def library_folder(library_name: Any) -> str | None:
+    """The emulator Cloud Sync files a RetroArch core's folder under, named
+    after its library name, or None when there's no usable name."""
+    if not isinstance(library_name, str) or not library_name:
+        return None
+    return folder_name(emulator_from_dir_name(library_name))
+
+
+def filed_emulator(
+    emulator: str, core: str | None, library_name: str | None = None
+) -> str:
+    """The emulator a stream files a state or save under: RetroArch's folder for
+    the core, where every other client files it, or else the core id."""
+    # Without a recorded core, nothing would tell a state in the core's folder
+    # from another client's.
+    if emulator != "retroarch" or core is None:
+        return emulator
+    return library_folder(library_name) or folder_name(core) or emulator
+
+
+def _filed_by_stream(state: State, emulator: str) -> bool:
+    """Whether a stream on `emulator` filed this state: under the emulator, or
+    a RetroArch one with its core recorded, which only a stream records."""
+    if (state.emulator or "").lower() == emulator:
+        return True
+    return emulator == "retroarch" and state.is_stream_capture
+
+
+def _loads_in(state: State, emulator: str, core: StateCore) -> bool:
+    """Whether the running RetroArch core loads this state: one a stream wrote
+    with this core, or another client's in the core's folder."""
+    if _filed_by_stream(state, emulator):
+        return core.matches(state.core)
+    # By folder, as Cloud Sync slots it, so an alias of the core's name counts.
+    return (state.emulator or "").lower() in core.folders
+
+
+def is_native_state(state: State, emulator: str, core: StateCore | None) -> bool:
+    """Whether a stream on `emulator` loads this state as its own, no import."""
+    if core is None:
+        return _filed_by_stream(state, emulator)
+    return _loads_in(state, emulator, core)
+
+
+class StatePicks(NamedTuple):
+    """The state ids the resume picker offers, in the order given."""
+
+    native: list[int]
+    pickable: list[int]
+
+
+def state_picks(
+    candidates: Iterable[State],
+    emulator: str,
+    core: StateCore | None,
+    imports_states: bool,
+) -> StatePicks:
+    """Split the states the resume claim takes: native ones with a slot resume as
+    they are; with `imports_states` the rest import, except another core's capture."""
+    native: list[int] = []
+    pickable: list[int] = []
+    for state in candidates:
+        loads = is_native_state(state, emulator, core)
+        if loads and slot_from_state_filename(emulator, state.file_name) is not None:
+            native.append(state.id)
+            pickable.append(state.id)
+        elif imports_states and (loads or not _filed_by_stream(state, emulator)):
+            pickable.append(state.id)
+    return StatePicks(native, pickable)
 
 
 def user_states_for_emulator(
@@ -335,14 +461,16 @@ def user_states_for_emulator(
 ) -> list[State]:
     """The user's states for this ROM and emulator, newest first.
 
-    `core` narrows them to what a RetroArch core can load. Prune and dedup
-    leave it out: they work on the whole history, whichever core wrote it.
+    Args:
+        core: every state that RetroArch core loads, whoever filed it; without
+            it, the stream's own history, which prune and dedup work on.
     """
     states = [
         s
-        for s in db_state_handler.get_states(user_id=user_id, rom_ids=[rom_id])
-        if (s.emulator or "").lower() == emulator
-        and (core is None or core.matches(s.core))
+        for s in db_state_handler.get_states(
+            user_id=user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
+        )
+        if is_native_state(s, emulator, core)
     ]
     # Ties on id, because updated_at only has second resolution: two captures
     # in the same second would otherwise order arbitrarily, and only the first
@@ -351,8 +479,10 @@ def user_states_for_emulator(
     return states
 
 
-async def _is_duplicate_of_latest(latest: State | None, content: bytes) -> bool:
-    """Whether ``content`` matches the most recent stored state byte for byte.
+async def _is_duplicate_of_latest(
+    latest: State | None, content: bytes, content_hash: str | None = None
+) -> bool:
+    """Whether ``content`` matches the most recent stored state.
 
     Saving twice without playing in between is common (the exit autosave right
     after a manual save), and those captures are identical. Only the newest is
@@ -360,13 +490,44 @@ async def _is_duplicate_of_latest(latest: State | None, content: bytes) -> bool:
     """
     if latest is None or latest.file_size_bytes != len(content):
         return False
+    if latest.content_hash is not None:
+        if content_hash is None:
+            content_hash = await asyncio.to_thread(content_hash_of_bytes, content)
+        # A row whose file is gone holds nothing to skip the capture for.
+        return latest.content_hash == content_hash and (
+            await fs_asset_handler.file_exists(latest.full_path)
+        )
     try:
         existing = await fs_asset_handler.read_file(
             f"{latest.file_path}/{latest.file_name}"
         )
     except FileNotFoundError:
         return False
+    await _backfill_hash(latest, existing)
     return existing == content
+
+
+async def _backfill_hash(state: State, content: bytes) -> None:
+    """Store a legacy state's hash so later checks skip the read. Best effort."""
+    try:
+        content_hash = await asyncio.to_thread(content_hash_of_bytes, content)
+        if content_hash is not None:
+            await asyncio.to_thread(
+                db_state_handler.backfill_content_hash, state.id, content_hash
+            )
+    except Exception as exc:
+        log.warning("could not record the hash of state %s: %s", state.id, exc)
+
+
+async def stored_copy(
+    user_id: int, rom_id: int, emulator: str, content: bytes
+) -> State | None:
+    """The stored state of this emulator's that holds exactly ``content``, if any."""
+    content_hash = await asyncio.to_thread(content_hash_of_bytes, content)
+    for state in user_states_for_emulator(user_id, rom_id, emulator):
+        if await _is_duplicate_of_latest(state, content, content_hash):
+            return state
+    return None
 
 
 async def _remove_pruned_file(path: str) -> None:
@@ -384,11 +545,14 @@ async def _remove_pruned_file(path: str) -> None:
 async def prune_state_history(
     user: User, rom: Rom, emulator: str, history: list[State] | None = None
 ) -> int:
-    """Delete the oldest states past the retention limit. Returns how many went.
+    """Delete the oldest states past the retention limit, sparing a capture a
+    Cloud Sync slot serves; a missing file still loses its row.
 
-    A file already gone from disk still loses its row, since a stale entry that
-    no longer opens is worse than a missing file. `history` is the newest-first
-    list a caller already holds, saving a second fetch and sort of the same rows.
+    Args:
+        history: the newest-first list a caller already holds, saving a refetch.
+
+    Returns:
+        How many went.
     """
     limit = STREAMING_STATE_HISTORY_LIMIT
     if limit <= 0:
@@ -398,7 +562,23 @@ async def prune_state_history(
         if history is not None
         else user_states_for_emulator(user.id, rom.id, emulator)
     )
+    # A state a channel snapshot holds belongs to that channel's retention.
+    frozen = db_snapshot_handler.get_frozen_state_ids([s.id for s in states])
+    states = [s for s in states if s.id not in frozen]
     stale = states[limit:]
+    if stale:
+        rom_states = db_state_handler.get_states(
+            user_id=user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        discs = disc_names(
+            (rom, state_game_name(state.file_name)) for state in rom_states
+        )
+        served = {
+            state.id
+            for state in group_states_by_slot(rom_states, discs).values()
+            if not state.missing_from_fs
+        }
+        stale = [state for state in stale if state.id not in served]
     for state in stale:
         screenshot = state.screenshot
         db_state_handler.delete_state(state.id)
@@ -430,29 +610,45 @@ async def store_state_asset(
     screenshot: bytes | None = None,
     disc_file_id: int | None = None,
     core: str | None = None,
+    captured_at: datetime | None = None,
+    library_name: str | None = None,
 ) -> None:
     """Store a pulled state file as a new entry in the ROM's state history.
 
     Each capture is kept rather than overwriting the slot it came from, so the
     player can resume from any earlier point. An unchanged capture is dropped
     and the oldest entries are pruned once the retention limit is reached.
+
+    Args:
+        captured_at: when the state was written, for one filed after a newer
+            capture; defaults to now.
+        library_name: RetroArch's folder name for `core`, which the state is
+            filed under.
     """
     history = user_states_for_emulator(user.id, rom.id, emulator)
     if await _is_duplicate_of_latest(history[0] if history else None, content):
         log.info("state identical to the last capture, skipping, rom=%s", rom.name)
         return
 
-    stamped = stamped_state_filename(emulator, filename, datetime.now(timezone.utc))
+    stamped = stamped_state_filename(
+        emulator, filename, captured_at or datetime.now(timezone.utc)
+    )
     existing_names = {state.file_name for state in history}
+    fields: dict[str, Any] = {"disc_file_id": disc_file_id, "core": core}
+    if captured_at is not None:
+        fields |= {"created_at": captured_at, "updated_at": captured_at}
     stored = await store_state_file(
         user,
         rom,
-        emulator,
+        filed_emulator(emulator, core, library_name),
         content,
         stamped,
-        fields={"disc_file_id": disc_file_id, "core": core},
+        fields=fields,
     )
-    if stamped not in existing_names:
+    if captured_at is not None:
+        # Filed under newer captures, so the prune reads the history afresh.
+        history = user_states_for_emulator(user.id, rom.id, emulator)
+    elif stamped not in existing_names:
         # The capture is the newest, so it heads the list the prune below reads.
         history.insert(0, stored)
 
@@ -460,7 +656,9 @@ async def store_state_asset(
     # Best-effort: a missing or unreadable screenshot must not fail the sync.
     if screenshot is not None:
         try:
-            await store_state_screenshot(user, rom, stamped, screenshot)
+            await store_state_screenshot(
+                user, rom, stamped, screenshot, is_public=stored.is_public
+            )
         except Exception:
             log.exception("failed to store state screenshot for %s", stamped)
 
@@ -491,7 +689,7 @@ async def pull_state_to_library(
         result = await asyncio.to_thread(fetch_state_file, container, slot)
         if result is None:
             continue
-        filename, content, core = result
+        filename, content, core, library_name = result
         try:
             filename = sanitize_filename(filename)
             # The library stores the name with a capture stamp, so that must fit.
@@ -511,7 +709,15 @@ async def pull_state_to_library(
             )
         try:
             await store_state_asset(
-                user, rom, emulator, filename, content, screenshot, disc_file_id, core
+                user,
+                rom,
+                emulator,
+                filename,
+                content,
+                screenshot,
+                disc_file_id,
+                core=core,
+                library_name=library_name,
             )
         except Exception:
             log.exception("failed to store pulled state %s", filename)
@@ -538,7 +744,9 @@ async def push_resume_state(
     Best-effort: a failure means the session just starts fresh, which the claim
     response reports through `resume`.
     """
-    if state_core is not None and not state_core.matches(resume_state.core):
+    if state_core is not None and not _loads_in(
+        resume_state, container.emulator.lower(), state_core
+    ):
         log.warning(
             "resume state is %s's, core %s booted, launching fresh",
             resume_state.core,
@@ -598,11 +806,17 @@ async def hydrate_states_to_broker(
         return 0
     emulator = container.emulator
 
-    states = user_states_for_emulator(user_id, rom_id, emulator, state_core)
-    if not states:
+    # A row whose file vanished can't be pushed, so the next one down goes.
+    newest = next(
+        (
+            s
+            for s in user_states_for_emulator(user_id, rom_id, emulator, state_core)
+            if not s.missing_from_fs
+        ),
+        None,
+    )
+    if newest is None:
         return 0
-
-    newest = states[0]
     # A broker that can't name its core doesn't refuse another core's state.
     if state_core is None and newest.core is not None:
         log.info("not hydrating a %s state into an unnamed core", newest.core)
@@ -633,7 +847,7 @@ async def restore_session_disc(
     file_id: int,
     broker_session_id: str | None = None,
 ) -> bool:
-    """Background task: put back the disc a resumed state was captured on.
+    """Background task: switch to the disc a resumed state or the player names.
 
     The launch always mounts the ROM folder so the emulator loads the playlist
     and starts on the first disc; anything else would boot a bare image the

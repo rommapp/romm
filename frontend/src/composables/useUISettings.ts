@@ -1,8 +1,8 @@
-import { useLocalStorage } from "@vueuse/core";
 import type { RemovableRef } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { effectScope, watch, ref } from "vue";
 import type { UserSchema } from "@/__generated__";
+import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import userApi from "@/services/api/user";
 import storeAuth from "@/stores/auth";
 
@@ -12,10 +12,6 @@ export const UI_SETTINGS_KEYS = {
 
   // Theme
   theme: { key: "settings.theme", default: "auto" },
-
-  // NOTE: uiVersion is intentionally NOT tracked here. It's owned by the
-  // singleton in composables/useUiVersion.ts so a write propagates reactively
-  // to the RomM.vue gate without a reload.
 
   // Home section
   showStats: { key: "settings.showStats", default: true },
@@ -69,12 +65,8 @@ export const UI_SETTINGS_KEYS = {
     default: "randomPick,anniversaries,libraryStats",
   },
 
-  // Platforms drawer
-  platformsGroupBy: { key: "settings.platformsGroupBy", default: null },
-
   // Gallery section
   groupRoms: { key: "settings.groupRoms", default: true },
-  showSiblings: { key: "settings.showSiblings", default: true },
   showRegions: { key: "settings.showRegions", default: true },
   showLanguages: { key: "settings.showLanguages", default: true },
   showStatus: { key: "settings.showStatus", default: true },
@@ -82,6 +74,7 @@ export const UI_SETTINGS_KEYS = {
   showLogoTitle: { key: "settings.showLogoTitle", default: false },
   showActionBar: { key: "settings.showActionBar", default: false },
   showGameTitle: { key: "settings.showGameTitle", default: false },
+  similarGamesSource: { key: "settings.similarGamesSource", default: "romm" },
   enable3DEffect: { key: "settings.enable3DEffect", default: false },
   disableAnimations: { key: "settings.disableAnimations", default: false },
   enableExperimentalCache: {
@@ -98,6 +91,9 @@ export const UI_SETTINGS_KEYS = {
     key: "settings.boxartStylePlayer",
     default: "cover_path",
   },
+
+  // Jukebox
+  resumeMusic: { key: "settings.resumeMusic", default: false },
 
   // Gameplay
   confirmProtectedLaunch: {
@@ -141,7 +137,7 @@ function createUISettings() {
   const localStorageRefs = Object.fromEntries(
     Object.entries(UI_SETTINGS_KEYS).map(([name, config]) => [
       name,
-      useLocalStorage(config.key, config.default),
+      useUserLocalStorage(config.key, config.default),
     ]),
   ) as UISettingsRefs;
 
@@ -202,7 +198,7 @@ function createUISettings() {
   Object.values(localStorageRefs).forEach((ref) => {
     watch(ref, () => {
       if (!isSyncing.value) {
-        saveUISettings();
+        void saveUISettings();
       }
     });
   });

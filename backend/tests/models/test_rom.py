@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 from tests.factories import make_rom
 
+from config import FRONTEND_RESOURCES_PATH
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.platform import Platform
@@ -13,6 +14,7 @@ from models.rom import (
     RomFile,
     compute_full_path_hash,
     compute_search_titles,
+    rom_id_from_resource_url,
 )
 
 
@@ -346,6 +348,12 @@ class TestMergedRAMetadata:
         assert merged is not None
         assert [a["ra_id"] for a in stored["achievements"]] == [2, 1]
         assert stored["achievements"][0]["badge_path"] == "2.png"
+        assert merged["achievements"][0]["badge_path"] == (
+            f"{FRONTEND_RESOURCES_PATH}/1.png"
+        )
+        assert merged["achievements"][0]["badge_path_lock"] == (
+            f"{FRONTEND_RESOURCES_PATH}/1_lock.png"
+        )
 
 
 def test_search_titles_fold_the_name_then_each_alias():
@@ -393,6 +401,30 @@ def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
     assert titles == "\x1fname\x1fff7\x1f"
 
 
+def test_search_titles_take_the_hand_set_titles_over_the_providers():
+    titles = compute_search_titles(
+        "Name",
+        {
+            "igdb_metadata": {"alternative_names": ["FF7"]},
+            "manual_metadata": {"alternative_names": ["FFVII"]},
+        },
+    )
+
+    assert titles == "\x1fname\x1fffvii\x1f"
+
+
+def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empty():
+    titles = compute_search_titles(
+        "Name",
+        {
+            "igdb_metadata": {"alternative_names": ["FF7"]},
+            "manual_metadata": {"alternative_names": []},
+        },
+    )
+
+    assert titles == "\x1fname\x1fff7\x1f"
+
+
 def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
     rom = make_rom(
         platform, "Final Fantasy VII", igdb_metadata={"alternative_names": ["FF7"]}
@@ -415,3 +447,78 @@ def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
     with sync_session.begin() as session:
         session.get_one(Rom, rom.id).name = "Final Fantasy VII International"
     assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
+
+
+def test_alternative_names_join_every_providers_titles():
+    rom = Rom(
+        name="Final Fantasy VII",
+        igdb_metadata={"alternative_names": ["FF7"]},
+        moby_metadata={"alternate_titles": ["FF7", "Final Fantasy 7"]},
+        ss_metadata={"alternative_names": ["FFVII"]},
+    )
+
+    assert rom.alternative_names == ["FF7", "Final Fantasy 7", "FFVII"]
+
+
+def test_alternative_names_keep_one_of_each_title_however_it_is_spaced():
+    rom = Rom(
+        name="3D Baseball",
+        igdb_metadata={"alternative_names": ["3D Baseball: The Majors"]},
+        ss_metadata={
+            "alternative_names": [
+                "3D Baseball: The Majors ",
+                "3D BASEBALL: THE MAJORS",
+                " ",
+            ]
+        },
+    )
+
+    assert rom.alternative_names == ["3D Baseball: The Majors"]
+
+
+def test_alternative_names_take_the_hand_set_titles_over_the_providers():
+    rom = Rom(
+        name="Final Fantasy VII",
+        igdb_metadata={"alternative_names": ["FF7"]},
+        manual_metadata={"alternative_names": ["Final Fantasy Seven"]},
+    )
+
+    assert rom.alternative_names == ["Final Fantasy Seven"]
+
+
+def test_alternative_names_leave_out_the_displayed_name():
+    rom = Rom(
+        name="ファイナルファンタジーVII",
+        igdb_metadata={
+            "alternative_names": ["Final Fantasy VII", "ファイナルファンタジーVII"]
+        },
+    )
+
+    assert rom.alternative_names == ["Final Fantasy VII"]
+
+
+def test_alternative_names_skip_a_hand_edited_blob_that_is_not_a_list():
+    rom = Rom(
+        name="Final Fantasy VII",
+        igdb_metadata={"alternative_names": "FF7"},
+        manual_metadata={"alternative_names": ["Final Fantasy Seven", 7]},
+    )
+
+    assert rom.alternative_names == ["Final Fantasy Seven"]
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("roms/3/42/cover/small.png?ts=2024-01-01", 42),
+        ("roms/3/42/screenshots/0.png", 42),
+        ("collections/42/cover/small.png", None),
+        ("roms/3/cover/small.png", None),
+    ],
+)
+def test_rom_id_from_resource_url(path: str, expected: int | None):
+    assert rom_id_from_resource_url(f"{FRONTEND_RESOURCES_PATH}/{path}") == expected
+
+
+def test_rom_id_from_resource_url_needs_the_resources_prefix():
+    assert rom_id_from_resource_url("roms/3/42/cover/small.png") is None

@@ -6,7 +6,8 @@ on:
       - "frontend/**"
       - "backend/**"
       - ".github/workflows/e2e.yml"
-      - ".github/scripts/**"
+      - ".github/actions/setup-frontend/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -17,7 +18,8 @@ on:
       - "frontend/**"
       - "backend/**"
       - ".github/workflows/e2e.yml"
-      - ".github/scripts/**"
+      - ".github/actions/setup-frontend/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -32,7 +34,7 @@ permissions:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       mariadb:
@@ -46,7 +48,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
       valkey:
-        image: valkey/valkey:9.0.6
+        image: valkey/valkey:9.0.8
         ports:
           - 6379
         options: >-
@@ -77,9 +79,20 @@ jobs:
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
 
-      # Headless runs use only the headless shell, so skip the full Chrome build.
+      # Builds while the backend is set up; "Wait for the frontend build" checks it.
+      - name: Start the frontend build
+        run: |
+          (
+            npm run build > "$RUNNER_TEMP/frontend-build.log" 2>&1
+            echo $? > "$RUNNER_TEMP/frontend-build.tmp"
+            mv "$RUNNER_TEMP/frontend-build.tmp" "$RUNNER_TEMP/frontend-build.exit"
+          ) &
+        working-directory: frontend
+
+      # Headless runs use only the headless shell, so skip the full Chrome build. The runner
+      # image already has its system libraries, and --with-deps can hang on a stalled apt mirror.
       - name: Install Playwright browser
-        run: npx playwright install --with-deps --only-shell chromium
+        run: npx playwright install --only-shell chromium
         working-directory: frontend
 
       # ROMM_BASE_PATH must be writable (the app creates config/, resources/ and
@@ -127,19 +140,24 @@ jobs:
           exit 1
         working-directory: backend
 
-      # Starts the Vite dev server and waits for port 3000.
+      - name: Wait for the frontend build
+        run: |
+          while [ ! -f "$RUNNER_TEMP/frontend-build.exit" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/frontend-build.log"
+          exit "$(cat "$RUNNER_TEMP/frontend-build.exit")"
+
+      # Serves that build through playwright.config.ts's webServer.
       - name: Run Playwright tests
         run: npm run test:e2e
         working-directory: frontend
 
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: |
-            frontend/playwright-report/
-            frontend/test-results/
+            frontend/e2e/.output/specs/
           retention-days: 7
 
       - name: Dump backend log

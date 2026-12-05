@@ -25,6 +25,7 @@ SAMPLE_VALUES: dict[str, Any] = {
     "bool | None": True,
     "bool": True,
     "int | None": 1,
+    "float | None": 1.5,
     "str | None": "any-value",
     "str": "all",
 }
@@ -66,6 +67,7 @@ class TestHasFilters:
 
     def test_a_logic_operator_alone_is_not_a_filter(self):
         assert RomFilterParams(genres_logic="all").has_filters() is False
+        assert RomFilterParams(platforms_logic="none").has_filters() is False
 
     def test_grouping_is_not_a_filter(self):
         # Grouping collapses matching rows; it does not change which ones match.
@@ -93,6 +95,29 @@ class TestScopeOnly:
         assert scoped.search_term == "mario"
         assert scoped.genres is None
         assert scoped.matched is None
+
+    def test_it_keeps_platform_exclusion(self):
+        params = RomFilterParams(platform_ids=[1], platforms_logic="none")
+
+        assert params.scope_only().platforms_logic == "none"
+
+
+class TestHasOnlyPlatformScope:
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            (RomFilterParams(platform_ids=[1, 2]), True),
+            (RomFilterParams(platform_ids=[1], genres=["Shooter"]), True),
+            (RomFilterParams(), False),
+            (RomFilterParams(platform_ids=[]), False),
+            (RomFilterParams(platform_ids=[1], search_term="mario"), False),
+            (RomFilterParams(platform_ids=[1], collection_id=3), False),
+            (RomFilterParams(collection_id=3), False),
+            (RomFilterParams(platform_ids=[1], platforms_logic="none"), False),
+        ],
+    )
+    def test_only_platforms_count(self, params: RomFilterParams, expected: bool):
+        assert params.has_only_platform_scope() is expected
 
 
 def _criteria(stored: dict[str, Any]) -> RomFilterParams:
@@ -139,6 +164,10 @@ class TestFromStoredCriteria:
             {"platform_ids": [3, "gba"]},
             {"genres_logic": None},
             {"statuses": {"not": "a list"}},
+            # Any other operator would silently act as "any".
+            {"statuses_logic": "NONE"},
+            {"genres_logic": "not"},
+            {"game_modes_logic": "NONE"},
         ],
     )
     def test_an_unusable_value_is_rejected_rather_than_raised(
@@ -148,6 +177,12 @@ class TestFromStoredCriteria:
             RomFilterParams.from_stored_criteria({"genres": ["RPG"], **unusable})
             is None
         )
+
+    @pytest.mark.parametrize("not_an_object", [[1], "genres", 5, None])
+    def test_criteria_that_are_not_an_object_are_rejected_rather_than_raised(
+        self, not_an_object: object
+    ):
+        assert RomFilterParams.from_stored_criteria(not_an_object) is None
 
 
 class TestRegistryColumns:

@@ -8,9 +8,11 @@ import httpx2
 import pydash
 from fastapi import HTTPException, status
 
+from adapters.services.provider_http import unavailable
 from adapters.services.response_validation import parse_response
 from config import HLTB_API_ENABLED
 from logger.logger import log
+from utils.arcade_platforms import arcade_fallbacks
 from utils.context import ctx_httpx_client
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
@@ -25,13 +27,12 @@ from utils.hltb_search import (
     search_headers,
 )
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.platform_slugs import fill_duplicate_slugs
 from utils.rate_limiter import RateLimiter
 from utils.update_hltb_api_url import discover_hltb_endpoint
 
-from .base_handler import BaseRom, MetadataHandler, unavailable
+from .base_handler import BaseRom, MetadataHandler
 
-# Regex to detect HLTB ID tags in filenames like (hltb-12345)
-HLTB_TAG_REGEX = re.compile(r"\(hltb-(\d+)\)", re.IGNORECASE)
 DASH_COLON_REGEX = re.compile(r"\s?-\s")
 # The game page ships its record as JSON in the Next.js hydration payload. The
 # id alone identifies the tag, so attribute order and extras a CSP would add
@@ -370,20 +371,14 @@ class HLTBHandler(MetadataHandler):
             log.warning("Unexpected error fetching HLTB security token: %s", e)
 
     async def heartbeat(self) -> bool:
-        if not self.is_enabled():
-            return False
-
-        httpx_client = ctx_httpx_client.get()
-        try:
-            response = await httpx_client.get(
+        async def probe() -> bool:
+            response = await ctx_httpx_client.get().get(
                 self.stats_endpoint, headers=self._base_headers()
             )
             response.raise_for_status()
-        except Exception as e:
-            log.error("Error checking HLTB API: %s", e)
-            return False
+            return True
 
-        return True
+        return await self._heartbeat("HLTB API", probe)
 
     async def _request(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         """
@@ -465,7 +460,7 @@ class HLTBHandler(MetadataHandler):
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=_unavailable_detail(status_code),
                 ) from exc
-            except (httpx2.ConnectError, httpx2.ReadTimeout) as exc:
+            except httpx2.RequestError as exc:
                 log.warning(
                     "Connection error: can't connect to HowLongToBeat API",
                     exc_info=True,
@@ -530,7 +525,8 @@ class HLTBHandler(MetadataHandler):
         Get ROM information from HowLongToBeat.
 
         :param fs_name: The filename to search for.
-        :param platform_slug: The platform slug (not used for HLTB but required by interface).
+        :param platform_slug: The platform slug; only games HowLongToBeat lists on
+            that platform are searched.
         :return: A HLTBRom object.
         """
         from handler.filesystem import fs_rom_handler
@@ -707,8 +703,6 @@ class HLTBHandler(MetadataHandler):
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=_unavailable_detail(status_code),
             ) from exc
-        # Broader than the search path's catch: a connect timeout is the likely
-        # failure here, and it would otherwise escape update_rom as a bare 500.
         except httpx2.RequestError as exc:
             log.warning(
                 "Connection error: can't connect to HowLongToBeat", exc_info=True
@@ -780,7 +774,7 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.COLECOVISION: {"name": "ColecoVision", "slug": "colecovision", "count": 105},
     UPS.C64: {"name": "Commodore 64", "slug": "commodore-64", "count": 1227},
     UPS.CPET: {"name": "Commodore PET", "slug": "commodore-pet", "count": 11},
-    UPS.C_PLUS_4: {"name": "Commodore VIC-20", "slug": "commodore-vic20", "count": 52},
+    UPS.VIC_20: {"name": "Commodore VIC-20", "slug": "commodore-vic20", "count": 52},
     UPS.DC: {"name": "Dreamcast", "slug": "dreamcast", "count": 465},
     UPS.EVERCADE: {"name": "Evercade", "slug": "evercade", "count": 10},
     UPS.FM_TOWNS: {"name": "FM Towns", "slug": "fm-towns", "count": 190},
@@ -838,20 +832,22 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.PS3: {"name": "PlayStation 3", "slug": "playstation-3", "count": 2137},
     UPS.PS4: {"name": "PlayStation 4", "slug": "playstation-4", "count": 7444},
     UPS.PS5: {"name": "PlayStation 5", "slug": "playstation-5", "count": 3652},
-    UPS.PLAYSTATION_NOW: {
-        "name": "PlayStation Now",
-        "slug": "playstation-now",
-        "count": 5,
-    },
     UPS.PSP: {
         "name": "PlayStation Portable",
         "slug": "playstation-portable",
         "count": 1191,
     },
-    UPS.PSVR: {"name": "PlayStation VR", "slug": "playstation-vr", "count": 52},
+    # The name is the platform searched. HowLongToBeat lists PlayStation VR games
+    # under PlayStation 4, and has no PlayStation VR or PlayStation Now to search.
+    UPS.PSVR: {"name": "PlayStation 4", "slug": "playstation-vr", "count": 52},
     UPS.PSVITA: {"name": "PlayStation Vita", "slug": "playstation-vita", "count": 1289},
     UPS.PLAYDATE: {"name": "Playdate", "slug": "playdate", "count": 128},
     UPS.PLUG_AND_PLAY: {"name": "Plug & Play", "slug": "plug-and-play", "count": 18},
+    UPS.PLAYSTATION_MOBILE: {
+        "name": "PlayStation Mobile",
+        "slug": "playstation-mobile",
+        "count": 1,
+    },
     UPS.SG1000: {"name": "SG-1000", "slug": "sg-1000", "count": 75},
     UPS.SEGA32: {"name": "Sega 32X", "slug": "sega-32x", "count": 42},
     UPS.SEGACD: {"name": "Sega CD", "slug": "sega-cd", "count": 209},
@@ -888,3 +884,6 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.ZX81: {"name": "ZX81", "slug": "zx81", "count": 41},
     UPS.ZEEBO: {"name": "Zeebo", "slug": "zeebo", "count": 9},
 }
+HLTB_PLATFORM_LIST |= arcade_fallbacks(HLTB_PLATFORM_LIST)
+
+fill_duplicate_slugs(HLTB_PLATFORM_LIST)

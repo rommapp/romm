@@ -1,3 +1,4 @@
+import functools
 import logging
 import time
 from typing import Any, cast
@@ -6,18 +7,69 @@ from sqlalchemy import Connection, CursorResult, Result, create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
-from config.config_manager import ConfigManager
+from logger.logger import log
 from models import load_all_models
+from utils.database import get_db_url
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
 sync_engine = create_engine(
-    ConfigManager.get_db_engine(),
+    get_db_url(),
     pool_pre_ping=True,
     pool_recycle=DB_POOL_RECYCLE_SECONDS,
     echo=False,
 )
 sync_session = sessionmaker(bind=sync_engine, expire_on_commit=False)
+
+
+@functools.cache
+def _warn_statement_binlog() -> None:
+    log.warning(
+        "binlog_format is STATEMENT, so database sessions stay at REPEATABLE READ; "
+        "concurrent writes may fail with 'Record has changed since last read'"
+    )
+
+
+def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
+    """Run the session at READ COMMITTED, unless statement binary logging forbids it."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SELECT @@log_bin, @@binlog_format")
+        log_bin, binlog_format = cursor.fetchone()
+        # InnoDB refuses every write below REPEATABLE READ under STATEMENT logging.
+        if log_bin and binlog_format == "STATEMENT":
+            _warn_statement_binlog()
+        else:
+            cursor.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    finally:
+        cursor.close()
+    dbapi_connection.commit()
+
+
+# MariaDB's 1,024-byte default makes a sort on a long key re-read each wide row by
+# id afterwards. This limit keeps the selected values in the sort instead.
+SORT_DATA_LIMIT_BYTES = 1024 * 1024
+
+
+def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:
+    """Raise MariaDB's sort data limit so a sort on a long key keeps the row values."""
+    # MySQL deprecated this variable. The mysql driver can also reach a MariaDB server.
+    if not getattr(sync_engine.dialect, "is_mariadb", False):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            f"SET SESSION max_length_for_sort_data = {SORT_DATA_LIMIT_BYTES}"
+        )
+    finally:
+        cursor.close()
+
+
+# MariaDB 11.6+ at REPEATABLE READ fails a write to a row the transaction read
+# before another one committed to it (error 1020). PostgreSQL defaults to this.
+if sync_engine.dialect.name in ("mariadb", "mysql"):
+    event.listen(sync_engine, "connect", read_committed)
+    event.listen(sync_engine, "connect", raise_sort_data_limit)
 
 # Disable SQLAlchemy logging as echo will print the queries
 logging.getLogger("sqlalchemy.engine.Engine").handlers = [logging.NullHandler()]

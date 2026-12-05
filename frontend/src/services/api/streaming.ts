@@ -24,6 +24,7 @@ import type {
   SlotCapabilitiesSchema,
   StreamingConfigSchema,
   StreamingContainerSchema,
+  StreamStatePicksSchema,
   SwapDiscResponse,
   VolumeResponse,
 } from "@/__generated__";
@@ -39,6 +40,7 @@ import api, { keepaliveHeaders } from "@/services/api";
 export type PlatformCapabilities = SlotCapabilitiesSchema;
 export type StreamingContainer = StreamingContainerSchema;
 export type StreamingConfig = StreamingConfigSchema;
+export type StreamStatePicks = StreamStatePicksSchema;
 export type LaunchingSession = LaunchingSessionSchema;
 
 // Socket payloads reach no route, so the backend publishes them into the
@@ -97,6 +99,12 @@ async function fetchConfig() {
   });
 }
 
+/** Which of the ROM's states the resume picker offers, decided by the same
+ *  rules the claim checks a pick against. */
+async function fetchStatePicks(romId: number) {
+  return api.get<StreamStatePicks>(`/streaming/states/${romId}`);
+}
+
 /** Answers 202 as soon as the container is reserved. The room URL arrives on
  *  the socket as `streaming:launch-ready`, so this needs no ceiling of its own
  *  beyond the client default. */
@@ -107,6 +115,7 @@ async function claimSession(
   memoryCardId?: number,
   cardImport?: MemoryCardImport,
   multiplayer?: boolean,
+  discFileId?: number,
 ) {
   return api.post<LaunchingSession>("/streaming/sessions", {
     rom_id: romId,
@@ -115,6 +124,7 @@ async function claimSession(
     ...(memoryCardId !== undefined ? { memory_card_id: memoryCardId } : {}),
     ...(cardImport !== undefined ? { card_import: cardImport } : {}),
     ...(multiplayer !== undefined ? { multiplayer } : {}),
+    ...(discFileId !== undefined ? { disc_file_id: discFileId } : {}),
   });
 }
 
@@ -315,6 +325,7 @@ function releaseSessionKeepalive(
 
 export default {
   fetchConfig,
+  fetchStatePicks,
   claimSession,
   listJoinableSessions,
   joinSession,

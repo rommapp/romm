@@ -2,24 +2,34 @@ import abc
 import json
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Mapping, NotRequired, TypedDict, cast
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
-from fastapi import HTTPException, status
+import httpx2
 from strsimpy.jaro_winkler import JaroWinkler
 
-from handler.dump_cache import hget_json
-from handler.redis_handler import async_cache
+from adapters.services.provider_http import unavailable
+from handler.fixture_store import (
+    MAME_TABLE,
+    PS1_SERIAL_TABLE,
+    PS2_OPL_TABLE,
+    PS2_SERIAL_TABLE,
+    PSP_SERIAL_TABLE,
+    SCUMMVM_TABLE,
+    fixture_get,
+)
 from logger.formatter import SENSITIVE_KEYS
 from logger.logger import log
 from tasks.scheduled.update_switch_titledb import (
-    SWITCH_PRODUCT_ID_KEY,
-    SWITCH_TITLEDB_INDEX_KEY,
+    SWITCH_PRODUCT_ID_TABLE,
     SWITCH_TITLEDB_STORE,
+    SWITCH_TITLEDB_TABLE,
 )
-from utils.cache import is_cache_store_ready
+from utils import get_version, int_or_none
+from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
 from utils.context import ctx_httpx_client
 from utils.switch import derive_base_title_id
 
@@ -28,33 +38,21 @@ if TYPE_CHECKING:
 
 jarowinkler = JaroWinkler()
 
-METADATA_FIXTURES_DIR: Final = Path(__file__).parent / "fixtures"
+# An error status, or a request that never got an answer.
+HTTPX_REQUEST_ERRORS: Final = (httpx2.HTTPStatusError, httpx2.TransportError)
 
 # Providers are third parties; a response is read only this far before it is dropped.
 MAX_RESPONSE_BYTES: Final[int] = 1_000_000
 REQUEST_TIMEOUT: Final[int] = 25
 
-# These are loaded in cache in update_switch_titledb_task
+# Matches are looked up in the store that update_switch_titledb_task builds.
 SWITCH_TITLEDB_REGEX: Final = re.compile(r"(70[0-9]{12})")
 SWITCH_PRODUCT_ID_REGEX: Final = re.compile(r"(0100[0-9A-F]{12})")
 
-
-# No regex needed for MAME
-MAME_XML_KEY: Final = "romm:mame_xml"
-
-# ScummVM
-SCUMMVM_INDEX_KEY: Final = "romm:scummvm_index"
-
-# PS2 OPL
 PS2_OPL_REGEX: Final = re.compile(r"^([A-Z]{4}_\d{3}\.\d{2})\..*$")
-PS2_OPL_KEY: Final = "romm:ps2_opl_index"
 
 # Sony serial codes for PS1, PS2, PS3 and PSP
 SONY_SERIAL_REGEX: Final = re.compile(r".*([a-zA-Z]{4}-\d{5}).*$")
-
-PS1_SERIAL_INDEX_KEY: Final = "romm:ps1_serial_index"
-PS2_SERIAL_INDEX_KEY: Final = "romm:ps2_serial_index"
-PSP_SERIAL_INDEX_KEY: Final = "romm:psp_serial_index"
 
 LEADING_ARTICLE_PATTERN = re.compile(r"^(a|an|the)\b", re.IGNORECASE)
 COMMA_ARTICLE_PATTERN = re.compile(r",\s(a|an|the)\b(?=\s*[^\w\s]|$)", re.IGNORECASE)
@@ -62,21 +60,48 @@ NON_WORD_SPACE_PATTERN = re.compile(r"[^\w\s]")
 MULTIPLE_SPACE_PATTERN = re.compile(r"\s+")
 
 
-def unavailable(provider: str) -> HTTPException:
-    """The error a provider raises when it can't be reached."""
-    return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail=f"Can't connect to {provider}, check your internet connection",
-    )
+def provider_tag_regex(prefix: str) -> re.Pattern[str]:
+    """The filename tag that pins a ROM to a provider id, like ``(igdb-1234)``."""
+    return re.compile(rf"\({prefix}-(\d+)\)", re.IGNORECASE)
+
+
+def tag_id_from_filename(tag_regex: re.Pattern[str], fs_name: str) -> int | None:
+    match = tag_regex.search(fs_name)
+    return int_or_none(match.group(1)) if match else None
 
 
 class BaseRom(TypedDict):
     name: NotRequired[str]
     name_sort_key: NotRequired[str | None]
+    name_sort_key_custom: NotRequired[bool]
     summary: NotRequired[str]
     url_cover: NotRequired[str]
     url_screenshots: NotRequired[list[str]]
     url_manual: NotRequired[str]
+
+
+@dataclass(frozen=True, slots=True)
+class IndexedFormatPlatforms:
+    """A provider's ids for the platforms whose filenames resolve through a local index."""
+
+    ps1: int
+    ps2: int
+    psp: int
+    switch: int
+    scummvm: int | None = None
+
+
+def _fill_from_switch_entry(fallback_rom: BaseRom, index_entry: dict[str, Any]) -> None:
+    fallback_rom["name"] = index_entry["name"]
+    fallback_rom["summary"] = index_entry.get("description", "")
+    fallback_rom["url_cover"] = index_entry.get("iconUrl", "")
+    fallback_rom["url_screenshots"] = index_entry.get("screenshots", None) or []
+
+
+async def mame_title(shortname: str) -> str | None:
+    """MAME's full title for a set, region and revision tags included."""
+    entry = fixture_get(MAME_TABLE, shortname)
+    return entry.get("description") if entry else None
 
 
 class CoverResource(TypedDict):
@@ -162,6 +187,22 @@ class MetadataHandler(abc.ABC):
     def is_enabled(cls) -> bool:
         """Return whether this metadata handler is enabled."""
 
+    async def _heartbeat(
+        self, provider: str, probe: Callable[[], Awaitable[bool]]
+    ) -> bool:
+        """Whether the provider is enabled and answers `probe`.
+
+        Args:
+            probe: A cheap request; raising counts as the provider being down.
+        """
+        if not self.is_enabled():
+            return False
+        try:
+            return await probe()
+        except Exception as exc:
+            log.error("Error checking %s: %s", provider, exc)
+            return False
+
     async def _fetch_capped(
         self, url: str, *, headers: Mapping[str, str]
     ) -> bytes | None:
@@ -180,6 +221,63 @@ class MetadataHandler(abc.ABC):
                     )
                     return None
         return bytes(body)
+
+    async def _get_capped(
+        self,
+        url: str,
+        *,
+        provider: str,
+        accept: str,
+        missing_ok: bool = False,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> bytes | None:
+        """Fetch a provider URL under the size cap, raising a 503 when it fails.
+
+        Args:
+            missing_ok: Read a 404 as no answer rather than as the provider failing.
+            extra_headers: Extra headers to send, such as a provider's API key.
+        """
+        headers = {
+            "User-Agent": f"RomM/{get_version()}",
+            "Accept": accept,
+            **(extra_headers or {}),
+        }
+        try:
+            return await self._fetch_capped(url, headers=headers)
+        except HTTPX_REQUEST_ERRORS as exc:
+            if (
+                missing_ok
+                and isinstance(exc, httpx2.HTTPStatusError)
+                and exc.response.status_code == httpx2.codes.NOT_FOUND
+            ):
+                return None
+            log.warning("Can't connect to %s", provider, extra={"exception": str(exc)})
+            raise unavailable(provider) from exc
+
+    async def _get_capped_json(
+        self,
+        url: str,
+        *,
+        provider: str,
+        missing_ok: bool = False,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Fetch a provider's JSON object, or an empty one when the reply isn't one."""
+        body = await self._get_capped(
+            url,
+            provider=provider,
+            accept="application/json",
+            missing_ok=missing_ok,
+            extra_headers=extra_headers,
+        )
+        if body is None:
+            return {}
+        try:
+            data = json.loads(body)
+        except ValueError as exc:
+            log.error("Error decoding JSON from %s: %s", provider, exc)
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def normalize_cover_url(self, url: str) -> str:
         return url if not url else f"https:{url.replace('https:', '')}"
@@ -237,19 +335,77 @@ class MetadataHandler(abc.ABC):
 
         return None, 0.0
 
+    async def _resolve_indexed_title(
+        self,
+        rom: "Rom",
+        fs_name: str,
+        search_term: str,
+        platform_id: int,
+        platforms: IndexedFormatPlatforms,
+        fallback_rom: BaseRom,
+    ) -> str:
+        """Swap a serial, title id or short name in the filename for the title its index holds.
+
+        Args:
+            fallback_rom: Filled with what the index knows, for when the provider finds no match.
+
+        Returns:
+            The term to search the provider for.
+        """
+        match = PS2_OPL_REGEX.match(fs_name)
+        if platform_id == platforms.ps2 and match:
+            search_term = await self._ps2_opl_format(match, search_term)
+            fallback_rom["name"] = search_term
+
+        match = SONY_SERIAL_REGEX.search(fs_name)
+        if platform_id == platforms.ps1 and match:
+            search_term = await self._ps1_serial_format(match, search_term)
+            fallback_rom["name"] = search_term
+
+        if platform_id == platforms.ps2 and match:
+            search_term = await self._ps2_serial_format(match, search_term)
+            fallback_rom["name"] = search_term
+
+        if platform_id == platforms.psp and match:
+            search_term = await self._psp_serial_format(match, search_term)
+            fallback_rom["name"] = search_term
+
+        if platform_id == platforms.switch:
+            match = SWITCH_TITLEDB_REGEX.search(fs_name)
+            if match:
+                search_term, index_entry = await self._switch_titledb_format(
+                    match, search_term
+                )
+                if index_entry:
+                    _fill_from_switch_entry(fallback_rom, index_entry)
+
+            search_term, index_entry = await self._switch_productid_format(
+                rom, fs_name, search_term
+            )
+            if index_entry:
+                _fill_from_switch_entry(fallback_rom, index_entry)
+
+        if rom.platform and rom.platform.slug in MAME_SHORTNAME_PLATFORMS:
+            search_term = await self._mame_format(search_term)
+            fallback_rom["name"] = search_term
+
+        if platforms.scummvm is not None and platform_id == platforms.scummvm:
+            search_term = await self._scummvm_format(search_term)
+            fallback_rom["name"] = search_term
+
+        return search_term
+
     async def _ps2_opl_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
-        index_entry = await async_cache.hget(PS2_OPL_KEY, serial_code)
+        index_entry = fixture_get(PS2_OPL_TABLE, serial_code)
         if index_entry:
-            index_entry = json.loads(index_entry)
             search_term = index_entry["Name"]
 
         return search_term
 
-    async def _sony_serial_format(self, index_key: str, serial_code: str) -> str | None:
-        index_entry = await async_cache.hget(index_key, serial_code.upper())
+    async def _sony_serial_format(self, table: str, serial_code: str) -> str | None:
+        index_entry = fixture_get(table, serial_code.upper())
         if index_entry:
-            index_entry = json.loads(index_entry)
             return cast(str | None, index_entry["title"])
 
         return None
@@ -257,22 +413,19 @@ class MetadataHandler(abc.ABC):
     async def _ps1_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PS1_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PS1_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _ps2_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PS2_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PS2_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _psp_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PSP_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PSP_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _switch_titledb_format(
@@ -281,7 +434,7 @@ class MetadataHandler(abc.ABC):
         title_id = match.group(1)
 
         if not await self._is_switch_titledb_current():
-            log.error("Could not find a current Switch titleID index in cache")
+            log.error("Could not find a current Switch TitleDB store")
             return search_term, None
 
         index_entry = await self._switch_titledb_entry(title_id)
@@ -308,7 +461,7 @@ class MetadataHandler(abc.ABC):
         product_id = derive_base_title_id(product_id) or product_id
 
         if not await self._is_switch_titledb_current():
-            log.error("Could not find a current Switch productID index in cache")
+            log.error("Could not find a current Switch TitleDB store")
             return search_term, None
 
         index_entry = await self._switch_product_id_entry(product_id)
@@ -319,21 +472,20 @@ class MetadataHandler(abc.ABC):
 
     @staticmethod
     async def _is_switch_titledb_current() -> bool:
-        """Whether the titleID index was written by the current import."""
-        return await is_cache_store_ready(
-            async_cache, SWITCH_TITLEDB_STORE, SWITCH_TITLEDB_INDEX_KEY
-        )
+        """Whether an import has built the store this release reads."""
+        return SWITCH_TITLEDB_STORE.exists()
 
     @staticmethod
     async def _switch_titledb_entry(title_id: str) -> dict[str, Any] | None:
         return cast(
-            dict[str, Any] | None, await hget_json(SWITCH_TITLEDB_INDEX_KEY, title_id)
+            dict[str, Any] | None,
+            SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, title_id),
         )
 
     @classmethod
     async def _switch_product_id_entry(cls, product_id: str) -> dict[str, Any] | None:
         """Resolve a Switch product id to the titleID entry its index points at."""
-        title_id = await hget_json(SWITCH_PRODUCT_ID_KEY, product_id)
+        title_id = SWITCH_TITLEDB_STORE.get(SWITCH_PRODUCT_ID_TABLE, product_id)
         if not title_id:
             return None
 
@@ -342,22 +494,17 @@ class MetadataHandler(abc.ABC):
     async def _mame_format(self, search_term: str) -> str:
         from handler.filesystem import fs_rom_handler
 
-        index_entry = await async_cache.hget(MAME_XML_KEY, search_term)
-        if index_entry:
-            index_entry = json.loads(index_entry)
-            search_term = fs_rom_handler.get_file_name_with_no_tags(
-                index_entry.get("description", search_term)
-            )
-
-        return search_term
+        title = await mame_title(search_term)
+        return (
+            fs_rom_handler.get_file_name_with_no_tags(title) if title else search_term
+        )
 
     async def _scummvm_format(self, search_term: str) -> str:
         from handler.filesystem import fs_rom_handler
 
         search_term = fs_rom_handler.get_file_name_with_no_extension(search_term)
-        index_entry = await async_cache.hget(SCUMMVM_INDEX_KEY, search_term)
+        index_entry = fixture_get(SCUMMVM_TABLE, search_term)
         if index_entry:
-            index_entry = json.loads(index_entry)
             search_term = index_entry["name"]
 
         return search_term

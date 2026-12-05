@@ -3,18 +3,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
-from tests.factories import make_device_token, make_rom
+from tests.auth_helpers import hide
+from tests.factories import make_device_token, make_platform, make_rom
 
 from endpoints.device import install as device_install
 from endpoints.responses.device.install import InstallRequestSchema, InstallStatus
-from handler.database import db_device_handler, db_platform_handler, db_rom_handler
-from handler.database.base_handler import sync_session
+from handler.database import db_device_handler, db_rom_handler
 from handler.device_install import device_install_handler
 from handler.redis_handler import sync_cache
 from models.device import Device
 from models.notification import NotificationKind, NotificationLevel
-from models.permission import HiddenEntity, PermEntity
-from models.platform import Platform
+from models.permission import PermEntity
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
 
@@ -77,11 +76,6 @@ def editor_device(editor_user: User) -> Device:
             capabilities=REMOTE_INSTALL,
         )
     )
-
-
-def _hide_rom(rom: Rom, user: User) -> None:
-    with sync_session.begin() as s:
-        s.add(HiddenEntity(entity=PermEntity.ROMS, entity_id=rom.id, user_id=user.id))
 
 
 def _add_file(
@@ -199,9 +193,7 @@ class TestCreate:
         emits["queued"].assert_not_awaited()
 
     def test_rejects_an_excluded_platform(self, client, headers, device):
-        platform = db_platform_handler.add_platform(
-            Platform(name="Windows", slug="win", fs_slug="win")
-        )
+        platform = make_platform("win", name="Windows")
         rom = make_rom(platform, "setup", fs_extension="exe")
         _add_file(rom, "setup.exe", RomFileCategory.GAME)
 
@@ -212,7 +204,7 @@ class TestCreate:
     def test_a_hidden_rom_is_not_found(
         self, client, editor_headers, editor_device, editor_user, rom, rom_files, emits
     ):
-        _hide_rom(rom, editor_user)
+        hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
         response = _create(client, editor_headers, rom.id, device_id=editor_device.id)
 
@@ -297,6 +289,26 @@ class TestOnline:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == ["dev-online"]
+
+    def test_a_device_that_just_claimed_is_online_without_a_socket(
+        self, client, headers, device_headers, device
+    ):
+        _claim(client, device_headers)
+
+        response = client.get("/api/devices/online", headers=headers)
+
+        assert response.json() == ["dev-1"]
+
+    def test_a_bound_token_sees_only_its_own_device(
+        self, client, device_headers, device: Device, other_device: Device
+    ):
+        sync_cache.sadd(f"device_presence:{device.id}", "sid-1")
+        sync_cache.sadd(f"device_presence:{other_device.id}", "sid-2")
+
+        response = client.get("/api/devices/online", headers=device_headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == [device.id]
 
     def test_is_not_found_while_disabled(self, mocker, client, headers):
         mocker.patch.object(device_install, "DEVICE_INSTALL_ENABLED", False)

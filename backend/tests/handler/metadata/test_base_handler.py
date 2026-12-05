@@ -1,4 +1,3 @@
-import json
 import re
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, patch
@@ -6,34 +5,38 @@ from urllib.parse import parse_qsl, urlparse
 
 import httpx2
 import pytest
-from tests.handler.metadata.conftest import schema_stamp_get
 
+from handler.fixture_store import (
+    MAME_TABLE,
+    PS1_SERIAL_TABLE,
+    PS2_OPL_TABLE,
+    PS2_SERIAL_TABLE,
+    PSP_SERIAL_TABLE,
+)
 from handler.metadata import base_handler
 from handler.metadata.base_handler import (
     LEADING_ARTICLE_PATTERN,
-    MAME_XML_KEY,
     MULTIPLE_SPACE_PATTERN,
     NON_WORD_SPACE_PATTERN,
-    PS1_SERIAL_INDEX_KEY,
-    PS2_OPL_KEY,
     PS2_OPL_REGEX,
-    PS2_SERIAL_INDEX_KEY,
-    PSP_SERIAL_INDEX_KEY,
     SONY_SERIAL_REGEX,
     SWITCH_PRODUCT_ID_REGEX,
     SWITCH_TITLEDB_REGEX,
     BaseRom,
+    IndexedFormatPlatforms,
     MetadataHandler,
     _normalize_search_term,
+    provider_tag_regex,
     restore_sensitive_query_params,
     strip_sensitive_query_params,
+    tag_id_from_filename,
 )
-from handler.redis_handler import async_cache
+from models.platform import Platform
 from models.rom import Rom
 from tasks.scheduled.update_switch_titledb import (
-    SWITCH_PRODUCT_ID_KEY,
-    SWITCH_TITLEDB_INDEX_KEY,
+    SWITCH_PRODUCT_ID_TABLE,
     SWITCH_TITLEDB_STORE,
+    SWITCH_TITLEDB_TABLE,
 )
 from utils.context import ctx_httpx_client
 from utils.platform_slugs import UniversalPlatformSlug
@@ -155,21 +158,21 @@ class TestMetadataHandlerMethods:
     @pytest.mark.asyncio
     async def test_ps2_opl_format_found(self, handler: MetadataHandler):
         """Test PS2 OPL format when serial is found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = json.dumps({"Name": "Test Game Name"})
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = {"Name": "Test Game Name"}
 
             match = re.match(PS2_OPL_REGEX, "SLUS_123.45.iso")
             assert match is not None
             result = await handler._ps2_opl_format(match, "original_name")
 
-            mock_hget.assert_called_once_with(PS2_OPL_KEY, "SLUS_123.45")
+            mock_get.assert_called_once_with(PS2_OPL_TABLE, "SLUS_123.45")
             assert result == "Test Game Name"
 
     @pytest.mark.asyncio
     async def test_ps2_opl_format_not_found(self, handler: MetadataHandler):
         """Test PS2 OPL format when serial is not found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = None
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = None
 
             match = re.match(PS2_OPL_REGEX, "SLUS_123.45.iso")
             assert match is not None
@@ -180,19 +183,19 @@ class TestMetadataHandlerMethods:
     @pytest.mark.asyncio
     async def test_sony_serial_format_found(self, handler: MetadataHandler):
         """Test Sony serial format when found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = json.dumps({"title": "Found Game Title"})
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = {"title": "Found Game Title"}
 
             result = await handler._sony_serial_format("test_key", "SLUS-12345")
 
-            mock_hget.assert_called_once_with("test_key", "SLUS-12345")
+            mock_get.assert_called_once_with("test_key", "SLUS-12345")
             assert result == "Found Game Title"
 
     @pytest.mark.asyncio
     async def test_sony_serial_format_not_found(self, handler: MetadataHandler):
         """Test Sony serial format when not found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = None
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = None
 
             result = await handler._sony_serial_format("test_key", "SLUS-12345")
 
@@ -201,12 +204,12 @@ class TestMetadataHandlerMethods:
     @pytest.mark.asyncio
     async def test_sony_serial_format_normalizes_casing(self, handler: MetadataHandler):
         """Test Sony serial format uppercases the serial before lookup."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = json.dumps({"title": "Found Game Title"})
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = {"title": "Found Game Title"}
 
             result = await handler._sony_serial_format("test_key", "slus-12345")
 
-            mock_hget.assert_called_once_with("test_key", "SLUS-12345")
+            mock_get.assert_called_once_with("test_key", "SLUS-12345")
             assert result == "Found Game Title"
 
     @pytest.mark.asyncio
@@ -221,7 +224,7 @@ class TestMetadataHandlerMethods:
             assert match is not None
             result = await handler._ps1_serial_format(match, "original")
 
-            mock_sony.assert_called_once_with(PS1_SERIAL_INDEX_KEY, "SLUS-12345")
+            mock_sony.assert_called_once_with(PS1_SERIAL_TABLE, "SLUS-12345")
             assert result == "PS1 Game Title"
 
     @pytest.mark.asyncio
@@ -250,7 +253,7 @@ class TestMetadataHandlerMethods:
             if match:
                 result = await handler._ps2_serial_format(match, "original")
 
-                mock_sony.assert_called_once_with(PS2_SERIAL_INDEX_KEY, "SLUS-12345")
+                mock_sony.assert_called_once_with(PS2_SERIAL_TABLE, "SLUS-12345")
                 assert result == "PS2 Game Title"
 
     @pytest.mark.asyncio
@@ -265,21 +268,17 @@ class TestMetadataHandlerMethods:
             if match:
                 result = await handler._psp_serial_format(match, "original")
 
-                mock_sony.assert_called_once_with(PSP_SERIAL_INDEX_KEY, "ULUS-12345")
+                mock_sony.assert_called_once_with(PSP_SERIAL_TABLE, "ULUS-12345")
                 assert result == "PSP Game Title"
 
     @pytest.mark.asyncio
     async def test_switch_titledb_format_cache_exists(self, handler: MetadataHandler):
         """Test Switch TitleDB format when cache exists."""
         with (
-            patch.object(async_cache, "exists", new_callable=AsyncMock) as mock_exists,
-            patch.object(async_cache, "get", schema_stamp_get(SWITCH_TITLEDB_STORE)),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
+            patch.object(SWITCH_TITLEDB_STORE, "get") as mock_get,
         ):
-            mock_exists.return_value = True
-            mock_hget.return_value = json.dumps(
-                {"name": "Switch Game", "publisher": "Nintendo"}
-            )
+            mock_get.return_value = {"name": "Switch Game", "publisher": "Nintendo"}
 
             match = re.match(SWITCH_TITLEDB_REGEX, "70123456789012")
             assert match is not None
@@ -287,7 +286,7 @@ class TestMetadataHandlerMethods:
                 match, "original"
             )
 
-            mock_hget.assert_called_once()
+            mock_get.assert_called_once()
             assert index_name == "Switch Game"
             assert index_entry is not None
             assert index_entry["publisher"] == "Nintendo"
@@ -296,11 +295,10 @@ class TestMetadataHandlerMethods:
     async def test_switch_titledb_format_not_found(self, handler: MetadataHandler):
         """Test Switch TitleDB format when title ID not found."""
         with (
-            patch.object(async_cache, "exists", new_callable=AsyncMock) as mock_exists,
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
+            patch.object(SWITCH_TITLEDB_STORE, "get") as mock_get,
         ):
-            mock_exists.return_value = True
-            mock_hget.return_value = None
+            mock_get.return_value = None
 
             match = re.match(SWITCH_TITLEDB_REGEX, "70123456789012")
             assert match is not None
@@ -326,23 +324,21 @@ class TestMetadataHandlerMethods:
         """Only the base application has a titledb entry, so updates and DLC
         are resolved to it before the lookup."""
         with (
-            patch.object(async_cache, "exists", new_callable=AsyncMock) as mock_exists,
-            patch.object(async_cache, "get", schema_stamp_get(SWITCH_TITLEDB_STORE)),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
+            patch.object(SWITCH_TITLEDB_STORE, "get") as mock_get,
         ):
-            mock_exists.return_value = True
-            mock_hget.side_effect = [
-                json.dumps("70010000000025"),
-                json.dumps({"name": "Product Game"}),
+            mock_get.side_effect = [
+                "70010000000025",
+                {"name": "Product Game"},
             ]
 
             rom = Rom(fs_name="Game.nsp", title_id=product_id)
             result = await handler._switch_productid_format(rom, "Game.nsp", "original")
 
             # The product id index holds the title id of its titleID entry.
-            assert [call.args for call in mock_hget.await_args_list] == [
-                (SWITCH_PRODUCT_ID_KEY, "0100ABCD12340000"),
-                (SWITCH_TITLEDB_INDEX_KEY, "70010000000025"),
+            assert [call.args for call in mock_get.call_args_list] == [
+                (SWITCH_PRODUCT_ID_TABLE, "0100ABCD12340000"),
+                (SWITCH_TITLEDB_TABLE, "70010000000025"),
             ]
             assert result[0] == "Product Game"
 
@@ -371,27 +367,23 @@ class TestMetadataHandlerMethods:
         rom = Rom(fs_name=fs_name, title_id=title_id)
 
         with (
-            patch.object(async_cache, "exists", new_callable=AsyncMock) as mock_exists,
-            patch.object(async_cache, "get", schema_stamp_get(SWITCH_TITLEDB_STORE)),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
+            patch.object(SWITCH_TITLEDB_STORE, "get") as mock_get,
         ):
-            mock_exists.return_value = True
-            mock_hget.return_value = None
+            mock_get.return_value = None
 
             await handler._switch_productid_format(rom, fs_name, "original")
 
             if expected is None:
-                mock_hget.assert_not_called()
+                mock_get.assert_not_called()
             else:
-                mock_hget.assert_called_once_with(SWITCH_PRODUCT_ID_KEY, expected)
+                mock_get.assert_called_once_with(SWITCH_PRODUCT_ID_TABLE, expected)
 
     @pytest.mark.asyncio
     async def test_mame_format_found(self, handler: MetadataHandler):
         """Test MAME format when entry is found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = json.dumps(
-                {"description": "Test MAME Game (Version 1.0)"}
-            )
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = {"description": "Test MAME Game (Version 1.0)"}
 
             # Mock the fs_rom_handler import from handler.filesystem
             with patch("handler.filesystem.fs_rom_handler") as mock_fs_handler:
@@ -401,7 +393,7 @@ class TestMetadataHandlerMethods:
 
                 result = await handler._mame_format("test_rom")
 
-                mock_hget.assert_called_once_with(MAME_XML_KEY, "test_rom")
+                mock_get.assert_called_once_with(MAME_TABLE, "test_rom")
                 mock_fs_handler.get_file_name_with_no_tags.assert_called_once_with(
                     "Test MAME Game (Version 1.0)"
                 )
@@ -410,8 +402,8 @@ class TestMetadataHandlerMethods:
     @pytest.mark.asyncio
     async def test_mame_format_not_found(self, handler: MetadataHandler):
         """Test MAME format when entry is not found."""
-        with patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget:
-            mock_hget.return_value = None
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            mock_get.return_value = None
 
             result = await handler._mame_format("test_rom")
 
@@ -477,6 +469,183 @@ class TestMetadataHandlerMethods:
         values = {"api_key": "ab"}
         result = handler._mask_sensitive_values(values)
         assert result["api_key"] == "ab***ab"  # Shows first 2 and last 2
+
+
+class TestResolveIndexedTitle:
+    PLATFORMS = IndexedFormatPlatforms(ps1=1, ps2=2, psp=3, switch=4, scummvm=7)
+
+    @pytest.fixture
+    def handler(self) -> MetadataHandler:
+        return ExampleMetadataHandler()
+
+    async def _resolve(
+        self,
+        handler: MetadataHandler,
+        fs_name: str,
+        platform_id: int,
+        platforms: IndexedFormatPlatforms = PLATFORMS,
+        slug: str | None = None,
+    ) -> tuple[str, BaseRom]:
+        fallback_rom = BaseRom()
+        platform = Platform(slug=slug, fs_slug=slug) if slug else None
+        term = await handler._resolve_indexed_title(
+            Rom(fs_name=fs_name, platform=platform),
+            fs_name,
+            "original",
+            platform_id,
+            platforms,
+            fallback_rom,
+        )
+        return term, fallback_rom
+
+    @pytest.mark.parametrize(
+        ("fs_name", "platform_id", "method"),
+        [
+            ("SLUS_200.62.Grand Theft Auto.iso", 2, "_ps2_opl_format"),
+            ("Crash [SCUS-94900].bin", 1, "_ps1_serial_format"),
+            ("Ridge Racer [SLUS-01234].iso", 2, "_ps2_serial_format"),
+            ("Lumines [ULUS-10046].iso", 3, "_psp_serial_format"),
+            ("monkey1.scummvm", 7, "_scummvm_format"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_named_index_sets_term_and_fallback_name(
+        self, handler: MetadataHandler, fs_name: str, platform_id: int, method: str
+    ):
+        with patch.object(handler, method, AsyncMock(return_value="Indexed Title")):
+            term, fallback_rom = await self._resolve(handler, fs_name, platform_id)
+
+        assert term == "Indexed Title"
+        assert fallback_rom == BaseRom(name="Indexed Title")
+
+    @pytest.mark.parametrize("slug", ["arcade", "fbneo", "naomi", "neogeomvs"])
+    @pytest.mark.asyncio
+    async def test_a_mame_shortname_platform_resolves_the_set_title(
+        self, handler: MetadataHandler, slug: str
+    ):
+        with patch.object(handler, "_mame_format", AsyncMock(return_value="Pac-Man")):
+            term, fallback_rom = await self._resolve(
+                handler, "pacman.zip", 99, slug=slug
+            )
+
+        assert term == "Pac-Man"
+        assert fallback_rom == BaseRom(name="Pac-Man")
+
+    @pytest.mark.parametrize(
+        "slug", ["daphne", "singe", "type-x", "lindbergh", "teknoparrot"]
+    )
+    @pytest.mark.asyncio
+    async def test_an_arcade_platform_with_its_own_set_names_is_left_alone(
+        self, handler: MetadataHandler, slug: str
+    ):
+        with patch.object(handler, "_mame_format", new_callable=AsyncMock) as fmt:
+            term, _ = await self._resolve(handler, "ace.zip", 99, slug=slug)
+
+        fmt.assert_not_called()
+        assert term == "original"
+
+    @pytest.mark.asyncio
+    async def test_switch_entry_fills_the_fallback(self, handler: MetadataHandler):
+        entry = {
+            "name": "Celeste",
+            "description": "Climb",
+            "iconUrl": "https://example.com/icon.png",
+            "screenshots": None,
+        }
+        with (
+            patch.object(
+                handler,
+                "_switch_titledb_format",
+                AsyncMock(return_value=("Celeste", entry)),
+            ),
+            patch.object(
+                handler,
+                "_switch_productid_format",
+                AsyncMock(return_value=("Celeste", None)),
+            ),
+        ):
+            term, fallback_rom = await self._resolve(
+                handler, "Celeste [70010000000025].nsp", 4
+            )
+
+        assert term == "Celeste"
+        assert fallback_rom == BaseRom(
+            name="Celeste",
+            summary="Climb",
+            url_cover="https://example.com/icon.png",
+            url_screenshots=[],
+        )
+
+    @pytest.mark.asyncio
+    async def test_other_platform_is_left_alone(self, handler: MetadataHandler):
+        with patch.object(base_handler, "fixture_get") as mock_get:
+            term, fallback_rom = await self._resolve(handler, "SLUS-12345.bin", 99)
+
+        mock_get.assert_not_called()
+        assert term == "original"
+        assert fallback_rom == BaseRom()
+
+    @pytest.mark.asyncio
+    async def test_provider_without_scummvm_skips_it(self, handler: MetadataHandler):
+        platforms = IndexedFormatPlatforms(ps1=1, ps2=2, psp=3, switch=4)
+        with patch.object(handler, "_scummvm_format", new_callable=AsyncMock) as fmt:
+            term, _ = await self._resolve(handler, "monkey1", 7, platforms)
+
+        fmt.assert_not_called()
+        assert term == "original"
+
+
+class TestProviderTags:
+    TAG = provider_tag_regex("igdb")
+
+    @pytest.mark.parametrize(
+        ("fs_name", "expected"),
+        [
+            ("Zelda (igdb-1025).sfc", 1025),
+            ("Zelda (IGDB-1025).sfc", 1025),
+            ("Zelda (moby-1025).sfc", None),
+            ("Zelda (igdb-).sfc", None),
+            ("Zelda.sfc", None),
+            # Past 4300 digits int() raises instead of parsing.
+            ("Zelda (igdb-" + "1" * 5000 + ").sfc", None),
+        ],
+        ids=["tagged", "any_case", "other_provider", "no_id", "untagged", "too_long"],
+    )
+    def test_reads_the_id_from_the_tag(self, fs_name: str, expected: int | None):
+        assert tag_id_from_filename(self.TAG, fs_name) == expected
+
+
+class _HeartbeatHandler(MetadataHandler):
+    enabled = True
+
+    @classmethod
+    def is_enabled(cls) -> bool:
+        return cls.enabled
+
+
+class TestHeartbeat:
+    @pytest.mark.parametrize("answer", [True, False])
+    @pytest.mark.asyncio
+    async def test_reports_what_the_probe_finds(self, answer: bool):
+        probe = AsyncMock(return_value=answer)
+
+        assert await _HeartbeatHandler()._heartbeat("Test API", probe) is answer
+
+    @pytest.mark.asyncio
+    async def test_a_failing_probe_is_down(self):
+        probe = AsyncMock(side_effect=RuntimeError("down"))
+
+        assert await _HeartbeatHandler()._heartbeat("Test API", probe) is False
+
+    @pytest.mark.asyncio
+    async def test_a_disabled_provider_is_not_probed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(_HeartbeatHandler, "enabled", False)
+        probe = AsyncMock(return_value=True)
+
+        assert await _HeartbeatHandler()._heartbeat("Test API", probe) is False
+        probe.assert_not_awaited()
 
 
 class TestStripSensitiveQueryParams:
@@ -780,38 +949,6 @@ class TestBaseRomTypedDict:
             "url_manual": "https://example.com/manual.pdf",
         }
         assert len(rom) == 5
-
-
-class TestConstants:
-    """Test module constants."""
-
-    def test_redis_keys_format(self):
-        """Test that Redis keys follow expected format."""
-        expected_prefix = "romm:"
-
-        redis_keys = [
-            MAME_XML_KEY,
-            PS2_OPL_KEY,
-            PS1_SERIAL_INDEX_KEY,
-            PS2_SERIAL_INDEX_KEY,
-            PSP_SERIAL_INDEX_KEY,
-        ]
-
-        for key in redis_keys:
-            assert key.startswith(expected_prefix)
-            assert len(key) > len(expected_prefix)
-
-    def test_key_uniqueness(self):
-        """Test that all Redis keys are unique."""
-        keys = [
-            MAME_XML_KEY,
-            PS2_OPL_KEY,
-            PS1_SERIAL_INDEX_KEY,
-            PS2_SERIAL_INDEX_KEY,
-            PSP_SERIAL_INDEX_KEY,
-        ]
-
-        assert len(keys) == len(set(keys))
 
 
 class _CappedHandler(base_handler.MetadataHandler):

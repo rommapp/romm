@@ -1,6 +1,6 @@
 import os
-import re
 import time
+import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -10,18 +10,21 @@ from unittest import mock
 import pytest
 from fastapi import status
 from sqlalchemy import update
-from tests.factories import make_save, make_screenshot, make_state
+from tests.auth_helpers import hide
+from tests.factories import make_device_token, make_save, make_screenshot, make_state
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
-from endpoints.saves import _apply_datetime_tag
+from handler.asset_store import reserve_version_name
 from handler.auth.base_handler import oauth_handler
 from handler.auth.constants import Scope
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_deleted_asset_handler,
     db_device_handler,
     db_device_save_sync_handler,
     db_save_handler,
     db_screenshot_handler,
+    db_sync_session_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.sync.comparison import compare_save_state
@@ -34,18 +37,14 @@ from models.assets import (
 )
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
-from models.permission import HiddenEntity, PermEntity
+from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
 from utils import uploads
 from utils.datetime import to_utc
+from utils.uploads import DATETIME_TAG_PATTERN, apply_datetime_tag
 from utils.validation import MAX_ROM_IDS_PER_QUERY
-
-
-def _hide(entity: PermEntity, entity_id: int, user_id: int) -> None:
-    with sync_session.begin() as s:
-        s.add(HiddenEntity(entity=entity, entity_id=entity_id, user_id=user_id))
 
 
 @pytest.fixture
@@ -374,6 +373,88 @@ class TestSaveSyncEndpoints:
         assert "nonexistent-device" in response.json()["detail"]
 
 
+class TestSaveDeviceTokenBinding:
+    @pytest.fixture
+    def other_device(self, admin_user: User) -> Device:
+        return db_device_handler.add_device(
+            Device(id="other-save-dev", user_id=admin_user.id)
+        )
+
+    @pytest.fixture
+    def bound_headers(self, admin_user: User, device: Device) -> dict[str, str]:
+        _, raw_token = make_device_token(
+            admin_user, device.id, scopes="assets.read devices.read devices.write"
+        )
+        return {"Authorization": f"Bearer {raw_token}"}
+
+    def test_reads_saves_as_its_own_device(
+        self, client, bound_headers, save: Save, device: Device
+    ):
+        response = client.get(
+            f"/api/saves?device_id={device.id}", headers=bound_headers
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_cannot_read_saves_as_another_device(
+        self, client, bound_headers, save: Save, other_device: Device
+    ):
+        response = client.get(
+            f"/api/saves?device_id={other_device.id}", headers=bound_headers
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_cannot_untrack_for_another_device(
+        self, client, bound_headers, save: Save, other_device: Device
+    ):
+        response = client.post(
+            f"/api/saves/{save.id}/untrack",
+            json={"device_id": other_device.id},
+            headers=bound_headers,
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert (
+            db_device_save_sync_handler.get_sync(
+                device_id=other_device.id, save_id=save.id
+            )
+            is None
+        )
+
+    @pytest.mark.parametrize("owner", ["own", "other"])
+    @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
+    def test_counts_only_its_own_devices_session(
+        self,
+        mock_validate_path,
+        client,
+        admin_user: User,
+        bound_headers,
+        save: Save,
+        device: Device,
+        other_device: Device,
+        tmp_path,
+        owner: str,
+    ):
+        test_file = tmp_path / "test.sav"
+        test_file.write_bytes(b"save file content")
+        mock_validate_path.return_value = test_file
+        session_device = device if owner == "own" else other_device
+        sync_session = db_sync_session_handler.create_session(
+            session_device.id, admin_user.id
+        )
+
+        response = client.get(
+            f"/api/saves/{save.id}/content?session_id={sync_session.id}",
+            headers=bound_headers,
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        stored = db_sync_session_handler.get_session(sync_session.id, admin_user.id)
+        assert stored is not None
+        assert stored.operations_completed == (1 if owner == "own" else 0)
+
+
 class TestSaveUploadWithSync:
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
@@ -420,7 +501,7 @@ class TestSaveUploadWithSync:
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
     )
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
-    def test_reupload_updates_file_path_and_emulator(
+    def test_reupload_under_another_emulator_keeps_both_saves(
         self,
         mock_scan,
         _mock_write,
@@ -431,9 +512,8 @@ class TestSaveUploadWithSync:
         platform: Platform,
         admin_user: User,
     ):
-        """Re-uploading the same filename under a different emulator must move
-        the row's file_path/emulator to where the new bytes landed, so the
-        stored hash never disagrees with the served content."""
+        """A same-named upload for another core is a separate save in that
+        core's folder, so the first core's save is left untouched."""
         existing = make_save(
             rom,
             admin_user,
@@ -470,17 +550,16 @@ class TestSaveUploadWithSync:
         )
 
         assert response.status_code == status.HTTP_200_OK
+        assert response.json()["id"] != existing.id
+        assert response.json()["emulator"] == "new_emu"
+        assert response.json()["file_path"] == new_path
 
-        updated = db_save_handler.get_save(user_id=admin_user.id, id=existing.id)
-        assert updated is not None
-        assert updated.file_path == new_path
-        assert updated.emulator == "new_emu"
-        assert updated.content_hash == "f" * 32
-        assert updated.file_size_bytes == 200
-        # full_path now points at the freshly written bytes, not the stale ones.
-        assert updated.full_path == f"{new_path}/test.sav"
-        # The orphaned bytes at the old location are cleaned up.
-        mock_remove.assert_awaited_once_with(f"{platform.slug}/saves/old_emu/test.sav")
+        kept = db_save_handler.get_save(user_id=admin_user.id, id=existing.id)
+        assert kept is not None
+        assert kept.emulator == "old_emu"
+        assert kept.file_path == f"{platform.slug}/saves/old_emu"
+        assert kept.content_hash == "0" * 32
+        mock_remove.assert_not_awaited()
 
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
@@ -1547,7 +1626,6 @@ class TestDatetimeTagging:
         platform: Platform,
         admin_user: User,
     ):
-        import re
 
         mock_save = Save(
             file_name="test [2026-01-31_12-00-00].sav",
@@ -1573,9 +1651,9 @@ class TestDatetimeTagging:
         mock_write.assert_called_once()
         call_args = mock_write.call_args
         written_filename = call_args[1].get("filename") or call_args[0][2]
-        assert re.search(r" \[\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\]", written_filename)
+        assert DATETIME_TAG_PATTERN.search(written_filename)
 
-    @mock.patch("endpoints.saves.scan_screenshot", new_callable=mock.AsyncMock)
+    @mock.patch("handler.asset_store.scan_screenshot", new_callable=mock.AsyncMock)
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
     )
@@ -1630,7 +1708,8 @@ class TestDatetimeTagging:
         save_stem, _ = os.path.splitext(written[0])
         screenshot_stem, _ = os.path.splitext(written[1])
         assert save_stem == screenshot_stem
-        assert re.search(r" \[\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\]$", save_stem)
+        assert DATETIME_TAG_PATTERN.search(save_stem)
+        assert save_stem.endswith("]")
 
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
@@ -1727,7 +1806,6 @@ class TestDatetimeTagging:
         platform: Platform,
         admin_user: User,
     ):
-        import re
 
         mock_save = Save(
             file_name="test [2026-01-31_12-00-00].sav",
@@ -1759,9 +1837,7 @@ class TestDatetimeTagging:
         mock_write.assert_called_once()
         call_args = mock_write.call_args
         written_filename = call_args[1].get("filename") or call_args[0][2]
-        datetime_matches = re.findall(
-            r"\[\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\]", written_filename
-        )
+        datetime_matches = DATETIME_TAG_PATTERN.findall(written_filename)
         assert len(datetime_matches) == 1
         assert "2020-01-01" not in written_filename
 
@@ -1846,7 +1922,10 @@ class TestAutocleanup:
         from handler.database import db_save_handler
 
         initial_saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot="autosave"
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="autosave",
+            visibility=UNRESTRICTED,
         )
         assert len(initial_saves) == 15
 
@@ -2043,7 +2122,10 @@ class TestAutocleanup:
 
         assert response.status_code == status.HTTP_200_OK
         remaining = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot="autosave"
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="autosave",
+            visibility=UNRESTRICTED,
         )
         assert len(remaining) == 1
 
@@ -2156,7 +2238,10 @@ class TestSlotRetention:
         return [
             save.file_name_no_ext
             for save in db_save_handler.get_saves(
-                user_id=admin_user.id, rom_ids=[rom.id], slot=slot
+                user_id=admin_user.id,
+                rom_ids=[rom.id],
+                slot=slot,
+                visibility=UNRESTRICTED,
             )
         ]
 
@@ -2192,6 +2277,104 @@ class TestSlotRetention:
         assert "main_quest_new" in remaining
         assert {"main_quest_0", "main_quest_1", "main_quest_2"}.isdisjoint(remaining)
         assert mock_remove.call_count == 3
+
+    @mock.patch(
+        "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    )
+    @mock.patch(
+        "endpoints.saves.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
+    )
+    @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
+    def test_pruning_leaves_other_emulators_and_formats_alone(
+        self,
+        mock_scan,
+        mock_remove,
+        mock_write,
+        client,
+        access_token: str,
+        rom: Rom,
+        platform: Platform,
+        admin_user: User,
+        named_slot_saves: list[Save],
+    ):
+        make_save(
+            rom, admin_user, "main_quest.srm", emulator="mesen", slot="main_quest"
+        )
+        make_save(rom, admin_user, "main_quest.rtc", slot="main_quest")
+        mock_scan.return_value = _slot_save(
+            admin_user, rom, platform, "main_quest_new", "main_quest"
+        )
+
+        with mock.patch("endpoints.saves.MAX_SAVES_PER_SLOT", 1):
+            response = self._upload(client, access_token, rom, "&slot=main_quest")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert {
+            save.file_name
+            for save in db_save_handler.get_saves(
+                user_id=admin_user.id,
+                rom_ids=[rom.id],
+                slot="main_quest",
+                visibility=UNRESTRICTED,
+            )
+        } == {"main_quest.srm", "main_quest.rtc", "main_quest_new.sav"}
+
+    @mock.patch(
+        "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    )
+    @mock.patch(
+        "endpoints.saves.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
+    )
+    @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
+    def test_pruning_counts_a_dotted_name_by_its_stored_extension(
+        self,
+        mock_scan,
+        mock_remove,
+        mock_write,
+        client,
+        access_token: str,
+        rom: Rom,
+        admin_user: User,
+    ):
+        for second in (1, 2):
+            make_save(
+                rom,
+                admin_user,
+                f"quest.rev [2025-01-01_00-00-0{second}].srm",
+                slot="side_quest",
+            )
+        mock_scan.side_effect = lambda file_name, **_: Save(
+            file_name=file_name,
+            file_path=f"{rom.platform.fs_slug}/saves",
+            file_size_bytes=8,
+            rom_id=rom.id,
+            user_id=admin_user.id,
+            slot="side_quest",
+        )
+
+        with mock.patch("endpoints.saves.MAX_SAVES_PER_SLOT", 1):
+            response = client.post(
+                f"/api/saves?rom_id={rom.id}&slot=side_quest",
+                files={
+                    "saveFile": (
+                        "quest.rev.srm",
+                        BytesIO(b"new save"),
+                        "application/octet-stream",
+                    )
+                },
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert [
+            save.id
+            for save in db_save_handler.get_saves(
+                user_id=admin_user.id,
+                rom_ids=[rom.id],
+                slot="side_quest",
+                visibility=UNRESTRICTED,
+            )
+        ] == [response.json()["id"]]
 
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
@@ -2419,7 +2602,10 @@ class TestAutocleanupScreenshots:
         remaining = {
             save.file_name_no_ext
             for save in db_save_handler.get_saves(
-                user_id=admin_user.id, rom_ids=[rom.id], slot="autosave"
+                user_id=admin_user.id,
+                rom_ids=[rom.id],
+                slot="autosave",
+                visibility=UNRESTRICTED,
             )
         }
         assert len(remaining) == 2
@@ -2734,6 +2920,29 @@ class TestSaveDownload:
         assert sync is None
 
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
+    def test_download_save_through_its_download_path(
+        self,
+        mock_validate_path,
+        client,
+        access_token: str,
+        save: Save,
+        tmp_path,
+    ):
+        test_file = tmp_path / "test.sav"
+        test_file.write_bytes(b"save file content")
+        mock_validate_path.return_value = test_file
+        headers = {"Authorization": f"Bearer {access_token}"}
+
+        download_path = client.get(f"/api/saves/{save.id}", headers=headers).json()[
+            "download_path"
+        ]
+        response = client.get(download_path, headers=headers)
+
+        assert " " not in download_path
+        assert response.status_code == status.HTTP_200_OK
+        assert response.content == b"save file content"
+
+    @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_with_device_returns_file(
         self,
         mock_validate_path,
@@ -2798,7 +3007,19 @@ class TestSaveDownload:
         # A public save on a ROM hidden from the caller must stay 404-masked;
         # sharing cannot override the hidden-resource boundary.
         db_save_handler.update_save(save.id, {"is_public": True})
-        _hide(PermEntity.ROMS, rom.id, viewer_user.id)
+        hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+
+        response = client.get(
+            f"/api/saves/{save.id}/content",
+            headers={"Authorization": f"Bearer {viewer_access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_another_users_detached_public_save_is_not_served(
+        self, client, viewer_access_token: str, save: Save
+    ):
+        db_save_handler.update_save(save.id, {"is_public": True, "rom_id": None})
 
         response = client.get(
             f"/api/saves/{save.id}/content",
@@ -2817,7 +3038,7 @@ class TestSaveDownload:
     ):
         # Hiding the parent platform cascades to its saves as well.
         db_save_handler.update_save(save.id, {"is_public": True})
-        _hide(PermEntity.PLATFORMS, platform.id, viewer_user.id)
+        hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
 
         response = client.get(
             f"/api/saves/{save.id}/content",
@@ -3568,7 +3789,42 @@ class TestSlotScopedDedupeMatrix:
         assert sync.last_sync_hash == "retry_hash"
         assert sync.last_sync_server_hash == first.json()["content_hash"]
 
-    def test_a_deduplicated_upload_of_a_pruned_version_records_no_sync(
+    def _device_upload(
+        self,
+        client,
+        access_token: str,
+        rom: Rom,
+        device: Device,
+        payload: bytes,
+        filename: str,
+        extra: str = "",
+    ):
+        return client.post(
+            f"/api/saves?rom_id={rom.id}&slot=slot1&emulator=test_emulator"
+            f"&device_id={device.id}&content_hash=client_hash{extra}",
+            files={
+                "saveFile": (filename, BytesIO(payload), "application/octet-stream")
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    def _upload_then_supersede(
+        self, client, access_token: str, rom: Rom, device: Device, payload: bytes
+    ) -> tuple[int, int]:
+        """Upload ``payload`` then newer bytes, both backdated so a bump is visible."""
+        old = self._device_upload(client, access_token, rom, device, payload, "old.sav")
+        new = self._device_upload(
+            client, access_token, rom, device, b"a newer save", "new.sav"
+        )
+        assert new.status_code == status.HTTP_200_OK
+        base_time = datetime.now(timezone.utc) - timedelta(hours=2)
+        db_save_handler.update_save(old.json()["id"], {"updated_at": base_time})
+        db_save_handler.update_save(
+            new.json()["id"], {"updated_at": base_time + timedelta(hours=1)}
+        )
+        return old.json()["id"], new.json()["id"]
+
+    def test_a_deduplicated_upload_of_an_older_version_makes_it_the_slot_head(
         self,
         client,
         access_token: str,
@@ -3576,28 +3832,82 @@ class TestSlotScopedDedupeMatrix:
         device: Device,
         _isolated_assets_dir,
     ):
-        """A retained slot can prune the matched older version before recording."""
-        old_payload = _build_fixture_a_zip()
+        payload = _build_fixture_a_zip()
+        old_id, _ = self._upload_then_supersede(
+            client, access_token, rom, device, payload
+        )
 
-        def upload(payload: bytes, filename: str, extra: str = ""):
-            return client.post(
-                f"/api/saves?rom_id={rom.id}&slot=slot1&emulator=test_emulator"
-                f"&device_id={device.id}&content_hash=client_hash{extra}",
-                files={
-                    "saveFile": (filename, BytesIO(payload), "application/octet-stream")
-                },
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-
-        old = upload(old_payload, "old.sav")
-        new = upload(b"a newer save", "new.sav")
-        assert new.status_code == status.HTTP_200_OK
-
-        retry = upload(old_payload, "old.sav", "&autocleanup=true&autocleanup_limit=1")
+        retry = self._device_upload(
+            client, access_token, rom, device, payload, "old.sav"
+        )
 
         assert retry.status_code == status.HTTP_200_OK
-        assert db_save_handler.get_save_by_id(old.json()["id"]) is None
-        assert db_device_save_sync_handler.get_sync(device.id, old.json()["id"]) is None
+        assert retry.json()["id"] == old_id
+        head_ids = db_save_handler.get_save_ids(
+            user_id=device.user_id,
+            rom_ids=[rom.id],
+            slot="slot1",
+            order_by="updated_at",
+            visibility=UNRESTRICTED,
+        )
+        assert head_ids[0] == old_id
+        bumped = db_save_handler.get_save_by_id(old_id)
+        assert bumped is not None
+        sync = db_device_save_sync_handler.get_sync(device.id, old_id)
+        assert sync is not None
+        assert to_utc(sync.last_synced_at) == to_utc(bumped.updated_at)
+
+    def test_a_deduplicated_retry_of_the_slot_head_keeps_its_timestamp(
+        self,
+        client,
+        access_token: str,
+        rom: Rom,
+        device: Device,
+        _isolated_assets_dir,
+    ):
+        payload = _build_fixture_a_zip()
+        first = self._device_upload(
+            client, access_token, rom, device, payload, "head.sav"
+        )
+        backdated = datetime.now(timezone.utc) - timedelta(hours=1)
+        db_save_handler.update_save(first.json()["id"], {"updated_at": backdated})
+
+        retry = self._device_upload(
+            client, access_token, rom, device, payload, "head.sav"
+        )
+
+        assert retry.json()["id"] == first.json()["id"]
+        head = db_save_handler.get_save_by_id(first.json()["id"])
+        assert head is not None
+        assert to_utc(head.updated_at) <= backdated
+
+    def test_a_deduplicated_upload_survives_the_prune_it_triggers(
+        self,
+        client,
+        access_token: str,
+        rom: Rom,
+        device: Device,
+        _isolated_assets_dir,
+    ):
+        payload = _build_fixture_a_zip()
+        old_id, new_id = self._upload_then_supersede(
+            client, access_token, rom, device, payload
+        )
+
+        retry = self._device_upload(
+            client,
+            access_token,
+            rom,
+            device,
+            payload,
+            "old.sav",
+            "&autocleanup=true&autocleanup_limit=1",
+        )
+
+        assert retry.status_code == status.HTTP_200_OK
+        assert retry.json()["id"] == old_id
+        assert db_save_handler.get_save_by_id(new_id) is None
+        assert db_device_save_sync_handler.get_sync(device.id, old_id) is not None
 
     def test_same_bytes_different_slots_creates_distinct_records(
         self,
@@ -3819,6 +4129,43 @@ class TestSaveVisibilityPropagation:
         )
         refreshed = db_screenshot_handler.get_screenshot_by_id(thumb.id)
         assert refreshed is not None and refreshed.is_public is False
+
+    def test_a_screenshot_sent_with_a_shared_save_is_shared(
+        self,
+        client,
+        access_token: str,
+        editor_access_token: str,
+        rom: Rom,
+        _isolated_assets_dir,
+    ):
+        owner = {"Authorization": f"Bearer {access_token}"}
+        created = client.post(
+            f"/api/saves?rom_id={rom.id}",
+            files={
+                "saveFile": ("game.sav", BytesIO(b"SAVE"), "application/octet-stream")
+            },
+            headers=owner,
+        ).json()
+        client.put(
+            f"/api/saves/{created['id']}/visibility",
+            json={"is_public": True},
+            headers=owner,
+        )
+
+        updated = client.put(
+            f"/api/saves/{created['id']}",
+            files={
+                "saveFile": ("game.sav", BytesIO(b"SAVE2"), "application/octet-stream"),
+                "screenshotFile": ("game.png", BytesIO(b"png"), "image/png"),
+            },
+            headers=owner,
+        ).json()
+        shot = client.get(
+            updated["screenshot"]["download_path"],
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+        )
+
+        assert shot.status_code == status.HTTP_200_OK
 
 
 class TestSaveFavoritesAndLabels:
@@ -4192,6 +4539,32 @@ class TestSaveRename:
         assert response.json()["file_name"] == "test_save.sav"
         assert save_file.exists()
 
+    @pytest.mark.parametrize(
+        "new_name, stored_name",
+        [
+            ("Before boss.zip", "Before boss.saves.zip"),
+            ("Before boss.saves.zip", "Before boss.saves.zip"),
+            ("Before boss.sav", "Before boss.sav"),
+        ],
+    )
+    def test_broker_archive_keeps_its_suffix_through_a_rename(
+        self,
+        client,
+        access_token: str,
+        save: Save,
+        save_file,
+        new_name: str,
+        stored_name: str,
+    ):
+        broker_name = "test_save [eden 2026-11-22 10-00-00].saves.zip"
+        save_file.rename(save_file.with_name(broker_name))
+        db_save_handler.update_save(save.id, {"file_name": broker_name})
+
+        response = self._rename(client, access_token, save.id, new_name)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["file_name"] == stored_name
+
     def test_non_owner_cannot_rename_a_save(
         self, client, viewer_access_token: str, save: Save, save_file
     ):
@@ -4221,10 +4594,43 @@ class TestApplyDatetimeTag:
             def now(cls, tz=None):
                 return datetime.fromtimestamp(captured_at.timestamp(), tz)
 
-        with mock.patch("endpoints.saves.datetime", FrozenDatetime):
-            tagged = _apply_datetime_tag("suikoden [2020-01-01_00-00-00].srm")
+        with mock.patch("utils.uploads.datetime", FrozenDatetime):
+            tagged = apply_datetime_tag("suikoden [2020-01-01_00-00-00].srm")
 
-        assert tagged == "suikoden [2026-09-22_19-10-13].srm"
+        assert tagged == "suikoden [2026-09-22_19-10-13-000].srm"
+
+    def test_replaces_a_millisecond_tag(self):
+        tagged = apply_datetime_tag("suikoden [2020-01-01_00-00-00-123].srm")
+
+        assert tagged.count("[") == 1
+        assert "2020-01-01" not in tagged
+
+    async def test_a_taken_or_claimed_name_moves_on_a_second(
+        self, admin_user: User, rom: Rom
+    ):
+        saves_path = f"reserve-test-{uuid.uuid4().hex}"
+        frozen = datetime(2026, 1, 1, 12, 0, 0)
+        make_save(
+            rom,
+            admin_user,
+            "game [2026-01-01_12-00-00-000].srm",
+            file_path=saves_path,
+            slot="autosave",
+        )
+
+        with mock.patch("handler.asset_store.datetime") as clock:
+            clock.now.return_value = frozen
+            first = await reserve_version_name(
+                admin_user.id, rom.id, saves_path, "game.srm"
+            )
+            second = await reserve_version_name(
+                admin_user.id, rom.id, saves_path, "game.srm"
+            )
+
+        assert (first, second) == (
+            "game [2026-01-01_12-00-01-000].srm",
+            "game [2026-01-01_12-00-02-000].srm",
+        )
 
 
 class TestSyncBaselineWriteSites:
@@ -4543,7 +4949,7 @@ def test_update_save_rejects_a_screenshot_name_over_255_bytes_before_writing(
 def test_hidden_rom_masks_save_upload(
     mock_write, client, viewer_access_token: str, viewer_user: User, rom: Rom
 ):
-    _hide(PermEntity.ROMS, rom.id, viewer_user.id)
+    hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
     response = client.post(
         f"/api/saves?rom_id={rom.id}",

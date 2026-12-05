@@ -29,8 +29,11 @@ from handler.streaming.config import (
     container_for_session,
     containers_by_key,
 )
+from handler.streaming.notices import record_termination
 from handler.streaming.session_store import (
     DRAIN_MARKER_TTL,
+    DiscSwap,
+    StreamingSession,
     StreamingSessionContended,
     broker_session_id,
     claim_drain_marker,
@@ -38,12 +41,12 @@ from handler.streaming.session_store import (
     drop_drain_marker,
     hold_drain_marker,
     hold_session_claim,
-    record_termination,
     release_own_session,
     replace_session_if,
     restore_drained_session,
     same_claim,
     session_disc_id,
+    session_disc_swaps,
     session_is_stale,
 )
 from logger.logger import log
@@ -51,7 +54,7 @@ from logger.logger import log
 
 async def abort_claim(
     session_key: str,
-    claim: dict[str, Any],
+    claim: StreamingSession,
     blank_card_id: int | None = None,
 ) -> None:
     """Undo a claim that will not become a session.
@@ -71,7 +74,7 @@ async def abort_claim(
 
 
 def _hold_reservation(
-    session_key: str, token: str | None, claim: dict[str, Any]
+    session_key: str, token: str | None, claim: StreamingSession
 ) -> asyncio.Future[None]:
     """Keep a container reserved while a teardown runs.
 
@@ -88,7 +91,7 @@ def _hold_reservation(
 
 
 async def _drop_reservation(
-    session_key: str, token: str | None, claim: dict[str, Any]
+    session_key: str, token: str | None, claim: StreamingSession
 ) -> None:
     """Free whatever `_hold_reservation` was holding. `token` keeps the release
     aimed at this drain, so an overrun that outlived its own marker cannot free
@@ -103,7 +106,7 @@ async def release_after_state_pull(
     session_key: str,
     pull: Coroutine[Any, Any, Any],
     token: str | None,
-    claim: dict[str, Any],
+    claim: StreamingSession,
 ) -> None:
     """Run the exit state pull, then free the container it was holding.
 
@@ -119,7 +122,7 @@ async def release_after_state_pull(
 
 
 async def quiesce_container(
-    container: ResolvedContainer, session: dict[str, Any], *, save: bool = True
+    container: ResolvedContainer, session: StreamingSession, *, save: bool = True
 ) -> commands.StopOutcome:
     """Stop the emulator, then evacuate and wipe its memory card.
 
@@ -142,6 +145,11 @@ async def pull_exit_saves(
     platform: str,
     broker_session: str | None,
     settled: bool,
+    disc_file_id: int | None = None,
+    disc_swaps: list[DiscSwap] | None = None,
+    base_save_id: int | None = None,
+    base_save_hash: str | None = None,
+    base_without_state: bool = False,
 ) -> None:
     """The RQ job behind `collect_exit_saves`, which lets the next claim through
     however the pull ended."""
@@ -151,14 +159,23 @@ async def pull_exit_saves(
             log.warning("skipping the exit save pull, %s is gone", container_key)
             return
         await saves.pull_saves_to_library(
-            user_id, rom_id, container, broker_session, settled=settled
+            user_id,
+            rom_id,
+            container,
+            broker_session,
+            settled=settled,
+            disc_file_id=disc_file_id,
+            disc_swaps=disc_swaps or [],
+            base_save_id=base_save_id,
+            base_save_hash=base_save_hash,
+            base_without_state=base_without_state,
         )
     finally:
         await saves.clear_save_pull_pending(saves.SavePullMark(user_id, rom_id, token))
 
 
 async def mark_exit_saves_pending(
-    container: ResolvedContainer, session: dict[str, Any]
+    container: ResolvedContainer, session: StreamingSession
 ) -> saves.SavePullMark | None:
     """Hold the owner's next claim on this ROM until the exit pull has filed.
 
@@ -180,7 +197,7 @@ async def mark_exit_saves_pending(
 
 async def collect_exit_saves(
     container: ResolvedContainer,
-    session: dict[str, Any],
+    session: StreamingSession,
     mark: saves.SavePullMark | None,
     *,
     settled: bool,
@@ -207,6 +224,11 @@ async def collect_exit_saves(
                 "platform": container.platform,
                 "broker_session": broker_session_id(session),
                 "settled": settled,
+                "disc_file_id": session_disc_id(session),
+                "disc_swaps": session_disc_swaps(session),
+                "base_save_id": session.get("restored_save_id"),
+                "base_save_hash": session.get("restored_save_hash"),
+                "base_without_state": session.get("restored_without_state", False),
             },
             job_timeout=saves.SAVE_PULL_TTL_SECONDS,
             result_ttl=0,
@@ -218,7 +240,7 @@ async def collect_exit_saves(
 
 
 async def start_exit_save_pull(
-    container: ResolvedContainer, session: dict[str, Any], *, settled: bool
+    container: ResolvedContainer, session: StreamingSession, *, settled: bool
 ) -> None:
     """Mark the exit pull pending, then start it, for a stop that is already done."""
     mark = await mark_exit_saves_pending(container, session)
@@ -226,7 +248,7 @@ async def start_exit_save_pull(
 
 
 async def collect_exit_state(
-    container: ResolvedContainer, session: dict[str, Any], state_slot: int | None
+    container: ResolvedContainer, session: StreamingSession, state_slot: int | None
 ) -> None:
     """File the state the stop wrote, while the claim still guards the container.
 
@@ -251,7 +273,7 @@ async def collect_exit_state(
 
 
 async def collect_ra_login(
-    container: ResolvedContainer, session: dict[str, Any]
+    container: ResolvedContainer, session: StreamingSession
 ) -> None:
     """File the RetroAchievements login change the session ended with, in a thread like collect_exit_state."""
     if container.is_webstation:
@@ -269,7 +291,7 @@ _MIN_PLAY_SESSION_MS = 5_000
 _DEVICE_TYPE = "streaming"
 
 
-async def publish_session_activity(session_key: str, session: dict[str, Any]) -> None:
+async def publish_session_activity(session_key: str, session: StreamingSession) -> None:
     """Put a live streaming session on the activity board.
 
     Best-effort: the board is a view, never a reason to fail a launch.
@@ -292,7 +314,7 @@ async def publish_session_activity(session_key: str, session: dict[str, Any]) ->
         log.exception("failed to publish streaming session activity")
 
 
-async def refresh_session_activity(session_key: str, session: dict[str, Any]) -> None:
+async def refresh_session_activity(session_key: str, session: StreamingSession) -> None:
     """Keep the activity entry alive on the player's heartbeat.
 
     Re-stores what is already there instead of rebuilding it: nothing on the
@@ -317,7 +339,7 @@ async def refresh_session_activity(session_key: str, session: dict[str, Any]) ->
         log.exception("failed to refresh streaming session activity")
 
 
-async def clear_session_activity(session_key: str, session: dict[str, Any]) -> None:
+async def clear_session_activity(session_key: str, session: StreamingSession) -> None:
     """Take a finished streaming session off the activity board.
 
     Every teardown path calls this: the board is socket-driven, so an entry left
@@ -332,7 +354,7 @@ async def clear_session_activity(session_key: str, session: dict[str, Any]) -> N
         log.exception("failed to clear streaming session activity")
 
 
-async def record_play_session(session: dict[str, Any]) -> None:
+async def record_play_session(session: StreamingSession) -> None:
     """Record a finished streaming session as RomM playtime.
 
     Reuses the same ingest path as device sync (dedup on user+rom+start_time,
@@ -383,9 +405,31 @@ async def record_play_session(session: dict[str, Any]) -> None:
         log.exception("failed to record play session")
 
 
+async def close_session_record(session_key: str, session: StreamingSession) -> None:
+    """Credit a finished session's playtime and take it off the activity board."""
+    await record_play_session(session)
+    await clear_session_activity(session_key, session)
+
+
+async def _stop_and_collect(
+    container: ResolvedContainer,
+    session: StreamingSession,
+    session_key: str,
+    pull_mark: saves.SavePullMark | None,
+    *,
+    save: bool = True,
+) -> None:
+    """Run every teardown's steps, in order, once it holds the container."""
+    stopped = await quiesce_container(container, session, save=save)
+    await close_session_record(session_key, session)
+    await collect_exit_state(container, session, stopped.state_slot)
+    await collect_ra_login(container, session)
+    await collect_exit_saves(container, session, pull_mark, settled=stopped.settled)
+
+
 async def teardown_released_session(
     container: ResolvedContainer,
-    session: dict[str, Any],
+    session: StreamingSession,
     session_key: str,
     platform: str,
     *,
@@ -444,15 +488,7 @@ async def teardown_released_session(
 
         # The marker, or the claim it could not replace, holds the container
         # throughout, so no concurrent claim can interleave.
-        stopped = await quiesce_container(container, session, save=save)
-
-        await record_play_session(session)
-        await clear_session_activity(session_key, session)
-
-        # Awaited, not spawned: the claim is released below.
-        await collect_exit_state(container, session, stopped.state_slot)
-        await collect_ra_login(container, session)
-        await collect_exit_saves(container, session, pull_mark, settled=stopped.settled)
+        await _stop_and_collect(container, session, session_key, pull_mark, save=save)
         # The pull clears it from here.
         pull_mark = None
 
@@ -475,7 +511,7 @@ async def teardown_released_session(
 async def teardown_abandoned_session(
     container: ResolvedContainer,
     session_key: str,
-    session: dict[str, Any],
+    session: StreamingSession,
     *,
     claimed_by: int | None,
 ) -> bool:
@@ -526,12 +562,7 @@ async def teardown_abandoned_session(
                 session, session_key, ended_by=None, reason="abandoned"
             )
         stopping = True
-        stopped = await quiesce_container(container, session)
-        await record_play_session(session)
-        await clear_session_activity(session_key, session)
-        await collect_exit_state(container, session, stopped.state_slot)
-        await collect_ra_login(container, session)
-        await collect_exit_saves(container, session, pull_mark, settled=stopped.settled)
+        await _stop_and_collect(container, session, session_key, pull_mark)
         pull_mark = None
     except Exception:
         log.exception("abandoned session teardown failed, key=%s", session_key)
@@ -559,7 +590,7 @@ ABANDONED_TEARDOWN_WAIT = 30.0
 async def await_teardown_within_budget(
     container: ResolvedContainer,
     session_key: str,
-    session: dict[str, Any],
+    session: StreamingSession,
     budget: float,
     *,
     claimed_by: int,

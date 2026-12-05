@@ -1,10 +1,5 @@
 // trunk-ignore-all(eslint/@typescript-eslint/no-explicit-any)
-import type {
-  AxiosRequestConfig,
-  AxiosResponse,
-  AxiosHeaders,
-  Method,
-} from "axios";
+import type { AxiosRequestConfig, AxiosResponse, Method } from "axios";
 import type { CustomLimitOffsetPage_SimpleRomSchema_ as GetRomsResponse } from "@/__generated__/models/CustomLimitOffsetPage_SimpleRomSchema_";
 import { buildGetRomsQuery, type GetRomsParams } from "@/services/api/rom";
 import cacheService from "@/services/cache";
@@ -19,7 +14,6 @@ const RECENT_ROMS_PARAMS = {
   order_dir: "desc",
   limit: 15,
   with_char_index: false,
-  with_filter_values: false,
   with_rom_id_index: false,
   with_total: false,
 } as const;
@@ -29,7 +23,6 @@ const RECENT_PLAYED_ROMS_PARAMS = {
   order_dir: "desc",
   limit: 15,
   with_char_index: false,
-  with_filter_values: false,
   with_rom_id_index: false,
   with_total: false,
   last_played: true,
@@ -40,13 +33,11 @@ class CachedApiService {
     method: Method,
     url: string,
     params?: any,
-    headers?: AxiosHeaders,
   ): AxiosRequestConfig {
     return {
       method,
       url,
       params,
-      headers,
     };
   }
 

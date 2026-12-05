@@ -21,23 +21,30 @@ RomM can only come back for it once the teardown has answered. What is still
 missing here is volume, mute and whole-card sync.
 """
 
+import hashlib
 import http.client
-import math
+import json
 import time
 import urllib.error
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib.parse import quote, urlencode
 
 from fastapi import HTTPException
+from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
 from handler import ra_login
 from handler.database import db_user_handler
+from handler.redis_handler import sync_cache
 from handler.streaming import broker
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
-from handler.streaming.session_store import broker_session_id, session_is_desktop
+from handler.streaming.session_store import (
+    StreamingSession,
+    broker_session_id,
+    session_is_desktop,
+)
 from logger.logger import log
 from models.user import User
 
@@ -69,12 +76,25 @@ class ImportSpec:
         return kinds
 
 
-# Per container and core. A 404 or 422 holds for the worker's life, an answer
-# or a refused core for one claim's checks, a failure not at all.
+# Per container and core. A 404 or 422 expires so a broker upgrade is seen
+# without a RomM restart; a fallback answer only spans one claim's checks.
 _IMPORT_SPEC_TTL = 30.0
-_import_spec_cache: dict[
-    tuple[str, str, str, str | None, bool], tuple[float, ImportSpec | None]
-] = {}
+_IMPORT_SPEC_MISSING_TTL = 300.0
+_IMPORT_SPEC_FALLBACK_TTL = 10.0
+_ImportSpecKey = tuple[str, str, str, str | None, bool]
+_import_spec_cache: dict[_ImportSpecKey, tuple[float, ImportSpec | None]] = {}
+
+# Shared across web workers, so one that never reached the broker still has it.
+_LAST_GOOD_KEY_PREFIX = "romm:streaming:import-spec:"
+_LAST_GOOD_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+class ImportSpecUnavailable(HTTPException):
+    """The broker can't be asked and no earlier answer stands in, so retry later."""
+
+    def __init__(self) -> None:
+        detail = "Couldn't reach the streaming container to check this pick, try again"
+        super().__init__(status_code=503, detail=detail)
 
 
 def _parse_import_spec(body: dict[str, Any]) -> ImportSpec | None:
@@ -107,6 +127,20 @@ def import_spec(
     container: ResolvedContainer, emulator: str, platform: str
 ) -> ImportSpec | None:
     """What this broker accepts as a declared import, or None when nothing or unknown."""
+    try:
+        return require_import_spec(container, emulator, platform)
+    except ImportSpecUnavailable:
+        return None
+
+
+def require_import_spec(
+    container: ResolvedContainer, emulator: str, platform: str
+) -> ImportSpec | None:
+    """What this broker accepts as a declared import, or None when nothing.
+
+    Raises:
+        ImportSpecUnavailable: The broker can't be asked and has no earlier answer.
+    """
     if not container.is_webstation:
         return None
     # The core is part of the key, so a config edit that changes the core is
@@ -133,40 +167,140 @@ def import_spec(
     except urllib.error.HTTPError as exc:
         code = exc.code
         exc.close()
-        if code in (404, 422):
-            # A refused core is fixed by upgrading the broker, so that answer
-            # expires like any other rather than lasting until a restart.
-            refused_core = code == 422 and container.core is not None
-            expires = time.monotonic() + _IMPORT_SPEC_TTL if refused_core else math.inf
-            _import_spec_cache[cache_key] = (expires, None)
+        if code == 404:
+            # A broker that answered before is likelier restarting behind a
+            # proxy than downgraded, so its last answer stands in.
+            try:
+                return _last_good_import_spec(cache_key)
+            except ImportSpecUnavailable:
+                pass
+            # Once per worker, not at every expiry of the cached answer.
+            if cached is None or cached[1] is not None:
+                log.warning(
+                    "import-spec not found on %s, the broker predates imports",
+                    container.key,
+                )
+            _no_imports(cache_key, _IMPORT_SPEC_MISSING_TTL)
             return None
-        log.warning("import-spec check failed with HTTP %d, treating as unknown", code)
+        if code == 422:
+            # A refused core is fixed by upgrading the broker, so that answer
+            # expires sooner than an emulator the broker doesn't know.
+            ttl = _IMPORT_SPEC_TTL if container.core else _IMPORT_SPEC_MISSING_TTL
+            _forget_last_good(cache_key)
+            _no_imports(cache_key, ttl)
+            return None
+        if code >= 500 or code == 429:
+            log.warning("import-spec check failed with HTTP %d", code)
+            return _last_good_import_spec(cache_key)
+        log.error("import-spec check on %s refused with HTTP %d", container.key, code)
+        _no_imports(cache_key, _IMPORT_SPEC_TTL)
         return None
-    except (urllib.error.URLError, OSError, http.client.HTTPException):
-        log.warning("import-spec check unreachable, treating as unknown")
-        return None
+    except urllib.error.URLError, OSError, http.client.HTTPException:
+        log.warning("import-spec check unreachable on %s", container.key)
+        return _last_good_import_spec(cache_key)
     except ValueError as exc:
-        log.warning("import-spec response was not valid JSON, %s", exc)
+        log.error("import-spec response from %s was not JSON, %s", container.key, exc)
+        _no_imports(cache_key, _IMPORT_SPEC_TTL)
         return None
-    if not isinstance(resp, dict):
-        log.warning("import-spec response was not a JSON object, treating as unknown")
+    spec = _parse_import_spec(resp) if isinstance(resp, dict) else None
+    if spec is None:
+        log.error("import-spec response from %s was unreadable", container.key)
+        _no_imports(cache_key, _IMPORT_SPEC_TTL)
         return None
-    spec = _parse_import_spec(resp)
-    if spec is not None:
-        _import_spec_cache[cache_key] = (time.monotonic() + _IMPORT_SPEC_TTL, spec)
+    _import_spec_cache[cache_key] = (time.monotonic() + _IMPORT_SPEC_TTL, spec)
+    _remember_last_good(cache_key, resp)
+    return spec
+
+
+def _no_imports(cache_key: _ImportSpecKey, ttl: float) -> None:
+    # Retrying can't change this answer, so it is cached, not a 503.
+    _import_spec_cache[cache_key] = (time.monotonic() + ttl, None)
+
+
+def _last_good_key(cache_key: _ImportSpecKey) -> str:
+    digest = hashlib.sha256(json.dumps(cache_key).encode()).hexdigest()
+    return f"{_LAST_GOOD_KEY_PREFIX}{digest}"
+
+
+def _remember_last_good(cache_key: _ImportSpecKey, body: dict[str, Any]) -> None:
+    # The broker's own body, so reading it back runs the same checks.
+    try:
+        sync_cache.set(
+            _last_good_key(cache_key), json.dumps(body), ex=_LAST_GOOD_TTL_SECONDS
+        )
+    except RedisError:
+        log.warning("import-spec answer could not be cached")
+
+
+def _forget_last_good(cache_key: _ImportSpecKey) -> None:
+    try:
+        sync_cache.delete(_last_good_key(cache_key))
+    except RedisError:
+        log.warning("import-spec answer could not be forgotten")
+
+
+def _last_good_import_spec(cache_key: _ImportSpecKey) -> ImportSpec:
+    """The broker's last answer, which a failed check doesn't overturn."""
+    try:
+        raw = sync_cache.get(_last_good_key(cache_key))
+    except RedisError:
+        raw = None
+    if raw is None:
+        raise ImportSpecUnavailable
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    spec = _parse_import_spec(body) if isinstance(body, dict) else None
+    if spec is None:
+        # Written by another RomM version, or cut short: no answer at all.
+        raise ImportSpecUnavailable
+    log.info("import-spec check failed, using the broker's last answer")
+    _import_spec_cache[cache_key] = (
+        time.monotonic() + _IMPORT_SPEC_FALLBACK_TTL,
+        spec,
+    )
     return spec
 
 
 # Short-lived, 404s included: a broker upgrade adds the route and a restart can
 # change the default, and neither should need a RomM restart to be seen.
-_DEFAULT_CORE_TTL = 60.0
-_default_core_cache: dict[tuple[str, str], tuple[float, str | None]] = {}
+_CORES_TTL = 60.0
 
 
-def default_core(container: ResolvedContainer) -> str | None:
-    """The core this broker boots for the platform when config names none.
+class _CoresReply(NamedTuple):
+    """What a platform's cores route said: its default and each core's
+    library name, the folder RetroArch files the core's saves and states in."""
 
-    None when it can't say: not RetroArch, a broker too old, or unreachable.
+    default: str | None
+    library_names: dict[str, str]
+
+
+_cores_cache: dict[tuple[str, str], tuple[float, _CoresReply]] = {}
+
+
+def _parse_cores_reply(resp: Any) -> _CoresReply:
+    if not isinstance(resp, dict):
+        return _CoresReply(None, {})
+    value = resp.get("default")
+    rows = resp.get("cores")
+    library_names = {
+        row["core"]: row["library_name"]
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and isinstance(row.get("core"), str)
+        and isinstance(row.get("library_name"), str)
+        and row["library_name"]
+    }
+    return _CoresReply(
+        value if isinstance(value, str) and value else None, library_names
+    )
+
+
+def _cores_reply(container: ResolvedContainer) -> _CoresReply | None:
+    """What this broker's cores route says for the platform, cached briefly.
+
+    None when it can't say: not RetroArch, or the broker unreachable.
     """
     protocol = container.protocol
     if (
@@ -175,13 +309,13 @@ def default_core(container: ResolvedContainer) -> str | None:
     ):
         return None
     cache_key = (container.key, container.platform)
-    cached = _default_core_cache.get(cache_key)
+    cached = _cores_cache.get(cache_key)
     if cached is not None and cached[0] > time.monotonic():
         return cached[1]
     path = protocol.api_route(
         f"/retroarch/cores?platform={quote(container.platform, safe='')}"
     )
-    core: str | None = None
+    reply = _CoresReply(None, {})
     try:
         resp = broker.request(container, path, method="GET", timeout=ACK_TIMEOUT)
     except urllib.error.HTTPError as exc:
@@ -190,14 +324,29 @@ def default_core(container: ResolvedContainer) -> str | None:
         if code != 404:
             log.warning("retroarch cores check failed with HTTP %d", code)
             return None
-    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
+    except urllib.error.URLError, OSError, http.client.HTTPException, ValueError:
         log.warning("retroarch cores check unreachable, not filtering states by core")
         return None
     else:
-        value = resp.get("default") if isinstance(resp, dict) else None
-        core = value if isinstance(value, str) and value else None
-    _default_core_cache[cache_key] = (time.monotonic() + _DEFAULT_CORE_TTL, core)
-    return core
+        reply = _parse_cores_reply(resp)
+    _cores_cache[cache_key] = (time.monotonic() + _CORES_TTL, reply)
+    return reply
+
+
+def default_core(container: ResolvedContainer) -> str | None:
+    """The core this broker boots for the platform when config names none.
+
+    None when it can't say: not RetroArch, a broker too old, or unreachable.
+    """
+    reply = _cores_reply(container)
+    return reply.default if reply is not None else None
+
+
+def core_library_name(container: ResolvedContainer, core: str) -> str | None:
+    """RetroArch's folder name for `core`, from the reply `default_core` cached
+    so a dead broker costs one timeout; None when unknown."""
+    cached = _cores_cache.get((container.key, container.platform))
+    return cached[1].library_names.get(core) if cached is not None else None
 
 
 def _with_ra_login(body: dict[str, Any], user: User) -> dict[str, Any]:
@@ -424,7 +573,7 @@ def exit_session(
     return body if isinstance(body, dict) else None
 
 
-def collect_ra_login(container: ResolvedContainer, session: dict[str, Any]) -> None:
+def collect_ra_login(container: ResolvedContainer, session: StreamingSession) -> None:
     """POST /retroachievements/collect: file the login change the session ended with, best-effort."""
     session_id = broker_session_id(session)
     user_id = session.get("user_id")

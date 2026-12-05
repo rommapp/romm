@@ -30,7 +30,6 @@ from config import (
     ROM_CONVERTO_CACHE_PATH,
     ROM_CONVERTO_ENABLED,
     ROM_CONVERTO_MAX_CONCURRENCY,
-    ROMM_BASE_PATH,
 )
 from config.config_manager import config_manager as cm
 from logger.formatter import highlight as hl
@@ -49,6 +48,9 @@ CONVERSION_WAIT_SECONDS: Final = 15
 RETRY_AFTER_SECONDS: Final = 30
 PARTIAL_DIR: Final = ".partial"
 FAILED_FILE: Final = ".failed"
+# Touched on each serve so TTL cleanup measures demand without changing the
+# served copy's mtime, which nginx builds its ETag from.
+SERVED_FILE: Final = ".served"
 # Give nginx time to open a copy after the X-Accel-Redirect response.
 SERVE_GRACE_SECONDS: Final = 60
 # Room a conversion to an uncompressed target reserves per input byte; the
@@ -75,8 +77,8 @@ def converted_file_path(
 
 
 def get_redirect_path(converted_path: Path) -> Path:
-    """The nginx-internal path for a converted file (`/cache/` aliases `${ROMM_BASE_PATH}/cache/`)."""
-    return Path("/") / converted_path.relative_to(ROMM_BASE_PATH)
+    """The nginx-internal path for a converted file (`/cache/` aliases CACHE_BASE_PATH)."""
+    return Path("/cache/converts") / converted_path.relative_to(ROM_CONVERTO_CACHE_PATH)
 
 
 def _dir_size(path: Path) -> int:
@@ -140,6 +142,11 @@ def _lookup(
     return operation, converted_file_path(rom_id, rom_file, operation, input_ext)
 
 
+def _record_served(key_dir: Path) -> None:
+    with contextlib.suppress(OSError):
+        (key_dir / SERVED_FILE).touch()
+
+
 def _serve_cached(final_path: Path, *, touch: bool) -> Path | None:
     """`final_path` if it is cached, or None while cleanup or a conversion holds its dir."""
     with (
@@ -148,9 +155,7 @@ def _serve_cached(final_path: Path, *, touch: bool) -> Path | None:
     ):
         if locked and final_path.exists():
             if touch:
-                # Keep a served file fresh so TTL cleanup measures demand.
-                with contextlib.suppress(OSError):
-                    os.utime(final_path)
+                _record_served(final_path.parent)
             return final_path
     return None
 
@@ -166,7 +171,7 @@ def get_cached_converted(
     """The converted file if it is already cached, without converting.
 
     Args:
-        touch: Refresh its mtime so TTL cleanup measures demand.
+        touch: Record the serve so TTL cleanup measures demand.
     """
     found = _lookup(rom_id, rom_file, platform_slug, target)
     return _serve_cached(found[1], touch=touch) if found else None
@@ -238,12 +243,12 @@ async def resolve_format_download(
     start: bool,
     touch: bool,
 ) -> FormatResolution:
-    """What a `?format=` download serves: the stored file if listed, else the first cached, then the first convertible format.
+    """What a `?format=` download serves: the stored file if listed, or else the first cached, then the first convertible format.
 
     Args:
         allowed: The caller may start a conversion.
         start: Start it now, rather than only report that one would run.
-        touch: Refresh a served copy's mtime so TTL cleanup measures demand.
+        touch: Record the serve so TTL cleanup measures demand.
     """
     if file_format(file.file_name) in formats:
         return FormatResolution(FormatOutcome.ORIGINAL)
@@ -312,8 +317,7 @@ async def get_or_convert(
                 return None
             # A conversion may have finished between the check above and the lock.
             if final_path.exists():
-                with contextlib.suppress(OSError):
-                    os.utime(final_path)
+                _record_served(final_path.parent)
                 return final_path
             if (final_path.parent / FAILED_FILE).exists():
                 return None

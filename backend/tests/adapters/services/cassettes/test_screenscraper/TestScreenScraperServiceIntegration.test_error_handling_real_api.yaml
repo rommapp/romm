@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://api.screenscraper.fr/api2/jeuInfos.php?gameid=999999
+      uri: https://api.screenscraper.fr/api2/jeuInfos.php?gameid=999999&devid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&devpassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&output=json&softname=romm&ssid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&sspassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string: "Erreur : Jeu non trouv\xE9e !  "
@@ -18,8 +18,6 @@ interactions:
           - no-cache, must-revalidate
         Connection:
           - keep-alive
-        Content-Encoding:
-          - gzip
         Content-Type:
           - application/json; charset=utf-8
         Date:

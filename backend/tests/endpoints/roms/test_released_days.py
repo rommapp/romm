@@ -11,9 +11,9 @@ from datetime import date, datetime, timezone
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 
-from handler.database import db_platform_handler, db_rom_handler
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
@@ -40,13 +40,7 @@ def _dated_rom(platform: Platform, name: str, released: date) -> Rom:
 
 @pytest.fixture
 def other_platform() -> Platform:
-    return db_platform_handler.add_platform(
-        Platform(
-            name="other_platform",
-            slug="other_platform_slug",
-            fs_slug="other_platform_slug",
-        )
-    )
+    return make_platform("other_platform_slug", name="other_platform")
 
 
 def _get(client: TestClient, token: str, **params):
@@ -58,7 +52,6 @@ def _get(client: TestClient, token: str, **params):
             "order_by": "first_release_date",
             "order_dir": "asc",
             "with_char_index": False,
-            "with_filter_values": False,
             "with_rom_id_index": False,
             **params,
         },
@@ -293,7 +286,7 @@ def test_the_filtered_page_is_not_served_from_the_unscoped_cache(
     unscoped = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
-        params={"with_rom_id_index": True, "with_filter_values": False},
+        params={"with_rom_id_index": True},
     )
     assert len(unscoped.json()["rom_id_index"]) == 2
 
@@ -303,7 +296,6 @@ def test_the_filtered_page_is_not_served_from_the_unscoped_cache(
         params={
             "released_days": "9-8",
             "with_rom_id_index": True,
-            "with_filter_values": False,
         },
     )
 

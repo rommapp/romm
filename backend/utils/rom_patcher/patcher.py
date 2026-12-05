@@ -12,6 +12,7 @@ import zipfile
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from anyio import Path as AnyioPath
 
@@ -26,7 +27,6 @@ from utils.archives import (
     read_zip_archive_files,
 )
 from utils.filesystem import COMPRESSED_FILE_EXTENSIONS
-from utils.zip_cache import ensure_zipfile_writable
 
 PATCHER_SCRIPT = Path(__file__).parent / "patcher.js"
 
@@ -44,6 +44,28 @@ SUPPORTED_PATCH_EXTENSIONS = frozenset(
         ".xdelta",
     )
 )
+
+
+def is_patch_file_name(file_name: str) -> bool:
+    """Whether a file name carries a supported patch format's extension."""
+    return Path(file_name).suffix.lower() in SUPPORTED_PATCH_EXTENSIONS
+
+
+# Hacks may double a ROM or expand a small one to its console's largest
+# cartridge, but never further; the patch's own declared size is not trusted.
+MIN_PATCH_OUTPUT_GROWTH_BYTES = 64 * 1024 * 1024
+
+# Exit code patcher.js uses when the patch declares too large an output.
+_OUTPUT_TOO_LARGE_EXIT_CODE = 3
+
+
+def max_patch_output_size(rom_size: int) -> int:
+    """Largest patched ROM accepted for a source ROM of ``rom_size`` bytes."""
+    return min(
+        ROM_PATCHER_MAX_FILE_SIZE_BYTES,
+        rom_size + max(rom_size, MIN_PATCH_OUTPUT_GROWTH_BYTES),
+    )
+
 
 # Bound concurrent operations because each Node subprocess loads a full ROM.
 _patch_semaphore = asyncio.Semaphore(ROM_PATCHER_MAX_CONCURRENCY)
@@ -166,7 +188,6 @@ def _rebuild_zip(
     except (EOFError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as e:
         raise PatcherInputError("The ROM archive could not be read") from e
 
-    ensure_zipfile_writable()
     try:
         with (
             source_archive,
@@ -210,14 +231,17 @@ async def _apply_binary_patch(
     regardless; the result lets callers warn on a likely ROM/patch mismatch.
 
     Raises :class:`PatcherError` if the subprocess fails, times out, or the
-    output file is missing.
+    output file is missing, and :class:`PatcherInputError` if the patch
+    declares an output larger than :func:`max_patch_output_size` allows.
     """
+    rom_size = (await AnyioPath(rom_path).stat()).st_size
     proc = await asyncio.create_subprocess_exec(
         "node",
         str(PATCHER_SCRIPT),
         str(rom_path),
         str(patch_path),
         str(output_path),
+        str(max_patch_output_size(rom_size)),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -230,25 +254,31 @@ async def _apply_binary_patch(
         await proc.wait()
         raise PatcherError(f"Patching timed out after {ROM_PATCHER_TIMEOUT}s") from e
 
+    if proc.returncode == _OUTPUT_TOO_LARGE_EXIT_CODE:
+        raise PatcherInputError("The patch would produce a ROM that is too large")
     if proc.returncode != 0:
-        message = "Patching failed"
-        try:
-            err_data = json.loads(stderr.decode())
-            message = err_data.get("error", message)
-        except json.JSONDecodeError, UnicodeDecodeError:
-            if stderr:
-                message = stderr.decode(errors="replace").strip()
-        raise PatcherError(message)
+        error = _last_json_object(stderr).get("error")
+        if isinstance(error, str) and error:
+            raise PatcherError(error)
+        raise PatcherError(stderr.decode(errors="replace").strip() or "Patching failed")
 
     if not await AnyioPath(output_path).exists():
         raise PatcherError("Patcher did not produce an output file")
 
     # The script reports source-checksum validation in its JSON stdout.
-    try:
-        result = json.loads(stdout.decode())
-        return bool(result.get("validated", True))
-    except json.JSONDecodeError, UnicodeDecodeError:
-        return True
+    return bool(_last_json_object(stdout).get("validated", True))
+
+
+def _last_json_object(output: bytes) -> dict[str, Any]:
+    """Return the last JSON-object line or ``{}``, ignoring RomPatcher.js logs."""
+    for line in reversed(output.decode(errors="replace").splitlines()):
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return {}
 
 
 async def apply_patch(

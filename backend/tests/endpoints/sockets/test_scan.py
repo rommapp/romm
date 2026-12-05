@@ -1,3 +1,4 @@
+import asyncio
 import time
 from types import SimpleNamespace
 from typing import cast
@@ -5,18 +6,20 @@ from unittest.mock import AsyncMock, MagicMock, Mock, PropertyMock
 
 import pytest
 import socketio
+from rq import Worker
 from rq.exceptions import (
     AbandonedJobError,
     DeserializationError,
     InvalidJobOperation,
 )
-from rq.job import JobStatus
+from rq.job import Job, JobStatus
 from rq.timeouts import JobTimeoutException
 from tests.scan_job_stubs import (
     NON_SCAN_FUNC,
     make_job,
     make_scoped_job,
     make_task_job,
+    patch_held_scan_request_lock,
     patch_scan_jobs,
 )
 
@@ -25,7 +28,9 @@ from endpoints.responses.platform import PlatformSchema
 from endpoints.responses.rom import SimpleRomSchema
 from endpoints.sockets import scan as scan_module
 from endpoints.sockets.scan import (
+    ScanPayload,
     ScanStats,
+    _ancestor_paths,
     _identify_rom,
     _scan_selected_roms,
     _should_extract_title_ids,
@@ -53,17 +58,23 @@ from handler.filesystem.roms_handler import (
     ParsedTags,
 )
 from handler.metadata import meta_gamelist_handler
-from handler.redis_handler import scan_queue
+from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.rom_files import RomFilesRefresh
-from handler.scan_handler import MetadataSource, ScanType
+from handler.scan import reassociation as reassociation_module
+from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
-from handler.socket_handler import socket_handler
+from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
 from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.notification import NotificationKind, NotificationLevel
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, RomIdentity
+from utils.gamelist_exporter import GamelistExporter
+from utils.pegasus_exporter import PegasusExporter
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+
+# A platform IGDB and MobyGames both cover, so rescans can consult either.
+N64 = Platform(slug="n64", igdb_id=4, moby_id=9)
 
 
 @pytest.fixture
@@ -441,6 +452,61 @@ class TestScanTotals:
         assert result.total_roms == 100
 
 
+class TestScanAutoExport:
+    """Auto-export after a scan only rewrites the platforms the scan covered."""
+
+    @pytest.fixture(
+        params=[
+            ("GAMELIST_AUTO_EXPORT_ON_SCAN", GamelistExporter),
+            ("PEGASUS_AUTO_EXPORT_ON_SCAN", PegasusExporter),
+        ],
+        ids=["gamelist", "pegasus"],
+    )
+    def exported_ids(self, request, patched, mocker):
+        flag, exporter = request.param
+        config = MagicMock()
+        config.GAMELIST_AUTO_EXPORT_ON_SCAN = False
+        config.PEGASUS_AUTO_EXPORT_ON_SCAN = False
+        setattr(config, flag, True)
+        mocker.patch.object(config_manager, "get_config", return_value=config)
+        existing = MagicMock(id=1, fs_slug="existing")
+        # Read once before the scan and again after it has added the new folders.
+        mocker.patch.object(
+            db_platform_handler,
+            "get_platforms",
+            side_effect=[
+                [existing],
+                [
+                    existing,
+                    MagicMock(id=2, fs_slug="new1"),
+                    MagicMock(id=3, fs_slug="new2"),
+                ],
+            ],
+        )
+        export = mocker.patch.object(
+            exporter,
+            "export_platform_to_file",
+            AsyncMock(return_value=True),
+        )
+        return export
+
+    async def test_new_platforms_scan_skips_existing_platforms(self, exported_ids):
+        await scan_platforms(
+            platform_ids=[],
+            metadata_sources=[],
+            scan_type=ScanType.NEW_PLATFORMS,
+        )
+
+        assert sorted(c.args[0] for c in exported_ids.await_args_list) == [2, 3]
+
+    async def test_quick_scan_exports_every_scanned_platform(self, exported_ids):
+        await scan_platforms(
+            platform_ids=[], metadata_sources=[], scan_type=ScanType.QUICK
+        )
+
+        assert sorted(c.args[0] for c in exported_ids.await_args_list) == [1, 2, 3]
+
+
 class TestScreenScraperScanReporting:
     """The scan hands ScreenScraper's own bookkeeping to ss_handler, and only
     when the scan actually uses ScreenScraper."""
@@ -515,51 +581,58 @@ class TestScreenScraperScanReporting:
 class TestShouldScanRom:
     def test_new_platforms_scan_with_no_rom(self):
         """NEW_PLATFORMS should scan when rom is None"""
-        result = should_scan_rom(ScanType.NEW_PLATFORMS, None, [], ["igdb"])
+        result = should_scan_rom(ScanType.NEW_PLATFORMS, N64, None, [], ["igdb"])
         assert result is True
 
     def test_new_platforms_scan_with_existing_rom(self, rom: Rom):
         """NEW_PLATFORMS should not scan when rom exists"""
-        result = should_scan_rom(ScanType.NEW_PLATFORMS, rom, [], ["igdb"])
+        result = should_scan_rom(ScanType.NEW_PLATFORMS, N64, rom, [], ["igdb"])
         assert result is False
 
     # Test QUICK scan type
     def test_quick_scan_with_no_rom(self):
         """QUICK should scan when rom is None"""
-        result = should_scan_rom(ScanType.QUICK, None, [], ["igdb"])
+        result = should_scan_rom(ScanType.QUICK, N64, None, [], ["igdb"])
         assert result is True
 
     def test_quick_scan_with_existing_rom(self, rom: Rom):
         """QUICK should scan an existing rom, to reconcile its files"""
-        result = should_scan_rom(ScanType.QUICK, rom, [], ["igdb"])
+        result = should_scan_rom(ScanType.QUICK, N64, rom, [], ["igdb"])
         assert result is True
 
     # Test COMPLETE scan type
     def test_complete_scan_always_scans(self, rom: Rom):
         """COMPLETE should scan everything when unscoped, but respect roms_ids when scoped"""
-        assert should_scan_rom(ScanType.COMPLETE, None, [], ["igdb"]) is True
-        assert should_scan_rom(ScanType.COMPLETE, rom, [], ["igdb"]) is True
+        assert should_scan_rom(ScanType.COMPLETE, N64, None, [], ["igdb"]) is True
+        assert should_scan_rom(ScanType.COMPLETE, N64, rom, [], ["igdb"]) is True
         # Scoped scan should not scan/add new filesystem ROMs when rom is None
-        assert should_scan_rom(ScanType.COMPLETE, None, [rom.id], ["igdb"]) is False
+        assert (
+            should_scan_rom(ScanType.COMPLETE, N64, None, [rom.id], ["igdb"]) is False
+        )
         # Scoped scan: rom not in list → skip even for COMPLETE
-        assert should_scan_rom(ScanType.COMPLETE, rom, [rom.id + 99], ["igdb"]) is False
-        assert should_scan_rom(ScanType.COMPLETE, rom, [rom.id], ["igdb"]) is True
+        assert (
+            should_scan_rom(ScanType.COMPLETE, N64, rom, [rom.id + 99], ["igdb"])
+            is False
+        )
+        assert should_scan_rom(ScanType.COMPLETE, N64, rom, [rom.id], ["igdb"]) is True
 
     # Test HASHES scan type
     def test_hashes_scan_always_scans(self, rom: Rom):
         """HASHES should scan everything when unscoped, but respect roms_ids when scoped"""
-        assert should_scan_rom(ScanType.HASHES, None, [], ["igdb"]) is True
-        assert should_scan_rom(ScanType.HASHES, rom, [], ["igdb"]) is True
+        assert should_scan_rom(ScanType.HASHES, N64, None, [], ["igdb"]) is True
+        assert should_scan_rom(ScanType.HASHES, N64, rom, [], ["igdb"]) is True
         # Scoped scan should not scan/add new filesystem ROMs when rom is None
-        assert should_scan_rom(ScanType.HASHES, None, [rom.id], ["igdb"]) is False
+        assert should_scan_rom(ScanType.HASHES, N64, None, [rom.id], ["igdb"]) is False
         # Scoped scan: rom not in list → skip even for HASHES
-        assert should_scan_rom(ScanType.HASHES, rom, [rom.id + 99], ["igdb"]) is False
-        assert should_scan_rom(ScanType.HASHES, rom, [rom.id], ["igdb"]) is True
+        assert (
+            should_scan_rom(ScanType.HASHES, N64, rom, [rom.id + 99], ["igdb"]) is False
+        )
+        assert should_scan_rom(ScanType.HASHES, N64, rom, [rom.id], ["igdb"]) is True
 
     # Test UNMATCHED scan type
     def test_unmatched_scan_with_no_rom(self):
         """UNMATCHED should not scan when rom is None"""
-        result = should_scan_rom(ScanType.UNMATCHED, None, [], ["igdb"])
+        result = should_scan_rom(ScanType.UNMATCHED, N64, None, [], ["igdb"])
         assert result is False
 
     def test_unmatched_scan_with_unmatched_rom(self, rom: Rom):
@@ -569,25 +642,25 @@ class TestShouldScanRom:
         rom.ss_id = None
         rom.ra_id = None
         rom.launchbox_id = None
-        result = should_scan_rom(ScanType.UNMATCHED, rom, [], ["igdb"])
+        result = should_scan_rom(ScanType.UNMATCHED, N64, rom, [], ["igdb"])
         assert result is True
 
     def test_unmatched_scan_with_identified_rom(self, rom: Rom):
         """UNMATCHED should also scan when rom is identified"""
         rom.igdb_id = 1
-        result = should_scan_rom(ScanType.UNMATCHED, rom, [], ["moby"])
+        result = should_scan_rom(ScanType.UNMATCHED, N64, rom, [], ["moby"])
         assert result is True
 
     # Test UPDATE scan type
     def test_update_scan_with_no_rom(self):
         """UPDATE should not scan when rom is None"""
-        result = should_scan_rom(ScanType.UPDATE, None, [], ["igdb"])
+        result = should_scan_rom(ScanType.UPDATE, N64, None, [], ["igdb"])
         assert result is False
 
     def test_update_scan_with_identified_rom(self, rom: Rom):
         """UPDATE should scan when rom is identified"""
         rom.igdb_id = 1
-        result = should_scan_rom(ScanType.UPDATE, rom, [], ["igdb"])
+        result = should_scan_rom(ScanType.UPDATE, N64, rom, [], ["igdb"])
         assert result is True
 
     def test_update_scan_with_unmatched_rom(self, rom: Rom):
@@ -597,8 +670,36 @@ class TestShouldScanRom:
         rom.ss_id = None
         rom.ra_id = None
         rom.launchbox_id = None
-        result = should_scan_rom(ScanType.UPDATE, rom, [], ["igdb"])
+        result = should_scan_rom(ScanType.UPDATE, N64, rom, [], ["igdb"])
         assert result is False
+
+    def test_unmatched_scan_retries_an_id_without_metadata(self, rom: Rom):
+        rom.igdb_id = 1
+        rom.igdb_metadata = {}
+        assert should_scan_rom(ScanType.UNMATCHED, N64, rom, [], ["igdb"]) is True
+
+        rom.igdb_metadata = {"total_rating": "90"}
+        assert should_scan_rom(ScanType.UNMATCHED, N64, rom, [], ["igdb"]) is False
+
+    def test_unmatched_scan_skips_a_source_the_platform_lacks(self, rom: Rom):
+        rom.igdb_id = 1
+        rom.igdb_metadata = {"total_rating": "90"}
+        rom.libretro_id = None
+        sources = ["igdb", "libretro"]
+
+        assert should_scan_rom(ScanType.UNMATCHED, N64, rom, [], sources) is True
+        not_covered = Platform(slug="not-a-platform", igdb_id=4)
+        assert (
+            should_scan_rom(ScanType.UNMATCHED, not_covered, rom, [], sources) is False
+        )
+
+    def test_playmatch_alone_picks_no_rom(self, rom: Rom):
+        rom.igdb_id = 1
+        rom.igdb_metadata = {"total_rating": "90"}
+        sources = ["igdb", "playmatch"]
+
+        assert should_scan_rom(ScanType.UNMATCHED, N64, rom, [], sources) is False
+        assert should_scan_rom(ScanType.UPDATE, N64, rom, [], ["playmatch"]) is False
 
     # Test rom_ids parameter
     def test_scan_when_rom_id_in_list(self, rom: Rom):
@@ -612,7 +713,7 @@ class TestShouldScanRom:
             ScanType.UNMATCHED,
             ScanType.UPDATE,
         ]:
-            result = should_scan_rom(scan_type, rom, roms_ids, ["igdb"])
+            result = should_scan_rom(scan_type, N64, rom, roms_ids, ["igdb"])
             assert result is True
 
     def test_no_scan_when_rom_id_not_in_list(self, rom: Rom):
@@ -633,7 +734,7 @@ class TestShouldScanRom:
             ScanType.COMPLETE,
             ScanType.HASHES,
         ]:
-            assert should_scan_rom(scan_type, rom, roms_ids, ["igdb"]) is False
+            assert should_scan_rom(scan_type, N64, rom, roms_ids, ["igdb"]) is False
 
     # Edge cases
     def test_empty_roms_ids_list(self, rom: Rom):
@@ -641,8 +742,8 @@ class TestShouldScanRom:
         rom.id = 1
         rom.igdb_id = 1
 
-        assert should_scan_rom(ScanType.UPDATE, rom, [], ["igdb"]) is True
-        assert should_scan_rom(ScanType.NEW_PLATFORMS, rom, [], ["igdb"]) is False
+        assert should_scan_rom(ScanType.UPDATE, N64, rom, [], ["igdb"]) is True
+        assert should_scan_rom(ScanType.NEW_PLATFORMS, N64, rom, [], ["igdb"]) is False
 
     def test_rom_id_type_conversion(self, rom: Rom):
         """Test that rom.id (int) is properly compared with roms_ids (list of strings)"""
@@ -650,7 +751,7 @@ class TestShouldScanRom:
         roms_ids = [123, 456]
 
         # This should scan because 123 should match "123"
-        result = should_scan_rom(ScanType.QUICK, rom, roms_ids, ["igdb"])
+        result = should_scan_rom(ScanType.QUICK, N64, rom, roms_ids, ["igdb"])
         assert result is True
 
     @pytest.mark.parametrize(
@@ -697,7 +798,7 @@ class TestShouldScanRom:
             if rom_in_list:
                 roms_ids = [1]
 
-        result = should_scan_rom(scan_type, rom, roms_ids, ["igdb"])
+        result = should_scan_rom(scan_type, N64, rom, roms_ids, ["igdb"])
         assert result is expected
 
 
@@ -837,6 +938,7 @@ class TestIdentifyRomTagReparse:
         mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
         db = mocker.patch.object(scan_module, "db_rom_handler")
+        mocker.patch.object(reassociation_module, "db_rom_handler", db)
         db.add_rom.return_value = MagicMock(
             is_identified=False,
             id=1,
@@ -1034,6 +1136,7 @@ def patch_identify_rom(
     )
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(is_identified=False, id=99)
 
     platform = Platform(name=platform_slug, slug=platform_slug, fs_slug=platform_slug)
@@ -1041,7 +1144,11 @@ def patch_identify_rom(
     return db, platform
 
 
-async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
+async def run_identify_rom(
+    platform: Platform,
+    fs_rom: FSRom,
+    shared_fs_names: frozenset[str] = frozenset(),
+) -> None:
     await _identify_rom(
         platform=platform,
         fs_rom=fs_rom,
@@ -1053,6 +1160,7 @@ async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
         socket_manager=AsyncMock(),
         scan_stats=AsyncMock(),
         scanned_rom_ids=set(),
+        shared_fs_names=shared_fs_names,
     )
 
 
@@ -1067,6 +1175,44 @@ def make_fs_rom(fs_name: str, fs_path: str = "test/roms") -> FSRom:
         "sha1_hash": "",
         "ra_hash": "",
     }
+
+
+async def test_a_rescan_keeps_the_stored_placeholder_of_an_unchanged_file(mocker):
+    """`keep_base_fields` reads the stored placeholder, so rebuilding the files
+    must not re-derive it from a file name that has not changed."""
+    patch_identify_rom(
+        mocker,
+        parsed=ParsedRomFiles(
+            rom_files=[], crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+        ),
+        roms_fs_structure="pico/roms",
+        name_with_no_tags="celeste",
+        platform_slug="pico",
+    )
+    platform = Platform(name="pico", slug="pico", fs_slug="pico")
+    platform.id = 1
+    rom = Rom(fs_name="celeste.p8.png", fs_path="pico/roms", platform_id=1)
+    rom.id = 7
+    rom.fs_name_no_tags = "celeste.p8"
+    scan_rom = mocker.patch.object(
+        scan_module, "scan_rom", AsyncMock(return_value=MagicMock(is_identified=False))
+    )
+
+    await _identify_rom(
+        platform=platform,
+        fs_rom=make_fs_rom("celeste.p8.png", "pico/roms"),
+        rom=rom,
+        scan_type=ScanType.HASHES,
+        roms_ids=[],
+        metadata_sources=[],
+        launchbox_remote_enabled=False,
+        socket_manager=AsyncMock(),
+        scan_stats=AsyncMock(),
+        scanned_rom_ids=set(),
+    )
+
+    scanned = scan_rom.call_args.kwargs["rom"]
+    assert scanned.fs_name_no_tags == "celeste.p8"
 
 
 class TestIdentifyRomReassociation:
@@ -1109,14 +1255,26 @@ class TestIdentifyRomReassociation:
             md5_hash="md5",
             sha1_hash="sha1",
             title_id=None,
+            fs_name="New Name.zip",
         )
         db.update_rom.assert_called_once()
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
-        assert data["missing_from_fs"] is False
+        db.claim_missing_rom.assert_called_once_with(42)
         assert data["fs_name"] == "New Name.zip"
         # No brand-new row is inserted; add_rom only persists the scan result.
         assert db.add_rom.call_count == 1
+
+    async def test_creates_new_entry_when_another_file_claimed_the_match(self, patched):
+        db, platform = patched
+        db.get_matching_missing_rom.return_value = MagicMock(id=42)
+        db.claim_missing_rom.return_value = False
+
+        await self._run(platform)
+
+        db.update_rom.assert_not_called()
+        created = db.add_rom.call_args_list[0].args[0]
+        assert created.fs_name == "New Name.zip"
 
     async def test_a_file_that_moved_folders_is_relocated_in_place(self, patched):
         """Enabling a custom structure (or dropping one) moves every rom. The
@@ -1132,7 +1290,6 @@ class TestIdentifyRomReassociation:
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
         assert data["fs_path"] == "test/roms/Hacks"
-        assert data["missing_from_fs"] is False
         assert db.add_rom.call_count == 1
 
     async def test_title_id_is_offered_when_the_platform_is_not_hashed(
@@ -1168,6 +1325,7 @@ class TestIdentifyRomReassociation:
             md5_hash="",
             sha1_hash="",
             title_id="0100ABCD12340000",
+            fs_name="New Name.zip",
         )
 
     async def test_files_are_reconciled_in_place(self, patched):
@@ -1208,6 +1366,68 @@ class TestIdentifyRomReassociation:
         created = db.add_rom.call_args_list[0].args[0]
         assert isinstance(created, Rom)
         assert created.fs_name == "New Name.zip"
+        # Hashes without listed files are not inserted.
+        assert created.crc_hash is None
+        assert created.fs_size_bytes is None
+        assert created.title_id is None
+
+    async def test_shared_filename_is_not_offered_as_identity(self, patched):
+        db, platform = patched
+        missing = MagicMock(id=42, name="Old Game", fs_name="New Name.zip")
+        db.get_matching_missing_rom.side_effect = lambda **kwargs: (
+            missing if kwargs["fs_name"] else None
+        )
+
+        await run_identify_rom(
+            platform,
+            make_fs_rom("New Name.zip"),
+            shared_fs_names=frozenset({"New Name.zip"}),
+        )
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
+        db.update_rom.assert_not_called()
+
+    async def test_new_entry_is_inserted_with_hashes(self, patched, mocker):
+        db, platform = patched
+        db.get_matching_missing_rom.return_value = None
+        mocker.patch.object(
+            fs_rom_handler,
+            "get_rom_files",
+            AsyncMock(
+                return_value=ParsedRomFiles(
+                    rom_files=[
+                        RomFile(
+                            file_name="New Name.zip",
+                            file_path="test/roms",
+                            file_size_bytes=1024,
+                        ),
+                        RomFile(
+                            file_name="New Name [DLC].zip",
+                            file_path="test/roms",
+                            file_size_bytes=512,
+                        ),
+                    ],
+                    crc_hash="crc",
+                    md5_hash="md5",
+                    sha1_hash="sha1",
+                    ra_hash="ra",
+                    identity=RomIdentity(title_id="0100ABCD12340000"),
+                )
+            ),
+        )
+
+        await self._run(platform)
+
+        created = db.add_rom.call_args_list[0].args[0]
+        expected = {
+            "crc_hash": "crc",
+            "md5_hash": "md5",
+            "sha1_hash": "sha1",
+            "ra_hash": "ra",
+            "fs_size_bytes": 1536,
+            "title_id": "0100ABCD12340000",
+        }
+        assert {key: getattr(created, key) for key in expected} == expected
 
 
 class TestIdentifyRomTitleIdEmbedRename:
@@ -1248,6 +1468,24 @@ class TestIdentifyRomTitleIdEmbedRename:
         created = db.add_rom.call_args_list[0].args[0]
         assert created.fs_name == self.NEW_NAME
         assert fs_rom["fs_name"] == self.NEW_NAME
+
+    async def test_missing_entry_is_looked_up_by_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(platform, make_fs_rom("Game.nsp"))
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] == "Game.nsp"
+
+    async def test_shared_check_reads_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(
+            platform,
+            make_fs_rom("Game.nsp"),
+            shared_fs_names=frozenset({"Game.nsp"}),
+        )
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
 
 
 class TestIdentifyRomPersistsFileCategory:
@@ -1381,6 +1619,149 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
         assert "mark_missing" in calls and "identify" in calls
         assert calls.index("mark_missing") < calls.index("identify")
 
+    async def test_names_shared_by_discovered_files_are_passed_on(self, mocker):
+        mocker.patch.object(
+            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        )
+        platform = Platform(name="Test", slug="test", fs_slug="test")
+        platform.id = 1
+        platform.missing_from_fs = False
+        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
+        db_platform.get_platform_by_fs_slug.return_value = platform
+        mocker.patch.object(
+            scan_module, "scan_platform", AsyncMock(return_value=platform)
+        )
+        mocker.patch.object(
+            PlatformSchema,
+            "model_validate",
+            return_value=Mock(model_dump=Mock(return_value={})),
+        )
+        mocker.patch.object(
+            fs_firmware_handler, "get_firmware", AsyncMock(return_value=[])
+        )
+        fs_roms = [
+            make_fs_rom("Game.zip", "test/roms/a"),
+            make_fs_rom("Game.zip", "test/roms/b"),
+            make_fs_rom("Other.zip", "test/roms"),
+        ]
+        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+        db_rom.get_roms_by_fs_name.return_value = {}
+        db_rom.mark_missing_roms.return_value = []
+        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
+        db_firmware.mark_missing_firmware.return_value = []
+        identify = mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
+
+        await scan_module._identify_platform(
+            platform_slug="test",
+            scan_type=ScanType.QUICK,
+            fs_platforms=["test"],
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            socket_manager=AsyncMock(),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        assert identify.await_count == 3
+        for call in identify.await_args_list:
+            assert call.kwargs["shared_fs_names"] == frozenset({"Game.zip"})
+
+
+class TestIdentifyPlatformSupersededFolders:
+    """A missing entry whose path is an ancestor of a discovered ROM is flagged as superseded."""
+
+    async def test_flags_only_entries_holding_discovered_roms(self, mocker):
+        mocker.patch.object(
+            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        )
+
+        platform = Platform(name="Test", slug="test", fs_slug="test")
+        platform.id = 1
+        platform.missing_from_fs = False
+        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
+        db_platform.get_platform_by_fs_slug.return_value = platform
+        db_platform.add_platform.return_value = platform
+
+        mocker.patch.object(
+            scan_module, "scan_platform", AsyncMock(return_value=platform)
+        )
+        mocker.patch.object(
+            PlatformSchema,
+            "model_validate",
+            return_value=Mock(model_dump=Mock(return_value={})),
+        )
+        mocker.patch.object(
+            fs_firmware_handler,
+            "get_firmware",
+            AsyncMock(return_value=[]),
+        )
+
+        fs_roms = [
+            make_fs_rom("Game.zip", "test/roms/Collection"),
+            make_fs_rom("Game.zip", "test/roms/Bundle/"),
+            make_fs_rom("Game.zip", "test/roms/Saga Deluxe"),
+        ]
+        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+
+        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+        db_rom.get_roms_by_fs_name.return_value = {}
+        db_rom.mark_missing_roms.return_value = [
+            Rom(fs_path="test/roms", fs_name="Collection"),
+            Rom(fs_path="test", fs_name="roms"),
+            Rom(fs_path="test/roms", fs_name="Bundle"),
+            Rom(fs_path="test/roms", fs_name="Saga"),
+            Rom(fs_path="test/roms", fs_name="Other"),
+        ]
+        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
+        db_firmware.mark_missing_firmware.return_value = []
+
+        mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
+        mock_log = mocker.patch.object(scan_module, "log")
+
+        await scan_module._identify_platform(
+            platform_slug="test",
+            scan_type=ScanType.QUICK,
+            fs_platforms=["test"],
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            socket_manager=AsyncMock(),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        stale = (
+            " (now scanned as a folder of roms, delete this stale entry to clean up)"
+        )
+        warnings = {str(call.args[0]) for call in mock_log.warning.call_args_list}
+        assert {
+            *(f" - {name}{stale}" for name in ("Collection", "roms", "Bundle")),
+            " - Saga",
+            " - Other",
+        } <= warnings, warnings
+
+
+class TestAncestorPaths:
+    def test_includes_each_path_and_its_parents(self):
+        fs_roms = [
+            make_fs_rom("a.zip", "test/roms/Saga Deluxe/Disc 1"),
+            make_fs_rom("b.zip", "test/roms/Bundle/"),
+        ]
+
+        assert _ancestor_paths(fs_roms) == {
+            "test",
+            "test/roms",
+            "test/roms/Saga Deluxe",
+            "test/roms/Saga Deluxe/Disc 1",
+            "test/roms/Bundle",
+            "test/roms/Bundle/",
+        }
+
+    def test_empty_input(self):
+        assert _ancestor_paths([]) == set()
+
 
 class TestIdentifyPlatformEmitsRestoredRoms:
     """A platform scan tells the client about ROMs that came back.
@@ -1437,7 +1818,7 @@ class TestIdentifyPlatformEmitsRestoredRoms:
         db_rom = mocker.patch.object(scan_module, "db_rom_handler")
         db_rom.get_roms_by_fs_name.return_value = {"test/roms/Game.zip": rom}
         db_rom.mark_missing_roms.return_value = []
-        db_rom.get_rom.return_value = rom
+        db_rom.get_roms_simple_by_ids.return_value = [rom]
 
         db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
         db_firmware.mark_missing_firmware.return_value = []
@@ -1445,7 +1826,9 @@ class TestIdentifyPlatformEmitsRestoredRoms:
         mocker.patch.object(
             SimpleRomSchema,
             "from_orm_with_factory",
-            return_value=Mock(model_dump=Mock(return_value={"id": rom.id})),
+            side_effect=lambda r, *a, **k: Mock(
+                model_dump=Mock(return_value={"id": r.id})
+            ),
         )
         mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
 
@@ -1471,7 +1854,7 @@ class TestIdentifyPlatformEmitsRestoredRoms:
         await self._run(socket_manager)
 
         patched.bulk_mark_present.assert_called_once_with(1, [42])
-        patched.get_rom_simple.assert_called_once_with(42)
+        patched.get_roms_simple_by_ids.assert_called_once_with([42])
         assert any(
             call.args[0] == "scan:scanning_rom"
             for call in socket_manager.emit.call_args_list
@@ -1495,11 +1878,39 @@ class TestIdentifyPlatformEmitsRestoredRoms:
 
         await self._run(socket_manager)
 
-        patched.get_rom_simple.assert_not_called()
+        patched.get_roms_simple_by_ids.assert_not_called()
         assert not any(
             call.args[0] == "scan:scanning_rom"
             for call in socket_manager.emit.call_args_list
         )
+
+    async def test_restored_roms_hydrated_with_single_batched_call(
+        self, patched, mocker
+    ):
+        """Three restored ROMs issue one batched hydration read, in visit order."""
+        fs_roms = [make_fs_rom(f"Game{i}.zip") for i in range(3)]
+        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+        roms = [
+            Rom(id=11 + i, fs_name=fs_rom["fs_name"], platform_id=1)
+            for i, fs_rom in enumerate(fs_roms)
+        ]
+        patched.get_roms_by_fs_name.return_value = {
+            f"test/roms/{rom.fs_name}": rom for rom in roms
+        }
+        patched.get_missing_rom_ids.return_value = {rom.id for rom in roms}
+        # Rows come back out of visit order, and the middle ROM drops out.
+        patched.get_roms_simple_by_ids.return_value = [roms[2], roms[0]]
+        socket_manager = AsyncMock()
+
+        await self._run(socket_manager)
+
+        patched.get_roms_simple_by_ids.assert_called_once_with([11, 12, 13])
+        emits = [
+            call
+            for call in socket_manager.emit.call_args_list
+            if call.args[0] == "scan:scanning_rom"
+        ]
+        assert [call.args[1]["id"] for call in emits] == [11, 13]
 
 
 class TestIdentifyPlatformFirmwareReporting:
@@ -2127,7 +2538,10 @@ class TestPostScanRecommendations:
 
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        assert patched.emit.await_args.args[0] == "scan:done"
+        emitted = patched.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:done"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
 
 
 class TestPostScanIdentityKeyStatistics:
@@ -2253,6 +2667,25 @@ class TestScanConcurrency:
 
         assert enqueue.call_args.kwargs["started_by_user_id"] == authorized.id
 
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [({}, ["igdb", "ss"]), ({"apis": []}, []), ({"apis": ["moby"]}, ["moby"])],
+        ids=["left-out", "none", "picked"],
+    )
+    async def test_a_scan_without_apis_uses_the_enabled_sources(
+        self, mocker, emit, options, expected
+    ):
+        patch_scan_jobs(mocker)
+        mocker.patch.object(
+            scan_module, "get_enabled_metadata_sources", return_value=["igdb", "ss"]
+        )
+        enqueue = mocker.patch.object(scan_queue, "enqueue")
+
+        await scan_handler("sid", {"type": "quick", **options})
+
+        assert enqueue.call_args is not None
+        assert enqueue.call_args.kwargs["metadata_sources"] == expected
+
     async def test_refuses_when_a_scan_is_running(self, mocker, emit):
         patch_scan_jobs(mocker, running=make_job(SCAN_PLATFORMS_FUNC))
         enqueue = mocker.patch.object(scan_queue, "enqueue")
@@ -2262,6 +2695,94 @@ class TestScanConcurrency:
         enqueue.assert_not_called()
         emit.assert_awaited_once()
         assert emit.await_args.args[0] == "scan:done_ko"
+
+    async def test_checks_again_once_another_request_has_queued_its_scan(
+        self, mocker, emit
+    ):
+        # Two requests on different web workers must not both pass the check.
+        queued: list[Job] = []
+        patch_scan_jobs(mocker)
+        mocker.patch.object(
+            scan_module,
+            "get_blocking_library_scans",
+            side_effect=lambda workers: (None, list(queued)),
+        )
+        enqueue = mocker.patch.object(scan_queue, "enqueue")
+
+        async with redis_lock(scan_module.LIBRARY_SCAN_REQUEST_LOCK, timeout_seconds=5):
+            request = asyncio.create_task(scan_handler("sid", {"type": "quick"}))
+            # Without the lock the request would have queued its scan by now.
+            await asyncio.sleep(0.2)
+            queued.append(make_job(SCAN_PLATFORMS_FUNC))
+        await request
+
+        enqueue.assert_not_called()
+        assert emit.await_args is not None
+        assert emit.await_args.args[0] == "scan:done_ko"
+
+    async def test_refuses_when_the_request_lock_stays_held(self, mocker, emit):
+        patch_held_scan_request_lock(mocker)
+        patch_scan_jobs(mocker)
+        enqueue = mocker.patch.object(scan_queue, "enqueue")
+
+        await scan_handler("sid", {"type": "quick"})
+
+        enqueue.assert_not_called()
+        assert emit.await_args is not None
+        assert emit.await_args.args[0] == "scan:done_ko"
+
+    async def test_a_timeout_past_the_lock_is_not_a_scan_in_flight(self, mocker):
+        patch_scan_jobs(mocker)
+        mocker.patch.object(scan_queue, "enqueue", side_effect=TimeoutError)
+
+        with pytest.raises(TimeoutError):
+            await scan_module.queue_scan(ScanPayload(apis=[]), started_by_user_id=1)
+
+        assert not await async_cache.exists(scan_module.LIBRARY_SCAN_REQUEST_LOCK)
+
+    async def test_releases_the_request_lock_once_queued(self, mocker, emit):
+        patch_scan_jobs(mocker)
+        mocker.patch.object(scan_queue, "enqueue")
+
+        await scan_handler("sid", {"type": "quick"})
+
+        assert not await async_cache.exists(scan_module.LIBRARY_SCAN_REQUEST_LOCK)
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"type": "deep"},
+            {"type": None},
+            {"platform": [1]},
+            {"apis": ["nope"]},
+            {"platforms": [None]},
+        ],
+        ids=["unknown-type", "no-type", "misspelt-key", "unknown-source", "null-id"],
+    )
+    async def test_refuses_options_the_payload_does_not_take(
+        self, mocker, emit, options
+    ):
+        patch_scan_jobs(mocker)
+        enqueue = mocker.patch.object(scan_queue, "enqueue")
+
+        await scan_handler("sid", options)
+
+        enqueue.assert_not_called()
+        assert emit.await_args is not None
+        assert emit.await_args.args[0] == "scan:done_ko"
+        assert emit.await_args.args[1].startswith("Invalid scan options: ")
+
+    async def test_refuses_when_no_scan_worker_listens(self, mocker, emit):
+        patch_scan_jobs(mocker)
+        mocker.patch.object(Worker, "all", return_value=[])
+        enqueue = mocker.patch.object(scan_queue, "enqueue")
+
+        await scan_handler("sid", {"type": "quick", "roms_ids": [7]})
+
+        enqueue.assert_not_called()
+        assert emit.await_args is not None
+        assert emit.await_args.args[0] == "scan:done_ko"
+        assert "worker" in emit.await_args.args[1]
 
     async def test_refuses_when_a_scan_is_queued(self, mocker, emit):
         patch_scan_jobs(mocker, scan_queued=[make_job(SCAN_PLATFORMS_FUNC)])
@@ -2686,13 +3207,13 @@ def test_scan_stats_reports_file_counters():
 
 class TestQuickScanCoversRomFiles:
     def test_quick_scan_covers_new_and_existing_roms(self, rom: Rom):
-        assert should_scan_rom(ScanType.QUICK, None, [], []) is True
-        assert should_scan_rom(ScanType.QUICK, rom, [], []) is True
+        assert should_scan_rom(ScanType.QUICK, N64, None, [], []) is True
+        assert should_scan_rom(ScanType.QUICK, N64, rom, [], []) is True
 
     def test_scoped_quick_scan_respects_roms_ids(self, rom: Rom):
-        assert should_scan_rom(ScanType.QUICK, None, [rom.id], []) is False
-        assert should_scan_rom(ScanType.QUICK, rom, [rom.id + 99], []) is False
-        assert should_scan_rom(ScanType.QUICK, rom, [rom.id], []) is True
+        assert should_scan_rom(ScanType.QUICK, N64, None, [rom.id], []) is False
+        assert should_scan_rom(ScanType.QUICK, N64, rom, [rom.id + 99], []) is False
+        assert should_scan_rom(ScanType.QUICK, N64, rom, [rom.id], []) is True
 
 
 class TestShouldHashIncrementally:
@@ -2737,17 +3258,17 @@ def identify_harness(mocker):
     config.SKIP_HASH_CALCULATION = False
     config.SKIP_TITLE_ID_EXTRACTION = False
     config.EMBED_SWITCH_TITLE_IDS = False
-    mocker.patch.object(config_manager, "get_config", return_value=config)
+    get_config = mocker.patch.object(config_manager, "get_config", return_value=config)
 
     scan_rom = mocker.patch.object(
         scan_module, "scan_rom", AsyncMock(return_value=MagicMock(is_identified=False))
     )
 
-    mocker.patch.object(scan_module, "fs_resource_handler", new=AsyncMock())
     mocker.patch.object(scan_module, "download_rom_resources", new=AsyncMock())
     mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(
         is_identified=False, id=1, url_cover="", url_manual="", url_screenshots=[]
     )
@@ -2776,6 +3297,7 @@ def identify_harness(mocker):
         roms_ids: list[int],
         socket_manager: AsyncMock | None = None,
         scan_stats: AsyncMock | None = None,
+        cnfg: MagicMock | None = None,
     ) -> None:
         fs_rom: FSRom = {
             "fs_name": "Game",
@@ -2800,9 +3322,12 @@ def identify_harness(mocker):
             socket_manager=socket_manager or AsyncMock(),
             scan_stats=scan_stats or AsyncMock(),
             scanned_rom_ids=set(),
+            cnfg=cnfg,
         )
 
     return SimpleNamespace(
+        config=config,
+        get_config=get_config,
         db=db,
         scan_rom=scan_rom,
         get_rom_files=get_rom_files,
@@ -2830,7 +3355,7 @@ class TestIdentifyRomFiles:
             scan_stats=scan_stats,
         )
 
-        identify_harness.refresh.assert_awaited_once_with(rom)
+        identify_harness.refresh.assert_awaited_once_with(rom, identify_harness.config)
         identify_harness.scan_rom.assert_not_called()
         identify_harness.db.add_rom.assert_not_called()
         scan_stats.increment.assert_awaited_once_with(
@@ -2838,7 +3363,19 @@ class TestIdentifyRomFiles:
         )
         identify_harness.db.get_rom_simple.assert_called_once_with(rom.id)
         socket_manager.emit.assert_awaited_once()
-        assert socket_manager.emit.await_args.args[0] == "scan:scanning_rom"
+        emitted = socket_manager.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:scanning_rom"
+        assert emitted.kwargs["room"] == AUTHENTICATED_ROOM
+
+    async def test_a_passed_config_is_not_reloaded(self, identify_harness):
+        rom = identify_harness.existing_rom()
+        cnfg = MagicMock()
+
+        await identify_harness.run(rom, ScanType.QUICK, [], cnfg=cnfg)
+
+        identify_harness.refresh.assert_awaited_once_with(rom, cnfg)
+        identify_harness.get_config.assert_not_called()
 
     async def test_unchanged_rom_emits_nothing(self, identify_harness):
         identify_harness.refresh.return_value = RomFilesRefresh(
@@ -2907,6 +3444,51 @@ class TestIdentifyRomEmitsNewFlag:
         assert [payload["is_new"] for payload in payloads] == [is_new, is_new]
 
 
+class TestScanningRomFileFlags:
+    """Every scan emit of a rom precedes the write of its file rows, so the file
+    flags in its payload come from the files the scan read."""
+
+    async def test_rebuilt_files_reach_every_emit(self, mocker, identify_harness):
+        scanned = [
+            RomFile(
+                file_name="game.jsdos", file_path="test/roms/Game", file_size_bytes=1
+            )
+        ]
+        identify_harness.get_rom_files.return_value = ParsedRomFiles(
+            rom_files=scanned, crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+        )
+        identify_harness.db.add_rom.return_value.is_identified = True
+        emit = mocker.patch.object(scan_module, "emit_scanning_rom", AsyncMock())
+
+        await identify_harness.run(None, ScanType.COMPLETE, [])
+
+        assert identify_harness.scan_rom.await_args.kwargs["scanned_files"] is scanned
+        assert [call.kwargs["files"] for call in emit.await_args_list] == [
+            scanned,
+            scanned,
+        ]
+
+    async def test_payload_flags_follow_the_scanned_files(self, rom: Rom):
+        loaded = db_rom_handler.get_rom(rom.id)
+        assert loaded is not None
+        files = [
+            RomFile(
+                file_name="game.jsdos",
+                file_path=loaded.full_path,
+                category=RomFileCategory.GAME,
+            )
+        ]
+        socket_manager = AsyncMock()
+
+        await scan_handler_module.emit_scanning_rom(
+            socket_manager, loaded, is_new=True, files=files
+        )
+
+        payload = socket_manager.emit.await_args.args[1]
+        assert payload["has_jsdos_bundle"] is True
+        assert payload["has_nested_single_file"] is True
+
+
 class TestIdentifyRomIncrementalHashing:
     """Selected-rom metadata scans hand the stored rows to the file rebuild so
     unchanged files keep their hashes; full rescans read every file."""
@@ -2928,79 +3510,3 @@ class TestIdentifyRomIncrementalHashing:
 
         kwargs = identify_harness.get_rom_files.await_args.kwargs
         assert kwargs["existing_files"] is None
-
-
-class TestIdentifyPlatformLoadsFilesForQuickScan:
-    """A quick scan reconciles every existing rom's files, so their rows are
-    loaded with the batch lookup instead of one query per rom."""
-
-    @pytest.fixture
-    def patched(self, mocker):
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
-        )
-
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        db_platform.add_platform.return_value = platform
-
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={})),
-        )
-        mocker.patch.object(
-            fs_firmware_handler,
-            "get_firmware",
-            AsyncMock(return_value=[]),
-        )
-        fs_rom: FSRom = {
-            "fs_name": "Game",
-            "fs_path": "test/roms",
-            "flat": False,
-            "files": [],
-            "crc_hash": "",
-            "md5_hash": "",
-            "sha1_hash": "",
-            "ra_hash": "",
-        }
-        mocker.patch.object(
-            fs_rom_handler, "get_roms", AsyncMock(return_value=[fs_rom])
-        )
-        mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
-
-        rom = Rom(fs_name="Game", platform_id=platform.id)
-        rom.id = 42
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
-        db_rom.get_roms_by_fs_name.return_value = {"test/roms/Game": rom}
-        db_rom.get_missing_rom_ids.return_value = set()
-        db_rom.mark_missing_roms.return_value = []
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
-        return db_rom
-
-    @pytest.mark.parametrize(
-        "scan_type,with_files", [(ScanType.QUICK, True), (ScanType.COMPLETE, False)]
-    )
-    async def test_rows_are_loaded_only_for_quick_scans(
-        self, patched, scan_type, with_files
-    ):
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=scan_type,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
-
-        assert patched.get_roms_by_fs_name.call_args.kwargs["with_files"] is with_files

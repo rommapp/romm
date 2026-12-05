@@ -5,9 +5,16 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
-from tests.factories import make_rom, make_save, make_screenshot, make_state
+from tests.factories import (
+    make_platform,
+    make_rom,
+    make_save,
+    make_screenshot,
+    make_state,
+)
 
 from handler.auth.base_handler import auth_handler
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_platform_handler,
     db_rom_handler,
@@ -24,10 +31,7 @@ from models.user import Role, User
 
 
 def test_platforms():
-    platform = Platform(
-        name="test_platform", slug="test_platform_slug", fs_slug="test_platform_slug"
-    )
-    db_platform_handler.add_platform(platform)
+    platform = make_platform("test_platform_slug", name="test_platform")
 
     platforms = db_platform_handler.get_platforms()
     assert len(platforms) == 1
@@ -875,13 +879,7 @@ def test_mark_missing_roms_large_platform_all_missing(platform: Platform):
 
 def test_mark_missing_roms_does_not_affect_other_platforms(platform: Platform):
     """mark_missing_roms should only affect ROMs on the target platform."""
-    other_platform = db_platform_handler.add_platform(
-        Platform(
-            name="other_platform",
-            slug="other_platform_slug",
-            fs_slug="other_platform_slug",
-        )
-    )
+    other_platform = make_platform("other_platform_slug", name="other_platform")
 
     make_rom(platform, "target_rom")
     rom_on_other = make_rom(other_platform, "other_rom")
@@ -986,14 +984,38 @@ def test_get_matching_missing_rom_matches_title_id_without_hashes(platform: Plat
 def test_get_matching_missing_rom_hashes_take_precedence_over_title_id(
     platform: Platform,
 ):
-    """A hashed file is matched on its hashes, not on a shared title id."""
-    _add_missing_rom(
+    """A hash match wins over another missing entry sharing the title id."""
+    by_hash = _add_missing_rom(
         platform,
-        "other",
+        "by_hash",
         crc_hash="aabbccdd",
         md5_hash="md5val",
         sha1_hash="sha1val",
-        title_id="0100ABCD12340000",
+    )
+    _add_missing_rom(platform, "by_title_id", title_id="GALE01")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id,
+        crc_hash="aabbccdd",
+        md5_hash="md5val",
+        sha1_hash="sha1val",
+        title_id="GALE01",
+    )
+    assert match is not None
+    assert match.id == by_hash.id
+
+
+def test_get_matching_missing_rom_falls_back_to_title_id_when_hashes_differ(
+    platform: Platform,
+):
+    """A file moved into a folder with extra files keeps its title id."""
+    missing = _add_missing_rom(
+        platform,
+        "moved",
+        crc_hash="aabbccdd",
+        md5_hash="md5val",
+        sha1_hash="sha1val",
+        title_id="GALE01",
     )
 
     match = db_rom_handler.get_matching_missing_rom(
@@ -1001,7 +1023,30 @@ def test_get_matching_missing_rom_hashes_take_precedence_over_title_id(
         crc_hash="different",
         md5_hash="different",
         sha1_hash="different",
-        title_id="0100ABCD12340000",
+        title_id="GALE01",
+    )
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_ambiguous_hashes_skip_title_id(
+    platform: Platform,
+):
+    """Ambiguous hashes return None rather than letting the title id pick."""
+    _add_missing_rom(
+        platform, "dup_a", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
+    )
+    _add_missing_rom(
+        platform, "dup_b", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
+    )
+    _add_missing_rom(platform, "by_title_id", title_id="GALE01")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id,
+        crc_hash="aabbccdd",
+        md5_hash="md5val",
+        sha1_hash="sha1val",
+        title_id="GALE01",
     )
     assert match is None
 
@@ -1040,13 +1085,7 @@ def test_get_matching_missing_rom_ignores_present_roms(platform: Platform):
 
 def test_get_matching_missing_rom_scoped_to_platform(platform: Platform):
     """A missing ROM on another platform must not be matched."""
-    other_platform = db_platform_handler.add_platform(
-        Platform(
-            name="other_platform",
-            slug="other_platform_slug",
-            fs_slug="other_platform_slug",
-        )
-    )
+    other_platform = make_platform("other_platform_slug", name="other_platform")
     _add_missing_rom(
         other_platform,
         "elsewhere",
@@ -1072,6 +1111,168 @@ def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform):
         platform_id=platform.id, crc_hash="", md5_hash="", sha1_hash=""
     )
     assert match is None
+
+
+def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
+    """A moved file can be recovered when its exact filename is unchanged."""
+    missing = _add_missing_rom(platform, "Moved")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id, fs_name="Moved.zip"
+    )
+
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
+    platform: Platform,
+):
+    """A ROM that is still on disk must not be reassociated by filename."""
+    make_rom(platform, "Present", missing_from_fs=False)
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Present.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platform):
+    """A case-insensitive collation must not let `game.zip` claim `Game.zip`."""
+    _add_missing_rom(platform, "Game")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="game.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
+    platform: Platform,
+):
+    """When two missing ROMs share a filename, neither one is picked."""
+    for folder in ("one", "two"):
+        make_rom(
+            platform,
+            "Duplicate",
+            fs_path=f"{platform.slug}/roms/{folder}",
+            missing_from_fs=True,
+        )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Duplicate.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
+    platform: Platform,
+):
+    """When the hashes match two entries, the filename must not pick a third."""
+    hashes = {"crc_hash": "aabbccdd", "md5_hash": "md5val", "sha1_hash": "sha1val"}
+    _add_missing_rom(platform, "copy_one", **hashes)
+    _add_missing_rom(platform, "copy_two", **hashes)
+    _add_missing_rom(platform, "Scanned")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id,
+            crc_hash="aabbccdd",
+            md5_hash="md5val",
+            sha1_hash="sha1val",
+            fs_name="Scanned.zip",
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_hashes(
+    platform: Platform,
+):
+    """Stored hashes that differ prove the namesake held another file."""
+    _add_missing_rom(
+        platform, "Game", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id,
+            crc_hash="11223344",
+            md5_hash="othermd5",
+            sha1_hash="othersha1",
+            fs_name="Game.zip",
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_by_fs_name_matches_unhashed_entry(
+    platform: Platform,
+):
+    """An entry stored without hashes can still be claimed by its filename."""
+    missing = _add_missing_rom(platform, "Game")
+
+    match = db_rom_handler.get_matching_missing_rom(
+        platform_id=platform.id,
+        crc_hash="11223344",
+        md5_hash="othermd5",
+        sha1_hash="othersha1",
+        fs_name="Game.zip",
+    )
+
+    assert match is not None
+    assert match.id == missing.id
+
+
+def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_title_id(
+    platform: Platform,
+):
+    """A different stored title id proves the namesake held another game."""
+    _add_missing_rom(platform, "Game", title_id="0100AAAA00000000")
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, title_id="0100BBBB00000000", fs_name="Game.zip"
+        )
+        is None
+    )
+
+
+def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
+    """A physical game flagged missing must not be moved onto a file."""
+    make_rom(
+        platform, "Physical", fs_extension="", is_physical=True, missing_from_fs=True
+    )
+
+    assert (
+        db_rom_handler.get_matching_missing_rom(
+            platform_id=platform.id, fs_name="Physical"
+        )
+        is None
+    )
+
+
+def test_claim_missing_rom_succeeds_once(platform: Platform):
+    """Two files matching one entry must not both move it."""
+    missing = _add_missing_rom(platform, "Contested")
+
+    assert db_rom_handler.claim_missing_rom(missing.id) is True
+    assert db_rom_handler.claim_missing_rom(missing.id) is False
+    claimed = db_rom_handler.get_rom(missing.id)
+    assert claimed is not None
+    assert claimed.missing_from_fs is False
+
+
+def test_claim_missing_rom_rejects_present_rom(platform: Platform):
+    present = make_rom(platform, "Present", missing_from_fs=False)
+
+    assert db_rom_handler.claim_missing_rom(present.id) is False
 
 
 def test_users(admin_user):
@@ -1122,11 +1323,11 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
         file_size_bytes=1.0,
     )
 
-    refreshed = db_rom_handler.get_rom(save.rom_id)
+    refreshed = db_rom_handler.get_rom(save.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.saves) == 2
 
-    new_save = db_save_handler.get_save(user_id=admin_user.id, id=refreshed.saves[0].id)
+    new_save = db_save_handler.get_save(user_id=admin_user.id, id=save.id)
     assert new_save is not None
     assert new_save.file_name == "test_save.sav"
 
@@ -1137,7 +1338,7 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
 
     db_save_handler.delete_save(new_save.id)
 
-    refreshed = db_rom_handler.get_rom(save.rom_id)
+    refreshed = db_rom_handler.get_rom(save.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.saves) == 1
 
@@ -1145,24 +1346,22 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
 def test_states(state: State, rom: Rom, admin_user: User):
     make_state(rom, admin_user, "test_state_2.state", file_size_bytes=1.0)
 
-    refreshed = db_rom_handler.get_rom(id=state.rom_id)
+    refreshed = db_rom_handler.get_rom(id=state.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.states) == 2
 
-    new_state = db_state_handler.get_state(
-        user_id=admin_user.id, id=refreshed.states[0].id
-    )
+    new_state = db_state_handler.get_state_by_id(state.id)
     assert new_state is not None
     assert new_state.file_name == "test_state.state"
 
     db_state_handler.update_state(new_state.id, {"file_name": "test_state_2.state"})
-    new_state = db_state_handler.get_state(user_id=admin_user.id, id=new_state.id)
+    new_state = db_state_handler.get_state_by_id(new_state.id)
     assert new_state is not None
     assert new_state.file_name == "test_state_2.state"
 
     db_state_handler.delete_state(id=new_state.id)
 
-    refreshed = db_rom_handler.get_rom(id=state.rom_id)
+    refreshed = db_rom_handler.get_rom(id=state.attached_rom_id)
     assert refreshed is not None
     assert len(refreshed.states) == 1
 
@@ -1275,5 +1474,5 @@ def test_get_rom_filters_includes_tags(rom: Rom, platform: Platform):
     make_rom(platform, "rom_proto", tags=["Proto"])
     make_rom(platform, "rom_beta", tags=["Beta", "Demo"])
 
-    filters = db_rom_handler.get_rom_filters()
+    filters = db_rom_handler.get_rom_filters(UNRESTRICTED)
     assert filters["tags"] == ["Beta", "Demo", "Proto"]

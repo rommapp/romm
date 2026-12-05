@@ -13,6 +13,7 @@ import {
   onNativeLaunchState,
 } from "@/services/native";
 import storeConfig from "@/stores/config";
+import storeHeartbeat from "@/stores/heartbeat";
 import type { SimpleRom } from "@/stores/roms";
 import type {
   LaunchState,
@@ -26,7 +27,7 @@ import {
   getSupportedEJSCores,
   resolvePlatformSlug,
 } from "@/utils";
-import type { DiscSelection } from "@/v2/utils/playerDisc";
+import type { DiscSelection } from "@/utils/playerDisc";
 
 export type { LaunchState, PlatformSupport } from "@/types/rommNative";
 
@@ -35,7 +36,7 @@ export type { LaunchState, PlatformSupport } from "@/types/rommNative";
 export interface NativeLaunchChoice {
   /** The core to try first. A name the shell cannot find is one it installs, so
    *  this is honoured even for a core the machine has never had. */
-  core?: string | null;
+  core?: string | null | undefined;
   /** Whether to start the emulator fullscreen. Undefined asks for nothing,
    *  leaving the emulator's own configuration to decide. */
   fullscreen?: boolean;
@@ -50,6 +51,7 @@ export interface NativeLaunchChoice {
  *  and are never cached beyond the session: they describe the user's machine. */
 export const useNativeStore = defineStore("native", () => {
   const configStore = storeConfig();
+  const heartbeatStore = storeHeartbeat();
 
   /** Whether the page is running inside the shell at all. */
   const available = ref(isNativeShell());
@@ -220,6 +222,7 @@ export const useNativeStore = defineStore("native", () => {
         platformSlug: slug,
         cores: getSupportedEJSCores(
           resolvePlatformSlug(slug, configStore.config),
+          heartbeatStore.value.EMULATION,
         ),
       })),
     );
@@ -242,6 +245,7 @@ export const useNativeStore = defineStore("native", () => {
   function coresFor(rom: SimpleRom, chosen?: string | null): string[] {
     const supported = getSupportedEJSCores(
       resolvePlatformSlug(rom.platform_slug, configStore.config),
+      heartbeatStore.value.EMULATION,
     );
     if (!chosen) return supported;
     return [chosen, ...supported.filter((core) => core !== chosen)];
@@ -309,7 +313,7 @@ export const useNativeStore = defineStore("native", () => {
         // The page's core first: the shell installs the first candidate it
         // cannot find, so the rest are there for a core that is not published.
         cores: coresFor(rom, choice.core),
-        name: rom.name ?? undefined,
+        ...(rom.name == null ? {} : { name: rom.name }),
         // Sent whatever the shell advertises: an older one drops an unknown
         // field and starts the emulator as its own config says, which is
         // where it was before the page could ask.

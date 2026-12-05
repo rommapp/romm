@@ -1,3 +1,5 @@
+import json
+import sys
 from datetime import date
 from typing import Any, Sequence
 from uuid import uuid4
@@ -7,8 +9,56 @@ from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
+from config import (
+    DB_HOST,
+    DB_NAME,
+    DB_PASSWD,
+    DB_PORT,
+    DB_QUERY_JSON,
+    DB_USER,
+    ROMM_DB_DRIVER,
+)
+from logger.formatter import highlight as hl
+from logger.logger import log
+
 # These helpers only read `.engine`, which an Engine answers with itself.
 type DatabaseBind = sa.Engine | sa.Connection
+
+
+def get_db_url() -> sa.URL:
+    """The database connection URL built from the environment, exiting when it is incomplete."""
+    if ROMM_DB_DRIVER == "mariadb":
+        driver = "mariadb+mariadbconnector"
+    elif ROMM_DB_DRIVER == "mysql":
+        driver = "mysql+mysqlconnector"
+    elif ROMM_DB_DRIVER == "postgresql":
+        driver = "postgresql+psycopg"
+    else:
+        log.critical(f"{hl(ROMM_DB_DRIVER)} database not supported")
+        sys.exit(3)
+
+    if not DB_USER or not DB_PASSWD:
+        log.critical("Missing database credentials, check your environment variables!")
+        sys.exit(3)
+
+    query: dict[str, str] = {}
+    if DB_QUERY_JSON:
+        try:
+            query = json.loads(DB_QUERY_JSON)
+        except ValueError as exc:
+            log.critical(f"Invalid JSON in DB_QUERY_JSON: {exc}")
+            sys.exit(3)
+
+    return sa.URL.create(
+        drivername=driver,
+        username=DB_USER,
+        password=DB_PASSWD,
+        host=DB_HOST,
+        port=DB_PORT,
+        database=DB_NAME,
+        query=query,
+    )
+
 
 # Single-column foreign keys that MariaDB/MySQL index implicitly but PostgreSQL
 # does not, so 0124 creates them there only and no model declares them.
@@ -36,6 +86,7 @@ POSTGRESQL_FK_INDEXES: tuple[tuple[str, str, str], ...] = (
 
 HLTB_MAIN_STORY_COLUMN = "generated_hltb_main_story"
 SEARCH_TITLES_COLUMN = "search_titles"
+MIN_AGE_COLUMN = "min_age"
 
 # The nullable `roms` columns the gallery sorts on. MariaDB and MySQL have no
 # NULLS LAST and cannot index the `IS NULL` term emulating it, so each column
@@ -69,6 +120,9 @@ ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
 ROMS_SEARCH_FULLTEXT_COLUMNS = ("name", "fs_name", SEARCH_TITLES_COLUMN)
 ROMS_SEARCH_TITLES_TRGM_INDEX = "idx_roms_search_titles_trgm"
 
+# PostgreSQL-only, for RetroArch Cloud Sync's case-insensitive ROM lookup.
+ROMS_FS_NAME_NO_EXT_LOWER_INDEX = "idx_roms_fs_name_no_ext_lower"
+
 # Indexes that exist in some databases but cannot be declared on a model.
 AUTOGENERATE_EXEMPT_INDEX_NAMES = (
     frozenset(
@@ -85,6 +139,8 @@ AUTOGENERATE_EXEMPT_INDEX_NAMES = (
     # `DESC NULLS LAST` is the only spelling that matches what the descending
     # gallery sort asks for, and no other engine parses it.
     | frozenset(rom_desc_index_name(c) for c in SORTABLE_NULLABLE_ROM_COLUMNS)
+    # An expression index, which MariaDB has no use for: its collation ignores case.
+    | {ROMS_FS_NAME_NO_EXT_LOWER_INDEX}
 )
 
 
@@ -283,6 +339,14 @@ def day_of_year_ranges(
     return ranges
 
 
+def year_range_ms(year: int) -> tuple[int, int]:
+    """The half-open epoch-millisecond range covering `year` in UTC."""
+    start = (date(year, 1, 1) - _EPOCH).days * MS_PER_DAY
+    # Counts from Dec 31 plus one day, since `date` cannot hold Jan 1 of year 10000.
+    end = ((date(year, 12, 31) - _EPOCH).days + 1) * MS_PER_DAY
+    return start, end
+
+
 def release_day_ranges(
     days: Sequence[tuple[int, int]], *, before_year: int | None = None
 ) -> list[tuple[int, int]]:
@@ -315,22 +379,6 @@ def epoch_ms_in_ranges(
     return sa.or_(
         *[sa.and_(column >= start, column < end) for start, end in sorted(ranges)]
     )
-
-
-def safe_str_to_bool(value: Any, default: bool = False) -> bool:
-    """Safely convert a value to bool, returning default if conversion fails."""
-    try:
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    except ValueError, TypeError, AttributeError:
-        return default
-
-
-def safe_int(value: Any, default: int = 0) -> int:
-    """Safely convert a value to int, returning default if conversion fails."""
-    try:
-        return int(value)
-    except ValueError, TypeError:
-        return default
 
 
 def is_non_blank(column: InstrumentedAttribute[Any]) -> ColumnElement[bool]:

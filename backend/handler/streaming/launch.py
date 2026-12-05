@@ -20,13 +20,16 @@ from handler.streaming import (
     broker,
     commands,
     lifecycle,
+    saves,
     states,
     webstation,
 )
 from handler.streaming.config import ResolvedContainer
+from handler.streaming.notices import push_to_user
 from handler.streaming.session_store import (
+    StreamingSession,
     hold_session_claim,
-    push_to_user,
+    set_session_disc,
     stamp_launched,
 )
 from logger.logger import log
@@ -42,7 +45,7 @@ async def run_launch(
     *,
     container: ResolvedContainer,
     session_key: str,
-    session: dict[str, Any],
+    session: StreamingSession,
     user: User,
     rom: Rom,
     platform: str,
@@ -59,11 +62,27 @@ async def run_launch(
     memory_card_synced: bool,
     multiplayer: bool,
     blank_card_id: int | None,
+    native_fallback: bool = False,
+    start_disc_id: int | None = None,
+    booted_disc_id: int | None = None,
+    restored_save_id: int | None = None,
+    restored_save_hash: str | None = None,
+    restored_without_state: bool = False,
 ) -> None:
     """Start the game, then tell the player's tabs where to find it.
 
     The claim is already won, so the container stays reserved throughout and a
     failure here is what frees it again.
+
+    Args:
+        native_fallback: `archive_path` holds only a default save, so a refusal
+            of it boots the newest native archive instead.
+        start_disc_id: the disc the player picked to start on, if any.
+        booted_disc_id: the disc `rom_path` boots directly, recorded so states
+            saved on it remember their disc.
+        restored_save_id: the native save archive `archive_path` restores.
+        restored_save_hash: that archive's content hash when it was restored.
+        restored_without_state: the archive's states stayed off the container.
     """
     # Nothing beats for the player until the stream is up, so without this the
     # next claimant reads the record as abandoned and tears the container down
@@ -79,31 +98,54 @@ async def run_launch(
         and resume_import != "lost"
         and not (container.resumes_from_archive and archive_path is None)
     )
+
+    def activate() -> Any:
+        return webstation.activate(
+            container,
+            session_id=str(session["broker_session_id"]),
+            user=user,
+            emulator=container.emulator,
+            rom={
+                "id": rom.id,
+                "name": rom_name,
+                "platform": platform,
+                "language": rom_language,
+                "path": rom_path,
+                "title_id": rom.title_id,
+                "save_target": rom.save_target,
+                "save_target_layout": rom.save_target_layout,
+            },
+            gui_language=gui_language,
+            archive_path=archive_path,
+            resume_slot=resume_slot if resume_on_activate else None,
+            memory_card_synced=memory_card_synced,
+            multiplayer=multiplayer,
+        )
+
     try:
         # Wrapped in asyncio.to_thread because urllib is synchronous.
         if container.is_webstation:
-            launch_result = await asyncio.to_thread(
-                webstation.activate,
-                container,
-                session_id=str(session["broker_session_id"]),
-                user=user,
-                emulator=container.emulator,
-                rom={
-                    "id": rom.id,
-                    "name": rom_name,
-                    "platform": platform,
-                    "language": rom_language,
-                    "path": rom_path,
-                    "title_id": rom.title_id,
-                    "save_target": rom.save_target,
-                    "save_target_layout": rom.save_target_layout,
-                },
-                gui_language=gui_language,
-                archive_path=archive_path,
-                resume_slot=resume_slot if resume_on_activate else None,
-                memory_card_synced=memory_card_synced,
-                multiplayer=multiplayer,
-            )
+            try:
+                launch_result = await asyncio.to_thread(activate)
+            except broker.ImportRefusedError as exc:
+                if not native_fallback:
+                    raise
+                # The broker checks an import at activate, after the upload took it.
+                log.warning("default save refused, booting the newest archive: %s", exc)
+                restored = await asyncio.to_thread(
+                    saves.restorable_for, user.id, rom.id, container, None
+                )
+                archive_path = await saves.hydrate_saves_to_webstation(
+                    rom.id, container, restored
+                )
+                restored_save_id, restored_save_hash = saves.restored_ref(
+                    restored, archive_path
+                )
+                restored_without_state = False
+                resume_on_activate = resume_on_activate and not (
+                    container.resumes_from_archive and archive_path is None
+                )
+                launch_result = await asyncio.to_thread(activate)
         else:
             launch_result = await asyncio.to_thread(
                 commands.launch,
@@ -153,7 +195,14 @@ async def run_launch(
         launch_result if isinstance(launch_result, dict) else None,
     )
     await stamp_launched(
-        session_key, session, host=host, core=container.core, core_tier=core_tier
+        session_key,
+        session,
+        host=host,
+        core=container.core,
+        core_tier=core_tier,
+        restored_save_id=restored_save_id,
+        restored_save_hash=restored_save_hash,
+        restored_without_state=restored_without_state,
     )
     await lifecycle.publish_session_activity(session_key, session)
 
@@ -199,18 +248,25 @@ async def run_launch(
         )
     )
 
-    # A resumed state remembers which disc it was captured on. The launch
-    # always starts on the playlist's first disc, so put the right one back.
+    if booted_disc_id is not None:
+        await set_session_disc(
+            session_key, booted_disc_id, session["broker_session_id"]
+        )
+        return
+
+    # The launch always starts on the playlist's first disc. A resumed state
+    # needs the disc it was captured on, which outranks the player's pick.
     resume_disc_id = (
         resume_state.disc_file_id if resume_pushed and resume_state else None
     )
-    if isinstance(resume_disc_id, int):
+    disc_id = resume_disc_id if isinstance(resume_disc_id, int) else start_disc_id
+    if disc_id is not None:
         background.spawn_sync_task(
             states.restore_session_disc(
                 rom.id,
                 container,
                 session_key,
-                file_id=resume_disc_id,
+                file_id=disc_id,
                 broker_session_id=session["broker_session_id"],
             )
         )
@@ -234,7 +290,7 @@ PHASE_POLL_SECONDS = 3.0
 async def _watch_launch_phase(
     container: ResolvedContainer,
     session_key: str,
-    session: dict[str, Any],
+    session: StreamingSession,
     platform: str,
 ) -> None:
     """Push the broker's extraction phase while a launch is still running.

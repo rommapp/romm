@@ -17,12 +17,14 @@ from unittest import mock
 import pytest
 from sqlalchemy import Delete, event
 from sqlalchemy.exc import NoResultFound
+from tests.app_sources import app_sources
 from tests.factories import make_save
 
 import handler.database.saves_handler as saves_handler_module
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_deleted_asset_handler, db_save_handler
 from handler.database.base_handler import sync_engine
-from models.assets import Save
+from models.assets import Save, SaveLineage
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
@@ -34,7 +36,9 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_saves_without_platform_filter(self, admin_user: User, save: Save):
         """Test that get_saves returns all saves when no platform filter is applied."""
-        saves = db_save_handler.get_saves(user_id=admin_user.id)
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, visibility=UNRESTRICTED
+        )
 
         assert len(saves) >= 1
         save_ids = [save.id for save in saves]
@@ -45,7 +49,7 @@ class TestDBSavesHandlerPlatformFiltering:
     ):
         """Test that get_saves filters correctly by platform_id."""
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, platform_id=platform.id
+            user_id=admin_user.id, platform_id=platform.id, visibility=UNRESTRICTED
         )
 
         assert len(saves) == 1
@@ -57,7 +61,10 @@ class TestDBSavesHandlerPlatformFiltering:
     ):
         """Test that get_saves works with both rom_id and platform_id filters."""
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], platform_id=platform.id
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            platform_id=platform.id,
+            visibility=UNRESTRICTED,
         )
 
         assert len(saves) == 1
@@ -65,7 +72,9 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_saves_with_nonexistent_platform(self, admin_user: User, save: Save):
         """Test that get_saves returns empty list for nonexistent platform."""
-        saves = db_save_handler.get_saves(user_id=admin_user.id, platform_id=999)
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, platform_id=-1, visibility=UNRESTRICTED
+        )
 
         assert len(saves) == 0
 
@@ -76,7 +85,7 @@ class TestDBSavesHandlerPlatformFiltering:
         assert rom.platform_id == platform.id
 
         saves_platform = db_save_handler.get_saves(
-            user_id=admin_user.id, platform_id=platform.id
+            user_id=admin_user.id, platform_id=platform.id, visibility=UNRESTRICTED
         )
 
         assert len(saves_platform) == 1
@@ -102,7 +111,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
         # Filter by platform should return both saves
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, platform_id=rom.platform_id
+            user_id=admin_user.id, platform_id=rom.platform_id, visibility=UNRESTRICTED
         )
 
         assert len(saves) == 2
@@ -118,6 +127,7 @@ class TestDBSavesHandlerPlatformFiltering:
             user_id=admin_user.id,
             rom_id=rom.id,
             file_name=save.file_name,
+            emulator=save.emulator,
             slot=save.slot,
         )
 
@@ -141,7 +151,11 @@ class TestDBSavesHandlerPlatformFiltering:
         # No null-slot save exists, so a slot-less lookup should find nothing.
         assert (
             db_save_handler.get_save_by_filename(
-                user_id=admin_user.id, rom_id=rom.id, file_name="shared.sav", slot=None
+                user_id=admin_user.id,
+                rom_id=rom.id,
+                file_name="shared.sav",
+                emulator="test_emu",
+                slot=None,
             )
             is None
         )
@@ -151,6 +165,7 @@ class TestDBSavesHandlerPlatformFiltering:
             user_id=admin_user.id,
             rom_id=rom.id,
             file_name="shared.sav",
+            emulator="test_emu",
             slot="Slot A",
         )
         assert found is not None
@@ -174,16 +189,73 @@ class TestDBSavesHandlerPlatformFiltering:
                 user_id=admin_user.id,
                 rom_id=rom.id,
                 file_name="shared.sav",
+                emulator="test_emu",
                 slot="Slot A",
             )
             is None
         )
 
         found = db_save_handler.get_save_by_filename(
-            user_id=admin_user.id, rom_id=rom.id, file_name="shared.sav", slot=None
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            file_name="shared.sav",
+            emulator="test_emu",
+            slot=None,
         )
         assert found is not None
         assert found.id == slotless.id
+
+    def test_get_save_by_filename_ignores_another_emulators_save(
+        self, admin_user: User, rom: Rom
+    ):
+        mgba = make_save(
+            rom, admin_user, "shared.sav", emulator="mgba", file_size_bytes=100
+        )
+
+        assert (
+            db_save_handler.get_save_by_filename(
+                user_id=admin_user.id,
+                rom_id=rom.id,
+                file_name="shared.sav",
+                emulator="snes9x",
+            )
+            is None
+        )
+
+        found = db_save_handler.get_save_by_filename(
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            file_name="shared.sav",
+            emulator="mgba",
+        )
+        assert found is not None
+        assert found.id == mgba.id
+
+    def test_get_save_by_filename_without_emulator_prefers_unfiled_save(
+        self, admin_user: User, rom: Rom
+    ):
+        mgba = make_save(
+            rom, admin_user, "shared.sav", emulator="mgba", file_size_bytes=100
+        )
+
+        def lookup() -> Save | None:
+            return db_save_handler.get_save_by_filename(
+                user_id=admin_user.id,
+                rom_id=rom.id,
+                file_name="shared.sav",
+                emulator=None,
+            )
+
+        found = lookup()
+        assert found is not None
+        assert found.id == mgba.id
+
+        unfiled = make_save(
+            rom, admin_user, "shared.sav", emulator=None, file_size_bytes=100
+        )
+        found = lookup()
+        assert found is not None
+        assert found.id == unfiled.id
 
     def test_platform_filtering_with_different_emulators(
         self, admin_user: User, platform: Platform, rom: Rom
@@ -208,7 +280,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
         # Filter by platform should return both saves regardless of emulator
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, platform_id=platform.id
+            user_id=admin_user.id, platform_id=platform.id, visibility=UNRESTRICTED
         )
 
         assert len(saves) == 2
@@ -227,7 +299,7 @@ class TestDBSavesHandlerPlatformFiltering:
         assert retrieved_save.file_name == "test_save.sav"
 
         # Verify the save is associated with the correct platform through ROM
-        assert retrieved_save.rom.platform_id == platform.id
+        assert retrieved_save.attached_rom.platform_id == platform.id
 
 
 class TestDBSavesHandlerSlotFiltering:
@@ -258,13 +330,19 @@ class TestDBSavesHandlerSlotFiltering:
         )
 
         slot_a_saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot="Slot A"
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="Slot A",
+            visibility=UNRESTRICTED,
         )
         assert len(slot_a_saves) == 2
         assert all(s.slot == "Slot A" for s in slot_a_saves)
 
         slot_b_saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot="Slot B"
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="Slot B",
+            visibility=UNRESTRICTED,
         )
         assert len(slot_b_saves) == 1
         assert slot_b_saves[0].slot == "Slot B"
@@ -289,15 +367,171 @@ class TestDBSavesHandlerSlotFiltering:
             )
 
         [found] = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot=slot
+            user_id=admin_user.id, rom_ids=[rom.id], slot=slot, visibility=UNRESTRICTED
         )
         assert found.slot == slot
 
         db_save_handler.prune_slot(
             user_id=admin_user.id, rom_id=rom.id, slot=slot, keep=0
         )
-        [kept] = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        [kept] = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
         assert kept.slot == sibling
+
+    def _lineage_versions(self, admin_user: User, rom: Rom, **overrides: Any) -> None:
+        for index, (file_name, emulator) in enumerate(
+            [
+                ("old.srm", "snes9x"),
+                ("new.SRM", "snes9x"),
+                ("clock.rtc", "snes9x"),
+                ("other.srm", "bsnes"),
+            ]
+        ):
+            make_save(
+                rom,
+                admin_user,
+                file_name,
+                emulator=emulator,
+                file_size_bytes=100,
+                slot="autosave",
+                content_hash=f"lineage_{index}",
+                **overrides,
+            )
+
+    def test_a_prune_can_be_scoped_to_a_lineage(self, admin_user: User, rom: Rom):
+        self._lineage_versions(admin_user, rom)
+
+        db_save_handler.prune_slot(
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            slot="autosave",
+            keep=1,
+            lineage=SaveLineage("snes9x", "srm"),
+        )
+
+        kept = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        assert {save.file_name for save in kept} == {
+            "new.SRM",
+            "clock.rtc",
+            "other.srm",
+        }
+
+    def test_lineage_heads_are_the_newest_on_disk_version_per_emulator(
+        self, admin_user: User, rom: Rom
+    ):
+        self._lineage_versions(admin_user, rom)
+        make_save(
+            rom,
+            admin_user,
+            "gone.srm",
+            emulator="snes9x",
+            slot="autosave",
+            missing_from_fs=True,
+        )
+        make_save(rom, admin_user, "named.srm", emulator="snes9x", slot="speedrun")
+
+        heads = db_save_handler.get_lineage_heads(
+            user_id=admin_user.id, slot="autosave", file_extension="srm"
+        )
+        head = db_save_handler.get_lineage_head(
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            slot="autosave",
+            lineages=[SaveLineage("snes9x", "srm")],
+        )
+
+        assert sorted(save.file_name for save in heads) == ["new.SRM", "other.srm"]
+        assert head is not None and head.file_name == "new.SRM"
+
+    def test_a_lineage_head_is_the_newest_across_lineages(
+        self, admin_user: User, rom: Rom
+    ):
+        self._lineage_versions(admin_user, rom)
+        make_save(
+            rom,
+            admin_user,
+            "unfiled.srm",
+            emulator=None,
+            slot="autosave",
+            updated_at=datetime(2030, 1, 1, tzinfo=UTC),
+        )
+
+        def head(*lineages: SaveLineage) -> str | None:
+            save = db_save_handler.get_lineage_head(
+                user_id=admin_user.id,
+                rom_id=rom.id,
+                slot="autosave",
+                lineages=lineages,
+            )
+            return save.file_name if save else None
+
+        assert head(SaveLineage("snes9x", "srm"), SaveLineage(None, "srm")) == (
+            "unfiled.srm"
+        )
+        assert (
+            head(SaveLineage("snes9x", "srm"), SaveLineage("bsnes", "srm"))
+            == "other.srm"
+        )
+        assert head(SaveLineage(None, "rtc")) is None
+        assert head() is None
+
+    def test_get_saves_filters_on_a_set_of_lineages(self, admin_user: User, rom: Rom):
+        self._lineage_versions(admin_user, rom)
+        make_save(rom, admin_user, "unfiled.srm", emulator=None, slot="autosave")
+
+        def names(*lineages: SaveLineage) -> set[str]:
+            saves = db_save_handler.get_saves(
+                user_id=admin_user.id,
+                rom_ids=[rom.id],
+                lineages=lineages,
+                visibility=UNRESTRICTED,
+            )
+            return {save.file_name for save in saves}
+
+        assert names(SaveLineage("bsnes", "srm"), SaveLineage(None, "srm")) == {
+            "other.srm",
+            "unfiled.srm",
+        }
+        assert names(SaveLineage("snes9x", "rtc"), SaveLineage("bsnes", "srm")) == {
+            "clock.rtc",
+            "other.srm",
+        }
+        assert names(SaveLineage(None, "srm")) == {"unfiled.srm"}
+        assert names() == set()
+
+    def test_get_saves_at_paths_matches_any_listed_folder(
+        self, admin_user: User, rom: Rom
+    ):
+        for file_path in ("saves/snes9x", "saves/bsnes", "saves/other"):
+            make_save(rom, admin_user, "game.srm", file_path=file_path)
+        make_save(rom, admin_user, "else.srm", file_path="saves/snes9x")
+
+        saves = db_save_handler.get_saves_at_paths(
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            file_paths=["saves/snes9x", "saves/bsnes"],
+            file_name="game.srm",
+        )
+
+        assert sorted(save.file_path for save in saves) == [
+            "saves/bsnes",
+            "saves/snes9x",
+        ]
+
+    def test_get_saves_at_paths_ignores_case(self, admin_user: User, rom: Rom):
+        make_save(rom, admin_user, "Game (Disc 1).srm", file_path="saves/snes9x")
+
+        saves = db_save_handler.get_saves_at_paths(
+            user_id=admin_user.id,
+            rom_id=rom.id,
+            file_paths=["saves/snes9x"],
+            file_name="game (disc 1).srm",
+        )
+
+        assert [save.file_name for save in saves] == ["Game (Disc 1).srm"]
 
     def test_get_saves_with_null_slot_filter(self, admin_user: User, rom: Rom):
         make_save(
@@ -317,8 +551,27 @@ class TestDBSavesHandlerSlotFiltering:
             slot=None,
         )
 
-        all_saves = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        all_saves = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
         assert len(all_saves) >= 2
+
+    def test_get_saves_with_unslotted_widens_the_slot_filter(
+        self, admin_user: User, rom: Rom
+    ):
+        make_save(rom, admin_user, "autosave.srm", slot="autosave")
+        make_save(rom, admin_user, "named.srm", slot="Main")
+        make_save(rom, admin_user, "unslotted.srm", slot=None)
+
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="autosave",
+            with_unslotted=True,
+            visibility=UNRESTRICTED,
+        )
+
+        assert {save.file_name for save in saves} == {"autosave.srm", "unslotted.srm"}
 
     def test_get_saves_order_by(self, admin_user: User, rom: Rom):
         from datetime import datetime, timedelta, timezone
@@ -354,6 +607,7 @@ class TestDBSavesHandlerSlotFiltering:
             rom_ids=[rom.id],
             slot="order_test",
             order_by="updated_at",
+            visibility=UNRESTRICTED,
         )
 
         assert len(ordered_saves_desc) == 2
@@ -366,11 +620,41 @@ class TestDBSavesHandlerSlotFiltering:
             slot="order_test",
             order_by="updated_at",
             order_dir="asc",
+            visibility=UNRESTRICTED,
         )
 
         assert len(ordered_saves_asc) == 2
         assert ordered_saves_asc[0].id == created1.id
         assert ordered_saves_asc[1].id == created2.id
+
+
+class TestDBSavesHandlerPromoteToSlotHead:
+    def test_outranks_a_head_from_the_same_second(self, admin_user: User, rom: Rom):
+        same_second = datetime.now(UTC).replace(microsecond=0)
+        older = make_save(rom, admin_user, "older.sav", slot="slot1")
+        head = make_save(rom, admin_user, "head.sav", slot="slot1")
+        db_save_handler.update_save(older.id, {"updated_at": same_second})
+        db_save_handler.update_save(head.id, {"updated_at": same_second})
+
+        promoted = db_save_handler.promote_to_slot_head(older)
+
+        assert to_utc(promoted.updated_at) > same_second
+        assert db_save_handler.get_save_ids(
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="slot1",
+            order_by="updated_at",
+            visibility=UNRESTRICTED,
+        ) == [older.id, head.id]
+
+    def test_leaves_the_head_as_is(self, admin_user: User, rom: Rom):
+        head = make_save(rom, admin_user, "head.sav", slot="slot1")
+        written_at = datetime(2024, 1, 1, tzinfo=UTC)
+        head = db_save_handler.update_save(head.id, {"updated_at": written_at})
+
+        promoted = db_save_handler.promote_to_slot_head(head)
+
+        assert to_utc(promoted.updated_at) == written_at
 
 
 class TestDBSavesHandlerGetSaveByContentHash:
@@ -498,7 +782,9 @@ class TestDBSavesHandlerSlotNotNullFilter:
             slot=None,
         )
 
-        saves = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
 
         names = {s.file_name for s in saves}
         assert "slotted.sav" in names
@@ -523,7 +809,10 @@ class TestDBSavesHandlerSlotNotNullFilter:
         )
 
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot_not_null=True
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot_not_null=True,
+            visibility=UNRESTRICTED,
         )
 
         names = {s.file_name for s in saves}
@@ -556,7 +845,11 @@ class TestDBSavesHandlerSlotNotNullFilter:
         )
 
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot="A", slot_not_null=True
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot="A",
+            slot_not_null=True,
+            visibility=UNRESTRICTED,
         )
 
         assert len(saves) == 1
@@ -783,7 +1076,9 @@ class TestGetSavesRomIdsScope:
     def test_scopes_to_listed_roms(
         self, admin_user: User, rom: Rom, save: Save, second_save: Save
     ):
-        saves = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
 
         assert [s.id for s in saves] == [save.id]
 
@@ -796,16 +1091,25 @@ class TestGetSavesRomIdsScope:
         second_save: Save,
     ):
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id, second_rom.id]
+            user_id=admin_user.id,
+            rom_ids=[rom.id, second_rom.id],
+            visibility=UNRESTRICTED,
         )
 
         assert {s.id for s in saves} == {save.id, second_save.id}
 
     def test_empty_scope_returns_nothing(self, admin_user: User, save: Save):
-        assert db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[]) == []
+        assert (
+            db_save_handler.get_saves(
+                user_id=admin_user.id, rom_ids=[], visibility=UNRESTRICTED
+            )
+            == []
+        )
 
     def test_omitted_scope_returns_everything(self, admin_user: User, save: Save):
-        saves = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=None)
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=None, visibility=UNRESTRICTED
+        )
 
         assert save.id in [s.id for s in saves]
 
@@ -813,7 +1117,10 @@ class TestGetSavesRomIdsScope:
         self, admin_user: User, rom: Rom, save: Save, archival_save: Save
     ):
         saves = db_save_handler.get_saves(
-            user_id=admin_user.id, rom_ids=[rom.id], slot_not_null=True
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            slot_not_null=True,
+            visibility=UNRESTRICTED,
         )
 
         assert [s.id for s in saves] == [save.id]
@@ -895,7 +1202,14 @@ class TestDBSavesHandlerRecordsLostVersions:
             )
         [unhashed] = raised.value.versions
         assert unhashed.file_name == "v0.sav"
-        assert len(db_save_handler.get_saves(user_id=admin_user.id)) == 3
+        assert (
+            len(
+                db_save_handler.get_saves(
+                    user_id=admin_user.id, visibility=UNRESTRICTED
+                )
+            )
+            == 3
+        )
 
         db_save_handler.prune_slot(
             user_id=admin_user.id,
@@ -992,7 +1306,9 @@ class TestDBSavesHandlerRecordsLostVersions:
             event.remove(sync_engine, "before_execute", fail_the_delete)
 
         assert self._lost(admin_user, rom) == {"autosave": []}
-        assert db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        assert db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
 
     def test_a_loss_the_first_read_missed_is_still_recorded(
         self, admin_user: User, rom: Rom
@@ -1047,7 +1363,7 @@ class TestDBSavesHandlerRecordsLostVersions:
         remaining = {
             save.content_hash
             for save in db_save_handler.get_saves(
-                user_id=admin_user.id, rom_ids=[rom.id]
+                user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
             )
         }
         lost = {h for hashes in self._lost(admin_user, rom).values() for h in hashes}
@@ -1060,7 +1376,7 @@ class TestDBSavesHandlerRecordsLostVersions:
         """A second checkout per removal would starve the pool under load."""
         save = self._add(admin_user, rom, "pooled", "autosave", "pooled")
         checked_out: dict[str, int] = {}
-        deleted_assets = saves_handler_module._deleted_assets
+        deleted_assets = db_deleted_asset_handler
         ensure, record = deleted_assets.ensure_record, deleted_assets.record_deletions
 
         def spy(name: str, wrapped: Callable[..., Any]) -> Callable[..., Any]:
@@ -1122,7 +1438,9 @@ class TestDBSavesHandlerRecordsLostVersions:
 
         db_save_handler.rehash_save(save.id, "entries_md5", replacing="raw_md5")
 
-        [kept] = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        [kept] = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
         assert kept.content_hash == "entries_md5"
         assert to_utc(kept.updated_at) == written
 
@@ -1134,7 +1452,9 @@ class TestDBSavesHandlerRecordsLostVersions:
         assert not db_save_handler.rehash_save(
             save.id, "entries_md5", replacing="read_before"
         )
-        [kept] = db_save_handler.get_saves(user_id=admin_user.id, rom_ids=[rom.id])
+        [kept] = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
         assert kept.content_hash == "newer"
 
     @pytest.mark.parametrize(
@@ -1152,8 +1472,7 @@ class TestDBSavesHandlerRecordsLostVersions:
         assert not any(self._lost(admin_user, rom).values())
 
 
-BACKEND_ROOT = Path(__file__).parents[3]
-SAVES_HANDLER = BACKEND_ROOT / "handler" / "database" / "saves_handler.py"
+SAVES_HANDLER = Path("handler", "database", "saves_handler.py")
 
 
 def _writes_save_rows(node: ast.Call) -> bool:
@@ -1167,14 +1486,23 @@ def _writes_save_rows(node: ast.Call) -> bool:
     return isinstance(func, ast.Attribute) and "query(Save)" in ast.unparse(func.value)
 
 
+def test_new_bytes_leave_the_identity_hash_unknown(admin_user: User, rom: Rom):
+    save = make_save(rom, admin_user, "game.sav", content_hash="old")
+    db_save_handler.update_save(save.id, {"identity_hash": "old-identity"})
+
+    relabelled = db_save_handler.update_save(save.id, {"emulator": "mgba"})
+    rewritten = db_save_handler.update_save(save.id, {"content_hash": "new"})
+
+    assert relabelled.identity_hash == "old-identity"
+    assert rewritten.identity_hash is None
+
+
 def test_only_the_saves_handler_writes_save_rows():
     """The handler records every version leaving a slot, so nothing may go around it."""
     offenders = []
-    for path in BACKEND_ROOT.rglob("*.py"):
-        relative = path.relative_to(BACKEND_ROOT)
-        if relative.parts[0] in {"tests", "alembic"} or path == SAVES_HANDLER:
+    for relative, tree in app_sources():
+        if relative == SAVES_HANDLER:
             continue
-        tree = ast.parse(path.read_text(), filename=str(path))
         offenders += [
             f"{relative}:{node.lineno}"
             for node in ast.walk(tree)

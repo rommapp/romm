@@ -1,11 +1,13 @@
 import asyncio
+import os
+import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final
 
 import socketio
 
 from config import REDIS_URL, SESSION_MAX_AGE_SECONDS
-from handler.redis_handler import as_text, async_cache
+from handler.redis_handler import REDIS_CLIENT_OPTIONS, as_text, async_cache
 from logger.logger import log
 from utils import json_module
 
@@ -15,10 +17,28 @@ if TYPE_CHECKING:
 # Where a socket's own session records the login session that opened it.
 LOGIN_SESSION_ID_KEY: Final = "login_session_id"
 DEVICES_NAMESPACE: Final = "/devices"
+# Every signed-in socket joins it, so scan events never reach anonymous sockets.
+AUTHENTICATED_ROOM: Final = "authenticated"
 
 
 def client_token_sockets_key(token_id: int) -> str:
     return f"device_token_sockets:{token_id}"
+
+
+def user_room(user_id: int) -> str:
+    """The room every socket of the user joins on connect."""
+    return f"user:{user_id}"
+
+
+async def emit_to_rooms(
+    emitter: socketio.AsyncServer | socketio.AsyncRedisManager,
+    event: str,
+    payload: Any,
+    rooms: list[str],
+) -> None:
+    # An empty `to` would broadcast to every socket.
+    if rooms:
+        await emitter.emit(event, payload, to=rooms)
 
 
 class SocketHandler:
@@ -30,7 +50,9 @@ class SocketHandler:
             json=json_module,
             logger=False,
             engineio_logger=False,
-            client_manager=socketio.AsyncRedisManager(REDIS_URL, channel=channel),
+            client_manager=socketio.AsyncRedisManager(
+                REDIS_URL, channel=channel, redis_options=REDIS_CLIENT_OPTIONS
+            ),
             ping_timeout=60,
             ping_interval=25,
             max_http_buffer_size=1e6,  # 1MB
@@ -53,6 +75,11 @@ class SocketHandler:
 
         return register
 
+    def renew_host_id(self) -> None:
+        """Give a forked process its own pub/sub host ID."""
+        # A manager ignores messages stamped with its own host ID.
+        self.socket_server.manager.host_id = uuid.uuid4().hex
+
     def _login_session_sockets_key(self, session_id: str) -> str:
         # Per channel, since a sid only means something to the server that issued it.
         return f"session_sockets:{self.channel}:{session_id}"
@@ -65,7 +92,11 @@ class SocketHandler:
         if self._write_manager is None or self._write_manager_loop is not loop:
             # Only a manager attached to a server inherits its JSON encoder.
             self._write_manager = socketio.AsyncRedisManager(
-                REDIS_URL, channel=self.channel, write_only=True, json=json_module
+                REDIS_URL,
+                channel=self.channel,
+                write_only=True,
+                json=json_module,
+                redis_options=REDIS_CLIENT_OPTIONS,
             )
             self._write_manager_loop = loop
         return self._write_manager
@@ -75,7 +106,7 @@ class SocketHandler:
     ) -> None:
         """Push an event to every open tab of one user, logging a failure."""
         try:
-            await self.write_manager().emit(event, payload, room=f"user:{user_id}")
+            await self.write_manager().emit(event, payload, room=user_room(user_id))
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
 
@@ -196,6 +227,15 @@ socket_handler = SocketHandler(path="/ws/socket.io")
 # Netplay clients may be anonymous guests and name their own rooms, so they must
 # not share a channel where `user:{id}` and `admin` rooms are addressed.
 netplay_socket_handler = SocketHandler(path="/netplay/socket.io", channel="netplay")
+
+
+def _renew_host_ids() -> None:
+    socket_handler.renew_host_id()
+    netplay_socket_handler.renew_host_id()
+
+
+# Gunicorn preloads the app, so every worker is forked with these managers.
+os.register_at_fork(after_in_child=_renew_host_ids)
 
 
 async def close_login_session_sockets(session_ids: Iterable[str]) -> None:

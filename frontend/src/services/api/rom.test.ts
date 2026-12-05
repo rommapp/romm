@@ -1,4 +1,3 @@
-import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import romApi, { type UpdateRom } from "@/services/api/rom";
 import storeUpload from "@/stores/upload";
@@ -19,7 +18,7 @@ vi.mock("@/services/socket", () => ({
 /** The FormData `updateRom` put on the wire. */
 async function sentFields(rom: UpdateRom): Promise<FormData> {
   await romApi.updateRom({ rom });
-  return put.mock.calls[0][1] as FormData;
+  return put.mock.calls[0]![1] as FormData;
 }
 
 function buildRom(overrides: Partial<UpdateRom> = {}): UpdateRom {
@@ -81,7 +80,6 @@ describe("updateRom", () => {
 
 describe("romApi.uploadRoms", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
     post.mockReset();
     put.mockReset();
     post.mockResolvedValue({ data: { upload_id: "u-1" } });
@@ -96,7 +94,7 @@ describe("romApi.uploadRoms", () => {
       filesToUpload: [new File(["abc"], "fix.ips")],
     });
 
-    expect(results[0].status).toBe("fulfilled");
+    expect(results[0]?.status).toBe("fulfilled");
     expect(startCall().headers).toMatchObject({
       "X-Upload-Platform": "3",
       "X-Upload-Filename": "fix.ips",
@@ -171,7 +169,7 @@ describe("romApi.uploadRoms", () => {
       filesToUpload: [new File([], "empty.nsp")],
     });
 
-    expect(results[0].status).toBe("fulfilled");
+    expect(results[0]?.status).toBe("fulfilled");
     expect(startCall().headers).toMatchObject({
       "X-Upload-Total-Size": "0",
       "X-Upload-Total-Chunks": "0",
@@ -182,7 +180,7 @@ describe("romApi.uploadRoms", () => {
       null,
       expect.anything(),
     );
-    expect(storeUpload().files[0].finished).toBe(true);
+    expect(storeUpload().files[0]?.finished).toBe(true);
   });
 });
 
@@ -196,7 +194,7 @@ describe("getRoms game-length range", () => {
     params: Parameters<typeof romApi.getRoms>[0],
   ): Promise<Record<string, unknown>> {
     await romApi.getRoms(params);
-    return get.mock.calls[0][1].params as Record<string, unknown>;
+    return get.mock.calls[0]![1].params as Record<string, unknown>;
   }
 
   it("sends both bounds in seconds", async () => {
@@ -214,5 +212,45 @@ describe("getRoms game-length range", () => {
 
     expect(params).not.toHaveProperty("hltb_main_story_min");
     expect(params.hltb_main_story_max).toBe(36000);
+  });
+});
+
+describe("getRoms platform logic", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+  });
+
+  it("sends an exclusion with its platforms", async () => {
+    await romApi.getRoms({ platformIds: [2], platformsLogic: "none" });
+
+    expect(get.mock.calls[0]![1].params.platforms_logic).toBe("none");
+  });
+
+  it("leaves the logic out without platforms or for an inclusion", async () => {
+    await romApi.getRoms({ platformsLogic: "none" });
+    await romApi.getRoms({ platformIds: [2], platformsLogic: "any" });
+
+    expect(get.mock.calls[0]![1].params.platforms_logic).toBeUndefined();
+    expect(get.mock.calls[1]![1].params.platforms_logic).toBeUndefined();
+  });
+});
+
+describe("getRoms by id", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+  });
+
+  it("sends the ids in order", async () => {
+    await romApi.getRoms({ romIds: [5, 3, 9] });
+
+    expect(get.mock.calls[0]![1].params.rom_ids).toEqual([5, 3, 9]);
+  });
+
+  it("leaves rom_ids out of a paged request", async () => {
+    await romApi.getRoms({ offset: 72 });
+
+    expect(get.mock.calls[0]![1].params.rom_ids).toBeUndefined();
   });
 });

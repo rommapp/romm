@@ -8,6 +8,7 @@ import pytest
 from adapters.services.libretro_thumbnails import LibretroThumbnailsService
 from adapters.services.libretro_thumbnails_types import LibretroArtType
 from config.config_manager import MetadataMediaType
+from handler.fixture_store import MAME_TABLE
 from handler.metadata.libretro_handler import (
     LIBRETRO_PLATFORM_LIST,
     LibretroHandler,
@@ -24,6 +25,11 @@ PSX_LISTING = [
     "Final Fantasy VII (Europe).png",
     "Metal Gear Solid (USA).png",
     "Sonic _ Knuckles Collection (USA).png",
+]
+
+NAOMI_LISTING = [
+    "Marvel Vs. Capcom 2_ New Age of Heroes (Export, Korea, Rev A).png",
+    "mvsc2.png",
 ]
 
 
@@ -80,45 +86,41 @@ def test_platform_list_uses_ups_keys():
 # ---------------------------------------------------------------------------
 
 
-def test_find_matching_art_exact_case_insensitive(handler: LibretroHandler):
+def test_match_art_name_exact_case_insensitive(handler: LibretroHandler):
     # The match should prefer the exact case-insensitive filename (region tag
     # included), so a PAL ROM lands on the (Europe) artwork.
-    result = handler._find_matching_art(
-        "Castlevania - Symphony of the Night (Europe).iso", PSX_LISTING
+    result = handler._match_art_name(
+        "Castlevania - Symphony of the Night (Europe)", PSX_LISTING
     )
     assert result == "Castlevania - Symphony of the Night (Europe).png"
 
 
-def test_find_matching_art_different_case(handler: LibretroHandler):
-    result = handler._find_matching_art(
-        "CASTLEVANIA - SYMPHONY OF THE NIGHT (USA).bin", PSX_LISTING
+def test_match_art_name_different_case(handler: LibretroHandler):
+    result = handler._match_art_name(
+        "CASTLEVANIA - SYMPHONY OF THE NIGHT (USA)", PSX_LISTING
     )
     assert result == "Castlevania - Symphony of the Night (USA).png"
 
 
-def test_find_matching_art_ampersand_normalized(handler: LibretroHandler):
+def test_match_art_name_ampersand_normalized(handler: LibretroHandler):
     # Libretro filenames replace `&` with `_`; ROM filename uses `&`.
-    result = handler._find_matching_art(
-        "Sonic & Knuckles Collection (USA).iso", PSX_LISTING
-    )
+    result = handler._match_art_name("Sonic & Knuckles Collection (USA)", PSX_LISTING)
     assert result == "Sonic _ Knuckles Collection (USA).png"
 
 
-def test_find_matching_art_fuzzy_fallback(handler: LibretroHandler):
+def test_match_art_name_fuzzy_fallback(handler: LibretroHandler):
     # No exact match, since the ROM has an extra `(Rev 1)` tag that libretro doesn't
     # index. Fuzzy fallback strips tags from both sides; the Europe variant
     # is the first tag-stripped candidate and wins.
-    result = handler._find_matching_art(
-        "Castlevania - Symphony of the Night (Europe) (Rev 1).iso", PSX_LISTING
+    result = handler._match_art_name(
+        "Castlevania - Symphony of the Night (Europe) (Rev 1)", PSX_LISTING
     )
     assert result is not None
     assert result.startswith("Castlevania - Symphony of the Night")
 
 
-def test_find_matching_art_no_match(handler: LibretroHandler):
-    result = handler._find_matching_art(
-        "Completely Made Up Game Title XYZ.iso", PSX_LISTING
-    )
+def test_match_art_name_no_match(handler: LibretroHandler):
+    result = handler._match_art_name("Completely Made Up Game Title XYZ", PSX_LISTING)
     assert result is None
 
 
@@ -172,7 +174,7 @@ async def test_get_rom_matched_returns_cover_url(handler: LibretroHandler):
 async def test_get_rom_fetches_extra_art_when_preferred(handler: LibretroHandler):
     """SCREENSHOT/TITLE_SCREEN/LOGO in SCAN_MEDIA trigger the corresponding
     Named_Snaps/Named_Titles/Named_Logos fetches; matches land in
-    url_screenshots so the scan_handler artwork loop can pick them up."""
+    url_screenshots so the scan's artwork merge can pick them up."""
     with (
         patch.object(
             handler.service,
@@ -239,6 +241,48 @@ def test_libretro_id_for_distinguishes_regions():
 
 
 @pytest.mark.asyncio
+async def test_get_rom_matches_a_mame_shortname_by_its_full_title(
+    handler: LibretroHandler,
+):
+    entry = {
+        "description": "Marvel Vs. Capcom 2: New Age of Heroes (Export, Korea, Rev A)"
+    }
+    with (
+        patch.object(
+            handler.service, "fetch_listing", AsyncMock(return_value=NAOMI_LISTING)
+        ),
+        patch(
+            "handler.metadata.libretro_handler.get_preferred_media_types",
+            return_value=[],
+        ),
+        patch(
+            "handler.metadata.base_handler.fixture_get", return_value=entry
+        ) as mock_get,
+    ):
+        result = await handler.get_rom("mvsc2.zip", "naomi")
+
+    mock_get.assert_called_once_with(MAME_TABLE, "mvsc2")
+    assert result["libretro_id"] == libretro_id_for(NAOMI_LISTING[0])
+
+
+@pytest.mark.asyncio
+async def test_get_rom_skips_the_mame_lookup_off_arcade(handler: LibretroHandler):
+    with (
+        patch.object(
+            handler.service, "fetch_listing", AsyncMock(return_value=PSX_LISTING)
+        ),
+        patch(
+            "handler.metadata.libretro_handler.get_preferred_media_types",
+            return_value=[],
+        ),
+        patch("handler.metadata.base_handler.fixture_get") as mock_get,
+    ):
+        await handler.get_rom("Final Fantasy VII (USA).bin", "psx")
+
+    mock_get.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_get_rom_no_match_returns_empty(handler: LibretroHandler):
     with patch.object(
         handler.service,
@@ -295,3 +339,44 @@ def test_art_type_values():
 def test_is_enabled_always_true():
     # No API key required; this is a public server.
     assert LibretroHandler.is_enabled() is True
+
+
+@pytest.mark.asyncio
+async def test_an_empty_extra_listing_adds_no_screenshot(handler: LibretroHandler):
+    async def listing(_system: str, art_type: LibretroArtType) -> list[str]:
+        return PSX_LISTING if art_type == LibretroArtType.BOX_ART else []
+
+    with (
+        patch.object(handler.service, "fetch_listing", side_effect=listing),
+        patch(
+            "handler.metadata.libretro_handler.get_preferred_media_types",
+            return_value=[MetadataMediaType.SCREENSHOT],
+        ),
+    ):
+        result = await handler.get_rom(
+            "Castlevania - Symphony of the Night (Europe).iso", "psx"
+        )
+
+    assert "url_screenshots" not in result
+    assert "Named_Boxarts" in result.get("url_cover", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("head", "healthy"),
+    [
+        (AsyncMock(return_value=True), True),
+        (AsyncMock(return_value=False), False),
+        (AsyncMock(side_effect=RuntimeError("no session")), False),
+    ],
+    ids=["reachable", "unreachable", "error"],
+)
+async def test_heartbeat_follows_the_server(
+    handler: LibretroHandler, head: AsyncMock, healthy: bool
+):
+    with patch.object(handler.service, "head", head):
+        assert await handler.heartbeat() is healthy
+
+
+def test_no_listing_has_no_fuzzy_match(handler: LibretroHandler):
+    assert handler._find_fuzzy_match("Castlevania", []) is None

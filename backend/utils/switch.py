@@ -2,6 +2,7 @@
 update or DLC id, and mapping a content type to a file category."""
 
 import re
+from pathlib import PurePath
 from typing import Final
 
 from models.rom import RomFileCategory, RomIdentity, SaveTargetLayout
@@ -14,9 +15,19 @@ CONTENT_TYPE_CATEGORIES: Final[dict[str, RomFileCategory]] = {
     "addon": RomFileCategory.DLC,
 }
 
+# The folders an extracted title unpacks into. Sigil reads a Switch title id only
+# from an NSP or XCI container, so no file under them can yield one.
+EXTRACTED_DIR_NAMES: Final = frozenset({"exefs", "romfs"})
+
 TITLE_ID_REGEX: Final = re.compile(r"[0-9A-Fa-f]{16}")
 # An already-embedded id, e.g. [0100F4700B2E0000].
 TITLE_ID_BRACKET_REGEX: Final = re.compile(rf"\[{TITLE_ID_REGEX.pattern}\]")
+
+
+def is_extracted_content(rel_path: PurePath) -> bool:
+    """Whether a file, relative to its ROM folder, sits in an extracted title's
+    exefs or romfs folder."""
+    return any(part.lower() in EXTRACTED_DIR_NAMES for part in rel_path.parts[:-1])
 
 
 def derive_base_title_id(title_id: str) -> str | None:
@@ -49,7 +60,7 @@ def normalize_identity(is_switch: bool, identity: RomIdentity) -> RomIdentity:
     """
     title_id = identity.title_id
     derived = derive_base_title_id(title_id) if is_switch and title_id else None
-    if derived is None or derived == title_id:
+    if derived is None or (derived == title_id and identity.save_target):
         return identity
 
     # Switch saves are keyed by the base title id itself.

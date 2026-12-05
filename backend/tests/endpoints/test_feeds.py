@@ -1,10 +1,18 @@
-from fastapi import status
-from fastapi.testclient import TestClient
-from tests.factories import make_rom
+import importlib
+from pathlib import Path
 
+import pytest
+from fastapi import FastAPI, status
+from fastapi.testclient import TestClient
+from tests.factories import make_pkg_header, make_rom
+from tests.timezones import local_timezone
+
+from endpoints.feeds import format_release_date
 from handler.database import db_platform_handler, db_rom_handler
+from handler.filesystem import fs_rom_handler
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
+from models.user import User
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 
@@ -72,7 +80,7 @@ def test_webrcade_feed_skips_roms_without_a_file(
     assert [item["title"] for item in items] == [rom.name]
 
 
-def test_tinfoil_feed(client: TestClient, platform: Platform, rom: Rom):
+def _make_switch_rom(platform: Platform, rom: Rom, file_name: str) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "Nintendo Switch", "slug": UPS.SWITCH, "fs_slug": UPS.SWITCH},
@@ -95,19 +103,84 @@ def test_tinfoil_feed(client: TestClient, platform: Platform, rom: Rom):
     db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
-            file_name="Test Switch.nsp",
+            file_name=file_name,
             file_path=rom.fs_path,
             file_size_bytes=456,
             sha1_hash="beadfeed",
         )
     )
 
-    response = client.get("/api/feeds/tinfoil?slug=switch")
+
+@pytest.mark.parametrize("file_name", ["Test Switch.nsp", "Test Switch.NSP"])
+def test_tinfoil_feed(
+    client: TestClient, access_token: str, platform: Platform, rom: Rom, file_name: str
+):
+    _make_switch_rom(platform, rom, file_name)
+
+    response = client.get(
+        "/api/feeds/tinfoil?slug=switch",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
     assert response.status_code == status.HTTP_200_OK
 
     body = response.json()
     assert len(body["files"]) == 1
     assert body["files"][0]["size"] > 0
+
+
+def test_tinfoil_feed_accepts_basic_auth(
+    client: TestClient, viewer_user: User, platform: Platform, rom: Rom
+):
+    _make_switch_rom(platform, rom, "Test Switch.nsp")
+
+    # Tinfoil sends the shop's username and password as HTTP Basic credentials.
+    response = client.get(
+        "/api/feeds/tinfoil?slug=switch",
+        auth=(viewer_user.username, "test_viewer_password"),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.json()["files"]) == 1
+
+
+def test_tinfoil_feed_requires_auth(client: TestClient, platform: Platform, rom: Rom):
+    _make_switch_rom(platform, rom, "Test Switch.nsp")
+
+    response = client.get("/api/feeds/tinfoil?slug=switch")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.fixture
+def feeds_without_download_auth(monkeypatch: pytest.MonkeyPatch):
+    """A client on a copy of the app whose feeds were registered with download auth disabled."""
+    from main import app, lifespan
+
+    import config
+    import endpoints.feeds
+
+    # The flag picks each route's scopes at import, so the router is rebuilt.
+    monkeypatch.setattr(config, "DISABLE_DOWNLOAD_ENDPOINT_AUTH", True)
+    feeds = importlib.reload(endpoints.feeds)
+    open_app = FastAPI(lifespan=lifespan)
+    open_app.user_middleware = list(app.user_middleware)
+    open_app.include_router(feeds.router, prefix="/api")
+    # The rebuilt feeds match first; the rest serve the download URLs they build.
+    open_app.router.routes.extend(app.routes)
+    try:
+        with TestClient(open_app) as client:
+            yield client
+    finally:
+        monkeypatch.undo()
+        importlib.reload(endpoints.feeds)
+
+
+def test_tinfoil_feed_is_open_when_download_auth_is_disabled(
+    feeds_without_download_auth: TestClient, platform: Platform, rom: Rom
+):
+    _make_switch_rom(platform, rom, "Test Switch.nsp")
+
+    response = feeds_without_download_auth.get("/api/feeds/tinfoil?slug=switch")
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.json()["files"]) == 1
 
 
 def test_pkgi_ps3_feed(
@@ -149,6 +222,50 @@ def test_pkgi_ps3_feed(
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["content-disposition"] == "filename=pkgi_game.txt"
     assert "Test PS3" in response.text
+
+
+def test_pkgi_ps3_feed_reads_content_id_and_rap_key(
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    content_id = "UP9000-NPUA80001_00-FLOWPLAYSTATION3"
+    monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path)
+    platform = db_platform_handler.update_platform(
+        platform.id, {"name": "PlayStation 3", "slug": UPS.PS3, "fs_slug": UPS.PS3}
+    )
+    rom = make_rom(platform, "Flow", fs_extension="")
+    rom_dir = tmp_path / rom.full_path
+    rom_dir.mkdir(parents=True)
+
+    files = {
+        "Flow.pkg": make_pkg_header(content_id),
+        f"{content_id}.rap": bytes(range(16)),
+        "UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16),
+    }
+    for name, data in files.items():
+        (rom_dir / name).write_bytes(data)
+        db_rom_handler.add_rom_file(
+            RomFile(
+                rom_id=rom.id,
+                file_name=name,
+                file_path=rom.full_path,
+                file_size_bytes=len(data),
+                category=RomFileCategory.GAME,
+            )
+        )
+
+    response = client.get(
+        "/api/feeds/pkgi/ps3/game",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    (line,) = response.text.splitlines()
+    fields = line.split(",")
+    assert fields[0] == content_id
+    assert fields[4] == "000102030405060708090A0B0C0D0E0F"
 
 
 def test_pkgi_psvita_feed(
@@ -672,3 +789,9 @@ def test_pkgj_psx_games_feed(
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["content-disposition"] == "filename=pkgj_psx_games.txt"
     assert "Test PSX Game" in response.text
+
+
+def test_a_release_date_is_formatted_in_utc():
+    # Release dates are stored as UTC midnight; west of UTC that is the day before.
+    with local_timezone("America/Los_Angeles"):
+        assert format_release_date(1110758400000) == "03-14-2005"

@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { Config } from "@/stores/config";
 import type { Heartbeat } from "@/stores/heartbeat";
+import { ejsCoresFixture } from "./ejsCores.fixtures";
 import {
-  isJsDosBundle,
+  formatBytes,
+  getSupportedEJSCores,
+  hasJsDosBundle,
+  isArcadeSystem,
+  isEasyRpgEmulationSupported,
+  isEasyRpgGame,
   isJsDosEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
+  jsDosBundleFileIds,
+  languageToEmoji,
 } from "./index";
-import { makeRom } from "./rom.fixtures";
+import { detailedRomFixture, romFileFixture, romFixture } from "./rom.fixtures";
 
 function makeHeartbeat(
   emulation: Partial<Heartbeat["EMULATION"]> = {},
@@ -18,6 +26,8 @@ function makeHeartbeat(
       DISABLE_RUFFLE_RS: false,
       DISABLE_JSDOS: false,
       DISABLE_PICO8: false,
+      DISABLE_EASYRPG: false,
+      ...ejsCoresFixture(),
       ...emulation,
     },
   } as Heartbeat;
@@ -63,24 +73,51 @@ describe("isJsDosEmulationSupported", () => {
   });
 });
 
-describe("isJsDosBundle", () => {
-  const withExt = (fs_extension: string) => makeRom({ fs_extension });
-
-  it("accepts a .jsdos bundle regardless of case", () => {
-    expect(isJsDosBundle(withExt("jsdos"))).toBe(true);
-    expect(isJsDosBundle(withExt("JSDOS"))).toBe(true);
-  });
-
-  // js-dos panics with "Broken bundle" on anything that is not its own format.
-  it("rejects plain archives, bare executables and folders", () => {
-    expect(isJsDosBundle(withExt("zip"))).toBe(false);
-    expect(isJsDosBundle(withExt("exe"))).toBe(false);
-    expect(isJsDosBundle(withExt(""))).toBe(false);
+describe("hasJsDosBundle", () => {
+  it("follows the backend's bundle flag", () => {
+    expect(hasJsDosBundle(romFixture({ has_jsdos_bundle: true }))).toBe(true);
+    expect(hasJsDosBundle(romFixture({ has_jsdos_bundle: false }))).toBe(false);
   });
 
   it("rejects a missing rom", () => {
-    expect(isJsDosBundle(null)).toBe(false);
-    expect(isJsDosBundle(undefined)).toBe(false);
+    expect(hasJsDosBundle(null)).toBe(false);
+    expect(hasJsDosBundle(undefined)).toBe(false);
+  });
+});
+
+describe("jsDosBundleFileIds", () => {
+  const file = (id: number, file_name: string, is_top_level = true) =>
+    romFileFixture({ id, file_name, is_top_level });
+
+  it("picks the top-level bundle beside other files", () => {
+    const rom = detailedRomFixture({
+      files: [
+        file(1, "manual.pdf"),
+        file(2, "Game (1996).JSDOS"),
+        file(3, "extra.jsdos", false),
+      ],
+    });
+    expect(jsDosBundleFileIds(rom)).toEqual([2]);
+  });
+
+  it("returns none without a top-level bundle", () => {
+    const rom = detailedRomFixture({ files: [file(3, "extra.jsdos", false)] });
+    expect(jsDosBundleFileIds(rom)).toEqual([]);
+  });
+
+  it("skips a bundle missing from disk", () => {
+    const rom = detailedRomFixture({
+      files: [
+        romFileFixture({
+          id: 1,
+          file_name: "A.jsdos",
+          is_top_level: true,
+          missing_from_fs: true,
+        }),
+        file(2, "B.jsdos"),
+      ],
+    });
+    expect(jsDosBundleFileIds(rom)).toEqual([2]);
   });
 });
 
@@ -107,20 +144,112 @@ describe("PICO-8 support", () => {
   // thing that identifies one.
   it("accepts .p8 and .p8.png cartridges only", () => {
     expect(
-      isPico8Rom(makeRom({ fs_name: "celeste.p8", fs_extension: "p8" })),
+      isPico8Rom(romFixture({ fs_name: "celeste.p8", fs_extension: "p8" })),
     ).toBe(true);
     expect(
-      isPico8Rom(makeRom({ fs_name: "slipways.p8.png", fs_extension: "png" })),
+      isPico8Rom(
+        romFixture({ fs_name: "slipways.p8.png", fs_extension: "png" }),
+      ),
     ).toBe(true);
     expect(
-      isPico8Rom(makeRom({ fs_name: "SLIPWAYS.P8.PNG", fs_extension: "PNG" })),
+      isPico8Rom(
+        romFixture({ fs_name: "SLIPWAYS.P8.PNG", fs_extension: "PNG" }),
+      ),
     ).toBe(true);
     expect(
-      isPico8Rom(makeRom({ fs_name: "label.png", fs_extension: "png" })),
+      isPico8Rom(romFixture({ fs_name: "label.png", fs_extension: "png" })),
     ).toBe(false);
     expect(
-      isPico8Rom(makeRom({ fs_name: "game.zip", fs_extension: "zip" })),
+      isPico8Rom(romFixture({ fs_name: "game.zip", fs_extension: "zip" })),
     ).toBe(false);
     expect(isPico8Rom(null)).toBe(false);
+  });
+});
+
+describe("EasyRPG support", () => {
+  it("supports the rpg-maker platform and configured remaps", () => {
+    expect(isEasyRpgEmulationSupported("rpg-maker", makeHeartbeat())).toBe(
+      true,
+    );
+    expect(
+      isEasyRpgEmulationSupported(
+        "easyrpg",
+        makeHeartbeat(),
+        makeConfig({ easyrpg: "rpg-maker" }),
+      ),
+    ).toBe(true);
+    expect(isEasyRpgEmulationSupported("snes", makeHeartbeat())).toBe(false);
+  });
+
+  it("respects the DISABLE_EASYRPG admin toggle", () => {
+    expect(
+      isEasyRpgEmulationSupported(
+        "rpg-maker",
+        makeHeartbeat({ DISABLE_EASYRPG: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("follows the backend's game folder check", () => {
+    expect(isEasyRpgGame(romFixture({ is_easyrpg_game: true }))).toBe(true);
+    expect(isEasyRpgGame(romFixture({ is_easyrpg_game: false }))).toBe(false);
+    expect(isEasyRpgGame(null)).toBe(false);
+  });
+});
+
+describe("getSupportedEJSCores", () => {
+  const maps = ejsCoresFixture();
+
+  it("reads the platform's cores from the served map, in any case", () => {
+    expect(getSupportedEJSCores("PSX", maps)).toEqual([
+      "pcsx_rearmed",
+      "mednafen_psx_hw",
+    ]);
+  });
+
+  it("layers the nightly cores on when netplay is on", () => {
+    expect(getSupportedEJSCores("snes", maps)).toEqual(["snes9x"]);
+    expect(getSupportedEJSCores("snes", maps, true)).toEqual([
+      "snes9x",
+      "bsnes",
+    ]);
+    expect(getSupportedEJSCores("3ds", maps)).toEqual([]);
+    expect(getSupportedEJSCores("3ds", maps, true)).toEqual(["azahar"]);
+  });
+
+  it("offers no core for a platform the map leaves out", () => {
+    expect(getSupportedEJSCores("naomi", maps)).toEqual([]);
+  });
+});
+
+describe("arcade platforms", () => {
+  it("treats every arcade board as arcade hardware", () => {
+    expect(isArcadeSystem("naomi")).toBe(true);
+    expect(isArcadeSystem("model2")).toBe(true);
+    expect(isArcadeSystem("snes")).toBe(false);
+  });
+});
+
+describe("languageToEmoji", () => {
+  it("tells Brazilian from European Portuguese", () => {
+    expect(languageToEmoji("Brazilian Portuguese")).toBe("🇧🇷");
+    expect(languageToEmoji("pt-BR")).toBe("🇧🇷");
+    expect(languageToEmoji("Portuguese")).toBe("🇵🇹");
+  });
+});
+
+describe("formatBytes", () => {
+  it("formats a size in its own unit", () => {
+    expect(formatBytes(0)).toBe("0 Bytes");
+    expect(formatBytes(1023)).toBe("1023 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(1024 ** 3)).toBe("1 GB");
+  });
+
+  it("carries a size that rounds up to 1024 into the next unit", () => {
+    expect(formatBytes(1024 ** 2 - 1)).toBe("1 MB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1 GB");
+    expect(formatBytes(1024 ** 2 - 32)).toBe("1023.97 KB");
+    expect(formatBytes(1024 ** 2 - 32, 1)).toBe("1 MB");
   });
 });

@@ -5,7 +5,6 @@ launch's `activate` call sends, under `.import/<kind>/` for the broker to place.
 import asyncio
 import io
 import json
-import stat
 import time
 import zipfile
 from collections.abc import Callable
@@ -13,21 +12,16 @@ from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
 from handler.filesystem import fs_asset_handler
-from handler.streaming import broker, saves, states, webstation
+from handler.streaming import archive, broker, saves, states, webstation
 from handler.streaming.config import ResolvedContainer, emulator_labels
 from logger.logger import log
 from models.assets import Save, State
 from models.rom import Rom
-from utils.zip_cache import ensure_zipfile_writable
-
-_MANIFEST_NAME = ".broker-manifest.json"
 
 # Charged on each entry's expanded size, so a small, highly compressible
 # upload cannot inflate past the ceiling any stored save archive has.
 _MAX_EXPANDED_BYTES = broker.SAVE_FILE_MAX_BYTES
 _MAX_MEMBERS = 2000
-_READ_CHUNK = 64 * 1024
-_MAX_MANIFEST_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -59,49 +53,9 @@ def _safe_name(name: str) -> str | None:
     return "/".join(parts)
 
 
-def _utf8_zipinfo(name: str, source: zipfile.ZipInfo | None) -> zipfile.ZipInfo:
-    """A member header named `name`, keeping a copied entry's timestamp and mode."""
-    if source is None:
-        info = zipfile.ZipInfo(name, date_time=time.localtime()[:6])
-    else:
-        info = zipfile.ZipInfo(name, date_time=source.date_time)
-        # Only the permission bits, so a symlink entry lands as a regular file.
-        info.external_attr = (
-            stat.S_IFREG | stat.S_IMODE(source.external_attr >> 16)
-        ) << 16
-    info.flag_bits |= 0x800  # UTF-8 filename flag
-    info.compress_type = zipfile.ZIP_DEFLATED
-    return info
-
-
-def _read_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """An entry's bytes, inflated a chunk at a time so a size the header
-    understates fails the CRC check before it can exhaust memory."""
-    out = bytearray()
-    with zf.open(info) as f:
-        while chunk := f.read(_READ_CHUNK):
-            out += chunk
-    return bytes(out)
-
-
 def _manifest_files(zf: zipfile.ZipFile) -> dict[str, dict[str, Any]]:
     """A broker archive's manifest entries by path, empty when it has none."""
-    try:
-        info = zf.getinfo(_MANIFEST_NAME)
-    except KeyError:
-        return {}
-    if info.file_size > _MAX_MANIFEST_BYTES:
-        raise ValueError("broker manifest exceeds its size limit")
-    try:
-        manifest = json.loads(_read_member(zf, info))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return {}
-    files = manifest.get("files") if isinstance(manifest, dict) else None
-    return {
-        f["path"]: f
-        for f in (files if isinstance(files, list) else [])
-        if isinstance(f, dict) and isinstance(f.get("path"), str)
-    }
+    return archive.manifest_files(archive.read_manifest(zf))
 
 
 _Staged = dict[str, tuple[bytes, dict[str, Any], zipfile.ZipInfo | None]]
@@ -146,7 +100,7 @@ def _stage_zip(
             continue
         budget.charge(info.file_size)
         path, manifest_entry = place(name, entry)
-        staged[path] = (_read_member(zf, info), manifest_entry, info)
+        staged[path] = (archive.read_member(zf, info), manifest_entry, info)
 
 
 def _write_member(
@@ -185,7 +139,6 @@ def build_import_archive(
     Returns:
         The archive bytes, and the manifest's `files` list actually written.
     """
-    ensure_zipfile_writable()
     staged: _Staged = {}
     budget = _ArchiveBudget()
     if base is not None:
@@ -217,9 +170,9 @@ def build_import_archive(
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for path, (content, _entry, source) in staged.items():
-            zf.writestr(_utf8_zipinfo(path, source), content)
+            zf.writestr(archive.utf8_zipinfo(path, source), content)
         zf.writestr(
-            _MANIFEST_NAME,
+            archive.MANIFEST_NAME,
             json.dumps(
                 {
                     "version": 2,
@@ -245,6 +198,13 @@ class ImportHydration(NamedTuple):
 
     path: str | None = None
     state_imported: bool = False
+    # The archive is a default save alone, so a refused import boots the newest archive.
+    native_fallback: bool = False
+    # The native save archive the upload is built on, and its content hash at that time.
+    restored_save_id: int | None = None
+    restored_save_hash: str | None = None
+    # The import left the base's states off the container for the one it carries.
+    restored_without_state: bool = False
 
 
 async def hydrate_import_archive(
@@ -255,23 +215,29 @@ async def hydrate_import_archive(
     save: Save | None,
     save_is_foreign: bool,
     state: State | None,
+    native_fallback: bool = False,
 ) -> ImportHydration:
     """Build this launch's one archive (native base plus `.import/` members) and upload it.
 
+    Args:
+        native_fallback: a foreign save that doesn't make it in leaves the
+            newest native save as the base, as a launch that picked none gets.
+
     Returns:
         The container path `activate`'s `save.archive` wants (None when
-        there is nothing to send through the import path), and whether
-        `state` specifically made it into the uploaded archive.
+        there is nothing to send through the import path), whether
+        `state` specifically made it into the uploaded archive, and the
+        native archive it carries as its base.
     """
     members: list[ForeignMember] = []
     if save is not None and save_is_foreign:
-        archive = await saves.read_restorable_archive(save)
-        if archive is not None:
+        picked = await saves.read_restorable_archive(save)
+        if picked is not None:
             members.append(
                 ForeignMember(
                     kind="save",
                     name=save.file_name,
-                    content=archive[1],
+                    content=picked[1],
                     origin=origin_of(save.emulator, save.origin_device_id),
                 )
             )
@@ -293,12 +259,15 @@ async def hydrate_import_archive(
         return ImportHydration()
 
     base: tuple[str, bytes] | None = None
-    if not save_is_foreign:
-        native = save or await asyncio.to_thread(
+    base_save: Save | None = None
+    save_lost = save_is_foreign and not any(m.kind == "save" for m in members)
+    if not save_is_foreign or (native_fallback and save_lost):
+        native = (None if save_is_foreign else save) or await asyncio.to_thread(
             saves.newest_restorable, user_id, rom.id, container.emulator
         )
         if native is not None:
             base = await saves.read_restorable_archive(native)
+            base_save = native if base is not None else None
 
     archive_bytes, carried = await asyncio.to_thread(
         build_import_archive, rom.id, base, members
@@ -308,4 +277,11 @@ async def hydrate_import_archive(
     )
     # A member whose inner zip held only junk never lands in `carried`.
     state_included = path is not None and any(f.get("kind") == "state" for f in carried)
-    return ImportHydration(path, state_included)
+    restored_id, restored_hash = saves.restored_ref(base_save, path)
+    return ImportHydration(
+        path,
+        state_included,
+        restored_save_id=restored_id,
+        restored_save_hash=restored_hash,
+        restored_without_state=any(m.kind == "state" for m in members),
+    )

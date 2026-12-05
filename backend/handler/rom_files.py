@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
 
+from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
@@ -40,6 +41,22 @@ class RomFilesRefresh:
         )
 
 
+def _extracted_state(rom_file: RomFile) -> tuple[Any, ...]:
+    """The columns title id extraction and rom-converto write onto a reused row."""
+    return (
+        rom_file.category,
+        rom_file.title_id,
+        rom_file.title_version,
+        rom_file.converto_read_at,
+        rom_file.raw_serial,
+        rom_file.sigil_features,
+        rom_file.n64_header,
+        rom_file.n64_md5,
+        rom_file.n64_md5_n64,
+        rom_file.playlist_title_ids,
+    )
+
+
 def loaded_rom_files(rom: Rom) -> list[RomFile]:
     """The ROM's file rows, fetched on demand when the relationship is unloaded."""
     if "files" not in sa_inspect(rom).unloaded:
@@ -47,33 +64,40 @@ def loaded_rom_files(rom: Rom) -> list[RomFile]:
     return db_rom_handler.rom_files_for_rom_id(rom.id)
 
 
-async def refresh_rom_files(rom: Rom) -> RomFilesRefresh:
+async def refresh_rom_files(
+    rom: Rom, cnfg: Config | None = None, *, rom_hashes: bool = True
+) -> RomFilesRefresh:
     """Reconcile a ROM's file rows with what is on disk, keeping the stored
     hashes of files whose size and mtime are unchanged.
 
     Args:
         rom: A persisted ROM whose folder or file exists on disk.
+        cnfg: The config to read, so a scan can load it once.
+        rom_hashes: False keeps a folder ROM's stored ROM-level hashes, for a
+            caller that refreshes again once the files settle.
     Returns:
         What changed, so callers can report it.
     """
     async with redis_lock(
         f"rom_files_refresh:{rom.id}", timeout_seconds=REFRESH_LOCK_TIMEOUT_SECONDS
     ):
-        return await _refresh(rom)
+        return await _refresh(rom, cnfg or cm.get_config(), rom_hashes)
 
 
-async def _refresh(rom: Rom) -> RomFilesRefresh:
+async def _refresh(rom: Rom, cnfg: Config, rom_hashes: bool) -> RomFilesRefresh:
     existing = loaded_rom_files(rom)
-    # Extraction can settle a reused row's category in place, so that row is
-    # compared against the category it was loaded with.
-    reused_categories = {id(f): f.category for f in existing}
-    cnfg = cm.get_config()
+    # Extraction can settle a reused row's category, title id and read time in
+    # place, so that row is compared against the values it was loaded with.
+    reused_state = {id(f): _extracted_state(f) for f in existing}
     calculate_hashes = not cnfg.SKIP_HASH_CALCULATION
     parsed = await fs_rom_handler.get_rom_files(
         rom,
         calculate_hashes=calculate_hashes,
         extract_title_ids=not cnfg.SKIP_TITLE_ID_EXTRACTION,
         existing_files=existing,
+        reuse_title_ids=True,
+        rom_hashes=rom_hashes,
+        cnfg=cnfg,
     )
     if existing and not parsed.rom_files:
         # A mount that dropped out would otherwise read as every file deleted.
@@ -87,10 +111,7 @@ async def _refresh(rom: Rom) -> RomFilesRefresh:
     new_keys: set[RomFileKey] = set()
     updated_keys: set[RomFileKey] = set()
     for scanned in parsed.rom_files:
-        if (
-            id(scanned) in reused_categories
-            and reused_categories[id(scanned)] == scanned.category
-        ):
+        if reused_state.get(id(scanned)) == _extracted_state(scanned):
             continue
         key = rom_file_key(scanned)
         (updated_keys if key in existing_keys else new_keys).add(key)

@@ -3,21 +3,25 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any, Final
 
 import socketio
+from pydantic import BaseModel, ConfigDict, ValidationError
 from redis import Redis
-from rq import get_current_job
+from rq import Worker, get_current_job
 from rq.exceptions import AbandonedJobError
 from rq.job import Job, JobStatus
 from rq.timeouts import JobTimeoutException
 from sqlalchemy.exc import IntegrityError
 
 from adapters.services.sigil import SWITCH_PLATFORM_SLUGS
+from adapters.services.sigil import begin_scan as begin_sigil_scan
+from adapters.services.sigil import log_scan_summary as log_sigil_scan_summary
 from config import DEV_MODE, SCAN_TIMEOUT, SCAN_WORKERS, TASK_RESULT_TTL
-from config.config_manager import MetadataMediaType
+from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from endpoints.responses.platform import PlatformSchema
 from endpoints.sockets.activity import get_authenticated_user
@@ -27,7 +31,11 @@ from exceptions.fs_exceptions import (
     FolderStructureNotMatchException,
     RomsNotFoundException,
 )
-from exceptions.socket_exceptions import ScanStoppedException
+from exceptions.socket_exceptions import (
+    NoScanWorkerException,
+    ScanInFlightException,
+    ScanStoppedException,
+)
 from handler.audit_handler import AuditActor, record
 from handler.auth.constants import Scope
 from handler.database import (
@@ -39,7 +47,6 @@ from handler.database import (
 from handler.filesystem import (
     fs_firmware_handler,
     fs_platform_handler,
-    fs_resource_handler,
     fs_rom_handler,
 )
 from handler.filesystem.roms_handler import FSRom, ParsedRomFiles
@@ -58,13 +65,26 @@ from handler.redis_handler import (
     cancel_job,
     get_job_kwargs,
     get_job_status,
+    has_live_worker,
     redis_client,
+    redis_lock,
     scan_queue,
 )
 from handler.rom_files import loaded_rom_files, refresh_rom_files
-from handler.scan_handler import (
+from handler.scan.merge import fs_rom_file_attrs
+from handler.scan.reassociation import (
+    find_missing_rom,
+    find_shared_fs_names,
+    matched_identity,
+)
+from handler.scan.sources import (
+    RESCAN_RULES,
     MetadataSource,
     ScanType,
+    get_enabled_metadata_sources,
+    should_consult,
+)
+from handler.scan_handler import (
     build_hashless_fs_rom,
     download_rom_resources,
     emit_scanning_rom,
@@ -79,7 +99,7 @@ from handler.scan_jobs import (
     get_running_scan_job,
     get_scheduled_scan_jobs,
 )
-from handler.socket_handler import socket_handler
+from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
 from logger.formatter import BLUE, LIGHTYELLOW
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -150,7 +170,9 @@ def report_scan_failure(
     started_by_user_id = (get_job_kwargs(job) or {}).get("started_by_user_id")
 
     async def report() -> None:
-        await _get_socket_manager().emit("scan:done_ko", reason)
+        await _get_socket_manager().emit(
+            "scan:done_ko", reason, room=AUTHENTICATED_ROOM
+        )
         await notify_scan_end(started_by_user_id, reason)
 
     record(
@@ -228,7 +250,7 @@ class ScanStats:
         self._published_at = now
         stats = self.to_dict()
         update_job_meta({"scan_stats": stats})
-        await socket_manager.emit("scan:update_stats", stats)
+        await socket_manager.emit("scan:update_stats", stats, room=AUTHENTICATED_ROOM)
 
     async def update(
         self, socket_manager: socketio.AsyncRedisManager, **kwargs: int
@@ -364,6 +386,7 @@ async def _identify_firmware(
 
 def should_scan_rom(
     scan_type: ScanType,
+    platform: Platform,
     rom: Rom | None,
     roms_ids: list[int],
     metadata_sources: list[str],
@@ -372,6 +395,7 @@ def should_scan_rom(
 
     Args:
         scan_type (ScanType): Type of scan to be performed.
+        platform (Platform): The platform the rom belongs to.
         rom (Rom | None): The rom to be scanned.
         roms_ids (list[int]): List of selected roms to be scanned.
         metadata_sources (list[str]): List of metadata sources to be used.
@@ -391,26 +415,21 @@ def should_scan_rom(
         or (scan_type == ScanType.COMPLETE)
         # Hashes rescan should scan all roms to update the hashes
         or (scan_type == ScanType.HASHES)
+        # Update and unmatched scans only pick a rom some selected source will refresh
         or (
             rom
-            and (
-                # Update scan should scan ROMs identified by the selected metadata sources
-                (
-                    scan_type == ScanType.UPDATE
-                    and rom.is_identified
-                    and any(
-                        getattr(rom, f"{source}_id", None)
-                        for source in metadata_sources
-                    )
+            and scan_type in (ScanType.UPDATE, ScanType.UNMATCHED)
+            and any(
+                should_consult(
+                    MetadataSource(source),
+                    scan_type=scan_type,
+                    rom=rom,
+                    platform=platform,
+                    newly_added=False,
+                    metadata_sources=metadata_sources,
                 )
-                # Unmatched scan should scan ROMs that are not identified by the selected metadata sources
-                or (
-                    scan_type == ScanType.UNMATCHED
-                    and any(
-                        not getattr(rom, f"{source}_id", None)
-                        for source in metadata_sources
-                    )
-                )
+                for source in metadata_sources
+                if source in RESCAN_RULES
             )
         )
     )
@@ -530,6 +549,17 @@ def _should_hash_firmware(
     )
 
 
+def _ancestor_paths(fs_roms: Sequence[FSRom]) -> set[str]:
+    """Return every discovered rom's fs_path along with all of its parent paths."""
+    ancestors: set[str] = set()
+    for fs_rom in fs_roms:
+        path = fs_rom["fs_path"]
+        while path and path not in ancestors:
+            ancestors.add(path)
+            path = path.rpartition("/")[0]
+    return ancestors
+
+
 async def _rebuild_rom_files(
     rom: Rom,
     fs_rom: FSRom,
@@ -537,6 +567,7 @@ async def _rebuild_rom_files(
     extract_title_ids: bool,
     embed_title_ids: bool,
     existing_files: Sequence[RomFile] | None = None,
+    cnfg: Config | None = None,
 ) -> ParsedRomFiles:
     """Re-read a rom's files onto `fs_rom`, embedding title ids when enabled."""
     parsed = await fs_rom_handler.get_rom_files(
@@ -544,6 +575,7 @@ async def _rebuild_rom_files(
         calculate_hashes=calculate_hashes,
         extract_title_ids=extract_title_ids,
         existing_files=existing_files,
+        cnfg=cnfg,
     )
 
     renamed_rom_fs_name = (
@@ -583,15 +615,20 @@ async def _identify_rom(
     socket_manager: socketio.AsyncRedisManager,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
+    cnfg: Config | None = None,
+    shared_fs_names: frozenset[str] = frozenset(),
 ) -> None:
     # Break early if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
         return
 
+    # Each load re-reads config.yml, so a library scan passes one in.
+    cnfg = cnfg or cm.get_config()
+
     # A quick scan only reconciles an existing entry's files with disk, so it
     # needs none of the metadata prelude below.
     if rom is not None and scan_type == ScanType.QUICK:
-        refreshed = await refresh_rom_files(rom)
+        refreshed = await refresh_rom_files(rom, cnfg)
         await scan_stats.increment(
             socket_manager=socket_manager,
             scanned_roms=1,
@@ -630,7 +667,6 @@ async def _identify_rom(
         "url_screenshots": [],
     }
 
-    cnfg = cm.get_config()
     calculate_hashes = not cnfg.SKIP_HASH_CALCULATION
     extract_title_ids = not cnfg.SKIP_TITLE_ID_EXTRACTION
     embed_title_ids = cnfg.EMBED_SWITCH_TITLE_IDS
@@ -644,6 +680,8 @@ async def _identify_rom(
         # the files and check whether they belong to an existing entry that went
         # missing (a renamed or moved ROM), so its collections, notes, and
         # uploaded assets carry over instead of being orphaned on a duplicate.
+        # Embedding a title id can rename the file, so keep the discovered name.
+        discovered_fs_name = fs_rom["fs_name"]
         parsed_rom_files = await _rebuild_rom_files(
             Rom(
                 **rom_attrs,
@@ -653,20 +691,20 @@ async def _identify_rom(
             calculate_hashes=calculate_hashes,
             extract_title_ids=extract_title_ids,
             embed_title_ids=embed_title_ids,
+            cnfg=cnfg,
         )
         # The new-entry insert reads its name from rom_attrs, not fs_rom.
         rom_attrs["fs_name"] = fs_rom["fs_name"]
         files_built = True
 
-        missing_match = db_rom_handler.get_matching_missing_rom(
-            platform_id=platform.id,
-            crc_hash=parsed_rom_files.crc_hash,
-            md5_hash=parsed_rom_files.md5_hash,
-            sha1_hash=parsed_rom_files.sha1_hash,
-            title_id=parsed_rom_files.identity.title_id,
+        missing_match = find_missing_rom(
+            platform.id, parsed_rom_files, discovered_fs_name, shared_fs_names
         )
-        if missing_match is not None:
-            # Move the existing entry onto the new file, clearing its missing state.
+        # Files are identified concurrently, so two can match one entry. Only the
+        # file whose claim clears the missing flag moves it.
+        if missing_match is not None and db_rom_handler.claim_missing_rom(
+            missing_match.id
+        ):
             rom = db_rom_handler.update_rom(
                 missing_match.id,
                 {
@@ -677,16 +715,25 @@ async def _identify_rom(
                     "version": parsed_tags.version,
                     "languages": parsed_tags.languages,
                     "tags": parsed_tags.other_tags,
-                    "missing_from_fs": False,
                 },
             )
             reassociated = True
             newly_added = False
             log.info(
                 f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
-                f"{hl(rom.name or rom.fs_name, color=BLUE)} by file hash"
+                f"{hl(rom.name or rom.fs_name, color=BLUE)} by "
+                f"{matched_identity(missing_match, parsed_rom_files)}"
             )
         else:
+            if missing_match is not None:
+                log.debug(
+                    f"{hl(fs_rom['fs_name'])} matched "
+                    f"{hl(missing_match.name or missing_match.fs_name, color=BLUE)}, "
+                    "but another file claimed it first"
+                )
+            # Insert with the hashes too, so a scan that dies before its final
+            # write still leaves a row that rename detection can match.
+            rom_attrs.update(fs_rom_file_attrs(fs_rom))
             try:
                 rom = db_rom_handler.add_rom(Rom(**rom_attrs))
             except IntegrityError:
@@ -727,44 +774,20 @@ async def _identify_rom(
             extract_title_ids=extract_title_ids
             and _should_extract_title_ids(scan_type, rom),
             embed_title_ids=embed_title_ids,
+            cnfg=cnfg,
             existing_files=(
                 loaded_rom_files(rom)
                 if _should_hash_incrementally(scan_type, rom, roms_ids)
                 else None
             ),
         )
-        # Keep the in-memory rom's name matching the renamed file.
-        rom.fs_name = fs_rom["fs_name"]
+        # Keep the in-memory rom's name matching the renamed file. Setting it
+        # re-derives the stored placeholder name, so only on a real rename.
+        if rom.fs_name != fs_rom["fs_name"]:
+            rom.fs_name = fs_rom["fs_name"]
 
-    # For a COMPLETE rescan, wipe all downloaded resources before re-fetching so
-    # stale files (e.g. a cover from the wrong region) can't be reused. The
-    # post-scan download steps below skip downloads when a file already exists or
-    # when the source URL is unchanged, so the on-disk files must be removed here.
-    if not newly_added and scan_type == ScanType.COMPLETE:
-        try:
-            await fs_resource_handler.remove_cover(rom)
-        except FileNotFoundError:
-            pass
-
-        try:
-            await fs_resource_handler.remove_manual(rom)
-        except FileNotFoundError:
-            pass
-
-        try:
-            await fs_resource_handler.remove_directory(
-                f"{rom.fs_resources_path}/screenshots"
-            )
-        except FileNotFoundError:
-            pass
-
-        for media_type in MetadataMediaType:
-            try:
-                await fs_resource_handler.remove_media_resources_path(
-                    platform.id, rom.id, media_type
-                )
-            except FileNotFoundError:
-                pass
+    # The stored file rows only catch up after `sync_rom_files` below.
+    scanned_files = fs_rom["files"] if should_update_files else None
 
     log.debug(f"Scanning {rom.fs_name}...")
     scanned_rom = await scan_rom(
@@ -776,6 +799,7 @@ async def _identify_rom(
         newly_added=newly_added,
         launchbox_remote_enabled=launchbox_remote_enabled,
         socket_manager=socket_manager,
+        scanned_files=scanned_files,
     )
 
     await scan_stats.increment(
@@ -789,7 +813,9 @@ async def _identify_rom(
     scanned_rom_ids.add(_added_rom.id)
 
     if _added_rom.is_identified:
-        await emit_scanning_rom(socket_manager, _added_rom, is_new=newly_added)
+        await emit_scanning_rom(
+            socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+        )
 
     if should_update_files:
         # Reconcile against the existing rows instead of replacing them, so file
@@ -818,7 +844,9 @@ async def _identify_rom(
         },
     )
 
-    await emit_scanning_rom(socket_manager, _added_rom, is_new=newly_added)
+    await emit_scanning_rom(
+        socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+    )
 
 
 async def _scan_selected_roms(
@@ -908,6 +936,30 @@ async def _scan_selected_roms(
     return scan_stats
 
 
+async def _emit_restored_roms(
+    socket_manager: socketio.AsyncRedisManager, restored_roms: list[Rom]
+) -> None:
+    """Emit each ROM whose file came back, from one batched hydration read."""
+    if not restored_roms:
+        return
+
+    # Reload since the scan-loop lookup only eager-loads the platform.
+    hydrated_by_id = {
+        hydrated.id: hydrated
+        for hydrated in db_rom_handler.get_roms_simple_by_ids(
+            [restored.id for restored in restored_roms]
+        )
+    }
+    for restored_rom in restored_roms:
+        log.info(
+            f"{hl(restored_rom.fs_name)} is back in the filesystem, "
+            f"no longer {hl('missing', color=LIGHTYELLOW)}"
+        )
+        hydrated_rom = hydrated_by_id.get(restored_rom.id)
+        if hydrated_rom is not None:
+            await emit_scanning_rom(socket_manager, hydrated_rom, is_new=False)
+
+
 async def _identify_platform(
     platform_slug: str,
     scan_type: ScanType,
@@ -982,6 +1034,7 @@ async def _identify_platform(
             ),
             "new_firmware_count": new_firmware,
         },
+        room=AUTHENTICATED_ROOM,
     )
 
     # This reduces the number of socket emissions
@@ -1014,9 +1067,11 @@ async def _identify_platform(
     # call below re-syncs and logs, unmarking any entry that got reassociated.
     fs_rom_paths = [f"{rom['fs_path']}/{rom['fs_name']}" for rom in fs_roms]
     db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
+    shared_fs_names = find_shared_fs_names(fs_roms)
 
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)
+    cnfg = cm.get_config()
 
     async def scan_rom_with_semaphore(fs_rom: FSRom, rom: Rom | None) -> None:
         """Scan a single ROM with semaphore limiting"""
@@ -1032,16 +1087,16 @@ async def _identify_platform(
                 socket_manager=socket_manager,
                 scan_stats=scan_stats,
                 scanned_rom_ids=scanned_rom_ids,
+                cnfg=cnfg,
+                shared_fs_names=shared_fs_names,
             )
 
     for fs_roms_batch in batched(fs_roms, 200, strict=False):
-        # Key matches on the rom's full path (fs_path/fs_name), not just the
-        # file name, so identically-named files in different folders don't
-        # collide under a custom library structure.
+        # Keyed by full path so same-named files in different folders don't collide.
+        # File rows load per rom under the semaphore, so at most SCAN_WORKERS roms' rows are held.
         roms_by_full_path = db_rom_handler.get_roms_by_fs_name(
             platform_id=platform.id,
             fs_names={fs_rom["fs_name"] for fs_rom in fs_roms_batch},
-            with_files=scan_type == ScanType.QUICK,
         )
 
         # Separate skipped ROMs from those that need scanning
@@ -1055,6 +1110,7 @@ async def _identify_platform(
                 restored_roms.append(rom)
             if should_scan_rom(
                 scan_type=scan_type,
+                platform=platform,
                 rom=rom,
                 roms_ids=roms_ids,
                 metadata_sources=metadata_sources,
@@ -1073,18 +1129,8 @@ async def _identify_platform(
 
         # A ROM whose file came back would otherwise keep its stale "missing"
         # badge in an open gallery: a skipped one emits nothing, and a scanned
-        # one only emits when its files changed. Reload since the scan-loop
-        # lookup only eager-loads the platform.
-        for restored_rom in restored_roms:
-            log.info(
-                f"{hl(restored_rom.fs_name)} is back in the filesystem, "
-                f"no longer {hl('missing', color=LIGHTYELLOW)}"
-            )
-            hydrated_rom = db_rom_handler.get_rom_simple(restored_rom.id)
-            if hydrated_rom is None:
-                continue
-
-            await emit_scanning_rom(socket_manager, hydrated_rom, is_new=False)
+        # one only emits when its files changed.
+        await _emit_restored_roms(socket_manager, restored_roms)
 
         # Process only ROMs that actually need scanning
         scan_tasks = [
@@ -1104,14 +1150,10 @@ async def _identify_platform(
         # A folder a custom structure now descends into used to be a single
         # multi-file rom; that old entry shows up here as missing. Flag those so
         # it's clear the "missing" is expected and the stale entry can be
-        # deleted. A superseded folder's path is a parent of a discovered rom.
-        descended_paths = {rom["fs_path"] for rom in fs_roms}
+        # deleted. A superseded folder's path is an ancestor of a discovered rom.
+        ancestors = _ancestor_paths(fs_roms)
         for r in missing_roms:
-            superseded = any(
-                p == r.full_path or p.startswith(f"{r.full_path}/")
-                for p in descended_paths
-            )
-            if superseded:
+            if r.full_path in ancestors:
                 log.warning(
                     f" - {r.fs_name} (now scanned as a folder of roms, "
                     "delete this stale entry to clean up)"
@@ -1195,7 +1237,7 @@ async def scan_platforms(
         """End the scan, reporting whatever a coalesced increment held back."""
         update_job_meta({SCAN_REPORTED_META_KEY: True})
         await scan_stats.flush(socket_manager)
-        await socket_manager.emit(event, payload)
+        await socket_manager.emit(event, payload, room=AUTHENTICATED_ROOM)
         failed = event == "scan:done_ko"
         record(
             AuditAction.SCAN_FINISH,
@@ -1226,6 +1268,7 @@ async def scan_platforms(
     # overlap, and resetting would drop the other scan's limits and skips.
     if MetadataSource.SS in metadata_sources:
         await begin_ss_scan()
+    begin_sigil_scan()
 
     fs_platforms: list[str] = []
     if not roms_ids:
@@ -1295,6 +1338,7 @@ async def scan_platforms(
             db_platforms_by_id[platform_id].fs_slug
             for platform_id in scoped_roms_by_platform
         )
+        platforms_to_scan = platform_list
         total_platforms = len(scoped_roms_by_platform)
         total_roms = sum(len(roms) for roms in scoped_roms_by_platform.values())
     else:
@@ -1390,10 +1434,31 @@ async def scan_platforms(
 
         if MetadataSource.SS in metadata_sources:
             log_ss_scan_summary()
+        log_sigil_scan_summary()
 
         log.info(f"{emoji.EMOJI_CHECK_MARK} Scan completed")
 
-        # The library changed; drop cached filter values.
+        # The scan may have added platforms.
+        db_platforms = db_platform_handler.get_platforms()
+        db_platforms_by_slug = {p.fs_slug: p for p in db_platforms}
+
+        # Repair any group two scan workers rewrote at once. This runs first
+        # because the cache drop and the smart collection refresh read the groups.
+        try:
+            if roms_ids:
+                db_rom_handler.regroup_siblings(scanned_rom_ids)
+            else:
+                db_rom_handler.rebuild_sibling_groups(
+                    [
+                        db_platforms_by_slug[slug].id
+                        for slug in platforms_to_scan
+                        if slug in db_platforms_by_slug
+                    ]
+                )
+        except Exception as e:
+            log.error(f"Couldn't rebuild the sibling groups: {e}")
+
+        # The library changed; drop the cached gallery sidecars.
         db_rom_handler.invalidate_filter_values_cache()
 
         # Smart collection membership is derived from the library, and is no
@@ -1425,14 +1490,12 @@ async def scan_platforms(
         # Export metadata files if enabled in config
         config = cm.get_config()
 
-        # Update the list of platforms after the scan to ensure we have the latest data
-        db_platforms = db_platform_handler.get_platforms()
-        db_platforms_by_slug = {p.fs_slug: p for p in db_platforms}
-
+        # Export only what this scan touched: a new-platforms scan skips every
+        # platform already in the database, so rewriting those is wasted work.
         if config.GAMELIST_AUTO_EXPORT_ON_SCAN:
-            log.info("Auto-exporting gamelist.xml for all platforms...")
+            log.info("Auto-exporting gamelist.xml for the scanned platforms...")
             gamelist_exporter = GamelistExporter(local_export=True)
-            for platform_slug in platform_list:
+            for platform_slug in platforms_to_scan:
                 platform = db_platforms_by_slug.get(platform_slug)
                 if platform:
                     export_success = await gamelist_exporter.export_platform_to_file(
@@ -1450,9 +1513,9 @@ async def scan_platforms(
             log.info("Gamelist.xml auto-export completed.")
 
         if config.PEGASUS_AUTO_EXPORT_ON_SCAN:
-            log.info("Auto-exporting metadata.pegasus.txt for all platforms...")
+            log.info("Auto-exporting metadata.pegasus.txt for the scanned platforms...")
             pegasus_exporter = PegasusExporter(local_export=True)
-            for platform_slug in platform_list:
+            for platform_slug in platforms_to_scan:
                 platform = db_platforms_by_slug.get(platform_slug)
                 if platform:
                     export_success = await pegasus_exporter.export_platform_to_file(
@@ -1480,6 +1543,99 @@ async def scan_platforms(
         raise e
 
     return scan_stats
+
+
+# Held from the in-flight check to the enqueue, so two requests landing on
+# different web workers cannot both queue a library scan.
+LIBRARY_SCAN_REQUEST_LOCK: Final = "romm:library-scan-request-lock"
+LIBRARY_SCAN_REQUEST_LOCK_SECONDS: Final = 5
+# Outlives the wait, so a slow holder still has the lock when a waiter gives up.
+LIBRARY_SCAN_REQUEST_LOCK_LEASE_SECONDS: Final = 30
+
+
+class ScanPayload(BaseModel):
+    """What to scan, with the options the `scan` socket event takes."""
+
+    # A misspelt key would otherwise fall back to a scan of the whole library.
+    model_config = ConfigDict(extra="forbid")
+
+    type: ScanType = ScanType.QUICK
+    platforms: list[int] = []
+    platform_fs_slugs: list[str] = []
+    roms_ids: list[int] = []
+    # If left out, the scan uses every enabled source, as a scheduled scan does.
+    apis: list[MetadataSource] | None = None
+    launchbox_remote_enabled: bool = True
+
+    def scan_kwargs(self) -> dict[str, Any]:
+        """The options as `scan_platforms` takes them."""
+        return {
+            "platform_ids": self.platforms,
+            "metadata_sources": (
+                get_enabled_metadata_sources()
+                if self.apis is None
+                else [source.value for source in self.apis]
+            ),
+            "scan_type": self.type,
+            "roms_ids": self.roms_ids,
+            "launchbox_remote_enabled": self.launchbox_remote_enabled,
+            "platform_fs_slugs": self.platform_fs_slugs,
+        }
+
+
+def _enqueue_scan(payload: ScanPayload, started_by_user_id: int) -> Job:
+    """Check the scan can run, then queue it, listing the workers once for both."""
+    workers = Worker.all(connection=redis_client)
+    if not has_live_worker(scan_queue, workers):
+        raise NoScanWorkerException(
+            "No scan worker is listening, so the scan cannot be queued"
+        )
+
+    # A scan of named roms is not a second pass over the library, so it may queue.
+    if not payload.roms_ids:
+        running_job, queued_jobs = get_blocking_library_scans(workers)
+        if running_job is not None or queued_jobs:
+            raise ScanInFlightException(
+                _scan_in_flight_message(running_job, queued_jobs)
+            )
+
+    return scan_queue.enqueue(
+        scan_platforms,
+        # A scan of named roms resolves its work from the database and is done
+        # in seconds, so it goes ahead of any library scan already waiting.
+        at_front=bool(payload.roms_ids),
+        on_failure=report_scan_failure,
+        **payload.scan_kwargs(),
+        started_by_user_id=started_by_user_id,
+        job_timeout=SCAN_TIMEOUT,  # Timeout (default of 4 hours)
+        result_ttl=TASK_RESULT_TTL,
+        meta=scan_job_meta(payload.type),
+    )
+
+
+async def queue_scan(payload: ScanPayload, *, started_by_user_id: int) -> Job:
+    """Queue a scan a user asked for on the scan worker.
+
+    Raises:
+        NoScanWorkerException: No worker listens on the scan queue.
+        ScanInFlightException: A library scan is already queued or running.
+    """
+    async with AsyncExitStack() as stack:
+        if not payload.roms_ids:
+            try:
+                await stack.enter_async_context(
+                    redis_lock(
+                        LIBRARY_SCAN_REQUEST_LOCK,
+                        timeout_seconds=LIBRARY_SCAN_REQUEST_LOCK_SECONDS,
+                        lease_seconds=LIBRARY_SCAN_REQUEST_LOCK_LEASE_SECONDS,
+                    )
+                )
+            except TimeoutError as e:
+                raise ScanInFlightException(
+                    "Another library scan is being queued"
+                ) from e
+        # RQ and the worker registry only have a blocking client.
+        return await asyncio.to_thread(_enqueue_scan, payload, started_by_user_id)
 
 
 async def authorize_scan(sid: str) -> User | None:
@@ -1514,59 +1670,30 @@ async def scan_handler(sid: str, options: dict[str, Any]) -> None:
     if user is None:
         return
 
-    platform_ids = options.get("platforms", [])
-    platform_fs_slugs = options.get("platform_fs_slugs", [])
-    scan_type = ScanType[options.get("type", "quick").upper()]
-    roms_ids = options.get("roms_ids", [])
-
-    # Pressing scan again after losing the progress socket would queue a second
-    # pass over the library; a scan of named roms is not that, so it may queue.
-    if not DEV_MODE and not roms_ids:
-        running_job, queued_jobs = get_blocking_library_scans()
-        if running_job is not None or queued_jobs:
-            message = _scan_in_flight_message(running_job, queued_jobs)
-            log.info(f"{emoji.EMOJI_STOP_SIGN} {message}, ignoring request")
-            await socket_handler.socket_server.emit(
-                "scan:done_ko",
-                message,
-                to=sid,
-            )
-            return
-
-    log.info(f"{emoji.EMOJI_MAGNIFYING_GLASS_TILTED_RIGHT} Scanning")
-
-    metadata_sources = options.get("apis", [])
-    launchbox_remote_enabled = bool(options.get("launchbox_remote_enabled", True))
-
-    if DEV_MODE:
-        await scan_platforms(
-            platform_ids=platform_ids,
-            metadata_sources=metadata_sources,
-            scan_type=scan_type,
-            roms_ids=roms_ids,
-            launchbox_remote_enabled=launchbox_remote_enabled,
-            platform_fs_slugs=platform_fs_slugs,
-            started_by_user_id=user.id,
+    try:
+        payload = ScanPayload.model_validate(options or {})
+    except ValidationError as e:
+        message = "Invalid scan options: " + "; ".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+            for error in e.errors()
         )
+        log.warning(f"{emoji.EMOJI_STOP_SIGN} {message}, ignoring request")
+        await socket_handler.socket_server.emit("scan:done_ko", message, to=sid)
         return
 
-    scan_queue.enqueue(
-        scan_platforms,
-        # A scan of named roms resolves its work from the database and is done
-        # in seconds, so it goes ahead of any library scan already waiting.
-        at_front=bool(roms_ids),
-        on_failure=report_scan_failure,
-        platform_ids=platform_ids,
-        metadata_sources=metadata_sources,
-        scan_type=scan_type,
-        roms_ids=roms_ids,
-        launchbox_remote_enabled=launchbox_remote_enabled,
-        platform_fs_slugs=platform_fs_slugs,
-        started_by_user_id=user.id,
-        job_timeout=SCAN_TIMEOUT,  # Timeout (default of 4 hours)
-        result_ttl=TASK_RESULT_TTL,
-        meta=scan_job_meta(scan_type),
-    )
+    if DEV_MODE:
+        log.info(f"{emoji.EMOJI_MAGNIFYING_GLASS_TILTED_RIGHT} Scanning")
+        await scan_platforms(**payload.scan_kwargs(), started_by_user_id=user.id)
+        return
+
+    try:
+        await queue_scan(payload, started_by_user_id=user.id)
+    except (NoScanWorkerException, ScanInFlightException) as e:
+        log.info(f"{emoji.EMOJI_STOP_SIGN} {e}, ignoring request")
+        await socket_handler.socket_server.emit("scan:done_ko", str(e), to=sid)
+        return
+
+    log.info(f"{emoji.EMOJI_MAGNIFYING_GLASS_TILTED_RIGHT} Scanning")
 
 
 @socket_handler.on("scan:stop")

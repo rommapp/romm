@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import yaml
 
 from config.config_manager import (
     DEFAULT_EXCLUDED_EXTENSIONS,
@@ -16,6 +17,7 @@ from config.config_manager import (
     parse_platform_templates,
     parse_structure_template,
 )
+from exceptions.config_exceptions import ConfigNotWritableException
 
 
 @contextmanager
@@ -74,6 +76,7 @@ def test_config_loader():
     assert loader.config.PLATFORMS_VERSIONS == {"naomi": "arcade"}
     assert loader.config.SKIP_HASH_CALCULATION
     assert loader.config.EJS_DEBUG
+    assert not loader.config.EJS_CACHE_ENABLED
     assert loader.config.EJS_DISABLE_AUTO_UNLOAD
     assert loader.config.EJS_DISABLE_BATCH_BOOTUP
     assert not loader.config.EJS_ENABLE_AUTO_SAVE_SYNC
@@ -144,7 +147,7 @@ def test_scan_priority_sources_match_metadata_source_enum():
     """VALID_SCAN_PRIORITY_SOURCES duplicates MetadataSource to avoid a circular
     import; guard against the two drifting apart."""
     from config.config_manager import VALID_SCAN_PRIORITY_SOURCES
-    from handler.scan_handler import MetadataSource
+    from handler.scan.sources import MetadataSource
 
     assert VALID_SCAN_PRIORITY_SOURCES == {source.value for source in MetadataSource}
 
@@ -190,6 +193,7 @@ def test_empty_config_loader():
     assert loader.config.GAMELIST_MEDIA_THUMBNAIL == "box2d"
     assert loader.config.GAMELIST_MEDIA_IMAGE == "screenshot"
     assert not loader.config.CONVERTO.download_conversion_enabled
+    assert loader.config.CONVERTO.scan_metadata
     assert loader.config.CONVERTO.cache_ttl_hours == 24
     assert loader.config.CONVERTO.platform_formats == {}
     assert loader.config.STRUCTURE_TEMPLATES == {}
@@ -686,6 +690,7 @@ def test_converto_config_from_yaml(tmp_path):
     config_file.write_text(
         "converto:\n"
         "  download_conversion_enabled: true\n"
+        "  scan_metadata: false\n"
         "  cache_ttl_hours: 48\n"
         "  cache_max_size_gb: 0\n"
         "  platform_formats:\n"
@@ -697,6 +702,7 @@ def test_converto_config_from_yaml(tmp_path):
     # Slugs and targets are normalized to lowercase.
     assert loader.config.CONVERTO == ConvertoConfig(
         download_conversion_enabled=True,
+        scan_metadata=False,
         cache_ttl_hours=48,
         cache_max_size_gb=0,
         platform_formats={"psp": "iso", "ngc": "rvz"},
@@ -716,6 +722,7 @@ def test_update_converto_settings_round_trip(tmp_path):
     loader = ConfigManager(str(config_file))
     converto = ConvertoConfig(
         download_conversion_enabled=True,
+        scan_metadata=True,
         cache_ttl_hours=72,
         cache_max_size_gb=50,
         platform_formats={"psp": "iso", "ngc": "rvz"},
@@ -751,6 +758,63 @@ def _write_emulatorjs_config(tmp_path: Path, emulatorjs_block: str) -> ConfigMan
     config_file = tmp_path / "config.yml"
     config_file.write_text(f"emulatorjs:\n{emulatorjs_block}")
     return ConfigManager(str(config_file))
+
+
+def test_emulatorjs_cache_defaults_to_enabled(tmp_path):
+    loader = _write_emulatorjs_config(tmp_path, "  debug: false\n")
+    assert loader.config.EJS_CACHE_ENABLED
+
+
+@pytest.mark.parametrize("value", ['"false"', "null"])
+def test_emulatorjs_cache_rejects_non_boolean(tmp_path, value):
+    with pytest.raises(SystemExit) as excinfo:
+        _write_emulatorjs_config(tmp_path, f"  cache:\n    enabled: {value}\n")
+    assert excinfo.value.code == 3
+
+
+def test_emulatorjs_legacy_cache_limit_is_read_with_a_warning(caplog, tmp_path):
+    with capture_romm_logs(caplog):
+        loader = _write_emulatorjs_config(tmp_path, "  cache_limit: 2048\n")
+
+    assert loader.config.EJS_CACHE_LIMIT == 2048
+    assert "emulatorjs.cache_limit is deprecated" in caplog.text
+
+
+def test_emulatorjs_cache_limit_wins_over_legacy_key(caplog, tmp_path):
+    with capture_romm_logs(caplog):
+        loader = _write_emulatorjs_config(
+            tmp_path, "  cache_limit: 2048\n  cache:\n    limit: 4096\n"
+        )
+
+    assert loader.config.EJS_CACHE_LIMIT == 4096
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "emulatorjs:\n  cache: false\n",
+        "emulatorjs:\n  netplay: true\n",
+        "emulatorjs: []\n",
+        "scan:\n  priority: igdb\n",
+        "just a string\n",
+    ],
+)
+def test_non_mapping_parent_block_exits(tmp_path, contents):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(contents)
+
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+
+    assert excinfo.value.code == 3
+
+
+def test_empty_parent_block_uses_defaults(tmp_path):
+    loader = _write_emulatorjs_config(tmp_path, "  cache:\n  netplay:\n")
+
+    assert loader.config.EJS_CACHE_ENABLED
+    assert loader.config.EJS_CACHE_LIMIT is None
+    assert not loader.config.EJS_NETPLAY_ENABLED
 
 
 def test_null_default_cores_block_means_empty(tmp_path):
@@ -826,23 +890,164 @@ def _write_filesystem_config(tmp_path: Path, block: str) -> ConfigManager:
     return ConfigManager(str(config_file))
 
 
+@pytest.fixture
+def library(tmp_path, mocker):
+    library = tmp_path / "library"
+    library.mkdir()
+    mocker.patch("config.config_manager.LIBRARY_BASE_PATH", str(library))
+    return library
+
+
 @pytest.mark.parametrize(
-    ("key", "folder", "expected"),
+    ("block", "folders", "expected"),
     [
-        ("roms_folder", "retro_games", 'default: "retro_games/{platform}/{game}"'),
-        ("firmware_folder", "fw", 'firmware: "fw/{platform}"'),
+        (
+            "  roms_folder: roms\n  firmware_folder: bios\n",
+            ["roms/n64"],
+            {"default": "roms/{platform}/{game}", "firmware": "bios/{platform}"},
+        ),
+        (
+            "  roms_folder: roms\n  firmware_folder: bios\n",
+            ["n64/roms"],
+            {"default": "{platform}/roms/{game}", "firmware": "{platform}/bios"},
+        ),
+        (
+            "  roms_folder: retro_games\n",
+            ["retro_games/n64"],
+            {"default": "retro_games/{platform}/{game}", "firmware": "bios/{platform}"},
+        ),
+        (
+            "  firmware_folder: fw\n",
+            ["n64/roms"],
+            {"default": "{platform}/roms/{game}", "firmware": "{platform}/fw"},
+        ),
+        (
+            "  roms_folder: .\n",
+            ["n64"],
+            {"default": "{platform}/{game}", "firmware": "bios/{platform}"},
+        ),
     ],
 )
-def test_retired_folder_keys_exit_with_the_replacement(
-    tmp_path, key, folder, expected, critical
+def test_retired_folder_keys_migrate_to_the_layout_5_2_resolved(
+    tmp_path, library, block, folders, expected
 ):
-    """Ignoring them would silently relocate the library, so refuse to start and
-    name the template that reproduces the layout."""
+    for folder in folders:
+        (library / folder).mkdir(parents=True)
+
+    loader = _write_filesystem_config(tmp_path, block)
+    loader.migrate_retired_filesystem_keys()
+
+    assert loader.get_config().STRUCTURE_TEMPLATES == expected
+    saved = yaml.safe_load((tmp_path / "config.yml").read_text())
+    assert saved["filesystem"] == {"structure": expected}
+    loader.check_library_layout()
+
+
+def test_loading_a_config_with_retired_folder_keys_never_rewrites_it(tmp_path, library):
+    """Every process loads the config, so only startup writes the migration."""
+    (library / "roms").mkdir()
+
+    loader = _write_filesystem_config(tmp_path, "  roms_folder: roms\n")
+
+    assert loader.get_config().STRUCTURE_TEMPLATES["default"] == (
+        "roms/{platform}/{game}"
+    )
+    assert (tmp_path / "config.yml").read_text() == "filesystem:\n  roms_folder: roms\n"
+
+
+@pytest.mark.parametrize("default_key", ["default", "Default"])
+def test_a_declared_structure_wins_over_a_retired_folder_key(
+    tmp_path, library, default_key
+):
+    (library / "n64" / "roms").mkdir(parents=True)
+
+    loader = _write_filesystem_config(
+        tmp_path,
+        "  roms_folder: roms\n"
+        "  structure:\n"
+        f'    {default_key}: "roms/{{platform}}/{{game}}"\n',
+    )
+
+    assert loader.get_config().STRUCTURE_TEMPLATES == {
+        "default": "roms/{platform}/{game}",
+        "firmware": "{platform}/bios",
+    }
+
+
+def test_an_undetectable_layout_migrates_in_memory_until_detected(tmp_path, library):
+    """An empty or unmounted library can't tell the layouts apart, so the guess
+    isn't written until the library shows which one it uses."""
+    loader = _write_filesystem_config(tmp_path, "  roms_folder: roms\n")
+    loader.migrate_retired_filesystem_keys()
+
+    assert loader.get_config().STRUCTURE_TEMPLATES == {
+        "default": "roms/{platform}/{game}",
+        "firmware": "bios/{platform}",
+    }
+    assert "roms_folder" in (tmp_path / "config.yml").read_text()
+
+    (library / "n64" / "roms").mkdir(parents=True)
+    loader.migrate_retired_filesystem_keys()
+
+    expected = {"default": "{platform}/roms/{game}", "firmware": "{platform}/bios"}
+    assert loader.get_config().STRUCTURE_TEMPLATES == expected
+    saved = yaml.safe_load((tmp_path / "config.yml").read_text())
+    assert saved["filesystem"] == {"structure": expected}
+
+
+def test_retired_folder_keys_migrate_in_memory_when_read_only(
+    tmp_path, library, mocker
+):
+    (library / "games").mkdir()
+    warning = mocker.patch("config.config_manager.log.warning")
+    mocker.patch("config.config_manager.os.access", return_value=False)
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("filesystem:\n  roms_folder: games\n")
+
+    loader = ConfigManager(str(config_file))
+    loader.migrate_retired_filesystem_keys()
+    loader.get_config()
+
+    assert loader.config.STRUCTURE_TEMPLATES["default"] == "games/{platform}/{game}"
+    assert "roms_folder" in config_file.read_text()
+    assert warning.call_count == 1
+    assert 'default: "games/{platform}/{game}"' in warning.call_args[0][0]
+
+
+def test_a_failed_migration_write_marks_the_config_read_only(tmp_path, library, mocker):
+    (library / "roms").mkdir()
+    write = mocker.patch.object(
+        ConfigManager, "_write_raw_config", side_effect=ConfigNotWritableException
+    )
+
+    loader = _write_filesystem_config(tmp_path, "  roms_folder: roms\n")
+    loader.migrate_retired_filesystem_keys()
+    config = loader.get_config()
+
+    assert write.call_count == 1
+    assert config.CONFIG_FILE_WRITABLE is False
+    assert config.STRUCTURE_TEMPLATES["default"] == "roms/{platform}/{game}"
+
+
+def test_an_unmigratable_folder_exits_without_rewriting_the_config(
+    tmp_path, library, critical
+):
+    block = "  roms_folder: games{old}\n"
     with pytest.raises(SystemExit) as excinfo:
-        _write_filesystem_config(tmp_path, f"  {key}: {folder}\n")
+        _write_filesystem_config(tmp_path, block)
 
     assert excinfo.value.code == 3
-    assert expected in critical()
+    assert "games{old}" in critical()
+    assert (tmp_path / "config.yml").read_text() == f"filesystem:\n{block}"
+
+
+@pytest.mark.parametrize("value", ['""', "42"])
+def test_an_invalid_retired_folder_key_exits(tmp_path, library, value, critical):
+    with pytest.raises(SystemExit) as excinfo:
+        _write_filesystem_config(tmp_path, f"  roms_folder: {value}\n")
+
+    assert excinfo.value.code == 3
+    assert "filesystem.roms_folder" in critical()
 
 
 def test_an_override_may_not_move_the_platform_folder(tmp_path, critical):
@@ -882,13 +1087,11 @@ def test_an_invalid_firmware_template_is_rejected(tmp_path):
 
 
 def test_the_retired_library_layout_check_names_the_template(
-    tmp_path, mocker, critical
+    tmp_path, library, critical
 ):
     """A `{platform}/roms` library used to be auto-detected; now it has to say so
     rather than scan as empty and mark every rom missing."""
-    library = tmp_path / "library"
     (library / "n64" / "roms").mkdir(parents=True)
-    mocker.patch("config.config_manager.LIBRARY_BASE_PATH", str(library))
 
     loader = _write_filesystem_config(tmp_path, "  skip_hash_calculation: false\n")
     with pytest.raises(SystemExit) as excinfo:
@@ -898,10 +1101,8 @@ def test_the_retired_library_layout_check_names_the_template(
     assert 'default: "{platform}/roms/{game}"' in critical()
 
 
-def test_the_retired_library_layout_check_passes_once_declared(tmp_path, mocker):
-    library = tmp_path / "library"
+def test_the_retired_library_layout_check_passes_once_declared(tmp_path, library):
     (library / "n64" / "roms").mkdir(parents=True)
-    mocker.patch("config.config_manager.LIBRARY_BASE_PATH", str(library))
 
     loader = _write_filesystem_config(
         tmp_path, '  structure:\n    default: "{platform}/roms/{game}"\n'
@@ -918,3 +1119,45 @@ def test_a_platform_named_like_a_layout_key_uses_the_default(tmp_path):
 
     config = loader.get_config()
     assert config.platform_structure("firmware") == (config.default_structure,)
+
+
+def test_sorting_articles_default_to_english(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("{}\n")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == ["the", "a", "an"]
+
+
+def test_sorting_articles_are_normalized(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("sorting:\n  articles: [' Der ', 'DIE', '', das]\n")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == [
+        "der",
+        "die",
+        "das",
+    ]
+
+
+@pytest.mark.parametrize("value", ["the", "[1, 2]"])
+def test_sorting_articles_must_be_a_list_of_words(tmp_path, value):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(f"sorting:\n  articles: {value}\n")
+
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+
+    assert excinfo.value.code == 3
+
+
+def test_sorting_articles_survive_saving_another_setting(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("sorting:\n  articles: [der, die, das]\n")
+
+    ConfigManager(str(config_file)).add_platform_binding("gc", "ngc")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == [
+        "der",
+        "die",
+        "das",
+    ]

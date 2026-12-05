@@ -13,13 +13,15 @@ holds the same values in a few MB. See `RomFacets`.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import MAXYEAR, MINYEAR
 from enum import StrEnum
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import QueryableAttribute
 
 from logger.logger import log
+from models.collection import VirtualCollectionId
 from models.rom import RomFacets
 
 
@@ -58,6 +60,7 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
     RomFilterSpec("player_counts", FilterKind.SCALAR_IN, RomFacets.player_count),
     RomFilterSpec("metadata_providers", FilterKind.PROVIDER_IDS),
     RomFilterSpec("tags", FilterKind.JSON_ARRAY, RomFacets.tags),
+    RomFilterSpec("game_modes", FilterKind.JSON_ARRAY, RomFacets.game_modes),
 )
 
 # `statuses` is absent above on purpose: it matches against RomUser, after the
@@ -111,8 +114,14 @@ _SCOPE_FIELDS: tuple[str, ...] = (
 # Grouping changes how rows collapse, not which rows match, and a logic
 # operator only matters when its own filter is set.
 _UNFILTERED_FIELDS: frozenset[str] = frozenset(
-    {"group_by_meta_id", *(f"{name}_logic" for name in _LIST_FIELDS)}
+    {
+        "group_by_meta_id",
+        "platforms_logic",
+        *(f"{name}_logic" for name in _LIST_FIELDS),
+    }
 )
+
+FilterLogic = Literal["any", "all", "none"]
 
 
 class RomFilterParams(BaseModel):
@@ -122,25 +131,38 @@ class RomFilterParams(BaseModel):
 
     search_term: Annotated[
         str | None,
-        Field(description="Search term to filter roms."),
+        Field(
+            description=(
+                "Text to search for in rom names, file names and alternative"
+                " names. A CRC, MD5 or SHA-1 hash also finds the rom by its own"
+                " or its files' hashes. Separate alternatives with `|`. Only"
+                " matching roms are returned."
+            )
+        ),
     ] = None
     platform_ids: Annotated[
         list[int] | None,
         Field(
-            description="Platform internal ids. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description="Platform internal ids. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned, or none of them when `platforms_logic` is 'none'."
         ),
     ] = None
+    platforms_logic: Annotated[
+        Literal["any", "none"],
+        Field(
+            description="Logic operator for the platforms filter: 'any' (OR) or 'none' (NOT). A rom has one platform, so 'all' is not accepted."
+        ),
+    ] = "any"
     collection_id: Annotated[
         int | None,
-        Field(description="Collection internal id.", ge=1),
+        Field(description="The ID of the collection.", ge=1),
     ] = None
     virtual_collection_id: Annotated[
-        str | None,
-        Field(description="Virtual collection internal id."),
+        VirtualCollectionId,
+        Field(description="The ID of the virtual collection."),
     ] = None
     smart_collection_id: Annotated[
         int | None,
-        Field(description="Smart collection internal id.", ge=1),
+        Field(description="The ID of the smart collection.", ge=1),
     ] = None
     matched: Annotated[
         bool | None,
@@ -197,7 +219,15 @@ class RomFilterParams(BaseModel):
     group_by_meta_id: Annotated[
         bool,
         Field(
-            description="Whether to group roms by metadata ID (IGDB / Moby / ScreenScraper / RetroAchievements / LaunchBox)."
+            description=(
+                "Whether to show one entry per game instead of one per file."
+                " Versions of the same game on a platform, such as other regions"
+                " or revisions, collapse into one entry: the one the user marked"
+                " as main, otherwise the best release. The others come back in"
+                " `sibling_roms`. A game is identified by its provider ID (IGDB,"
+                " ScreenScraper, MobyGames and the like), so roms with no match"
+                " are never grouped."
+            )
         ),
     ] = False
     genres: Annotated[
@@ -278,80 +308,92 @@ class RomFilterParams(BaseModel):
             description="Associated custom tag (parsed from the filename, e.g. Proto, Beta, Demo). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
+    game_modes: Annotated[
+        list[str] | None,
+        Field(
+            description="Associated game mode, such as `Co-operative`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    game_modes_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for game modes filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
     genres_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for genres filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     franchises_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for franchises filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     collections_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for collections filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     companies_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for companies filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     publishers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for publishers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     developers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for developers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     age_ratings_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for age ratings filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     statuses_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for statuses filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     regions_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for regions filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     languages_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for languages filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     player_counts_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for player counts filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     metadata_providers_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for metadata providers filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     tags_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for tags filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
@@ -370,17 +412,53 @@ class RomFilterParams(BaseModel):
             ge=0,
         ),
     ] = None
+    release_year_min: Annotated[
+        int | None,
+        Field(
+            description="Earliest release year to include, in UTC. Roms without a release date are excluded.",
+            ge=MINYEAR,
+            le=MAXYEAR,
+        ),
+    ] = None
+    release_year_max: Annotated[
+        int | None,
+        Field(
+            description="Latest release year to include, in UTC. Roms without a release date are excluded.",
+            ge=MINYEAR,
+            le=MAXYEAR,
+        ),
+    ] = None
+    average_rating_min: Annotated[
+        float | None,
+        Field(
+            description="Minimum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
+            ge=0,
+            le=100,
+            allow_inf_nan=False,
+        ),
+    ] = None
+    average_rating_max: Annotated[
+        float | None,
+        Field(
+            description="Maximum average rating from the metadata providers, on a scale of 0 to 100. Roms without a rating are excluded.",
+            ge=0,
+            le=100,
+            allow_inf_nan=False,
+        ),
+    ] = None
 
     @classmethod
-    def from_stored_criteria(
-        cls, criteria: Mapping[str, Any]
-    ) -> "RomFilterParams | None":
+    def from_stored_criteria(cls, criteria: object) -> "RomFilterParams | None":
         """Build from a smart collection's stored `filter_criteria`, or None
         when a stored value cannot be honoured.
 
         `smart_collection_id` is dropped: the create dialog records the route it
         was opened from, so following it would nest (and could cycle).
         """
+        if not isinstance(criteria, Mapping):
+            log.warning("Smart collection criteria rejected: not an object")
+            return None
+
         values: dict[str, Any] = dict(criteria)
         values.pop("smart_collection_id", None)
 
@@ -402,13 +480,25 @@ class RomFilterParams(BaseModel):
             log.warning("Smart collection criteria rejected: %s", error)
             return None
 
-    def selected(self, name: str) -> tuple[Sequence[str] | None, str]:
+    def selected(self, name: str) -> tuple[Sequence[str] | None, FilterLogic]:
         """The values chosen for a multi-value filter, with its logic operator."""
         return getattr(self, name), getattr(self, f"{name}_logic")
 
     def has_scope(self) -> bool:
         """Whether anything picks a slice of the library smaller than all of it."""
         return any(getattr(self, field) for field in _SCOPE_FIELDS)
+
+    def has_only_platform_scope(self) -> bool:
+        """Whether included platforms are the only scope picked."""
+        return (
+            bool(self.platform_ids)
+            and self.platforms_logic == "any"
+            and not any(
+                getattr(self, field)
+                for field in _SCOPE_FIELDS
+                if field != "platform_ids"
+            )
+        )
 
     def has_filters(self) -> bool:
         """Whether anything narrows the results within that slice.
@@ -429,5 +519,6 @@ class RomFilterParams(BaseModel):
         so they are computed with the applied filters dropped.
         """
         return RomFilterParams(
-            **{field: getattr(self, field) for field in _SCOPE_FIELDS}
+            **{field: getattr(self, field) for field in _SCOPE_FIELDS},
+            platforms_logic=self.platforms_logic,
         )

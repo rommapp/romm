@@ -1,11 +1,133 @@
 from unittest.mock import MagicMock
 
+import pytest
+
+from models.rom import RomFileCategory
 from utils.m3u import (
+    disc_files,
     disc_number,
     first_playlist_entry,
     generate_m3u_content,
+    listing_playlist,
+    needs_generated_playlist,
+    playlist_discs,
     playlist_files,
 )
+
+
+class TestListingPlaylist:
+    def test_names_the_playlist_listing_the_disc(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Game.m3u").write_text("Game (Disc 1).chd\nGame (Disc 2).chd\n")
+
+        assert listing_playlist(disc) == "Game.m3u"
+
+    def test_matches_backslashed_entries_ignoring_case(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "GAME.M3U").write_bytes(b"\xef\xbb\xbf.\\GAME (DISC 1).CHD\r\n")
+
+        assert listing_playlist(disc) == "GAME.M3U"
+
+    def test_none_when_no_playlist_lists_the_disc(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Other.m3u").write_text("Other (Disc 1).chd\n")
+        (tmp_path / "notes.txt").write_text("Game (Disc 1).chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_none_when_the_playlist_lists_a_namesake_in_another_folder(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Other.m3u").write_text(
+            "Other Set/Game (Disc 1).chd\nOther Set\\Game (Disc 1).chd\n"
+        )
+
+        assert listing_playlist(disc) is None
+
+    def test_matches_a_literal_backslash_in_the_file_name(self, tmp_path):
+        disc = tmp_path / "Game\\Disc 1.chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Game.m3u").write_text("Game\\Disc 1.chd\n")
+
+        assert listing_playlist(disc) == "Game.m3u"
+
+    def test_matches_an_entry_through_a_symlinked_folder(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "link").symlink_to(tmp_path)
+        (tmp_path / "Game.m3u").write_text("link/Game (Disc 1).chd\n")
+
+        assert listing_playlist(disc) == "Game.m3u"
+
+    def test_none_when_the_literal_backslash_file_is_the_one_listed(self, tmp_path):
+        (tmp_path / ".\\Disc 1.chd").write_bytes(b"x")
+        disc = tmp_path / "Disc 1.chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Game.m3u").write_text(".\\Disc 1.chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_none_when_the_playlist_names_a_symlinked_discs_target(self, tmp_path):
+        target = tmp_path / "store" / "Game (Disc 1).chd"
+        target.parent.mkdir()
+        target.write_bytes(b"x")
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.symlink_to(target)
+        (tmp_path / "Game.m3u").write_text("store/Game (Disc 1).chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_names_the_playlist_listing_a_symlink_to_the_disc(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "links").mkdir()
+        (tmp_path / "links" / "hop.chd").symlink_to(disc)
+        (tmp_path / "Disc 1.chd").symlink_to("links/hop.chd")
+        (tmp_path / "Game.m3u").write_text("Disc 1.chd\n")
+
+        assert listing_playlist(disc) == "Game.m3u"
+
+    def test_none_when_the_playlist_lists_a_hardlink_to_the_disc(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Disc 1.chd").hardlink_to(disc)
+        (tmp_path / "Game.m3u").write_text("Disc 1.chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_tolerates_an_entry_through_a_symlink_loop(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "a").symlink_to(tmp_path / "b")
+        (tmp_path / "b").symlink_to(tmp_path / "a")
+        (tmp_path / "Other.m3u").write_text("a/Other.chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_ignores_comment_lines(self, tmp_path):
+        disc = tmp_path / "Game (Disc 1).chd"
+        disc.write_bytes(b"x")
+        (tmp_path / "Game.m3u").write_text("#Game (Disc 1).chd\n")
+
+        assert listing_playlist(disc) is None
+
+    def test_none_for_a_namesake_differing_only_in_case(self, tmp_path):
+        listed = tmp_path / "Game.chd"
+        listed.write_bytes(b"x")
+        namesake = tmp_path / "game.chd"
+        namesake.write_bytes(b"y")
+        if listed.samefile(namesake):
+            pytest.skip("case-insensitive filesystem")
+        (tmp_path / "Game.m3u").write_text("Game.chd\n")
+
+        assert listing_playlist(namesake) is None
+        assert listing_playlist(listed) == "Game.m3u"
+
+    def test_none_when_the_folder_is_missing(self, tmp_path):
+        assert listing_playlist(tmp_path / "gone" / "disc.chd") is None
 
 
 class TestFirstPlaylistEntry:
@@ -80,12 +202,76 @@ class TestFirstPlaylistEntry:
         assert first_playlist_entry(m3u) is None
 
 
-def _make_file(name: str, extension: str, download_name: str | None = None):
+class TestPlaylistDiscs:
+    def test_lists_each_disc_on_disk_in_playlist_order(self, tmp_path):
+        disc2 = tmp_path / "Game (Disc 2).chd"
+        disc2.write_bytes(b"x")
+        disc1 = tmp_path / "Multi" / "Game (Disc 1).chd"
+        disc1.parent.mkdir()
+        disc1.write_bytes(b"x")
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(
+            "#EXTM3U\nGame (Disc 2).chd\nMulti\\Game (Disc 1).chd\nGame (Disc 3).chd\n"
+        )
+
+        assert playlist_discs(m3u) == [disc2, disc1]
+
+    def test_an_unreadable_playlist_lists_nothing(self, tmp_path):
+        assert playlist_discs(tmp_path / "missing.m3u") == []
+
+
+def _make_file(
+    name: str,
+    extension: str,
+    download_name: str | None = None,
+    category: RomFileCategory | None = None,
+):
     f = MagicMock()
     f.file_extension = extension
     f.file_name = name
+    f.category = category
     f.file_name_for_download.return_value = download_name or name
     return f
+
+
+class TestBaseGamePlaylist:
+    disc1 = _make_file("Game (Disc 1).chd", "chd")
+    disc2 = _make_file("Game (Disc 2).chd", "chd")
+    playlist = _make_file("Game.m3u", "m3u")
+    t_disc1 = _make_file(
+        "Game (Disc 1) (T-Es).chd", "chd", category=RomFileCategory.TRANSLATION
+    )
+    t_playlist = _make_file(
+        "Game (T-Es).m3u", "m3u", category=RomFileCategory.TRANSLATION
+    )
+    patch = _make_file("Game (T-Es).ups", "ups", category=RomFileCategory.TRANSLATION)
+    manual = _make_file("Manual.pdf", "pdf", category=RomFileCategory.MANUAL)
+
+    def test_playlist_lists_the_base_discs_only(self):
+        files = [self.t_disc1, self.patch, self.manual, self.disc1, self.disc2]
+        assert playlist_files(files) == [self.disc1, self.disc2]
+
+    def test_a_variant_disc_still_boots_on_its_own(self):
+        files = [self.t_disc1, self.patch, self.manual, self.disc1]
+        assert set(disc_files(files)) == {self.disc1, self.t_disc1}
+
+    def test_a_variant_set_alone_gets_its_own_playlist(self):
+        assert playlist_files([self.t_disc1, self.patch]) == [self.t_disc1]
+
+    def test_a_variant_playlist_does_not_cover_the_base_discs(self):
+        files = [self.disc1, self.disc2, self.t_disc1, self.t_playlist]
+        assert needs_generated_playlist(files)
+
+    def test_the_base_playlist_is_not_doubled(self):
+        assert not needs_generated_playlist([self.disc1, self.disc2, self.playlist])
+
+    def test_media_alone_gets_no_playlist(self):
+        guide = _make_file("Guide.pdf", "pdf", category=RomFileCategory.MANUAL)
+        assert not needs_generated_playlist([self.manual, guide])
+
+    def test_a_patch_at_the_root_is_never_a_disc(self):
+        root_patch = _make_file("Game.ips", "ips")
+        assert playlist_files([root_patch, self.disc1]) == [self.disc1]
 
 
 class TestGenerateM3uContent:

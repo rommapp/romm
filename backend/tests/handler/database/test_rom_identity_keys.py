@@ -1,4 +1,4 @@
-"""Checks for the `rom_identity_keys` mirror that backs the `sibling_roms` view.
+"""Checks for the `rom_identity_keys` mirror the sibling groups are built from.
 
 Migration 0127 moved sibling matching off an OR-of-equalities self-join over
 `roms` and onto one row per (ROM, provider it has an id for), maintained by
@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import String, select
 from tests.factories import make_rom
 
+from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.platform import Platform
@@ -55,7 +56,7 @@ def _keys(rom_id: int) -> set[tuple[int, int, str]]:
 
 
 def _view_rows(rom_id: int) -> list[int]:
-    """Raw `sibling_roms` rows, undeduped: the view emits one per match."""
+    """Raw `sibling_roms` rows for one ROM."""
     with sync_session.begin() as session:
         return sorted(
             session.scalars(
@@ -129,11 +130,10 @@ class TestRomIdentityKeys:
     def test_pair_matching_two_providers_surfaces_once(
         self, admin_user: User, platform: Platform
     ):
-        """The view emits a row per matching provider; the API must not."""
         first = make_rom(platform, "twice_a", igdb_id=9, ss_id=9)
         second = make_rom(platform, "twice_b", igdb_id=9, ss_id=9)
 
-        assert _view_rows(first.id) == [second.id, second.id]
+        assert _view_rows(first.id) == [second.id]
         assert _siblings(first.id, admin_user.id) == [second.id]
 
         loaded = db_rom_handler.get_rom(first.id)
@@ -217,7 +217,9 @@ class TestRomIdentityKeys:
                 [rom.id],
                 user_id=admin_user.id,
                 session=session,
-                hidden_rom_ids=[hidden_rom.id],
+                visibility=RomVisibilityFilter(
+                    hidden_rom_ids=frozenset({hidden_rom.id})
+                ),
             )
             assert buckets[rom.id] == []
 
@@ -226,7 +228,9 @@ class TestRomIdentityKeys:
                 [rom.id],
                 user_id=admin_user.id,
                 session=session,
-                hidden_platform_ids=[platform.id],
+                visibility=RomVisibilityFilter(
+                    hidden_platform_ids=frozenset({platform.id})
+                ),
             )
             assert buckets[rom.id] == []
 

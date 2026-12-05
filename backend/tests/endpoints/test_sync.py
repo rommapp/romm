@@ -10,8 +10,9 @@ from unittest import mock
 
 import pytest
 from fastapi import status
-from tests.factories import make_save
+from tests.factories import make_device_token, make_save
 
+from endpoints.play_sessions import MAX_BATCH_SIZE
 from handler.database import (
     db_deleted_asset_handler,
     db_device_handler,
@@ -678,6 +679,93 @@ class TestSyncUserIsolation:
         assert editor_resp.json()[0]["device_id"] == editor_dev.id
 
 
+class TestSyncDeviceTokenBinding:
+    @pytest.fixture
+    def other_device(self, admin_user: User) -> Device:
+        return db_device_handler.add_device(
+            Device(
+                id="other-sync-dev",
+                user_id=admin_user.id,
+                sync_mode=SyncMode.PUSH_PULL,
+                sync_enabled=True,
+            )
+        )
+
+    @pytest.fixture
+    def bound_headers(self, admin_user: User) -> dict[str, str]:
+        db_device_handler.add_device(
+            Device(id="bound-sync-dev", user_id=admin_user.id, sync_enabled=True)
+        )
+        _, raw_token = make_device_token(
+            admin_user,
+            "bound-sync-dev",
+            scopes="assets.read devices.read devices.write",
+        )
+        return {"Authorization": f"Bearer {raw_token}"}
+
+    def test_negotiates_for_its_own_device(self, client, bound_headers):
+        response = client.post(
+            "/api/sync/negotiate", json={"saves": []}, headers=bound_headers
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_cannot_negotiate_as_another_device(
+        self, client, bound_headers, other_device: Device
+    ):
+        response = client.post(
+            "/api/sync/negotiate",
+            json={"device_id": other_device.id, "saves": []},
+            headers=bound_headers,
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_cannot_complete_another_devices_session(
+        self, client, bound_headers, admin_user: User, other_device: Device
+    ):
+        sync_session = db_sync_session_handler.create_session(
+            device_id=other_device.id, user_id=admin_user.id
+        )
+
+        response = client.post(
+            f"/api/sync/sessions/{sync_session.id}/complete",
+            json={"operations_completed": 0, "operations_failed": 0},
+            headers=bound_headers,
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_cannot_read_another_devices_sessions(
+        self, client, bound_headers, admin_user: User, other_device: Device
+    ):
+        sync_session = db_sync_session_handler.create_session(
+            device_id=other_device.id, user_id=admin_user.id
+        )
+
+        by_id = client.get(
+            f"/api/sync/sessions/{sync_session.id}", headers=bound_headers
+        )
+        by_device = client.get(
+            f"/api/sync/sessions?device_id={other_device.id}", headers=bound_headers
+        )
+
+        assert by_id.status_code == status.HTTP_404_NOT_FOUND
+        assert by_device.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_cannot_trigger_another_devices_push_pull(
+        self, client, bound_headers, other_device: Device
+    ):
+        with mock.patch("endpoints.sync.high_prio_queue") as mock_queue:
+            response = client.post(
+                f"/api/sync/devices/{other_device.id}/push-pull",
+                headers=bound_headers,
+            )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        mock_queue.enqueue.assert_not_called()
+
+
 class TestPushPullTrigger:
     def test_trigger_push_pull(self, client, access_token: str, admin_user: User):
         device = db_device_handler.add_device(
@@ -1032,6 +1120,86 @@ class TestNegotiateAdvanced:
         ops_for_save = [op for op in data["operations"] if op.get("save_id") == save.id]
         assert len(ops_for_save) == 0
 
+    def test_negotiate_restores_a_synced_save_the_client_lost(
+        self, client, access_token: str, admin_user: User, save: Save
+    ):
+        device = db_device_handler.add_device(
+            Device(id="neg-restore-dev", user_id=admin_user.id, sync_enabled=True)
+        )
+        db_device_save_sync_handler.upsert_sync(
+            device_id=device.id,
+            save_id=save.id,
+            synced_at=datetime.now(timezone.utc),
+        )
+
+        response = client.post(
+            "/api/sync/negotiate",
+            json={"device_id": device.id, "saves": [], "restore_unlisted": True},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        ops_for_save = [
+            op for op in response.json()["operations"] if op.get("save_id") == save.id
+        ]
+        assert [op["action"] for op in ops_for_save] == ["download"]
+
+    def test_negotiate_scopes_server_saves_to_the_listed_emulators(
+        self, client, access_token: str, admin_user: User, rom: Rom, platform
+    ):
+        db_device_handler.add_device(
+            Device(id="neg-emu-dev", user_id=admin_user.id, sync_enabled=True)
+        )
+        native = make_save(
+            rom,
+            admin_user,
+            "native.sav",
+            emulator="retroarch",
+            slot="autosave",
+            content_hash="NATIVE",
+            file_path=f"{platform.slug}/saves/retroarch",
+            file_size_bytes=1.0,
+        )
+        browser = make_save(
+            rom,
+            admin_user,
+            "browser.sav",
+            emulator="jsdos",
+            slot="quicksave",
+            content_hash="BROWSER",
+            file_path=f"{platform.slug}/saves/jsdos",
+            file_size_bytes=1.0,
+        )
+
+        response = client.post(
+            "/api/sync/negotiate",
+            json={
+                "device_id": "neg-emu-dev",
+                "rom_ids": [rom.id],
+                "emulators": ["jsdos"],
+                "saves": [
+                    {
+                        "rom_id": rom.id,
+                        "file_name": "autosave.changes",
+                        "slot": "autosave",
+                        "emulator": "jsdos",
+                        "content_hash": "LOCAL",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "file_size_bytes": 1,
+                    }
+                ],
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        operations = response.json()["operations"]
+        assert native.id not in {op.get("save_id") for op in operations}
+        actions = {(op["slot"], op["action"]) for op in operations}
+        assert ("autosave", "upload") in actions
+        assert ("quicksave", "download") in actions
+        assert browser.id in {op.get("save_id") for op in operations}
+
     def test_negotiate_matches_untagged_client_to_tagged_server_saves(
         self, client, access_token: str, admin_user: User, rom: Rom, platform
     ):
@@ -1080,7 +1248,7 @@ class TestNegotiateAdvanced:
     def _upload_autosave(
         self, client, access_token, rom, *, filename, content_hash, device_id
     ):
-        """Upload through the real add_save so _apply_datetime_tag runs; scan_save is mocked to echo the server-computed (tagged) file_name, never a hand-authored one."""
+        """Upload through the real add_save so apply_datetime_tag runs; scan_save is mocked to echo the server-computed (tagged) file_name, never a hand-authored one."""
 
         def make_scanned(*, file_name, user, platform_fs_slug, rom_id, emulator):
             return Save(
@@ -1315,6 +1483,61 @@ class TestSyncCompleteWithPlaySessions:
         )
         assert len(sessions) >= 1
         assert sessions[0].device_id == device.id
+
+    def test_play_sessions_need_roms_user_write(
+        self, client, admin_user: User, rom: Rom
+    ):
+        device = db_device_handler.add_device(
+            Device(id="sync-ps-dev-scope", user_id=admin_user.id)
+        )
+        sync_session = db_sync_session_handler.create_session(
+            device_id=device.id, user_id=admin_user.id
+        )
+        _, raw_token = make_device_token(
+            admin_user, device.id, scopes="devices.read devices.write"
+        )
+
+        response = client.post(
+            f"/api/sync/sessions/{sync_session.id}/complete",
+            json={
+                "operations_completed": 0,
+                "operations_failed": 0,
+                "play_sessions": [_play_session(rom_id=rom.id)],
+            },
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert db_play_session_handler.get_sessions(user_id=admin_user.id) == []
+        unchanged = db_sync_session_handler.get_session(sync_session.id, admin_user.id)
+        assert unchanged is not None
+        assert unchanged.status == SyncSessionStatus.PENDING
+
+    def test_play_sessions_batch_size_is_capped(
+        self, client, access_token: str, admin_user: User, rom: Rom
+    ):
+        device = db_device_handler.add_device(
+            Device(id="sync-ps-dev-cap", user_id=admin_user.id)
+        )
+        sync_session = db_sync_session_handler.create_session(
+            device_id=device.id, user_id=admin_user.id
+        )
+
+        response = client.post(
+            f"/api/sync/sessions/{sync_session.id}/complete",
+            json={
+                "operations_completed": 0,
+                "operations_failed": 0,
+                "play_sessions": [
+                    _play_session(rom_id=rom.id, start_offset_hours=-(i + 1))
+                    for i in range(MAX_BATCH_SIZE + 1)
+                ],
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert db_play_session_handler.get_sessions(user_id=admin_user.id) == []
 
     def test_complete_without_play_sessions_backward_compatible(
         self, client, access_token: str, admin_user: User
@@ -1654,12 +1877,12 @@ class TestNegotiateBaseline:
         assert upload.status_code == status.HTTP_200_OK
 
         # The server moves on after the boundary the upload recorded.
+        later = (datetime.now(timezone.utc) + timedelta(days=365)).replace(
+            microsecond=0
+        )
         db_save_handler.update_save(
             upload.json()["id"],
-            {
-                "content_hash": "server_new",
-                "updated_at": datetime(2099, 1, 1, tzinfo=timezone.utc),
-            },
+            {"content_hash": "server_new", "updated_at": later},
         )
 
         with mock.patch(
@@ -1675,7 +1898,7 @@ class TestNegotiateBaseline:
                             "file_name": "chain.sav",
                             "slot": "autosave",
                             "content_hash": "client_hash",
-                            "updated_at": "2099-01-01T00:00:00Z",
+                            "updated_at": later.isoformat(),
                             "file_size_bytes": 100,
                         }
                     ],

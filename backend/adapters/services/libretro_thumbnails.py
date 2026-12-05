@@ -3,16 +3,13 @@ from html.parser import HTMLParser
 from typing import cast
 from urllib.parse import quote, unquote
 
-import aiohttp
-import aiohttp.client_exceptions
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 
 from adapters.services.libretro_thumbnails_types import LibretroArtType
+from adapters.services.provider_http import send_request
 from handler.redis_handler import async_cache
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 
 LIBRETRO_THUMBNAIL_ROOT = "https://thumbnails.libretro.com"
 LIBRETRO_LISTING_CACHE_KEY = "romm:libretro:listing"
@@ -23,6 +20,8 @@ LIBRETRO_MISSING_LISTING_CACHE_TTL = 60 * 60  # 1 hour
 # Statuses that mean the directory isn't there, as opposed to a request that
 # could succeed on a retry (429, 408, 403, 5xx).
 LIBRETRO_MISSING_LISTING_STATUSES = frozenset({404, 410})
+LIBRETRO_LISTING_TIMEOUT = 60  # seconds
+LIBRETRO_HEAD_TIMEOUT = 10  # seconds
 
 
 class _AnchorHrefParser(HTMLParser):
@@ -91,29 +90,30 @@ class LibretroThumbnailsService:
         subdir = f"{system_name}/{art_type.value}"
         url = f"{self.url}/{quote(subdir, safe='/')}/?F=2"
 
-        aiohttp_session = ctx_aiohttp_session.get()
         try:
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                timeout=ClientTimeout(total=60),
+                request_timeout=LIBRETRO_LISTING_TIMEOUT,
             )
             res.raise_for_status()
-            body = await res.text()
-        except aiohttp.client_exceptions.ClientResponseError as exc:
+            body = res.text
+        except httpx2.HTTPStatusError as exc:
+            status = exc.response.status_code
             log.warning(
                 "Libretro listing request failed with status %s for URL: %s",
-                exc.status,
+                status,
                 url,
             )
             # An absent directory won't reappear between ROMs of the same
             # platform, so remember it. Anything retryable stays uncached.
-            if exc.status in LIBRETRO_MISSING_LISTING_STATUSES:
+            if status in LIBRETRO_MISSING_LISTING_STATUSES:
                 await self._cache_listing(
                     cache_key, [], ttl=LIBRETRO_MISSING_LISTING_CACHE_TTL
                 )
             return []
-        except aiohttp.client_exceptions.ClientError as exc:
+        # send_request raises every timeout as a bare TimeoutError, not an HTTPError.
+        except (httpx2.HTTPError, TimeoutError) as exc:
             log.warning("Libretro listing request failed for URL %s: %s", url, exc)
             return []
 
@@ -134,14 +134,12 @@ class LibretroThumbnailsService:
 
     async def head(self) -> bool:
         """Lightweight connectivity check against the thumbnail server root."""
-        aiohttp_session = ctx_aiohttp_session.get()
         try:
-            res = await aiohttp_session.head(
+            res = await send_request(
+                "HEAD",
                 str(self.url),
-                headers={"user-agent": f"RomM/{get_version()}"},
-                timeout=ClientTimeout(total=10),
-                allow_redirects=True,
+                request_timeout=LIBRETRO_HEAD_TIMEOUT,
             )
-            return res.status < 500
-        except aiohttp.client_exceptions.ClientError:
+            return res.status_code < 500
+        except (httpx2.HTTPError, TimeoutError):
             return False

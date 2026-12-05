@@ -32,6 +32,7 @@ const defaultConfig = {
   PLATFORMS_VERSIONS: {},
   SKIP_HASH_CALCULATION: false,
   EJS_DEBUG: false,
+  EJS_CACHE_ENABLED: true,
   EJS_NETPLAY_ENABLED: false,
   EJS_CACHE_LIMIT: null,
   EJS_DISABLE_AUTO_UNLOAD: false,
@@ -53,6 +54,7 @@ const defaultConfig = {
   PEGASUS_AUTO_EXPORT_ON_SCAN: false,
   CONVERTO: {
     download_conversion_enabled: false,
+    scan_metadata: true,
     cache_ttl_hours: 24,
     cache_max_size_gb: 20,
     platform_formats: {},

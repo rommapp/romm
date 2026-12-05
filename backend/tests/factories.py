@@ -5,17 +5,30 @@ from handler.auth.base_handler import auth_handler
 from handler.database import (
     db_client_token_handler,
     db_firmware_handler,
+    db_platform_handler,
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
     db_state_handler,
 )
+from handler.scan_handler import PHYSICAL_FS_SUBDIR
 from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
+from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
+
+
+def make_platform(slug: str, /, **overrides: Any) -> Platform:
+    """Persist a platform whose folder and display name derive from `slug`."""
+    fields: dict[str, Any] = {
+        "slug": slug,
+        "fs_slug": slug,
+        "name": slug.replace("-", " ").title(),
+    }
+    return db_platform_handler.add_platform(Platform(**(fields | overrides)))
 
 
 def make_rom(
@@ -45,6 +58,42 @@ def make_rom(
         "fs_path": f"{platform.slug}/roms",
     }
     return db_rom_handler.add_rom(Rom(**(fields | overrides)))
+
+
+def make_physical_rom(platform: Platform, user: User, name: str = "Hades") -> Rom:
+    """Persist a physical game named `name` and give `user` its per-rom data row."""
+    rom = make_rom(
+        platform,
+        name,
+        fs_extension="",
+        fs_path=f"{platform.slug}/roms/{PHYSICAL_FS_SUBDIR}",
+        fs_size_bytes=0,
+        is_physical=True,
+    )
+    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    return rom
+
+
+def make_pkg_header(content_id: str, /, *, magic: bytes = PKG_MAGIC) -> bytes:
+    """Return the header of a PlayStation package that carries `content_id`."""
+    header = bytearray(0xC0)
+    header[: len(magic)] = magic
+    raw = content_id.encode()
+    header[PKG_CONTENT_ID_OFFSET : PKG_CONTENT_ID_OFFSET + len(raw)] = raw
+    return bytes(header)
+
+
+def make_esrb_rated_rom(platform: Platform, name: str, esrb: str, /) -> Rom:
+    """Persist a ROM whose only age rating is IGDB's ESRB `esrb`."""
+    return make_rom(
+        platform,
+        name,
+        igdb_metadata={
+            "age_ratings": [
+                {"category": "ESRB", "rating": esrb, "rating_cover_url": ""}
+            ]
+        },
+    )
 
 
 def _asset_fields(rom: Rom, user: User, file_name: str, folder: str) -> dict[str, Any]:

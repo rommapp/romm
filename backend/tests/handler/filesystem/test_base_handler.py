@@ -17,6 +17,7 @@ from handler.filesystem.base_handler import (
     normalize_language,
     normalize_provider_languages,
     normalize_provider_regions,
+    preferred_region_codes,
     provider_language_name,
     provider_region_name,
     region_ranks_for_priority,
@@ -52,15 +53,15 @@ class TestFSHandler:
         mock_file.file = BytesIO(sample_file_content)
         return mock_file
 
-    def test_init_creates_base_directory(self, temp_dir):
-        """Test that FSHandler creates base directory on initialization"""
-        # Remove the directory to test creation
+    async def test_base_directory_is_created_on_first_write(self, temp_dir):
         shutil.rmtree(temp_dir)
 
         handler = FSHandler(temp_dir)
+        assert not handler.base_path.exists()
 
-        assert handler.base_path.exists()
-        assert handler.base_path.is_dir()
+        await handler.write_file(b"data", path="", filename="test.txt")
+
+        assert (handler.base_path / "test.txt").read_bytes() == b"data"
 
     def test_init_resolves_path(self, temp_dir):
         """Test that FSHandler resolves the base path"""
@@ -145,6 +146,33 @@ class TestFSHandler:
             ):
                 handler.validate_path(path)
 
+    def test_validate_path_never_escapes_its_base(self, handler: FSHandler):
+        base = Path(handler.base_path).resolve()
+        hostile = [
+            "..",
+            "../x",
+            "../../etc/passwd",
+            "a/../../x",
+            "a/./../../x",
+            "./../x",
+            "a//../../x",
+            "/etc/passwd",
+            "//etc/passwd",
+            "a/b/../../../x",
+            "...",
+            "a/..x",
+            "x/",
+        ]
+        escaped = []
+        for path in hostile:
+            try:
+                resolved = handler.validate_path(path)
+            except ValueError:
+                continue
+            if not resolved.resolve().is_relative_to(base):
+                escaped.append(path)
+        assert escaped == []
+
     def test_validate_path_absolute(self, handler: FSHandler):
         """Test path validation rejects absolute paths"""
         absolute_paths = ["/etc/passwd", "/tmp/test.txt", "/home/user/file.txt"]
@@ -209,6 +237,18 @@ class TestFSHandler:
         assert handler.get_file_name_with_no_tags("game [Beta].rom") == "game"
         assert handler.get_file_name_with_no_tags("game (USA) [Beta].rom") == "game"
         assert handler.get_file_name_with_no_tags("plain_name.rom") == "plain_name"
+
+    @pytest.mark.parametrize(
+        "file_name",
+        ["celeste.p8.png", "celeste.P8.PNG", "celeste (v1.1).p8.png", "celeste.p8"],
+    )
+    def test_a_pico8_cart_title_drops_the_cart_extension(
+        self, handler: FSHandler, file_name: str
+    ):
+        assert handler.get_file_name_with_no_tags(file_name) == "celeste"
+
+    def test_only_a_pico8_cart_loses_a_p8_suffix(self, handler: FSHandler):
+        assert handler.get_file_name_with_no_tags("Game.p8.zip") == "Game.p8"
 
     def test_parse_file_extension(self, handler: FSHandler):
         """Test file extension parsing"""
@@ -278,6 +318,15 @@ class TestFSHandler:
             mock_config.return_value.EXCLUDED_SINGLE_FILES = DEFAULT_EXCLUDED_FILES
 
             assert handler.exclude_single_files(files) == ["game.iso"]
+
+    def test_exclude_single_files_appledouble(self, handler: FSHandler):
+        files = ["Tetris (World) (Rev 1).gb", "._Tetris (World) (Rev 1).gb"]
+
+        with patch("handler.filesystem.base_handler.cm.get_config") as mock_config:
+            mock_config.return_value.EXCLUDED_SINGLE_EXT = []
+            mock_config.return_value.EXCLUDED_SINGLE_FILES = DEFAULT_EXCLUDED_FILES
+
+            assert handler.exclude_single_files(files) == ["Tetris (World) (Rev 1).gb"]
 
     async def test_make_directory(self, handler: FSHandler):
         """Test directory creation"""
@@ -770,15 +819,47 @@ class TestFSHandler:
 
 
 class TestFSHandlerInit:
-    def test_raises_on_mkdir_failure(self):
-        """OSError from mkdir propagates, so misconfigured paths fail loudly
-        at construction time. Optional features should defer construction
-        (e.g. via a lazy factory) rather than swallow the error."""
+    def test_does_not_touch_an_unwritable_base_path(self):
+        """Handlers are built at import, so an unmounted base path can't block boot."""
         with patch.object(
             Path, "mkdir", side_effect=PermissionError(errno.EACCES, "denied")
-        ):
-            with pytest.raises(PermissionError):
-                FSHandler("/some/unwritable/path")
+        ) as mkdir:
+            FSHandler("/some/unwritable/path")
+
+        mkdir.assert_not_called()
+
+
+def _region_codes(regions: list[str], priority: list[str], mode: str) -> list[str]:
+    config = Mock(SCAN_REGION_PRIORITY=priority, SCAN_REGION_MODE=mode)
+    with patch("handler.filesystem.base_handler.cm.get_config", return_value=config):
+        return preferred_region_codes(regions)
+
+
+class TestPreferredRegionCodes:
+    def test_prefer_rom_tags_puts_the_rom_s_tags_first(self):
+        assert _region_codes(["Japan"], ["us", "jp"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_prefer_config_puts_the_config_first(self):
+        assert _region_codes(["Japan", "Brazil"], ["us", "jp"], "prefer_config") == [
+            "us",
+            "jp",
+            "br",
+        ]
+
+    def test_the_rom_s_tags_follow_the_configured_order(self):
+        assert _region_codes(["USA", "Japan"], ["jp", "us"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_uppercase_config_codes_match_the_rom_s_tags(self):
+        assert _region_codes(["Japan"], ["JP", "US"], "prefer_config") == ["jp", "us"]
+
+    def test_no_rom_tags_leaves_the_config(self):
+        assert _region_codes([], ["eu", "us"], "prefer_rom_tags") == ["eu", "us"]
 
 
 class TestRegionRanksForPriority:
@@ -826,6 +907,7 @@ class TestTranslationLanguage:
             ("Du", "Dutch"),
             ("Gr", "Greek"),
             ("Jp", "Japanese"),
+            ("Pt-BR", "Brazilian Portuguese"),
         ],
     )
     def test_resolves_the_forms_a_translation_tag_uses(self, code: str, expected: str):

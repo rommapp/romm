@@ -10,7 +10,7 @@ import type {
   StreamingConfig,
   StreamingContainer,
 } from "@/services/api/streaming";
-import { emulatorLabelFrom } from "@/v2/utils/assets";
+import { emulatorLabelFrom } from "@/utils/assets";
 
 export type {
   LaunchingSession,
@@ -77,7 +77,7 @@ export const useStreamingStore = defineStore("streaming", () => {
     return container.label || container.emulator || null;
   }
 
-  /** The backend's display name for an emulator id, else the id as it stands. */
+  /** The backend's display name for an emulator id, or else the id as it stands. */
   function emulatorLabel(emulator: string | null | undefined): string {
     return emulatorLabelFrom(config.value.emulator_labels, emulator);
   }
@@ -101,7 +101,14 @@ export const useStreamingStore = defineStore("streaming", () => {
     supportsDiscSwap: boolean;
     hasManualDiscSwap: boolean;
   } {
-    const caps = containerForPlatform(slug)?.capabilities;
+    return containerCapabilities(containerForPlatform(slug));
+  }
+
+  /** The same capability set for a container already in hand. */
+  function containerCapabilities(
+    container: StreamingContainer | null | undefined,
+  ): ReturnType<typeof platformCapabilities> {
+    const caps = container?.capabilities;
     if (!caps) return { ...NO_CAPABILITIES };
     return {
       maxSlots: caps.max_slots,
@@ -112,23 +119,47 @@ export const useStreamingStore = defineStore("streaming", () => {
     };
   }
 
+  let configRequest: Promise<void> | null = null;
+  // Bumped by reset(), so a reply asked for as the last account is dropped.
+  let configGeneration = 0;
+
   /**
-   * Fetch streaming config from the backend once on app load.
-   * If it fails, streaming stays disabled and no buttons appear.
+   * Fetch streaming config from the backend, on app load and again when the
+   * Stream page mounts. Concurrent callers share the one in-flight request, so
+   * an older answer can't land last. If it fails, streaming stays disabled and
+   * no buttons appear.
    */
   async function fetchConfig(): Promise<void> {
-    try {
-      const { data } = await streamingApi.fetchConfig();
-      config.value = {
-        enabled: data.enabled ?? false,
-        containers: data.containers ?? [],
-        emulator_labels: data.emulator_labels ?? {},
-      };
-    } catch (err) {
-      console.warn("[streaming] Could not fetch config:", err);
-    } finally {
-      configLoaded.value = true;
-    }
+    if (configRequest) return configRequest;
+    const generation = configGeneration;
+    const request = (async () => {
+      try {
+        const { data } = await streamingApi.fetchConfig();
+        if (generation !== configGeneration) return;
+        config.value = {
+          enabled: data.enabled ?? false,
+          containers: data.containers ?? [],
+          emulator_labels: data.emulator_labels ?? {},
+        };
+      } catch (err) {
+        console.warn("[streaming] Could not fetch config:", err);
+      } finally {
+        if (generation === configGeneration) {
+          configLoaded.value = true;
+          configRequest = null;
+        }
+      }
+    })();
+    configRequest = request;
+    return request;
+  }
+
+  /** Forget the config on logout; the next account asks for its own. */
+  function reset(): void {
+    configGeneration++;
+    configRequest = null;
+    config.value = { enabled: false, containers: [], emulator_labels: {} };
+    configLoaded.value = false;
   }
 
   /**
@@ -158,6 +189,7 @@ export const useStreamingStore = defineStore("streaming", () => {
     memoryCardId?: number,
     cardImport?: MemoryCardImport,
     multiplayer?: boolean,
+    discFileId?: number,
   ): Promise<LaunchingSession> {
     const { data } = await streamingApi.claimSession(
       romId,
@@ -166,6 +198,7 @@ export const useStreamingStore = defineStore("streaming", () => {
       memoryCardId,
       cardImport,
       multiplayer,
+      discFileId,
     );
     return data;
   }
@@ -190,6 +223,8 @@ export const useStreamingStore = defineStore("streaming", () => {
    * the user is about to act on.
    */
   async function fetchJoinableSessions(force = false): Promise<void> {
+    // Streaming is off for this user, so there is nothing to join.
+    if (configLoaded.value && !isEnabled.value) return;
     if (joinableRequest) return joinableRequest;
     if (!force && Date.now() - joinableFetchedAt < JOINABLE_MAX_AGE_MS) return;
 
@@ -398,7 +433,9 @@ export const useStreamingStore = defineStore("streaming", () => {
     containerLabelForPlatform,
     emulatorLabel,
     platformCapabilities,
+    containerCapabilities,
     fetchConfig,
+    reset,
     claimSession,
     joinableSessions,
     fetchJoinableSessions,

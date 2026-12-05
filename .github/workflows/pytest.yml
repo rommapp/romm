@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -50,7 +50,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
       postgresql:
-        image: postgres:18
+        image: postgres:19
         ports:
           - 5432
         env:
@@ -59,7 +59,7 @@ jobs:
           POSTGRES_DB: romm_test
         options: --health-cmd="pg_isready" --health-interval=5s --health-timeout=2s --health-retries=3
       valkey:
-        image: valkey/valkey:9.0.6
+        image: valkey/valkey:9.0.8
         ports:
           - 6379
         options: >-
@@ -75,6 +75,16 @@ jobs:
         with:
           sync-args: --extra test
           apt-packages: 7zip
+
+      # The ROM patcher tests run the real patcher.js, which needs RomPatcher.js.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+
+      - name: Install the ROM patcher dependencies
+        working-directory: backend/utils/rom_patcher
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Initiate MariaDB database
         if: matrix.db == 'mariadb'
@@ -104,7 +114,7 @@ jobs:
       # Both legs cover the same code, so one report is enough. Fork PRs can't upload.
       - name: Upload coverage report artifact
         if: matrix.db == 'mariadb' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: backend/coverage.xml
@@ -115,7 +125,7 @@ jobs:
   upload-coverage:
     needs: pytest
     if: ${{ !cancelled() && needs.pytest.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -124,13 +134,13 @@ jobs:
       code-quality: write
     steps:
       - name: Download coverage report
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-report
 
       # Best-effort while GitHub code coverage is in preview; errors still show as annotations.
       - name: Upload coverage to GitHub
-        uses: actions/upload-code-coverage@bfa741d815a28cb064a8e3a0837e577457a017d5 # v1.4.3
+        uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
         with:
           file: coverage.xml
           language: Python

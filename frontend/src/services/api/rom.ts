@@ -22,9 +22,11 @@ import type {
 import { type CustomLimitOffsetPage_SimpleRomSchema_ as GetRomsResponse } from "@/__generated__/models/CustomLimitOffsetPage_SimpleRomSchema_";
 import api from "@/services/api";
 import socket from "@/services/socket";
+import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import storeUpload from "@/stores/upload";
 import { getDownloadPath } from "@/utils/downloadPath";
 import { buildFormInput, type FormInputField } from "@/utils/formData";
+import { toError } from "@/utils/toError";
 
 export const romApi = api;
 type DetailedRom = DetailedRomSchema;
@@ -49,11 +51,11 @@ async function uploadRomChunked({
   platformId: number;
   file: File;
   /** Upload into this ROM's folder instead of the platform folder. */
-  romId?: number;
+  romId?: number | undefined;
   /** Subfolder inside the ROM folder; empty or omitted for the root. */
-  folder?: string;
+  folder?: string | undefined;
   /** Replace a file of the same name in the ROM folder. */
-  overwrite?: boolean;
+  overwrite?: boolean | undefined;
 }): Promise<void> {
   const uploadStore = storeUpload();
   const totalChunks = Math.ceil(file.size / UPLOAD_CHUNK_SIZE);
@@ -164,7 +166,7 @@ async function uploadRoms({
           file.name,
           error.response?.data?.detail ?? error.message,
         );
-        return Promise.reject(error);
+        return Promise.reject(toError(error));
       });
   });
 
@@ -211,6 +213,7 @@ export interface GetRomsParams {
   hltbMainStoryMin?: number | null;
   hltbMainStoryMax?: number | null;
   // Logic operators for multi-value filters
+  platformsLogic?: PlatformFilterLogic | null;
   genresLogic?: string | null;
   franchisesLogic?: string | null;
   collectionsLogic?: string | null;
@@ -229,9 +232,11 @@ export interface GetRomsParams {
   /** Exclusive upper bound on the years `releasedDays` matches. */
   releasedBeforeYear?: number | null;
   withCharIndex?: boolean;
-  withFilterValues?: boolean;
   withRomIdIndex?: boolean;
   withTotal?: boolean;
+  /** Load exactly these roms, in this order; the backend skips the filtered
+   * query, the sidecars and the total. */
+  romIds?: number[] | null;
   // Cancel an in-flight request
   signal?: AbortSignal;
 }
@@ -239,6 +244,7 @@ export interface GetRomsParams {
 /** The `/roms` query string for `params`, shared with the cached client. */
 export function buildGetRomsQuery({
   platformIds = null,
+  platformsLogic = null,
   collectionId = null,
   virtualCollectionId = null,
   smartCollectionId = null,
@@ -291,13 +297,17 @@ export function buildGetRomsQuery({
   releasedDays = null,
   releasedBeforeYear = null,
   withCharIndex = undefined,
-  withFilterValues = undefined,
   withRomIdIndex = undefined,
   withTotal = undefined,
+  romIds = null,
 }: Omit<GetRomsParams, "signal">) {
   return {
     platform_ids:
       platformIds && platformIds.length > 0 ? platformIds : undefined,
+    platforms_logic:
+      platformIds && platformIds.length > 0 && platformsLogic === "none"
+        ? platformsLogic
+        : undefined,
     collection_id: collectionId,
     virtual_collection_id: virtualCollectionId,
     smart_collection_id: smartCollectionId,
@@ -428,20 +438,18 @@ export function buildGetRomsQuery({
     released_before_year:
       releasedDays && releasedDays.length > 0 ? releasedBeforeYear : undefined,
     ...(withCharIndex !== undefined ? { with_char_index: withCharIndex } : {}),
-    ...(withFilterValues !== undefined
-      ? { with_filter_values: withFilterValues }
-      : {}),
     ...(withRomIdIndex !== undefined
       ? { with_rom_id_index: withRomIdIndex }
       : {}),
     ...(withTotal !== undefined ? { with_total: withTotal } : {}),
+    rom_ids: romIds && romIds.length > 0 ? romIds : undefined,
   };
 }
 
 async function getRoms({ signal, ...params }: GetRomsParams) {
   return api.get<GetRomsResponse>(`/roms`, {
     params: buildGetRomsQuery(params),
-    signal,
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -455,7 +463,6 @@ async function getRecentRoms() {
       order_dir: "desc",
       limit: RECENT_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
     },
@@ -469,7 +476,6 @@ async function getRecentPlayedRoms() {
       order_dir: "desc",
       limit: RECENT_PLAYED_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
       last_played: true,
@@ -477,16 +483,15 @@ async function getRecentPlayedRoms() {
   });
 }
 
-// Two rows of cards at typical widths, so the section doesn't push the rest
-// of the overview below the fold.
-export const SIMILAR_ROMS_LIMIT = 6;
+// IGDB's similar games list contains up to 10 entries.
+export const SIMILAR_ROMS_LIMIT = 10;
 export const RECOMMENDED_ROMS_LIMIT = 15;
 
 /** Library games similar to this one, from the precomputed similarity index. */
 async function getSimilarRoms({
   romId,
   limit = SIMILAR_ROMS_LIMIT,
-  signal,
+  ...config
 }: {
   romId: number;
   limit?: number;
@@ -494,7 +499,7 @@ async function getSimilarRoms({
 }) {
   return api.get<SimilarRomSchema[]>(`/roms/${romId}/similar`, {
     params: { limit },
-    signal,
+    ...config,
   });
 }
 
@@ -502,7 +507,7 @@ async function getSimilarRoms({
 async function getRecommendedRoms({
   limit = RECOMMENDED_ROMS_LIMIT,
   refresh = false,
-  signal,
+  ...config
 }: {
   limit?: number;
   refresh?: boolean;
@@ -510,23 +515,23 @@ async function getRecommendedRoms({
 } = {}) {
   return api.get<RecommendedRomSchema[]>("/recommendations", {
     params: { limit, ...(refresh ? { refresh: true } : {}) },
-    signal,
+    ...config,
   });
 }
 
 async function getRom({
   romId,
-  signal,
+  ...config
 }: {
   romId: number;
   signal?: AbortSignal;
 }) {
-  return api.get<DetailedRom>(`/roms/${romId}`, { signal });
+  return api.get<DetailedRom>(`/roms/${romId}`, config);
 }
 
 async function getRomSimple({
   romId,
-  signal,
+  ...config
 }: {
   romId: number;
   signal?: AbortSignal;
@@ -535,7 +540,7 @@ async function getRomSimple({
   // notes / saves / states / screenshots / collections arrays. Designed
   // for the v2 gallery card's per-card fetch path. Detail-level data is
   // pulled on demand (game details page, quick-note dialog open).
-  return api.get<SimpleRom>(`/roms/${romId}/simple`, { signal });
+  return api.get<SimpleRom>(`/roms/${romId}/simple`, config);
 }
 
 async function getRandomRom({
@@ -596,8 +601,8 @@ async function createPhysicalRom({
   upc,
 }: {
   platformId: number;
-  name?: string;
-  upc?: string;
+  name?: string | undefined;
+  upc?: string | undefined;
 }) {
   const payload: PhysicalRomCreateForm = {
     platform_id: platformId,
@@ -665,12 +670,12 @@ async function bulkDownloadRoms({
   smartCollectionId,
   filename,
 }: {
-  romIDs?: number[];
-  platformId?: number;
-  collectionId?: number;
-  virtualCollectionId?: string;
-  smartCollectionId?: number;
-  filename?: string;
+  romIDs?: number[] | undefined;
+  platformId?: number | undefined;
+  collectionId?: number | undefined;
+  virtualCollectionId?: string | undefined;
+  smartCollectionId?: number | undefined;
+  filename?: string | undefined;
 }) {
   const queryParams = new URLSearchParams();
   if (platformId != null) {
@@ -692,7 +697,7 @@ async function bulkDownloadRoms({
 }
 
 export type UpdateRom = SimpleRom & {
-  artwork?: File;
+  artwork?: File | undefined;
   manual_metadata?: ManualMetadata | null;
   raw_metadata?: {
     igdb_metadata?: string;
@@ -795,7 +800,7 @@ async function uploadManuals({
         .then(resolve)
         .catch((error) => {
           uploadStore.fail(file.name, error.response?.data?.detail);
-          reject(error);
+          reject(toError(error));
         });
     });
   });
@@ -840,7 +845,7 @@ async function uploadSoundtracks({
         .then(resolve)
         .catch((error) => {
           uploadStore.fail(file.name, error.response?.data?.detail);
-          reject(error);
+          reject(toError(error));
         });
     });
   });
@@ -870,16 +875,14 @@ async function removeScreenshot({
 
 async function getSoundtrackMetadata({
   romId,
-  signal,
+  ...config
 }: {
   romId: number;
   signal?: AbortSignal;
 }) {
   return api.get<SoundtrackTrackMetaSchema[]>(
     `/roms/${romId}/soundtracks/metadata`,
-    {
-      signal,
-    },
+    config,
   );
 }
 
@@ -912,7 +915,7 @@ async function uploadManualFiles({
         .then(resolve)
         .catch((error) => {
           uploadStore.fail(file.name, error.response?.data?.detail);
-          reject(error);
+          reject(toError(error));
         });
     });
   });
@@ -1090,6 +1093,35 @@ async function getRomFilters() {
   return api.get<RomFiltersDict>("/roms/filters");
 }
 
+/** The scope a gallery's filter dropdowns draw their options from. */
+export type FilterValuesParams = Pick<
+  GetRomsParams,
+  | "searchTerm"
+  | "platformIds"
+  | "platformsLogic"
+  | "collectionId"
+  | "virtualCollectionId"
+  | "smartCollectionId"
+>;
+
+async function getFilterValues({
+  signal,
+  ...params
+}: FilterValuesParams & { signal?: AbortSignal }) {
+  const query = buildGetRomsQuery(params);
+  return api.get<RomFiltersDict>("/roms/filter-values", {
+    params: {
+      search_term: query.search_term,
+      platform_ids: query.platform_ids,
+      platforms_logic: query.platforms_logic,
+      collection_id: query.collection_id,
+      virtual_collection_id: query.virtual_collection_id,
+      smart_collection_id: query.smart_collection_id,
+    },
+    ...(signal ? { signal } : {}),
+  });
+}
+
 export default {
   uploadRoms,
   getRoms,
@@ -1128,4 +1160,5 @@ export default {
   deleteRomNote,
   getRomNotes,
   getRomFilters,
+  getFilterValues,
 };

@@ -22,12 +22,17 @@ map $http_x_forwarded_proto $forwardscheme {
 map $request_uri $coep_header {
     default        "";
     ~^/rom/.*/(ejs|jsdos)(\?|$) "require-corp";
-    ~^/console/rom/[0-9]+/play "require-corp";
 }
 map $request_uri $coop_header {
     default        "";
     ~^/rom/.*/(ejs|jsdos)(\?|$) "same-origin";
-    ~^/console/rom/[0-9]+/play "same-origin";
+}
+
+# The EasyRPG web player fetches each file of a game from games/<rom id>-<user id>/
+# beside itself. Built from the raw $request_uri, so names keep the client's encoding.
+map $request_uri $easyrpg_backend_uri {
+    default "";
+    ~^/assets/easyrpg/games/(?<rom_id>[0-9]+)-[0-9]+/(?<easyrpg_path>[^?]*) /api/roms/$rom_id/easyrpg/$easyrpg_path;
 }
 
 # Library resources under /assets/romm/resources/ are a mix. Covers (?ts=) and
@@ -39,6 +44,14 @@ map $request_uri $coop_header {
 map $args $resources_cache_control {
     default         "public, max-age=3600, must-revalidate";
     "~(^|&)(ts|v)=" "public, max-age=31536000, immutable";
+}
+
+# Resources and library files are served sandboxed. PDFs are exempt so the
+# browser's PDF viewer still opens them; an empty value makes add_header skip
+# the header.
+map $uri $resources_csp {
+    default     "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+    "~*\.pdf$" "";
 }
 
 server {
@@ -79,7 +92,22 @@ server {
     # Freeze library resources carrying cache-busting query
     location /assets/romm/resources/ {
         add_header Cache-Control $resources_cache_control;
+        add_header X-Content-Type-Options nosniff;
+        add_header Content-Security-Policy $resources_csp;
         try_files $uri $uri/ =404;
+    }
+
+    # Metadata dumps the backend reads in place; they are not library resources.
+    # Case-insensitive, since the resources volume can be too.
+    location ~* ^/assets/romm/resources/metadata/ {
+        return 404;
+    }
+
+    location ^~ /assets/easyrpg/games/ {
+        if ($easyrpg_backend_uri = "") {
+            return 404;
+        }
+        proxy_pass http://wsgi_server$easyrpg_backend_uri;
     }
 
     # Everything else under /assets keeps a stable URL across image upgrades
@@ -109,15 +137,19 @@ server {
     }
 
     # Internally redirect download requests
+    # X-Accel-Redirect drops the backend's CSP and nosniff headers, so they are
+    # set here for files served inline (uploaded HTML manuals among them).
     location /library/ {
         internal;
         alias "${ROMM_BASE_PATH}/library/";
+        add_header X-Content-Type-Options nosniff;
+        add_header Content-Security-Policy $resources_csp;
     }
 
     # Internally redirect cached zip file requests (Range-resumable downloads)
     location /cache/ {
         internal;
-        alias "${ROMM_BASE_PATH}/cache/";
+        alias "${ROMM_CACHE_BASE_PATH}/";
     }
 
     # Internal decoding endpoint, used to decode base64 encoded data

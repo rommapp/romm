@@ -1,6 +1,6 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -43,7 +43,7 @@ interactions:
         code: 301
         message: Moved Permanently
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -97,7 +97,7 @@ interactions:
         code: 401
         message: Unauthorized
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -140,7 +140,7 @@ interactions:
         code: 301
         message: Moved Permanently
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -194,7 +194,7 @@ interactions:
         code: 401
         message: Unauthorized
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -237,7 +237,7 @@ interactions:
         code: 301
         message: Moved Permanently
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -291,7 +291,7 @@ interactions:
         code: 401
         message: Unauthorized
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -334,7 +334,7 @@ interactions:
         code: 301
         message: Moved Permanently
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"

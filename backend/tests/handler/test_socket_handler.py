@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -7,7 +8,7 @@ import socketio
 from tests.redis_stubs import fail_expire, record_pipelines
 
 from handler.database import db_user_handler
-from handler.redis_handler import async_cache, sync_cache
+from handler.redis_handler import REDIS_CLIENT_OPTIONS, async_cache, sync_cache
 from handler.socket_handler import (
     DEVICES_NAMESPACE,
     LOGIN_SESSION_ID_KEY,
@@ -29,6 +30,37 @@ def test_netplay_cannot_join_the_main_servers_rooms():
     assert netplay.channel != main.channel
 
 
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+def test_a_forked_process_gets_its_own_host_ids():
+    # A manager ignores pub/sub messages stamped with its own host ID, so workers
+    # forked from a preloaded master must not share one.
+    parent_ids = [
+        h.socket_server.manager.host_id
+        for h in (socket_handler, netplay_socket_handler)
+    ]
+    read_end, write_end = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        ids = [
+            h.socket_server.manager.host_id
+            for h in (socket_handler, netplay_socket_handler)
+        ]
+        os.write(write_end, ",".join(ids).encode())
+        os._exit(0)
+    os.close(write_end)
+    try:
+        child_ids = os.read(read_end, 1024).decode().split(",")
+    finally:
+        os.close(read_end)
+        os.waitpid(pid, 0)
+
+    assert len(child_ids) == 2
+    assert set(child_ids).isdisjoint(parent_ids)
+    assert child_ids[0] != child_ids[1]
+
+
 class TestEmitToUser:
     async def test_targets_the_users_room_on_the_servers_channel(self, mocker):
         manager = MagicMock(emit=AsyncMock())
@@ -41,6 +73,7 @@ class TestEmitToUser:
             "channel": "test-channel",
             "write_only": True,
             "json": json_module,
+            "redis_options": REDIS_CLIENT_OPTIONS,
         }
         manager.emit.assert_awaited_once_with(
             "notifications:read", {"ids": None}, room="user:5"

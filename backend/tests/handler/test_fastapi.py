@@ -6,16 +6,18 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException, status
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 from tests.handler.scan_stubs import add_n64_platform, add_rom
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
-from handler.database import db_platform_handler
+from config.config_manager import Config, config_manager
+from handler.database import db_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
     meta_demozoo_handler,
     meta_hasheous_handler,
     meta_igdb_handler,
+    meta_libretro_handler,
     meta_moby_handler,
     meta_playmatch_handler,
     meta_ra_handler,
@@ -25,16 +27,20 @@ from handler.metadata import (
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.hasheous_handler import HasheousMetadata, HasheousRom
 from handler.metadata.igdb_handler import IGDBRom
+from handler.metadata.libretro_handler import LibretroRom
 from handler.metadata.ra_handler import RAGameRom
 from handler.metadata.ss_handler import (
+    ScreenScraperExhaustedError,
     SSRom,
+    _scan_state,
+    get_exhausted_rom_paths,
     get_rate_limited_rom_names,
     reset_rate_limited_roms,
 )
+from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import (
-    MetadataSource,
-    ScanType,
     build_hashless_fs_rom,
+    download_rom_resources,
     scan_platform,
     scan_rom,
 )
@@ -46,14 +52,21 @@ from utils.context import initialize_context
 
 @pytest.mark.vcr
 async def test_scan_platform():
-    async with initialize_context():
-        platform = await scan_platform("n64", ["n64"])
+    with patch.object(
+        meta_igdb_handler,
+        "get_platform_discovery",
+        new_callable=AsyncMock,
+        return_value={"first_release_year": 1996},
+    ):
+        async with initialize_context():
+            platform = await scan_platform("n64", ["n64"])
 
     assert type(platform) is Platform
     assert platform.fs_slug == "n64"
     assert platform.slug == "n64"
     assert platform.name == "Nintendo 64"
     assert platform.igdb_id == 4
+    assert platform.first_release_year == 1996
     assert platform.hasheous_id == 64
     # Hasheous returns tgdb_id=None and Moby has no tgdb_id for n64, so
     # this value must come from the TGDB handler fallback.
@@ -70,12 +83,48 @@ async def test_scan_platform():
     assert platform.tgdb_id is None
 
 
+@pytest.mark.parametrize(
+    ("fs_platforms", "expected_fs_slug"),
+    [([], "gbc"), (["gbc2players"], "gbc2players")],
+)
+async def test_scan_platform_keeps_missing_folder_unless_alias_exists(
+    fs_platforms: list[str], expected_fs_slug: str
+):
+    make_platform("gbc")
+    with patch.object(
+        meta_igdb_handler,
+        "get_platform_discovery",
+        new_callable=AsyncMock,
+        return_value={},
+    ):
+        async with initialize_context():
+            platform = await scan_platform("gbc", fs_platforms)
+
+    assert platform.fs_slug == expected_fs_slug
+
+
+async def test_scan_platform_warns_about_a_binding_to_an_unknown_name(caplog):
+    config = Config(PLATFORMS_BINDING={"snes-test": "snse"}, PLATFORMS_VERSIONS={})
+    with (
+        patch.object(config_manager, "get_config", return_value=config),
+        patch.object(
+            meta_igdb_handler,
+            "get_platform_discovery",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        _capture_romm_logs(caplog),
+    ):
+        async with initialize_context():
+            platform = await scan_platform("snes-test", ["snes-test"])
+
+    assert platform.slug == "snse"
+    assert "system.platforms.snes-test is snse" in strip_ansi(caplog.text)
+
+
 @pytest.mark.vcr
 async def test_scan_rom():
-    platform = Platform(
-        id=1, slug="n64", fs_slug="n64", name="Nintendo 64", igdb_id=4, hasheous_id=64
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     rom = Rom(
         platform_id=platform.id,
@@ -149,16 +198,9 @@ async def test_scan_rom_complete_clears_unselected_metadata(
     mock_lookup.return_value = (hasheous_result, True)
     mock_get_igdb.return_value = hasheous_result
 
-    platform = Platform(
-        id=1,
-        slug="n64",
-        fs_slug="n64",
-        name="Nintendo 64",
-        igdb_id=4,
-        ra_id=2,
-        hasheous_id=64,
+    platform = make_platform(
+        "n64", id=1, name="Nintendo 64", igdb_id=4, ra_id=2, hasheous_id=64
     )
-    platform = db_platform_handler.add_platform(platform)
 
     rom = make_rom(
         platform,
@@ -218,8 +260,7 @@ async def test_scan_rom_folds_extracted_title_id_values(
     stored_title_id: str | None,
     extracted_title_id: str | None,
 ):
-    platform = Platform(id=1, slug="switch", fs_slug="switch", name="Nintendo Switch")
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("switch", id=1, name="Nintendo Switch")
 
     rom = make_rom(
         platform,
@@ -288,15 +329,7 @@ async def test_scan_rom_unmatched_fetches_ra_when_id_set_but_no_metadata(
     mock_get_rom_by_id.return_value = ra_result
     mock_get_rom.return_value = RAGameRom(ra_id=None)
 
-    platform = Platform(
-        id=1,
-        slug="ps2",
-        fs_slug="ps2",
-        name="PlayStation 2",
-        igdb_id=8,
-        ra_id=21,
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("ps2", id=1, name="PlayStation 2", igdb_id=8, ra_id=21)
 
     # ROM has ra_id set manually but no ra_metadata (never fetched before)
     rom = make_rom(
@@ -346,15 +379,7 @@ async def test_scan_rom_unmatched_skips_ra_when_id_and_metadata_exist(
     mock_get_rom_by_id.return_value = RAGameRom(ra_id=None)
     mock_get_rom.return_value = RAGameRom(ra_id=None)
 
-    platform = Platform(
-        id=1,
-        slug="ps2",
-        fs_slug="ps2",
-        name="PlayStation 2",
-        igdb_id=8,
-        ra_id=21,
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("ps2", id=1, name="PlayStation 2", igdb_id=8, ra_id=21)
 
     # ROM has both ra_id and ra_metadata populated
     rom = make_rom(
@@ -412,10 +437,7 @@ async def test_scan_rom_unmatched_replaces_placeholder_name(
     mock_lookup.return_value = (hasheous_result, True)
     mock_get_igdb.return_value = hasheous_result
 
-    platform = Platform(
-        id=1, slug="n64", fs_slug="n64", name="Nintendo 64", igdb_id=4, hasheous_id=64
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     # Never-matched ROM: name defaults to the raw filename and no provider ids set.
     rom = make_rom(
@@ -469,10 +491,7 @@ async def test_scan_rom_unmatched_preserves_custom_name(
     mock_lookup.return_value = (hasheous_result, True)
     mock_get_igdb.return_value = hasheous_result
 
-    platform = Platform(
-        id=1, slug="n64", fs_slug="n64", name="Nintendo 64", igdb_id=4, hasheous_id=64
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     # ROM with a custom name that differs from its filename.
     rom = make_rom(
@@ -522,10 +541,7 @@ async def test_scan_rom_unmatched_no_match_uses_parsed_name(
     mock_lookup.return_value = (no_match, True)
     mock_get_igdb.return_value = no_match
 
-    platform = Platform(
-        id=1, slug="n64", fs_slug="n64", name="Nintendo 64", igdb_id=4, hasheous_id=64
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     # Legacy ROM created before the fix: name holds the raw filename.
     rom = make_rom(
@@ -713,6 +729,73 @@ async def test_update_scan_keeps_name_summary_and_manual(
     assert result.url_manual == "https://www.screenscraper.fr/manual?id=old"
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"path_manual": "roms/1/1/manual/1.pdf", "locked_fields": ["url_manual"]},
+        {"path_manual": "roms/1/1/manual/1.pdf"},
+        {"path_manual": "", "locked_fields": ["url_manual"]},
+    ],
+    ids=["locked", "upload-predating-lock", "locked-file-unreadable"],
+)
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_update_scan_keeps_uploaded_manual_with_no_source_url(
+    mock_ss_get_by_id, mock_playmatch_enabled, overrides
+):
+    """A manual uploaded to a rom with no scraped one has no url to pin, so the
+    provider's url would otherwise win and its download overwrite the upload."""
+    mock_ss_get_by_id.return_value = SSRom(
+        ss_id=321, name="Game", url_manual="https://www.screenscraper.fr/manual?id=1"
+    )
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(platform, url_manual="", **overrides)
+
+    result = await _update_scan(platform, rom)
+
+    assert not result.url_manual
+
+    store_manual = AsyncMock()
+    with (
+        patch("handler.scan_handler.db_rom_handler.update_rom"),
+        patch.multiple(
+            "handler.scan_handler.fs_resource_handler",
+            get_cover=AsyncMock(return_value=(None, None)),
+            get_rom_screenshots=AsyncMock(return_value=[]),
+            store_metadata_media=AsyncMock(return_value=False),
+            _store_manual=store_manual,
+        ),
+    ):
+        await download_rom_resources(
+            added_rom=result,
+            previous_url_cover=rom.url_cover,
+            previous_url_manual=rom.url_manual,
+            previous_url_screenshots=rom.url_screenshots,
+            metadata_sources=[MetadataSource.SS],
+        )
+
+    store_manual.assert_not_awaited()
+    assert result.path_manual == (rom.path_manual or None)
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_update_scan_adopts_manual_url_when_rom_has_no_manual(
+    mock_ss_get_by_id, mock_playmatch_enabled
+):
+    mock_ss_get_by_id.return_value = SSRom(
+        ss_id=321, name="Game", url_manual="https://www.screenscraper.fr/manual?id=1"
+    )
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(platform, url_manual="", path_manual="")
+
+    result = await _update_scan(platform, rom)
+
+    assert result.url_manual == "https://www.screenscraper.fr/manual?id=1"
+
+
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
@@ -743,10 +826,7 @@ async def test_scan_rom_hashes_rematches_hasheous(
     mock_lookup.return_value = (hasheous_result, True)
     mock_get_igdb.return_value = hasheous_result
 
-    platform = Platform(
-        id=1, slug="n64", fs_slug="n64", name="Nintendo 64", igdb_id=4, hasheous_id=64
-    )
-    platform = db_platform_handler.add_platform(platform)
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     # ROM that never matched Hasheous because its hashes were wrong.
     rom = make_rom(
@@ -821,16 +901,7 @@ async def test_scan_rom_hashes_clears_stale_hasheous_match(
     mock_lookup.return_value = (no_match, True)
     mock_get_igdb.return_value = no_match
 
-    platform = db_platform_handler.add_platform(
-        Platform(
-            id=1,
-            slug="n64",
-            fs_slug="n64",
-            name="Nintendo 64",
-            igdb_id=4,
-            hasheous_id=64,
-        )
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
     rom = _stale_hasheous_rom(platform)
 
     async with initialize_context():
@@ -869,16 +940,7 @@ async def test_scan_rom_hashes_keeps_match_when_hasheous_unreachable(
     mock_lookup.return_value = (no_match, False)
     mock_get_igdb.return_value = no_match
 
-    platform = db_platform_handler.add_platform(
-        Platform(
-            id=1,
-            slug="n64",
-            fs_slug="n64",
-            name="Nintendo 64",
-            igdb_id=4,
-            hasheous_id=64,
-        )
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
     rom = _stale_hasheous_rom(platform)
 
     async with initialize_context():
@@ -931,16 +993,7 @@ async def test_scan_rom_marks_an_ra_hash_match_hasheous_cannot_see(
     mock_ra_details.return_value = {"ID": 17353, "Title": "Game", "Achievements": {}}
     mock_ra_search.return_value = 17353
 
-    platform = db_platform_handler.add_platform(
-        Platform(
-            id=1,
-            slug="nds",
-            fs_slug="nds",
-            name="Nintendo DS",
-            ra_id=18,
-            hasheous_id=20,
-        )
-    )
+    platform = make_platform("nds", id=1, name="Nintendo DS", ra_id=18, hasheous_id=20)
     rom = make_rom(
         platform,
         "Game",
@@ -1069,9 +1122,7 @@ async def test_scan_rom_hashes_drops_an_ra_hash_match_the_new_hash_lost(
     """Only an RA lookup that answered clears the flag; a failed one keeps it."""
     mock_get_rom.side_effect = [ra_result]
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="nds", fs_slug="nds", name="Nintendo DS", ra_id=18)
-    )
+    platform = make_platform("nds", id=1, name="Nintendo DS", ra_id=18)
     rom = make_rom(
         platform,
         "Game",
@@ -1176,9 +1227,7 @@ async def test_scan_rom_says_an_unanswered_miss_is_not_confirmed(
     mock_lookup.return_value = (no_match, False)
     mock_get_igdb.return_value = no_match
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="n64", fs_slug="n64", name="Nintendo 64", hasheous_id=64)
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", hasheous_id=64)
 
     async with initialize_context():
         with _capture_romm_logs(caplog):
@@ -1200,9 +1249,7 @@ async def test_scan_rom_still_reports_a_confirmed_miss_plainly(
     mock_lookup.return_value = (no_match, True)
     mock_get_igdb.return_value = no_match
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="n64", fs_slug="n64", name="Nintendo 64", hasheous_id=64)
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", hasheous_id=64)
 
     async with initialize_context():
         with _capture_romm_logs(caplog):
@@ -1229,9 +1276,7 @@ async def test_scan_rom_does_not_blame_a_disabled_hasheous(
     mock_lookup.return_value = (no_match, False)
     mock_get_igdb.return_value = no_match
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="n64", fs_slug="n64", name="Nintendo 64", hasheous_id=64)
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", hasheous_id=64)
 
     async with initialize_context():
         with _capture_romm_logs(caplog):
@@ -1252,9 +1297,7 @@ async def test_scan_rom_says_a_screenscraper_outage_is_not_confirmed(
     reset_rate_limited_roms()
     mock_ss_lookup.side_effect = ScreenScraperRateLimitError()
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="n64", fs_slug="n64", name="Nintendo 64", ss_id=4)
-    )
+    platform = make_platform("n64", id=1, name="Nintendo 64", ss_id=4)
 
     async with initialize_context():
         with _capture_romm_logs(caplog):
@@ -1435,15 +1478,7 @@ async def test_lookup_rom_skips_request_when_no_hashes(mock_is_enabled, mock_req
 
 
 def _ss_quota_platform() -> Platform:
-    platform = Platform(
-        id=1,
-        slug="snes",
-        fs_slug="snes",
-        name="Super Nintendo",
-        ss_id=4,
-        moby_id=15,
-    )
-    return db_platform_handler.add_platform(platform)
+    return make_platform("snes", id=1, name="Super Nintendo", ss_id=4, moby_id=15)
 
 
 def _ss_quota_fs_rom(fs_name: str, fs_path: str = "n64/roms") -> FSRom:
@@ -1539,15 +1574,8 @@ async def test_scan_rom_hash_match_error_does_not_abort_scan(
     )
     mock_ss_lookup.return_value = (SSRom(ss_id=321, name="Match"), False)
 
-    platform = db_platform_handler.add_platform(
-        Platform(
-            id=1,
-            slug="snes",
-            fs_slug="snes",
-            name="Super Nintendo",
-            ss_id=4,
-            hasheous_id=7,
-        )
+    platform = make_platform(
+        "snes", id=1, name="Super Nintendo", ss_id=4, hasheous_id=7
     )
     rom = make_rom(platform, "game", fs_extension="sfc", fs_path="snes", tags=[])
     fs_rom = _ss_quota_fs_rom("game.sfc")
@@ -1587,9 +1615,7 @@ async def test_scan_rom_ss_rate_limit_skips_the_rom_without_further_lookups(
     reset_rate_limited_roms()
     mock_ss_lookup.side_effect = ScreenScraperRateLimitError()
 
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="snes", fs_slug="snes", name="SNES", ss_id=4)
-    )
+    platform = make_platform("snes", id=1, name="SNES", ss_id=4)
     rom = make_rom(platform, "game", fs_extension="sfc", fs_path="snes", tags=[])
 
     async with initialize_context():
@@ -1610,16 +1636,68 @@ async def test_scan_rom_ss_rate_limit_skips_the_rom_without_further_lookups(
     reset_rate_limited_roms()
 
 
-def _amiga_platform() -> Platform:
-    return db_platform_handler.add_platform(
-        Platform(
-            id=1,
-            slug="amiga",
-            fs_slug="amiga",
-            name="Commodore Amiga",
-            igdb_id=16,
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+async def test_scan_rom_records_a_rom_the_ss_breaker_answered_for(
+    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled
+):
+    _scan_state.reset()
+    mock_ss_lookup.side_effect = ScreenScraperExhaustedError(SSRom(ss_id=None))
+    mock_ss_get_rom.side_effect = ScreenScraperExhaustedError(SSRom(ss_id=None))
+
+    platform = make_platform("snes", id=1, name="SNES", ss_id=4)
+    rom = make_rom(platform, "game", fs_extension="sfc", fs_path="snes", tags=[])
+
+    async with initialize_context():
+        result = await scan_rom(
+            platform=platform,
+            scan_type=ScanType.QUICK,
+            rom=rom,
+            fs_rom=_ss_quota_fs_rom("game.sfc"),
+            metadata_sources=[MetadataSource.SS],
+            newly_added=True,
         )
-    )
+
+    assert result.ss_id is None
+    assert get_exhausted_rom_paths() == ["snes/game.sfc"]
+
+    _scan_state.reset()
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+async def test_scan_rom_does_not_record_a_rom_ss_answered_by_name(
+    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled
+):
+    """The breaker can clear between the hash and name lookups, and a ROM
+    ScreenScraper did answer for must not be listed as skipped."""
+    _scan_state.reset()
+    mock_ss_lookup.side_effect = ScreenScraperExhaustedError(SSRom(ss_id=None))
+    mock_ss_get_rom.return_value = SSRom(ss_id=321, name="Game")
+
+    platform = make_platform("snes", id=1, name="SNES", ss_id=4)
+    rom = make_rom(platform, "game", fs_extension="sfc", fs_path="snes", tags=[])
+
+    async with initialize_context():
+        result = await scan_rom(
+            platform=platform,
+            scan_type=ScanType.QUICK,
+            rom=rom,
+            fs_rom=_ss_quota_fs_rom("game.sfc"),
+            metadata_sources=[MetadataSource.SS],
+            newly_added=True,
+        )
+
+    assert result.ss_id == 321
+    assert get_exhausted_rom_paths() == []
+
+    _scan_state.reset()
+
+
+def _amiga_platform() -> Platform:
+    return make_platform("amiga", id=1, name="Commodore Amiga", igdb_id=16)
 
 
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
@@ -1724,14 +1802,15 @@ async def test_scan_rom_games_still_use_fuzzy_catalog_covers(
 
 
 @pytest.mark.parametrize("newly_added", [True, False])
-async def test_scan_rom_emit_flags_new_roms(newly_added: bool):
-    """Clients count a ROM toward its platform's games off `is_new`."""
-    platform = db_platform_handler.add_platform(
-        Platform(id=1, slug="n64", fs_slug="n64", name="Nintendo 64")
-    )
+async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
+    newly_added: bool, mocker
+):
+    """Clients count a ROM off `is_new`, and only an existing one is written first."""
+    platform = make_platform("n64", id=1, name="Nintendo 64")
     rom = make_rom(platform, "Game", fs_extension="z64", fs_path="n64", tags=[])
     socket_manager = AsyncMock()
 
+    add_rom_spy = mocker.spy(db_rom_handler, "add_rom")
     async with initialize_context():
         await scan_rom(
             platform=platform,
@@ -1743,9 +1822,63 @@ async def test_scan_rom_emit_flags_new_roms(newly_added: bool):
             socket_manager=socket_manager,
         )
 
+    assert add_rom_spy.call_count == (0 if newly_added else 1)
     payloads = [
         call.args[1]
         for call in socket_manager.emit.await_args_list
         if call.args[0] == "scan:scanning_rom"
     ]
-    assert [payload["is_new"] for payload in payloads] == [newly_added]
+    assert [(p["is_new"], p["is_identifying"], p["id"]) for p in payloads] == [
+        (newly_added, True, rom.id)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scan_type", "newly_added", "expected_name"),
+    [
+        # A complete rescan derives the name from the tag-stripped filename.
+        (ScanType.COMPLETE, False, "Mario Kart Wii"),
+        # A new rom keeps the name its caller created it with.
+        (ScanType.QUICK, True, "Mario Kart Wii (USA)"),
+    ],
+)
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_libretro_handler, "get_rom", new_callable=AsyncMock)
+async def test_scan_rom_libretro_only_match_still_names_the_rom(
+    mock_get_rom,
+    mock_playmatch_enabled,
+    scan_type: ScanType,
+    newly_added: bool,
+    expected_name: str,
+):
+    """Libretro matches by filename and supplies no name, so a ROM it alone
+    identifies takes its name from the row or the filename."""
+    mock_get_rom.return_value = LibretroRom(
+        libretro_id="Mario Kart Wii (USA).wbfs",
+        url_cover="https://thumbnails.libretro.com/mario-kart-wii.png",
+    )
+
+    platform = make_platform("wii", id=1, name="Wii")
+    # The row's name keeps the tags, so it can't pass for the filename fallback.
+    rom = make_rom(
+        platform,
+        "Mario Kart Wii (USA)",
+        fs_extension="wbfs",
+        fs_path="wii",
+        fs_size_bytes=1024,
+        tags=[],
+    )
+
+    async with initialize_context():
+        result = await scan_rom(
+            platform=platform,
+            scan_type=scan_type,
+            rom=rom,
+            fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
+            metadata_sources=[MetadataSource.LIBRETRO],
+            newly_added=newly_added,
+        )
+
+    mock_get_rom.assert_awaited_once()
+    assert result.libretro_id == "Mario Kart Wii (USA).wbfs"
+    assert result.name == expected_name
