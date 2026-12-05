@@ -7,15 +7,21 @@ import type {
 } from "@/types/rommNative";
 import {
   canLaunchFullscreen,
+  canManageEmulators,
   canPickDisc,
   canSyncSaves,
   cancelNative,
+  chooseEmulatorFolder,
+  fetchEmulatorOverview,
   fetchPlatformSupport,
   hasCapability,
   isNativeShell,
   launchNative,
+  locateRetroArch,
   nativeErrorMessage,
   openNativeSettings,
+  rescanEmulators,
+  setPlatformEmulator,
 } from "./native";
 
 // The shell's own cap on a bulk query, vendored in the service under test.
@@ -316,5 +322,83 @@ describe("reactive requests", () => {
     expect(launch).toHaveBeenCalledWith(
       expect.objectContaining({ romId: 1, cores: ["snes9x"] }),
     );
+  });
+});
+
+describe("emulator settings", () => {
+  const overview = { emulators: [], platforms: {}, canChooseFolder: false };
+
+  it("is available only in a shell that advertises the capability", () => {
+    expect(canManageEmulators()).toBe(false);
+    installBridge({ launch: vi.fn(), capabilities: [] });
+    expect(canManageEmulators()).toBe(false);
+    installBridge({ launch: vi.fn(), capabilities: ["emulator-settings"] });
+    expect(canManageEmulators()).toBe(true);
+  });
+
+  it("copies the queries to plain JSON before they cross the bridge", async () => {
+    const getEmulatorOverview = vi.fn().mockResolvedValue(overview);
+    installBridge({ getEmulatorOverview });
+    const reactiveQueries = reactive([{ platformSlug: "snes", cores: ["a"] }]);
+    await expect(fetchEmulatorOverview(reactiveQueries)).resolves.toBe(
+      overview,
+    );
+    expect(getEmulatorOverview).toHaveBeenCalledWith([
+      { platformSlug: "snes", cores: ["a"] },
+    ]);
+  });
+
+  it("answers null, rather than throwing, when the shell cannot be read", async () => {
+    expect(await fetchEmulatorOverview([])).toBeNull();
+    installBridge({
+      getEmulatorOverview: vi.fn().mockRejectedValue(new Error("boom")),
+    });
+    expect(await fetchEmulatorOverview([])).toBeNull();
+  });
+
+  it("saves a pick, or a reset, and says whether it worked", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    installBridge({ setPlatformEmulator: save });
+    expect(
+      await setPlatformEmulator("snes", { kind: "retroarch", core: "bsnes" }),
+    ).toBe(true);
+    expect(save).toHaveBeenCalledWith("snes", {
+      kind: "retroarch",
+      core: "bsnes",
+    });
+    expect(await setPlatformEmulator("snes", null)).toBe(true);
+    expect(save).toHaveBeenLastCalledWith("snes", null);
+
+    installBridge({
+      setPlatformEmulator: vi.fn().mockRejectedValue({ code: "invalid-request" }),
+    });
+    expect(await setPlatformEmulator("snes", null)).toBe(false);
+  });
+
+  it("does nothing, and says so, on a shell without the methods", async () => {
+    expect(await setPlatformEmulator("snes", null)).toBe(false);
+    expect(await locateRetroArch()).toBe(false);
+    expect(await chooseEmulatorFolder()).toBe(false);
+    await expect(rescanEmulators()).resolves.toBeUndefined();
+  });
+
+  it("reports whether a picker saved anything", async () => {
+    installBridge({
+      locateRetroArch: vi.fn().mockResolvedValue(true),
+      chooseEmulatorFolder: vi.fn().mockResolvedValue(false),
+    });
+    expect(await locateRetroArch()).toBe(true);
+    expect(await chooseEmulatorFolder()).toBe(false);
+  });
+
+  it("treats a picker that fails as one that saved nothing", async () => {
+    installBridge({
+      locateRetroArch: vi.fn().mockRejectedValue(new Error("boom")),
+      chooseEmulatorFolder: vi.fn().mockRejectedValue(new Error("boom")),
+      rescanEmulators: vi.fn().mockRejectedValue(new Error("boom")),
+    });
+    expect(await locateRetroArch()).toBe(false);
+    expect(await chooseEmulatorFolder()).toBe(false);
+    await expect(rescanEmulators()).resolves.toBeUndefined();
   });
 });

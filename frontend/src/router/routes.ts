@@ -56,6 +56,8 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   [ROUTES.CLIENT_API_TOKENS]: () =>
     import("@/views/Settings/ClientApiTokens.vue"),
   [ROUTES.DEVICES]: () => import("@/views/Settings/Devices.vue"),
+  [ROUTES.DESKTOP_EMULATORS]: () =>
+    import("@/views/Settings/DesktopEmulators.vue"),
   [ROUTES.ADMINISTRATION]: () => import("@/views/Settings/Administration.vue"),
   [ROUTES.SERVER_STATS]: () => import("@/views/Settings/ServerStats.vue"),
   [ROUTES.LOGS]: () => import("@/views/Settings/Logs.vue"),

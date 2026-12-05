@@ -50,6 +50,9 @@ export const PAGES: Record<RouteName, PageDef> = {
   [ROUTES.METADATA_SOURCES]: { open: "/metadata-sources" },
   [ROUTES.CLIENT_API_TOKENS]: { open: "/client-api-tokens" },
   [ROUTES.DEVICES]: { open: "/devices" },
+  [ROUTES.DESKTOP_EMULATORS]: {
+    skip: "only renders inside the desktop shell, which the browser run is not",
+  },
   [ROUTES.ADMINISTRATION]: { open: "/administration" },
   [ROUTES.SERVER_STATS]: { open: "/server-stats" },
   [ROUTES.LOGS]: { open: "/logs" },

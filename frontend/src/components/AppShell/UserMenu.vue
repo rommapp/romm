@@ -34,6 +34,7 @@ import {
 import { ROUTES } from "@/plugins/router";
 import { refetchCSRFToken } from "@/services/api";
 import identityApi from "@/services/api/identity";
+import { canManageEmulators } from "@/services/native";
 import socket from "@/services/socket";
 import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
@@ -82,6 +83,8 @@ const canSeeConversionSettings = computed(
   () => canSeeScanSettings.value && heartbeat.value.CONVERTO.ENABLED,
 );
 const canSeeApiTokens = computed(() => scopes.value.includes("me.write"));
+// The desktop shell is the page's host or it is not, for the whole session.
+const canSeeDesktopEmulators = canManageEmulators();
 const canSeeDevices = computed(() => scopes.value.includes("devices.read"));
 const canSeeAdmin = computed(() => scopes.value.includes("users.write"));
 
@@ -209,6 +212,13 @@ async function onLogout() {
           />
         </template>
       </RMenuItem>
+      <RMenuItem
+        v-if="canSeeDesktopEmulators"
+        :to="{ name: ROUTES.DESKTOP_EMULATORS }"
+        icon="mdi-controller"
+        :label="t('settings.desktop-emulators')"
+        @click="open = false"
+      />
     </div>
 
     <!-- Library -->
