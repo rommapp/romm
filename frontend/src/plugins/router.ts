@@ -317,6 +317,15 @@ const routes = [
             component: routeComponent(ROUTES.DEVICES),
           },
           {
+            path: "desktop-emulators",
+            name: ROUTES.DESKTOP_EMULATORS,
+            meta: {
+              title: "settings.desktop-emulators",
+              bare: true,
+            },
+            component: routeComponent(ROUTES.DESKTOP_EMULATORS),
+          },
+          {
             path: "administration",
             name: ROUTES.ADMINISTRATION,
             meta: {

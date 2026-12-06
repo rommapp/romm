@@ -186,7 +186,69 @@ export type ShellCapability =
   | "play-sessions"
   /** `LaunchRequest.fullscreen` is honoured, so the page's own full-screen
    *  choice covers a native launch as well as the in-browser one. */
-  | "launch-fullscreen";
+  | "launch-fullscreen"
+  | "emulator-settings";
+
+/** Whether an emulator option can be launched now. "downloadable" is a libretro
+ *  core the shell fetches on the first launch. */
+export type EmulatorAvailability = "installed" | "downloadable" | "missing";
+
+/** One thing a platform could be launched with. */
+export interface EmulatorOption {
+  /** Unique within one platform. Opaque: read `kind`, `core` and `emulatorId`. */
+  id: string;
+  kind: "retroarch" | "standalone";
+  /** "RetroArch", or the standalone emulator's name. */
+  label: string;
+  /** The libretro core, for a "retroarch" option. */
+  core?: string;
+  /** The standalone emulator's id, for a "standalone" option. */
+  emulatorId?: string;
+  availability: EmulatorAvailability;
+}
+
+/** Who decided what a platform launches with. */
+export type EmulatorSource = "auto" | "chosen" | "config-row" | "none";
+
+export interface PlatformEmulatorOverview {
+  source: EmulatorSource;
+  /** What a launch would run now, or null. */
+  selected: EmulatorOption | null;
+  /** The label of the config-file row that runs this platform. */
+  rowLabel?: string;
+  /** The option the user picked, even when it cannot run yet and the launch is
+   *  using something else in the meantime. */
+  chosen: string | null;
+  options: EmulatorOption[];
+  /** English, for logs. Build the sentence shown to the user from the fields
+   *  above, in the user's language. */
+  why: string;
+}
+
+/** One emulator this machine has, or does not. */
+export interface EmulatorStatus {
+  /** "retroarch", or a standalone emulator's id. */
+  id: string;
+  label: string;
+  found: boolean;
+  path: string | null;
+  how: "folder" | "standard" | null;
+  platforms: string[];
+  /** RetroArch only: how many libretro cores are installed. */
+  coreCount?: number;
+}
+
+export interface EmulatorOverview {
+  emulators: EmulatorStatus[];
+  /** Keyed by the platform slug that was asked about. */
+  platforms: Record<string, PlatformEmulatorOverview>;
+  canChooseFolder: boolean;
+}
+
+/** What the user picked to run one platform. Absent means Auto. */
+export type PlatformEmulatorChoice =
+  | { kind: "retroarch"; core: string }
+  | { kind: "standalone"; emulatorId: string };
 
 export interface RommNativeBridge {
   readonly shellVersion: string;
@@ -203,6 +265,20 @@ export interface RommNativeBridge {
   /** Subscribe to launch progress. Returns an unsubscribe function. */
   onLaunchState(listener: (state: LaunchState) => void): () => void;
   openSettings(): Promise<void>;
+  /** Only a shell advertising `emulator-settings` has the five below. */
+  getEmulatorOverview(
+    queries: PlatformSupportQuery[],
+  ): Promise<EmulatorOverview>;
+  /** `null` puts the platform back on Auto. */
+  setPlatformEmulator(
+    platformSlug: string,
+    choice: PlatformEmulatorChoice | null,
+  ): Promise<void>;
+  rescanEmulators(): Promise<void>;
+  /** True when a RetroArch was chosen and saved. */
+  locateRetroArch(): Promise<boolean>;
+  /** True when a folder was chosen and saved. */
+  chooseEmulatorFolder(): Promise<boolean>;
 }
 
 declare global {

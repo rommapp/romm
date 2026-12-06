@@ -1,9 +1,11 @@
 // The only module that touches `window.rommNative`, the bridge the desktop shell
 // injects. Every call feature-detects its own: a shell serves its own frontend.
 import type {
+  EmulatorOverview,
   LaunchRequest,
   LaunchResult,
   LaunchState,
+  PlatformEmulatorChoice,
   PlatformSupport,
   PlatformSupportQuery,
   RommNativeBridge,
@@ -181,6 +183,82 @@ export async function openNativeSettings(): Promise<boolean> {
     return true;
   } catch (error) {
     console.error("[native] Could not open the shell settings:", error);
+    return false;
+  }
+}
+
+// ── Emulator settings ────────────────────────────────────────────────────────
+
+/** Whether the shell can show and change which emulator each platform uses. */
+export function canManageEmulators(): boolean {
+  return isNativeShell() && hasCapability("emulator-settings");
+}
+
+/** What this computer has and what each platform would launch with. Null when
+ *  the shell cannot answer, so a page can say so instead of showing nothing. */
+export async function fetchEmulatorOverview(
+  queries: PlatformSupportQuery[],
+): Promise<EmulatorOverview | null> {
+  const native = bridge();
+  if (typeof native?.getEmulatorOverview !== "function") return null;
+  try {
+    return await native.getEmulatorOverview(plain(queries));
+  } catch (error) {
+    console.error("[native] Could not read the emulator overview:", error);
+    return null;
+  }
+}
+
+/** Pick what a platform launches with, or `null` for Auto. Answers whether it
+ *  was saved; the shell's reason is for its log. */
+export async function setPlatformEmulator(
+  platformSlug: string,
+  choice: PlatformEmulatorChoice | null,
+): Promise<boolean> {
+  const native = bridge();
+  if (typeof native?.setPlatformEmulator !== "function") return false;
+  try {
+    await native.setPlatformEmulator(platformSlug, choice && plain(choice));
+    return true;
+  } catch (error) {
+    console.error("[native] Could not save the emulator choice:", error);
+    return false;
+  }
+}
+
+/** Forget what the shell detected, so an emulator installed a moment ago is
+ *  found. */
+export async function rescanEmulators(): Promise<void> {
+  const native = bridge();
+  if (typeof native?.rescanEmulators !== "function") return;
+  try {
+    await native.rescanEmulators();
+  } catch (error) {
+    console.error("[native] Could not rescan emulators:", error);
+  }
+}
+
+/** Ask the shell to open its own picker for RetroArch. True when one was saved. */
+export async function locateRetroArch(): Promise<boolean> {
+  const native = bridge();
+  if (typeof native?.locateRetroArch !== "function") return false;
+  try {
+    return await native.locateRetroArch();
+  } catch (error) {
+    console.error("[native] Could not locate RetroArch:", error);
+    return false;
+  }
+}
+
+/** Ask the shell to open its own picker for an emulator folder. True when one
+ *  was saved. */
+export async function chooseEmulatorFolder(): Promise<boolean> {
+  const native = bridge();
+  if (typeof native?.chooseEmulatorFolder !== "function") return false;
+  try {
+    return await native.chooseEmulatorFolder();
+  } catch (error) {
+    console.error("[native] Could not choose an emulator folder:", error);
     return false;
   }
 }
