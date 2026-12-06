@@ -17,8 +17,8 @@
 //                                then refetch platforms to reconcile counts.
 //   * `scan:done_ko`:           scan errored; flip `scanning` off.
 //
-// They reach every signed-in user who can see what they describe, so only the
-// tab that started the scan toasts its end. Whoever else it concerns gets a
+// Scan events reach every signed-in user who can see what they describe, so
+// only the tab that started the scan toasts its end. Whoever else it concerns gets a
 // notification.
 //
 // Events alone can't tell a tab that loads mid-scan what's going on, so

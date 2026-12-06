@@ -303,8 +303,8 @@ async def emit_scanning_rom(
     """Report a scanned rom; `is_new` lets clients count only roms the scan added.
 
     Args:
-        files: The rom's scanned files, when its stored file rows are not written yet.
-        identifying: The rom is reported before its metadata lookup.
+        files: The rom's scanned files, passed when the database doesn't hold them yet.
+        identifying: True when the rom is reported before its metadata lookup.
     """
     if files is not None:
         apply_file_stats(rom, files)

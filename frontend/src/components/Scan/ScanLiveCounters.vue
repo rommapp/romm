@@ -12,7 +12,7 @@ const props = defineProps<{
 
 const { t } = useI18n();
 
-// A user with hidden entries gets null counts, since they cover the whole library.
+// A user with hidden entries gets null counts, since the counts cover the whole library.
 const countsHidden = computed(() => props.stats.scanned_roms === null);
 
 const live = computed(() => {

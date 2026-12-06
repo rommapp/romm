@@ -76,7 +76,7 @@ async def test_an_identifying_rom_waits_for_its_rating_for_age_ruled_users(
     rated_min_age: int,
     teen_sees_rated: bool,
 ):
-    """Users without an age rule get both events; TEEN only a rated one in range."""
+    """Users without an age rule get both events; the TEEN user gets only a rated one in range."""
     await audience.emit_rom(
         "scan:scanning_rom",
         "identifying",
@@ -142,7 +142,7 @@ async def test_a_summary_is_redacted_for_users_with_hidden_entries(
 
 
 async def test_an_event_nobody_may_see_is_not_broadcast(socket_manager: AsyncMock):
-    """An empty room list would otherwise reach every socket."""
+    """An emit with an empty room list would reach every socket."""
     audience = ScanAudience(
         socket_manager,
         {HIDES_ROM: RomVisibilityFilter(hidden_rom_ids=frozenset({HIDDEN_ROM_ID}))},

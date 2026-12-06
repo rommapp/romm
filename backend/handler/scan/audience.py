@@ -28,13 +28,13 @@ class ScanAudience:
         return cls(socket_manager, db_permission_handler.get_user_visibilities())
 
     def reload(self) -> None:
-        """Re-read every enabled user's visibility, so a change lands mid-scan."""
+        """Re-read every enabled user's visibility, so a change made mid-scan takes effect."""
         self._set_visibilities(db_permission_handler.get_user_visibilities())
 
     def _set_visibilities(
         self, visibilities: Mapping[int, RomVisibilityFilter]
     ) -> None:
-        # Users sharing a rule share one check per rom, however many there are.
+        # Grouping users by rule checks each rom once per rule, not once per user.
         rooms_by_visibility: dict[RomVisibilityFilter, list[str]] = defaultdict(list)
         for user_id, visibility in visibilities.items():
             rooms_by_visibility[visibility].append(user_room(user_id))
@@ -61,8 +61,8 @@ class ScanAudience:
         """Send `payload` to the users who can see `rom`.
 
         Args:
-            rating_pending: The rom's age rating may still arrive, so an unknown
-                one is held from users with an age rule instead of read as unrated.
+            rating_pending: True when the rom's age rating may still arrive. An
+                unknown rating then holds the event from users with an age rule.
         """
         hold_unrated = rating_pending and rom.min_age is None
         rooms = self._rooms(

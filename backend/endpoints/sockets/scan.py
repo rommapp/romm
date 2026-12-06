@@ -209,7 +209,7 @@ def _scan_in_flight_message(running: Job | None, queued: list[Job]) -> str:
 # a publish. Coalescing keeps that cost off the per-rom path.
 SCAN_STATS_PUBLISH_INTERVAL = 0.25
 
-# What a user with hidden entries is told of a failure, in place of its message.
+# The failure reason sent to users with hidden entries, in place of the real one.
 _SCAN_FAILED_REDACTED: Final = "it stopped on an error"
 
 
