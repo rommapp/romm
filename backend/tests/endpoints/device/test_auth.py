@@ -542,11 +542,13 @@ class TestDeviceBoundCaller:
         resp = _approve(client, bound_token, body["user_code"], ["roms.read"])
 
         assert resp.status_code == status.HTTP_403_FORBIDDEN
-        assert df.load_pending(body["device_code"])["status"] == df.FlowStatus.PENDING
+        pending = df.load_pending(body["device_code"])
+        assert pending is not None
+        assert pending["status"] == df.FlowStatus.PENDING
         assert (
             db_device_handler.get_device_by_client_identifier(
                 user_id=admin_user.id,
-                client_device_identifier=AUTHORIZE_PAYLOAD["client_device_identifier"],
+                client_device_identifier="install-uuid-abc",
             )
             is None
         )
@@ -561,7 +563,9 @@ class TestDeviceBoundCaller:
         )
 
         assert resp.status_code == status.HTTP_403_FORBIDDEN
-        assert df.load_pending(body["device_code"])["status"] == df.FlowStatus.PENDING
+        pending = df.load_pending(body["device_code"])
+        assert pending is not None
+        assert pending["status"] == df.FlowStatus.PENDING
 
     def test_unbound_token_runs_the_flow(self, client, unbound_token: str):
         headers = {"Authorization": f"Bearer {unbound_token}"}
