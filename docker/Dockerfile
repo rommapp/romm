@@ -360,9 +360,8 @@ RUN python3 -m compileall -q /backend
 # readiness gates, restart of anything that dies, and a bounded SIGTERM/SIGKILL
 # shutdown so a process that refuses to exit cannot strand PID 1.
 COPY --from=s6-overlay-fetch /s6-overlay/ /
-# A non-root user with every capability dropped (TrueNAS apps, hardened
-# Kubernetes pods) can't run the setuid suexec or chown /run, so s6 boots
-# in single-uid mode from a world-writable /run instead.
+# A non-root user without capabilities (TrueNAS apps) can't run a setuid suexec
+# or chown /run, so s6 boots in single-uid mode from a world-writable /run.
 RUN chmod u-s /package/admin/s6-overlay-helpers/command/s6-overlay-suexec && \
     chmod 1777 /run
 
