@@ -203,9 +203,22 @@ class Formatter(logging.Formatter):
         unredacted = getattr(record, _UNREDACTED_ATTR, None)
         if unredacted is not None:
             # A copy, so the handlers and Sentry hook after this one keep the redacted record.
-            record = logging.makeLogRecord(
-                {**vars(record), "msg": unredacted, "args": None}
+            # Only the message is shown in full: a traceback can carry other secrets.
+            exc_text = (
+                self.formatException(record.exc_info)
+                if record.exc_info
+                else record.exc_text
             )
+            overrides: dict[str, Any] = {
+                "exc_text": redact_sensitive(exc_text) if exc_text else None,
+                "stack_info": (
+                    redact_sensitive(record.stack_info) if record.stack_info else None
+                ),
+            }
+            # RedactFilter leaves a pprint record's msg untouched, so it prints as is.
+            if not hasattr(record, "pprint"):
+                overrides |= {"msg": unredacted, "args": None}
+            record = logging.makeLogRecord({**vars(record), **overrides})
         level = "%(levelname)s"
         dots = f"{RESET}:"
         module_label = resolve_module_name(record).lower()

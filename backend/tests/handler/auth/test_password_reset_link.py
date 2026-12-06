@@ -103,6 +103,8 @@ def sentry_breadcrumbs() -> Iterator[list[Breadcrumb]]:
     sentry_sdk.init(
         dsn="https://key@sentry.example.com/1",
         integrations=[LoggingIntegration()],
+        default_integrations=False,
+        auto_enabling_integrations=False,
         before_breadcrumb=keep,
     )
     yield crumbs
