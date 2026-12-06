@@ -53,11 +53,25 @@ class ScanAudience:
             for room in rooms
         ]
 
-    async def emit_rom(self, event: str, payload: Any, rom: VisibilityColumns) -> None:
+    async def emit_rom(
+        self,
+        event: str,
+        payload: Any,
+        rom: VisibilityColumns,
+        *,
+        rating_pending: bool = False,
+    ) -> None:
+        """Send `payload` to the users who can see `rom`.
+
+        Args:
+            rating_pending: The rom's age rating may still arrive, so an unknown
+                one is held from users with an age rule instead of read as unrated.
+        """
+        hold_unrated = rating_pending and rom.min_age is None
         rooms = [
             room
             for visibility, rooms in self._rooms_by_visibility.items()
-            if visibility.allows(rom)
+            if visibility.allows(rom) and not (hold_unrated and visibility.has_age_rule)
             for room in rooms
         ]
         await emit_to_rooms(self.socket_manager, event, payload, rooms)

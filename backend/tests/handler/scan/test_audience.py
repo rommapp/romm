@@ -67,6 +67,53 @@ async def test_a_rom_reaches_only_the_users_who_can_see_it(
     ]
 
 
+@pytest.mark.parametrize(
+    ("rated_min_age", "teen_sees_rated"), [(10, True), (17, False)]
+)
+async def test_an_identifying_rom_waits_for_its_rating_for_age_ruled_users(
+    audience: ScanAudience,
+    socket_manager: AsyncMock,
+    rated_min_age: int,
+    teen_sees_rated: bool,
+):
+    """Users without an age rule get both events; TEEN only a rated one in range."""
+    await audience.emit_rom(
+        "scan:scanning_rom",
+        "identifying",
+        RomVisibility(id=1, platform_id=1, min_age=None),
+        rating_pending=True,
+    )
+    await audience.emit_rom(
+        "scan:scanning_rom",
+        "identified",
+        RomVisibility(id=1, platform_id=1, min_age=rated_min_age),
+    )
+
+    others = {user_room(i) for i in (ADMIN, HIDES_ROM, HIDES_PLATFORM)}
+    assert _sent(socket_manager) == [
+        ("scan:scanning_rom", "identifying", others),
+        (
+            "scan:scanning_rom",
+            "identified",
+            others | {user_room(TEEN)} if teen_sees_rated else others,
+        ),
+    ]
+
+
+async def test_a_pending_rating_already_known_is_routed_by_it(
+    audience: ScanAudience, socket_manager: AsyncMock
+):
+    await audience.emit_rom(
+        "scan:scanning_rom",
+        {},
+        RomVisibility(id=1, platform_id=1, min_age=6),
+        rating_pending=True,
+    )
+
+    [(_, _, rooms)] = _sent(socket_manager)
+    assert user_room(TEEN) in rooms
+
+
 async def test_a_platform_skips_the_users_it_is_hidden_from(
     audience: ScanAudience, socket_manager: AsyncMock
 ):

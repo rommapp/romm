@@ -11,7 +11,7 @@ from tests.handler.scan_stubs import add_n64_platform, add_rom
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
 from config.config_manager import Config, config_manager
-from handler.auth.rom_visibility import UNRESTRICTED
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
@@ -1821,17 +1821,20 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
             fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
             metadata_sources=[],
             newly_added=newly_added,
-            audience=ScanAudience(socket_manager, {1: UNRESTRICTED}),
+            # User 2 has an age rule, so the unrated rom is held from them.
+            audience=ScanAudience(
+                socket_manager, {1: UNRESTRICTED, 2: RomVisibilityFilter(age_limit=13)}
+            ),
         )
 
     assert add_rom_spy.call_count == (0 if newly_added else 1)
-    payloads = [
-        call.args[1]
+    emits = [
+        (call.args[1], call.kwargs["to"])
         for call in socket_manager.emit.await_args_list
         if call.args[0] == "scan:scanning_rom"
     ]
-    assert [(p["is_new"], p["is_identifying"], p["id"]) for p in payloads] == [
-        (newly_added, True, rom.id)
+    assert [(p["is_new"], p["is_identifying"], p["id"], to) for p, to in emits] == [
+        (newly_added, True, rom.id, ["user:1"])
     ]
 
 

@@ -349,21 +349,44 @@ class TestScanEventsReachOnlyTheirAudience:
             expected
         ]
 
-    async def test_restricted_users_get_zeroed_counts(
+    async def test_an_identifying_unrated_rom_is_held_from_age_ruled_users(
+        self, rom: Rom
+    ):
+        loaded = db_rom_handler.get_rom(rom.id)
+        assert loaded is not None
+        assert loaded.min_age is None
+        socket_manager = AsyncMock()
+        audience = ScanAudience(
+            socket_manager,
+            {
+                VIEWER_ID: UNRESTRICTED,
+                self.RESTRICTED_ID: RomVisibilityFilter(age_limit=13),
+            },
+        )
+
+        await scan_handler_module.emit_scanning_rom(
+            audience, loaded, is_new=True, identifying=True
+        )
+
+        assert self._sent(socket_manager, "scan:scanning_rom")[0][1] == [
+            user_room(VIEWER_ID)
+        ]
+
+    async def test_restricted_users_get_null_counts(
         self, patched, restricted_viewer, mocker
     ):
         mocker.patch.object(scan_module, "update_job_meta")
 
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        totals, zeroed = self._sent(patched, "scan:update_stats")
+        totals, nulled = self._sent(patched, "scan:update_stats")
         assert totals[0]["total_roms"] == 300
         assert totals[1] == [user_room(VIEWER_ID)]
-        assert set(zeroed[0].values()) == {0}
-        assert zeroed[1] == [user_room(self.RESTRICTED_ID)]
-        (_, done_to), (zeroed_done, _) = self._sent(patched, "scan:done")
+        assert nulled[0] == dict.fromkeys(totals[0])
+        assert nulled[1] == [user_room(self.RESTRICTED_ID)]
+        (_, done_to), (nulled_done, _) = self._sent(patched, "scan:done")
         assert done_to == [user_room(VIEWER_ID)]
-        assert set(zeroed_done.values()) == {0}
+        assert set(nulled_done.values()) == {None}
 
     async def test_restricted_users_are_not_told_why_a_scan_failed(
         self, patched, restricted_viewer, mocker

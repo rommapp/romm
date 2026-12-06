@@ -298,11 +298,13 @@ async def emit_scanning_rom(
     *,
     is_new: bool,
     files: Sequence[RomFile] | None = None,
+    identifying: bool = False,
 ) -> None:
     """Report a scanned rom; `is_new` lets clients count only roms the scan added.
 
     Args:
         files: The rom's scanned files, when its stored file rows are not written yet.
+        identifying: The rom is reported before its metadata lookup.
     """
     if files is not None:
         apply_file_stats(rom, files)
@@ -310,7 +312,9 @@ async def emit_scanning_rom(
         exclude=_SCANNING_ROM_EXCLUDE
     )
     payload["is_new"] = is_new
-    await audience.emit_rom("scan:scanning_rom", payload, rom)
+    await audience.emit_rom(
+        "scan:scanning_rom", payload, rom, rating_pending=identifying
+    )
 
 
 def _log_unidentified(
@@ -379,7 +383,11 @@ async def scan_rom(
 
     if audience:
         await emit_scanning_rom(
-            audience, scanning_rom, is_new=newly_added, files=scanned_files
+            audience,
+            scanning_rom,
+            is_new=newly_added,
+            files=scanned_files,
+            identifying=True,
         )
 
     # Run hash fetches concurrently

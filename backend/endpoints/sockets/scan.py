@@ -215,9 +215,9 @@ SCAN_STATS_PUBLISH_INTERVAL = 0.25
 _SCAN_FAILED_REDACTED: Final = "it stopped on an error"
 
 
-def _redacted_stats(stats: Mapping[str, int]) -> dict[str, int]:
-    """The stats with every count zeroed, since a count can include hidden entries."""
-    return dict.fromkeys(stats, 0)
+def _redacted_stats(stats: Mapping[str, int]) -> dict[str, None]:
+    """The stats with every count nulled, since a count can include hidden entries."""
+    return dict.fromkeys(stats)
 
 
 @dataclass

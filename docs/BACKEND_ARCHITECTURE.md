@@ -589,7 +589,7 @@ Client  ←──Socket.IO──→  FastAPI (python-socketio)  ←──Redis P
 
 A scan emits `scan:update_stats` with its counts after each platform or rom, `scan:log` for log lines, and `scan:stop` when it completes or is cancelled.
 
-Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re-reads every enabled user's visibility before each platform. `scan:scanning_platform` and `scan:scanning_rom` reach only the users who can see that platform or rom. The counts in `scan:update_stats` and `scan:done`, and the reason in `scan:done_ko`, reach only users with nothing hidden; the others get zeroed counts and a generic reason.
+Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re-reads every enabled user's visibility before each platform. `scan:scanning_platform` and `scan:scanning_rom` reach only the users who can see that platform or rom. The `scan:scanning_rom` sent before a rom's metadata lookup skips users with an age rule while its age rating is unknown; they get the event sent after identification instead. The counts in `scan:update_stats` and `scan:done`, and the reason in `scan:done_ko`, reach only users with nothing hidden; the others get null counts and a generic reason.
 
 ### Notifications (`/ws`)
 
