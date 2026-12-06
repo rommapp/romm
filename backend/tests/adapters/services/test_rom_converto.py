@@ -302,7 +302,9 @@ class TestReadInfos:
         archives = [Path("/roms/My Game.zip"), Path("/roms/Other.7Z")]
         paths = [plain[0], archives[0], plain[1], archives[1], plain[2]]
 
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             assert argv[:2] == ["info", "--json"]
             paths_file = anyio.Path(argv[argv.index("--paths-file") + 1])
             listed = (await paths_file.read_text()).splitlines()
@@ -336,7 +338,9 @@ class TestReadInfos:
     ):
         running = peak = 0
 
-        async def fake_run(argv: list[str], timeout_seconds: float):
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
             nonlocal running, peak
             running += 1
             peak = max(peak, running)
