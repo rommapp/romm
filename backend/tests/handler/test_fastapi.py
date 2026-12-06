@@ -11,6 +11,7 @@ from tests.handler.scan_stubs import add_n64_platform, add_rom
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
 from config.config_manager import Config, config_manager
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
@@ -37,6 +38,7 @@ from handler.metadata.ss_handler import (
     get_rate_limited_rom_names,
     reset_rate_limited_roms,
 )
+from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import (
     build_hashless_fs_rom,
@@ -1819,7 +1821,7 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
             fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
             metadata_sources=[],
             newly_added=newly_added,
-            socket_manager=socket_manager,
+            audience=ScanAudience(socket_manager, {1: UNRESTRICTED}),
         )
 
     assert add_rom_spy.call_count == (0 if newly_added else 1)
