@@ -95,7 +95,7 @@ STDOUT_ONLY_ATTR: Final = "stdout_only"
 # Pass as `extra=` on a record that carries a usable secret: stdout shows it in
 # full, while the log stream and Sentry only ever see the redacted record.
 STDOUT_ONLY: Final[Mapping[str, object]] = MappingProxyType({STDOUT_ONLY_ATTR: True})
-# Underscored so Sentry leaves it out of the extras it copies from the record.
+# The leading underscore keeps Sentry from copying it into an event's extras.
 _UNREDACTED_ATTR: Final = "_unredacted_message"
 
 
@@ -202,7 +202,7 @@ class Formatter(logging.Formatter):
         """
         unredacted = getattr(record, _UNREDACTED_ATTR, None)
         if unredacted is not None:
-            # A copy, so the handlers and Sentry hook after this one keep the redacted record.
+            # Format a copy so later handlers and the Sentry hook still see the redacted record.
             # Only the message is shown in full: a traceback can carry other secrets.
             exc_text = (
                 self.formatException(record.exc_info)

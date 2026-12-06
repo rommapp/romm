@@ -95,7 +95,7 @@ def log_stream(redis, mocker) -> Iterator[FakeRedis]:
 def sentry_breadcrumbs() -> Iterator[list[Breadcrumb]]:
     crumbs: list[Breadcrumb] = []
 
-    # No redaction here, so the crumbs show what Sentry's logging hook reads off the record.
+    # This hook doesn't redact, so the crumbs show what Sentry's logging hook reads off the record.
     def keep(crumb: Breadcrumb, hint: BreadcrumbHint) -> Breadcrumb:
         crumbs.append(crumb)
         return crumb
