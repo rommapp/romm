@@ -181,6 +181,8 @@ Optional services have no conditional mechanism in `s6-rc`: they start, check th
 
 Running with a read-only root filesystem requires `/run` to be mounted **exec**, since s6 executes its generated stage scripts from there.
 
+s6 must be PID 1, so the container can't run under `--init` (`init: true` in Compose). A non-root user under `no-new-privileges` boots in s6's single-uid mode, because the image ships `/run` world-writable. Dropping every capability without `no-new-privileges` stops `s6-overlay-suexec`, which is setuid root, at boot, so set both.
+
 ### Startup Sequence
 
 ```text
