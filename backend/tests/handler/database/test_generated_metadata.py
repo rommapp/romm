@@ -117,6 +117,44 @@ class TestGeneratedMetadata:
         # Ratings are averaged rather than ranked, so Steam's still counts.
         assert meta.average_rating == 70.0
 
+    def test_arcadedb_derivations(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "arcadedb_metadata": {
+                    "genres": ["Fighter / Versus"],
+                    "companies": ["Capcom"],
+                    "franchises": ["Street Fighter"],
+                    "player_count": "1-2",
+                    "first_release_date": 694224000,
+                },
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Fighter / Versus"]
+        assert meta.companies == ["Capcom"]
+        assert meta.franchises == ["Street Fighter"]
+        assert meta.player_count == "1-2"
+        assert meta.first_release_date == 694224000000
+
+    def test_arcadedb_yields_to_every_other_provider(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "ss_metadata": {"player_count": "1-4"},
+                "steam_metadata": {"genres": ["Action"]},
+                "arcadedb_metadata": {
+                    "genres": ["Fighter / Versus"],
+                    "player_count": "1-2",
+                },
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Action"]
+        assert meta.player_count == "1-4"
+
     def test_rating_average_across_providers(self, rom: Rom):
         db_rom_handler.update_rom(
             rom.id,

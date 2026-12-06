@@ -73,6 +73,8 @@ ROM_RANGE_COLUMNS = (
 
 # Max length for free-text audio tag columns (title/artist/album).
 AUDIO_TAG_MAX_LENGTH = 512
+# Max length of an Arcade Database id, a MAME romset's short name.
+ARCADEDB_ID_MAX_LENGTH = 32
 
 # Every provider's metadata column; `manual_metadata` holds the user's own overrides.
 PROVIDER_METADATA_COLUMNS: Final = (
@@ -769,6 +771,9 @@ class RomFacets(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    arcadedb_id: Mapped[str | None] = mapped_column(
+        String(length=ARCADEDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
@@ -866,6 +871,9 @@ class Rom(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    arcadedb_id: Mapped[str | None] = mapped_column(
+        String(length=ARCADEDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
 
@@ -985,6 +993,7 @@ class Rom(BaseModel):
         Index("idx_roms_pouet_id", "pouet_id"),
         Index("idx_roms_csdb_id", "csdb_id"),
         Index("idx_roms_steam_id", "steam_id"),
+        Index("idx_roms_arcadedb_id", "arcadedb_id"),
         Index("idx_roms_gamelist_id", "gamelist_id"),
         Index("idx_roms_libretro_id", "libretro_id"),
         Index("idx_roms_title_id", "title_id"),
@@ -1048,6 +1057,9 @@ class Rom(BaseModel):
         CustomJSON(), default=dict
     )
     steam_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
+    arcadedb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
     gamelist_metadata: Mapped[dict[str, Any] | None] = mapped_column(
@@ -1638,6 +1650,7 @@ METADATA_SOURCE_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "pouet": Rom.pouet_id,
     "csdb": Rom.csdb_id,
     "steam": Rom.steam_id,
+    "arcadedb": Rom.arcadedb_id,
     "gamelist": Rom.gamelist_id,
     "libretro": Rom.libretro_id,
 }
@@ -1665,6 +1678,7 @@ METADATA_SOURCE_FACET_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "pouet": RomFacets.pouet_id,
     "csdb": RomFacets.csdb_id,
     "steam": RomFacets.steam_id,
+    "arcadedb": RomFacets.arcadedb_id,
     "gamelist": RomFacets.gamelist_id,
     "libretro": RomFacets.libretro_id,
 }
