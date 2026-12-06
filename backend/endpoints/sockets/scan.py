@@ -1235,8 +1235,8 @@ async def scan_platforms(
     async def finish(event: str, payload: Any, *, stopped: bool = False) -> None:
         """End the scan, reporting whatever a coalesced increment held back."""
         update_job_meta({SCAN_REPORTED_META_KEY: True})
-        # Users enabled or restricted since the last platform get the right ending.
-        # A failed reload keeps the last audience, so the ending still goes out.
+        # A user enabled or restricted during the last platform gets the matching
+        # ending. If the reload fails, the audience loaded last gets it instead.
         try:
             audience.reload()
         except Exception as e:
