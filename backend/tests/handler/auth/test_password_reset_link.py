@@ -6,6 +6,7 @@ import pytest
 import sentry_sdk
 from fakeredis import FakeRedis
 from fastapi import HTTPException
+from pytest_mock import MockerFixture
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.types import Breadcrumb, BreadcrumbHint
 
@@ -83,7 +84,7 @@ def stdout() -> Iterator[io.StringIO]:
 
 
 @pytest.fixture
-def log_stream(redis, mocker) -> Iterator[FakeRedis]:
+def log_stream(redis: FakeRedis, mocker: MockerFixture) -> Iterator[FakeRedis]:
     mocker.patch.object(redis_handler, "redis_client", redis)
     handler = LogStreamHandler()
     log.addHandler(handler)
@@ -113,8 +114,12 @@ def sentry_breadcrumbs() -> Iterator[list[Breadcrumb]]:
 
 
 def test_logged_link_reaches_stdout_only(
-    sent, stdout, log_stream, sentry_breadcrumbs, mocker
-):
+    sent: MagicMock,
+    stdout: io.StringIO,
+    log_stream: FakeRedis,
+    sentry_breadcrumbs: list[Breadcrumb],
+    mocker: MockerFixture,
+) -> None:
     token = "header.payload.signature"
     mocker.patch.object(
         auth_handler, "generate_password_reset_token", return_value=token
@@ -129,7 +134,7 @@ def test_logged_link_reaches_stdout_only(
     assert token not in str(sentry_breadcrumbs)
 
 
-def test_an_ordinary_token_stays_redacted_on_stdout(stdout):
+def test_an_ordinary_token_stays_redacted_on_stdout(stdout: io.StringIO) -> None:
     log.info("Fetched https://x.test/?token=SECRET")
 
     assert "token=***" in stdout.getvalue()
