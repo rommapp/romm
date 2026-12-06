@@ -46,6 +46,8 @@ from .base_handler import DBBaseHandler, affected_rows
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
+# How many leading members get their covers read by id before the criteria query runs again.
+SMART_COLLECTION_COVERS_BATCH_SIZE = 10 * MAX_COLLECTION_COVERS
 
 
 class DBCollectionsHandler(DBBaseHandler):
@@ -736,18 +738,14 @@ class DBCollectionsHandler(DBBaseHandler):
             session=session,
         )
 
-    @begin_session
-    def get_smart_collection_members(
+    def _smart_collection_members_query(
         self,
         smart_collection: SmartCollection,
-        user_id: int | None = None,
-        session: Session = INJECTED_SESSION,
-    ) -> Sequence[Row[int, str | None, str | None]]:
-        """Every member's id and cover paths, in the collection's own order.
-
-        Only the columns the cached membership needs, so refreshing never
-        hydrates ROM metadata.
-        """
+        *,
+        user_id: int | None,
+        session: Session,
+    ) -> Select[*tuple[Any, ...]]:
+        """Build the collection's criteria as a ROM query, sorted in the collection's own order."""
         from handler.database import db_rom_handler
 
         criteria = smart_collection.filter_criteria
@@ -757,14 +755,71 @@ class DBCollectionsHandler(DBBaseHandler):
             search_term=criteria.get("search_term"),
             user_id=user_id,
         )
-        covers_query = self.build_smart_collection_query(
+        return self.build_smart_collection_query(
             query=query,
             smart_collection=smart_collection,
             user_id=user_id,
             session=session,
-        ).with_only_columns(Rom.id, Rom.path_cover_s, Rom.path_cover_l)
+        )
 
-        return session.execute(covers_query).all()
+    @begin_session
+    def get_smart_collection_members(
+        self,
+        smart_collection: SmartCollection,
+        user_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> Sequence[int]:
+        """Every member's id in collection order, selected alone so a sort-key index can serve it."""
+        members_query = self._smart_collection_members_query(
+            smart_collection, user_id=user_id, session=session
+        ).with_only_columns(Rom.id)
+
+        return session.scalars(members_query).all()
+
+    @begin_session
+    def get_smart_collection_covers(
+        self,
+        smart_collection: SmartCollection,
+        rom_ids: Sequence[int],
+        *,
+        user_id: int | None,
+        visibility: RomVisibilityFilter,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[list[str], list[str]]:
+        """Up to MAX_COLLECTION_COVERS small and large cover paths each, in collection order."""
+        head = rom_ids[:SMART_COLLECTION_COVERS_BATCH_SIZE]
+        if not head:
+            return [], []
+
+        rows = session.execute(
+            select(Rom.id, Rom.path_cover_s, Rom.path_cover_l).where(
+                Rom.id.in_(head), *visibility.clauses()
+            )
+        ).all()
+        by_id = {row.id: row for row in rows}
+        ordered = [by_id[rom_id] for rom_id in head if rom_id in by_id]
+        small = [r.path_cover_s for r in ordered if r.path_cover_s]
+        large = [r.path_cover_l for r in ordered if r.path_cover_l]
+
+        if len(rom_ids) > len(head):
+            criteria = self._smart_collection_members_query(
+                smart_collection, user_id=user_id, session=session
+            ).where(*visibility.clauses())
+
+            def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
+                # One query with a limit, however few of the remaining members have covers.
+                paths = session.scalars(
+                    criteria.with_only_columns(cover)
+                    .where(cover != "")
+                    .limit(MAX_COLLECTION_COVERS)
+                ).all()
+                return [path for path in paths if path]
+
+            if len(small) < MAX_COLLECTION_COVERS:
+                small = first_covers(Rom.path_cover_s)
+            if len(large) < MAX_COLLECTION_COVERS:
+                large = first_covers(Rom.path_cover_l)
+        return small[:MAX_COLLECTION_COVERS], large[:MAX_COLLECTION_COVERS]
 
     @begin_session
     def refresh_smart_collection(
@@ -785,20 +840,20 @@ class DBCollectionsHandler(DBBaseHandler):
         if not smart_collection:
             return None
 
-        members = self.get_smart_collection_members(
-            smart_collection, user_id=smart_collection.user_id, session=session
+        rom_ids = list(
+            self.get_smart_collection_members(
+                smart_collection, user_id=smart_collection.user_id, session=session
+            )
         )
-        rom_ids = [member.id for member in members]
-        covers_small = [
-            f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_s}"
-            for member in members
-            if member.path_cover_s
-        ][:MAX_COLLECTION_COVERS]
-        covers_large = [
-            f"{FRONTEND_RESOURCES_PATH}/{member.path_cover_l}"
-            for member in members
-            if member.path_cover_l
-        ][:MAX_COLLECTION_COVERS]
+        small, large = self.get_smart_collection_covers(
+            smart_collection,
+            rom_ids,
+            user_id=smart_collection.user_id,
+            visibility=UNRESTRICTED,
+            session=session,
+        )
+        covers_small = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in small]
+        covers_large = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in large]
 
         # Compare without the cache-buster: it is read from `updated_at` before
         # the write bumps it, so a stored URL never carries the row's current
