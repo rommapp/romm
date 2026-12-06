@@ -1,3 +1,4 @@
+import lzma
 import re
 import zipfile
 from pathlib import Path
@@ -182,6 +183,28 @@ class TestFindInInnoSetupHeader:
         assert find_in_inno_setup_header(path, GOG_ID_FILE) == {
             "1207658934".encode("utf-16-le")
         }
+
+    def test_caps_a_declared_dictionary_at_the_header_size_cap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        declared: list[int] = []
+        decompressor = lzma.LZMADecompressor
+
+        def spy(*args, filters, **kwargs):
+            declared.append(filters[0]["dict_size"])
+            return decompressor(*args, filters=filters, **kwargs)
+
+        monkeypatch.setattr(lzma, "LZMADecompressor", spy)
+        data = inno_setup_installer(GOG_STRINGS, DK2_FILES, dict_size=0xFFFFFFFF)
+        path = _write(tmp_path, "setup.exe", data)
+
+        assert find_in_inno_setup_header(path, GOG_ID_FILE) == {
+            "1207658934".encode("utf-16-le")
+        }
+        assert declared == [
+            utils.installer_metadata._MAX_INNO_HEADER_SIZE
+            + utils.installer_metadata._INNO_OUTPUT_STEP
+        ]
 
     def test_returns_empty_for_an_executable_without_inno_setup(self, tmp_path: Path):
         path = _write(tmp_path, "setup.exe", pe_file(GOG_STRINGS))

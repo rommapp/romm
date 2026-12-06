@@ -1,11 +1,4 @@
-"""Read what an installer says about itself without unpacking it.
-
-Linux installers are Makeself shell archives with a `label=` line in the script
-header and a zip of the game appended. macOS installers are xar archives whose
-`Distribution` names the title and the packages. Windows installers built with
-Inno Setup keep their file list in a compressed header. Only headers and file
-lists are read, so file size matters little.
-"""
+"""Read what a Makeself, xar or Inno Setup installer says about itself from its headers."""
 
 import bz2
 import itertools
@@ -298,6 +291,8 @@ def _inno_header(fh: BinaryIO, offset: int) -> Iterator[bytes]:
     if len(first) < 5:
         raise _MalformedArchive("no LZMA properties")
     properties, dict_size = first[0], int.from_bytes(first[1:5], "little")
+    # No match reaches past the capped output, so a larger dictionary goes unused.
+    dict_size = min(dict_size, _MAX_INNO_HEADER_SIZE + _INNO_OUTPUT_STEP)
     literal_bits, rest = properties % 9, properties // 9
     decompressor = lzma.LZMADecompressor(
         lzma.FORMAT_RAW,

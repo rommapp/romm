@@ -83,7 +83,7 @@ class GogService:
             raise unavailable("GOG") from exc
         except json.JSONDecodeError as exc:
             log.error("Error decoding JSON response from GOG: %s", exc)
-            return None
+            raise unavailable("GOG") from exc
 
     async def search_products(
         self, term: str, *, limit: int = 20

@@ -128,14 +128,19 @@ def _inno_strings(names: Sequence[str]) -> bytes:
     )
 
 
-def inno_setup_header_block(names: Sequence[str], *, corrupt: bool = False) -> bytes:
+def inno_setup_header_block(
+    names: Sequence[str],
+    *,
+    corrupt: bool = False,
+    dict_size: int = _LZMA_DICT_SIZE,
+) -> bytes:
     """The setup ID and the LZMA-compressed header block that lists `names`."""
     properties = (
         _LZMA_POSITION_BITS * 5 + _LZMA_LITERAL_POSITION_BITS
     ) * 9 + _LZMA_LITERAL_BITS
     compressed = (
         bytes([properties])
-        + struct.pack("<I", _LZMA_DICT_SIZE)
+        + struct.pack("<I", dict_size)
         + lzma.compress(
             b"\0" * 64 + _inno_strings(names),
             format=lzma.FORMAT_RAW,
@@ -170,7 +175,11 @@ def inno_setup_header_block(names: Sequence[str], *, corrupt: bool = False) -> b
 
 
 def inno_setup_installer(
-    strings: dict[str, str], names: Sequence[str], *, corrupt: bool = False
+    strings: dict[str, str],
+    names: Sequence[str],
+    *,
+    corrupt: bool = False,
+    dict_size: int = _LZMA_DICT_SIZE,
 ) -> bytes:
     """An Inno Setup installer with a version resource and a header listing `names`.
 
@@ -178,6 +187,7 @@ def inno_setup_installer(
         strings: The version resource's strings.
         names: The file names the setup header lists.
         corrupt: If True, a stored chunk fails its CRC check.
+        dict_size: The LZMA dictionary size the header declares.
     """
 
     def executable(header_offset: int) -> bytes:
@@ -193,4 +203,6 @@ def inno_setup_installer(
 
     # The table's own size does not depend on the offset it holds.
     header_offset = len(executable(0))
-    return executable(header_offset) + inno_setup_header_block(names, corrupt=corrupt)
+    return executable(header_offset) + inno_setup_header_block(
+        names, corrupt=corrupt, dict_size=dict_size
+    )

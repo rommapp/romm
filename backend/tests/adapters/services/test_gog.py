@@ -192,13 +192,16 @@ async def test_request_raises_when_every_attempt_times_out(session):
     assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
 
-async def test_request_degrades_when_the_body_is_not_json(session):
+async def test_request_raises_when_the_body_is_not_json(session):
     response = MagicMock()
     response.raise_for_status = MagicMock()
     response.content = b"<html>maintenance</html>"
     session.request.return_value = response
 
-    assert await GogService().search_products("Hollow Knight") == []
+    with pytest.raises(HTTPException) as exc_info:
+        await GogService().get_game(1308320804)
+
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
 
 @pytest.mark.usefixtures("lenient")

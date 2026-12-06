@@ -439,13 +439,16 @@ class GogHandler(MetadataHandler):
         return await self._heartbeat("GOG API", probe)
 
     async def get_rom(self, rom: Rom, fs_name: str, files: Sequence[RomFile]) -> GogRom:
-        """
-        Get ROM information from the GOG store.
+        """Match a ROM to a GOG product by its tag, files, installers or title.
 
-        :param rom: The ROM the match is for, whose media folder the logo goes in.
-        :param fs_name: The ROM's file or folder name; each of its title aliases is searched too.
-        :param files: The ROM's files, searched for a GOG installer or installed game.
-        :return: A GogRom object.
+        Args:
+            rom: The ROM the match is for, whose media folder the logo goes in.
+            fs_name: The ROM's file or folder name; each of its title aliases is
+                searched too.
+            files: The ROM's files, searched for a GOG installer or installed game.
+
+        Returns:
+            The match, with no `gog_id` when nothing matches.
         """
         from handler.filesystem import fs_rom_handler
 

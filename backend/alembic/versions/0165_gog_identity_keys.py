@@ -1,9 +1,5 @@
 """Group ROMs that share a GOG product on a platform as versions of one game
 
-`gog_id` joins `IDENTITY_ID_FIELDS` as provider code 9. This rewrites the
-`rom_identity_keys` triggers from 0127 to mirror it, backfills its key rows, and
-regroups the platforms that hold one.
-
 Revision ID: 0165_gog_identity_keys
 Revises: 0164_add_gog_metadata
 Create Date: 2026-12-06 00:00:00.000000
