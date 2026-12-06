@@ -190,9 +190,9 @@ class TestFindInInnoSetupHeader:
         declared: list[int] = []
         decompressor = lzma.LZMADecompressor
 
-        def spy(*args, filters, **kwargs):
+        def spy(format, *, filters):
             declared.append(filters[0]["dict_size"])
-            return decompressor(*args, filters=filters, **kwargs)
+            return decompressor(format, filters=filters)
 
         monkeypatch.setattr(lzma, "LZMADecompressor", spy)
         data = inno_setup_installer(GOG_STRINGS, DK2_FILES, dict_size=0xFFFFFFFF)
