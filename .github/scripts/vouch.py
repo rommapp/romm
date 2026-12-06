@@ -18,7 +18,7 @@ from typing import Any, Literal, cast
 API_URL = "https://api.github.com"
 LIST_PATH = ".github/VOUCHED.td"
 PENDING_BRANCH = "vouch/updates"
-VOUCH_REQUEST_TYPE = "Vouch request"
+VOUCH_REQUEST_TYPE = "Vouch"
 VOUCH_REQUEST_TEMPLATE = "vouch_request.yml"
 COMMIT_PREFIX = "chore(vouch): "
 MAX_ATTEMPTS = 5
