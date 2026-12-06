@@ -97,27 +97,40 @@ A lightweight client for your favorite handheld custom firmwares*. Download game
 
 Here are some cool projects maintained by members of our community. Please note that our team does not regularly review their source code.
 
-### Mobile and TV
+### TV and Mobile
 
+- [Cannoli][cannoli]: Opinionated Android frontend with built-in libretro cores by [@CannoliHQ](https://github.com/CannoliHQ)
+- [iiSU][iisu]: Visuals-first Android launcher designed for handhelds, currently in alpha by [@iisu-network](https://github.com/iisu-network)
+- [Manic EMU][manicemu]: All-in-one iOS emulator with a sleek UI and smooth gameplay by [@Manic-EMU](https://github.com/Manic-EMU)
 - [R-Shop][r-shop]: Controller-first game manager for Android handhelds and TVs by [@AverageConsumer](https://github.com/AverageConsumer)
 - [romm-ios-app][romm-ios-app]: Native iOS app by [@ilyas-hallak](https://github.com/ilyas-hallak)
 - [RomMMobile][rommmobile]: Android app that downloads games into your existing frontend's folders by [@pippopapera](https://github.com/pippopapera)
 - [RomMulus][rommulus]: Android TV app with built-in emulator cores and save sync by [@DEV-DUFORD](https://github.com/DEV-DUFORD)
+- [ZNeko Launcher][zneko-launcher]: Android launcher to manage, discover and play games across devices by [@zneko-org](https://github.com/zneko-org)
 
 ### Desktop
 
 - [Freegosy][freegosy]: Cross-platform game manager with save sync by [@abduznik1](https://gitlab.com/abduznik1)
+- [LaunchBox RomM Plugin][launchbox-romm-plugin]: Plugin to import, install and uninstall games from a RomM server in LaunchBox by [@phscezario](https://github.com/phscezario)
+- [NeoStation][neostation-frontend]: Multiplatform emulation frontend by [@misobadev](https://github.com/misobadev)
+- [Omakade][omakade]: Beautiful, local-first game library built for Omarchy by [@btsouth](https://github.com/btsouth)
+- [RetroBat][retrobat]: Windows emulation frontend with EmulationStation, RetroArch, and standalone emulators by [@RetroBat-Official](https://github.com/RetroBat-Official)
 - [RetroVault][retrovault]: Native macOS library and player by [@kennethreitz](https://github.com/kennethreitz)
 - [romm-client][romm-client]: Desktop client by [@chaun14](https://github.com/chaun14)
 - [RomMate][rommate]: Desktop app for browsing your collection by [@brenoprata10](https://github.com/brenoprata10)
 - [RomP][romp]: Desktop player for Windows, macOS and Linux that runs each game in its own sandbox by [@RompEmu](https://github.com/RompEmu)
+- [Vermouth][vermouth]: KDE-first native Linux launcher for Windows, Steam, GOG and retro games by [@dekomote](https://github.com/dekomote)
 
-### Handhelds and Steam Deck
+### Handhelds
 
+- [ChaOS][chaos]: Custom firmware for the TrimUI Brick with shaders, PortMaster, and RomM by [@SkyWalker541](https://github.com/SkyWalker541)
+- [decky-emudeck-romm][decky-emudeck-romm]: Decky plugin that syncs games from RomM into your EmuDeck library by [@chenasraf](https://github.com/chenasraf)
 - [Gameflow Deck][gameflow-deck]: Controller-first frontend for handhelds by [@simeonradivoev](https://github.com/simeonradivoev)
 - [KONSORU][konsoru]: Home screen launcher for the AYN Thor with a themed UI per console by [@FabianZettl](https://github.com/FabianZettl)
+- [romm3ds][romm3ds]: Save-sync manager for Nintendo 3DS by [@owenlejeune](https://github.com/owenlejeune)
 - [RomMix][rommix]: Big Picture-style frontend for Linux and Steam Deck by [@leclercb](https://github.com/leclercb)
 - [Tender][romm-tender]: Decky Loader plugin with library and save sync for Steam Deck by [@danielcopper](https://github.com/danielcopper)
+- [unifideck][unifideck]: Decky Loader plugin that unifies Steam, Epic, GOG and other libraries on Steam Deck by [@mubaraknumann](https://github.com/mubaraknumann)
 - [Vita RomM][vita-romm]: PS Vita homebrew client for browsing and downloading games by [@denkacn](https://github.com/denkacn)
 
 ### Consoles
@@ -133,7 +146,10 @@ Here are some cool projects maintained by members of our community. Please note 
 ### Integrations
 
 - [GGRequestz][ggrequestz]: Game discovery and request tool by [@XTREEMMAK](https://github.com/XTREEMMAK)
+- [JellyEmu][jellyemu]: Jellyfin plugin that adds game support by [@Jellyfin-PG](https://github.com/Jellyfin-PG)
+- [Moonfin Plugin][plugin]: Server plugin connecting Moonfin clients to your RomM library by [@Moonfin-Client](https://github.com/Moonfin-Client)
 - [romm-comm][romm-comm-discord-bot]: Discord bot by [@idio-sync](https://github.com/idio-sync)
+- [Wizarr][wizarr]: Automatic user invitations for Plex, Jellyfin, RomM and other media servers by [@wizarrrr](https://github.com/wizarrrr)
 
 ## Support the project
 
@@ -225,4 +241,20 @@ Here are a few projects that we think you might like:
 [rommps]: https://github.com/s0liton/RommPS
 [syncthing-sync]: https://github.com/amn-96/romm_syncthing_sync
 [switchromm]: https://github.com/Shalasere/SwitchRomM
+[omakade]: https://github.com/btsouth/omakade
+[cannoli]: https://github.com/CannoliHQ/cannoli
+[decky-emudeck-romm]: https://github.com/chenasraf/decky-emudeck-romm
+[vermouth]: https://github.com/dekomote/vermouth
+[iisu]: https://github.com/iisu-network/iiSU
+[jellyemu]: https://github.com/Jellyfin-PG/JellyEmu
+[manicemu]: https://github.com/Manic-EMU/ManicEMU
+[neostation-frontend]: https://github.com/misobadev/neostation-frontend
+[unifideck]: https://github.com/mubaraknumann/unifideck
+[plugin]: https://github.com/Moonfin-Client/Plugin
+[romm3ds]: https://github.com/owenlejeune/romm3ds
+[launchbox-romm-plugin]: https://github.com/phscezario/launchbox-romm-plugin
+[retrobat]: https://github.com/RetroBat-Official/retrobat
+[chaos]: https://github.com/SkyWalker541/ChaOS
+[wizarr]: https://github.com/wizarrrr/wizarr
+[zneko-launcher]: https://github.com/zneko-org/zneko-launcher
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher
