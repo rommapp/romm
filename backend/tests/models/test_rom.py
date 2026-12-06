@@ -8,7 +8,7 @@ from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.platform import Platform
 from models.rom import (
-    SEARCH_TEXT_MAX_LENGTH,
+    SEARCH_TITLES_MAX_LENGTH,
     LookupHashes,
     Rom,
     RomFile,
@@ -366,7 +366,21 @@ def test_search_titles_fold_the_name_then_each_alias():
         },
     )
 
-    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fōkami den\x1ffinal fantasy 7\x1f"
+    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fokami den\x1ffinal fantasy 7\x1f"
+
+
+def test_search_titles_put_the_filename_after_the_name():
+    titles = compute_search_titles(
+        "Final Fantasy VII",
+        {"igdb_metadata": {"alternative_names": ["FF7"]}},
+        fs_name="Final_Fantasy_VII (USA).zip",
+    )
+
+    assert titles == "\x1ffinal fantasy vii\x1ffinal_fantasy_vii (usa).zip\x1fff7\x1f"
+
+
+def test_search_titles_skip_a_filename_equal_to_the_name():
+    assert compute_search_titles("Tetris", {}, fs_name="TETRIS") == "\x1ftetris\x1f"
 
 
 def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
@@ -388,14 +402,18 @@ def test_search_titles_drop_aliases_past_the_length_cap():
         "Name", {"igdb_metadata": {"alternative_names": aliases}}
     )
 
-    assert len(titles) <= SEARCH_TEXT_MAX_LENGTH
+    assert len(titles) <= SEARCH_TITLES_MAX_LENGTH
     assert titles.endswith("\x1f")
 
 
 def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
     titles = compute_search_titles(
         "Name",
-        {"igdb_metadata": {"alternative_names": ["x" * SEARCH_TEXT_MAX_LENGTH, "FF7"]}},
+        {
+            "igdb_metadata": {
+                "alternative_names": ["x" * SEARCH_TITLES_MAX_LENGTH, "FF7"]
+            }
+        },
     )
 
     assert titles == "\x1fname\x1fff7\x1f"
@@ -427,26 +445,36 @@ def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empt
 
 def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
     rom = make_rom(
-        platform, "Final Fantasy VII", igdb_metadata={"alternative_names": ["FF7"]}
+        platform,
+        "Final Fantasy VII",
+        fs_stem="ff7",
+        igdb_metadata={"alternative_names": ["FF7"]},
     )
 
     def stored() -> str | None:
         with sync_session.begin() as session:
             return session.get_one(Rom, rom.id).search_titles
 
-    assert stored() == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert stored() == "\x1ffinal fantasy vii\x1fff7.zip\x1fff7\x1f"
 
     db_rom_handler.update_rom(rom.id, {"name": "Final Fantasy VII (PAL)"})
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1f"
+    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7.zip\x1fff7\x1f"
 
     db_rom_handler.update_rom(
         rom.id, {"moby_metadata": {"alternate_titles": ["FFVII"]}}
     )
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1fffvii\x1f"
+    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7.zip\x1fff7\x1fffvii\x1f"
 
     with sync_session.begin() as session:
         session.get_one(Rom, rom.id).name = "Final Fantasy VII International"
-    assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
+    assert stored() == (
+        "\x1ffinal fantasy vii international\x1fff7.zip\x1fff7\x1fffvii\x1f"
+    )
+
+    db_rom_handler.update_rom(rom.id, {"fs_name": "ffvii.7z"})
+    assert stored() == (
+        "\x1ffinal fantasy vii international\x1fffvii.7z\x1fff7\x1fffvii\x1f"
+    )
 
 
 def test_alternative_names_join_every_providers_titles():

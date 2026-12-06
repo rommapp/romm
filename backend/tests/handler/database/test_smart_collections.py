@@ -118,8 +118,8 @@ def test_filter_roms_by_smart_collection_narrows_with_the_gallery_filters(
 def test_filter_roms_by_smart_collection_keeps_both_search_terms(
     platform: Platform, admin_user: User
 ):
-    # The collection's own search term and the gallery's are separate fulltext
-    # clauses in one statement; they must not share a bind parameter name.
+    # The collection's own search term and the gallery's are separate matches
+    # in one statement; they must not share an alias or a bind parameter name.
     match_both = _add_rom(platform, "Rally Champion")
     _add_rom(platform, "Rally Junior")
     _add_rom(platform, "Champion Cup")

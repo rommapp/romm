@@ -391,20 +391,16 @@ def test_search_ranks_exact_titles_stored_with_uneven_spacing(
 @pytest.mark.parametrize(
     ("search_term", "expected"),
     [
-        # "7" is too short for the FULLTEXT index.
         ("final fantasy 7", {"Final Fantasy 7"}),
-        # "the" is an InnoDB stopword, "of" both short and a stopword.
         ("the legend zelda", {"The Legend of Zelda"}),
         ("legend of zelda", {"The Legend of Zelda"}),
-        # No word the index holds, so LIKE alone decides.
         ("x-2", {"Final Fantasy X-2"}),
-        # The index holds "dr." as "dr", too short to require.
         ("dr. mario", {"Dr. Mario"}),
         # `_` is literal, not a LIKE wildcard.
         ("x_2", set()),
     ],
 )
-def test_filter_by_search_term_words_fulltext_cannot_index(
+def test_filter_by_search_term_matches_short_words_and_punctuation(
     platform: Platform, search_term: str, expected: set[str]
 ):
     for name in (

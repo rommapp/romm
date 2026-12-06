@@ -6,7 +6,6 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy import SQLColumnExpression
-from sqlalchemy.dialects import mysql as sa_mysql
 from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql import ClauseElement, ColumnElement, func
@@ -122,11 +121,6 @@ def straight_join_on_mysql[S: Select[*tuple[Any, ...]]](statement: S) -> S:
     for dialect_name in _MYSQL_FAMILY:
         statement = statement.prefix_with("STRAIGHT_JOIN", dialect=dialect_name)
     return statement
-
-
-def fulltext_match(*columns: ColumnElement[Any], boolean_query: str) -> sa_mysql.match:
-    """A boolean-mode match over one FULLTEXT index's columns, for a `mysql` branch."""
-    return sa_mysql.match(*columns, against=boolean_query).in_boolean_mode()
 
 
 def _jsonb(column: JsonArrayColumn) -> ColumnElement[Any]:

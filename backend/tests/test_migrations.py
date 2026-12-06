@@ -35,6 +35,7 @@ from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     POSTGRESQL_FK_INDEXES,
     ROMS_SEARCH_FULLTEXT_INDEX,
+    ROMS_SEARCH_TITLES_INDEX,
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
@@ -270,6 +271,7 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "states"),
         ("0161_save_channels.py", "screenshots"),
         ("0161_save_channels.py", "rom_files"),
+        ("0164_roms_search_titles_index.py", "roms"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -519,17 +521,61 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
             migration.downgrade()
 
             migration.upgrade()
-            assert titles(connection) == expected
+            assert None not in titles(connection).values()
 
             connection.execute(
                 sa.text("UPDATE roms SET search_titles = NULL WHERE id = :id"),
                 {"id": second.id},
             )
             migration.upgrade()
+            assert None not in titles(connection).values()
+
+            # 0146 fills titles without the filename, which 0164 adds.
+            _load_migration("0164_roms_search_titles_index.py").upgrade()
             assert titles(connection) == expected
 
         assert _schema_of(connection, "roms") == before
-    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert expected[first.id] == (
+        "\x1ffinal fantasy vii\x1ffinal fantasy vii.zip\x1fff7\x1f"
+    )
+
+
+def test_the_search_titles_index_revision_reverses_replays_and_refills(
+    platform: Platform,
+):
+    """0164 brings FULLTEXT back on downgrade, and refills every row on upgrade."""
+    migration = _load_migration("0164_roms_search_titles_index.py")
+    rom = make_rom(
+        platform,
+        "Final Fantasy VII",
+        fs_stem="ff7_usa",
+        igdb_metadata={"alternative_names": ["FF7"]},
+    )
+
+    def stored(connection: sa.Connection) -> str | None:
+        value: str | None = connection.execute(
+            sa.text("SELECT search_titles FROM roms WHERE id = :id"), {"id": rom.id}
+        ).scalar_one()
+        return value
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "roms")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            indexes = _schema_of(connection, "roms")[1]
+            assert ROMS_SEARCH_TITLES_INDEX not in indexes
+            if not is_postgresql(connection):
+                assert ROMS_SEARCH_FULLTEXT_INDEX in indexes
+            connection.execute(
+                sa.text("UPDATE roms SET search_titles = 'stale' WHERE id = :id"),
+                {"id": rom.id},
+            )
+
+            migration.upgrade()
+            migration.upgrade()
+
+        assert stored(connection) == "\x1ffinal fantasy vii\x1fff7_usa.zip\x1fff7\x1f"
+        assert _schema_of(connection, "roms") == before
 
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(

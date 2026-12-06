@@ -163,7 +163,7 @@ FILTER_CASES = {
     "one platform": lambda lib: RomFilterParams(platform_ids=[lib["platform"].id]),
     "now playing": lambda lib: RomFilterParams(statuses=["now_playing"]),
     "hidden": lambda lib: RomFilterParams(statuses=["hidden"]),
-    "fulltext search": lambda lib: RomFilterParams(search_term="usa"),
+    "title search": lambda lib: RomFilterParams(search_term="usa"),
 }
 
 VISIBILITY_CASES = {
@@ -218,10 +218,10 @@ def test_lone_rom_with_an_unset_rating_sorts_with_the_unrated(
     assert roms["shadow"].id in ids[len(rated) :]
 
 
-def test_grouped_search_keeps_its_fulltext_index(
+def test_grouped_search_reads_the_window_off_its_own_index(
     admin_user: User, library: dict[str, Any]
 ):
-    # MariaDB refuses a MATCH when an index hint leaves out the FULLTEXT index.
+    # The window's index hint must not reach the search, which reads another index.
     filters = RomFilterParams(search_term="sonic")
 
     ids = _grouped_ids(admin_user, "name", "asc", filters, UNRESTRICTED)

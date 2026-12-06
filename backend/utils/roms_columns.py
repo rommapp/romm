@@ -1,8 +1,8 @@
 """The `roms` columns the revisions from 0108 on add, in a single table copy.
 
-Every ALTER TABLE roms copies the table: the FULLTEXT index from 0084 rules out
-an in-place add, and a STORED generated column takes ALGORITHM=COPY on every
-engine. With a JSON blob per provider on each row, that copy is minutes on a
+Every ALTER TABLE roms copies the table: a STORED generated column takes
+ALGORITHM=COPY on every engine, and before 0164 a FULLTEXT index ruled out an
+in-place add. With a JSON blob per provider on each row, that copy is minutes on a
 scraped library, so the first revision to find a column missing adds them all,
 and its downgrade removes whatever a chain that stopped short still carries.
 
@@ -20,12 +20,17 @@ from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import FULL_PATH_HASH_LENGTH
+from models.rom import (
+    FULL_PATH_HASH_LENGTH,
+    NAME_SORT_KEY_MAX_LENGTH,
+    SEARCH_TITLES_MAX_LENGTH,
+    SEARCH_TITLES_TYPE,
+)
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
+    ROMS_SEARCH_TITLES_INDEX,
+    ROMS_SEARCH_TITLES_INDEX_COLUMNS,
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
@@ -523,7 +528,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
         SAVE_TARGET_LAYOUT_COLUMN,
         sa.Enum(*SAVE_TARGET_LAYOUT_VALUES, name=SAVE_TARGET_LAYOUT_ENUM),
     ),
-    sa.Column(SEARCH_TITLES_COLUMN, sa.Text()),
+    sa.Column(SEARCH_TITLES_COLUMN, SEARCH_TITLES_TYPE),
     sa.Column(MIN_AGE_COLUMN, sa.Integer()),
     sa.Column(
         NAME_SORT_KEY_CUSTOM_COLUMN,
@@ -675,16 +680,39 @@ def _generated_column_indexes(
                 f"USING gin ({SEARCH_TITLES_COLUMN} gin_trgm_ops)",
             )
         )
-    else:
+    elif _search_index_fits(conn):
         indexes.append(
-            (
-                ROMS_SEARCH_FULLTEXT_INDEX,
-                list(ROMS_SEARCH_FULLTEXT_COLUMNS),
-                f"CREATE FULLTEXT INDEX {ROMS_SEARCH_FULLTEXT_INDEX} ON {TABLE} "
-                f"({', '.join(ROMS_SEARCH_FULLTEXT_COLUMNS)})",
+            _index(
+                ROMS_SEARCH_TITLES_INDEX,
+                list(ROMS_SEARCH_TITLES_INDEX_COLUMNS),
+                ", ".join(ROMS_SEARCH_TITLES_INDEX_COLUMNS),
             )
         )
     return indexes
+
+
+def _search_index_fits(conn: sa.Connection) -> bool:
+    """Whether the columns 0164 narrows are narrow enough for the titles index key."""
+    lengths = {
+        column["name"]: getattr(column["type"], "length", None)
+        for column in sa.inspect(conn).get_columns(TABLE)
+    }
+    key_length = lengths.get("name_sort_key")
+    titles_length = lengths.get(SEARCH_TITLES_COLUMN)
+    return (
+        key_length is not None
+        and key_length <= NAME_SORT_KEY_MAX_LENGTH
+        and titles_length is not None
+        and titles_length <= SEARCH_TITLES_MAX_LENGTH
+    )
+
+
+def search_titles_is_text(conn: sa.Connection) -> bool:
+    """Whether `search_titles` is still the TEXT column 0164 converts."""
+    for column in sa.inspect(conn).get_columns(TABLE):
+        if column["name"] == SEARCH_TITLES_COLUMN:
+            return isinstance(column["type"], sa.Text)
+    return False
 
 
 def _drop_index_sql(conn: sa.Connection, name: str) -> str:
