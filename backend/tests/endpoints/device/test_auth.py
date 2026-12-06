@@ -123,6 +123,13 @@ class TestAuthorize:
         resp = client.post("/api/auth/device/init", json=payload)
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
+    @pytest.mark.parametrize("scope", ["users.read", "users.write"])
+    def test_user_management_scope_rejected(self, client, scope: str):
+        payload = {**AUTHORIZE_PAYLOAD, "requested_scopes": ["roms.read", scope]}
+        resp = client.post("/api/auth/device/init", json=payload)
+        assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert scope in resp.text
+
     def test_oversized_scope_list_rejected(self, client):
         payload = {
             **AUTHORIZE_PAYLOAD,
@@ -182,7 +189,7 @@ class TestPending:
             client,
             payload={
                 **AUTHORIZE_PAYLOAD,
-                "requested_scopes": ["roms.read", "users.write"],
+                "requested_scopes": ["roms.read", "tasks.run"],
             },
         )
 
@@ -192,7 +199,7 @@ class TestPending:
         )
         assert resp.status_code == status.HTTP_200_OK
         data = resp.json()
-        assert "users.write" not in data["allowed_scopes"]
+        assert "tasks.run" not in data["allowed_scopes"]
         assert "roms.read" in data["allowed_scopes"]
 
     def test_already_approved_returns_410(self, client, access_token: str):
@@ -301,15 +308,15 @@ class TestApprove:
             client,
             payload={
                 **AUTHORIZE_PAYLOAD,
-                "requested_scopes": ["roms.read", "users.write"],
+                "requested_scopes": ["roms.read", "tasks.run"],
             },
         )
-        # editor lacks users.write; attempting to approve it is 403
+        # editor lacks tasks.run; attempting to approve it is 403
         resp = _approve(
             client,
             editor_access_token,
             body["user_code"],
-            approved_scopes=["roms.read", "users.write"],
+            approved_scopes=["roms.read", "tasks.run"],
         )
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 

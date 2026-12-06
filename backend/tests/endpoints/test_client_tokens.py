@@ -998,6 +998,29 @@ class TestDeviceBoundTokenManagement:
         assert stored is not None
         assert stored.hashed_token == target.hashed_token
 
+    @pytest.mark.parametrize(
+        "method, path",
+        [
+            ("get", "/api/client-tokens/all"),
+            ("delete", "/api/client-tokens/{id}/admin"),
+        ],
+    )
+    def test_user_management_scopes_do_not_reach_admin_routes(
+        self, client, admin_user: User, method: str, path: str
+    ):
+        db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
+        _, raw = make_device_token(admin_user, "deck", scopes="users.read users.write")
+        target, _ = make_device_token(admin_user, None, scopes="me.read")
+
+        response = client.request(
+            method,
+            path.format(id=target.id),
+            headers={"Authorization": f"Bearer {raw}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert db_client_token_handler.get_token(token_id=target.id) is not None
+
     def test_regenerates_a_token_of_its_own_device(
         self, client, admin_user: User, bound_headers
     ):
