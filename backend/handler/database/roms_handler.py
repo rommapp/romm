@@ -90,6 +90,7 @@ from models.rom import (
     RomInstallTarget,
     RomMetadata,
     RomNote,
+    RomSearchText,
     RomSiblingGroup,
     RomUser,
     RomUserStatus,
@@ -268,10 +269,21 @@ ROM_SEARCH_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
 )
 
 
-def _name_like(word: str) -> ColumnElement[bool]:
-    return or_(
-        *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
-    )
+def _name_like(
+    word: str, columns: Sequence[QueryableAttribute[Any]] = ROM_SEARCH_COLUMNS
+) -> ColumnElement[bool]:
+    return or_(*(column.icontains(word, autoescape=True) for column in columns))
+
+
+ROM_SEARCH_TEXT_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
+    getattr(RomSearchText, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
+)
+
+
+def _mirror_name_like(words: Sequence[str]) -> ColumnElement[bool]:
+    """Whether the ROM has a `rom_search_text` row whose text contains every word."""
+    every_word = and_(*(_name_like(word, ROM_SEARCH_TEXT_COLUMNS) for word in words))
+    return Rom.id.in_(select(RomSearchText.rom_id).where(every_word))
 
 
 def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
@@ -285,6 +297,9 @@ def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
 # A shorter one-word search matches most of a library, and ranking it would
 # sort every match instead of walking the name index.
 SEARCH_RANK_MIN_LENGTH = 3
+
+# pg_trgm needs 3 characters to form a trigram, so a shorter word has no index.
+TRIGRAM_MIN_LENGTH = 3
 
 
 def _search_terms(search_term: str) -> list[str]:
@@ -1380,15 +1395,23 @@ class DBRomsHandler(DBBaseHandler):
             indexed, unindexed = (
                 split_fulltext_words(words, settings) if settings else ([], words)
             )
+            mirror = _mirror_name_like(words)
+            # PostgreSQL's pg_trgm indexes serve the ILIKE when a word is long
+            # enough to hold a trigram, otherwise the narrow mirror is cheaper.
+            postgresql = (
+                like
+                if any(len(word) >= TRIGRAM_MIN_LENGTH for word in words)
+                else mirror
+            )
             if not indexed:
-                conditions.append(like)
+                conditions.append(DialectCase(postgresql=postgresql, mysql=mirror))
                 continue
-            # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
-            # FULLTEXT drives the query and LIKE checks the words it can't hold.
+            # On MariaDB and MySQL FULLTEXT drives the query and LIKE checks the
+            # words it can't hold.
             match = _fulltext_match(" ".join(f"+{word}*" for word in indexed))
             conditions.append(
                 DialectCase(
-                    postgresql=like,
+                    postgresql=postgresql,
                     mysql=and_(match, *(likes[word] for word in unindexed)),
                 )
             )
