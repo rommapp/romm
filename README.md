@@ -97,7 +97,7 @@ A lightweight client for your favorite handheld custom firmwares*. Download game
 
 Here are some cool projects maintained by members of our community. Please note that our team does not regularly review their source code.
 
-### Mobile and TV
+### TV and Mobile
 
 - [Cannoli][cannoli]: Opinionated Android frontend with built-in libretro cores by [@CannoliHQ](https://github.com/CannoliHQ)
 - [iiSU][iisu]: Visuals-first Android launcher designed for handhelds, currently in alpha by [@iisu-network](https://github.com/iisu-network)
