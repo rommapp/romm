@@ -69,6 +69,15 @@ def _device_code_prefix(device_code: str) -> str:
     return device_code[:8]
 
 
+def _reject_device_bound_token(request: Request) -> None:
+    """Keep a device-bound token from answering a pairing request, so it can't mint tokens."""
+    if token_device_id(request) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A device-bound token can't answer pairing requests",
+        )
+
+
 @router.post(
     "/init",
     status_code=status.HTTP_201_CREATED,
@@ -145,11 +154,7 @@ def get_pending(
     ),
 ) -> DeviceAuthPendingSchema:
     """Fetch a pending request's metadata for the approval screen."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't answer pairing requests",
-        )
+    _reject_device_bound_token(request)
     normalized = normalize_user_code(user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -210,11 +215,7 @@ def approve(
     request: Request, payload: DeviceAuthApprovePayload
 ) -> DeviceAuthApproveResponse:
     """Create the Device + bound ClientToken and mark the request approved."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't answer pairing requests",
-        )
+    _reject_device_bound_token(request)
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -352,11 +353,7 @@ def approve(
 )
 def deny(request: Request, payload: DeviceAuthDenyPayload) -> None:
     """Deny a pending device authorization."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't answer pairing requests",
-        )
+    _reject_device_bound_token(request)
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
