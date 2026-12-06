@@ -23,7 +23,7 @@ from models.audit_event import AuditAction
 from models.client_token import ClientToken
 from utils.auth import (
     request_client_token_id,
-    token_device_id,
+    require_unbound_token,
     token_reaches_device,
 )
 from utils.client_tokens import (
@@ -79,11 +79,7 @@ def create_token(
     payload: ClientTokenCreatePayload,
 ) -> ClientTokenCreateSchema:
     """Create a client token. The response contains the token's secret, which cannot be retrieved again."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't create tokens",
-        )
+    require_unbound_token(request, "create tokens")
     user = request.user
     validate_scopes(payload.scopes, request.auth.scopes)
 

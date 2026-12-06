@@ -38,7 +38,7 @@ from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
 from models.client_token import ClientToken
 from models.device import Device, SyncMode
-from utils.auth import token_device_id
+from utils.auth import require_unbound_token
 from utils.client_tokens import parse_expiry
 from utils.device_auth import (
     PENDING_TTL_SECONDS,
@@ -67,15 +67,6 @@ router = APIRouter(prefix="/auth/device", tags=["device-auth"])
 def _device_code_prefix(device_code: str) -> str:
     """Short prefix for log lines; never log the full secret."""
     return device_code[:8]
-
-
-def _reject_device_bound_token(request: Request) -> None:
-    """Keep a device-bound token from answering a pairing request, so it can't mint tokens."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't answer pairing requests",
-        )
 
 
 @router.post(
@@ -154,7 +145,7 @@ def get_pending(
     ),
 ) -> DeviceAuthPendingSchema:
     """Fetch a pending request's metadata for the approval screen."""
-    _reject_device_bound_token(request)
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -215,7 +206,7 @@ def approve(
     request: Request, payload: DeviceAuthApprovePayload
 ) -> DeviceAuthApproveResponse:
     """Create the Device + bound ClientToken and mark the request approved."""
-    _reject_device_bound_token(request)
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -353,7 +344,7 @@ def approve(
 )
 def deny(request: Request, payload: DeviceAuthDenyPayload) -> None:
     """Deny a pending device authorization."""
-    _reject_device_bound_token(request)
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
