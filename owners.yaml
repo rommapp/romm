@@ -1,0 +1,38 @@
+# Review routing for .github/scripts/assign_reviewers.py. Format: https://owners-yaml.posthog.dev
+# The first owner of a path is asked to review; the next one stands in when the first wrote the PR.
+version: 1
+owners: ["@gantoine", "@sdornan"]
+github_org: rommapp
+alias_files: []
+rules:
+  - match: [/frontend/src/__generated__/, /uv.lock, /frontend/package-lock.json]
+    status: generated
+  - match: [/.trunk/, /pyproject.toml, /renovate.json]
+    owners: ["@sdornan", "@gantoine"]
+  - match: /frontend/scripts/build-tokens.ts
+    owners: ["@zurdi15", "@gantoine"]
+  - match:
+      - /backend/handler/streaming/
+      - /backend/endpoints/streaming.py
+      - /backend/endpoints/responses/streaming.py
+      - /backend/tasks/scheduled/reap_streaming_sessions.py
+      - /backend/tests/endpoints/test_streaming.py
+      - /backend/tests/streaming_stubs.py
+      - /backend/tests/tasks/test_reap_streaming_sessions.py
+      - /docker-compose.streaming.yml
+      - /docker/s6-overlay/s6-rc.d/romm-rq-streaming-worker/
+      - /docker/s6-overlay/user-bundles.d/user/contents.d/romm-rq-streaming-worker
+    owners: ["@LoneAngelFayt", "@gantoine"]
+  - match:
+      - /backend/handler/snapshots/
+      - /backend/handler/database/snapshots_handler.py
+      - /backend/endpoints/snapshots.py
+      - /backend/endpoints/responses/snapshots.py
+      - /backend/models/snapshot.py
+      - /backend/tasks/scheduled/prune_snapshots.py
+      - /backend/tests/handler/snapshots/
+      - /backend/tests/endpoints/test_snapshot*.py
+      - /backend/tests/endpoints/test_sync_snapshot_channels.py
+      - /backend/tests/models/test_snapshot.py
+      - /backend/tests/tasks/test_prune_snapshots.py
+    owners: ["@tmgast", "@gantoine"]
