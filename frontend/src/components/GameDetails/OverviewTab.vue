@@ -12,7 +12,8 @@
 //   6. Media: the user's pinned screenshots, artwork and videos (see
 //      utils/pinnedMedia), pinned from the Media tab
 //   7. HLTB strip
-//   8. Related games: a single RCollapsible collapsing all of:
+//   8. Arcade details, for a romset Arcade Database matched
+//   9. Related games: a single RCollapsible collapsing all of:
 //      Expansions, DLC, Remakes, Remasters, Ports, Similar games.
 //
 // Status enum + flags (now_playing / backlogged / hidden) and personal
@@ -30,6 +31,7 @@ import CollectionTile, {
   type Kind,
 } from "@/components/Collections/CollectionTile.vue";
 import AgeRatingBadges from "@/components/GameDetails/AgeRatingBadges.vue";
+import ArcadeDetails from "@/components/GameDetails/ArcadeDetails.vue";
 import HLTBStrip from "@/components/GameDetails/HLTBStrip.vue";
 import type { InfoGridSection } from "@/components/GameDetails/InfoGrid.vue";
 import InfoGrid from "@/components/GameDetails/InfoGrid.vue";
@@ -108,6 +110,10 @@ const hasHltb = computed(() => {
     (v) => (v ?? 0) > 0,
   );
 });
+
+const arcadeMetadata = computed(() =>
+  props.rom.arcadedb_id ? props.rom.arcadedb_metadata : null,
+);
 
 // Enrich the slim `{ id, name, is_smart }` user_collections payload from
 // the ROM with the full record (cover paths, rom_count) the store already
@@ -200,6 +206,7 @@ const COVER_HOSTS: Record<string, string> = {
   "infinity.unstable.life": "Flashpoint",
   "howlongtobeat.com": "HowLongToBeat",
   "thumbnails.libretro.com": "Libretro",
+  "adb.arcadeitalia.net": "Arcade Database",
 };
 
 const coverSource = computed(() => {
@@ -325,6 +332,14 @@ const coverSource = computed(() => {
         {{ t("rom.how-long-to-beat") }}
       </h4>
       <HLTBStrip :metadata="hltb" />
+    </div>
+
+    <div v-if="arcadeMetadata" class="overview-tab__section">
+      <h4 class="overview-tab__section-heading">
+        <RIcon icon="mdi-space-invaders" size="14" />
+        {{ t("rom.arcade") }}
+      </h4>
+      <ArcadeDetails :metadata="arcadeMetadata" />
     </div>
 
     <!-- 5. Related games: each category gets its own labelled section,

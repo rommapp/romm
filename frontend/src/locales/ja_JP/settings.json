@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "このRomMビルドにはScreenScraperの開発者認証情報が含まれていないため、アカウントが有効でもScreenScraperはすべてのリクエストを拒否します。独自のScreenScraper開発者アカウントの情報を使用して、環境変数SCREENSCRAPER_DEV_IDとSCREENSCRAPER_DEV_PASSWORDを設定してください。",
   "metadata-ss-dev-credentials-title": "ScreenScraperの開発者認証情報がありません",
   "metadata-subtitle-achievements": "実績",
+  "metadata-subtitle-arcade": "アーケードゲーム",
   "metadata-subtitle-completion": "クリア時間",
   "metadata-subtitle-cover-art": "カバーアート",
   "metadata-subtitle-demoscene": "デモシーン",

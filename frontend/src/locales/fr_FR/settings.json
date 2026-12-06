@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Cette version de RomM ne contient pas d'identifiants développeur ScreenScraper : ScreenScraper refuse donc toutes les requêtes, même avec un compte valide. Définissez SCREENSCRAPER_DEV_ID et SCREENSCRAPER_DEV_PASSWORD dans l'environnement avec les identifiants de votre propre compte développeur ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Identifiants développeur ScreenScraper manquants",
   "metadata-subtitle-achievements": "Succès",
+  "metadata-subtitle-arcade": "Jeux d'arcade",
   "metadata-subtitle-completion": "Temps de complétion",
   "metadata-subtitle-cover-art": "Jaquettes",
   "metadata-subtitle-demoscene": "Démoscène",

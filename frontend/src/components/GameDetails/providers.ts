@@ -126,6 +126,14 @@ export const PROVIDERS: Provider[] = [
     url: (id) => `https://store.steampowered.com/app/${id}`,
   },
   {
+    key: "arcadedb_id",
+    name: "Arcade Database",
+    color: "var(--r-color-provider-arcadedb)",
+    logo: "/assets/scrappers/arcadedb.png",
+    url: (id) =>
+      `https://adb.arcadeitalia.net/?mame=${encodeURIComponent(String(id))}`,
+  },
+  {
     key: "gamelist_id",
     name: "ES-DE",
     color: "var(--r-color-provider-hltb)",
@@ -167,6 +175,7 @@ const RATING_SCORES: Partial<
   hltb_id: (rom) => rom.hltb_metadata?.review_score ?? Number.NaN,
   // Steam carries the Metacritic score, already on a 0-100 scale.
   steam_id: (rom) => parseFloat(rom.steam_metadata?.total_rating ?? ""),
+  arcadedb_id: (rom) => rom.arcadedb_metadata?.rating ?? Number.NaN,
 };
 
 /**

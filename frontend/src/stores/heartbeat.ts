@@ -258,6 +258,14 @@ export default defineStore("heartbeat", {
             : "",
         },
         {
+          name: "Arcade Database",
+          value: "arcadedb",
+          logo_path: "/assets/scrappers/arcadedb.png",
+          disabled: !this.value.METADATA_SOURCES?.ARCADEDB_API_ENABLED
+            ? i18n.global.t("scan.disabled-by-admin")
+            : "",
+        },
+        {
           name: "SteamGridDB",
           value: "sgdb",
           logo_path: "/assets/scrappers/sgdb.png",
