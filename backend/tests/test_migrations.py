@@ -833,6 +833,52 @@ def test_the_gog_revision_reverses_and_replays(platform: Platform):
         assert _facet_genres(connection, rom.id) == ["Strategy"]
 
 
+def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
+    platform: Platform, other_platform: Platform
+):
+    """0165 groups ROMs sharing a GOG product on one platform, and only there."""
+    migration = _load_migration("0165_gog_identity_keys.py")
+    installer = make_rom(platform, "Dungeon Keeper 2 (installer)", gog_id=1207658934)
+    installed = make_rom(platform, "Dungeon Keeper 2 (installed)", gog_id=1207658934)
+    elsewhere = make_rom(other_platform, "Dungeon Keeper 2", gog_id=1207658934)
+
+    def gog_keys(connection: sa.Connection) -> set[int]:
+        return set(
+            connection.execute(
+                sa.text("SELECT rom_id FROM rom_identity_keys WHERE provider = 9")
+            ).scalars()
+        )
+
+    def groups(connection: sa.Connection) -> dict[int, int]:
+        rows = connection.execute(
+            sa.text("SELECT rom_id, group_id FROM rom_sibling_groups")
+        ).all()
+        ours = {installer.id, installed.id, elsewhere.id}
+        return {rom_id: group_id for rom_id, group_id in rows if rom_id in ours}
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            migration.downgrade()
+            assert gog_keys(connection) == set()
+            assert installer.id not in groups(connection)
+            # The restored triggers write no GOG key.
+            connection.execute(
+                sa.text("UPDATE roms SET gog_id = 1 WHERE id = :id"),
+                {"id": elsewhere.id},
+            )
+            assert gog_keys(connection) == set()
+
+            migration.upgrade()
+            migration.upgrade()
+
+        assert gog_keys(connection) == {installer.id, installed.id, elsewhere.id}
+        assert groups(connection) == {
+            installer.id: installer.id,
+            installed.id: installer.id,
+        }
+
+
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
     inspector = sa.inspect(connection)
     collations = {}

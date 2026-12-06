@@ -335,6 +335,7 @@ IDENTITY_ID_FIELDS: Final[tuple[str, ...]] = (
     "tgdb_id",
     "steam_id",
     "flashpoint_id",
+    "gog_id",
 )
 
 # The `roms` columns whose change moves a ROM's identity keys.
