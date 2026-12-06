@@ -129,13 +129,15 @@ jobs:
           exit 1
 
       # TrueNAS apps and hardened Kubernetes pods run as a non-root user with
-      # every capability dropped. The database is already migrated by now.
+      # every capability dropped and no-new-privileges. The database is already
+      # migrated by now.
       - name: Boot as a non-root user without capabilities
         run: |
           docker rm -f romm
           docker run -d --name romm-capless --network host \
             --user 1000:1000 \
             --cap-drop ALL \
+            --security-opt no-new-privileges \
             -e DB_HOST=127.0.0.1 \
             -e DB_NAME=romm \
             -e DB_USER=romm \
