@@ -121,7 +121,7 @@ Here are some cool projects maintained by members of our community. Please note 
 - [RomP][romp]: Desktop player for Windows, macOS and Linux that runs each game in its own sandbox by [@RompEmu](https://github.com/RompEmu)
 - [Vermouth][vermouth]: KDE-first native Linux launcher for Windows, Steam, GOG and retro games by [@dekomote](https://github.com/dekomote)
 
-### Handhelds and Steam Deck
+### Handhelds
 
 - [ChaOS][chaos]: Custom firmware for the TrimUI Brick with shaders, PortMaster, and RomM by [@SkyWalker541](https://github.com/SkyWalker541)
 - [decky-emudeck-romm][decky-emudeck-romm]: Decky plugin that syncs games from RomM into your EmuDeck library by [@chenasraf](https://github.com/chenasraf)
