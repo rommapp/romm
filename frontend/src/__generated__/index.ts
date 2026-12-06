@@ -233,6 +233,7 @@ export type { RecommendedRomSchema } from './models/RecommendedRomSchema';
 export type { RegionBreakdownItem } from './models/RegionBreakdownItem';
 export type { ReleaseSessionResponse } from './models/ReleaseSessionResponse';
 export type { Role } from './models/Role';
+export type { RomArcadeDBMetadata } from './models/RomArcadeDBMetadata';
 export type { RomArchiveMember } from './models/RomArchiveMember';
 export type { RomCsdbMetadata } from './models/RomCsdbMetadata';
 export type { RomDemozooMetadata } from './models/RomDemozooMetadata';

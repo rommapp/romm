@@ -60,6 +60,10 @@ export type RomUpdateForm = {
      */
     steam_id?: (string | null);
     /**
+     * Arcade Database id, a MAME romset's short name.
+     */
+    arcadedb_id?: (string | null);
+    /**
      * Libretro thumbnail ID.
      */
     libretro_id?: (string | null);
@@ -107,6 +111,10 @@ export type RomUpdateForm = {
      * Raw Steam metadata, as a JSON string.
      */
     raw_steam_metadata?: (string | null);
+    /**
+     * Raw Arcade Database metadata, as a JSON string.
+     */
+    raw_arcadedb_metadata?: (string | null);
     /**
      * Raw manual metadata, as a JSON string.
      */
