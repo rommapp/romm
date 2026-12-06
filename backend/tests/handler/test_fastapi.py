@@ -46,6 +46,7 @@ from handler.scan_handler import (
     scan_platform,
     scan_rom,
 )
+from handler.socket_handler import user_room
 from logger.formatter import strip_ansi
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomIdentity, SaveTargetLayout
@@ -1834,7 +1835,7 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
         if call.args[0] == "scan:scanning_rom"
     ]
     assert [(p["is_new"], p["is_identifying"], p["id"], to) for p, to in emits] == [
-        (newly_added, True, rom.id, ["user:1"])
+        (newly_added, True, rom.id, [user_room(1)])
     ]
 
 

@@ -45,9 +45,9 @@ class ScanAudience:
     def _rooms(self, where: Callable[[RomVisibilityFilter], bool]) -> list[str]:
         return [
             room
-            for visibility, rooms in self._rooms_by_visibility.items()
+            for visibility, group_rooms in self._rooms_by_visibility.items()
             if where(visibility)
-            for room in rooms
+            for room in group_rooms
         ]
 
     async def emit_rom(
@@ -84,8 +84,7 @@ class ScanAudience:
         )
 
     async def emit_summary(self, event: str, payload: Any, redacted: Any) -> None:
-        """Send `payload` to the users who see the whole library, and `redacted`
-        to the rest, since its counts or wording can cover hidden entries."""
+        """Send `payload` to users who see the whole library and `redacted` to the rest."""
         await asyncio.gather(
             emit_to_rooms(
                 self.socket_manager, event, payload, self._unrestricted_rooms

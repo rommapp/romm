@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // ScanLiveCounters: the per-class counter chips in the /scan live header.
-// `total` lags `scanned` during platform discovery, so identified counts are
-// clamped to avoid counters that visually go backwards.
+// Identified counts are clamped to scanned, since `total` lags during discovery.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RIcon, RTooltip } from "@/lib";

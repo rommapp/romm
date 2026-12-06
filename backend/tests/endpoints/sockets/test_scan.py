@@ -97,7 +97,7 @@ def one_viewer(mocker):
     )
 
 
-def _audience(socket_manager) -> ScanAudience:
+def _audience(socket_manager: socketio.AsyncRedisManager) -> ScanAudience:
     return ScanAudience.load(socket_manager)
 
 
