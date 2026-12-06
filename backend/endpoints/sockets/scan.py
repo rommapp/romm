@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from itertools import batched
@@ -171,9 +171,7 @@ def report_scan_failure(
     started_by_user_id = (get_job_kwargs(job) or {}).get("started_by_user_id")
 
     async def report() -> None:
-        audience = ScanAudience.load(_get_socket_manager())
-        # These reasons name no rom or platform, so every user can be told.
-        await audience.emit_summary("scan:done_ko", reason, reason)
+        await ScanAudience.load(_get_socket_manager()).emit_all("scan:done_ko", reason)
         await notify_scan_end(started_by_user_id, reason)
 
     record(
@@ -215,11 +213,6 @@ SCAN_STATS_PUBLISH_INTERVAL = 0.25
 _SCAN_FAILED_REDACTED: Final = "it stopped on an error"
 
 
-def _redacted_stats(stats: Mapping[str, int]) -> dict[str, None]:
-    """The stats with every count nulled, since a count can include hidden entries."""
-    return dict.fromkeys(stats)
-
-
 @dataclass
 class ScanStats:
     total_platforms: int = 0
@@ -257,7 +250,7 @@ class ScanStats:
         self._published_at = now
         stats = self.to_dict()
         update_job_meta({"scan_stats": stats})
-        await audience.emit_summary("scan:update_stats", stats, _redacted_stats(stats))
+        await audience.emit_stats("scan:update_stats", stats)
 
     async def update(self, audience: ScanAudience, **kwargs: int) -> None:
         async with self._lock:
@@ -1243,9 +1236,11 @@ async def scan_platforms(
             log.error(f"Couldn't reload the scan audience: {e}")
         await scan_stats.flush(audience)
         failed = event == "scan:done_ko"
-        # A failure's message can quote a path or a provider error naming a rom.
-        redacted = _SCAN_FAILED_REDACTED if failed else _redacted_stats(payload)
-        await audience.emit_summary(event, payload, redacted)
+        if failed:
+            # A failure's message can quote a path or a provider error naming a rom.
+            await audience.emit_summary(event, payload, _SCAN_FAILED_REDACTED)
+        else:
+            await audience.emit_stats(event, payload)
         record(
             AuditAction.SCAN_FINISH,
             audit_actor,

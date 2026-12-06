@@ -98,7 +98,7 @@ def one_viewer(mocker):
 
 
 def _audience(socket_manager) -> ScanAudience:
-    return ScanAudience(socket_manager, {VIEWER_ID: UNRESTRICTED})
+    return ScanAudience.load(socket_manager)
 
 
 @pytest.fixture
@@ -119,9 +119,10 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
+        audience = _audience(socket_manager)
 
         for _ in range(50):
-            await stats.increment(audience=_audience(socket_manager), scanned_roms=1)
+            await stats.increment(audience=audience, scanned_roms=1)
 
         # The first increment reports, the rest ride along with it.
         socket_manager.emit.assert_awaited_once()
@@ -131,21 +132,23 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
+        audience = _audience(socket_manager)
         for _ in range(5):
-            await stats.increment(audience=_audience(socket_manager), scanned_roms=1)
+            await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.flush(_audience(socket_manager))
+        await stats.flush(audience)
 
         assert socket_manager.emit.await_args.args[1]["scanned_roms"] == 5
 
     async def test_flush_is_quiet_with_nothing_held_back(self, mocker, socket_manager):
         mocker.patch.object(scan_module, "SCAN_STATS_PUBLISH_INTERVAL", 0)
         stats = ScanStats()
-        await stats.increment(audience=_audience(socket_manager), scanned_roms=1)
+        audience = _audience(socket_manager)
+        await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.flush(_audience(socket_manager))
+        await stats.flush(audience)
 
         socket_manager.emit.assert_not_awaited()
 
@@ -153,10 +156,11 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
-        await stats.increment(audience=_audience(socket_manager), scanned_roms=1)
+        audience = _audience(socket_manager)
+        await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.update(audience=_audience(socket_manager), total_roms=12)
+        await stats.update(audience=audience, total_roms=12)
 
         assert socket_manager.emit.await_args.args[1]["total_roms"] == 12
 
@@ -167,8 +171,9 @@ class TestScanStatsPublishing:
         # the first report must not be coalesced against a scan that never ran.
         mocker.patch.object(time, "monotonic", return_value=0.01)
         stats = ScanStats()
+        audience = _audience(socket_manager)
 
-        await stats.increment(audience=_audience(socket_manager), scanned_roms=1)
+        await stats.increment(audience=audience, scanned_roms=1)
 
         socket_manager.emit.assert_awaited_once()
 
