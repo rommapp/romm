@@ -90,6 +90,7 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "pouet_metadata",
     "csdb_metadata",
     "steam_metadata",
+    "arcadedb_metadata",
     "gamelist_metadata",
 )
 

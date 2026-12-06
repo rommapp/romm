@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
+from handler.metadata.arcadedb_handler import ARCADEDB_PLATFORMS
 from handler.metadata.flashpoint_handler import FLASHPOINT_PLATFORM_LIST
 from handler.metadata.hltb_handler import HLTB_PLATFORM_LIST
 from handler.metadata.libretro_handler import LIBRETRO_PLATFORM_LIST
@@ -19,6 +20,7 @@ from models.rom import METADATA_SOURCE_COLUMNS, Rom
 
 # A slug each slug-gated source covers; every other source keys off a platform id.
 COVERED_SLUG = {
+    MetadataSource.ARCADEDB: next(iter(ARCADEDB_PLATFORMS)),
     MetadataSource.FLASHPOINT: next(iter(FLASHPOINT_PLATFORM_LIST)),
     MetadataSource.HLTB: next(iter(HLTB_PLATFORM_LIST)),
     MetadataSource.LIBRETRO: next(iter(LIBRETRO_PLATFORM_LIST)),
@@ -89,6 +91,7 @@ EXPECTED_COLUMNS: dict[MetadataSource, tuple[str, str | None]] = {
     MetadataSource.POUET: ("pouet_id", "pouet_metadata"),
     MetadataSource.CSDB: ("csdb_id", "csdb_metadata"),
     MetadataSource.STEAM: ("steam_id", "steam_metadata"),
+    MetadataSource.ARCADEDB: ("arcadedb_id", "arcadedb_metadata"),
     MetadataSource.GAMELIST: ("gamelist_id", "gamelist_metadata"),
     MetadataSource.LIBRETRO: ("libretro_id", None),
 }

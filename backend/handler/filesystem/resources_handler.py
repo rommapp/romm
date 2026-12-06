@@ -11,6 +11,9 @@ from anyio import Path as AnyioPath
 from fastapi import HTTPException, status
 from PIL import Image, ImageFile, UnidentifiedImageError
 
+from adapters.services.arcadedb import (
+    media_download_slot as arcadedb_media_download_slot,
+)
 from adapters.services.screenscraper import media_download_slot
 from config import (
     ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
@@ -386,7 +389,10 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             downloaded = False
             try:
-                async with media_download_slot(url_cover) as timeout:
+                async with (
+                    arcadedb_media_download_slot(url_cover),
+                    media_download_slot(url_cover) as timeout,
+                ):
                     async with httpx_client.stream(
                         "GET", url_cover, timeout=timeout
                     ) as response:
@@ -627,6 +633,7 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             try:
                 async with (
+                    arcadedb_media_download_slot(url_screenhot),
                     media_download_slot(url_screenhot) as timeout,
                     httpx_client.stream(
                         "GET", url_screenhot, timeout=timeout
@@ -747,6 +754,7 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             try:
                 async with (
+                    arcadedb_media_download_slot(url_manual),
                     media_download_slot(url_manual) as timeout,
                     httpx_client.stream("GET", url_manual, timeout=timeout) as response,
                 ):

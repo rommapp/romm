@@ -119,7 +119,8 @@
 #       - hasheous # Hasheous
 #       - flashpoint # Flashpoint Project
 #       - steam # Steam (PC platforms only)
-#       - hltb # HowLongToBeat (lowest priority)
+#       - hltb # HowLongToBeat
+#       - arcadedb # Arcade Database (arcade platforms only, lowest priority)
 #     artwork: # Cover art and screenshots
 #       - sgdb # SteamGridDB (highest priority)
 #       - igdb # IGDB
@@ -133,6 +134,7 @@
 #       - flashpoint # Flashpoint Project
 #       - steam # Steam (PC platforms only)
 #       - hltb # HowLongToBeat
+#       - arcadedb # Arcade Database (arcade platforms only)
 #     # Optional per-field overrides, each falls back to "artwork" when omitted
 #     cover: # Cover art only
 #       - igdb

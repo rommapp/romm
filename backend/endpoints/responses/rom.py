@@ -25,6 +25,7 @@ from endpoints.responses.assets import (
     UserStateSchema,
 )
 from endpoints.responses.snapshots import ChannelSchema, build_channel_schemas
+from handler.metadata.arcadedb_handler import ArcadeDBMetadata
 from handler.metadata.csdb_handler import CsdbMetadata
 from handler.metadata.demozoo_handler import DemozooMetadata
 from handler.metadata.flashpoint_handler import FlashpointMetadata
@@ -155,6 +156,11 @@ RomSteamMetadata = TypedDict(  # type: ignore[misc]
     {k: NotRequired[v] for k, v in get_type_hints(SteamMetadata).items()},
     total=False,
 )
+RomArcadeDBMetadata = TypedDict(  # type: ignore[misc]
+    "RomArcadeDBMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(ArcadeDBMetadata).items()},
+    total=False,
+)
 RomGamelistMetadata = TypedDict(  # type: ignore[misc]
     "RomGamelistMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(GamelistMetadata).items()},
@@ -198,6 +204,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "pouet_metadata": _name_list_keys(RomPouetMetadata),
     "csdb_metadata": _name_list_keys(RomCsdbMetadata),
     "steam_metadata": _name_list_keys(RomSteamMetadata),
+    "arcadedb_metadata": _name_list_keys(RomArcadeDBMetadata),
     "gamelist_metadata": _name_list_keys(RomGamelistMetadata),
     "manual_metadata": _name_list_keys(ManualMetadata),
     "merged_ra_metadata": _name_list_keys(RomRAMetadata),
@@ -425,6 +432,8 @@ class RomSchema(BaseModel):
     csdb_id: int | None
     """The CSDb release ID, for Commodore 64 releases."""
     steam_id: int | None
+    arcadedb_id: str | None
+    """The Arcade Database id, a MAME romset's short name."""
     gamelist_id: str | None
     """A random ID generated for the ES-DE `gamelist.xml` entry when it was read."""
     libretro_id: str | None
@@ -486,6 +495,8 @@ class RomSchema(BaseModel):
     """The raw CSDb metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     steam_metadata: RomSteamMetadata | None
     """The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    arcadedb_metadata: RomArcadeDBMetadata | None
+    """The raw Arcade Database metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None

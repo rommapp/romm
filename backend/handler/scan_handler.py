@@ -26,6 +26,7 @@ from handler.metadata import (
     meta_ss_handler,
     meta_tgdb_handler,
 )
+from handler.metadata.arcadedb_handler import ArcadeDBRom
 from handler.metadata.csdb_handler import CsdbRom
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
@@ -444,6 +445,11 @@ async def scan_rom(
         (MetadataSource.POUET, lookups.fetch_pouet_rom(), PouetRom(pouet_id=None)),
         (MetadataSource.CSDB, lookups.fetch_csdb_rom(), CsdbRom(csdb_id=None)),
         (MetadataSource.STEAM, lookups.fetch_steam_rom(), SteamRom(steam_id=None)),
+        (
+            MetadataSource.ARCADEDB,
+            lookups.fetch_arcadedb_rom(),
+            ArcadeDBRom(arcadedb_id=None),
+        ),
         (
             MetadataSource.GAMELIST,
             lookups.fetch_gamelist_rom(),
