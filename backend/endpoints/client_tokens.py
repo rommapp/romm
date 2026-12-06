@@ -108,7 +108,7 @@ def create_token(
 
 @protected_route(router.get, "", [Scope.ME_READ])
 def list_tokens(request: Request) -> list[ClientTokenSchema]:
-    """List the caller's client tokens; a device-bound token sees only its device's."""
+    """List the caller's client tokens, only those of its own device for a device-bound caller."""
     tokens = db_client_token_handler.get_tokens_by_user(request.user.id)
     return [
         build_schema(t) for t in tokens if token_reaches_device(request, t.device_id)

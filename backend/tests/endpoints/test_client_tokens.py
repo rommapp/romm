@@ -956,7 +956,7 @@ class TestDeviceBoundTokenManagement:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_lists_only_tokens_of_its_own_device(
-        self, client, admin_user: User, bound_headers
+        self, client, admin_user: User, bound_headers: dict[str, str]
     ):
         sibling, _ = make_device_token(admin_user, "deck", scopes="me.read")
         make_device_token(admin_user, "tv-box", scopes="me.read")
