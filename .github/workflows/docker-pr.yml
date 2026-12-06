@@ -59,53 +59,20 @@ jobs:
           tags: romm:pr
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/romm-buildcache:release-amd64
 
-      # Host networking reaches the MariaDB service on localhost. The image
-      # generates its own auth key and runs its own valkey when none is set.
-      # The watchers and the streaming worker are off by default; turning them
-      # on means every longrun in the s6 tree is expected up.
-      - name: Start the container
+      - name: Check the container boots and its services stay up
         run: |
           mkdir -p "$RUNNER_TEMP/library" "$RUNNER_TEMP/config"
           chmod a+rwx "$RUNNER_TEMP/library" "$RUNNER_TEMP/config"
           printf 'streaming:\n  enabled: true\n' >"$RUNNER_TEMP/config/config.yml"
-          docker run -d --name romm --network host \
-            -e DB_HOST=127.0.0.1 \
-            -e DB_NAME=romm \
-            -e DB_USER=romm \
-            -e DB_PASSWD=passwd \
-            -e ENABLE_RESCAN_ON_FILESYSTEM_CHANGE=true \
-            -e ENABLE_SYNC_FOLDER_WATCHER=true \
-            -v "$RUNNER_TEMP/library:/romm/library" \
-            -v "$RUNNER_TEMP/config:/romm/config" \
-            romm:pr
-
-      # Startup runs the migrations first, so a green heartbeat also means the
-      # image migrated a fresh database.
-      - name: Check the container boots and its services stay up
-        run: .github/scripts/check_romm_boot.sh romm
+          .github/scripts/check_romm_boot.sh
 
       # TrueNAS apps run as a non-root user with every capability dropped and
       # no-new-privileges.
       - name: Boot as a non-root user without capabilities
         run: |
           docker rm -f romm
-          docker run -d --name romm-capless --network host \
-            --user 1000:1000 \
-            --cap-drop ALL \
-            --security-opt no-new-privileges \
-            -e DB_HOST=127.0.0.1 \
-            -e DB_NAME=romm \
-            -e DB_USER=romm \
-            -e DB_PASSWD=passwd \
-            -e ENABLE_RESCAN_ON_FILESYSTEM_CHANGE=true \
-            -e ENABLE_SYNC_FOLDER_WATCHER=true \
-            -v "$RUNNER_TEMP/library:/romm/library" \
-            -v "$RUNNER_TEMP/config:/romm/config" \
-            romm:pr
-          .github/scripts/check_romm_boot.sh romm-capless
+          .github/scripts/check_romm_boot.sh --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges
 
       - name: Dump container logs
         if: failure()
-        run: |
-          docker logs romm 2>&1 | tail -200 || true
-          docker logs romm-capless 2>&1 | tail -200 || true
+        run: docker logs romm 2>&1 | tail -200 || true
