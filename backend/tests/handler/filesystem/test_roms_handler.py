@@ -4161,3 +4161,36 @@ def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler):
     )
 
     assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None
+
+
+class TestReadSmallJson:
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSRomsHandler:
+        handler = FSRomsHandler()
+        handler.base_path = tmp_path
+        return handler
+
+    def _file(self, handler: FSRomsHandler, content: bytes) -> RomFile:
+        (handler.base_path / "win").mkdir()
+        (handler.base_path / "win" / "game.info").write_bytes(content)
+        return RomFile(file_name="game.info", file_path="win")
+
+    def test_parses_a_small_file(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b'{"gameId": "1"}')
+
+        assert handler.read_small_json(rom_file, 64) == {"gameId": "1"}
+
+    def test_refuses_a_file_over_the_cap(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b'{"gameId": "1"}')
+
+        assert handler.read_small_json(rom_file, 8) is None
+
+    def test_returns_none_for_invalid_json(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b"not json")
+
+        assert handler.read_small_json(rom_file, 64) is None
+
+    def test_returns_none_for_a_missing_file(self, handler: FSRomsHandler):
+        missing = RomFile(file_name="gone.info", file_path="win")
+
+        assert handler.read_small_json(missing, 64) is None

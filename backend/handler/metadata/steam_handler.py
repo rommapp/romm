@@ -12,21 +12,20 @@ from config import STEAM_API_ENABLED
 from logger.logger import log
 from utils.datetime import parse_utc_timestamp
 from utils.html_text import html_to_text
+from utils.platform_slugs import PC_PLATFORMS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from .base_handler import (
     BaseRom,
-    CoverResource,
     CoverResult,
     MetadataHandler,
     provider_tag_regex,
+    store_cover_resource,
     tag_id_from_filename,
 )
 
 # Half-Life 2: never region locked, so a fetch failing means Steam is down.
 STEAM_HEARTBEAT_APP_ID: Final[int] = 220
-
-STEAM_PLATFORMS: Final[frozenset[UPS]] = frozenset({UPS.WIN, UPS.LINUX, UPS.MAC})
 
 # The OS flag a store hit carries for each of those platforms.
 STEAM_PLATFORM_KEYS: Final[dict[UPS, str]] = {
@@ -95,24 +94,6 @@ def _runs_on(app: SteamStoreSearchItem, platform_slug: str) -> bool:
         return True
 
     return bool(platforms.get(os_key, False))
-
-
-def _cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
-    """A store asset in the picker's shape; the flags are SteamGridDB's."""
-    width, height = size
-    return CoverResource(
-        thumb=url,
-        url=url,
-        type="static",
-        width=width,
-        height=height,
-        style="",
-        author="",
-        score=0,
-        nsfw=False,
-        humor=False,
-        epilepsy=False,
-    )
 
 
 def _parse_release_date(raw_date: str) -> int | None:
@@ -233,7 +214,7 @@ class SteamHandler(MetadataHandler):
             return SteamRom(steam_id=None)
 
         # Skip non-PC platforms rather than spend requests that cannot match.
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return SteamRom(steam_id=None)
 
         steam_id_from_tag = tag_id_from_filename(STEAM_TAG_REGEX, fs_name)
@@ -263,7 +244,7 @@ class SteamHandler(MetadataHandler):
         self, steam_id: int, platform_slug: str
     ) -> SteamRom:
         """Manual match by Steam app ID, skipped for non-PC platforms."""
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return SteamRom(steam_id=None)
 
         return await self.get_rom_by_id(steam_id)
@@ -280,7 +261,7 @@ class SteamHandler(MetadataHandler):
         if not self.is_enabled() or not search_term:
             return []
 
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return []
 
         apps = await self.steam_service.search_apps(search_term)
@@ -320,7 +301,7 @@ class SteamHandler(MetadataHandler):
         for index, app in enumerate(candidates):
             app_urls = urls[index * len(cover_probes) : (index + 1) * len(cover_probes)]
             resources = [
-                _cover_resource(url, size)
+                store_cover_resource(url, size)
                 for (_, size), url in zip(cover_probes, app_urls, strict=True)
                 if url
             ]

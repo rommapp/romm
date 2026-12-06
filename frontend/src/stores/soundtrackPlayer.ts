@@ -5,6 +5,7 @@ import type { TrackMetaSchema } from "@/__generated__";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import type { DetailedRom } from "@/stores/roms";
 import { FRONTEND_RESOURCES_PATH, isCDBasedSystem, shuffled } from "@/utils";
+import { romLogoPath } from "@/utils/romArtwork";
 
 const volumeStorage = useUserLocalStorage<number>("soundtrack.volume", 1);
 const mutedStorage = useUserLocalStorage<boolean>("soundtrack.muted", false);
@@ -61,6 +62,7 @@ export interface PendingResume {
 export type SoundtrackArtworkRom = Pick<
   DetailedRom,
   | "ss_metadata"
+  | "gog_metadata"
   | "launchbox_metadata"
   | "platform_slug"
   | "path_cover_large"
@@ -97,7 +99,7 @@ export function resolveSoundtrackGameArtwork(
     if (discUrl) return discUrl;
   }
 
-  const logoPath = rom.ss_metadata?.logo_path;
+  const logoPath = romLogoPath(rom);
   if (logoPath) return `${FRONTEND_RESOURCES_PATH}/${logoPath}`;
 
   // The backend sends "" rather than null for a ROM without a cover.

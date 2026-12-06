@@ -26,7 +26,23 @@ from utils.html_text import html_to_text
             "• Save Hyrule\n\n• Again",
         ),
         ("<script>alert(1)</script>Safe", "Safe"),
+        (
+            '<video muted loop><source src="https://x/clip.mp4" type="video/mp4">'
+            "</video><br>\nIntro<h4>Story</h4>Text",
+            "Intro\n\nStory\n\nText",
+        ),
+        ('<iframe src="https://x"><p>fallback</p></iframe>After', "After"),
+        ('<p>Intro</p><iframe src="https://x" /><p>Story</p>', "Intro\n\nStory"),
+        ('<p>Intro</p><video src="clip.mp4"/><p>Story</p>', "Intro\n\nStory"),
+        ('<p>Intro</p><video src="clip.mp4"><p>Story</p>', "Intro\n\nStory"),
         ("Non&nbsp;breaking", "Non breaking"),
+        (
+            "<p>\r\nIntro\r\n</p>\r\n<p>\r\n&nbsp;\r\n</p>\r\n\r\n"
+            '<p>\r\n<img src="https://x/a.jpg">\r\n</p>\r\n<h3>Story</h3>',
+            "Intro\n\nStory",
+        ),
+        ("One. \r\n \r\nTwo.", "One.\n\nTwo."),
+        ("Goals:\n  - Escape\n  - Survive", "Goals:\n  - Escape\n  - Survive"),
     ],
 )
 def test_html_to_text(value: str | None, expected: str):

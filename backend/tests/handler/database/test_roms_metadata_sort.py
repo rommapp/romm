@@ -300,6 +300,18 @@ class TestMetadataSortResults:
             "poor",
         ]
 
+    def test_average_rating_reads_the_gog_score(self, platform: Platform):
+        rom = _make_rom(
+            platform,
+            "rated",
+            igdb_metadata={"total_rating": 80},
+            gog_metadata={"total_rating": 90.5},
+        )
+
+        reloaded = db_rom_handler.get_rom(rom.id)
+        assert reloaded is not None
+        assert reloaded.generated_average_rating == pytest.approx(85.25)
+
     def test_player_count_ascending(self, platform: Platform):
         _make_rom(platform, "four", igdb_metadata={"player_count": "4"})
         _make_rom(platform, "two", igdb_metadata={"player_count": "2"})

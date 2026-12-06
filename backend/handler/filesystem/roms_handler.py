@@ -3,6 +3,7 @@ import binascii
 import copy
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import struct
@@ -71,6 +72,14 @@ from utils.filesystem import (
     iter_files,
 )
 from utils.hashing import crc32_to_hex
+from utils.installer_metadata import (
+    XarDistribution,
+    find_in_inno_setup_header,
+    read_makeself_label,
+    read_xar_distribution,
+    read_zip_member_names,
+)
+from utils.pe_version_info import read_version_strings
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
 from utils.rom_patcher import is_patch_file_name
@@ -1547,6 +1556,53 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "pkg":
             return None
         return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def read_installer_version_strings(self, rom_file: RomFile) -> dict[str, str]:
+        """Return the version resource strings of a Windows `.exe`, or an empty dict."""
+        if rom_file.file_extension.lower() != "exe":
+            return {}
+        return read_version_strings(self.validate_path(rom_file.full_path))
+
+    def read_shell_installer_label(self, rom_file: RomFile) -> str | None:
+        """Return the label a Makeself `.sh` installer shows, or None."""
+        if rom_file.file_extension.lower() != "sh":
+            return None
+        return read_makeself_label(self.validate_path(rom_file.full_path))
+
+    def find_in_installer_header(
+        self, rom_file: RomFile, pattern: re.Pattern[bytes]
+    ) -> set[bytes]:
+        """Search the file list of an Inno Setup `.exe` installer for `pattern`.
+
+        Returns:
+            The first group of each match, or an empty set.
+        """
+        if rom_file.file_extension.lower() != "exe":
+            return set()
+        return find_in_inno_setup_header(
+            self.validate_path(rom_file.full_path), pattern
+        )
+
+    def read_shell_installer_member_names(self, rom_file: RomFile) -> list[str]:
+        """Return the files a Makeself `.sh` installer's zip payload holds, or []."""
+        if rom_file.file_extension.lower() != "sh":
+            return []
+        return read_zip_member_names(self.validate_path(rom_file.full_path))
+
+    def read_package_distribution(self, rom_file: RomFile) -> XarDistribution | None:
+        """Return the title and package IDs of a macOS `.pkg` installer, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_xar_distribution(self.validate_path(rom_file.full_path))
+
+    def read_small_json(self, rom_file: RomFile, max_size: int) -> object | None:
+        """Parse a JSON file of at most `max_size` bytes, or return None."""
+        try:
+            with open(self.validate_path(rom_file.full_path), "rb") as fh:
+                data = fh.read(max_size + 1)
+            return json.loads(data) if len(data) <= max_size else None
+        except OSError, ValueError:
+            return None
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
         """Return the rom's `.rap` license for `content_id` and its key as hex.

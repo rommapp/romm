@@ -93,6 +93,11 @@ const gridProviders = computed<
     name: "Steam",
     enabled: !!heartbeat.value.METADATA_SOURCES?.STEAM_API_ENABLED,
   },
+  {
+    key: "gog",
+    name: "GOG",
+    enabled: !!heartbeat.value.METADATA_SOURCES?.GOG_API_ENABLED,
+  },
 ]);
 function gridProviderLogo(key: CoverProvider): string {
   const provider = gridProviders.value.find((p) => p.key === key);
@@ -274,7 +279,7 @@ async function doSearch() {
 // SGDB serves a thumb resource and a full-resolution one; substituting
 // "thumb" → "grid" in the URL is how v1 derived the full image. We
 // keep the same swap so consumers receive the high-res URL. Steam
-// serves one URL per asset, handed off as is.
+// and GOG serve one URL per asset, handed off as is.
 function pickCover(url: string, provider: CoverProvider) {
   emitter?.emit(
     "updateUrlCover",

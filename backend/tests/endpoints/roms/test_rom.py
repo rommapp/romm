@@ -4398,3 +4398,24 @@ def test_rom_filters_stay_individual_query_parameters(client: TestClient):
 
     assert "filters" not in names
     assert {"genres", "genres_logic", "matched", "platform_ids"} <= names
+
+
+def test_get_rom_by_metadata_provider_skips_a_hidden_rom_sharing_the_id(
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    second_rom: Rom,
+) -> None:
+    for shared in (rom, second_rom):
+        db_rom_handler.update_rom(shared.id, {"gog_id": 1207664663})
+    hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+
+    response = client.get(
+        "/api/roms/by-metadata-provider",
+        params={"gog_id": 1207664663},
+        headers={"Authorization": f"Bearer {viewer_access_token}"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"] == second_rom.id

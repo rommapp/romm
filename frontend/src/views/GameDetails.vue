@@ -8,7 +8,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import type { IGDBRelatedGame, SimilarRomSchema } from "@/__generated__";
+import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import AchievementsTab from "@/components/GameDetails/AchievementsTab.vue";
 import CoverColumn from "@/components/GameDetails/CoverColumn.vue";
 import FilesTab from "@/components/GameDetails/FilesTab/FilesTab.vue";
@@ -20,6 +20,7 @@ import NotesTab from "@/components/GameDetails/NotesTab.vue";
 import OverviewTab from "@/components/GameDetails/OverviewTab.vue";
 import PatcherTab from "@/components/GameDetails/PatcherTab.vue";
 import PrevNextNav from "@/components/GameDetails/PrevNextNav.vue";
+import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard.vue";
 import SaveDataTab from "@/components/GameDetails/SaveDataTab.vue";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
 import { useBreakpoint } from "@/composables/useBreakpoint";
@@ -300,15 +301,20 @@ watch(
   },
   { immediate: true },
 );
-const remakes = computed<IGDBRelatedGame[]>(() => igdb.value?.remakes ?? []);
-const remasters = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.remasters ?? [],
-);
-const expansions = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.expansions ?? [],
-);
-const dlcs = computed<IGDBRelatedGame[]>(() => igdb.value?.dlcs ?? []);
-const ports = computed<IGDBRelatedGame[]>(() => igdb.value?.ports ?? []);
+const remakes = computed<RelatedGame[]>(() => igdb.value?.remakes ?? []);
+const remasters = computed<RelatedGame[]>(() => igdb.value?.remasters ?? []);
+const expansions = computed<RelatedGame[]>(() => igdb.value?.expansions ?? []);
+// IGDB's DLCs when it has any, since its covers and links are richer; GOG's
+// otherwise, which covers PC games IGDB lists no DLCs for.
+const dlcs = computed<{
+  items: RelatedGame[];
+  source: RelatedGameSource;
+}>(() => {
+  const igdbDlcs = igdb.value?.dlcs ?? [];
+  if (igdbDlcs.length) return { items: igdbDlcs, source: "igdb" };
+  return { items: currentRom.value?.gog_metadata?.dlcs ?? [], source: "gog" };
+});
+const ports = computed<RelatedGame[]>(() => igdb.value?.ports ?? []);
 
 const saveDataCount = computed(() => {
   const { saves, states } = saveDataCounts({
@@ -395,7 +401,8 @@ const activeTab = computed({
             :revision="currentRom.revision ?? null"
             :version="currentRom.version ?? null"
             :expansions="expansions"
-            :dlcs="dlcs"
+            :dlcs="dlcs.items"
+            :dlcs-source="dlcs.source"
             :remakes="remakes"
             :remasters="remasters"
             :ports="ports"

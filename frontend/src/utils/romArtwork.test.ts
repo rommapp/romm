@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RomFileSchema } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
-import { resolveRomArtwork } from "./romArtwork";
+import { resolveRomArtwork, romLogoPath } from "./romArtwork";
 
 function makeFile(overrides: Partial<RomFileSchema>): RomFileSchema {
   return romFileFixture({
@@ -308,5 +308,26 @@ describe("resolveRomArtwork (YouTube)", () => {
     expect(resolveRomArtwork(romWithFiles([])).some((e) => e.youtubeId)).toBe(
       false,
     );
+  });
+});
+
+describe("romLogoPath", () => {
+  it("prefers the ScreenScraper logo over GOG's", () => {
+    const rom = detailedRomFixture({
+      ss_metadata: { logo_path: "roms/1/1/logo/ss.png" },
+      gog_metadata: { logo_path: "roms/1/1/logo/gog.png" },
+    });
+    expect(romLogoPath(rom)).toBe("roms/1/1/logo/ss.png");
+  });
+
+  it("falls back to the GOG logo", () => {
+    const rom = detailedRomFixture({
+      gog_metadata: { logo_path: "roms/1/1/logo/logo.png" },
+    });
+    expect(romLogoPath(rom)).toBe("roms/1/1/logo/logo.png");
+  });
+
+  it("is null without a logo", () => {
+    expect(romLogoPath(detailedRomFixture({}))).toBeNull();
   });
 });

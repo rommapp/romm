@@ -8,6 +8,7 @@ import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
 import type { RomFlashpointMetadata } from './RomFlashpointMetadata';
 import type { RomGamelistMetadata } from './RomGamelistMetadata';
+import type { RomGogMetadata } from './RomGogMetadata';
 import type { RomHasheousMetadata } from './RomHasheousMetadata';
 import type { RomHLTBMetadata } from './RomHLTBMetadata';
 import type { RomIGDBMetadata } from './RomIGDBMetadata';
@@ -49,6 +50,10 @@ export type SimpleRomSchema = {
      */
     csdb_id: (number | null);
     steam_id: (number | null);
+    /**
+     * The GOG product ID, for games sold on GOG.
+     */
+    gog_id: (number | null);
     /**
      * A random ID generated for the ES-DE `gamelist.xml` entry when it was read.
      */
@@ -155,6 +160,10 @@ export type SimpleRomSchema = {
      * The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
+    /**
+     * The raw GOG metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     */
+    gog_metadata: (RomGogMetadata | null);
     /**
      * The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false.
      */

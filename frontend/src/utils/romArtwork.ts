@@ -49,6 +49,13 @@ type ArtworkDef = Omit<MediaShelfItem, "url"> & {
   isAbsolute?: boolean;
 };
 
+/** The rom's stored logo, preferring ScreenScraper's over GOG's. */
+export function romLogoPath(
+  rom: Pick<DetailedRom, "ss_metadata" | "gog_metadata">,
+): string | null {
+  return rom.ss_metadata?.logo_path ?? rom.gog_metadata?.logo_path ?? null;
+}
+
 export function resolveRomArtwork(rom: DetailedRom): MediaShelfItem[] {
   const ss = rom.ss_metadata;
   const gl = rom.gamelist_metadata;
@@ -79,7 +86,7 @@ export function resolveRomArtwork(rom: DetailedRom): MediaShelfItem[] {
     {
       key: "logo",
       label: i18n.global.t("rom.media-logo"),
-      url: ss?.logo_path ?? null,
+      url: romLogoPath(rom),
     },
     {
       key: "marquee",

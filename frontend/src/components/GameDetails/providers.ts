@@ -19,6 +19,12 @@ export type Provider = {
   url: ((id: string | number, rom: DetailedRom) => string) | null;
 };
 
+const GOG_STORE_URL = /^https:\/\/(www\.)?gog\.com\//;
+
+export function gogStoreSearchUrl(title: string): string {
+  return `https://www.gog.com/en/games?query=${encodeURIComponent(title)}`;
+}
+
 export const PROVIDERS: Provider[] = [
   {
     key: "igdb_id",
@@ -118,6 +124,20 @@ export const PROVIDERS: Provider[] = [
     logo: "/assets/scrappers/steam.png",
     url: (id) => `https://store.steampowered.com/app/${id}`,
   },
+  {
+    key: "gog_id",
+    name: "GOG",
+    color: "var(--r-color-provider-gog)",
+    logo: "/assets/scrappers/gog.png",
+    // GOG store pages live at a slug, so the stored store URL links there. An
+    // editor can rewrite it, so anything but a gog.com page falls back to a search.
+    url: (_id, rom) => {
+      const storeUrl = rom.gog_metadata?.store_url;
+      return storeUrl && GOG_STORE_URL.test(storeUrl)
+        ? storeUrl
+        : gogStoreSearchUrl(rom.name ?? "");
+    },
+  },
 ];
 
 /**
@@ -146,6 +166,8 @@ const RATING_SCORES: Partial<
   hltb_id: (rom) => rom.hltb_metadata?.review_score ?? Number.NaN,
   // Steam carries the Metacritic score, already on a 0-100 scale.
   steam_id: (rom) => parseFloat(rom.steam_metadata?.total_rating ?? ""),
+  // GOG carries the gamesdb critic score, also on a 0-100 scale.
+  gog_id: (rom) => rom.gog_metadata?.total_rating ?? Number.NaN,
 };
 
 /**

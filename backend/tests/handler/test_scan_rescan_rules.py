@@ -6,7 +6,6 @@ import pytest
 from handler.metadata.flashpoint_handler import FLASHPOINT_PLATFORM_LIST
 from handler.metadata.hltb_handler import HLTB_PLATFORM_LIST
 from handler.metadata.libretro_handler import LIBRETRO_PLATFORM_LIST
-from handler.metadata.steam_handler import STEAM_PLATFORMS
 from handler.scan.sources import (
     RESCAN_RULES,
     MetadataSource,
@@ -16,13 +15,15 @@ from handler.scan.sources import (
 )
 from models.platform import Platform
 from models.rom import METADATA_SOURCE_COLUMNS, Rom
+from utils.platform_slugs import PC_PLATFORMS
 
 # A slug each slug-gated source covers; every other source keys off a platform id.
 COVERED_SLUG = {
     MetadataSource.FLASHPOINT: next(iter(FLASHPOINT_PLATFORM_LIST)),
     MetadataSource.HLTB: next(iter(HLTB_PLATFORM_LIST)),
     MetadataSource.LIBRETRO: next(iter(LIBRETRO_PLATFORM_LIST)),
-    MetadataSource.STEAM: next(iter(STEAM_PLATFORMS)),
+    MetadataSource.STEAM: next(iter(PC_PLATFORMS)),
+    MetadataSource.GOG: next(iter(PC_PLATFORMS)),
 }
 
 
@@ -89,6 +90,7 @@ EXPECTED_COLUMNS: dict[MetadataSource, tuple[str, str | None]] = {
     MetadataSource.POUET: ("pouet_id", "pouet_metadata"),
     MetadataSource.CSDB: ("csdb_id", "csdb_metadata"),
     MetadataSource.STEAM: ("steam_id", "steam_metadata"),
+    MetadataSource.GOG: ("gog_id", "gog_metadata"),
     MetadataSource.GAMELIST: ("gamelist_id", "gamelist_metadata"),
     MetadataSource.LIBRETRO: ("libretro_id", None),
 }
