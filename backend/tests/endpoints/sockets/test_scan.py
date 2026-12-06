@@ -405,6 +405,60 @@ class TestScanEventsReachOnlyTheirAudience:
             (scan_module._SCAN_FAILED_REDACTED, [user_room(self.RESTRICTED_ID)]),
         ]
 
+    async def test_a_user_restricted_during_the_last_platform_gets_null_counts(
+        self, patched, mocker
+    ):
+        mocker.patch.object(scan_module, "update_job_meta")
+        get_visibilities = mocker.patch.object(
+            db_permission_handler,
+            "get_user_visibilities",
+            return_value={VIEWER_ID: UNRESTRICTED, self.RESTRICTED_ID: UNRESTRICTED},
+        )
+
+        async def restrict_during_the_last_platform(**kwargs):
+            if kwargs["platform_slug"] == "new2":
+                get_visibilities.return_value = {
+                    VIEWER_ID: UNRESTRICTED,
+                    self.RESTRICTED_ID: RomVisibilityFilter(age_limit=13),
+                }
+            return kwargs["scan_stats"]
+
+        mocker.patch.object(
+            scan_module,
+            "_identify_platform",
+            side_effect=restrict_during_the_last_platform,
+        )
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        (_, done_to), (nulled_done, nulled_to) = self._sent(patched, "scan:done")
+        assert done_to == [user_room(VIEWER_ID)]
+        assert nulled_to == [user_room(self.RESTRICTED_ID)]
+        assert set(nulled_done.values()) == {None}
+
+    async def test_a_failed_reload_still_reports_the_failure(
+        self, patched, restricted_viewer, mocker
+    ):
+        async def lose_the_database(**kwargs):
+            mocker.patch.object(
+                db_permission_handler,
+                "get_user_visibilities",
+                side_effect=RuntimeError("database is gone"),
+            )
+            raise RuntimeError("database is gone")
+
+        mocker.patch.object(
+            scan_module, "_identify_platform", side_effect=lose_the_database
+        )
+
+        with pytest.raises(RuntimeError):
+            await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert self._sent(patched, "scan:done_ko") == [
+            ("database is gone", [user_room(VIEWER_ID)]),
+            (scan_module._SCAN_FAILED_REDACTED, [user_room(self.RESTRICTED_ID)]),
+        ]
+
 
 class TestScanEndNotification:
     """A scan leaves a notification of how it ended, except a rescan of named roms."""
