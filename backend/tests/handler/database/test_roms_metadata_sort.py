@@ -74,28 +74,23 @@ class TestMetadataSortQueryShape:
         # view is expected; the sort must not add a second one.
         assert sql.count("JOIN roms_metadata") == 1
 
-    @pytest.mark.parametrize(
-        ("dialect", "expected"),
-        [
-            (
-                MARIADB_DIALECT,
-                "ORDER BY roms.generated_player_count IS NULL, "
-                "roms.generated_player_count ASC",
-            ),
-            (
-                POSTGRESQL_DIALECT,
-                "ORDER BY roms.generated_player_count ASC NULLS LAST",
-            ),
-        ],
-    )
-    def test_sort_without_a_flag_still_emulates_nulls_last(
-        self, dialect: sa.Dialect, expected: str
+    @pytest.mark.parametrize("order_dir", ["asc", "desc"])
+    @pytest.mark.parametrize("dialect", [MARIADB_DIALECT, POSTGRESQL_DIALECT])
+    def test_player_count_sorts_as_a_plain_column(
+        self, dialect: sa.Dialect, order_dir: str
     ):
-        """`player_count` carries no flag; the gallery does not sort on it."""
-        query, sort_key = db_rom_handler.get_roms_query(order_by="player_count")
+        """Its value falls back to "1", so no NULL term pushes it off its index."""
+        query, sort_key = db_rom_handler.get_roms_query(
+            order_by="player_count", order_dir=order_dir
+        )
+        order_sql = compile_sql(query, dialect).split("ORDER BY")[-1].strip()
 
-        assert expected in compile_sql(query, dialect)
+        direction = order_dir.upper()
+        assert order_sql == (
+            f"roms.generated_player_count {direction}, roms.id {direction}"
+        )
         assert sort_key.column is Rom.generated_player_count
+        assert sort_key.nullable is False
 
     # One dialect matrix for the shared NULL-placement block; the rom_user
     # family proves its branch separately through the NULLIF shape test.
@@ -138,24 +133,17 @@ class TestMetadataSortQueryShape:
     @pytest.mark.parametrize(
         ("dialect", "order_dir", "expected"),
         [
-            (
-                MARIADB_DIALECT,
-                "asc",
-                "roms.generated_player_count IS NULL, "
-                "roms.generated_player_count ASC, MATCH (",
-            ),
+            (MARIADB_DIALECT, "asc", "roms.generated_player_count ASC, MATCH ("),
             (MARIADB_DIALECT, "desc", "roms.generated_player_count DESC, MATCH ("),
             (
                 POSTGRESQL_DIALECT,
                 "asc",
-                "roms.generated_player_count ASC NULLS LAST, "
-                "CASE WHEN ((roms.name ILIKE",
+                "roms.generated_player_count ASC, CASE WHEN ((roms.name ILIKE",
             ),
             (
                 POSTGRESQL_DIALECT,
                 "desc",
-                "roms.generated_player_count DESC NULLS LAST, "
-                "CASE WHEN ((roms.name ILIKE",
+                "roms.generated_player_count DESC, CASE WHEN ((roms.name ILIKE",
             ),
         ],
     )
