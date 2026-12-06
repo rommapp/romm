@@ -955,6 +955,20 @@ class TestDeviceBoundTokenManagement:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_lists_only_tokens_of_its_own_device(
+        self, client, admin_user: User, bound_headers
+    ):
+        sibling, _ = make_device_token(admin_user, "deck", scopes="me.read")
+        make_device_token(admin_user, "tv-box", scopes="me.read")
+        make_device_token(admin_user, None, scopes="me.read")
+
+        response = client.get("/api/client-tokens", headers=bound_headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        listed = response.json()
+        assert sibling.id in {t["id"] for t in listed}
+        assert {t["device_id"] for t in listed} == {"deck"}
+
     @pytest.mark.parametrize("device_id", ["tv-box", None])
     @pytest.mark.parametrize(
         "method, path",

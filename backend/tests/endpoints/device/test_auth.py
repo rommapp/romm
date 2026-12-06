@@ -13,6 +13,7 @@ from tests.factories import make_device_token
 from handler.auth.constants import Scope
 from handler.database import db_client_token_handler, db_device_handler
 from handler.redis_handler import sync_cache
+from models.device import Device
 from models.user import User
 from utils import device_auth as df
 
@@ -509,6 +510,79 @@ class TestDeny:
             headers={"Authorization": f"Bearer {access_token}"},
         )
         assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestDeviceBoundCaller:
+    SCOPES = "me.read me.write roms.read roms.user.write devices.write"
+
+    @pytest.fixture
+    def bound_token(self, admin_user: User) -> str:
+        db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
+        _, raw = make_device_token(admin_user, "deck", scopes=self.SCOPES)
+        return raw
+
+    @pytest.fixture
+    def unbound_token(self, admin_user: User) -> str:
+        _, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
+        return raw
+
+    def test_cannot_view_a_pending_request(self, client, bound_token: str):
+        body = _authorize(client)
+
+        resp = client.get(
+            f"/api/auth/device/pending/{body['user_code']}",
+            headers={"Authorization": f"Bearer {bound_token}"},
+        )
+
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_cannot_approve(self, client, admin_user: User, bound_token: str):
+        body = _authorize(client)
+
+        resp = _approve(client, bound_token, body["user_code"], ["roms.read"])
+
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
+        assert df.load_pending(body["device_code"])["status"] == df.FlowStatus.PENDING
+        assert (
+            db_device_handler.get_device_by_client_identifier(
+                user_id=admin_user.id,
+                client_device_identifier=AUTHORIZE_PAYLOAD["client_device_identifier"],
+            )
+            is None
+        )
+
+    def test_cannot_deny(self, client, bound_token: str):
+        body = _authorize(client)
+
+        resp = client.post(
+            "/api/auth/device/deny",
+            json={"user_code": body["user_code"]},
+            headers={"Authorization": f"Bearer {bound_token}"},
+        )
+
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
+        assert df.load_pending(body["device_code"])["status"] == df.FlowStatus.PENDING
+
+    def test_unbound_token_runs_the_flow(self, client, unbound_token: str):
+        headers = {"Authorization": f"Bearer {unbound_token}"}
+        first = _authorize(client)
+        second = _authorize(
+            client, payload={**AUTHORIZE_PAYLOAD, "client_device_identifier": "other"}
+        )
+
+        pending = client.get(
+            f"/api/auth/device/pending/{first['user_code']}", headers=headers
+        )
+        approve = _approve(client, unbound_token, first["user_code"], ["roms.read"])
+        deny = client.post(
+            "/api/auth/device/deny",
+            json={"user_code": second["user_code"]},
+            headers=headers,
+        )
+
+        assert pending.status_code == status.HTTP_200_OK
+        assert approve.status_code == status.HTTP_200_OK
+        assert deny.status_code == status.HTTP_200_OK
 
 
 class TestToken:
