@@ -33,13 +33,16 @@ if [[ ${api_up} != "true" ]]; then
 	exit 1
 fi
 
-if ! curl -sf http://127.0.0.1:8080/ | grep -q '<div id="app"'; then
+# Under pipefail, `curl | grep -q` fails when grep exits before curl finishes writing.
+index_html="$(curl -sf http://127.0.0.1:8080/ || true)"
+if [[ ${index_html} != *'<div id="app"'* ]]; then
 	echo "::error::The frontend is not served"
 	exit 1
 fi
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 services=()
-for type_file in docker/s6-overlay/s6-rc.d/*/type; do
+for type_file in "${repo_root}"/docker/s6-overlay/s6-rc.d/*/type; do
 	read -r kind <"${type_file}"
 	if [[ ${kind} == "longrun" ]]; then
 		service_dir="${type_file%/type}"

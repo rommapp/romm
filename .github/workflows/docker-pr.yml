@@ -12,6 +12,7 @@ on:
       - uv.lock
       - .python-version
       - .github/workflows/docker-pr.yml
+      - .github/scripts/check_romm_boot.sh
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
