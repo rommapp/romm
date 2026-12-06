@@ -382,7 +382,9 @@ async def test_archive_changed_during_conversion_is_kept(
     changed = source.read_bytes() + b"changed"
     warning = mocker.patch("tasks.manual.convert_library.log.warning")
 
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         src.write_bytes(changed)
         os.utime(src, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
         out.write_bytes(b"c")
@@ -413,7 +415,9 @@ async def test_archive_removed_during_conversion_is_not_reported(
     )
     warning = mocker.patch("tasks.manual.convert_library.log.warning")
 
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         src.unlink()
         out.write_bytes(b"c")
 
