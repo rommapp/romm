@@ -1,13 +1,5 @@
 """Leave the player count unset when no provider reports one
 
-0098's `generated_player_count` skipped every source's "1" for a larger count,
-then fell back to "1", so a game no provider rated read as single player. The
-column now prefers the first count above one, then the first count at all, and
-is NULL otherwise. See issue #5870.
-
-The expression lives in `utils.roms_columns`, so a database still before 0108
-rebuilds it in the table copy that revision shares.
-
 Revision ID: 0164_player_count_unset
 Revises: 0163_roms_widen_search_indexes
 Create Date: 2026-12-07 00:00:00.000000
