@@ -99,7 +99,7 @@ class TestMetadataSortQueryShape:
     def test_player_count_sorts_unset_last(
         self, dialect: sa.Dialect, order_dir: str, expected: str
     ):
-        """A game no provider rated has no count, and sorts after every rated one."""
+        """A game with no player count sorts after every game that has one."""
         query, sort_key = db_rom_handler.get_roms_query(
             order_by="player_count", order_dir=order_dir
         )

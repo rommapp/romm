@@ -723,7 +723,7 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
 
 
 def test_the_player_count_revision_reverses_and_replays(platform: Platform):
-    """0164 unsets the count no provider reported, on `roms` and its mirror."""
+    """0164 leaves the player count NULL when no provider reports one, on `roms` and `roms_facets`."""
     migration = _load_migration("0164_player_count_unset.py")
     unrated = make_rom(platform, "Unrated")
     duo = make_rom(

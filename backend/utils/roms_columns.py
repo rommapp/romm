@@ -145,7 +145,7 @@ _RATING_SOURCES = [
 # Steam carries the Metacritic score, already on a 0-100 scale.
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
 
-# Player count precedence, as 0098 set it.
+# The player count sources, in the order of precedence 0098 set.
 _PLAYER_COUNT_SOURCES = [
     "manual_metadata",
     "ss_metadata",
@@ -426,7 +426,7 @@ _POSTGRES_PRIMARY_REGION = f"left(regions ->> 0, {PRIMARY_REGION_LENGTH})"
 
 
 def player_count_column(pg: bool, *, legacy: bool = False) -> GeneratedColumn:
-    """The first count above one, or failing that the first count, or NULL if none.
+    """The first player count above one, or else the first count, or NULL if none.
 
     Args:
         legacy: Build 0098's chain, which reads "1" when no source has a count.
@@ -932,8 +932,8 @@ def _reads_steam(column: ReflectedColumn) -> bool:
 
 
 def _counts_unrated_as_single_player(column: ReflectedColumn) -> bool:
-    """Whether a reflected player count is still 0098's, which reads "1" for no count."""
-    # The current chain reads every source twice, 0098's once.
+    """Whether a reflected player count still uses 0098's chain, which reads "1" for no count."""
+    # The current chain reads each source twice, and 0098's reads it once.
     computed = column.get("computed")
     return computed is None or computed.get("sqltext", "").count(
         "player_count"
@@ -941,7 +941,7 @@ def _counts_unrated_as_single_player(column: ReflectedColumn) -> bool:
 
 
 def refresh_facet_player_counts(conn: sa.Connection) -> None:
-    """Copy the player count into `roms_facets`, as its triggers miss a table rebuild."""
+    """Copy the player count into `roms_facets`, since its triggers do not fire on a table rebuild."""
     current = f"{TABLE}.{PLAYER_COUNT_COLUMN}"
     mirrored = f"{FACETS_TABLE}.player_count"
     if is_postgresql(conn):

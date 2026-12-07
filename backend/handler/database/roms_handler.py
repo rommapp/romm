@@ -695,7 +695,8 @@ def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySor
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
     if order_by in ROM_METADATA_ORDER_COLUMNS:
         column = ROM_METADATA_ORDER_COLUMNS[order_by]
-        # The player count has no unset flag, so its NULLs cost a sort.
+        # The player count has no unset flag, so putting its NULLs last needs a
+        # sort that its index cannot serve.
         return _GallerySortKey(
             column,
             "rom",
