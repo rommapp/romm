@@ -815,9 +815,11 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         for column in steam_fed_columns(pg, with_steam=True)
         if column.name in present and not _reads_steam(present[column.name])
     ]
-    if PLAYER_COUNT_COLUMN in present and _counts_unrated_as_single_player(
-        present[PLAYER_COUNT_COLUMN]
-    ):
+    player_count_outdated = (
+        PLAYER_COUNT_COLUMN in present
+        and _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+    )
+    if player_count_outdated:
         outdated.append(player_count_column(pg))
 
     actions = [f"DROP COLUMN {column.name}" for column in outdated]
@@ -842,7 +844,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
     # still indexes the columns it did add.
     restore_generated_indexes(conn)
 
-    if any(column.name == PLAYER_COUNT_COLUMN for column in outdated):
+    if player_count_outdated:
         refresh_facet_player_counts(conn)
 
     # Outside the block above so a run that died between the ALTER and this
@@ -882,9 +884,11 @@ def drop_roms_columns(conn: sa.Connection) -> None:
         and column.name in present
         and _reads_steam(present[column.name])
     ]
-    if PLAYER_COUNT_COLUMN in present and not _counts_unrated_as_single_player(
-        present[PLAYER_COUNT_COLUMN]
-    ):
+    player_count_current = (
+        PLAYER_COUNT_COLUMN in present
+        and not _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+    )
+    if player_count_current:
         restored.append(player_count_column(pg, legacy=True))
 
     if drop or restored:
@@ -898,7 +902,7 @@ def drop_roms_columns(conn: sa.Connection) -> None:
                 if projection[0] in present and projection[0] not in drop
             ],
         )
-    if any(column.name == PLAYER_COUNT_COLUMN for column in restored):
+    if player_count_current:
         refresh_facet_player_counts(conn)
     _drop_sort_indexes(conn)
     drop_save_target_layout_type(conn)
@@ -940,7 +944,7 @@ def refresh_facet_player_counts(conn: sa.Connection) -> None:
     if is_postgresql(conn):
         differs = f"{current} IS DISTINCT FROM {mirrored}"
     else:
-        # Bytes, as the two tables may carry collations `<>` refuses to mix.
+        # Compare bytes, since `<>` errors when the two tables use different collations.
         differs = f"NOT (CAST({current} AS BINARY) <=> CAST({mirrored} AS BINARY))"
     conn.execute(
         sa.text(
