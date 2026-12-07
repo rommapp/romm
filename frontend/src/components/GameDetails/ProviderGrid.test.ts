@@ -26,7 +26,7 @@ describe("ProviderGrid", () => {
     for (const [name, id] of [
       ["ES-DE", "gamelist-123"],
       ["Libretro", "0123456789abcdef0123456789abcdef01234567"],
-    ]) {
+    ] as const) {
       const card = cards.find((entry) => entry.text().includes(name));
       expect(card?.text()).toContain(id);
       expect(card?.element.tagName).toBe("DIV");
