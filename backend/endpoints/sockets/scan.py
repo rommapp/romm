@@ -344,7 +344,9 @@ async def _identify_firmware(
         # The file is stat'd where it was just enumerated, never at the path the
         # row recorded. A row whose path predates a change in the library layout
         # is rebuilt below instead, which is what refreshes it.
-        firmware_path = fs_firmware_handler.get_firmware_fs_structure(platform.fs_slug)
+        firmware_path = fs_firmware_handler.get_firmware_fs_structure(
+            platform.fs_slug, platform.slug
+        )
         if firmware.file_path == firmware_path:
             file_size = await fs_firmware_handler.get_file_size(
                 f"{firmware_path}/{fs_fw}"
@@ -990,7 +992,9 @@ async def _identify_platform(
 
     # Scanning firmware
     try:
-        fs_firmware = await fs_firmware_handler.get_firmware(platform.fs_slug)
+        fs_firmware = await fs_firmware_handler.get_firmware(
+            platform.fs_slug, platform.slug
+        )
     except FirmwareNotFoundException:
         fs_firmware = []
 

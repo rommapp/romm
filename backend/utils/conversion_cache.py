@@ -295,7 +295,7 @@ async def resolve_format_download(
     if not allowed:
         return _UNAVAILABLE
 
-    firmware_dir = platform_firmware_dir(rom.platform_fs_slug, cnfg)
+    firmware_dir = platform_firmware_dir(rom.platform_fs_slug, cnfg, rom.platform_slug)
     for target, final_path in candidates:
         if _failed(final_path.parent, firmware_dir):
             continue
