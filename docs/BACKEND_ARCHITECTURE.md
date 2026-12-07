@@ -250,9 +250,16 @@ HTTP Request
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so
 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB and PostgreSQL, and the migration suite
-additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
-default. MySQL has no CI coverage.
+CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration
+suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
+default.
+
+Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
+indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
+replaces Alembic's MySQL implementation with one that checks the catalog instead.
+MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
+`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
+updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling

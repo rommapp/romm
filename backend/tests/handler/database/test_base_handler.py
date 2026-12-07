@@ -6,7 +6,9 @@ from handler.database.base_handler import (
     raise_sort_data_limit,
     read_committed,
     sync_engine,
+    truncate_fractional_seconds,
 )
+from utils.database import is_mysql_server
 
 
 class _Cursor:
@@ -76,6 +78,37 @@ def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPa
     raise_sort_data_limit(_Connection(cursor), None)
 
     assert cursor.executed == []
+
+
+def test_mysql_server_sessions_truncate_fractional_seconds():
+    with sync_engine.connect() as conn:
+        if not is_mysql_server(conn.dialect):
+            pytest.skip("only MySQL Server rounds fractional seconds")
+        sql_mode = conn.execute(sa.text("SELECT @@sql_mode")).scalar_one()
+
+    assert "TIME_TRUNCATE_FRACTIONAL" in sql_mode.split(",")
+
+
+@pytest.mark.parametrize(
+    ("is_mariadb", "expected"),
+    [
+        (
+            False,
+            ["SET SESSION sql_mode = CONCAT(@@sql_mode, ',TIME_TRUNCATE_FRACTIONAL')"],
+        ),
+        (True, []),
+    ],
+)
+def test_truncate_fractional_seconds_only_on_mysql_server(
+    monkeypatch: pytest.MonkeyPatch, is_mariadb: bool, expected: list[str]
+):
+    monkeypatch.setattr(sync_engine.dialect, "name", "mysql")
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", is_mariadb, raising=False)
+    cursor = _Cursor(0, "ROW")
+
+    truncate_fractional_seconds(_Connection(cursor), None)
+
+    assert cursor.executed == expected
 
 
 @pytest.mark.parametrize(
