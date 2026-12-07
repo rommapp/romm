@@ -644,6 +644,8 @@ def test_the_save_channels_revision_links_devices_under_another_default_collatio
     with sync_engine.begin() as connection:
         if is_postgresql(connection):
             pytest.skip("PostgreSQL foreign keys ignore collation")
+        if not connection.dialect.supports_native_uuid:
+            pytest.skip("CHAR(32) channel links would take the moved default too")
         device_collation = _column_collation(connection, "devices", "id")
         default = connection.execute(
             sa.text(
@@ -661,18 +663,17 @@ def test_the_save_channels_revision_links_devices_under_another_default_collatio
             connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
             try:
                 migration.upgrade()
+                snapshot_collation = _column_collation(
+                    connection, "snapshots", "origin_device_id"
+                )
+                sync_collation = _column_collation(
+                    connection, "device_channel_sync", "device_id"
+                )
             finally:
                 connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
-
-            snapshot_collation = _column_collation(
-                connection, "snapshots", "origin_device_id"
-            )
-            sync_collation = _column_collation(
-                connection, "device_channel_sync", "device_id"
-            )
-            # Rebuild the tables under the default the rest of the suite expects.
-            migration.downgrade()
-            migration.upgrade()
+                # Rebuild the tables under the default the rest of the suite expects.
+                migration.downgrade()
+                migration.upgrade()
 
     assert snapshot_collation == device_collation
     assert sync_collation == device_collation

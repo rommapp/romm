@@ -287,7 +287,7 @@ def has_column(conn: sa.Connection, table: str, column: str) -> bool:
 
 def devices_id_collation(conn: sa.Connection) -> str | None:
     """The collation a column referencing `devices.id` must share, None on PostgreSQL."""
-    # devices can predate the server default (MariaDB 11.6+ moved utf8mb4 to uca1400).
+    # Tables made under different server defaults disagree (MariaDB 11.6+ uca1400).
     if is_postgresql(conn):
         return None
     return conn.execute(
