@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { CollectionEditorSchema } from './CollectionEditorSchema';
 export type CollectionSchema = {
     name: string;
     description: string;
@@ -38,6 +39,7 @@ export type CollectionSchema = {
     url_cover: (string | null);
     user_id: number;
     owner_username: string;
+    editors?: Array<CollectionEditorSchema>;
     /**
      * The number of roms in the collection.
      */

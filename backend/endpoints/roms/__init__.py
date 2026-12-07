@@ -255,7 +255,7 @@ def refresh_affected_smart_collections(
 
 def refresh_scoped_smart_collections(collection_id: int) -> None:
     """Like `refresh_affected_smart_collections`, for the smart collections
-    scoped to a collection whose visibility or existence changed."""
+    scoped to a collection whose visibility, editors or existence changed."""
     try:
         db_collection_handler.refresh_smart_collections_scoped_to(collection_id)
     except Exception as e:

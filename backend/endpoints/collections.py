@@ -7,7 +7,7 @@ from typing import Annotated, Any, Final, TypeVar
 from fastapi import Body, File, Form, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, UploadFile, status
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
 from decorators.auth import protected_route
@@ -30,12 +30,14 @@ from exceptions.endpoint_exceptions import (
 from handler.audit_handler import AuditTarget, changed_fields, record
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_rom_visibility_filter
-from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_collection_handler, db_rom_handler
+from handler.auth.permissions import resolve_permissions
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from handler.database import db_collection_handler, db_rom_handler, db_user_handler
 from handler.database.rom_filters import RomFilterParams
 from handler.filesystem import fs_resource_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.base_handler import CoverSize
+from handler.socket_handler import socket_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -58,6 +60,8 @@ router = APIRouter(
 COLLECTION_ARTWORK_FILE = File(default=None, description="Collection artwork file.")
 ROM_IDS_ADAPTER: Final = TypeAdapter(list[int])
 
+COLLECTION_UPDATED_EVENT = "collection:updated"
+
 CollectionSchemaT = TypeVar(
     "CollectionSchemaT",
     CollectionSchema,
@@ -65,13 +69,17 @@ CollectionSchemaT = TypeVar(
 )
 
 
-def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
-    """Of `rom_ids`, the ones hidden from the caller."""
+def _hidden_among(rom_ids: Iterable[int], visibility: RomVisibilityFilter) -> set[int]:
+    """Of `rom_ids`, the ones the given visibility hides."""
     ids = set(rom_ids)
-    visibility = get_rom_visibility_filter(request)
     if not ids or visibility.is_unrestricted:
         return set()
-    return db_rom_handler.get_hidden_rom_ids_among(list(ids), visibility)
+    return db_rom_handler.get_hidden_rom_ids_among(sorted(ids), visibility)
+
+
+def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
+    """Of `rom_ids`, the ones hidden from the caller."""
+    return _hidden_among(rom_ids, get_rom_visibility_filter(request))
 
 
 def _hide_collection_roms(
@@ -110,6 +118,45 @@ def _record_collection(
     record(action, request, AuditTarget.of_collection(collection), data)
 
 
+def _hidden_from_user(user_id: int, rom_ids: set[int]) -> set[int]:
+    """Of `rom_ids`, the ones hidden from the given user; all of them on error."""
+    if not rom_ids:
+        return set()
+    try:
+        user = db_user_handler.get_user(user_id)
+        if not user:
+            return set(rom_ids)
+        return _hidden_among(rom_ids, resolve_permissions(user).rom_visibility)
+    except Exception:  # noqa: BLE001 - the write has committed, the push is best effort
+        log.warning(
+            f"Couldn't resolve ROM visibility for user {user_id}", exc_info=True
+        )
+        return set(rom_ids)
+
+
+async def _emit_collection_updated(
+    collection_id: int,
+    user_ids: Iterable[int],
+    added: Iterable[int] = (),
+    removed: Iterable[int] = (),
+) -> None:
+    """Push `collection:updated` to each user, leaving out ROMs hidden from them."""
+    added, removed = set(added), set(removed)
+    payloads: dict[int, dict[str, Any]] = {}
+    for user_id in set(user_ids):
+        hidden = _hidden_from_user(user_id, added | removed)
+        payloads[user_id] = {
+            "collection_id": collection_id,
+            "rom_ids_added": sorted(added - hidden),
+            "rom_ids_removed": sorted(removed - hidden),
+        }
+    await socket_handler.emit_to_users(COLLECTION_UPDATED_EVENT, payloads)
+
+
+def _audience(collection: Collection) -> list[int]:
+    return [collection.user_id, *collection.editor_ids]
+
+
 def _criteria_collection_id(criteria: object) -> int | None:
     filters = RomFilterParams.from_stored_criteria(criteria)
     return filters.collection_id if filters else None
@@ -141,16 +188,18 @@ def _check_criteria_collection(
     collection = db_collection_handler.get_collection(
         collection_id, visibility=UNRESTRICTED
     )
-    if not collection or (collection.user_id != user_id and not collection.is_public):
+    if not collection or not collection.is_visible_to(user_id):
         raise CollectionNotFoundInDatabaseException(collection_id)
 
 
 def _visible_or_404[C: (Collection, SmartCollection)](
     request: Request, collection: C | None, id: int
 ) -> C:
-    """Return `collection` if the caller owns it or it is public. Otherwise raise the same 404 as for a missing one."""
-    if not collection or (
-        collection.user_id != request.user.id and not collection.is_public
+    """Return `collection` if the caller owns it, edits it or it is public. Otherwise raise the same 404 as for a missing one."""
+    if not collection or not (
+        collection.is_visible_to(request.user.id)
+        if isinstance(collection, Collection)
+        else collection.user_id == request.user.id or collection.is_public
     ):
         raise CollectionNotFoundInDatabaseException(id)
     return collection
@@ -159,9 +208,19 @@ def _visible_or_404[C: (Collection, SmartCollection)](
 def _owned_or_error[C: (Collection, SmartCollection)](
     request: Request, collection: C | None, id: int
 ) -> C:
-    """Return `collection` if the caller owns it. Raise 403 if it is public but another user owns it."""
+    """Return `collection` if the caller owns it. Raise 403 if the caller can see it but another user owns it."""
     collection = _visible_or_404(request, collection, id)
     if collection.user_id != request.user.id:
+        raise CollectionPermissionError(id)
+    return collection
+
+
+def _editable_or_error(
+    request: Request, collection: Collection | None, id: int
+) -> Collection:
+    """Return `collection` if the caller owns or edits it. Raise 403 if the caller can only see it."""
+    collection = _visible_or_404(request, collection, id)
+    if not collection.is_editable_by(request.user.id):
         raise CollectionPermissionError(id)
     return collection
 
@@ -195,7 +254,12 @@ COLLECTION_404 = {"description": "No collection the caller can see has this ID."
 SMART_COLLECTION_404 = {
     "description": "No smart collection the caller can see has this ID."
 }
-NOT_OWNER_403 = {"description": "The collection is public, but another user owns it."}
+NOT_OWNER_403 = {
+    "description": "The caller can see the collection, but another user owns it."
+}
+NOT_EDITOR_403 = {
+    "description": "The collection is public, but the caller neither owns nor edits it."
+}
 NAME_TAKEN_409 = {"description": "The caller already has a collection with this name."}
 SMART_NAME_TAKEN_409 = {
     "description": "The caller already has a smart collection with this name."
@@ -373,8 +437,13 @@ def get_collection_identifiers(
     """List the IDs of the caller's collections and of other users' public collections."""
 
     rows = db_collection_handler.get_collection_ids()
+    edited = db_collection_handler.get_edited_collection_ids(request.user.id)
 
-    return [row.id for row in rows if row.user_id == request.user.id or row.is_public]
+    return [
+        row.id
+        for row in rows
+        if row.user_id == request.user.id or row.is_public or row.id in edited
+    ]
 
 
 @protected_route(router.get, "/virtual", [Scope.COLLECTIONS_READ])
@@ -464,7 +533,7 @@ def get_smart_collection_identifiers(
     },
 )
 def get_collection(request: Request, id: CollectionIdPath) -> CollectionSchema:
-    """Get one of the caller's collections, or another user's public collection."""
+    """Get one of the caller's collections, one they edit, or another user's public collection."""
 
     collection = _visible_or_404(
         request,
@@ -529,7 +598,9 @@ def get_smart_collection(
     [Scope.COLLECTIONS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {"description": ARTWORK_400},
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller neither owns nor edits the collection, or an editor tried to change `is_public`."
+        },
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
         status.HTTP_409_CONFLICT: NAME_TAKEN_409,
     },
@@ -558,16 +629,25 @@ async def update_collection(
     ),
     url_cover: str | None = Form(default=None, description="Updated remote cover URL."),
 ) -> CollectionSchema:
-    """Update one of the caller's collections and replace its roms with `rom_ids`, leaving the roms the caller cannot see as they are."""
+    """Update a collection the caller owns or edits and replace its roms with `rom_ids`, leaving the roms the caller cannot see as they are. Only the owner may change `is_public`."""
     visibility = get_rom_visibility_filter(request)
-    collection = _owned_or_error(
+    collection = _editable_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
+
+    # Sharing stays with the owner; an editor may resend the current value.
+    if (
+        is_public is not None
+        and is_public != collection.is_public
+        and collection.user_id != request.user.id
+    ):
+        raise CollectionPermissionError(id)
+
     reject_local_file_url("url_cover", url_cover, collection.url_cover)
 
     if name is not None:
         namesake = db_collection_handler.get_collection_by_name(
-            name, request.user.id, visibility=UNRESTRICTED
+            name, collection.user_id, visibility=UNRESTRICTED
         )
         if namesake and namesake.id != collection.id:
             raise CollectionAlreadyExistsException(name)
@@ -591,7 +671,6 @@ async def update_collection(
             description if description is not None else collection.description
         ),
         "is_public": is_public if is_public is not None else collection.is_public,
-        "user_id": request.user.id,
     }
 
     if remove_cover:
@@ -673,6 +752,12 @@ async def update_collection(
                 "removed": len(before_ids - after_ids),
             },
         )
+        await _emit_collection_updated(
+            id,
+            _audience(updated_collection),
+            after_ids - before_ids,
+            before_ids - after_ids,
+        )
 
     return CollectionSchema.model_validate(updated_collection)
 
@@ -686,7 +771,7 @@ async def update_collection(
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-def update_collection_visibility(
+async def update_collection_visibility(
     request: Request,
     id: CollectionIdPath,
     is_public: Annotated[
@@ -698,12 +783,14 @@ def update_collection_visibility(
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
     )
+    was_public = collection.is_public
 
     updated_collection = db_collection_handler.update_collection(
         id, {"is_public": is_public}, visibility=get_rom_visibility_filter(request)
     )
-    if collection.is_public != is_public:
+    if was_public != is_public:
         refresh_scoped_smart_collections(id)
+        await _emit_collection_updated(id, _audience(updated_collection))
 
     return CollectionSchema.model_validate(updated_collection)
 
@@ -712,12 +799,92 @@ class CollectionRomsPayload(BaseModel):
     rom_ids: list[int]
 
 
+COLLECTION_EDITORS_MAX = 100
+
+
+class CollectionEditorsPayload(BaseModel):
+    user_ids: list[int] = Field(
+        max_length=COLLECTION_EDITORS_MAX,
+        description="User ids of every editor. The owner's own id is ignored.",
+    )
+
+
+@protected_route(
+    router.put,
+    "/{id}/editors",
+    [Scope.COLLECTIONS_WRITE],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The collection is the caller's Favorites, or a new editor is not an enabled account (or is the kiosk guest)."
+        },
+        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_404_NOT_FOUND: COLLECTION_404,
+    },
+)
+async def update_collection_editors(
+    request: Request,
+    id: CollectionIdPath,
+    payload: CollectionEditorsPayload,
+) -> CollectionSchema:
+    """Replace the accounts that may edit a collection (owner only)."""
+    collection = _owned_or_error(
+        request,
+        db_collection_handler.get_collection(
+            id, visibility=get_rom_visibility_filter(request)
+        ),
+        id,
+    )
+
+    if collection.is_favorite:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The Favorites collection can't have editors",
+        )
+
+    user_ids = set(payload.user_ids) - {collection.user_id}
+    before = set(collection.editor_ids)
+    # Only new grants are checked, so a since-disabled editor can stay or go.
+    for user_id in user_ids - before:
+        user = db_user_handler.get_user(user_id)
+        if not user or not user.enabled or user.is_kiosk_guest:
+            # Same answer for missing, disabled and kiosk accounts.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Some users can't be editors",
+            )
+
+    if before == user_ids:
+        return CollectionSchema.model_validate(collection)
+
+    updated_collection = db_collection_handler.set_collection_editors(
+        id, sorted(user_ids), visibility=get_rom_visibility_filter(request)
+    )
+    # Smart collections scoped to this one depend on who can see it.
+    refresh_scoped_smart_collections(id)
+    _record_collection(
+        request,
+        AuditAction.COLLECTION_EDIT,
+        updated_collection,
+        {
+            "changed": ["editors"],
+            "editors_added": sorted(user_ids - before),
+            "editors_removed": sorted(before - user_ids),
+        },
+    )
+    # Removed editors are told too, so their clients drop the collection.
+    await _emit_collection_updated(
+        id, [*_audience(updated_collection), *(before - user_ids)]
+    )
+
+    return CollectionSchema.model_validate(updated_collection)
+
+
 @protected_route(
     router.post,
     "/{id}/roms",
     [Scope.COLLECTIONS_WRITE],
     responses={
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: NOT_EDITOR_403,
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
@@ -726,9 +893,9 @@ async def add_roms_to_collection(
     id: CollectionIdPath,
     payload: CollectionRomsPayload,
 ) -> CollectionSchema:
-    """Add roms to one of the caller's collections in one step, keeping the roms it already holds."""
+    """Add roms to a collection the caller owns or edits in one step, keeping the roms it already holds."""
     visibility = get_rom_visibility_filter(request)
-    collection = _owned_or_error(
+    collection = _editable_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
 
@@ -746,6 +913,7 @@ async def add_roms_to_collection(
             collection,
             {"count": len(added), "rom_ids": added},
         )
+        await _emit_collection_updated(id, _audience(updated_collection), added=added)
     return CollectionSchema.model_validate(updated_collection)
 
 
@@ -754,7 +922,7 @@ async def add_roms_to_collection(
     "/{id}/roms",
     [Scope.COLLECTIONS_WRITE],
     responses={
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: NOT_EDITOR_403,
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
@@ -763,9 +931,9 @@ async def remove_roms_from_collection(
     id: CollectionIdPath,
     payload: CollectionRomsPayload,
 ) -> CollectionSchema:
-    """Remove roms from one of the caller's collections in one step, keeping the other roms it holds."""
+    """Remove roms from a collection the caller owns or edits in one step, keeping the other roms it holds."""
     visibility = get_rom_visibility_filter(request)
-    collection = _owned_or_error(
+    collection = _editable_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
 
@@ -783,6 +951,9 @@ async def remove_roms_from_collection(
             AuditAction.COLLECTION_REMOVE_ROMS,
             collection,
             {"count": len(removed), "rom_ids": removed},
+        )
+        await _emit_collection_updated(
+            id, _audience(updated_collection), removed=removed
         )
     return CollectionSchema.model_validate(updated_collection)
 
@@ -911,11 +1082,13 @@ async def delete_collection(
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
     )
+    audience = _audience(collection)
 
     log.info(f"Deleting {hl(collection.name, color=BLUE)} from database")
     db_collection_handler.delete_collection(id)
     refresh_scoped_smart_collections(id)
     _record_collection(request, AuditAction.COLLECTION_DELETE, collection)
+    await _emit_collection_updated(id, audience)
 
     try:
         await fs_resource_handler.remove_directory(collection.fs_resources_path)

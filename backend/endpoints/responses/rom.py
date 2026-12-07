@@ -755,7 +755,7 @@ class UserCollectionSchema(BaseModel):
                 name=c.name,
             )
             for c in collections
-            if c.user_id == user_id or c.is_public
+            if c.is_visible_to(user_id)
         ]
 
     @classmethod

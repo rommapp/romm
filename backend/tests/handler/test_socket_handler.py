@@ -98,6 +98,18 @@ class TestEmitToUser:
 
         await handler.emit_to_user(5, "notifications:read", {"ids": None})
 
+    async def test_emit_to_users_sends_each_user_their_payload(self, mocker):
+        manager = MagicMock(emit=AsyncMock())
+        mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
+        handler = SocketHandler(path="/test")
+
+        await handler.emit_to_users("collection:updated", {6: {"x": 2}, 5: {"x": 1}})
+
+        sent = sorted(
+            (call.kwargs["room"], call.args[1]) for call in manager.emit.await_args_list
+        )
+        assert sent == [("user:5", {"x": 1}), ("user:6", {"x": 2})]
+
 
 @pytest.fixture
 def cache():
