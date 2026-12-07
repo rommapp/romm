@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { ChannelSchema } from './ChannelSchema';
 import type { ManualMetadata } from './ManualMetadata';
+import type { RomArcadeDBMetadata } from './RomArcadeDBMetadata';
 import type { RomCsdbMetadata } from './RomCsdbMetadata';
 import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
@@ -58,6 +59,10 @@ export type DetailedRomSchema = {
      */
     csdb_id: (number | null);
     steam_id: (number | null);
+    /**
+     * The Arcade Database id, a MAME romset's short name.
+     */
+    arcadedb_id: (string | null);
     /**
      * A random ID generated for the ES-DE `gamelist.xml` entry when it was read.
      */
@@ -164,6 +169,10 @@ export type DetailedRomSchema = {
      * The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
+    /**
+     * The raw Arcade Database metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     */
+    arcadedb_metadata: (RomArcadeDBMetadata | null);
     /**
      * The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false.
      */

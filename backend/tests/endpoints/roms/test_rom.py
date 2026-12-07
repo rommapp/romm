@@ -23,6 +23,7 @@ from handler.database import db_collection_handler, db_rom_handler
 from handler.database.rom_filters import RomFiltersDict
 from handler.filesystem.resources_handler import FSResourcesHandler
 from handler.filesystem.roms_handler import FSRomsHandler
+from handler.metadata.arcadedb_handler import ArcadeDBHandler, ArcadeDBRom
 from handler.metadata.csdb_handler import CsdbHandler
 from handler.metadata.demozoo_handler import DemozooHandler
 from handler.metadata.flashpoint_handler import FlashpointHandler, FlashpointRom
@@ -43,6 +44,7 @@ from models.collection import Collection, SmartCollection
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     PINNED_MEDIA_KEY_MAX_LENGTH,
     PINNED_MEDIA_MAX_ITEMS,
     Rom,
@@ -3182,6 +3184,70 @@ class TestUpdateMetadataIDs:
         assert body["steam_id"] == MOCK_STEAM_ID
         assert body["steam_metadata"]["total_rating"] == "86"
         assert get_rom_by_id_mock.called
+
+    @patch.object(
+        ArcadeDBHandler,
+        "get_rom_by_id",
+        return_value=ArcadeDBRom(
+            arcadedb_id="sf2ce", arcadedb_metadata={"emulation_status": "GOOD"}
+        ),
+    )
+    def test_update_rom_arcadedb_id(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        """A typed romset name is refetched, and stored as the name the service gives back."""
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": "SF2CE"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["arcadedb_id"] == "sf2ce"
+        assert body["arcadedb_metadata"]["emulation_status"] == "GOOD"
+        get_rom_by_id_mock.assert_called_once_with("SF2CE")
+
+    @patch.object(
+        ArcadeDBHandler, "get_rom_by_id", return_value=ArcadeDBRom(arcadedb_id=None)
+    )
+    def test_update_rom_rejects_an_arcadedb_id_longer_than_the_column(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": "a" * (ARCADEDB_ID_MAX_LENGTH + 1)},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        get_rom_by_id_mock.assert_not_called()
+
+    def test_update_rom_clears_the_arcadedb_match(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {"arcadedb_id": "sf2ce", "arcadedb_metadata": {"emulation_status": "GOOD"}},
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": ""},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["arcadedb_id"] is None
+        assert body["arcadedb_metadata"] == {}
 
     @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
     def test_update_rom_steam_id_persists_when_handler_disabled(

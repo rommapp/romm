@@ -32,6 +32,7 @@ Scan, enrich, browse and play your ROM collection from one beautiful & free self
 - Keep [saves and states][docs-saves] in sync across your devices, with conflict resolution
 - Scan and enrich your library with metadata from [IGDB][igdb-api], [Screenscraper][screenscraper-api], [LaunchBox][launchbox-api] and [MobyGames][mobygames-api]
 - Fetch custom artwork from [SteamGridDB][steamgriddb-api] and track your achievements from [Retroachievements][retroachievements-api]
+- Fill in arcade details (controls, emulation status, history) using [Arcade Database][arcadedb] by motoschifo
 - Metadata available for [400+ platforms][docs-supported-platforms], plus multi-disk games, DLCs, mods, hacks and manuals
 - Apply romhacks and translations on the fly with the built-in [ROM patcher][docs-rom-patcher]
 - Share your library with granular [per-user permissions][docs-users-and-roles] and [OIDC single sign-on][docs-oidc]
@@ -220,6 +221,7 @@ Here are a few projects that we think you might like:
 [launchbox-api]: https://docs.romm.app/latest/getting-started/metadata-providers/#launchbox
 [steamgriddb-api]: https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#steamgriddb
 [retroachievements-api]: https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#retroachievements
+[arcadedb]: https://adb.arcadeitalia.net
 [romm-comm-discord-bot]: https://github.com/idio-sync/romm-comm
 [romm-tender]: https://github.com/danielcopper/romm-tender
 [playnite-app]: https://github.com/rommapp/playnite-plugin

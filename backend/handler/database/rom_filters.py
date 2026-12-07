@@ -299,7 +299,7 @@ class RomFilterParams(BaseModel):
     metadata_providers: Annotated[
         list[str] | None,
         Field(
-            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, arcadedb, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     tags: Annotated[

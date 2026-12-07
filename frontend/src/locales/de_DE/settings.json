@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Dieser RomM-Build enthält keine ScreenScraper-Entwicklerzugangsdaten, daher lehnt ScreenScraper jede Anfrage ab, selbst bei einem gültigen Konto. SCREENSCRAPER_DEV_ID und SCREENSCRAPER_DEV_PASSWORD müssen in der Umgebung mit den Zugangsdaten eines eigenen ScreenScraper-Entwicklerkontos gesetzt werden.",
   "metadata-ss-dev-credentials-title": "ScreenScraper-Entwicklerzugangsdaten fehlen",
   "metadata-subtitle-achievements": "Erfolge",
+  "metadata-subtitle-arcade": "Arcade-Spiele",
   "metadata-subtitle-completion": "Abschlusszeiten",
   "metadata-subtitle-cover-art": "Coverbild",
   "metadata-subtitle-demoscene": "Demoszene",

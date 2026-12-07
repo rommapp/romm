@@ -5,6 +5,7 @@ not the other goes unnoticed until autogenerate proposes dropping it.
 """
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 from types import ModuleType
@@ -49,10 +50,13 @@ from utils.database import (
     rom_unset_flag_column,
 )
 from utils.roms_columns import (
+    ARCADEDB_FED_COLUMNS,
+    ARCADEDB_METADATA_COLUMN,
     FULL_PATH_HASH_COLUMN,
     ROMS_METADATA_VIEW_COLUMNS,
     STEAM_FED_COLUMNS,
     STEAM_METADATA_COLUMN,
+    arcadedb_fed_columns,
     drop_roms_columns,
     ensure_roms_columns,
     has_server_default,
@@ -226,13 +230,22 @@ def _schema_of(connection: sa.Connection, table: str) -> TableSchema:
     )
 
 
+# Later revisions that rebuild the roms_facets triggers a revision builds. A
+# replay ends with them so the tests after it still find the head triggers.
+_TRIGGERS_REBUILT_BY: dict[str, tuple[str, ...]] = {
+    "0148_rom_age_limits.py": ("0165_arcadedb_metadata.py",),
+}
+
+
 def _replay(connection: sa.Connection, filename: str) -> None:
     with Operations.context(MigrationContext.configure(connection)):
         _load_migration(filename).upgrade()
+        for later in _TRIGGERS_REBUILT_BY.get(filename, ()):
+            _load_migration(later).upgrade()
 
 
-# None of these is touched by a later revision, so replaying one over the
-# migrated schema has to leave that schema exactly as it found it.
+# Replaying one of these over the migrated schema, with any later revision that
+# rebuilds what it builds, has to leave that schema exactly as it found it.
 @pytest.mark.parametrize(
     "filename,table",
     [
@@ -273,6 +286,8 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "rom_files"),
         ("0164_player_count_unset.py", "roms"),
         ("0164_player_count_unset.py", "roms_facets"),
+        ("0165_arcadedb_metadata.py", "roms"),
+        ("0165_arcadedb_metadata.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -758,6 +773,8 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
             migration.upgrade()
             migration.upgrade()
             min_age_index.upgrade()
+            for later in _TRIGGERS_REBUILT_BY["0148_rom_age_limits.py"]:
+                _load_migration(later).upgrade()
 
         assert ages(connection, "roms", "id") == {rated.id: 16, unrated.id: None}
         assert ages(connection, "roms_facets", "rom_id") == {
@@ -811,6 +828,57 @@ def test_the_player_count_revision_reverses_and_replays(platform: Platform):
         for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
             assert counts(connection, table, key) == {unrated.id: None, duo.id: "2"}
         assert _roms_schema(connection) == before
+
+
+def test_the_arcadedb_revision_downgrades_its_rows_back_out_of_the_facets(
+    platform: Platform,
+):
+    """Rebuilding the chains fires no trigger, so the downgrade re-mirrors ADB rows."""
+    migration = _load_migration("0165_arcadedb_metadata.py")
+    rom = make_rom(platform, "Street Fighter II")
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "arcadedb_id": "sf2ce",
+            "arcadedb_metadata": {
+                "genres": ["Fighter / Versus"],
+                "franchises": ["Street Fighter"],
+                "player_count": "1-2",
+            },
+        },
+    )
+
+    def mirrored(connection: sa.Connection) -> tuple[object, object, set[str]]:
+        facets = connection.execute(
+            sa.text("SELECT genres, player_count FROM roms_facets WHERE rom_id = :id"),
+            {"id": rom.id},
+        ).one()
+        memberships = connection.execute(
+            sa.text("SELECT type FROM virtual_collection_roms WHERE rom_id = :id"),
+            {"id": rom.id},
+        ).scalars()
+        genres = facets.genres
+        return (
+            json.loads(genres) if isinstance(genres, str) else genres,
+            facets.player_count,
+            set(memberships),
+        )
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "roms")
+        assert mirrored(connection) == (
+            ["Fighter / Versus"],
+            "1-2",
+            {"genre", "franchise"},
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", "arcadedb_metadata")
+            assert mirrored(connection) == ([], None, set())
+
+            migration.upgrade()
+
+        assert _schema_of(connection, "roms") == before
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
@@ -1122,6 +1190,35 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
         expressions = _generation_expressions(connection)
         for column in STEAM_FED_COLUMNS:
             assert STEAM_METADATA_COLUMN in expressions[column]
+        assert sa.inspect(connection).has_table("roms_metadata")
+
+
+def test_the_roms_columns_helper_redefines_a_column_that_predates_arcadedb():
+    """0165 taught the metadata chains to read Arcade Database; an older table is rebuilt."""
+    with sync_engine.begin() as connection:
+        pg = is_postgresql(connection)
+        before = _schema_of(connection, "roms")
+        rebuild_generated_columns(
+            connection,
+            add=arcadedb_fed_columns(pg, with_arcadedb=False),
+            drop=[],
+            view_columns=ROMS_METADATA_VIEW_COLUMNS,
+        )
+        expressions = _generation_expressions(connection)
+        for column in ARCADEDB_FED_COLUMNS:
+            assert ARCADEDB_METADATA_COLUMN not in expressions[column]
+            assert column not in STEAM_FED_COLUMNS or (
+                STEAM_METADATA_COLUMN in expressions[column]
+            )
+        alters = _roms_alters(connection)
+
+        ensure_roms_columns(connection)
+
+        assert _schema_of(connection, "roms") == before
+        assert len(alters) == 1
+        expressions = _generation_expressions(connection)
+        for column in ARCADEDB_FED_COLUMNS:
+            assert ARCADEDB_METADATA_COLUMN in expressions[column]
         assert sa.inspect(connection).has_table("roms_metadata")
 
 

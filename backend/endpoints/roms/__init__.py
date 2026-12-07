@@ -102,6 +102,7 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.resources_handler import LOCAL_FILE_SCHEMES
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
@@ -155,6 +156,7 @@ from models.collection import (
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
@@ -340,6 +342,8 @@ class RomUpdateForm(BaseModel):
     """CSDb release ID."""
     steam_id: str | None = None
     """Steam app ID."""
+    arcadedb_id: str | None = Field(default=None, max_length=ARCADEDB_ID_MAX_LENGTH)
+    """Arcade Database id, a MAME romset's short name."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""
     raw_igdb_metadata: str | None = None
@@ -364,6 +368,8 @@ class RomUpdateForm(BaseModel):
     """Raw CSDb metadata, as a JSON string."""
     raw_steam_metadata: str | None = None
     """Raw Steam metadata, as a JSON string."""
+    raw_arcadedb_metadata: str | None = None
+    """Raw Arcade Database metadata, as a JSON string."""
     raw_manual_metadata: str | None = None
     """Raw manual metadata, as a JSON string."""
     name: str | None = None
@@ -1993,7 +1999,9 @@ async def create_physical_rom(
 
 
 # Ids the form takes as text; the scene archives also accept a production URL.
-_STRING_MATCH_ID_FIELDS: Final = frozenset({"flashpoint_id", "libretro_id"})
+_STRING_MATCH_ID_FIELDS: Final = frozenset(
+    {"flashpoint_id", "libretro_id", "arcadedb_id"}
+)
 _SCENE_MATCH_ID_FIELDS: Final = frozenset({"demozoo_id", "pouet_id", "csdb_id"})
 # The providers whose raw metadata the edit form can overwrite.
 _RAW_METADATA_FORM_KEYS: Final = tuple(
@@ -2079,6 +2087,10 @@ _MATCH_REFETCHES: Final = (
     ),
     _MatchRefetch(
         MetadataSource.HLTB, lambda _rom, i: meta_hltb_handler.get_rom_by_id(i)
+    ),
+    _MatchRefetch(
+        MetadataSource.ARCADEDB,
+        lambda _rom, i: meta_arcadedb_handler.get_rom_by_id(i),
     ),
 )
 

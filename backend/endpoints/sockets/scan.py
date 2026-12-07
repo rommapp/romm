@@ -55,6 +55,9 @@ from handler.metadata import (
     meta_hltb_handler,
     meta_launchbox_handler,
 )
+from handler.metadata.arcadedb_handler import (
+    is_media_pending as is_arcadedb_media_pending,
+)
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_PLATFORMS_DIR
 from handler.metadata.ss_handler import begin_scan as begin_ss_scan
 from handler.metadata.ss_handler import log_quota as log_ss_quota
@@ -642,6 +645,15 @@ async def _identify_rom(
             hydrated_rom = db_rom_handler.get_rom_simple(rom.id)
             if hydrated_rom is not None:
                 await emit_scanning_rom(audience, hydrated_rom, is_new=False)
+        if await is_arcadedb_media_pending(rom.id):
+            # Unchanged URLs fetch only the files that are missing on disk.
+            await download_rom_resources(
+                added_rom=rom,
+                previous_url_cover=rom.url_cover,
+                previous_url_manual=rom.url_manual,
+                previous_url_screenshots=rom.url_screenshots,
+                metadata_sources=[],
+            )
         return
 
     # Update properties that don't require metadata
