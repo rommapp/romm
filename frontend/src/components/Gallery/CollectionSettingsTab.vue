@@ -876,26 +876,28 @@ async function setVisibility(next: boolean) {
           </div>
         </div>
 
-        <PlatformSelect
-          v-model="criteriaForm.platform_ids"
-          :items="allPlatforms"
-          multiple
-          clearable
-          hide-details
-          prefix-label="stacked"
-          :placeholder="t('common.all-platforms')"
-        >
-          <template #prefix-label>
-            <RIcon icon="mdi-monitor" size="14" />
-            {{ t("common.platforms") }}
-          </template>
-        </PlatformSelect>
-        <RSegmentedControl
-          :model-value="criteriaForm.platforms_logic"
-          :items="logicItems.filter((item) => item.id !== 'all')"
-          size="small"
-          @update:model-value="(v) => (criteriaForm.platforms_logic = v)"
-        />
+        <div class="r-coll-set__multi-row">
+          <PlatformSelect
+            v-model="criteriaForm.platform_ids"
+            :items="allPlatforms"
+            multiple
+            clearable
+            hide-details
+            prefix-label="stacked"
+            :placeholder="t('common.all-platforms')"
+          >
+            <template #prefix-label>
+              <RIcon icon="mdi-monitor" size="14" />
+              {{ t("common.platforms") }}
+            </template>
+          </PlatformSelect>
+          <RSegmentedControl
+            :model-value="criteriaForm.platforms_logic"
+            :items="logicItems.filter((item) => item.id !== 'all')"
+            size="small"
+            @update:model-value="(v) => (criteriaForm.platforms_logic = v)"
+          />
+        </div>
 
         <div
           v-for="[key, logicKey, label, icon, items] in multiSections"
