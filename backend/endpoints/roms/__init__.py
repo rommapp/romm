@@ -156,6 +156,7 @@ from models.collection import (
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
@@ -341,7 +342,7 @@ class RomUpdateForm(BaseModel):
     """CSDb release ID."""
     steam_id: str | None = None
     """Steam app ID."""
-    arcadedb_id: str | None = None
+    arcadedb_id: str | None = Field(default=None, max_length=ARCADEDB_ID_MAX_LENGTH)
     """Arcade Database id, a MAME romset's short name."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""

@@ -44,6 +44,7 @@ from models.collection import Collection, SmartCollection
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     PINNED_MEDIA_KEY_MAX_LENGTH,
     PINNED_MEDIA_MAX_ITEMS,
     Rom,
@@ -3210,6 +3211,24 @@ class TestUpdateMetadataIDs:
         assert body["arcadedb_id"] == "sf2ce"
         assert body["arcadedb_metadata"]["emulation_status"] == "GOOD"
         get_rom_by_id_mock.assert_called_once_with("SF2CE")
+
+    @patch.object(
+        ArcadeDBHandler, "get_rom_by_id", return_value=ArcadeDBRom(arcadedb_id=None)
+    )
+    def test_update_rom_rejects_an_arcadedb_id_longer_than_the_column(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": "a" * (ARCADEDB_ID_MAX_LENGTH + 1)},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        get_rom_by_id_mock.assert_not_called()
 
     def test_update_rom_clears_the_arcadedb_match(
         self, client: TestClient, access_token: str, rom: Rom
