@@ -40,21 +40,21 @@ lint:
     - eslint@10.16.0
     - actionlint@1.7.12
     - bandit@1.9.4
-    - black@26.10.1
-    - checkov@3.4.11
+    - black@26.12.0
+    - checkov@3.4.14
     - git-diff-check
     - prose-check
     - isort@9.0.2
     - osv-scanner@2.7.1
-    - prettier@3.10.1:
+    - prettier@3.10.2:
         packages:
           - "@trivago/prettier-plugin-sort-imports@6.0.3"
-          - "@vue/compiler-sfc@3.5.46"
+          - "@vue/compiler-sfc@3.5.47"
     - ruff@0.17.6
-    - shellcheck@0.11.0
-    - shfmt@3.14.1
+    - shellcheck@0.12.0
+    - shfmt@3.15.0
     - taplo@0.10.0
-    - trivy@0.76.2
+    - trivy@0.77.0
     - trufflehog@3.100.1
     - yamllint@1.38.0
   ignore:
