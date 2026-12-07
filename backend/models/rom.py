@@ -236,17 +236,25 @@ def compute_search_titles(
 ) -> str:
     """Precompute `Rom.search_titles`: the folded name, filename, then each alias.
 
-    A title that would overflow `SEARCH_TITLES_MAX_LENGTH` is left out.
-
     Args:
         metadata: Each `ALTERNATIVE_NAME_SOURCES` column's value, by column name.
     """
     sep = SEARCH_TITLE_SEPARATOR
-    folded_name = fold_search_title(name or "")
+    # Folding can lengthen a title (Hangul splits into jamo), so the name and
+    # filename are cut to fit; an alias that doesn't fit is skipped.
+    folded_name = fold_search_title(name or "")[: SEARCH_TITLES_MAX_LENGTH - 2]
     value = sep + folded_name + sep
-    titles = [fs_name or "", *resolve_alternative_names(metadata)]
-    for title in dict.fromkeys(fold_search_title(title) for title in titles):
-        if not title or title == folded_name:
+    folded_fs_name = fold_search_title(fs_name or "")
+    if folded_fs_name and folded_fs_name != folded_name:
+        room = SEARCH_TITLES_MAX_LENGTH - len(value) - len(sep)
+        if room > 0:
+            folded_fs_name = folded_fs_name[:room]
+            value += folded_fs_name + sep
+    aliases = (
+        fold_search_title(title) for title in resolve_alternative_names(metadata)
+    )
+    for title in dict.fromkeys(aliases):
+        if not title or title in (folded_name, folded_fs_name):
             continue
         if len(value) + len(title) + len(sep) > SEARCH_TITLES_MAX_LENGTH:
             continue

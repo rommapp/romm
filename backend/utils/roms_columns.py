@@ -1,8 +1,7 @@
 """The `roms` columns the revisions from 0108 on add, in a single table copy.
 
 Every ALTER TABLE roms copies the table: a STORED generated column takes
-ALGORITHM=COPY on every engine, and before 0164 a FULLTEXT index ruled out an
-in-place add. With a JSON blob per provider on each row, that copy is minutes on a
+ALGORITHM=COPY on every engine. With a JSON blob per provider on each row, that copy is minutes on a
 scraped library, so the first revision to find a column missing adds them all,
 and its downgrade removes whatever a chain that stopped short still carries.
 

@@ -406,6 +406,22 @@ def test_search_titles_drop_aliases_past_the_length_cap():
     assert titles.endswith("\x1f")
 
 
+def test_search_titles_cut_a_name_that_folds_past_the_cap():
+    # Each Hangul syllable folds to 2 or 3 jamo.
+    titles = compute_search_titles("젤" * 300, {}, fs_name="zelda.zip")
+
+    assert len(titles) == SEARCH_TITLES_MAX_LENGTH
+    assert titles.startswith("\x1f") and titles.endswith("\x1f")
+
+
+def test_search_titles_cut_a_filename_to_the_room_left():
+    name = "n" * (SEARCH_TITLES_MAX_LENGTH - 10)
+
+    titles = compute_search_titles(name, {}, fs_name="Final Fantasy VII.zip")
+
+    assert titles == f"\x1f{name}\x1ffinal f\x1f"
+
+
 def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
     titles = compute_search_titles(
         "Name",

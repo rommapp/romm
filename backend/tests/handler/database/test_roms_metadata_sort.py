@@ -133,8 +133,16 @@ class TestMetadataSortQueryShape:
     @pytest.mark.parametrize(
         ("dialect", "order_dir", "expected"),
         [
-            (MARIADB_DIALECT, "asc", "roms.generated_player_count ASC, search_matches_"),
-            (MARIADB_DIALECT, "desc", "roms.generated_player_count DESC, search_matches_"),
+            (
+                MARIADB_DIALECT,
+                "asc",
+                "roms.generated_player_count ASC, search_matches_",
+            ),
+            (
+                MARIADB_DIALECT,
+                "desc",
+                "roms.generated_player_count DESC, search_matches_",
+            ),
             (
                 POSTGRESQL_DIALECT,
                 "asc",

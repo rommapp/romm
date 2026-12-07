@@ -1389,11 +1389,7 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     def _search_matches(self, search_term: str) -> Subquery:
-        """Every ROM the search matches, with its name sort key and search ranks.
-
-        Read off `idx_roms_search_titles` alone on MariaDB and MySQL, so a search
-        of any length never reads the wide rows of `roms`.
-        """
+        """Every ROM the search matches, with its sort key and ranks, read off `idx_roms_search_titles`."""
         terms = _search_terms(search_term)
         scan = aliased(Rom, name="search_scan")
         titles = scan.search_titles
