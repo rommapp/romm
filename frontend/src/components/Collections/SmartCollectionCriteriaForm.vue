@@ -296,13 +296,7 @@ function criteriaFromForm(): SmartFilterCriteria {
     selectedStatuses: f.selected_status,
     statusesLogic: f.statuses_logic,
   };
-  const next = buildSmartFilterCriteria(snapshot, {
-    currentPlatform: galleryRoms.currentPlatform,
-    currentCollectionId: galleryRoms.currentCollection?.id ?? null,
-    currentVirtualCollectionId:
-      galleryRoms.currentVirtualCollection?.id ?? null,
-    currentSmartCollectionId: galleryRoms.currentSmartCollection?.id ?? null,
-  });
+  const next = buildSmartFilterCriteria(snapshot);
   if (f.platform_ids.length) next.platform_ids = [...f.platform_ids];
   return next;
 }

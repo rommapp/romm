@@ -91,7 +91,7 @@ vi.mock("@/stores/galleryFilter", () => ({
 vi.mock("@/stores/galleryRoms", () => ({
   default: () => ({
     currentPlatform: null,
-    currentCollection: null,
+    currentCollection: { id: 11 },
     currentVirtualCollection: null,
     currentSmartCollection: null,
   }),

@@ -20,7 +20,6 @@ import {
 import collectionApi from "@/services/api/collection";
 import storeCollections from "@/stores/collections";
 import storeGalleryFilter from "@/stores/galleryFilter";
-import storeGalleryRoms from "@/stores/galleryRoms";
 import type { Events } from "@/types/emitter";
 import { errorMessage } from "@/utils/errorMessage";
 import {
@@ -47,7 +46,6 @@ const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
 const collectionsStore = storeCollections();
 const galleryFilter = storeGalleryFilter();
-const galleryRoms = storeGalleryRoms();
 const name = ref("");
 const description = ref("");
 const isPublic = ref(false);
@@ -118,13 +116,7 @@ const smartCriteria = computed<SmartFilterCriteria>(() => {
     selectedStatuses: galleryFilter.selectedStatuses,
     statusesLogic: galleryFilter.statusesLogic,
   };
-  return buildSmartFilterCriteria(snap, {
-    currentPlatform: galleryRoms.currentPlatform,
-    currentCollectionId: galleryRoms.currentCollection?.id ?? null,
-    currentVirtualCollectionId:
-      galleryRoms.currentVirtualCollection?.id ?? null,
-    currentSmartCollectionId: galleryRoms.currentSmartCollection?.id ?? null,
-  });
+  return buildSmartFilterCriteria(snap);
 });
 
 watch(
