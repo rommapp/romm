@@ -20,7 +20,7 @@ from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import FULL_PATH_HASH_LENGTH
+from models.rom import FULL_PATH_HASH_LENGTH, RomFacets
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
@@ -47,8 +47,7 @@ PRIMARY_REGION_LENGTH = 50
 FULL_PATH_HASH_COLUMN = "full_path_hash"
 RATING_COUNT_COLUMN = "generated_rating_count"
 PLAYER_COUNT_COLUMN = "generated_player_count"
-PLAYER_COUNT_INDEX = "idx_roms_generated_player_count"
-FACETS_TABLE = "roms_facets"
+FACETS_TABLE = RomFacets.__tablename__
 
 SAVE_TARGET_LAYOUT_COLUMN = "save_target_layout"
 SAVE_TARGET_LAYOUT_ENUM = "savetargetlayout"
@@ -182,7 +181,7 @@ ROMS_METADATA_VIEW_COLUMNS = [
     ("generated_age_ratings", "age_ratings"),
     ("generated_first_release_date", "first_release_date"),
     ("generated_average_rating", "average_rating"),
-    ("generated_player_count", "player_count"),
+    (PLAYER_COUNT_COLUMN, "player_count"),
     ("generated_publishers", "publishers"),
     ("generated_developers", "developers"),
     *TAG_COLUMNS,
@@ -430,7 +429,7 @@ def player_count_column(pg: bool, *, legacy: bool = False) -> GeneratedColumn:
     """The first count above one, or failing that the first count, or NULL if none.
 
     Args:
-        legacy: 0098's chain, which reads "1" when no source has a count.
+        legacy: Build 0098's chain, which reads "1" when no source has a count.
     """
     raw = [
         f"{src} ->> 'player_count'" if pg else _maria_text(src, "$.player_count")
@@ -677,7 +676,11 @@ def _generated_column_indexes(
         else [_index(f"idx_{TABLE}_{c}", [c], c) for c in INDEXED_GENERATED_COLUMNS]
     )
     indexes.append(
-        _index(PLAYER_COUNT_INDEX, [PLAYER_COUNT_COLUMN], PLAYER_COUNT_COLUMN)
+        _index(
+            f"idx_{TABLE}_{PLAYER_COUNT_COLUMN}",
+            [PLAYER_COUNT_COLUMN],
+            PLAYER_COUNT_COLUMN,
+        )
     )
     for column in SORTABLE_NULLABLE_ROM_COLUMNS:
         flag = rom_unset_flag_column(column)

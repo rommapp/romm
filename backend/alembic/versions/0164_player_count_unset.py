@@ -27,7 +27,7 @@ depends_on = None
 def upgrade() -> None:
     conn = op.get_bind()
     ensure_roms_columns(conn)
-    # Again here for a run that died between the rebuild and the refresh.
+    # Refreshed again in case a run died between the rebuild and the refresh.
     refresh_facet_player_counts(conn)
 
 
