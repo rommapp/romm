@@ -181,6 +181,8 @@ Optional services have no conditional mechanism in `s6-rc`: they start, check th
 
 Running with a read-only root filesystem requires `/run` to be mounted **exec**, since s6 executes its generated stage scripts from there.
 
+s6 must be PID 1, so the container can't run under `--init` (`init: true` in Compose). A non-root user under `no-new-privileges` boots in s6's single-uid mode, because the image ships `/run` world-writable. Dropping every capability without `no-new-privileges` stops `s6-overlay-suexec`, which is setuid root, at boot, so set both.
+
 ### Startup Sequence
 
 ```text
@@ -248,9 +250,16 @@ HTTP Request
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so
 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB and PostgreSQL, and the migration suite
-additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
-default. MySQL has no CI coverage.
+CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration
+suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
+default.
+
+Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
+indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
+replaces Alembic's MySQL implementation with one that checks the catalog instead.
+MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
+`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
+updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
@@ -588,6 +597,8 @@ Client  ←──Socket.IO──→  FastAPI (python-socketio)  ←──Redis P
 ### Scan Progress (`/ws`)
 
 A scan emits `scan:update_stats` with its counts after each platform or rom, `scan:log` for log lines, and `scan:stop` when it completes or is cancelled.
+
+Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re-reads every enabled user's visibility before each platform. `scan:scanning_platform` and `scan:scanning_rom` reach only the users who can see that platform or rom. The `scan:scanning_rom` sent before a rom's metadata lookup skips users with an age rule while its age rating is unknown; they get the event sent after identification instead. The counts in `scan:update_stats` and `scan:done`, and the reason in `scan:done_ko`, reach only users with nothing hidden; the others get null counts and a generic reason.
 
 ### Notifications (`/ws`)
 

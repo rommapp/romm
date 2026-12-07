@@ -35,6 +35,7 @@ from utils.database import (
     is_binlog_trigger_privilege_error,
     is_mariadb,
     is_mysql,
+    is_mysql_server,
     probe_trigger_name,
     release_day_ranges,
     trigger_ddl_is_blocked,
@@ -304,3 +305,22 @@ def test_get_db_url_picks_the_driver(driver: str, drivername: str) -> None:
 def test_get_db_url_exits_on_a_bad_environment(name: str, value: str) -> None:
     with patch(f"utils.database.{name}", value), pytest.raises(SystemExit):
         get_db_url()
+
+
+@pytest.mark.parametrize(
+    ("dialect", "expected"),
+    [
+        (mysql.dialect(), True),
+        (MariaDBDialect(), False),
+        (postgresql.dialect(), False),
+    ],
+)
+def test_is_mysql_server(dialect: sa.Dialect, expected: bool) -> None:
+    assert is_mysql_server(dialect) is expected
+
+
+def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
+    dialect = mysql.dialect()
+    dialect.is_mariadb = True
+
+    assert not is_mysql_server(dialect)

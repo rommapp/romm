@@ -2,6 +2,7 @@ import hashlib
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,6 +20,7 @@ from config.config_manager import config_manager as cm
 from handler.database import db_rom_handler, db_snapshot_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.rom_files import refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
@@ -55,7 +57,9 @@ def converted(mocker) -> list[tuple[str, Path]]:
     """Fake rom-converto: each conversion writes a small output and is recorded."""
     calls: list[tuple[str, Path]] = []
 
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         calls.append((src.name, out))
         out.write_bytes(b"c")
 
@@ -163,6 +167,19 @@ async def test_a_single_file_rom_is_replaced_and_keeps_its_id(
     assert after.fs_name == "game.chd"
     assert after.fs_extension == "chd"
     assert [f.file_name for f in after.files] == ["game.chd"]
+
+
+async def test_a_conversion_runs_from_the_platform_firmware_dir(
+    library: Path, admin_user: User, converto, converted
+):
+    psp = make_platform("psp", fs_slug="sony-psp")
+    _rom(library, admin_user, psp, {"game.iso": b"x" * 100})
+
+    await _run()
+
+    await_args = cast(AsyncMock, rom_converto_service.convert).await_args
+    assert await_args is not None
+    assert await_args.kwargs["firmware_dir"] == platform_firmware_dir("sony-psp")
 
 
 async def test_a_cue_folder_becomes_one_chd_and_its_playlist_follows(
@@ -330,7 +347,9 @@ async def test_an_output_appearing_during_conversion_is_never_overwritten(
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     theirs = library / rom.fs_path / "game.chd"
 
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         theirs.write_bytes(b"theirs")
         out.write_bytes(b"c")
 
@@ -505,7 +524,9 @@ async def test_a_push_into_a_converted_games_channel_is_accepted(
 async def test_each_disc_and_playlist_channel_follows_its_own_file(
     library: Path, admin_user: User, converto, converted, mocker
 ):
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         out.write_bytes(src.name.encode())
 
     mocker.patch.object(rom_converto_service, "convert", AsyncMock(side_effect=convert))
@@ -623,7 +644,9 @@ def _discs(library: Path, admin_user: User) -> Rom:
 def _distinct_outputs(mocker, fail: str | None = None) -> None:
     """Fake rom-converto writing each output from its source's name, failing on `fail`."""
 
-    def convert(operation, src: Path, out: Path) -> None:
+    def convert(
+        operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         if src.name == fail:
             raise RomConvertoOperationError("boom")
         out.write_bytes(src.name.encode())

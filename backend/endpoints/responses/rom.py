@@ -369,7 +369,7 @@ class RomMetadataSchema(BaseModel):
     developers: list[str]
     game_modes: list[str]
     age_ratings: list[str]
-    player_count: str
+    player_count: str | None
     first_release_date: int | None
     """The first release date, as a Unix timestamp in milliseconds."""
     average_rating: float | None

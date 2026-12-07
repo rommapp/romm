@@ -95,7 +95,9 @@ async def add_firmware(
         uploads.append((file, file_name))
 
     uploaded_firmware = []
-    firmware_path = fs_firmware_handler.get_firmware_fs_structure(db_platform.fs_slug)
+    firmware_path = fs_firmware_handler.get_firmware_fs_structure(
+        db_platform.fs_slug, db_platform.slug
+    )
 
     for file, file_name in uploads:
         log.info(
@@ -129,6 +131,7 @@ async def add_firmware(
             db_firmware_handler.update_firmware(
                 db_firmware.id,
                 {
+                    "file_path": scanned_firmware.file_path,
                     "file_size_bytes": scanned_firmware.file_size_bytes,
                     "is_verified": is_verified,
                 },

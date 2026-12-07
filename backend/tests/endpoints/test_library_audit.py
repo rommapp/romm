@@ -7,6 +7,7 @@ from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer
 
 from config.config_manager import config_manager as cm
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_rom_handler,
@@ -27,7 +28,8 @@ def _collection(user: User, *, favorite: bool = False) -> Collection:
             is_public=False,
             is_favorite=favorite,
             user_id=user.id,
-        )
+        ),
+        visibility=UNRESTRICTED,
     )
 
 
@@ -212,7 +214,9 @@ class TestCollections:
     ):
         collection = _collection(admin_user)
         if method == "post":
-            db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+            db_collection_handler.add_roms_to_collection(
+                collection.id, [rom.id], visibility=UNRESTRICTED
+            )
 
         client.request(
             method.upper(),

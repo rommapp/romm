@@ -18,9 +18,9 @@ class BaseCollectionSchema(BaseModel):
     path_cover_small: str | None
     path_cover_large: str | None
     path_covers_small: list[str]
-    """The small covers of the roms in the collection, used to build a collage when `path_cover_small` is empty."""
+    """The small covers of a few of the collection's roms, used to build a collage when `path_cover_small` is empty."""
     path_covers_large: list[str]
-    """The large covers of the roms in the collection, used to build a collage when `path_cover_large` is empty."""
+    """The large covers of a few of the collection's roms, used to build a collage when `path_cover_large` is empty."""
     is_public: bool = False
     is_favorite: bool = False
     is_virtual: bool = False

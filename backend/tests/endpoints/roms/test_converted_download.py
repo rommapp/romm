@@ -11,7 +11,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from adapters.services.rom_converto import resolve_operation
-from config.config_manager import ConvertoConfig
+from config.config_manager import Config, ConvertoConfig
 from models.rom import Rom
 from utils import conversion_cache
 from utils.conversion_cache import FAILED_FILE, RETRY_AFTER_SECONDS, SERVED_FILE
@@ -27,7 +27,7 @@ def conversion(tmp_path: Path, mocker):
     converto = ConvertoConfig(download_conversion_enabled=True)
     mocker.patch(
         "utils.conversion_cache.cm.get_config",
-        return_value=SimpleNamespace(CONVERTO=converto),
+        return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=converto),
     )
     mocker.patch(
         "utils.conversion_cache.rom_converto_service.is_enabled",

@@ -30,6 +30,7 @@ from exceptions.endpoint_exceptions import (
 from handler.audit_handler import AuditTarget, changed_fields, record
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_rom_visibility_filter
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.rom_filters import RomFilterParams
 from handler.filesystem import fs_resource_handler
@@ -137,7 +138,9 @@ def _check_criteria_collection(
     collection_id = _criteria_collection_id(criteria)
     if not collection_id or collection_id == kept_id:
         return
-    collection = db_collection_handler.get_collection(collection_id)
+    collection = db_collection_handler.get_collection(
+        collection_id, visibility=UNRESTRICTED
+    )
     if not collection or (collection.user_id != user_id and not collection.is_public):
         raise CollectionNotFoundInDatabaseException(collection_id)
 
@@ -235,13 +238,15 @@ async def add_collection(
     }
 
     db_collection = db_collection_handler.get_collection_by_name(
-        cleaned_data["name"], request.user.id
+        cleaned_data["name"], request.user.id, visibility=UNRESTRICTED
     )
 
     if db_collection:
         raise CollectionAlreadyExistsException(cleaned_data["name"])
 
-    _added_collection = db_collection_handler.add_collection(Collection(**cleaned_data))
+    _added_collection = db_collection_handler.add_collection(
+        Collection(**cleaned_data), visibility=UNRESTRICTED
+    )
 
     try:
         if artwork is not None and artwork.filename is not None:
@@ -275,6 +280,7 @@ async def add_collection(
             "path_cover_s": path_cover_s,
             "path_cover_l": path_cover_l,
         },
+        visibility=get_rom_visibility_filter(request),
     )
 
     _record_collection(request, AuditAction.COLLECTION_CREATE, created_collection)
@@ -351,11 +357,13 @@ def get_collections(
 ) -> list[CollectionSchema]:
     """List the caller's collections and other users' public collections."""
 
-    collections = db_collection_handler.get_collections(updated_after=updated_after)
-
-    return _hide_collection_roms(
-        CollectionSchema.for_user(request.user.id, collections), request
+    collections = db_collection_handler.get_collections(
+        updated_after=updated_after,
+        user_id=request.user.id,
+        visibility=get_rom_visibility_filter(request),
     )
+
+    return CollectionSchema.for_user(request.user.id, collections)
 
 
 @protected_route(router.get, "/identifiers", [Scope.COLLECTIONS_READ])
@@ -458,11 +466,15 @@ def get_smart_collection_identifiers(
 def get_collection(request: Request, id: CollectionIdPath) -> CollectionSchema:
     """Get one of the caller's collections, or another user's public collection."""
 
-    collection = _visible_or_404(request, db_collection_handler.get_collection(id), id)
-
-    return _hide_single_collection_roms(
-        CollectionSchema.model_validate(collection), request
+    collection = _visible_or_404(
+        request,
+        db_collection_handler.get_collection(
+            id, visibility=get_rom_visibility_filter(request)
+        ),
+        id,
     )
+
+    return CollectionSchema.model_validate(collection)
 
 
 @protected_route(
@@ -547,11 +559,16 @@ async def update_collection(
     url_cover: str | None = Form(default=None, description="Updated remote cover URL."),
 ) -> CollectionSchema:
     """Update one of the caller's collections and replace its roms with `rom_ids`, leaving the roms the caller cannot see as they are."""
-    collection = _owned_or_error(request, db_collection_handler.get_collection(id), id)
+    visibility = get_rom_visibility_filter(request)
+    collection = _owned_or_error(
+        request, db_collection_handler.get_collection(id, visibility=visibility), id
+    )
     reject_local_file_url("url_cover", url_cover, collection.url_cover)
 
     if name is not None:
-        namesake = db_collection_handler.get_collection_by_name(name, request.user.id)
+        namesake = db_collection_handler.get_collection_by_name(
+            name, request.user.id, visibility=UNRESTRICTED
+        )
         if namesake and namesake.id != collection.id:
             raise CollectionAlreadyExistsException(name)
 
@@ -563,10 +580,10 @@ async def update_collection(
             detail="Invalid list for rom_ids field in update collection",
         ) from e
     # The caller can't add roms hidden from them, nor drop members they can't see.
-    hidden = _hidden_rom_ids(request, [*parsed_rom_ids, *collection.rom_ids])
-    parsed_rom_ids = [rid for rid in parsed_rom_ids if rid not in hidden] + sorted(
-        hidden & set(collection.rom_ids)
-    )
+    hidden = _hidden_rom_ids(request, parsed_rom_ids)
+    parsed_rom_ids = [
+        rid for rid in parsed_rom_ids if rid not in hidden
+    ] + collection.hidden_rom_ids
 
     cleaned_data = {
         "name": name if name is not None else collection.name,
@@ -626,7 +643,7 @@ async def update_collection(
                     raise HTTPException(status_code=400, detail=str(e)) from e
 
     updated_collection = db_collection_handler.update_collection(
-        id, cleaned_data, parsed_rom_ids
+        id, cleaned_data, parsed_rom_ids, visibility=visibility
     )
     changed = changed_fields(
         collection, cleaned_data, ("name", "description", "is_public")
@@ -657,9 +674,7 @@ async def update_collection(
             },
         )
 
-    return _hide_single_collection_roms(
-        CollectionSchema.model_validate(updated_collection), request
-    )
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -680,17 +695,17 @@ def update_collection_visibility(
     ],
 ) -> CollectionSchema:
     """Share or unshare a collection (owner only), leaving its games and cover."""
-    collection = _owned_or_error(request, db_collection_handler.get_collection(id), id)
+    collection = _owned_or_error(
+        request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
+    )
 
     updated_collection = db_collection_handler.update_collection(
-        id, {"is_public": is_public}
+        id, {"is_public": is_public}, visibility=get_rom_visibility_filter(request)
     )
     if collection.is_public != is_public:
         refresh_scoped_smart_collections(id)
 
-    return _hide_single_collection_roms(
-        CollectionSchema.model_validate(updated_collection), request
-    )
+    return CollectionSchema.model_validate(updated_collection)
 
 
 class CollectionRomsPayload(BaseModel):
@@ -712,12 +727,17 @@ async def add_roms_to_collection(
     payload: CollectionRomsPayload,
 ) -> CollectionSchema:
     """Add roms to one of the caller's collections in one step, keeping the roms it already holds."""
-    collection = _owned_or_error(request, db_collection_handler.get_collection(id), id)
+    visibility = get_rom_visibility_filter(request)
+    collection = _owned_or_error(
+        request, db_collection_handler.get_collection(id, visibility=visibility), id
+    )
 
     hidden = _hidden_rom_ids(request, payload.rom_ids)
     rom_ids = [rid for rid in payload.rom_ids if rid not in hidden]
     before = set(collection.rom_ids)
-    updated_collection = db_collection_handler.add_roms_to_collection(id, rom_ids)
+    updated_collection = db_collection_handler.add_roms_to_collection(
+        id, rom_ids, visibility=visibility
+    )
     refresh_affected_smart_collections(rom_ids, membership_only=True)
     if added := sorted(set(updated_collection.rom_ids) - before):
         _record_collection(
@@ -726,9 +746,7 @@ async def add_roms_to_collection(
             collection,
             {"count": len(added), "rom_ids": added},
         )
-    return _hide_single_collection_roms(
-        CollectionSchema.model_validate(updated_collection), request
-    )
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -746,13 +764,18 @@ async def remove_roms_from_collection(
     payload: CollectionRomsPayload,
 ) -> CollectionSchema:
     """Remove roms from one of the caller's collections in one step, keeping the other roms it holds."""
-    collection = _owned_or_error(request, db_collection_handler.get_collection(id), id)
+    visibility = get_rom_visibility_filter(request)
+    collection = _owned_or_error(
+        request, db_collection_handler.get_collection(id, visibility=visibility), id
+    )
 
     # Members hidden from the caller stay, as in update_collection.
     hidden = _hidden_rom_ids(request, payload.rom_ids)
     rom_ids = [rid for rid in payload.rom_ids if rid not in hidden]
     before = set(collection.rom_ids)
-    updated_collection = db_collection_handler.remove_roms_from_collection(id, rom_ids)
+    updated_collection = db_collection_handler.remove_roms_from_collection(
+        id, rom_ids, visibility=visibility
+    )
     refresh_affected_smart_collections(rom_ids, membership_only=True)
     if removed := sorted(before - set(updated_collection.rom_ids)):
         _record_collection(
@@ -761,9 +784,7 @@ async def remove_roms_from_collection(
             collection,
             {"count": len(removed), "rom_ids": removed},
         )
-    return _hide_single_collection_roms(
-        CollectionSchema.model_validate(updated_collection), request
-    )
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -887,7 +908,9 @@ async def delete_collection(
     id: Annotated[int, PathVar(description="The ID of the collection.", ge=1)],
 ) -> None:
     """Delete a collection by ID."""
-    collection = _owned_or_error(request, db_collection_handler.get_collection(id), id)
+    collection = _owned_or_error(
+        request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
+    )
 
     log.info(f"Deleting {hl(collection.name, color=BLUE)} from database")
     db_collection_handler.delete_collection(id)

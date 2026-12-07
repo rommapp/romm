@@ -30,7 +30,8 @@ jobs:
           if [[ -n "$number" ]]; then
             gh issue comment "$number" --body "Failed again: ${RUN_URL}"
           else
-            gh issue create --title "$title" --body "$(
+            # The REST call sets the issue type, which older gh releases on the runner can't.
+            gh api "repos/${GH_REPO}/issues" -f title="$title" -f type=Maintenance -f body="$(
               printf 'The scheduled run of **%s** failed: %s\n\nLater failures are added here as comments. Close this once it passes again.' "$WORKFLOW" "$RUN_URL"
-            )"
+            )" --jq .html_url
           fi

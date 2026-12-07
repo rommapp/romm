@@ -65,8 +65,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("play_sessions") as batch_op:
-        batch_op.drop_index("uq_play_session_identity")
-        batch_op.drop_index(batch_op.f("ix_play_sessions_user_time"))
-        batch_op.drop_index(batch_op.f("ix_play_sessions_user_rom"))
+    # Dropping the table takes its indexes along. Dropping them first fails on
+    # MariaDB and MySQL, since the last one is needed by the user_id foreign key.
     op.drop_table("play_sessions")

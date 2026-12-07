@@ -17,9 +17,11 @@ from adapters.services.rom_converto import (
     RomConvertoOperationError,
     RomConvertoTimeoutError,
     resolve_operation,
+    rom_converto_service,
 )
 from config import ROM_CONVERTO_CACHE_PATH
-from config.config_manager import ConvertoConfig
+from config.config_manager import Config, ConvertoConfig
+from handler.filesystem.firmware_handler import platform_firmware_dir
 from models.rom import Rom, RomFile
 from utils import conversion_cache
 from utils.conversion_cache import (
@@ -88,7 +90,7 @@ def converto(mocker) -> ConvertoConfig:
     config = ConvertoConfig()
     mocker.patch(
         "utils.conversion_cache.cm.get_config",
-        return_value=SimpleNamespace(CONVERTO=config),
+        return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=config),
     )
     return config
 
@@ -104,7 +106,7 @@ def convert_outputs(mocker) -> list[Path]:
     """Fake the adapter: write each requested output and record its path."""
     outputs: list[Path] = []
 
-    async def convert(operation, src, out) -> None:
+    async def convert(operation, src, out, firmware_dir=None) -> None:
         outputs.append(out)
         out.write_bytes(b"converted")
 
@@ -240,7 +242,7 @@ class TestGetOrConvert:
         os.utime(newer, (now - 200, now - 200))
         f = _rom_file(file_size_bytes=10)
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             out.write_bytes(b"converted" * 6)
 
         mocker.patch(
@@ -293,7 +295,7 @@ class TestGetOrConvert:
         started = asyncio.Event()
         release = asyncio.Event()
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             started.set()
             await release.wait()
             out.write_bytes(b"converted")
@@ -322,7 +324,7 @@ class TestGetOrConvert:
         started = asyncio.Event()
         release = asyncio.Event()
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             started.set()
             await release.wait()
             out.write_bytes(b"x" * 100)
@@ -406,7 +408,7 @@ class TestGetOrConvert:
         final = _final_path(f)
         marker = final.parent / FAILED_FILE
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             if writes_partial:
                 out.write_bytes(b"partial")
                 out.with_name(f".{out.name}.ABCDEF.tmp").write_bytes(b"scratch")
@@ -425,7 +427,7 @@ class TestGetOrConvert:
         os.utime(marker, (expired, expired))
         assert conversion_cache.cleanup_stale_conversions() == 1
 
-        async def succeed(op, src, out) -> None:
+        async def succeed(op, src, out, firmware_dir=None) -> None:
             out.write_bytes(b"converted")
 
         convert_mock.side_effect = succeed
@@ -449,7 +451,7 @@ class TestGetOrConvert:
         final = _final_path(f)
         failed = False
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             nonlocal failed
             if not failed and stage in ("convert-os-error", "missing-binary"):
                 failed = True
@@ -491,7 +493,7 @@ class TestGetOrConvert:
         final = _final_path(f)
         started = asyncio.Event()
 
-        async def convert(op, src, out) -> None:
+        async def convert(op, src, out, firmware_dir=None) -> None:
             out.write_bytes(b"partial")
             out.with_name(f".{out.name}.ABCDEF.tmp").write_bytes(b"scratch")
             out.with_suffix(".bin").write_bytes(b"data")
@@ -510,6 +512,58 @@ class TestGetOrConvert:
 
         assert not final.exists()
         assert list(final.parent.iterdir()) == []
+
+    async def test_a_conversion_runs_from_the_firmware_dir(
+        self, cache_root, convert_outputs, tmp_path
+    ):
+        firmware_dir = tmp_path / "bios"
+        f = _rom_file()
+
+        converted = await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir)
+
+        assert converted == _final_path(f)
+        await_args = cast(AsyncMock, rom_converto_service.convert).await_args
+        assert await_args is not None
+        assert await_args.kwargs["firmware_dir"] == firmware_dir
+
+    @pytest.mark.parametrize("key_file", ["seeddb.bin", "aes_keys.txt"])
+    async def test_a_firmware_change_retries_a_failed_conversion(
+        self, cache_root, mocker, tmp_path, key_file
+    ):
+        firmware_dir = tmp_path / "bios"
+        firmware_dir.mkdir()
+        (firmware_dir / "aes_keys.txt").write_bytes(b"old keys")
+        f = _rom_file()
+        final = _final_path(f)
+        marker = final.parent / FAILED_FILE
+        convert_mock = mocker.patch(
+            "utils.conversion_cache.rom_converto_service.convert",
+            side_effect=RomConvertoOperationError("missing keys"),
+        )
+
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) is None
+        )
+        failed_at = time.time() - 10
+        for path in (*firmware_dir.iterdir(), firmware_dir):
+            os.utime(path, (failed_at - 5, failed_at - 5))
+        os.utime(marker, (failed_at, failed_at))
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) is None
+        )
+        convert_mock.assert_awaited_once()
+
+        # A new file changes the folder's mtime; a rewritten one changes only its own.
+        (firmware_dir / key_file).write_bytes(b"new keys")
+
+        async def succeed(op, src, out, firmware_dir=None) -> None:
+            out.write_bytes(b"converted")
+
+        convert_mock.side_effect = succeed
+        assert (
+            await get_or_convert(1, f, "psp", "chd", firmware_dir=firmware_dir) == final
+        )
+        assert not marker.exists()
 
 
 class TestOfferedDownloadFormats:
@@ -929,7 +983,9 @@ class TestResolveFormatDownload:
 
     @staticmethod
     def _rom() -> Rom:
-        return cast(Rom, SimpleNamespace(id=1, platform_slug="psp"))
+        return cast(
+            Rom, SimpleNamespace(id=1, platform_slug="psp", platform_fs_slug="psp")
+        )
 
     async def test_a_listed_stored_format_wins_over_a_cached_copy(self, cache_root):
         f = _rom_file()
@@ -1009,7 +1065,7 @@ class TestResolveFormatDownload:
     async def test_falls_back_to_a_later_format_when_a_conversion_fails(
         self, cache_root, mocker
     ):
-        async def convert(operation, src, out) -> None:
+        async def convert(operation, src, out, firmware_dir=None) -> None:
             if out.suffix == ".cso":
                 raise RomConvertoOperationError("bad image")
             out.write_bytes(b"converted")
@@ -1049,11 +1105,11 @@ class TestResolveFormatDownload:
         f = _rom_file()
         final = _final_path(f)
 
-        async def convert(operation, src, out) -> None:
+        async def convert(operation, src, out, firmware_dir=None) -> None:
             out.write_bytes(b"converted")
 
-        async def convert_then_serve(*args) -> Path | None:
-            converted = await get_or_convert(*args)
+        async def convert_then_serve(*args, **kwargs) -> Path | None:
+            converted = await get_or_convert(*args, **kwargs)
             stack.enter_context(_held_lock(final.parent, shared=True))
             return converted
 
@@ -1081,3 +1137,19 @@ class TestResolveFormatDownload:
 
         assert resolution.outcome == FormatOutcome.PENDING
         assert convert_outputs == []
+
+    async def test_a_conversion_runs_from_the_rom_platform_firmware_dir(
+        self, cache_root, convert_outputs
+    ):
+        rom = cast(
+            Rom,
+            SimpleNamespace(id=1, platform_slug="psp", platform_fs_slug="sony-psp"),
+        )
+
+        await resolve_format_download(
+            rom, _rom_file(), ("chd",), allowed=True, start=True, touch=True
+        )
+
+        await_args = cast(AsyncMock, rom_converto_service.convert).await_args
+        assert await_args is not None
+        assert await_args.kwargs["firmware_dir"] == platform_firmware_dir("sony-psp")

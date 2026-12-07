@@ -83,6 +83,7 @@ from handler.auth.dependencies import (
     visible_platform_or_404,
     visible_rom_or_404,
 )
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
@@ -1044,7 +1045,9 @@ def _bulk_download_target(
         )
     collection: Collection | SmartCollection | None
     if collection_id:
-        collection = db_collection_handler.get_collection(collection_id)
+        collection = db_collection_handler.get_collection(
+            collection_id, visibility=UNRESTRICTED
+        )
     elif smart_collection_id:
         collection = db_collection_handler.get_smart_collection(smart_collection_id)
     else:

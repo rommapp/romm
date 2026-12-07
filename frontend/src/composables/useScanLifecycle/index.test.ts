@@ -159,6 +159,22 @@ describe("installScanLifecycle", () => {
     expect(scanning.scanStats.scanned_roms).toBe(12);
   });
 
+  it("keeps null counts and still ends the scan for a user with hidden entries", () => {
+    install();
+    const scanning = storeScanning();
+    const hidden = Object.fromEntries(
+      Object.keys(makeStats()).map((key) => [key, null]),
+    );
+
+    fire("scan:update_stats", hidden);
+    expect(scanning.scanning).toBe(true);
+    expect(scanning.scanStats.scanned_roms).toBeNull();
+
+    fire("scan:done", hidden);
+    expect(scanning.scanning).toBe(false);
+    expect(scanning.scanStats.total_roms).toBeNull();
+  });
+
   it.each([
     ["scan:done", makeStats()],
     ["scan:done_ko", "disk gone"],
