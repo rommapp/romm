@@ -71,6 +71,7 @@ from handler.redis_handler import (
     scan_queue,
 )
 from handler.rom_files import loaded_rom_files, refresh_rom_files
+from handler.scan.audience import ScanAudience
 from handler.scan.merge import fs_rom_file_attrs
 from handler.scan.reassociation import (
     find_missing_rom,
@@ -99,7 +100,7 @@ from handler.scan_jobs import (
     get_running_scan_job,
     get_scheduled_scan_jobs,
 )
-from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
+from handler.socket_handler import socket_handler
 from logger.formatter import BLUE, LIGHTYELLOW
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -170,9 +171,7 @@ def report_scan_failure(
     started_by_user_id = (get_job_kwargs(job) or {}).get("started_by_user_id")
 
     async def report() -> None:
-        await _get_socket_manager().emit(
-            "scan:done_ko", reason, room=AUTHENTICATED_ROOM
-        )
+        await ScanAudience.load(_get_socket_manager()).emit_all("scan:done_ko", reason)
         await notify_scan_end(started_by_user_id, reason)
 
     record(
@@ -210,6 +209,9 @@ def _scan_in_flight_message(running: Job | None, queued: list[Job]) -> str:
 # a publish. Coalescing keeps that cost off the per-rom path.
 SCAN_STATS_PUBLISH_INTERVAL = 0.25
 
+# The failure reason sent to users with hidden entries, in place of the real one.
+_SCAN_FAILED_REDACTED: Final = "it stopped on an error"
+
 
 @dataclass
 class ScanStats:
@@ -233,9 +235,7 @@ class ScanStats:
         # None until the first report, so a scan never coalesces away its first.
         self._published_at: float | None = None
 
-    async def _publish(
-        self, socket_manager: socketio.AsyncRedisManager, *, force: bool
-    ) -> None:
+    async def _publish(self, audience: ScanAudience, *, force: bool) -> None:
         """Tell the clients where the scan is. The caller holds the lock."""
         now = time.monotonic()
         if (
@@ -250,11 +250,9 @@ class ScanStats:
         self._published_at = now
         stats = self.to_dict()
         update_job_meta({"scan_stats": stats})
-        await socket_manager.emit("scan:update_stats", stats, room=AUTHENTICATED_ROOM)
+        await audience.emit_stats("scan:update_stats", stats)
 
-    async def update(
-        self, socket_manager: socketio.AsyncRedisManager, **kwargs: int
-    ) -> None:
+    async def update(self, audience: ScanAudience, **kwargs: int) -> None:
         async with self._lock:
             for key, value in kwargs.items():
                 if hasattr(self, key):
@@ -262,24 +260,22 @@ class ScanStats:
 
             # Totals and platform counts land at phase boundaries, rarely enough
             # to report as they happen.
-            await self._publish(socket_manager, force=True)
+            await self._publish(audience, force=True)
 
-    async def increment(
-        self, socket_manager: socketio.AsyncRedisManager, **kwargs: int
-    ) -> None:
+    async def increment(self, audience: ScanAudience, **kwargs: int) -> None:
         async with self._lock:
             for key, value in kwargs.items():
                 if hasattr(self, key):
                     current_value = getattr(self, key)
                     setattr(self, key, current_value + value)
 
-            await self._publish(socket_manager, force=False)
+            await self._publish(audience, force=False)
 
-    async def flush(self, socket_manager: socketio.AsyncRedisManager) -> None:
+    async def flush(self, audience: ScanAudience) -> None:
         """Publish counters a coalesced increment left unreported."""
         async with self._lock:
             if self._unpublished:
-                await self._publish(socket_manager, force=True)
+                await self._publish(audience, force=True)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -612,7 +608,7 @@ async def _identify_rom(
     roms_ids: list[int],
     metadata_sources: list[str],
     launchbox_remote_enabled: bool,
-    socket_manager: socketio.AsyncRedisManager,
+    audience: ScanAudience,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
     cnfg: Config | None = None,
@@ -630,7 +626,7 @@ async def _identify_rom(
     if rom is not None and scan_type == ScanType.QUICK:
         refreshed = await refresh_rom_files(rom, cnfg)
         await scan_stats.increment(
-            socket_manager=socket_manager,
+            audience=audience,
             scanned_roms=1,
             updated_roms=1 if refreshed.changed else 0,
             new_files=refreshed.new_files,
@@ -643,7 +639,7 @@ async def _identify_rom(
             )
             hydrated_rom = db_rom_handler.get_rom_simple(rom.id)
             if hydrated_rom is not None:
-                await emit_scanning_rom(socket_manager, hydrated_rom, is_new=False)
+                await emit_scanning_rom(audience, hydrated_rom, is_new=False)
         return
 
     # Update properties that don't require metadata
@@ -798,12 +794,12 @@ async def _identify_rom(
         metadata_sources=metadata_sources,
         newly_added=newly_added,
         launchbox_remote_enabled=launchbox_remote_enabled,
-        socket_manager=socket_manager,
+        audience=audience,
         scanned_files=scanned_files,
     )
 
     await scan_stats.increment(
-        socket_manager=socket_manager,
+        audience=audience,
         scanned_roms=1,
         new_roms=1 if newly_added else 0,
         identified_roms=1 if scanned_rom.is_identified else 0,
@@ -814,7 +810,7 @@ async def _identify_rom(
 
     if _added_rom.is_identified:
         await emit_scanning_rom(
-            socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+            audience, _added_rom, is_new=newly_added, files=scanned_files
         )
 
     if should_update_files:
@@ -845,7 +841,7 @@ async def _identify_rom(
     )
 
     await emit_scanning_rom(
-        socket_manager, _added_rom, is_new=newly_added, files=scanned_files
+        audience, _added_rom, is_new=newly_added, files=scanned_files
     )
 
 
@@ -856,7 +852,7 @@ async def _scan_selected_roms(
     roms_ids: list[int],
     metadata_sources: list[str],
     launchbox_remote_enabled: bool,
-    socket_manager: socketio.AsyncRedisManager,
+    audience: ScanAudience,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
 ) -> ScanStats:
@@ -878,7 +874,7 @@ async def _scan_selected_roms(
         )
 
     await scan_stats.increment(
-        socket_manager=socket_manager,
+        audience=audience,
         scanned_platforms=1,
         identified_platforms=1 if platform.is_identified else 0,
     )
@@ -899,9 +895,7 @@ async def _scan_selected_roms(
                     "filesystem, skipping"
                 )
                 db_rom_handler.update_rom(rom.id, {"missing_from_fs": True})
-                await scan_stats.increment(
-                    socket_manager=socket_manager, scanned_roms=1
-                )
+                await scan_stats.increment(audience=audience, scanned_roms=1)
                 return
 
             await _identify_rom(
@@ -912,7 +906,7 @@ async def _scan_selected_roms(
                 roms_ids=roms_ids,
                 metadata_sources=metadata_sources,
                 launchbox_remote_enabled=launchbox_remote_enabled,
-                socket_manager=socket_manager,
+                audience=audience,
                 scan_stats=scan_stats,
                 scanned_rom_ids=scanned_rom_ids,
             )
@@ -936,9 +930,7 @@ async def _scan_selected_roms(
     return scan_stats
 
 
-async def _emit_restored_roms(
-    socket_manager: socketio.AsyncRedisManager, restored_roms: list[Rom]
-) -> None:
+async def _emit_restored_roms(audience: ScanAudience, restored_roms: list[Rom]) -> None:
     """Emit each ROM whose file came back, from one batched hydration read."""
     if not restored_roms:
         return
@@ -957,7 +949,7 @@ async def _emit_restored_roms(
         )
         hydrated_rom = hydrated_by_id.get(restored_rom.id)
         if hydrated_rom is not None:
-            await emit_scanning_rom(socket_manager, hydrated_rom, is_new=False)
+            await emit_scanning_rom(audience, hydrated_rom, is_new=False)
 
 
 async def _identify_platform(
@@ -967,7 +959,7 @@ async def _identify_platform(
     roms_ids: list[int],
     metadata_sources: list[str],
     launchbox_remote_enabled: bool,
-    socket_manager: socketio.AsyncRedisManager,
+    audience: ScanAudience,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
 ) -> ScanStats:
@@ -984,7 +976,7 @@ async def _identify_platform(
         scanned_platform.id = platform.id
 
     await scan_stats.increment(
-        socket_manager=socket_manager,
+        audience=audience,
         scanned_platforms=1,
         new_platforms=1 if not platform else 0,
         identified_platforms=1 if scanned_platform.is_identified else 0,
@@ -1019,7 +1011,7 @@ async def _identify_platform(
 
     # `new_firmware_count` is scoped to this scan: the client reports what the
     # scan discovered, not the platform's total firmware library.
-    await socket_manager.emit(
+    await audience.emit_platform(
         "scan:scanning_platform",
         {
             **PlatformSchema.model_validate(platform).model_dump(
@@ -1034,12 +1026,12 @@ async def _identify_platform(
             ),
             "new_firmware_count": new_firmware,
         },
-        room=AUTHENTICATED_ROOM,
+        platform.id,
     )
 
     # This reduces the number of socket emissions
     await scan_stats.increment(
-        socket_manager=socket_manager,
+        audience=audience,
         scanned_firmware=len(fs_firmware),
         new_firmware=new_firmware,
     )
@@ -1084,7 +1076,7 @@ async def _identify_platform(
                 roms_ids=roms_ids,
                 metadata_sources=metadata_sources,
                 launchbox_remote_enabled=launchbox_remote_enabled,
-                socket_manager=socket_manager,
+                audience=audience,
                 scan_stats=scan_stats,
                 scanned_rom_ids=scanned_rom_ids,
                 cnfg=cnfg,
@@ -1123,14 +1115,14 @@ async def _identify_platform(
         if skipped_rom_ids:
             db_rom_handler.bulk_mark_present(platform.id, skipped_rom_ids)
             await scan_stats.increment(
-                socket_manager=socket_manager,
+                audience=audience,
                 scanned_roms=len(skipped_rom_ids),
             )
 
         # A ROM whose file came back would otherwise keep its stale "missing"
         # badge in an open gallery: a skipped one emits nothing, and a scanned
         # one only emits when its files changed.
-        await _emit_restored_roms(socket_manager, restored_roms)
+        await _emit_restored_roms(audience, restored_roms)
 
         # Process only ROMs that actually need scanning
         scan_tasks = [
@@ -1226,7 +1218,7 @@ async def scan_platforms(
         },
     )
 
-    socket_manager = _get_socket_manager()
+    audience = ScanAudience.load(_get_socket_manager())
     scan_stats = ScanStats()
 
     # Filled in by the ROM pass, and read by the post-scan work that has to know
@@ -1236,9 +1228,19 @@ async def scan_platforms(
     async def finish(event: str, payload: Any, *, stopped: bool = False) -> None:
         """End the scan, reporting whatever a coalesced increment held back."""
         update_job_meta({SCAN_REPORTED_META_KEY: True})
-        await scan_stats.flush(socket_manager)
-        await socket_manager.emit(event, payload, room=AUTHENTICATED_ROOM)
+        # A user enabled or restricted during the last platform gets the matching
+        # ending. If the reload fails, the audience loaded last gets it instead.
+        try:
+            audience.reload()
+        except Exception as e:
+            log.error(f"Couldn't reload the scan audience: {e}")
+        await scan_stats.flush(audience)
         failed = event == "scan:done_ko"
+        if failed:
+            # A failure's message can quote a path or a provider error naming a rom.
+            await audience.emit_summary(event, payload, _SCAN_FAILED_REDACTED)
+        else:
+            await audience.emit_stats(event, payload)
         record(
             AuditAction.SCAN_FINISH,
             audit_actor,
@@ -1376,7 +1378,7 @@ async def scan_platforms(
                 log.error(e)
 
     await scan_stats.update(
-        socket_manager=socket_manager,
+        audience=audience,
         total_platforms=total_platforms,
         total_roms=total_roms,
     )
@@ -1391,6 +1393,8 @@ async def scan_platforms(
             log.info(f"Scanning {hl(str(total_roms))} selected roms")
 
             for platform_id, scoped_roms in scoped_roms_by_platform.items():
+                # A user's visibility can change during a long scan.
+                audience.reload()
                 scan_stats = await _scan_selected_roms(
                     platform=db_platforms_by_id[platform_id],
                     roms=scoped_roms,
@@ -1398,7 +1402,7 @@ async def scan_platforms(
                     roms_ids=roms_ids,
                     metadata_sources=metadata_sources,
                     launchbox_remote_enabled=launchbox_remote_enabled,
-                    socket_manager=socket_manager,
+                    audience=audience,
                     scan_stats=scan_stats,
                     scanned_rom_ids=scanned_rom_ids,
                 )
@@ -1414,6 +1418,7 @@ async def scan_platforms(
                 )
 
             for platform_slug in platform_list:
+                audience.reload()
                 scan_stats = await _identify_platform(
                     platform_slug=platform_slug,
                     scan_type=scan_type,
@@ -1421,7 +1426,7 @@ async def scan_platforms(
                     roms_ids=roms_ids,
                     metadata_sources=metadata_sources,
                     launchbox_remote_enabled=launchbox_remote_enabled,
-                    socket_manager=socket_manager,
+                    audience=audience,
                     scan_stats=scan_stats,
                     scanned_rom_ids=scanned_rom_ids,
                 )
