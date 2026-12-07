@@ -15,11 +15,7 @@ from .base_handler import FSHandler
 def resolve_firmware_dir(
     fs_slug: str, slug: str | None = None, cnfg: Config | None = None
 ) -> str:
-    """The platform's firmware folder, relative to the library.
-
-    A folder with no firmware folder of its own, such as one bound to a known
-    slug in `system.platforms`, reads the firmware folder of its slug.
-    """
+    """The platform's firmware folder relative to the library, falling back to its slug's folder when it has none."""
     structure = (cnfg or cm.get_config()).firmware_structure
     own_dir = structure.firmware_dir(fs_slug)
     if not slug or slug == fs_slug:
