@@ -240,6 +240,14 @@ watch(
   { deep: true },
 );
 
+watch(
+  [() => galleryRoms.metadataLoaded, () => galleryRoms.resultEpoch],
+  ([loaded]) => {
+    if (loaded) void galleryRoms.fetchFilterValues();
+  },
+  { immediate: true },
+);
+
 function criteriaFromForm(): SmartFilterCriteria {
   const f = form.value;
   const snapshot: GalleryFilterSnapshot = {
@@ -500,63 +508,68 @@ function setList(key: CriteriaListKey, value: string[]) {
         />
       </div>
     </div>
-    <PlatformSelect
-      v-model="form.platform_ids"
-      :items="allPlatforms"
-      multiple
-      clearable
-      hide-details
-      prefix-label="stacked"
-      :placeholder="t('common.all-platforms')"
-      :disabled="props.disabled"
-    >
-      <template #prefix-label
-        ><RIcon icon="mdi-monitor" size="14" />
-        {{ t("common.platforms") }}</template
-      >
-    </PlatformSelect>
-    <RSegmentedControl
-      v-if="form.platform_ids.length"
-      :model-value="form.platforms_logic"
-      :items="logicItems.filter((item) => item.id !== 'all')"
-      size="small"
-      :disabled="props.disabled"
-      @update:model-value="(v) => (form.platforms_logic = v)"
-    />
-    <div
-      v-for="[key, logicKey, label, icon, items] in multiSections"
-      :key="key"
-      class="r-smart-criteria__multi-row"
-    >
-      <RSelect
-        :model-value="form[key]"
-        :items="
-          items.map((value) => ({
-            title: key === 'selected_status' ? statusTitle(value) : value,
-            value,
-          }))
-        "
-        multiple
-        searchable
-        clearable
-        hide-details
-        :loading="filterValuesLoading"
-        prefix-label="stacked"
-        :disabled="props.disabled"
-        @update:model-value="(v) => setList(key, v as string[])"
-      >
-        <template #prefix-label
-          ><RIcon :icon="icon" size="14" /> {{ label }}</template
+    <div class="r-smart-criteria__multi-rows">
+      <div class="r-smart-criteria__multi-row">
+        <PlatformSelect
+          v-model="form.platform_ids"
+          :items="allPlatforms"
+          multiple
+          clearable
+          hide-details
+          prefix-label="stacked"
+          :placeholder="t('common.all-platforms')"
+          :disabled="props.disabled"
         >
-      </RSelect>
-      <RSegmentedControl
-        v-if="form[key].length"
-        :model-value="form[logicKey]"
-        :items="logicItems"
-        size="small"
-        :disabled="props.disabled"
-        @update:model-value="(v) => (form[logicKey] = v)"
-      />
+          <template #prefix-label
+            ><RIcon icon="mdi-monitor" size="14" />
+            {{ t("common.platforms") }}</template
+          >
+        </PlatformSelect>
+        <RSegmentedControl
+          :model-value="form.platforms_logic"
+          :items="logicItems.filter((item) => item.id !== 'all')"
+          size="small"
+          :disabled="props.disabled"
+          @update:model-value="(v) => (form.platforms_logic = v)"
+        />
+      </div>
+      <div
+        v-for="[key, logicKey, label, icon, items] in multiSections"
+        :key="key"
+        class="r-smart-criteria__multi-row"
+      >
+        <RSelect
+          :model-value="form[key]"
+          :items="
+            items.map((value) => ({
+              title: key === 'selected_status' ? statusTitle(value) : value,
+              value,
+            }))
+          "
+          multiple
+          searchable
+          clearable
+          hide-details
+          :loading="filterValuesLoading"
+          prefix-label="stacked"
+          :disabled="props.disabled"
+          @update:model-value="(v) => setList(key, v as string[])"
+        >
+          <template #prefix-label
+            ><RIcon :icon="icon" size="14" /> {{ label }}</template
+          >
+          <template v-if="filterValuesLoading" #no-data>
+            {{ t("common.loading") }}
+          </template>
+        </RSelect>
+        <RSegmentedControl
+          :model-value="form[logicKey]"
+          :items="logicItems"
+          size="small"
+          :disabled="props.disabled"
+          @update:model-value="(v) => (form[logicKey] = v)"
+        />
+      </div>
     </div>
     <section class="r-smart-criteria__length-section">
       <h3 class="r-smart-criteria__heading">
@@ -633,9 +646,15 @@ function setList(key: CriteriaListKey, value: string[]) {
   font-size: var(--r-font-size-sm);
 }
 .r-smart-criteria__multi-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 8px;
+}
+.r-smart-criteria__multi-rows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 14px;
 }
 .r-smart-criteria__length-row {
   display: grid;

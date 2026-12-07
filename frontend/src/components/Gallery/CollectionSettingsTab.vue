@@ -589,6 +589,18 @@ watch(
   },
 );
 
+watch(
+  [
+    () => galleryRoms.metadataLoaded,
+    () => galleryRoms.resultEpoch,
+    () => props.kind,
+  ],
+  ([loaded, , kind]) => {
+    if (loaded && kind === "smart") void galleryRoms.fetchFilterValues();
+  },
+  { immediate: true },
+);
+
 // External listener: SearchCoverDialog emits `updateUrlCover` with the
 // chosen URL. Active only while this tab is mounted.
 const onUrlCover = (url: string) => {
@@ -812,21 +824,6 @@ async function setVisibility(next: boolean) {
             @update:model-value="setVisibility"
           />
         </div>
-        <div v-if="canEdit && dirty" class="r-coll-set__form-actions">
-          <RButton variant="text" :disabled="saving" @click="discard">
-            {{ t("common.discard", "Discard") }}
-          </RButton>
-          <RButton
-            variant="flat"
-            color="primary"
-            prepend-icon="mdi-check"
-            :disabled="!form.name.trim() || savingVisibility"
-            :loading="saving"
-            @click="save"
-          >
-            {{ t("common.apply", "Apply") }}
-          </RButton>
-        </div>
       </div>
     </section>
 
@@ -894,7 +891,6 @@ async function setVisibility(next: boolean) {
           </template>
         </PlatformSelect>
         <RSegmentedControl
-          v-if="criteriaForm.platform_ids.length"
           :model-value="criteriaForm.platforms_logic"
           :items="logicItems.filter((item) => item.id !== 'all')"
           size="small"
@@ -926,9 +922,11 @@ async function setVisibility(next: boolean) {
               <RIcon :icon="icon" size="14" />
               {{ label }}
             </template>
+            <template v-if="filterValuesLoading" #no-data>
+              {{ t("common.loading") }}
+            </template>
           </RSelect>
           <RSegmentedControl
-            v-if="criteriaForm[key].length"
             :model-value="criteriaForm[logicKey]"
             :items="logicItems"
             size="small"
@@ -966,6 +964,22 @@ async function setVisibility(next: boolean) {
         </div>
       </div>
     </section>
+
+    <div v-if="canEdit && dirty" class="r-coll-set__form-actions">
+      <RButton variant="text" :disabled="saving" @click="discard">
+        {{ t("common.discard", "Discard") }}
+      </RButton>
+      <RButton
+        variant="flat"
+        color="primary"
+        prepend-icon="mdi-check"
+        :disabled="!form.name.trim() || savingVisibility"
+        :loading="saving"
+        @click="save"
+      >
+        {{ t("common.apply", "Apply") }}
+      </RButton>
+    </div>
 
     <!-- Delete routes through the parent (confirm dialog + navigation
          lives in Collection.vue). -->
@@ -1023,7 +1037,8 @@ async function setVisibility(next: boolean) {
 }
 .r-coll-set__bool-row,
 .r-coll-set__multi-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
@@ -1033,10 +1048,9 @@ async function setVisibility(next: boolean) {
   border-bottom: 1px solid var(--r-color-border);
 }
 .r-coll-set__multi-row {
-  align-items: flex-start;
+  align-items: end;
 }
 .r-coll-set__multi-row > :first-child {
-  flex: 1;
   min-width: 0;
 }
 .r-coll-set__length-row {
@@ -1055,7 +1069,7 @@ async function setVisibility(next: boolean) {
 html[data-bp~="xs"] .r-coll-set__bool-row,
 html[data-bp~="xs"] .r-coll-set__multi-row {
   align-items: stretch;
-  flex-direction: column;
+  grid-template-columns: 1fr;
 }
 .r-coll-set__filter-row {
   display: flex;
