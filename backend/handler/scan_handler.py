@@ -2,6 +2,8 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict
 
+from adapters.services.arcadedb import is_arcadedb_url
+from adapters.services.arcadedb import is_paused as arcadedb_is_paused
 from config.config_manager import config_manager as cm
 from endpoints.responses.rom import SimpleRomSchema
 from handler.database import db_platform_handler, db_rom_handler
@@ -26,7 +28,15 @@ from handler.metadata import (
     meta_ss_handler,
     meta_tgdb_handler,
 )
-from handler.metadata.arcadedb_handler import ArcadeDBRom
+from handler.metadata.arcadedb_handler import (
+    ArcadeDBRom,
+)
+from handler.metadata.arcadedb_handler import (
+    clear_media_pending as clear_arcadedb_media_pending,
+)
+from handler.metadata.arcadedb_handler import (
+    mark_media_pending as mark_arcadedb_media_pending,
+)
 from handler.metadata.csdb_handler import CsdbRom
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
@@ -586,6 +596,22 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
 )
 
 
+def _arcadedb_media_skipped(
+    rom: Rom, path_cover_l: str | None, path_screenshots: list[str]
+) -> bool:
+    """True if Arcade Database artwork is missing while its requests are paused."""
+    if not arcadedb_is_paused():
+        return False
+    url_screenshots = rom.url_screenshots or []
+    return bool(
+        (is_arcadedb_url(rom.url_cover) and not path_cover_l)
+        or (
+            any(is_arcadedb_url(url) for url in url_screenshots)
+            and len(path_screenshots) < len(url_screenshots)
+        )
+    )
+
+
 async def download_rom_resources(
     added_rom: Rom,
     previous_url_cover: str | None,
@@ -604,6 +630,7 @@ async def download_rom_resources(
             like ``ss_metadata``, so media whose source changed is fetched again.
     """
     url_screenshots = added_rom.url_screenshots or []
+    await clear_arcadedb_media_pending(added_rom.id)
     # Files are named by position, so a reorder is a change too.
     screenshots_changed = url_screenshots != (previous_url_screenshots or [])
 
@@ -691,6 +718,10 @@ async def download_rom_resources(
         await fs_resource_handler.remove_screenshots_past(
             added_rom, len(url_screenshots)
         )
+    if not isinstance(paths, BaseException) and _arcadedb_media_skipped(
+        added_rom, path_cover_l, path_screenshots
+    ):
+        await mark_arcadedb_media_pending(added_rom.id)
 
     for outcome in outcomes:
         if isinstance(outcome, BaseException):

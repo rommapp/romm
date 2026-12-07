@@ -3561,6 +3561,43 @@ class TestIdentifyRomFiles:
         assert emitted.args[0] == "scan:scanning_rom"
         assert emitted.kwargs["to"] == [user_room(VIEWER_ID)]
 
+    async def test_existing_rom_downloads_artwork_skipped_while_arcadedb_was_paused(
+        self, identify_harness, mocker
+    ):
+        rom = identify_harness.existing_rom()
+        rom.url_cover = "https://adb.arcadeitalia.net/?mame=sf2ce&type=flyer"
+        mocker.patch.object(
+            scan_module, "is_arcadedb_media_pending", AsyncMock(return_value=True)
+        )
+        download = mocker.patch.object(
+            scan_module, "download_rom_resources", new=AsyncMock()
+        )
+
+        await identify_harness.run(rom, ScanType.QUICK, [])
+
+        download.assert_awaited_once_with(
+            added_rom=rom,
+            previous_url_cover=rom.url_cover,
+            previous_url_manual=rom.url_manual,
+            previous_url_screenshots=rom.url_screenshots,
+            metadata_sources=[],
+        )
+        identify_harness.scan_rom.assert_not_called()
+
+    async def test_existing_rom_without_skipped_artwork_downloads_nothing(
+        self, identify_harness, mocker
+    ):
+        mocker.patch.object(
+            scan_module, "is_arcadedb_media_pending", AsyncMock(return_value=False)
+        )
+        download = mocker.patch.object(
+            scan_module, "download_rom_resources", new=AsyncMock()
+        )
+
+        await identify_harness.run(identify_harness.existing_rom(), ScanType.QUICK, [])
+
+        download.assert_not_awaited()
+
     async def test_a_passed_config_is_not_reloaded(self, identify_harness):
         rom = identify_harness.existing_rom()
         cnfg = MagicMock()

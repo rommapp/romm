@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -7,6 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from tests.concurrency_stubs import InFlight
 
+from handler.metadata.arcadedb_handler import (
+    ARCADEDB_MEDIA_PENDING_KEY,
+    is_media_pending,
+    mark_media_pending,
+)
+from handler.redis_handler import async_cache
 from handler.scan.sources import MetadataSource
 from handler.scan_handler import download_rom_resources
 from models.rom import Rom
@@ -305,3 +311,55 @@ async def test_a_failed_badge_download_still_saves_changed_provider_media(
 
     written = resources.update_rom.call_args.args[1]
     assert written["gamelist_metadata"] is rom.gamelist_metadata
+
+
+ARCADEDB_FLYER = "https://adb.arcadeitalia.net/?mame=sf2ce&type=flyer"
+
+
+def _arcade_rom() -> Rom:
+    return Rom(
+        id=8,
+        url_cover=ARCADEDB_FLYER,
+        url_screenshots=["https://adb.arcadeitalia.net/?mame=sf2ce&type=ingame"],
+    )
+
+
+@pytest.fixture
+async def pending() -> AsyncIterator[None]:
+    await async_cache.delete(ARCADEDB_MEDIA_PENDING_KEY)
+    yield
+    await async_cache.delete(ARCADEDB_MEDIA_PENDING_KEY)
+
+
+@pytest.mark.asyncio
+async def test_marks_arcadedb_artwork_skipped_while_paused(
+    resources: SimpleNamespace, pending: None
+):
+    with patch("handler.scan_handler.arcadedb_is_paused", return_value=True):
+        await _download(_arcade_rom(), [])
+
+    assert await is_media_pending(8)
+
+
+@pytest.mark.asyncio
+async def test_does_not_mark_artwork_that_failed_outside_a_pause(
+    resources: SimpleNamespace, pending: None
+):
+    with patch("handler.scan_handler.arcadedb_is_paused", return_value=False):
+        await _download(_arcade_rom(), [])
+
+    assert not await is_media_pending(8)
+
+
+@pytest.mark.asyncio
+async def test_clears_the_mark_once_the_artwork_lands(
+    resources: SimpleNamespace, pending: None
+):
+    await mark_media_pending(8)
+    resources.get_cover.return_value = ("small.png", "big.png")
+    resources.get_rom_screenshots.return_value = ["0.jpg"]
+
+    with patch("handler.scan_handler.arcadedb_is_paused", return_value=True):
+        await _download(_arcade_rom(), [])
+
+    assert not await is_media_pending(8)

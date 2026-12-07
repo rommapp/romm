@@ -4,14 +4,14 @@ import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException, status
-
-from adapters.services import arcadedb
-from adapters.services.arcadedb import ArcadeDBService
 from tests.adapters.services.scripted_server import (
     DISCONNECT,
     ScriptedServer,
     scripted_server,
 )
+
+from adapters.services import arcadedb, response_validation
+from adapters.services.arcadedb import ArcadeDBService
 from utils.context import ctx_httpx_client, set_context_var
 
 ENDPOINT = "service_scraper.php"
@@ -88,6 +88,29 @@ async def test_query_mame_pauses_after_the_service_refuses(
     assert len(fake.requests) == 1
 
 
+@pytest.mark.parametrize("body", [b'{"release": 6, "res', b"<html>Error</html>"])
+async def test_query_mame_raises_on_an_unreadable_reply(server, body):
+    fake, service = server
+    fake.replies[ENDPOINT] = [(200, body)]
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.query_mame("sf2ce")
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+async def test_query_mame_raises_on_a_reply_that_is_not_an_object(
+    server, monkeypatch: pytest.MonkeyPatch
+):
+    fake, service = server
+    # Tests raise on any drift by default; production logs it and reads on.
+    monkeypatch.setattr(response_validation, "RAISE_ON_MISMATCH", False)
+    fake.replies[ENDPOINT] = [(200, b"[]")]
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.query_mame("sf2ce")
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+
 async def test_query_mame_raises_on_another_error_status(server):
     fake, service = server
     fake.replies[ENDPOINT] = [(500, {})]
@@ -140,3 +163,49 @@ async def test_media_download_slot_holds_the_request_slot():
 async def test_media_download_slot_passes_other_hosts_through():
     async with arcadedb.media_download_slot("https://images.igdb.com/cover.png"):
         assert arcadedb._one_at_a_time.in_flight == 0
+
+
+async def test_media_download_slot_refuses_while_paused(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr("adapters.services.arcadedb.time.monotonic", lambda: 1000.0)
+    monkeypatch.setattr(arcadedb, "_paused_until", 1001.0)
+
+    with pytest.raises(arcadedb.ArcadeDBPausedError):
+        async with arcadedb.media_download_slot(
+            "https://adb.arcadeitalia.net/?mame=sf2ce&type=flyer"
+        ):
+            pytest.fail("a paused slot must not be entered")
+    assert arcadedb._one_at_a_time.in_flight == 0
+
+
+@pytest.mark.parametrize(
+    "status_code, pause",
+    [
+        (509, arcadedb.ARCADEDB_BANDWIDTH_PAUSE_SECONDS),
+        (503, arcadedb.ARCADEDB_MAINTENANCE_PAUSE_SECONDS),
+    ],
+)
+async def test_media_download_slot_pauses_after_a_refused_download(
+    server, status_code, pause, monkeypatch: pytest.MonkeyPatch
+):
+    fake, service = server
+    monkeypatch.setattr("adapters.services.arcadedb.time.monotonic", lambda: 1000.0)
+
+    async with arcadedb.media_download_slot(
+        "https://adb.arcadeitalia.net/?mame=sf2ce&type=flyer"
+    ) as report_status:
+        report_status(status_code)
+    assert arcadedb._paused_until == 1000.0 + pause
+
+    with pytest.raises(HTTPException):
+        await service.query_mame("pacman")
+    assert fake.requests == []
+
+
+async def test_media_download_slot_ignores_statuses_from_other_hosts():
+    async with arcadedb.media_download_slot(
+        "https://images.igdb.com/cover.png"
+    ) as report_status:
+        report_status(509)
+    assert arcadedb._paused_until == 0.0

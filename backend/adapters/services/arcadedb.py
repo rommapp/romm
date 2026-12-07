@@ -1,14 +1,13 @@
 """Client for the Arcade Database (adb.arcadeitalia.net) scraper API, by motoschifo.
 
-The service asks clients to send one request at a time per IP, one romset per
-request, and to stop on its bandwidth (509) and maintenance (503) replies, so
-this client serializes its calls and pauses after either of those.
+The service asks for one request at a time per IP and a stop on its 509 and 503
+replies, so calls are serialized and pause after either.
 """
 
 import http
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Final
 from urllib.parse import urlparse
@@ -45,6 +44,11 @@ def _pause(seconds: float) -> None:
     _paused_until = max(_paused_until, time.monotonic() + seconds)
 
 
+def is_paused() -> bool:
+    """True while requests are paused after the service refused one."""
+    return time.monotonic() < _paused_until
+
+
 def is_arcadedb_url(url: str | None) -> bool:
     """True only if the URL's hostname is Arcade Database's own."""
     if not url:
@@ -55,20 +59,56 @@ def is_arcadedb_url(url: str | None) -> bool:
         return False
 
 
+def _pause_if_refused(status_code: int) -> bool:
+    """Start a pause if the reply says the service can't take more requests."""
+    if status_code == _BANDWIDTH_LIMIT_EXCEEDED:
+        log.warning(
+            "%s bandwidth limit reached, pausing requests for %ss; artwork skipped "
+            "meanwhile is downloaded by the next scan",
+            ARCADEDB_PROVIDER,
+            ARCADEDB_BANDWIDTH_PAUSE_SECONDS,
+        )
+        _pause(ARCADEDB_BANDWIDTH_PAUSE_SECONDS)
+        return True
+    if status_code == http.HTTPStatus.SERVICE_UNAVAILABLE:
+        log.warning(
+            "%s is unavailable, pausing requests for %ss; artwork skipped "
+            "meanwhile is downloaded by the next scan",
+            ARCADEDB_PROVIDER,
+            ARCADEDB_MAINTENANCE_PAUSE_SECONDS,
+        )
+        _pause(ARCADEDB_MAINTENANCE_PAUSE_SECONDS)
+        return True
+    return False
+
+
+class ArcadeDBPausedError(Exception):
+    """A media download was refused because requests to the service are paused."""
+
+
+def _ignore_status(status_code: int) -> bool:
+    return False
+
+
 @asynccontextmanager
-async def media_download_slot(url: str) -> AsyncIterator[None]:
-    """Hold the request slot for a media download from Arcade Database.
+async def media_download_slot(url: str) -> AsyncIterator[Callable[[int], bool]]:
+    """Hold the request slot for a media download, yielding a function to report its status to.
 
     Its images are served by the same server as its API, so they wait their
-    turn behind API calls. Other URLs pass straight through.
+    turn behind API calls and share its pauses. Other URLs pass straight through.
+
+    Raises:
+        ArcadeDBPausedError: Requests to Arcade Database are paused.
     """
     if not is_arcadedb_url(url):
-        yield
+        yield _ignore_status
         return
 
     async with _one_at_a_time:
+        if is_paused():
+            raise ArcadeDBPausedError(f"{ARCADEDB_PROVIDER} requests are paused")
         await _rate_limiter.acquire()
-        yield
+        yield _pause_if_refused
 
 
 class ArcadeDBService:
@@ -81,25 +121,31 @@ class ArcadeDBService:
         """Fetch one romset, or None when Arcade Database doesn't know it.
 
         Raises:
-            HTTPException: A 503 when the service can't answer right now,
-                including while it is paused after a 509 or a 503.
+            HTTPException: A 503 when the service can't answer right now or sends
+                an unreadable reply, including while it is paused after a 509 or
+                a 503.
         """
         url = self.url.with_query(ajax="query_mame", game_name=game_name)
         async with _one_at_a_time:
-            if time.monotonic() < _paused_until:
+            if is_paused():
                 raise unavailable(ARCADEDB_PROVIDER)
             await _rate_limiter.acquire()
             body = await self._get(url)
         if body is None:
             return None
+        # An unreadable reply is a fault on the service's side, not a no-match,
+        # so it must not be cached as one.
         try:
             response = parse_response(
                 ArcadeDBResponse, body, source=f"{ARCADEDB_PROVIDER} query_mame"
             )
         except json.JSONDecodeError as exc:
             log.error("Error decoding JSON from %s: %s", ARCADEDB_PROVIDER, exc)
-            return None
-        results = (response or {}).get("result") or []
+            raise unavailable(ARCADEDB_PROVIDER) from exc
+        if response is None:
+            log.error("Unexpected reply from %s: not a JSON object", ARCADEDB_PROVIDER)
+            raise unavailable(ARCADEDB_PROVIDER)
+        results = response.get("result") or []
         return next(
             (game for game in results if game.get("game_name") == game_name), None
         )
@@ -117,21 +163,7 @@ class ArcadeDBService:
                 http.HTTPStatus.NOT_FOUND,
             ):
                 return None
-            if res.status_code == _BANDWIDTH_LIMIT_EXCEEDED:
-                log.warning(
-                    "%s bandwidth limit reached, pausing requests for %ss",
-                    ARCADEDB_PROVIDER,
-                    ARCADEDB_BANDWIDTH_PAUSE_SECONDS,
-                )
-                _pause(ARCADEDB_BANDWIDTH_PAUSE_SECONDS)
-                raise unavailable(ARCADEDB_PROVIDER)
-            if res.status_code == http.HTTPStatus.SERVICE_UNAVAILABLE:
-                log.warning(
-                    "%s is unavailable, pausing requests for %ss",
-                    ARCADEDB_PROVIDER,
-                    ARCADEDB_MAINTENANCE_PAUSE_SECONDS,
-                )
-                _pause(ARCADEDB_MAINTENANCE_PAUSE_SECONDS)
+            if _pause_if_refused(res.status_code):
                 raise unavailable(ARCADEDB_PROVIDER)
             res.raise_for_status()
             return res.content

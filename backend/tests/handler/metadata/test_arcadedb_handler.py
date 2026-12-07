@@ -2,8 +2,11 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 
+from adapters.services.arcadedb import ARCADEDB_PROVIDER
 from adapters.services.arcadedb_types import ArcadeDBGame
+from adapters.services.provider_http import unavailable
 from handler.metadata.arcadedb_handler import (
     ARCADEDB_CACHE_KEY,
     ArcadeDBHandler,
@@ -173,6 +176,14 @@ async def test_get_rom_by_id_does_not_ask_again_for_an_unknown_set(handler):
     cached = await async_cache.get(ARCADEDB_CACHE_KEY.format(game_name="notaset"))
     assert cached is not None
     assert json.loads(cached) == {}
+
+
+async def test_get_rom_by_id_does_not_cache_a_failed_lookup(handler):
+    handler.service.query_mame.side_effect = unavailable(ARCADEDB_PROVIDER)
+
+    with pytest.raises(HTTPException):
+        await handler.get_rom_by_id("sf2ce")
+    assert await async_cache.get(ARCADEDB_CACHE_KEY.format(game_name="sf2ce")) is None
 
 
 async def test_get_rom_by_id_does_nothing_when_disabled():

@@ -1,8 +1,7 @@
-"""Arcade Database (adb.arcadeitalia.net) by motoschifo, for MAME romsets.
+"""Arcade Database (adb.arcadeitalia.net) by motoschifo, matched by MAME romset short name.
 
-Matched by the romset's MAME short name, which is the file name on the arcade
-platforms. Replies are cached in Redis, unknown names included, so a rescan
-asks the service again only once the cache entry expires.
+Replies are cached in Redis, unknown names included, so a rescan asks again only
+once the entry expires.
 """
 
 import json
@@ -33,6 +32,8 @@ ARCADEDB_CACHE_TTL_SECONDS: Final = 30 * 24 * 60 * 60
 _MISS: Final = "{}"
 
 ARCADEDB_HEARTBEAT_ROMSET: Final = "pacman"
+# ROMs whose artwork was skipped while requests were paused, for the next scan.
+ARCADEDB_MEDIA_PENDING_KEY: Final = "romm:arcadedb:media_pending"
 
 # The history opens with a "published N years ago:" line, which goes stale, and
 # heads its later sections (technical notes, ports) like "- TECHNICAL -".
@@ -78,6 +79,18 @@ def romset_name(fs_name: str) -> str | None:
     """The MAME short name a file or folder name stands for, if it can be one."""
     name = compute_file_name_no_ext(fs_name.strip()).lower()
     return name if ROMSET_NAME_REGEX.fullmatch(name) else None
+
+
+async def mark_media_pending(rom_id: int) -> None:
+    await async_cache.sadd(ARCADEDB_MEDIA_PENDING_KEY, str(rom_id))
+
+
+async def clear_media_pending(rom_id: int) -> None:
+    await async_cache.srem(ARCADEDB_MEDIA_PENDING_KEY, str(rom_id))
+
+
+async def is_media_pending(rom_id: int) -> bool:
+    return bool(await async_cache.sismember(ARCADEDB_MEDIA_PENDING_KEY, str(rom_id)))
 
 
 def clean_history(history: str) -> str:
