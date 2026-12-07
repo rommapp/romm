@@ -936,34 +936,52 @@ async function setVisibility(next: boolean) {
           />
         </div>
 
-        <div class="r-coll-set__length-row">
-          <RTextField
-            :model-value="criteriaForm.hltb_main_story_min?.toString() ?? ''"
-            type="number"
-            hide-details
-            :placeholder="t('platform.length-any')"
-            @update:model-value="
-              (v) => (criteriaForm.hltb_main_story_min = v ? Number(v) : null)
+        <section class="r-coll-set__length-section">
+          <h3 class="r-coll-set__heading">
+            {{ t("platform.game-length") }}
+          </h3>
+          <div class="r-coll-set__length-row">
+            <RTextField
+              :model-value="criteriaForm.hltb_main_story_min?.toString() ?? ''"
+              type="number"
+              hide-details
+              prefix-label="stacked"
+              :placeholder="t('platform.length-any')"
+              @update:model-value="
+                (v) => (criteriaForm.hltb_main_story_min = v ? Number(v) : null)
+              "
+            >
+              <template #prefix-label>
+                <RIcon icon="mdi-timer-outline" size="14" />
+                {{ t("platform.length-from-hours") }}
+              </template>
+            </RTextField>
+            <RTextField
+              :model-value="criteriaForm.hltb_main_story_max?.toString() ?? ''"
+              type="number"
+              hide-details
+              prefix-label="stacked"
+              :placeholder="t('platform.length-any')"
+              @update:model-value="
+                (v) => (criteriaForm.hltb_main_story_max = v ? Number(v) : null)
+              "
+            >
+              <template #prefix-label>
+                <RIcon icon="mdi-timer-outline" size="14" />
+                {{ t("platform.length-to-hours") }}
+              </template>
+            </RTextField>
+          </div>
+          <p
+            v-if="
+              criteriaForm.hltb_main_story_min !== null ||
+              criteriaForm.hltb_main_story_max !== null
             "
+            class="r-coll-set__length-note"
           >
-            <template #prefix-label>{{
-              t("platform.length-from-hours")
-            }}</template>
-          </RTextField>
-          <RTextField
-            :model-value="criteriaForm.hltb_main_story_max?.toString() ?? ''"
-            type="number"
-            hide-details
-            :placeholder="t('platform.length-any')"
-            @update:model-value="
-              (v) => (criteriaForm.hltb_main_story_max = v ? Number(v) : null)
-            "
-          >
-            <template #prefix-label>{{
-              t("platform.length-to-hours")
-            }}</template>
-          </RTextField>
-        </div>
+            {{ t("platform.length-hides-unknown") }}
+          </p>
+        </section>
       </div>
     </section>
 
@@ -1059,6 +1077,27 @@ async function setVisibility(next: boolean) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.r-coll-set__length-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.r-coll-set__heading {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 10px;
+  font-weight: var(--r-font-weight-bold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--r-color-fg-muted);
+}
+.r-coll-set__length-note {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--r-color-fg-muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 .r-coll-set__filter-label {
   display: inline-flex;
