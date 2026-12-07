@@ -359,6 +359,8 @@ _FILTER_VALUES_BATCH_SIZE = 5000
 # refuses a statement with more than 65535.
 _ROM_USER_WRITE_BATCH_SIZE = 1000
 
+_ROM_FILES_PAGE_SIZE = 2000
+
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
 
@@ -3333,18 +3335,29 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> list[RomFile]:
         """Fetch a ROM's files on demand, with the `RomFile.rom` backref loaded."""
-        return list(
-            session.scalars(
-                select(RomFile)
-                .filter_by(rom_id=rom_id)
-                .options(
-                    joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
-                    selectinload(RomFile.track_meta),
+        # Paged by id: a single fetch buffers every raw row beside its ORM
+        # object, doubling the peak for a folder of many thousands of files.
+        files: list[RomFile] = []
+        last_id = 0
+        while True:
+            page = (
+                session.scalars(
+                    select(RomFile)
+                    .filter(RomFile.rom_id == rom_id, RomFile.id > last_id)
+                    .order_by(RomFile.id)
+                    .limit(_ROM_FILES_PAGE_SIZE)
+                    .options(
+                        joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
+                        selectinload(RomFile.track_meta),
+                    )
                 )
+                .unique()
+                .all()
             )
-            .unique()
-            .all()
-        )
+            files.extend(page)
+            if len(page) < _ROM_FILES_PAGE_SIZE:
+                return files
+            last_id = page[-1].id
 
     @begin_session
     def update_rom_file(

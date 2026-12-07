@@ -32,6 +32,7 @@ from handler.filesystem.base_handler import (
 from handler.filesystem.roms_handler import (
     ARCHIVE_READERS,
     FileHash,
+    FileStat,
     FSRomsHandler,
     _TitleIdSource,
     category_for_path_parts,
@@ -1517,6 +1518,8 @@ class TestFSRomsHandler:
             (rom_dir, "b.bin"),
             (rom_dir / "sub", "c.bin"),
         ]
+        st = (rom_dir / "a.bin").stat()
+        assert entries[0][2] == FileStat(st.st_size, st.st_mtime)
 
     def test_plain_gzip_hashes_its_content(self, handler: FSRomsHandler, tmp_path):
         content = b"Plain gzip ROM content" * 32
