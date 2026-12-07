@@ -306,7 +306,7 @@ RomFileKey = tuple[str, str]
 
 
 class FileStat(NamedTuple):
-    """The stat fields a listing keeps, far smaller than an `os.stat_result`."""
+    """The stat fields a directory listing keeps, using far less memory than an `os.stat_result`."""
 
     st_size: int
     st_mtime: float

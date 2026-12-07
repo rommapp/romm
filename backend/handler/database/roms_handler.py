@@ -3335,8 +3335,8 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> list[RomFile]:
         """Fetch a ROM's files on demand, with the `RomFile.rom` backref loaded."""
-        # Paged by id: a single fetch buffers every raw row beside its ORM
-        # object, doubling the peak for a folder of many thousands of files.
+        # Read in pages by id, because one fetch buffers every raw row beside its
+        # ORM object and doubles peak memory for a folder of thousands of files.
         files: list[RomFile] = []
         last_id = 0
         while True:
