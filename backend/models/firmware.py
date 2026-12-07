@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 from functools import cache, cached_property
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import BigInteger, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from handler.redis_handler import sync_cache
+from handler.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE, fixture_get
 from models.base import (
     FILE_EXTENSION_MAX_LENGTH,
     FILE_NAME_MAX_LENGTH,
@@ -21,10 +20,6 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 if TYPE_CHECKING:
     from models.platform import Platform
-
-FIRMWARE_FIXTURES_DIR: Final = Path(__file__).parent / "fixtures"
-KNOWN_BIOS_KEY = "romm:known_bios_files"
-KNOWN_BIOS_FILE: Final = FIRMWARE_FIXTURES_DIR / "known_bios_files.json"
 
 # The known BIOS list files every arcade BIOS, Neo Geo's included, under Arcade.
 ARCADE_BIOS_PLATFORMS: Final = ARCADE_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
@@ -86,15 +81,17 @@ class Firmware(FileNamePartsMixin, BaseModel):
         bios_slug = (
             UPS.ARCADE if platform_slug in ARCADE_BIOS_PLATFORMS else platform_slug
         )
-        cache_entry = sync_cache.hget(KNOWN_BIOS_KEY, f"{bios_slug}:{file_name}")
-        if cache_entry:
-            cache_json = json.loads(cache_entry)
-            if file_size_bytes == int(cache_json.get("size", 0)) and (
-                md5_hash == cache_json.get("md5")
-                or sha1_hash == cache_json.get("sha1")
-                or crc_hash == cache_json.get("crc")
-            ):
-                return True
+        known = fixture_get(KNOWN_BIOS_TABLE, f"{bios_slug}:{file_name}")
+        if (
+            known
+            and file_size_bytes == int(known.get("size", 0))
+            and (
+                md5_hash == known.get("md5")
+                or sha1_hash == known.get("sha1")
+                or crc_hash == known.get("crc")
+            )
+        ):
+            return True
 
         # A renamed or relocated dump still verifies by content. CRC32 is left
         # out here because without the name match it is too weak on its own.

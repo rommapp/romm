@@ -41,9 +41,8 @@ from handler.auth.constants import (
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.email_handler import EmailError, send_email
 from handler.redis_handler import async_cache, redis_client, sync_cache
-from logger.formatter import CYAN
+from logger.formatter import CYAN, STDOUT_ONLY
 from logger.formatter import highlight as hl
-from logger.log_stream_handler import STDOUT_ONLY
 from logger.logger import log
 from utils.urls import get_public_base_url
 
@@ -310,15 +309,11 @@ class AuthHandler:
         if not username or not jti:
             raise HTTPException(status_code=400, detail="Invalid token payload")
 
-        # Check JTI in Redis
-        redis_jti_key = f"reset-jti:{jti}"
-        if not redis_client.exists(redis_jti_key):
+        # One atomic read-and-delete, so two workers can't both redeem the token.
+        if redis_client.getdel(f"reset-jti:{jti}") != b"valid":
             raise HTTPException(
                 status_code=400, detail="This token has already been used or is invalid"
             )
-
-        # Delete it to enforce one-time use
-        redis_client.delete(redis_jti_key)
 
         user = db_user_handler.get_user_by_username(username)
         if not user:
@@ -783,6 +778,18 @@ class OpenIDHandler:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This account is linked to a different identity at the provider. Please contact an administrator.",
+                )
+            # A password account's owner can set its email to someone else's,
+            # so only a password-less account's email identifies its owner.
+            if user is not None and user.has_password:
+                log.error(
+                    "Not linking OIDC sign-in for '%s' to %s: the account has a password",
+                    hl(email, color=CYAN),
+                    hl(user.username, color=CYAN),
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="An account with this email already exists. Please contact an administrator.",
                 )
 
         if user is None:

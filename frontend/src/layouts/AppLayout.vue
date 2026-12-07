@@ -93,10 +93,9 @@ const playingStore = storePlaying();
 installNativeLaunchFeedback();
 
 // The native answer is per-platform, so unlike the streaming config the probe
-// needs the platform list. It watches for that list rather than hanging off
-// one fetch, because `fetchPlatforms` resolves empty when another view already
-// has one in flight. Re-probing is cheap: the store skips slugs it has
-// answered.
+// needs the platform list. It watches the list rather than one fetch, so a
+// refetch after a scan probes the platforms it added. Re-probing is cheap: the
+// store skips slugs it has answered.
 watch(
   // Serialized rather than joined: a slug comes from a folder name and may
   // contain a comma, so ["a,b"] and ["a", "b"] would compare equal and a list

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { claimMedia, claimPreview, releaseMedia } from "@/utils/releaseMedia";
+import {
+  claimMedia,
+  claimPlayer,
+  claimPreview,
+  releaseMedia,
+  releasePlayer,
+} from "@/utils/releaseMedia";
 
 const claimed: HTMLVideoElement[] = [];
 
@@ -82,5 +88,43 @@ describe("claimMedia", () => {
     claimMedia(clip(), vi.fn());
 
     expect(onRelease).not.toHaveBeenCalled();
+  });
+});
+
+describe("claimPlayer", () => {
+  afterEach(() => {
+    claimed.splice(0).forEach(releaseMedia);
+  });
+
+  it("pauses an embedded player when a clip plays", () => {
+    const owner = {};
+    const pause = vi.fn();
+
+    claimPlayer(owner, pause);
+    claimMedia(clip(), vi.fn());
+
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the clip played before it", () => {
+    const playing = clip();
+    const onRelease = vi.fn();
+
+    claimMedia(playing, onRelease);
+    claimPlayer({}, vi.fn());
+
+    expect(playing.hasAttribute("src")).toBe(false);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a released player", () => {
+    const owner = {};
+    const pause = vi.fn();
+
+    claimPlayer(owner, pause);
+    releasePlayer(owner);
+    claimMedia(clip(), vi.fn());
+
+    expect(pause).not.toHaveBeenCalled();
   });
 });

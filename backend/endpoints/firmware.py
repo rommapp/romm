@@ -214,7 +214,7 @@ def _resolve_firmware_content(request: Request, id: int) -> tuple[Firmware, Path
 
     Args:
         request (Request): Fastapi Request object
-        id (int): Firmware internal id
+        id (int): The ID of the firmware
 
     Returns:
         tuple[Firmware, Path]: The firmware row and its absolute path on disk

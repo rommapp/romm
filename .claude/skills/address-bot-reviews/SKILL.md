@@ -118,7 +118,7 @@ push it to the PR branch. Note its short sha for the replies.
 
 Answer every bot thread, then resolve it. Keep replies to one or two sentences,
 in English, and end each with `_Reply written by Claude Code._`, since
-`CONTRIBUTING.md` requires AI-written PR responses to be disclosed.
+`AI_POLICY.md` requires AI-written PR responses to be disclosed.
 
 - **fix**: `Fixed in <sha>: <what changed>.`
 - **decline**: the concrete reason and the evidence, no hedging.

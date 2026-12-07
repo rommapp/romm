@@ -79,7 +79,7 @@ class TestRomFacets:
 
     def test_every_provider_id_is_mirrored(self, rom: Rom):
         """Guards the trigger column list: a provider missed there mirrors null."""
-        # A string id for the providers whose column is a slug, else an int.
+        # A string id for the providers whose column is a slug, or else an int.
         values = {
             slug: f"{slug}-1" if isinstance(column.type, String) else index + 1
             for index, (slug, column) in enumerate(METADATA_SOURCE_COLUMNS.items())

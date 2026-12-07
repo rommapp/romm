@@ -240,7 +240,7 @@ const discKey = (romId: number) => `player:${romId}:disc-selection`;
 const v1DiscKey = (romId: number) => `player:${romId}:disc`;
 
 /**
- * The remembered disc if it still matches the rom's files, else the default.
+ * The remembered disc if it still matches the rom's files, or else the default.
  *
  * A stale entry is dropped instead of being left to 404 the download.
  */

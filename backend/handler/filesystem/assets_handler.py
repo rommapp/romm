@@ -144,7 +144,7 @@ def unpack_save_unit(
     *,
     max_entry_bytes: int | None = None,
 ) -> UnpackedUnit:
-    """Write a save unit's files under `root`: a zip's safe entries by name, else the raw unit.
+    """Write a save unit's files under `root`: a zip's safe entries by name, or else the raw unit.
 
     Raises:
         UnsafeArchive: `check_zip` refuses the zip.

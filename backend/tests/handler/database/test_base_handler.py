@@ -1,6 +1,12 @@
 import pytest
+import sqlalchemy as sa
 
-from handler.database.base_handler import read_committed, sync_engine
+from handler.database.base_handler import (
+    SORT_DATA_LIMIT_BYTES,
+    raise_sort_data_limit,
+    read_committed,
+    sync_engine,
+)
 
 
 class _Cursor:
@@ -36,6 +42,40 @@ class _Connection:
 def test_sessions_run_at_read_committed():
     with sync_engine.connect() as conn:
         assert conn.get_isolation_level() == "READ COMMITTED"
+
+
+@pytest.mark.skipif(
+    sync_engine.dialect.name != "mariadb",
+    reason="only MariaDB sorts by row id when the sort key is long",
+)
+def test_mariadb_sessions_keep_sort_values_with_the_rows():
+    with sync_engine.connect() as conn:
+        value = conn.execute(sa.text("SELECT @@max_length_for_sort_data")).scalar()
+
+    assert value == SORT_DATA_LIMIT_BYTES
+
+
+def test_raise_sort_data_limit_sets_the_session_variable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", True, raising=False)
+    cursor = _Cursor(0, "ROW")
+    connection = _Connection(cursor)
+
+    raise_sort_data_limit(connection, None)
+
+    assert cursor.executed == [
+        f"SET SESSION max_length_for_sort_data = {SORT_DATA_LIMIT_BYTES}"
+    ]
+
+
+def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sync_engine.dialect, "is_mariadb", False, raising=False)
+    cursor = _Cursor(0, "ROW")
+
+    raise_sort_data_limit(_Connection(cursor), None)
+
+    assert cursor.executed == []
 
 
 @pytest.mark.parametrize(

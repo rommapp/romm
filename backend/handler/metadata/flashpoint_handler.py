@@ -139,9 +139,7 @@ class FlashpointHandler(MetadataHandler):
             res.raise_for_status()
             return res.json()
         except HTTPX_REQUEST_ERRORS as exc:
-            log.warning(
-                "Connection error: can't connect to Flashpoint API", exc_info=True
-            )
+            log.warning("Connection error: can't connect to Flashpoint API: %s", exc)
             raise unavailable("Flashpoint API") from exc
         except json.JSONDecodeError as exc:
             log.error("Error decoding JSON response from Flashpoint API: %s", exc)

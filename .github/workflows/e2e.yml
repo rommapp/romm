@@ -7,7 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/e2e.yml"
       - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -19,7 +19,7 @@ on:
       - "backend/**"
       - ".github/workflows/e2e.yml"
       - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 20
     services:
       mariadb:
-        image: mariadb:13.0.2
+        image: mariadb:13.1.2
         ports:
           - 3306
         env:

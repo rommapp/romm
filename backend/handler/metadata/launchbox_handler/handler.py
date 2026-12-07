@@ -3,11 +3,9 @@ from typing import Any
 
 from config import LAUNCHBOX_API_ENABLED
 from handler.filesystem import fs_rom_handler
-from handler.redis_handler import async_cache
 from logger.logger import log
 from utils import safe_int
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
-from utils.cache import is_cache_store_ready
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from ..base_handler import (
@@ -20,8 +18,6 @@ from .platforms import get_platform
 from .remote_source import RemoteSource
 from .types import (
     DASH_COLON_REGEX,
-    LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY,
-    LAUNCHBOX_METADATA_NAME_KEY,
     LAUNCHBOX_METADATA_STORE,
     LAUNCHBOX_PLATFORMS_DIR,
     LAUNCHBOX_TAG_REGEX,
@@ -49,13 +45,7 @@ class LaunchboxHandler(MetadataHandler):
 
     @staticmethod
     async def is_remote_store_populated() -> bool:
-        return await is_cache_store_ready(
-            async_cache, LAUNCHBOX_METADATA_STORE, LAUNCHBOX_METADATA_NAME_KEY
-        )
-
-    @staticmethod
-    async def is_remote_store_importing() -> bool:
-        return bool(await async_cache.exists(LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY))
+        return LAUNCHBOX_METADATA_STORE.exists()
 
     async def heartbeat(self) -> bool:
         if self.is_local_enabled():
@@ -64,15 +54,8 @@ class LaunchboxHandler(MetadataHandler):
         if not self.is_cloud_enabled():
             return False
 
-        # A first import commits in batches, so the store starts answering for a
-        # handful of names long before it holds the whole dump. Until that run
-        # finishes, most lookups still miss.
-        if await self.is_remote_store_importing():
-            return False
-
-        # Cloud lookups read from a cache the metadata update task fills. Until
-        # it has run, every lookup returns nothing, so reporting healthy here
-        # would be a lie.
+        # Until the metadata update task has built the store, every cloud lookup
+        # returns nothing.
         return await self.is_remote_store_populated()
 
     def get_platform(self, slug: str) -> LaunchboxPlatform:
@@ -105,11 +88,7 @@ class LaunchboxHandler(MetadataHandler):
                 if remote is None:
                     local_title = (local.get("Title") or "").strip()
                     if local_title:
-                        remote = await self._remote.get_rom(
-                            local_title,
-                            platform_slug,
-                            assume_cache_present=True,
-                        )
+                        remote = await self._remote.get_rom(local_title, platform_slug)
             platform_name = get_platform(platform_slug).get("name")
             remote_images = await self._remote.fetch_images(
                 remote=remote, remote_enabled=remote_available
@@ -185,11 +164,7 @@ class LaunchboxHandler(MetadataHandler):
                 search_term = await self._scummvm_format(search_term)
                 fallback_rom = LaunchboxRom(launchbox_id=None, name=search_term)
 
-            index_entry = await self._remote.get_rom(
-                search_term,
-                platform_slug,
-                assume_cache_present=True,
-            )
+            index_entry = await self._remote.get_rom(search_term, platform_slug)
 
         if not index_entry:
             return fallback_rom

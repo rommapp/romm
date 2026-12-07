@@ -211,7 +211,7 @@ def test_search_scope_does_not_read_unscoped_filter_values_cache(
 def test_row_filter_does_not_read_unscoped_char_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ):
-    """The char index counts filtered rows, so the shared entry does not apply."""
+    """The char index covers filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
         _char_index_redis_key(_unscoped_key(admin_user.id), version),
@@ -257,8 +257,25 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
         [["Z", 41]],
     )
 
-    body = _get_roms(client, access_token)
+    body = _get_roms(client, access_token, with_rom_id_index=False)
 
+    assert body["char_index"] == {"Z": 41}
+
+
+def test_unfiltered_index_request_reads_unscoped_letters_beside_ids(
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+):
+    """An index request serves the first-tile letters cached beside its ids."""
+    cache_key = _unscoped_key(admin_user.id, group=True)
+    _seed_rom_id_index(cache_key, [rom.id])
+    version = _filter_values_cache_version()
+    _store_versioned_cache(
+        _char_index_redis_key(cache_key, version), version, [["Z", 41]]
+    )
+
+    body = _get_roms(client, access_token, group_by_meta_id=True)
+
+    assert body["rom_id_index"] == [rom.id]
     assert body["char_index"] == {"Z": 41}
 
 

@@ -6,8 +6,8 @@ const gameKey = (romId: number) => `player:${romId}:core`;
 const platformKey = (platformSlug: string) => `player:${platformSlug}:core`;
 
 /**
- * The first remembered core the platform still supports, else the core the
- * instance configures for it, else its first core, else null.
+ * The first remembered core the platform still supports, or else the
+ * core the instance configures for it, or else its first core, or else null.
  *
  * Each candidate is validated so a core that is no longer offered (renamed
  * upstream, or gated behind netplay, or a typo in config.yml) falls through

@@ -1536,7 +1536,7 @@ class TestSyncCompleteWithPlaySessions:
             headers={"Authorization": f"Bearer {access_token}"},
         )
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert db_play_session_handler.get_sessions(user_id=admin_user.id) == []
 
     def test_complete_without_play_sessions_backward_compatible(

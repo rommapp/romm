@@ -4,8 +4,10 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+from sentry_sdk.types import Breadcrumb, Event
+
 from utils import get_version
-from utils.sentry import init_sentry
+from utils.sentry import _redact_breadcrumb, _redact_event, init_sentry
 
 
 def test_init_sentry_skips_the_sdk_without_a_dsn():
@@ -26,7 +28,49 @@ def test_init_sentry_starts_the_sdk_with_a_dsn():
     ):
         init_sentry()
 
-    mock_init.assert_called_once_with(dsn=dsn, release=f"romm@{get_version()}")
+    mock_init.assert_called_once_with(
+        dsn=dsn,
+        release=f"romm@{get_version()}",
+        before_send=_redact_event,
+        before_breadcrumb=_redact_breadcrumb,
+    )
+
+
+def test_an_event_reaches_sentry_without_provider_credentials():
+    url = "https://api.mobygames.com/v1/games?limit=1&api_key=SECRET"
+    event: Event = {
+        "logentry": {"message": f"Client error '401' for url '{url}'"},
+        "exception": {
+            "values": [
+                {
+                    "value": f"Client error for url '{url}'",
+                    "stacktrace": {"frames": [{"vars": {"request": f"<GET {url}>"}}]},
+                }
+            ]
+        },
+        "level": "error",
+    }
+
+    redacted = _redact_event(event, {})
+
+    assert "SECRET" not in str(redacted)
+    assert redacted["level"] == "error"
+    assert redacted["logentry"] == {
+        "message": "Client error '401' for url "
+        "'https://api.mobygames.com/v1/games?limit=1&api_key=***'"
+    }
+
+
+def test_a_breadcrumb_reaches_sentry_without_provider_credentials():
+    crumb: Breadcrumb = {
+        "message": "HTTP Request: GET https://x.test/?y=SECRET",
+        "level": "info",
+    }
+
+    assert _redact_breadcrumb(crumb, {}) == {
+        "message": "HTTP Request: GET https://x.test/?y=***",
+        "level": "info",
+    }
 
 
 def test_init_sentry_never_loads_the_sdk_without_a_dsn():

@@ -83,11 +83,13 @@ from handler.auth.dependencies import (
     visible_platform_or_404,
     visible_rom_or_404,
 )
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
+    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.rom_filters import RomFilterParams, RomFiltersDict
@@ -835,18 +837,21 @@ def get_roms(
         search_term=filters.search_term,
     )
 
+    filter_kwargs: dict[str, Any] = {
+        "sort_key": sort_key,
+        "order_by": order_by,
+        "order_dir": order_dir,
+        "user_id": request.user.id,
+        "visibility": perms.rom_visibility,
+        "updated_after": updated_after,
+        "released_days": parsed_released_days,
+        "released_before_year": released_before_year,
+    }
     # Filter down the query
     query = db_rom_handler.filter_roms(
         query=unfiltered_query,
         filters=filters,
-        sort_key=sort_key,
-        order_by=order_by,
-        order_dir=order_dir,
-        user_id=request.user.id,
-        visibility=perms.rom_visibility,
-        updated_after=updated_after,
-        released_days=parsed_released_days,
-        released_before_year=released_before_year,
+        **filter_kwargs,
         # Only ids, letters and counts are selected from it; the page's rows load
         # through get_page_rows_query below.
         include_related=False,
@@ -881,27 +886,19 @@ def get_roms(
             request.user.id, order_by, order_dir, filters.platform_ids[0]
         )
 
-    # Get the char index for the roms. Relevance order has no letter runs.
-    char_index_dict = {}
-    if with_char_index and not db_rom_handler.search_relevance_leads(
-        order_by, filters.search_term
-    ):
-        char_index = db_rom_handler.with_char_index(
-            query=query,
-            order_by_attr=sort_key.column,
-            order_dir=order_dir,
-            cache_key=sidecar_cache_key,
-        )
-        char_index_dict = {char: index for (char, index) in char_index}
-
     # The full ordered id list backs virtual scroll, so it's computed over the
-    # whole result set. Callers that only need a page (e.g. the home rails) opt
-    # out with with_rom_id_index=false and avoid the full-library scan.
-    rom_id_index: list[int] = []
-    if with_rom_id_index:
-        rom_id_index = db_rom_handler.get_rom_id_index(
-            query=query, cache_key=sidecar_cache_key
-        )
+    # whole result set. Callers that only need a page (such as the home rails)
+    # opt out with `with_rom_id_index=false` and skip the full scan.
+    rom_id_index, char_index = db_rom_handler.get_gallery_index(
+        query,
+        unfiltered_query,
+        filters,
+        with_ids=with_rom_id_index,
+        with_letters=with_char_index,
+        cache_key=sidecar_cache_key,
+        **filter_kwargs,
+    )
+    char_index_dict = dict(char_index)
 
     # A grouped page reads its window of the list the index request cached,
     # since the live page runs the grouping window over the whole set.
@@ -980,15 +977,15 @@ def get_random_rom(
     ] = None,
     collection_id: Annotated[
         int | None,
-        Query(description="Collection internal id.", ge=1),
+        Query(description="The ID of the collection.", ge=1),
     ] = None,
     virtual_collection_id: Annotated[
         VirtualCollectionId,
-        Query(description="Virtual collection internal id."),
+        Query(description="The ID of the virtual collection."),
     ] = None,
     smart_collection_id: Annotated[
         int | None,
-        Query(description="Smart collection internal id.", ge=1),
+        Query(description="The ID of the smart collection.", ge=1),
     ] = None,
 ) -> SimpleRomSchema | None:
     """Retrieve one rom picked at random, or null when the scope holds none.
@@ -1048,7 +1045,9 @@ def _bulk_download_target(
         )
     collection: Collection | SmartCollection | None
     if collection_id:
-        collection = db_collection_handler.get_collection(collection_id)
+        collection = db_collection_handler.get_collection(
+            collection_id, visibility=UNRESTRICTED
+        )
     elif smart_collection_id:
         collection = db_collection_handler.get_smart_collection(smart_collection_id)
     else:
@@ -1480,8 +1479,8 @@ FormatQuery = Annotated[
     Query(
         alias="format",
         description="Comma-separated formats the client can read, such as "
-        "`zso,iso`. The stored file is served when its format is listed, else "
-        "a converted copy: 202 with Retry-After while it converts, 406 when no "
+        "`zso,iso`. The stored file is served when its format is listed. "
+        "Otherwise, a converted copy is served: 202 with Retry-After while it converts, 406 when no "
         "listed format can be produced. Single-file downloads only.",
     ),
 ]
@@ -1972,6 +1971,7 @@ async def create_physical_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
         )
+        db_snapshot_handler.link_channels_to_physical_rom(added_rom)
     except Exception:
         db_rom_handler.delete_rom(rom.id)
         try:
@@ -2008,7 +2008,7 @@ _MEDIA_RAW_METADATA_FORM_KEYS: Final = frozenset(
 
 def _parse_match_id(field: str, value: str | None) -> int | str | None:
     if field in _STRING_MATCH_ID_FIELDS:
-        return value or None
+        return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
         return scene_id_or_none(value, field.removesuffix("_id"))
     return int_or_none(value)
@@ -2031,20 +2031,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
-def _ra_miss(rom: Rom) -> dict[str, Any]:
-    # The kept blob's hash match was earned against the previous game.
-    if rom.ra_metadata and rom.ra_metadata.get("hash_match"):
-        return {"ra_metadata": {**rom.ra_metadata, "hash_match": False}}
-    return {}
-
-
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
 
     source: MetadataSource
     fetch: Callable[[Rom, Any], Awaitable[Mapping[str, object]]]
-    on_miss: Callable[[Rom], dict[str, Any]] = lambda _rom: {}
 
     @property
     def id_field(self) -> str:
@@ -2065,7 +2057,6 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(
         MetadataSource.RA,
         lambda rom, i: meta_ra_handler.get_rom_by_id(rom, ra_id=i, ra_hash=rom.ra_hash),
-        on_miss=_ra_miss,
     ),
     _MatchRefetch(
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
@@ -2101,7 +2092,7 @@ async def _refetch_changed_matches(
     rom: Rom, cleaned_data: dict[str, Any]
 ) -> frozenset[str]:
     """Refetch each provider whose id the edit set or replaced, and drop the
-    metadata of each provider whose id it cleared.
+    metadata of each provider whose id it cleared or whose refetch missed.
 
     Returns:
         The id fields that were refetched.
@@ -2113,9 +2104,12 @@ async def _refetch_changed_matches(
         new_id = cleaned_data[refetch.id_field]
         if new_id:
             fetched = await refetch.fetch(rom, new_id)
-            cleaned_data.update(
-                fetched if fetched.get(refetch.id_field) else refetch.on_miss(rom)
-            )
+            if fetched.get(refetch.id_field):
+                cleaned_data.update(fetched)
+            elif refetch.metadata_field:
+                # The typed id is kept, so the previous game's metadata must not
+                # ride along; raw metadata sent with the same edit still stands.
+                cleaned_data.setdefault(refetch.metadata_field, {})
             refetched.add(refetch.id_field)
         else:
             cleaned_data[refetch.id_field] = None

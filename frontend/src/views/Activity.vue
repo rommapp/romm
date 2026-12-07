@@ -152,7 +152,7 @@ function coverArtSrc(entry: ActivityEntry): string | null {
 }
 
 // Main image: the "where they are" screenshot (already a full URL) if the
-// session has one, else the cover art.
+// session has one, or else the cover art.
 function coverSrc(entry: ActivityEntry): string | null {
   return entry.screenshot_path || coverArtSrc(entry);
 }

@@ -22,6 +22,7 @@ from tests.factories import make_platform, make_rom, make_save
 
 import models
 from config.config_manager import config_manager as cm
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.base_handler import sync_engine
 from models.base import BaseModel
@@ -402,7 +403,8 @@ def test_the_cross_user_smart_scopes_revision_empties_only_those_caches(
         db_collection_handler.add_collection(
             Collection(
                 name=name, description="", user_id=admin_user.id, is_public=is_public
-            )
+            ),
+            visibility=UNRESTRICTED,
         )
         for name, is_public in (("Secret", False), ("Shared", True))
     )
@@ -528,6 +530,42 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
 
         assert _schema_of(connection, "roms") == before
     assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
+
+
+def test_the_sibling_groups_revision_reverses_replays_and_backfills(
+    platform: Platform,
+):
+    """0162 groups a chain of different provider ids into one game."""
+    migration = _load_migration("0162_rom_sibling_groups.py")
+    first = make_rom(platform, "Chain (USA)", igdb_id=10)
+    bridge = make_rom(platform, "Chain (Europe)", igdb_id=10, ss_id=20)
+    last = make_rom(platform, "Chain (Japan)", ss_id=20)
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "rom_sibling_groups")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("rom_sibling_groups")
+            migration.downgrade()
+
+            migration.upgrade()
+            migration.upgrade()
+
+        groups = connection.execute(
+            sa.text("SELECT rom_id, group_id FROM rom_sibling_groups")
+        ).all()
+        siblings = connection.execute(
+            sa.text("SELECT sibling_rom_id FROM sibling_roms WHERE rom_id = :id"),
+            {"id": first.id},
+        ).all()
+
+        assert _schema_of(connection, "rom_sibling_groups") == before
+    assert dict(groups) == {
+        first.id: first.id,
+        bridge.id: first.id,
+        last.id: first.id,
+    }
+    assert sorted(row[0] for row in siblings) == sorted([bridge.id, last.id])
 
 
 def test_the_rom_file_title_ids_revision_reverses_and_replays():

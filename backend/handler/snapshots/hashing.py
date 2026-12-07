@@ -1,5 +1,6 @@
 """A save unit's identity hash. Sigil computes it on platforms it has a rule
-for; elsewhere it is the content hash without the unit's clock members."""
+for; elsewhere it is the content hash, without the unit's clock members unless
+the game is physical."""
 
 import asyncio
 import hashlib
@@ -11,13 +12,22 @@ from pathlib import Path
 from adapters.services.sigil import SIGIL_RESTORE_PLATFORM_SLUGS, sigil_binding
 from handler.filesystem.assets_handler import (
     ArchiveTooLarge,
+    hash_save_content,
     open_zip_archive,
     zip_identity_hash,
 )
 from logger.logger import log
 
 
-def _identity(content: bytes, platform_slug: str | None, features: int | None) -> str:
+def _identity(
+    content: bytes, platform_slug: str | None, features: int | None, physical: bool
+) -> str:
+    # A physical game writes its own files, with no emulator clock to leave out.
+    if physical:
+        return (
+            hash_save_content(io.BytesIO(content))
+            or hashlib.md5(content, usedforsecurity=False).hexdigest()
+        )
     binding = sigil_binding()
     sigil_platform = SIGIL_RESTORE_PLATFORM_SLUGS.get(platform_slug or "")
     # A binding older than `unit_identity` falls back to the content hash.
@@ -44,18 +54,30 @@ def _identity(content: bytes, platform_slug: str | None, features: int | None) -
 
 
 async def identity_hash(
-    content: bytes, *, platform_slug: str | None, features: int | None
+    content: bytes,
+    *,
+    platform_slug: str | None,
+    features: int | None,
+    physical: bool = False,
 ) -> str:
     """The unit's identity hash from sigil for the game's platform and cart
-    `features`, or the content hash without clock members if sigil has no rule."""
-    return await asyncio.to_thread(_identity, content, platform_slug, features)
+    `features`. Without a sigil rule it is the content hash, which leaves out
+    clock members unless the game is `physical`."""
+    return await asyncio.to_thread(
+        _identity, content, platform_slug, features, physical
+    )
 
 
 async def identity_hash_of_file(
-    path: Path, *, platform_slug: str | None, features: int | None
+    path: Path,
+    *,
+    platform_slug: str | None,
+    features: int | None,
+    physical: bool = False,
 ) -> str:
     return await identity_hash(
         await asyncio.to_thread(path.read_bytes),
         platform_slug=platform_slug,
         features=features,
+        physical=physical,
     )

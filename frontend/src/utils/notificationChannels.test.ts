@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appriseFieldsPayload,
   initialAppriseValues,
+  pinAppriseServices,
 } from "./notificationChannels";
 import { makeAppriseService } from "./notificationChannels.fixtures";
 
@@ -52,5 +53,23 @@ describe("appriseFieldsPayload", () => {
     expect(appriseFieldsPayload(service, values, ["token"])).toMatchObject({
       token: "",
     });
+  });
+});
+
+describe("pinAppriseServices", () => {
+  it("puts pinned services first in pin order and keeps the rest in place", () => {
+    const ids = ["bark", "gotify", "kodi", "discord", "zulip", "ntfy"];
+    const ordered = pinAppriseServices(
+      ids.map((id) => makeAppriseService({ id, name: id })),
+    );
+
+    expect(ordered.map((s) => s.id)).toEqual([
+      "ntfy",
+      "discord",
+      "gotify",
+      "bark",
+      "kodi",
+      "zulip",
+    ]);
   });
 });

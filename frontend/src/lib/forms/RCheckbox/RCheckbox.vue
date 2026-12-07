@@ -139,7 +139,7 @@ const resolvedColor = computed<string>(
   () => TONE_MAP[props.color] ?? props.color ?? TONE_MAP.primary,
 );
 // Fill colour for the active box, the current multi-state's tone when
-// multi, else the `color` prop (2-state checked / indeterminate).
+// multi, or else the `color` prop (2-state checked / indeterminate).
 const fillColor = computed<string>(() => {
   const c = currentState.value?.color;
   return isMultiActive.value && c ? (TONE_MAP[c] ?? c) : resolvedColor.value;

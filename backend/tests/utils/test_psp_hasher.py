@@ -7,6 +7,7 @@ import pytest
 
 from utils.psp_hasher import (
     PSP_NATIVE_HASH_EXTENSIONS,
+    _inflate,
     _lz4_decompress_block,
     calculate_psp_ra_hash,
     is_psp_native_hash_file,
@@ -253,6 +254,56 @@ class TestCalculatePspRaHash:
         path.write_bytes(build_ciso(bytes(iso), lz4=False))
 
         assert calculate_psp_ra_hash(str(path)) == ""
+
+    @pytest.mark.parametrize("block_size", [0, 2 * 1024 * 1024])
+    def test_rejects_an_out_of_range_block_size(self, tmp_path, block_size):
+        header = bytearray(24)
+        header[:4] = b"ZISO"
+        struct.pack_into("<Q", header, 8, 4 * 1024 * 1024)
+        struct.pack_into("<I", header, 16, block_size)
+        path = tmp_path / "game.zso"
+        path.write_bytes(bytes(header) + b"\x00" * 64)
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
+    def test_rejects_an_index_larger_than_the_file(self, tmp_path):
+        header = bytearray(24)
+        header[:4] = b"CISO"
+        struct.pack_into("<Q", header, 8, 2**62)
+        struct.pack_into("<I", header, 16, 2048)
+        path = tmp_path / "game.cso"
+        path.write_bytes(bytes(header) + b"\x00" * 64)
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
+    def test_rejects_out_of_order_index_entries(self, tmp_path, psp_files):
+        param_sfo, eboot_bin, _ = psp_files
+        container = bytearray(build_ciso(build_psp_iso(param_sfo, eboot_bin)))
+        # Entry 17 ends block 16, which holds the primary volume descriptor.
+        struct.pack_into("<I", container, 24 + 17 * 4, 0)
+        path = tmp_path / "game.cso"
+        path.write_bytes(bytes(container))
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
+
+class TestInflate:
+    def test_output_stops_at_max_size(self):
+        compressor = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)
+        bomb = compressor.compress(b"\x00" * (16 * 1024 * 1024)) + compressor.flush()
+
+        assert _inflate(bomb, 2048) == b"\x00" * 2048
+
+    def test_reads_a_zlib_wrapped_block(self):
+        assert _inflate(zlib.compress(b"PSP" * 100), 2048) == b"PSP" * 100
+
+    @pytest.mark.parametrize("wbits", [-zlib.MAX_WBITS, zlib.MAX_WBITS])
+    def test_rejects_a_truncated_stream(self, wbits):
+        compressor = zlib.compressobj(9, zlib.DEFLATED, wbits)
+        stream = compressor.compress(bytes(range(256)) * 8) + compressor.flush()
+
+        with pytest.raises(zlib.error):
+            _inflate(stream[: len(stream) // 2], 2048)
 
 
 class TestLz4DecompressBlock:

@@ -1,8 +1,10 @@
 import logging
 import os
 import re
+from collections.abc import Mapping
 from pprint import pformat
-from typing import Final
+from types import MappingProxyType
+from typing import Any, Final
 
 from colorama import Fore, Style, init
 
@@ -80,17 +82,69 @@ SENSITIVE_KEYS: Final = {
     "sspassword",
     "devid",
     "devpassword",
+    "token",
     "y",
 }
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"]*",
+    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
     re.IGNORECASE,
 )
+
+
+STDOUT_ONLY_ATTR: Final = "stdout_only"
+# Pass as `extra=` on a record that carries a usable secret: stdout shows it in
+# full, while the log stream and Sentry only ever see the redacted record.
+STDOUT_ONLY: Final[Mapping[str, object]] = MappingProxyType({STDOUT_ONLY_ATTR: True})
+# The leading underscore keeps Sentry from copying it into an event's extras.
+_UNREDACTED_ATTR: Final = "_unredacted_message"
 
 
 def redact_sensitive(text: str) -> str:
     """Mask sensitive values (api keys, tokens, …) in a log string."""
     return SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+
+
+class RedactFilter(logging.Filter):
+    """Mask sensitive values in the record itself, before any handler or hook reads it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            # A filter that raises reaches the caller, so leave the error for handleError to report.
+            return True
+        redacted = redact_sensitive(message)
+        if redacted == message:
+            return True
+        if getattr(record, STDOUT_ONLY_ATTR, False):
+            setattr(record, _UNREDACTED_ATTR, message)
+        # Keep the template so Sentry still groups the event by it.
+        msg = record.msg if hasattr(record, "pprint") else _redact_part(record.msg)
+        args = _redact_args(record.args)
+        try:
+            kept = (str(msg) % args if args else str(msg)) == redacted
+        except (TypeError, ValueError, KeyError):
+            kept = False
+        if kept:
+            record.msg, record.args = msg, args
+        elif not hasattr(record, "pprint"):
+            # The secret spans the template and an argument, so only the flat text is safe.
+            record.msg, record.args = redacted, None
+        return True
+
+
+def _redact_part(value: object) -> object:
+    text = str(value)
+    redacted = redact_sensitive(text)
+    return value if redacted == text else redacted
+
+
+def _redact_args(args: Any) -> Any:
+    if isinstance(args, Mapping):
+        return {key: _redact_part(value) for key, value in args.items()}
+    if isinstance(args, tuple):
+        return tuple(_redact_part(value) for value in args)
+    return args
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:
@@ -146,6 +200,25 @@ class Formatter(logging.Formatter):
         Returns:
             The formatted log record as a string.
         """
+        unredacted = getattr(record, _UNREDACTED_ATTR, None)
+        if unredacted is not None:
+            # Format a copy so later handlers and the Sentry hook still see the redacted record.
+            # Only the message is shown in full: a traceback can carry other secrets.
+            exc_text = (
+                self.formatException(record.exc_info)
+                if record.exc_info
+                else record.exc_text
+            )
+            overrides: dict[str, Any] = {
+                "exc_text": redact_sensitive(exc_text) if exc_text else None,
+                "stack_info": (
+                    redact_sensitive(record.stack_info) if record.stack_info else None
+                ),
+            }
+            # RedactFilter leaves a pprint record's msg untouched, so it prints as is.
+            if not hasattr(record, "pprint"):
+                overrides |= {"msg": unredacted, "args": None}
+            record = logging.makeLogRecord({**vars(record), **overrides})
         level = "%(levelname)s"
         dots = f"{RESET}:"
         module_label = resolve_module_name(record).lower()
@@ -167,7 +240,7 @@ class Formatter(logging.Formatter):
         log_fmt = formats.get(record.levelno)
         formatter = logging.Formatter(fmt=log_fmt, datefmt="%Y-%m-%d %H:%M:%S")
         output = formatter.format(record)
-        return redact_sensitive(output)
+        return output if unredacted is not None else redact_sensitive(output)
 
 
 def highlight(msg: str = "", color: str = YELLOW) -> str:

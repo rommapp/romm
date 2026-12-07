@@ -1,6 +1,5 @@
 """Tests for the IGDB metadata handler."""
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -24,8 +23,8 @@ from adapters.services.igdb_types import (
     GameLocalization,
     GameType,
 )
+from handler.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import igdb_handler
-from handler.metadata.base_handler import PS1_SERIAL_INDEX_KEY
 from handler.metadata.igdb_handler import (
     FAMICOM_IGDB_ID,
     NES_IGDB_ID,
@@ -881,15 +880,15 @@ class TestSonySerialFilenames:
                 "handler.metadata.igdb_handler.IGDBHandler.is_enabled",
                 return_value=True,
             ),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch("handler.metadata.base_handler.fixture_get") as mock_get,
             patch.object(
                 IGDBHandler, "_search_rom", new_callable=AsyncMock, return_value=None
             ),
         ):
-            mock_hget.return_value = json.dumps({"title": "Gran Turismo"})
+            mock_get.return_value = {"title": "Gran Turismo"}
             result = await handler.get_rom(MagicMock(), "SCUS-94163.bin", PS1_IGDB_ID)
 
-        mock_hget.assert_awaited_once_with(PS1_SERIAL_INDEX_KEY, "SCUS-94163")
+        mock_get.assert_called_once_with(PS1_SERIAL_TABLE, "SCUS-94163")
         assert result.get("name") == "Gran Turismo"
         assert result["igdb_id"] is None
 
