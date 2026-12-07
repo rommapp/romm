@@ -695,10 +695,12 @@ def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySor
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
     if order_by in ROM_METADATA_ORDER_COLUMNS:
         column = ROM_METADATA_ORDER_COLUMNS[order_by]
-        # `generated_player_count` falls back to "1", so it is never NULL and its
-        # plain index serves the sort.
+        # The player count has no unset flag, so its NULLs cost a sort.
         return _GallerySortKey(
-            column, "rom", nullable=column.key in SORTABLE_NULLABLE_ROM_COLUMNS
+            column,
+            "rom",
+            nullable=column.key in SORTABLE_NULLABLE_ROM_COLUMNS
+            or column is Rom.generated_player_count,
         )
     if rom_column is None:
         metadata_column = _mapped_sort_column(RomMetadata, order_by)

@@ -46,6 +46,9 @@ PRIMARY_REGION_COLUMN = "generated_primary_region"
 PRIMARY_REGION_LENGTH = 50
 FULL_PATH_HASH_COLUMN = "full_path_hash"
 RATING_COUNT_COLUMN = "generated_rating_count"
+PLAYER_COUNT_COLUMN = "generated_player_count"
+PLAYER_COUNT_INDEX = "idx_roms_generated_player_count"
+FACETS_TABLE = "roms_facets"
 
 SAVE_TARGET_LAYOUT_COLUMN = "save_target_layout"
 SAVE_TARGET_LAYOUT_ENUM = "savetargetlayout"
@@ -142,6 +145,14 @@ _RATING_SOURCES = [
 ]
 # Steam carries the Metacritic score, already on a 0-100 scale.
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
+
+# Player count precedence, as 0098 set it.
+_PLAYER_COUNT_SOURCES = [
+    "manual_metadata",
+    "ss_metadata",
+    "igdb_metadata",
+    "gamelist_metadata",
+]
 
 # Single-column indexes on generated columns that PostgreSQL drops with the
 # column, so a rebuild recreates them.
@@ -415,6 +426,26 @@ _POSTGRES_PRIMARY_REGION = f"left(regions ->> 0, {PRIMARY_REGION_LENGTH})"
 # ---------------------------------------------------------------------------
 
 
+def player_count_column(pg: bool, *, legacy: bool = False) -> GeneratedColumn:
+    """The first count above one, or failing that the first count, or NULL if none.
+
+    Args:
+        legacy: 0098's chain, which reads "1" when no source has a count.
+    """
+    raw = [
+        f"{src} ->> 'player_count'" if pg else _maria_text(src, "$.player_count")
+        for src in _PLAYER_COUNT_SOURCES
+    ]
+    if legacy:
+        branches = [f"NULLIF({value}, '1')" for value in raw] + ["'1'"]
+    else:
+        # MariaDB unquotes a JSON null to the string 'null'.
+        counts = [f"NULLIF(NULLIF({value}, ''), 'null')" for value in raw]
+        branches = [f"NULLIF({count}, '1')" for count in counts] + counts
+    expression = "COALESCE(\n    " + ",\n    ".join(branches) + "\n)"
+    return GeneratedColumn(PLAYER_COUNT_COLUMN, "VARCHAR(100)", expression)
+
+
 def _average_expr(ratings: list[str]) -> str:
     any_present = " OR ".join(f"({r}) IS NOT NULL" for r in ratings)
     numerator = " + ".join(f"COALESCE({r}, 0)" for r in ratings)
@@ -645,6 +676,9 @@ def _generated_column_indexes(
         if widen_search_indexes
         else [_index(f"idx_{TABLE}_{c}", [c], c) for c in INDEXED_GENERATED_COLUMNS]
     )
+    indexes.append(
+        _index(PLAYER_COUNT_INDEX, [PLAYER_COUNT_COLUMN], PLAYER_COUNT_COLUMN)
+    )
     for column in SORTABLE_NULLABLE_ROM_COLUMNS:
         flag = rom_unset_flag_column(column)
         # Each spans through to `id`, the gallery's tiebreak: without it
@@ -781,6 +815,10 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         for column in steam_fed_columns(pg, with_steam=True)
         if column.name in present and not _reads_steam(present[column.name])
     ]
+    if PLAYER_COUNT_COLUMN in present and _counts_unrated_as_single_player(
+        present[PLAYER_COUNT_COLUMN]
+    ):
+        outdated.append(player_count_column(pg))
 
     actions = [f"DROP COLUMN {column.name}" for column in outdated]
     actions += [
@@ -803,6 +841,9 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
     # Outside the block above so a replay after a run that died mid-ALTER
     # still indexes the columns it did add.
     restore_generated_indexes(conn)
+
+    if any(column.name == PLAYER_COUNT_COLUMN for column in outdated):
+        refresh_facet_player_counts(conn)
 
     # Outside the block above so a run that died between the ALTER and this
     # statement gets its view back on the replay.
@@ -834,18 +875,22 @@ def drop_roms_columns(conn: sa.Connection) -> None:
         FULL_PATH_HASH_COLUMN,
     ]
     drop = [name for name in owned if name in present]
-    steam_reading = [
+    restored = [
         column
         for column in steam_fed_columns(pg, with_steam=False)
         if column.name in INHERITED_COLUMNS
         and column.name in present
         and _reads_steam(present[column.name])
     ]
+    if PLAYER_COUNT_COLUMN in present and not _counts_unrated_as_single_player(
+        present[PLAYER_COUNT_COLUMN]
+    ):
+        restored.append(player_count_column(pg, legacy=True))
 
-    if drop or steam_reading:
+    if drop or restored:
         rebuild_generated_columns(
             conn,
-            add=steam_reading,
+            add=restored,
             drop=drop,
             view_columns=[
                 projection
@@ -853,6 +898,8 @@ def drop_roms_columns(conn: sa.Connection) -> None:
                 if projection[0] in present and projection[0] not in drop
             ],
         )
+    if any(column.name == PLAYER_COUNT_COLUMN for column in restored):
+        refresh_facet_player_counts(conn)
     _drop_sort_indexes(conn)
     drop_save_target_layout_type(conn)
 
@@ -875,6 +922,32 @@ def _reads_steam(column: ReflectedColumn) -> bool:
     # Steam, so `ensure_roms_columns` rebuilds it rather than raising.
     computed = column.get("computed")
     return computed is not None and STEAM_METADATA_COLUMN in computed.get("sqltext", "")
+
+
+def _counts_unrated_as_single_player(column: ReflectedColumn) -> bool:
+    """Whether a reflected player count is still 0098's, which reads "1" for no count."""
+    # The current chain reads every source twice, 0098's once.
+    computed = column.get("computed")
+    return computed is None or computed.get("sqltext", "").count(
+        "player_count"
+    ) < 2 * len(_PLAYER_COUNT_SOURCES)
+
+
+def refresh_facet_player_counts(conn: sa.Connection) -> None:
+    """Copy the player count into `roms_facets`, as its triggers miss a table rebuild."""
+    current = f"{TABLE}.{PLAYER_COUNT_COLUMN}"
+    mirrored = f"{FACETS_TABLE}.player_count"
+    conn.execute(
+        sa.text(
+            f"UPDATE {FACETS_TABLE} SET player_count = ("  # nosec B608
+            f"SELECT {current} FROM {TABLE} WHERE {TABLE}.id = {FACETS_TABLE}.rom_id"
+            f") WHERE EXISTS (SELECT 1 FROM {TABLE} "
+            f"WHERE {TABLE}.id = {FACETS_TABLE}.rom_id AND ("
+            f"{current} <> {mirrored} "
+            f"OR ({current} IS NULL AND {mirrored} IS NOT NULL) "
+            f"OR ({current} IS NOT NULL AND {mirrored} IS NULL)))"
+        )
+    )
 
 
 def has_server_default(conn: sa.Connection, column: str) -> bool:

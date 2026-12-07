@@ -270,6 +270,8 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "states"),
         ("0161_save_channels.py", "screenshots"),
         ("0161_save_channels.py", "rom_files"),
+        ("0164_player_count_unset.py", "roms"),
+        ("0164_player_count_unset.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -718,6 +720,44 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
     )
     with sync_engine.connect() as connection:
         assert ages(connection, "roms_facets", "rom_id")[unrated.id] == 7
+
+
+def test_the_player_count_revision_reverses_and_replays(platform: Platform):
+    """0164 unsets the count no provider reported, on `roms` and its mirror."""
+    migration = _load_migration("0164_player_count_unset.py")
+    unrated = make_rom(platform, "Unrated")
+    duo = make_rom(
+        platform,
+        "Duo",
+        igdb_metadata={"player_count": "1"},
+        gamelist_metadata={"player_count": "2"},
+    )
+
+    def counts(
+        connection: sa.Connection, table: str, key: str
+    ) -> dict[int, str | None]:
+        column = "generated_player_count" if table == "roms" else "player_count"
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, {column} FROM {table} WHERE {key} IN (:a, :b)"
+            ),  # nosec B608
+            {"a": unrated.id, "b": duo.id},
+        )
+        return dict(rows.all())
+
+    with sync_engine.begin() as connection:
+        before = _roms_schema(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert counts(connection, "roms", "id") == {unrated.id: "1", duo.id: "2"}
+            assert counts(connection, "roms_facets", "rom_id")[unrated.id] == "1"
+
+            migration.upgrade()
+            migration.upgrade()
+
+        for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
+            assert counts(connection, table, key) == {unrated.id: None, duo.id: "2"}
+        assert _roms_schema(connection) == before
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
