@@ -38,6 +38,7 @@ from utils.database import (
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
+    column_collation,
     exact_collation,
     full_path_digest_sql,
     has_column,
@@ -624,19 +625,6 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
-def _column_collation(connection: sa.Connection, table: str, column: str) -> str:
-    return str(
-        connection.execute(
-            sa.text(
-                "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
-                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
-                "AND COLUMN_NAME = :column"
-            ),
-            {"table": table, "column": column},
-        ).scalar_one()
-    )
-
-
 def test_the_save_channels_revision_links_devices_under_another_default_collation():
     """Tables created after the server default moved away from devices.id still link."""
     migration = _load_migration("0161_save_channels.py")
@@ -646,7 +634,7 @@ def test_the_save_channels_revision_links_devices_under_another_default_collatio
             pytest.skip("PostgreSQL foreign keys ignore collation")
         if not connection.dialect.supports_native_uuid:
             pytest.skip("CHAR(32) channel links would take the moved default too")
-        device_collation = _column_collation(connection, "devices", "id")
+        device_collation = column_collation(connection, "devices", "id")
         default = connection.execute(
             sa.text(
                 "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA "
@@ -663,10 +651,10 @@ def test_the_save_channels_revision_links_devices_under_another_default_collatio
             connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
             try:
                 migration.upgrade()
-                snapshot_collation = _column_collation(
+                snapshot_collation = column_collation(
                     connection, "snapshots", "origin_device_id"
                 )
-                sync_collation = _column_collation(
+                sync_collation = column_collation(
                     connection, "device_channel_sync", "device_id"
                 )
             finally:
