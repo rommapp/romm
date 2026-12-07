@@ -7,32 +7,93 @@ import CreateCollectionDialog from "./CreateCollectionDialog.vue";
 const {
   addRomsToCollection,
   createCollection,
+  createSmartCollection,
   addCollection,
+  addSmartCollection,
   updateCollection,
   snackbar,
   eventHandlers,
 } = vi.hoisted(() => ({
   addRomsToCollection: vi.fn(),
   createCollection: vi.fn(),
+  createSmartCollection: vi.fn(),
   addCollection: vi.fn(),
+  addSmartCollection: vi.fn(),
   updateCollection: vi.fn(),
   snackbar: { error: vi.fn() },
   eventHandlers: {} as Record<string, (value: string) => void>,
 }));
 
 vi.mock("vue-i18n", () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string) => key, locale: { value: "en" } }),
 }));
 
 vi.mock("@/services/api/collection", () => ({
-  default: { addRomsToCollection, createCollection },
+  default: { addRomsToCollection, createCollection, createSmartCollection },
 }));
 
 vi.mock("@/stores/collections", () => ({
   default: () => ({
     ownedCollections: [],
     addCollection,
+    addSmartCollection,
     updateCollection,
+  }),
+}));
+
+vi.mock("@/stores/galleryFilter", () => ({
+  default: () => ({
+    searchTerm: "zelda",
+    filterMatched: null,
+    filterFavorites: null,
+    filterDuplicates: null,
+    filterPlayables: null,
+    filterRA: null,
+    filterSaves: null,
+    filterStates: null,
+    filterSoundtrack: null,
+    filterMissing: null,
+    filterPhysical: null,
+    filterVerified: null,
+    selectedPlatforms: [],
+    platformsLogic: "any",
+    selectedGenres: [],
+    genresLogic: "any",
+    selectedFranchises: [],
+    franchisesLogic: "any",
+    selectedCollections: [],
+    collectionsLogic: "any",
+    selectedCompanies: [],
+    companiesLogic: "any",
+    selectedPublishers: [],
+    publishersLogic: "any",
+    selectedDevelopers: [],
+    developersLogic: "any",
+    selectedAgeRatings: [],
+    ageRatingsLogic: "any",
+    selectedRegions: [],
+    regionsLogic: "any",
+    selectedLanguages: [],
+    languagesLogic: "any",
+    selectedPlayerCounts: [],
+    playerCountsLogic: "any",
+    selectedMetadataProviders: [],
+    metadataProvidersLogic: "any",
+    selectedLengthMinHours: null,
+    selectedLengthMaxHours: null,
+    selectedTags: [],
+    tagsLogic: "any",
+    selectedStatuses: [],
+    statusesLogic: "any",
+  }),
+}));
+
+vi.mock("@/stores/galleryRoms", () => ({
+  default: () => ({
+    currentPlatform: null,
+    currentCollection: null,
+    currentVirtualCollection: null,
+    currentSmartCollection: null,
   }),
 }));
 
@@ -74,6 +135,19 @@ vi.mock("@/components/Settings/HiddenGamesPicker.vue", () => ({
   }),
 }));
 
+vi.mock("@/components/Gallery/FilterDrawer.vue", () => ({
+  default: defineComponent({ name: "FilterDrawer", template: "<div />" }),
+}));
+
+vi.mock("@/components/Collections/SmartCollectionCriteriaForm.vue", () => ({
+  default: defineComponent({
+    name: "SmartCollectionCriteriaForm",
+    props: { modelValue: { type: Object, default: () => ({}) } },
+    emits: ["update:modelValue"],
+    template: "<div data-testid='smart-criteria-form' />",
+  }),
+}));
+
 vi.mock("@/lib", () => ({
   RButton: defineComponent({
     props: { disabled: { type: Boolean, default: false } },
@@ -92,6 +166,16 @@ vi.mock("@/lib", () => ({
     template: "<form @submit.prevent=\"$emit('submit')\"><slot /></form>",
   }),
   RIcon: defineComponent({ template: "<i />" }),
+  RChip: defineComponent({ template: "<span><slot /></span>" }),
+  RSegmentedControl: defineComponent({
+    name: "RSegmentedControl",
+    props: {
+      modelValue: { type: String, default: "regular" },
+      items: { type: Array, default: () => [] },
+    },
+    emits: ["update:modelValue"],
+    template: "<div />",
+  }),
   RTextField: defineComponent({
     props: { modelValue: { type: String, default: "" } },
     emits: ["update:modelValue"],
@@ -103,9 +187,11 @@ vi.mock("@/lib", () => ({
 describe("CreateCollectionDialog", () => {
   beforeEach(() => {
     createCollection.mockReset();
+    createSmartCollection.mockReset();
     addRomsToCollection.mockReset();
     addCollection.mockReset();
     updateCollection.mockReset();
+    addSmartCollection.mockReset();
     snackbar.error.mockReset();
     delete eventHandlers["updateUrlCover"];
   });
@@ -195,5 +281,73 @@ describe("CreateCollectionDialog", () => {
     expect(
       wrapper.findComponent({ name: "HiddenGamesPicker" }).props("modelValue"),
     ).toEqual([42]);
+  });
+
+  it("switches to smart criteria and preserves the smart creation payload", async () => {
+    const collection = { id: 9, name: "Zelda games", is_smart: true };
+    createSmartCollection.mockResolvedValue(collection);
+    const wrapper = mount(CreateCollectionDialog, {
+      props: { modelValue: true },
+    });
+
+    wrapper
+      .findComponent({ name: "RSegmentedControl" })
+      .vm.$emit("update:modelValue", "smart");
+    await wrapper.find('input:not([type="file"])').setValue("Zelda games");
+    await wrapper.findAll("button").at(-1)!.trigger("click");
+
+    expect(createSmartCollection).toHaveBeenCalledWith({
+      smartCollection: {
+        name: "Zelda games",
+        description: "",
+        filter_criteria: { search_term: "zelda" },
+        is_public: false,
+      },
+    });
+    expect(addSmartCollection).toHaveBeenCalledWith(collection);
+  });
+
+  it("shows the cover picker and inline smart criteria when smart is selected", async () => {
+    const wrapper = mount(CreateCollectionDialog, {
+      props: { modelValue: true },
+    });
+
+    expect(
+      wrapper.findComponent({ name: "CollectionCoverPicker" }).exists(),
+    ).toBe(true);
+    expect(
+      wrapper.findComponent({ name: "RSegmentedControl" }).props("items"),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "regular",
+          icon: "mdi-bookmark-outline",
+          label: "collection.kind-standard",
+        }),
+        expect.objectContaining({
+          id: "smart",
+          icon: "mdi-flash",
+          label: "collection.kind-smart",
+        }),
+      ]),
+    );
+    expect(wrapper.find('[data-testid="smart-criteria-form"]').exists()).toBe(
+      false,
+    );
+
+    wrapper
+      .findComponent({ name: "RSegmentedControl" })
+      .vm.$emit("update:modelValue", "smart");
+    await wrapper.vm.$nextTick();
+
+    expect(
+      wrapper.findComponent({ name: "CollectionCoverPicker" }).exists(),
+    ).toBe(true);
+    expect(wrapper.find('[data-testid="smart-criteria-form"]').exists()).toBe(
+      true,
+    );
+    expect(wrapper.findComponent({ name: "FilterDrawer" }).exists()).toBe(
+      false,
+    );
   });
 });

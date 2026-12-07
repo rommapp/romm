@@ -127,9 +127,6 @@ const openHandler = () => {
   );
 
   if (!hasAnySmartFilterCriteria(next)) {
-    snackbar.warning(t("collection.smart-no-filters"), {
-      icon: "mdi-information",
-    });
     return;
   }
 

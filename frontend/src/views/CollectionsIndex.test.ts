@@ -195,7 +195,7 @@ describe("CollectionsIndex", () => {
 
     const wrapper = mount(CollectionsIndex);
 
-    expect(wrapper.findAll("button")).toHaveLength(2);
+    expect(wrapper.findAll("button")).toHaveLength(1);
     expect(wrapper.find("[data-create-dialog]")?.attributes("data-open")).toBe(
       "false",
     );

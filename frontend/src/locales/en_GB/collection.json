@@ -30,6 +30,5 @@
   "settings": "Settings",
   "smart-create-failed": "Failed to create smart collection",
   "smart-created": "Smart collection created.",
-  "smart-no-filters": "Apply some filters before creating a smart collection.",
   "updated": "Collection updated"
 }

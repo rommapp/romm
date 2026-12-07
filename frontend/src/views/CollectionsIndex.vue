@@ -22,7 +22,6 @@ import { useI18n } from "vue-i18n";
 import CollectionListHeader from "@/components/Collections/CollectionListHeader.vue";
 import CollectionListRow from "@/components/Collections/CollectionListRow.vue";
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
-import NewCollectionTile from "@/components/Collections/NewCollectionTile.vue";
 import type { CollectionListSortKey } from "@/components/Collections/collectionListColumns";
 import CreateCollectionDialog from "@/components/Dialogs/CreateCollectionDialog.vue";
 import GalleryToolbar, {
@@ -379,13 +378,6 @@ const emptyState = computed<{ icon: string; message: string } | null>(() => {
   };
 });
 
-const showCreateTile = computed(
-  () =>
-    canCreateCollection.value &&
-    !trimmedSearch.value &&
-    (kindFilter.value === "all" || kindFilter.value === "regular"),
-);
-
 type LetterGroup = { letter: string; items: CollectionTileEntry[] };
 // Bucket visual order in asc: `# A…Z @`, `#` (digits) first, `@`
 // (other symbols) last; mirrors AlphaStrip's ALPHABET. Desc flips the
@@ -436,9 +428,7 @@ const showLetterGroups = computed(
 // renders in grid mode (it's a grid-mode visual element); list mode
 // stays flat with the kind column carrying the distinction.
 const showCuratedSection = computed(
-  () =>
-    layout.value === "grid" &&
-    (curatedTiles.value.length > 0 || showCreateTile.value),
+  () => layout.value === "grid" && curatedTiles.value.length > 0,
 );
 const showVirtualSection = computed(
   () => layout.value === "grid" && virtualTiles.value.length > 0,
@@ -578,9 +568,6 @@ const showList = computed(
             <RIcon icon="mdi-bookmark" class="r-cidx__panel-icon" />Collections
           </h3>
           <template v-if="showLetterGroups">
-            <div v-if="showCreateTile" class="r-cidx__grid">
-              <NewCollectionTile @create="createDialogOpen = true" />
-            </div>
             <template v-for="g in curatedLetterGroups" :key="`cur-${g.letter}`">
               <RLetterHeading :label="g.letter" />
               <div class="r-cidx__grid">
@@ -602,10 +589,6 @@ const showList = computed(
             </template>
           </template>
           <div v-else class="r-cidx__grid">
-            <NewCollectionTile
-              v-if="showCreateTile"
-              @create="createDialogOpen = true"
-            />
             <CollectionTile
               v-for="(c, i) in curatedTiles"
               :id="c.id"

@@ -7,9 +7,7 @@
 //   * regular → name / description / public, cover artwork
 //     (SteamGridDB search · file upload · remove), filter_criteria
 //     not applicable.
-//   * smart   → name / description / public, filter_criteria displayed
-//     read-only (editing the criteria isn't surfaced here: happens
-//     via the create-smart-collection flow).
+//   * smart   → name / description / public, editable filter_criteria.
 //
 // Delete moved into this tab's danger zone (was a kebab menu item in
 // the pre-tabs design). The destructive flow is still owned by the
@@ -35,11 +33,12 @@ import { useI18n } from "vue-i18n";
 import CollectionCoverPicker from "@/components/Collections/CollectionCoverPicker.vue";
 import type { Kind as CollectionKind } from "@/components/Collections/CollectionTile.vue";
 import DangerZone from "@/components/shared/DangerZone.vue";
+import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useWebpSupport } from "@/composables/useWebpSupport";
-import { RButton, RChip, RIcon, RTag, RTextField } from "@/lib";
+import { RButton, RIcon, RSegmentedControl, RSelect, RTextField } from "@/lib";
 import collectionApi, {
   type UpdatedCollection,
 } from "@/services/api/collection";
@@ -48,14 +47,20 @@ import storeCollections, {
   type Collection,
   type SmartCollection,
 } from "@/stores/collections";
+import storeGalleryFilter, {
+  type FilterLogicOperator,
+  type PlatformFilterLogic,
+} from "@/stores/galleryFilter";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
-import { toBrowserLocale } from "@/utils";
+import { romStatusMap, type PlayingStatus } from "@/utils";
 import { errorMessage } from "@/utils/errorMessage";
+import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
 import {
-  summarizeSmartFilterCriteria,
+  buildSmartFilterCriteria,
   type SmartFilterCriteria,
+  type GalleryFilterSnapshot,
 } from "@/utils/smartCollectionCriteria";
 
 defineOptions({ inheritAttrs: false });
@@ -71,14 +76,29 @@ const emit = defineEmits<{
   (e: "delete"): void;
 }>();
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
 const auth = storeAuth();
 const collectionsStore = storeCollections();
 const galleryRoms = storeGalleryRoms();
+const galleryFilter = storeGalleryFilter();
 const platformsStore = storePlatforms();
 const { allPlatforms } = storeToRefs(platformsStore);
+const { filterValuesLoading } = storeToRefs(galleryRoms);
+const {
+  filterGenres,
+  filterFranchises,
+  filterCollections,
+  filterCompanies,
+  filterPublishers,
+  filterDevelopers,
+  filterAgeRatings,
+  filterRegions,
+  filterLanguages,
+  filterPlayerCounts,
+  filterTags,
+} = storeToRefs(galleryFilter);
 const { toWebp } = useWebpSupport();
 
 // ── Edit form state ─────────────────────────────────────────────
@@ -99,6 +119,418 @@ const artworkUrl = useObjectUrl(pendingArtwork);
 const removeCover = ref(false);
 const saving = ref(false);
 
+type CriteriaBooleanKey =
+  | "matched"
+  | "favorite"
+  | "duplicate"
+  | "playable"
+  | "has_ra"
+  | "has_saves"
+  | "has_states"
+  | "has_soundtrack"
+  | "missing"
+  | "physical"
+  | "verified";
+type CriteriaListKey =
+  | "genres"
+  | "franchises"
+  | "collections"
+  | "companies"
+  | "publishers"
+  | "developers"
+  | "age_ratings"
+  | "regions"
+  | "languages"
+  | "player_counts"
+  | "metadata_providers"
+  | "tags"
+  | "selected_status";
+
+interface CriteriaForm {
+  search_term: string;
+  platform_ids: number[];
+  platforms_logic: PlatformFilterLogic;
+  matched: boolean | null;
+  favorite: boolean | null;
+  duplicate: boolean | null;
+  playable: boolean | null;
+  has_ra: boolean | null;
+  has_saves: boolean | null;
+  has_states: boolean | null;
+  has_soundtrack: boolean | null;
+  missing: boolean | null;
+  physical: boolean | null;
+  verified: boolean | null;
+  genres: string[];
+  genres_logic: FilterLogicOperator;
+  franchises: string[];
+  franchises_logic: FilterLogicOperator;
+  collections: string[];
+  collections_logic: FilterLogicOperator;
+  companies: string[];
+  companies_logic: FilterLogicOperator;
+  publishers: string[];
+  publishers_logic: FilterLogicOperator;
+  developers: string[];
+  developers_logic: FilterLogicOperator;
+  age_ratings: string[];
+  age_ratings_logic: FilterLogicOperator;
+  regions: string[];
+  regions_logic: FilterLogicOperator;
+  languages: string[];
+  languages_logic: FilterLogicOperator;
+  player_counts: string[];
+  player_counts_logic: FilterLogicOperator;
+  metadata_providers: string[];
+  metadata_providers_logic: FilterLogicOperator;
+  tags: string[];
+  tags_logic: FilterLogicOperator;
+  selected_status: string[];
+  statuses_logic: FilterLogicOperator;
+  hltb_main_story_min: number | null;
+  hltb_main_story_max: number | null;
+}
+
+function emptyCriteriaForm(): CriteriaForm {
+  return {
+    search_term: "",
+    platform_ids: [],
+    platforms_logic: "any",
+    matched: null,
+    favorite: null,
+    duplicate: null,
+    playable: null,
+    has_ra: null,
+    has_saves: null,
+    has_states: null,
+    has_soundtrack: null,
+    missing: null,
+    physical: null,
+    verified: null,
+    genres: [],
+    genres_logic: "any",
+    franchises: [],
+    franchises_logic: "any",
+    collections: [],
+    collections_logic: "any",
+    companies: [],
+    companies_logic: "any",
+    publishers: [],
+    publishers_logic: "any",
+    developers: [],
+    developers_logic: "any",
+    age_ratings: [],
+    age_ratings_logic: "any",
+    regions: [],
+    regions_logic: "any",
+    languages: [],
+    languages_logic: "any",
+    player_counts: [],
+    player_counts_logic: "any",
+    metadata_providers: [],
+    metadata_providers_logic: "any",
+    tags: [],
+    tags_logic: "any",
+    selected_status: [],
+    statuses_logic: "any",
+    hltb_main_story_min: null,
+    hltb_main_story_max: null,
+  };
+}
+
+function criteriaFormFromCriteria(criteria: SmartFilterCriteria): CriteriaForm {
+  const form = emptyCriteriaForm();
+  for (const key of [
+    "matched",
+    "favorite",
+    "duplicate",
+    "playable",
+    "has_ra",
+    "has_saves",
+    "has_states",
+    "has_soundtrack",
+    "missing",
+    "physical",
+    "verified",
+  ] as CriteriaBooleanKey[]) {
+    form[key] = criteria[key] ?? null;
+  }
+  for (const key of [
+    "genres",
+    "franchises",
+    "collections",
+    "companies",
+    "publishers",
+    "developers",
+    "age_ratings",
+    "regions",
+    "languages",
+    "player_counts",
+    "metadata_providers",
+    "tags",
+    "selected_status",
+  ] as CriteriaListKey[]) {
+    form[key] = [...(criteria[key] ?? [])];
+  }
+  form.search_term = criteria.search_term ?? "";
+  form.platform_ids = [...(criteria.platform_ids ?? [])];
+  form.platforms_logic = criteria.platforms_logic ?? "any";
+  for (const [, logicKey] of [
+    ["genres", "genres_logic"],
+    ["franchises", "franchises_logic"],
+    ["collections", "collections_logic"],
+    ["companies", "companies_logic"],
+    ["publishers", "publishers_logic"],
+    ["developers", "developers_logic"],
+    ["age_ratings", "age_ratings_logic"],
+    ["regions", "regions_logic"],
+    ["languages", "languages_logic"],
+    ["player_counts", "player_counts_logic"],
+    ["metadata_providers", "metadata_providers_logic"],
+    ["tags", "tags_logic"],
+    ["selected_status", "statuses_logic"],
+  ] as const) {
+    form[logicKey] = criteria[logicKey] ?? "any";
+  }
+  form.hltb_main_story_min =
+    criteria.hltb_main_story_min == null
+      ? null
+      : criteria.hltb_main_story_min / 3600;
+  form.hltb_main_story_max =
+    criteria.hltb_main_story_max == null
+      ? null
+      : criteria.hltb_main_story_max / 3600;
+  return form;
+}
+
+const criteriaForm = ref<CriteriaForm>(emptyCriteriaForm());
+const originalCriteria = ref<SmartFilterCriteria>({});
+
+function criteriaFromForm(): SmartFilterCriteria {
+  const selectedPlatforms = allPlatforms.value.filter((p) =>
+    criteriaForm.value.platform_ids.includes(p.id),
+  );
+  const snapshot: GalleryFilterSnapshot = {
+    searchTerm: criteriaForm.value.search_term || null,
+    filterMatched: criteriaForm.value.matched,
+    filterFavorites: criteriaForm.value.favorite,
+    filterDuplicates: criteriaForm.value.duplicate,
+    filterPlayables: criteriaForm.value.playable,
+    filterRA: criteriaForm.value.has_ra,
+    filterSaves: criteriaForm.value.has_saves,
+    filterStates: criteriaForm.value.has_states,
+    filterSoundtrack: criteriaForm.value.has_soundtrack,
+    filterMissing: criteriaForm.value.missing,
+    filterPhysical: criteriaForm.value.physical,
+    filterVerified: criteriaForm.value.verified,
+    selectedPlatforms,
+    platformsLogic: criteriaForm.value.platforms_logic,
+    selectedGenres: criteriaForm.value.genres,
+    genresLogic: criteriaForm.value.genres_logic,
+    selectedFranchises: criteriaForm.value.franchises,
+    franchisesLogic: criteriaForm.value.franchises_logic,
+    selectedCollections: criteriaForm.value.collections,
+    collectionsLogic: criteriaForm.value.collections_logic,
+    selectedCompanies: criteriaForm.value.companies,
+    companiesLogic: criteriaForm.value.companies_logic,
+    selectedPublishers: criteriaForm.value.publishers,
+    publishersLogic: criteriaForm.value.publishers_logic,
+    selectedDevelopers: criteriaForm.value.developers,
+    developersLogic: criteriaForm.value.developers_logic,
+    selectedAgeRatings: criteriaForm.value.age_ratings,
+    ageRatingsLogic: criteriaForm.value.age_ratings_logic,
+    selectedRegions: criteriaForm.value.regions,
+    regionsLogic: criteriaForm.value.regions_logic,
+    selectedLanguages: criteriaForm.value.languages,
+    languagesLogic: criteriaForm.value.languages_logic,
+    selectedPlayerCounts: criteriaForm.value.player_counts,
+    playerCountsLogic: criteriaForm.value.player_counts_logic,
+    selectedMetadataProviders: criteriaForm.value.metadata_providers,
+    metadataProvidersLogic: criteriaForm.value.metadata_providers_logic,
+    selectedLengthMinHours: criteriaForm.value.hltb_main_story_min,
+    selectedLengthMaxHours: criteriaForm.value.hltb_main_story_max,
+    selectedTags: criteriaForm.value.tags,
+    tagsLogic: criteriaForm.value.tags_logic,
+    selectedStatuses: criteriaForm.value.selected_status,
+    statusesLogic: criteriaForm.value.statuses_logic,
+  };
+  const next = buildSmartFilterCriteria(snapshot);
+  if (criteriaForm.value.platform_ids.length > 0) {
+    next.platform_ids = [...criteriaForm.value.platform_ids];
+  }
+  return {
+    ...(originalCriteria.value.collection_id != null
+      ? { collection_id: originalCriteria.value.collection_id }
+      : {}),
+    ...(originalCriteria.value.virtual_collection_id != null
+      ? { virtual_collection_id: originalCriteria.value.virtual_collection_id }
+      : {}),
+    ...(originalCriteria.value.smart_collection_id != null
+      ? { smart_collection_id: originalCriteria.value.smart_collection_id }
+      : {}),
+    ...next,
+  };
+}
+
+const criteriaPayload = computed(() => criteriaFromForm());
+const criteriaDirty = computed(
+  () =>
+    JSON.stringify(criteriaPayload.value) !==
+    JSON.stringify(originalCriteria.value),
+);
+
+const boolFilters = computed(
+  () =>
+    [
+      ["matched", t("platform.show-matched"), "mdi-link-variant"],
+      ["favorite", t("platform.show-favorites"), "mdi-star"],
+      ["duplicate", t("platform.show-duplicates"), "mdi-content-copy"],
+      ["playable", t("platform.show-playables"), "mdi-play"],
+      ["has_ra", t("platform.show-ra"), "mdi-trophy-outline"],
+      ["has_saves", t("platform.show-saves"), "mdi-content-save-outline"],
+      ["has_states", t("platform.show-states"), "mdi-gamepad-outline"],
+      ["has_soundtrack", t("platform.show-soundtrack"), "mdi-music-note"],
+      ["missing", t("platform.show-missing"), "mdi-help-circle-outline"],
+      ["physical", t("platform.show-physical"), "mdi-disc"],
+      ["verified", t("platform.show-verified"), "mdi-check-decagram-outline"],
+    ] as const,
+);
+
+const logicItems = computed(() => [
+  {
+    id: "any" as const,
+    icon: "mdi-set-all",
+    title: t("platform.match-any-logic"),
+    ariaLabel: t("platform.match-any-logic"),
+  },
+  {
+    id: "all" as const,
+    icon: "mdi-set-center",
+    title: t("platform.match-all-logic"),
+    ariaLabel: t("platform.match-all-logic"),
+  },
+  {
+    id: "none" as const,
+    icon: "mdi-set-none",
+    title: t("platform.match-none-logic"),
+    ariaLabel: t("platform.match-none-logic"),
+  },
+]);
+
+const multiSections = computed(
+  () =>
+    [
+      [
+        "genres",
+        "genres_logic",
+        t("platform.genre"),
+        "mdi-shape-outline",
+        filterGenres.value,
+      ],
+      [
+        "franchises",
+        "franchises_logic",
+        t("platform.franchise"),
+        "mdi-bookshelf",
+        filterFranchises.value,
+      ],
+      [
+        "collections",
+        "collections_logic",
+        t("platform.collection"),
+        "mdi-bookmark-outline",
+        filterCollections.value,
+      ],
+      [
+        "companies",
+        "companies_logic",
+        t("platform.company"),
+        "mdi-domain",
+        filterCompanies.value,
+      ],
+      [
+        "publishers",
+        "publishers_logic",
+        t("platform.publisher"),
+        "mdi-bank-outline",
+        filterPublishers.value,
+      ],
+      [
+        "developers",
+        "developers_logic",
+        t("platform.developer"),
+        "mdi-code-tags",
+        filterDevelopers.value,
+      ],
+      [
+        "age_ratings",
+        "age_ratings_logic",
+        t("platform.age-rating"),
+        "mdi-account-child",
+        filterAgeRatings.value,
+      ],
+      [
+        "regions",
+        "regions_logic",
+        t("platform.region"),
+        "mdi-earth",
+        filterRegions.value,
+      ],
+      [
+        "languages",
+        "languages_logic",
+        t("platform.language"),
+        "mdi-translate",
+        filterLanguages.value,
+      ],
+      [
+        "tags",
+        "tags_logic",
+        t("platform.tag"),
+        "mdi-tag-outline",
+        filterTags.value,
+      ],
+      [
+        "player_counts",
+        "player_counts_logic",
+        t("platform.player-count"),
+        "mdi-account-group",
+        filterPlayerCounts.value,
+      ],
+      [
+        "metadata_providers",
+        "metadata_providers_logic",
+        t("platform.metadata-provider"),
+        "mdi-database-outline",
+        METADATA_PROVIDER_FILTER_OPTIONS.map((p) => p.value),
+      ],
+      [
+        "selected_status",
+        "statuses_logic",
+        t("platform.status"),
+        "mdi-flag-outline",
+        Object.keys(romStatusMap),
+      ],
+    ] as const,
+);
+
+function statusTitle(value: string): string {
+  return romStatusMap[value as PlayingStatus]?.text ?? value;
+}
+
+function setBoolean(key: CriteriaBooleanKey, value: "all" | "yes" | "no") {
+  criteriaForm.value[key] = value === "all" ? null : value === "yes";
+}
+
+function booleanValue(key: CriteriaBooleanKey): "all" | "yes" | "no" {
+  const value = criteriaForm.value[key];
+  return value === null ? "all" : value ? "yes" : "no";
+}
+
+function setList(key: CriteriaListKey, value: string[]) {
+  criteriaForm.value[key] = value;
+}
+
 // Ownership / permission gate. Both v1 drawers gate edit / delete on
 // `user_id === auth.user.id && scopes.includes("collections.write")`.
 // v2 uses the same heuristic since `useCan('collection.edit')` isn't
@@ -117,6 +549,7 @@ const dirty = computed(() => {
   return (
     form.value.name !== c.name ||
     (form.value.description ?? "") !== (c.description ?? "") ||
+    (props.kind === "smart" && criteriaDirty.value) ||
     !!pendingArtwork.value ||
     !!pendingUrlCover.value ||
     removeCover.value
@@ -140,6 +573,13 @@ function snapshot(source: Collection | SmartCollection = props.collection) {
   pendingArtwork.value = null;
   pendingUrlCover.value = null;
   removeCover.value = false;
+  if ("filter_criteria" in c) {
+    originalCriteria.value = { ...(c.filter_criteria as SmartFilterCriteria) };
+    criteriaForm.value = criteriaFormFromCriteria(originalCriteria.value);
+  } else {
+    originalCriteria.value = {};
+    criteriaForm.value = emptyCriteriaForm();
+  }
 }
 
 watch(
@@ -171,37 +611,6 @@ const coverSrc = computed<string | null>(() => {
 const mosaicFallback = computed<string[]>(() => {
   const c = props.collection as { path_covers_small?: string[] };
   return (c.path_covers_small ?? []).slice(0, 4).map(toWebp);
-});
-
-// Smart-collection filter criteria: read-only display. The summary
-// helper translates the raw JSON into a structured list of rows.
-function platformLookup(id: number): string | null {
-  return allPlatforms.value.find((p) => p.id === id)?.display_name ?? null;
-}
-function collectionLookup(id: number): string | null {
-  return collectionsStore.getCollection(id)?.name ?? null;
-}
-function virtualCollectionLookup(id: string): string | null {
-  return collectionsStore.getVirtualCollection(id)?.name ?? null;
-}
-function smartCollectionLookup(id: number): string | null {
-  return collectionsStore.getSmartCollection(id)?.name ?? null;
-}
-const filterSummary = computed(() => {
-  if (props.kind !== "smart") return [];
-  const c = props.collection as SmartCollection;
-  const fc = (c.filter_criteria ?? {}) as SmartFilterCriteria;
-  return summarizeSmartFilterCriteria(
-    fc,
-    t,
-    {
-      platform: platformLookup,
-      collection: collectionLookup,
-      virtualCollection: virtualCollectionLookup,
-      smartCollection: smartCollectionLookup,
-    },
-    toBrowserLocale(locale.value),
-  );
 });
 
 // ── Cover actions ───────────────────────────────────────────────
@@ -236,6 +645,7 @@ async function save() {
         name: form.value.name.trim(),
         description: form.value.description,
         is_public: isPublic.value,
+        filter_criteria: criteriaPayload.value,
       };
       const { data } = await collectionApi.updateSmartCollection({
         smartCollection: payload,
@@ -420,45 +830,141 @@ async function setVisibility(next: boolean) {
       </div>
     </section>
 
-    <!-- Smart collection: filter criteria (read-only). -->
-    <section
-      v-if="kind === 'smart' && filterSummary.length > 0"
-      class="r-coll-set__section"
-    >
+    <!-- Smart collection: editable filter criteria. -->
+    <section v-if="kind === 'smart'" class="r-coll-set__section">
       <header class="r-section-head">
         <RIcon icon="mdi-filter-variant" size="14" />
         <span>{{ t("collection.filters", "Filters") }}</span>
       </header>
-      <ul class="r-coll-set__filters">
-        <li
-          v-for="row in filterSummary"
-          :key="row.key"
-          class="r-coll-set__filter-row"
+      <div class="r-coll-set__criteria">
+        <RTextField
+          v-model="criteriaForm.search_term"
+          :placeholder="t('common.search')"
+          prefix-label="stacked"
+          hide-details
         >
-          <span class="r-coll-set__filter-label">
-            <RIcon :icon="row.icon" size="14" />
-            <span>{{ row.label }}</span>
-            <RTag
-              v-if="row.logic"
-              tone="brand"
-              size="x-small"
-              class="r-coll-set__filter-logic"
-            >
-              {{ row.logic }}
-            </RTag>
-          </span>
-          <div v-if="row.values?.length" class="r-coll-set__filter-values">
-            <RChip
-              v-for="(v, i) in row.values"
-              :key="`${row.key}-${i}`"
-              size="x-small"
-              variant="translucent"
-            >
-              {{ v }}
-            </RChip>
+          <template #prefix-label>{{ t("common.search") }}</template>
+        </RTextField>
+
+        <div class="r-coll-set__bool-grid">
+          <div
+            v-for="[key, label, icon] in boolFilters"
+            :key="key"
+            class="r-coll-set__bool-row"
+          >
+            <span class="r-coll-set__filter-label">
+              <RIcon :icon="icon" size="14" />
+              <span>{{ label }}</span>
+            </span>
+            <RSegmentedControl
+              :model-value="booleanValue(key)"
+              :items="[
+                {
+                  id: 'all',
+                  icon: 'mdi-filter-off-outline',
+                  ariaLabel: t('platform.show-all'),
+                  title: t('platform.show-all'),
+                },
+                { id: 'yes', icon, ariaLabel: label, title: label },
+                {
+                  id: 'no',
+                  icon: 'mdi-close-circle-outline',
+                  ariaLabel: label,
+                  title: label,
+                },
+              ]"
+              size="small"
+              @update:model-value="(v) => setBoolean(key, v)"
+            />
           </div>
-        </li>
-      </ul>
+        </div>
+
+        <PlatformSelect
+          v-model="criteriaForm.platform_ids"
+          :items="allPlatforms"
+          multiple
+          clearable
+          hide-details
+          prefix-label="stacked"
+          :placeholder="t('common.all-platforms')"
+        >
+          <template #prefix-label>
+            <RIcon icon="mdi-monitor" size="14" />
+            {{ t("common.platforms") }}
+          </template>
+        </PlatformSelect>
+        <RSegmentedControl
+          v-if="criteriaForm.platform_ids.length"
+          :model-value="criteriaForm.platforms_logic"
+          :items="logicItems.filter((item) => item.id !== 'all')"
+          size="small"
+          @update:model-value="(v) => (criteriaForm.platforms_logic = v)"
+        />
+
+        <div
+          v-for="[key, logicKey, label, icon, items] in multiSections"
+          :key="key"
+          class="r-coll-set__multi-row"
+        >
+          <RSelect
+            :model-value="criteriaForm[key]"
+            :items="
+              items.map((value) => ({
+                title: key === 'selected_status' ? statusTitle(value) : value,
+                value,
+              }))
+            "
+            multiple
+            searchable
+            clearable
+            hide-details
+            :loading="filterValuesLoading"
+            prefix-label="stacked"
+            @update:model-value="(v) => setList(key, v as string[])"
+          >
+            <template #prefix-label>
+              <RIcon :icon="icon" size="14" />
+              {{ label }}
+            </template>
+          </RSelect>
+          <RSegmentedControl
+            v-if="criteriaForm[key].length"
+            :model-value="criteriaForm[logicKey]"
+            :items="logicItems"
+            size="small"
+            @update:model-value="(v) => (criteriaForm[logicKey] = v)"
+          />
+        </div>
+
+        <div class="r-coll-set__length-row">
+          <RTextField
+            :model-value="criteriaForm.hltb_main_story_min?.toString() ?? ''"
+            type="number"
+            hide-details
+            :placeholder="t('platform.length-any')"
+            @update:model-value="
+              (v) => (criteriaForm.hltb_main_story_min = v ? Number(v) : null)
+            "
+          >
+            <template #prefix-label>{{
+              t("platform.length-from-hours")
+            }}</template>
+          </RTextField>
+          <RTextField
+            :model-value="criteriaForm.hltb_main_story_max?.toString() ?? ''"
+            type="number"
+            hide-details
+            :placeholder="t('platform.length-any')"
+            @update:model-value="
+              (v) => (criteriaForm.hltb_main_story_max = v ? Number(v) : null)
+            "
+          >
+            <template #prefix-label>{{
+              t("platform.length-to-hours")
+            }}</template>
+          </RTextField>
+        </div>
+      </div>
     </section>
 
     <!-- Delete routes through the parent (confirm dialog + navigation
@@ -505,19 +1011,38 @@ async function setVisibility(next: boolean) {
   gap: 8px;
 }
 
-/* ── Filters (smart) ────────────────────────────────────────────── */
-.r-coll-set__filters {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.r-coll-set__criteria {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
-.r-coll-set__filter-row {
+.r-coll-set__bool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+.r-coll-set__bool-row,
+.r-coll-set__multi-row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+}
+.r-coll-set__bool-row {
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--r-color-border);
+}
+.r-coll-set__multi-row {
+  align-items: flex-start;
+}
+.r-coll-set__multi-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.r-coll-set__length-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .r-coll-set__filter-label {
   display: inline-flex;
@@ -527,14 +1052,14 @@ async function setVisibility(next: boolean) {
   font-size: var(--r-font-size-sm);
   font-weight: var(--r-font-weight-semibold);
 }
-.r-coll-set__filter-logic {
-  margin-left: 4px;
-  text-transform: uppercase;
+html[data-bp~="xs"] .r-coll-set__bool-row,
+html[data-bp~="xs"] .r-coll-set__multi-row {
+  align-items: stretch;
+  flex-direction: column;
 }
-.r-coll-set__filter-values {
+.r-coll-set__filter-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-left: 20px;
+  flex-direction: column;
+  gap: 6px;
 }
 </style>
