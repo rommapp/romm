@@ -300,7 +300,7 @@ def column_collation(conn: sa.Connection, table: str, column: str) -> str | None
 
 
 def devices_id_collation(conn: sa.Connection) -> str | None:
-    """The collation a column referencing `devices.id` must share, None on PostgreSQL."""
+    """Return the collation a column referencing `devices.id` must share."""
     # Tables made under different server defaults disagree (MariaDB 11.6+ uca1400).
     return column_collation(conn, "devices", "id")
 
