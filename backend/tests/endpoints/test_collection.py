@@ -671,7 +671,9 @@ class TestArtworkUpload:
         assert "PNG, JPEG, WebP, GIF, or JPEG XL" in response.json()["detail"]
         assert (
             db_collection_handler.get_collection_by_name(
-                "Bad Cover Collection", admin_user.id
+                "Bad Cover Collection",
+                admin_user.id,
+                visibility=UNRESTRICTED,
             )
             is None
         )
@@ -782,7 +784,9 @@ class TestLocalFileCoverUrl:
         get_cover_mock.assert_not_awaited()
         assert (
             db_collection_handler.get_collection_by_name(
-                "Local Cover Collection", admin_user.id
+                "Local Cover Collection",
+                admin_user.id,
+                visibility=UNRESTRICTED,
             )
             is None
         )
