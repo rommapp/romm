@@ -625,14 +625,16 @@ def test_the_save_channels_revision_reverses_and_replays():
 
 
 def _column_collation(connection: sa.Connection, table: str, column: str) -> str:
-    return connection.execute(
-        sa.text(
-            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
-            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
-            "AND COLUMN_NAME = :column"
-        ),
-        {"table": table, "column": column},
-    ).scalar_one()
+    return str(
+        connection.execute(
+            sa.text(
+                "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
+                "AND COLUMN_NAME = :column"
+            ),
+            {"table": table, "column": column},
+        ).scalar_one()
+    )
 
 
 def test_the_save_channels_revision_links_devices_under_another_default_collation():
