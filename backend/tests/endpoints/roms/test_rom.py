@@ -1446,6 +1446,7 @@ def test_update_rom_unmatch_metadata_clears_revision_and_version(
     assert response.json()["version"] is None
 
 
+@pytest.mark.usefixtures("xfail_on_mysql_fulltext_trigger_bug")
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
 def test_update_rom_manual_alternative_names_are_searchable(

@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [mariadb, postgresql]
+        db: [mariadb, mysql, postgresql]
     services:
       mariadb:
         image: mariadb:13.1.2
@@ -49,6 +49,17 @@ jobs:
           MYSQL_DATABASE: romm_test
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
+      # An empty image skips the service, so only the mysql leg starts it.
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4.13' || '' }}
+        ports:
+          - 3306
+        env:
+          MYSQL_USER: romm_test
+          MYSQL_PASSWORD: passwd
+          MYSQL_DATABASE: romm_test
+          MYSQL_ROOT_PASSWORD: passwd
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppasswd" --health-interval=5s --health-timeout=2s --health-retries=10 --health-start-period=30s
       postgresql:
         image: postgres:19
         ports:
@@ -97,10 +108,18 @@ jobs:
           # the shell doesn't treat them as command substitution.
           mysql --host 127.0.0.1 --port "$MARIADB_PORT" -uroot -ppasswd -e "GRANT ALL PRIVILEGES ON \`romm\_test%\`.* TO 'romm_test'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;"
 
+      - name: Initiate MySQL database
+        if: matrix.db == 'mysql'
+        env:
+          MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+        run: |
+          # MySQL logs binary by default, and then refuses trigger DDL to a user without SUPER.
+          mysql --host 127.0.0.1 --port "$MYSQL_PORT" -uroot -ppasswd -e "GRANT ALL PRIVILEGES ON \`romm\_test%\`.* TO 'romm_test'@'%' WITH GRANT OPTION; SET PERSIST log_bin_trust_function_creators = 1; FLUSH PRIVILEGES;"
+
       - name: Run python tests
         env:
           DB_HOST: 127.0.0.1
-          DB_PORT: ${{ matrix.db == 'mariadb' && job.services.mariadb.ports['3306'] || job.services.postgresql.ports['5432'] }}
+          DB_PORT: ${{ matrix.db == 'mariadb' && job.services.mariadb.ports['3306'] || matrix.db == 'mysql' && job.services.mysql.ports['3306'] || job.services.postgresql.ports['5432'] }}
           ROMM_DB_DRIVER: ${{ matrix.db }}
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: ${{ job.services.valkey.ports['6379'] }}
@@ -111,7 +130,7 @@ jobs:
           # --cov=.. makes report paths repo-relative (backend/...), as code coverage expects.
           uv run pytest -n 4 -vv --maxfail=10 --junitxml=pytest-report.xml --cov=.. --cov-report xml:coverage.xml --cov-config=.coveragerc .
 
-      # Both legs cover the same code, so one report is enough. Fork PRs can't upload.
+      # Every leg covers the same code, so one report is enough. Fork PRs can't upload.
       - name: Upload coverage report artifact
         if: matrix.db == 'mariadb' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

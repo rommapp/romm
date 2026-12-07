@@ -38,6 +38,7 @@ from utils.database import (
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
+    column_collation,
     exact_collation,
     full_path_digest_sql,
     has_column,
@@ -622,6 +623,58 @@ def test_the_save_channels_revision_reverses_and_replays():
         after = {table: _schema_of(connection, table) for table in tables + created}
 
     assert after == before
+
+
+def test_the_save_channels_revision_links_under_another_default_collation():
+    """Channel tables created under another server default still link to devices and channels."""
+    migration = _load_migration("0161_save_channels.py")
+
+    with sync_engine.begin() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL foreign keys ignore collation")
+        device_collation = column_collation(connection, "devices", "id")
+        default = connection.execute(
+            sa.text(
+                "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA "
+                "WHERE SCHEMA_NAME = DATABASE()"
+            )
+        ).scalar_one()
+        other = (
+            "utf8mb4_unicode_ci"
+            if device_collation == "utf8mb4_general_ci"
+            else "utf8mb4_general_ci"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
+            try:
+                migration.upgrade()
+                snapshot_collation = column_collation(
+                    connection, "snapshots", "origin_device_id"
+                )
+                sync_collation = column_collation(
+                    connection, "device_channel_sync", "device_id"
+                )
+                # A native UUID column has no collation, so the set holds only None.
+                channel_collations = {
+                    column_collation(connection, table, column)
+                    for table, column in (
+                        ("channels", "id"),
+                        ("snapshots", "channel_id"),
+                        ("device_channel_sync", "channel_id"),
+                        ("saves", "channel_id"),
+                        ("states", "channel_id"),
+                    )
+                }
+            finally:
+                connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
+                # Rebuild the tables under the default the rest of the suite expects.
+                migration.downgrade()
+                migration.upgrade()
+
+    assert snapshot_collation == device_collation
+    assert sync_collation == device_collation
+    assert len(channel_collations) == 1
 
 
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
