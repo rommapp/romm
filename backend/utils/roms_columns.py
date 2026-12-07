@@ -937,15 +937,17 @@ def refresh_facet_player_counts(conn: sa.Connection) -> None:
     """Copy the player count into `roms_facets`, as its triggers miss a table rebuild."""
     current = f"{TABLE}.{PLAYER_COUNT_COLUMN}"
     mirrored = f"{FACETS_TABLE}.player_count"
+    if is_postgresql(conn):
+        differs = f"{current} IS DISTINCT FROM {mirrored}"
+    else:
+        # Bytes, as the two tables may carry collations `<>` refuses to mix.
+        differs = f"NOT (CAST({current} AS BINARY) <=> CAST({mirrored} AS BINARY))"
     conn.execute(
         sa.text(
             f"UPDATE {FACETS_TABLE} SET player_count = ("  # nosec B608
             f"SELECT {current} FROM {TABLE} WHERE {TABLE}.id = {FACETS_TABLE}.rom_id"
             f") WHERE EXISTS (SELECT 1 FROM {TABLE} "
-            f"WHERE {TABLE}.id = {FACETS_TABLE}.rom_id AND ("
-            f"{current} <> {mirrored} "
-            f"OR ({current} IS NULL AND {mirrored} IS NOT NULL) "
-            f"OR ({current} IS NOT NULL AND {mirrored} IS NULL)))"
+            f"WHERE {TABLE}.id = {FACETS_TABLE}.rom_id AND {differs})"
         )
     )
 
