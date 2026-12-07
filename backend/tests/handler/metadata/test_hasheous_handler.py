@@ -56,6 +56,10 @@ def test_involvements_are_optional():
     assert metadata["developers"] == []
 
 
+def test_the_player_count_is_left_empty():
+    assert extract_metadata_from_igdb_rom({})["player_count"] == ""
+
+
 def test_neo_geo_mvs_has_a_hasheous_platform():
     handler = HasheousHandler()
 

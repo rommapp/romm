@@ -176,6 +176,50 @@ class TestGeneratedMetadata:
         assert meta.genres == []
         assert meta.franchises == []
         assert meta.age_ratings == []
-        assert meta.player_count == "1"
+        assert meta.player_count is None
         assert meta.first_release_date is None
         assert meta.average_rating is None
+
+    @pytest.mark.parametrize(
+        ("metadata", "expected"),
+        [
+            ({}, None),
+            ({"steam_metadata": {"genres": ["RPG"]}}, None),
+            ({"igdb_metadata": {"player_count": "1"}}, "1"),
+            (
+                {
+                    "igdb_metadata": {"player_count": "1"},
+                    "gamelist_metadata": {"player_count": "2-4"},
+                },
+                "2-4",
+            ),
+            (
+                {
+                    "ss_metadata": {"player_count": "2"},
+                    "igdb_metadata": {"player_count": "4"},
+                },
+                "2",
+            ),
+            (
+                {
+                    "manual_metadata": {"player_count": ""},
+                    "gamelist_metadata": {"player_count": None},
+                },
+                None,
+            ),
+            (
+                {
+                    "manual_metadata": {"player_count": ""},
+                    "igdb_metadata": {"player_count": "1"},
+                },
+                "1",
+            ),
+        ],
+    )
+    def test_player_count_is_set_only_by_a_provider(
+        self, rom: Rom, metadata: dict[str, dict[str, object]], expected: str | None
+    ):
+        if metadata:
+            db_rom_handler.update_rom(rom.id, metadata)
+
+        assert _reload(rom).metadatum.player_count == expected

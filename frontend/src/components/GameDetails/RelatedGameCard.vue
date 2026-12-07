@@ -64,7 +64,7 @@ const EMPTY_METADATA: RomMetadataSchema = {
   developers: [],
   game_modes: [],
   age_ratings: [],
-  player_count: "",
+  player_count: null,
   first_release_date: null,
   average_rating: null,
 };

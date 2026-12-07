@@ -696,7 +696,7 @@ class RomMetadata(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     first_release_date: Mapped[int | None] = mapped_column(BigInteger(), default=None)
     average_rating: Mapped[float | None] = mapped_column(default=None)
     # Votes behind `average_rating`; zero where no provider reported one.
@@ -749,7 +749,7 @@ class RomFacets(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])

@@ -74,23 +74,40 @@ class TestMetadataSortQueryShape:
         # view is expected; the sort must not add a second one.
         assert sql.count("JOIN roms_metadata") == 1
 
-    @pytest.mark.parametrize("order_dir", ["asc", "desc"])
-    @pytest.mark.parametrize("dialect", [MARIADB_DIALECT, POSTGRESQL_DIALECT])
-    def test_player_count_sorts_as_a_plain_column(
-        self, dialect: sa.Dialect, order_dir: str
+    @pytest.mark.parametrize(
+        ("dialect", "order_dir", "expected"),
+        [
+            (
+                MARIADB_DIALECT,
+                "asc",
+                "roms.generated_player_count IS NULL, "
+                "roms.generated_player_count ASC, roms.id ASC",
+            ),
+            (MARIADB_DIALECT, "desc", "roms.generated_player_count DESC, roms.id DESC"),
+            (
+                POSTGRESQL_DIALECT,
+                "asc",
+                "roms.generated_player_count ASC NULLS LAST, roms.id ASC",
+            ),
+            (
+                POSTGRESQL_DIALECT,
+                "desc",
+                "roms.generated_player_count DESC NULLS LAST, roms.id DESC",
+            ),
+        ],
+    )
+    def test_player_count_sorts_unset_last(
+        self, dialect: sa.Dialect, order_dir: str, expected: str
     ):
-        """Its value falls back to "1", so no NULL term pushes it off its index."""
+        """A game with no player count sorts after every game that has one."""
         query, sort_key = db_rom_handler.get_roms_query(
             order_by="player_count", order_dir=order_dir
         )
         order_sql = compile_sql(query, dialect).split("ORDER BY")[-1].strip()
 
-        direction = order_dir.upper()
-        assert order_sql == (
-            f"roms.generated_player_count {direction}, roms.id {direction}"
-        )
+        assert order_sql == expected
         assert sort_key.column is Rom.generated_player_count
-        assert sort_key.nullable is False
+        assert sort_key.nullable is True
 
     # One dialect matrix for the shared NULL-placement block; the rom_user
     # family proves its branch separately through the NULLIF shape test.
@@ -133,17 +150,24 @@ class TestMetadataSortQueryShape:
     @pytest.mark.parametrize(
         ("dialect", "order_dir", "expected"),
         [
-            (MARIADB_DIALECT, "asc", "roms.generated_player_count ASC, MATCH ("),
+            (
+                MARIADB_DIALECT,
+                "asc",
+                "roms.generated_player_count IS NULL, "
+                "roms.generated_player_count ASC, MATCH (",
+            ),
             (MARIADB_DIALECT, "desc", "roms.generated_player_count DESC, MATCH ("),
             (
                 POSTGRESQL_DIALECT,
                 "asc",
-                "roms.generated_player_count ASC, CASE WHEN ((roms.name ILIKE",
+                "roms.generated_player_count ASC NULLS LAST, "
+                "CASE WHEN ((roms.name ILIKE",
             ),
             (
                 POSTGRESQL_DIALECT,
                 "desc",
-                "roms.generated_player_count DESC, CASE WHEN ((roms.name ILIKE",
+                "roms.generated_player_count DESC NULLS LAST, "
+                "CASE WHEN ((roms.name ILIKE",
             ),
         ],
     )
@@ -288,14 +312,18 @@ class TestMetadataSortResults:
             "poor",
         ]
 
-    def test_player_count_ascending(self, platform: Platform):
+    @pytest.mark.parametrize(
+        ("order_dir", "expected"),
+        [("asc", ["two", "four", "unrated"]), ("desc", ["four", "two", "unrated"])],
+    )
+    def test_player_count_sorts_unrated_last(
+        self, platform: Platform, order_dir: str, expected: list[str]
+    ):
         _make_rom(platform, "four", igdb_metadata={"player_count": "4"})
+        _make_rom(platform, "unrated")
         _make_rom(platform, "two", igdb_metadata={"player_count": "2"})
 
-        assert _ordered_names(order_by="player_count", order_dir="asc") == [
-            "two",
-            "four",
-        ]
+        assert _ordered_names(order_by="player_count", order_dir=order_dir) == expected
 
     @pytest.mark.parametrize(
         ("order_dir", "expected"),
@@ -307,9 +335,8 @@ class TestMetadataSortResults:
     def test_search_ranks_after_the_sort(
         self, platform: Platform, order_dir: str, expected: list[str]
     ):
-        # `player_count` falls back to "1", so "solo" needs no metadata.
         _make_rom(platform, "final fantasy four", igdb_metadata={"player_count": "4"})
-        _make_rom(platform, "final fantasy solo")
+        _make_rom(platform, "final fantasy solo", igdb_metadata={"player_count": "1"})
         _make_rom(platform, "final fantasy two", igdb_metadata={"player_count": "2"})
         _make_rom(platform, "zelda", igdb_metadata={"player_count": "3"})
 
