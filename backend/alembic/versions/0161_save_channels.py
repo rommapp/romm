@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 
 from handler.snapshots.legacy import channel_label, sync_file
 from models.rom import RomFile, RomFileCategory
-from utils.database import CustomJSON, is_postgresql
+from utils.database import CustomJSON, devices_id_collation, is_postgresql
 
 # revision identifiers, used by Alembic.
 revision = "0161_save_channels"
@@ -98,6 +98,9 @@ def _add_channels() -> None:
         for name, values in ENUMS.items():
             ENUM(*values, name=name).create(conn, checkfirst=True)
 
+    # A MariaDB/MySQL FK fails unless both VARCHAR columns share a collation.
+    device_id_type = sa.String(length=255, collation=devices_id_collation(conn))
+
     op.create_table(
         "channels",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -155,7 +158,7 @@ def _add_channels() -> None:
         _flag("is_hardcore"),
         sa.Column("save_target", sa.String(length=100), nullable=True),
         sa.Column("emulator", sa.String(length=50), nullable=True),
-        sa.Column("origin_device_id", sa.String(length=255), nullable=True),
+        sa.Column("origin_device_id", device_id_type, nullable=True),
         *_timestamps(),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["author_user_id"], ["users.id"], ondelete="SET NULL"),
@@ -227,7 +230,7 @@ def _add_channels() -> None:
 
     op.create_table(
         "device_channel_sync",
-        sa.Column("device_id", sa.String(length=255), nullable=False),
+        sa.Column("device_id", device_id_type, nullable=False),
         sa.Column("channel_id", sa.Uuid(), nullable=False),
         sa.Column("base_snapshot_id", sa.Integer(), nullable=True),
         sa.Column("synced_at", sa.TIMESTAMP(timezone=True), nullable=False),

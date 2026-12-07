@@ -624,6 +624,58 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
+def _column_collation(connection: sa.Connection, table: str, column: str) -> str:
+    return connection.execute(
+        sa.text(
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
+            "AND COLUMN_NAME = :column"
+        ),
+        {"table": table, "column": column},
+    ).scalar_one()
+
+
+def test_the_save_channels_revision_links_devices_under_another_default_collation():
+    """Tables created after the server default moved away from devices.id still link."""
+    migration = _load_migration("0161_save_channels.py")
+
+    with sync_engine.begin() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL foreign keys ignore collation")
+        device_collation = _column_collation(connection, "devices", "id")
+        default = connection.execute(
+            sa.text(
+                "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA "
+                "WHERE SCHEMA_NAME = DATABASE()"
+            )
+        ).scalar_one()
+        other = (
+            "utf8mb4_unicode_ci"
+            if device_collation == "utf8mb4_general_ci"
+            else "utf8mb4_general_ci"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
+            try:
+                migration.upgrade()
+            finally:
+                connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
+
+            snapshot_collation = _column_collation(
+                connection, "snapshots", "origin_device_id"
+            )
+            sync_collation = _column_collation(
+                connection, "device_channel_sync", "device_id"
+            )
+            # Rebuild the tables under the default the rest of the suite expects.
+            migration.downgrade()
+            migration.upgrade()
+
+    assert snapshot_collation == device_collation
+    assert sync_collation == device_collation
+
+
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
     rom: Rom, admin_user: User
 ):
