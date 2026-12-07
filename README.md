@@ -135,6 +135,7 @@ Here are some cool projects maintained by members of our community. Please note 
 
 ### Consoles
 
+- [RommDeck][rommdeck]: Steam Deck client with game downloads, bi-directional save sync, and emulator profiles by [@s0liton](https://github.com/s0liton)
 - [RommPS][rommps]: Client for jailbroken PS5s with game downloads and save sync by [@s0liton](https://github.com/s0liton)
 - [SwitchRomM][switchromm]: Homebrew Switch client for browsing and downloading from your RomM server by [@Shalasere](https://github.com/Shalasere)
 
@@ -257,4 +258,5 @@ Here are a few projects that we think you might like:
 [chaos]: https://github.com/SkyWalker541/ChaOS
 [wizarr]: https://github.com/wizarrrr/wizarr
 [zneko-launcher]: https://github.com/zneko-org/zneko-launcher
+[rommdeck]: https://github.com/s0liton/RommDeck
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher
