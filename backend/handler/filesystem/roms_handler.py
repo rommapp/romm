@@ -1219,7 +1219,8 @@ class FSRomsHandler(FSHandler):
             )
         ]
         converto_recognized = await self._read_converto_infos(
-            converto_sources, platform_firmware_dir(rom.platform_fs_slug, cnfg)
+            converto_sources,
+            platform_firmware_dir(rom.platform_fs_slug, cnfg, rom.platform_slug),
         )
 
         # Same bytes parse to the same ids, and the stored rows already hold

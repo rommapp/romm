@@ -324,7 +324,9 @@ class ConvertLibraryTask(Task):
         # A rom folder lists dot-prefixed subfolders as its files, so stage beside it.
         stage_parent = fs_rom_handler.validate_path(rom.fs_path)
         await asyncio.to_thread(_drop_stale_stages, stage_parent)
-        firmware_dir = platform_firmware_dir(rom.platform_fs_slug, cnfg)
+        firmware_dir = platform_firmware_dir(
+            rom.platform_fs_slug, cnfg, rom.platform_slug
+        )
         # Originals go only once the rom and its playlists point at the new files.
         published: list[tuple[Path, Path, list[Path]]] = []
         for rom_file, operation, input_ext in planned:
