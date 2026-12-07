@@ -671,7 +671,7 @@ def test_the_save_channels_revision_files_slotted_saves_under_channels(
 
 
 def _column_collation(connection: sa.Connection, table: str, column: str) -> str:
-    return connection.execute(
+    collation: str = connection.execute(
         sa.text(
             "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
@@ -679,6 +679,7 @@ def _column_collation(connection: sa.Connection, table: str, column: str) -> str
         ),
         {"table": table, "column": column},
     ).scalar_one()
+    return collation
 
 
 def test_the_save_channels_revision_links_devices_across_a_collation_change():
