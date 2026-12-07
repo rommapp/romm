@@ -414,12 +414,13 @@ def test_search_titles_cut_a_name_that_folds_past_the_cap():
     assert titles.startswith("\x1f") and titles.endswith("\x1f")
 
 
-def test_search_titles_cut_a_filename_to_the_room_left():
-    name = "n" * (SEARCH_TITLES_MAX_LENGTH - 10)
+def test_search_titles_keep_the_end_of_a_filename_cut_to_the_room_left():
+    name = "n" * (SEARCH_TITLES_MAX_LENGTH - 15)
 
-    titles = compute_search_titles(name, {}, fs_name="Final Fantasy VII.zip")
+    titles = compute_search_titles(name, {}, fs_name="Final Fantasy VII (Rev 1).zip")
 
-    assert titles == f"\x1f{name}\x1ffinal f\x1f"
+    assert len(titles) == SEARCH_TITLES_MAX_LENGTH
+    assert titles == f"\x1f{name}\x1f (rev 1).zip\x1f"
 
 
 def test_search_titles_keep_a_short_alias_after_one_past_the_cap():

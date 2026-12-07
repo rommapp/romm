@@ -248,7 +248,9 @@ def compute_search_titles(
     if folded_fs_name and folded_fs_name != folded_name:
         room = SEARCH_TITLES_MAX_LENGTH - len(value) - len(sep)
         if room > 0:
-            folded_fs_name = folded_fs_name[:room]
+            # The end holds the region, revision and translation tags; the
+            # start mostly repeats the name.
+            folded_fs_name = folded_fs_name[-room:]
             value += folded_fs_name + sep
     aliases = (
         fold_search_title(title) for title in resolve_alternative_names(metadata)
