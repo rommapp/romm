@@ -1,10 +1,7 @@
 """Arcade Database metadata: each ROM's romset id and metadata
 
-Arcade Database joins the genre, company, franchise, release-date and
-player-count chains behind the generated facet columns, at the lowest
-precedence. `ensure_roms_columns` redefines them in the same table copy that
-adds the two columns, and no row has Arcade Database metadata yet, so the
-upgrade leaves every derived value as it was.
+Arcade Database feeds the facet chains at the lowest precedence, and no row has
+its metadata yet, so the upgrade leaves every derived value as it was.
 
 Revision ID: 0165_arcadedb_metadata
 Revises: 0164_player_count_unset
@@ -15,6 +12,7 @@ Create Date: 2026-12-05 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
+from models.rom import ARCADEDB_ID_MAX_LENGTH
 from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql
 from utils.roms_columns import (
     ROMS_METADATA_VIEW_COLUMNS,
@@ -33,7 +31,6 @@ depends_on = None
 ARCADEDB_ID_COLUMN = "arcadedb_id"
 ARCADEDB_METADATA_COLUMN = "arcadedb_metadata"
 ARCADEDB_ID_INDEX = "idx_roms_arcadedb_id"
-ARCADEDB_ID_MAX_LENGTH = 32
 BATCH_SIZE = 1000
 
 # roms_facets mirrors and virtual collection types fed by the chains Arcade

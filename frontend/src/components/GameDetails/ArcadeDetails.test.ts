@@ -11,7 +11,10 @@ function mount(metadata: RomArcadeDBMetadata) {
     props: { metadata },
     global: {
       stubs: {
-        RTag: { props: ["text", "tone"], template: "<span>{{ text }}</span>" },
+        RTag: {
+          props: { text: String, tone: String },
+          template: "<span>{{ text }}</span>",
+        },
         RCollapsible: { template: "<div><slot /></div>" },
         "i18n-t": true,
       },
