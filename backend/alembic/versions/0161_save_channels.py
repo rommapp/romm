@@ -69,6 +69,22 @@ def _foreign_keys(table: str) -> set[str | None]:
     return {key["name"] for key in sa.inspect(op.get_bind()).get_foreign_keys(table)}
 
 
+def _device_id_type(conn: sa.Connection) -> sa.String:
+    """A devices.id reference, pinned to the collation devices.id has."""
+    # MariaDB and MySQL reject an FK between VARCHARs of different collations,
+    # and devices can predate the server default a new table picks up.
+    collation = None
+    if not is_postgresql(conn):
+        collation = conn.execute(
+            sa.text(
+                "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'devices' "
+                "AND COLUMN_NAME = 'id'"
+            )
+        ).scalar()
+    return sa.String(length=255, collation=collation)
+
+
 def _relink_rom(table: str, ondelete: str, nullable: bool) -> None:
     """Point `table.rom_id` at roms with `ondelete`, replacing whatever key it had."""
     inspector = sa.inspect(op.get_bind())
@@ -97,6 +113,7 @@ def _add_channels() -> None:
     if is_postgresql(conn):
         for name, values in ENUMS.items():
             ENUM(*values, name=name).create(conn, checkfirst=True)
+    device_id_type = _device_id_type(conn)
 
     op.create_table(
         "channels",
@@ -155,7 +172,7 @@ def _add_channels() -> None:
         _flag("is_hardcore"),
         sa.Column("save_target", sa.String(length=100), nullable=True),
         sa.Column("emulator", sa.String(length=50), nullable=True),
-        sa.Column("origin_device_id", sa.String(length=255), nullable=True),
+        sa.Column("origin_device_id", device_id_type, nullable=True),
         *_timestamps(),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["author_user_id"], ["users.id"], ondelete="SET NULL"),
@@ -227,7 +244,7 @@ def _add_channels() -> None:
 
     op.create_table(
         "device_channel_sync",
-        sa.Column("device_id", sa.String(length=255), nullable=False),
+        sa.Column("device_id", device_id_type, nullable=False),
         sa.Column("channel_id", sa.Uuid(), nullable=False),
         sa.Column("base_snapshot_id", sa.Integer(), nullable=True),
         sa.Column("synced_at", sa.TIMESTAMP(timezone=True), nullable=False),

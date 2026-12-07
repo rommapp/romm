@@ -670,6 +670,57 @@ def test_the_save_channels_revision_files_slotted_saves_under_channels(
     assert channels == 2
 
 
+def _column_collation(connection: sa.Connection, table: str, column: str) -> str:
+    return connection.execute(
+        sa.text(
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
+            "AND COLUMN_NAME = :column"
+        ),
+        {"table": table, "column": column},
+    ).scalar_one()
+
+
+def test_the_save_channels_revision_links_devices_across_a_collation_change():
+    """New tables pick up the database default, which can differ from devices.id's."""
+    migration = _load_migration("0161_save_channels.py")
+
+    with sync_engine.begin() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL has no per-column collation on these keys")
+        default = connection.execute(
+            sa.text("SELECT @@collation_database")
+        ).scalar_one()
+        device_collation = _column_collation(connection, "devices", "id")
+        other = (
+            "utf8mb4_unicode_ci"
+            if device_collation == "utf8mb4_general_ci"
+            else "utf8mb4_general_ci"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
+            try:
+                migration.upgrade()
+                linked = {
+                    table: _column_collation(connection, table, column)
+                    for table, column in (
+                        ("snapshots", "origin_device_id"),
+                        ("device_channel_sync", "device_id"),
+                    )
+                }
+            finally:
+                # Rebuild the tables under the original default for later tests.
+                connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
+                migration.downgrade()
+                migration.upgrade()
+
+    assert linked == {
+        "snapshots": device_collation,
+        "device_channel_sync": device_collation,
+    }
+
+
 def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
     """0148 rates existing ROMs and keeps mirroring the rating into roms_facets."""
     migration = _load_migration("0148_rom_age_limits.py")
