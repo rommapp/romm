@@ -626,14 +626,14 @@ def test_the_save_channels_revision_reverses_and_replays():
 
 
 def test_the_save_channels_revision_links_devices_under_another_default_collation():
-    """Tables created after the server default moved away from devices.id still link."""
+    """Channel tables created under another server default still link to devices.id."""
     migration = _load_migration("0161_save_channels.py")
 
     with sync_engine.begin() as connection:
         if is_postgresql(connection):
             pytest.skip("PostgreSQL foreign keys ignore collation")
         if not connection.dialect.supports_native_uuid:
-            pytest.skip("CHAR(32) channel links would take the moved default too")
+            pytest.skip("CHAR(32) channel_id links fail on a changed default too")
         device_collation = column_collation(connection, "devices", "id")
         default = connection.execute(
             sa.text(

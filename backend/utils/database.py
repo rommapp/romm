@@ -286,7 +286,7 @@ def has_column(conn: sa.Connection, table: str, column: str) -> bool:
 
 
 def column_collation(conn: sa.Connection, table: str, column: str) -> str | None:
-    """The collation of a MariaDB/MySQL column as stored, None on PostgreSQL."""
+    """Return a column's stored collation, or None on PostgreSQL."""
     if is_postgresql(conn):
         return None
     return conn.execute(
@@ -301,7 +301,8 @@ def column_collation(conn: sa.Connection, table: str, column: str) -> str | None
 
 def devices_id_collation(conn: sa.Connection) -> str | None:
     """Return the collation a column referencing `devices.id` must share."""
-    # Tables made under different server defaults disagree (MariaDB 11.6+ uca1400).
+    # Tables created under different server defaults can carry different collations,
+    # since MariaDB 11.6+ defaults utf8mb4 to uca1400.
     return column_collation(conn, "devices", "id")
 
 
