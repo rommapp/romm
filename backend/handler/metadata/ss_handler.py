@@ -673,8 +673,8 @@ def extract_metadata_from_ss_rom(rom: Rom, game: SSGame) -> SSMetadata:
 
     def _get_player_count(game: SSGame) -> str:
         player_count = str(game.get("joueurs", {}).get("text") or "").strip()
-        if player_count.lower() in ("null", "none"):
-            return ""
+        if not player_count or player_count.lower() in ("null", "none"):
+            return "1"
         return player_count
 
     def _get_age_ratings(game: SSGame) -> list[SSAgeRating]:

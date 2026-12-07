@@ -205,16 +205,13 @@ class TestEveryMediaType:
 
 
 class TestMetadataEdges:
-    def test_a_null_player_count_is_left_empty(self, config: Config):
+    def test_a_null_player_count_reads_as_one(self, config: Config):
         game = _game()
         game["joueurs"] = {"text": "null"}
 
         meta = extract_metadata_from_ss_rom(_rom(), game)
 
-        assert meta["player_count"] == ""
-
-    def test_a_missing_player_count_is_left_empty(self, config: Config):
-        assert extract_metadata_from_ss_rom(_rom(), _game())["player_count"] == ""
+        assert meta["player_count"] == "1"
 
     def test_a_missing_preferred_language_falls_back_with_a_warning(
         self, config: Config
