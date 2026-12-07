@@ -169,6 +169,39 @@ class DBUsersHandler(DBBaseHandler):
         return affected_rows(result) > 0
 
     @begin_session
+    def set_ra_link(
+        self,
+        id: int,
+        ra_username: str,
+        sealed: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Store a linked RA login and its username, under a lock on the user row.
+
+        The username is compared with the row as it is now, not with an earlier
+        copy, so a link to another account always drops that account's progression.
+
+        Returns:
+            Whether the user still exists and was written.
+        """
+        row = session.execute(
+            select(User.id, User.ra_username).where(User.id == id).with_for_update()
+        ).one_or_none()
+        if row is None:
+            return False
+        values: dict[str, Any] = {"ra_login_sealed": sealed, "ra_username": ra_username}
+        if row.ra_username != ra_username:
+            # The synced progression belongs to the previously linked profile.
+            values["ra_progression"] = {}
+        session.execute(
+            update(User)
+            .where(User.id == id)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return True
+
+    @begin_session
     def replace_avatar_path(
         self,
         id: int,

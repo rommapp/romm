@@ -129,14 +129,13 @@ async def link(
     outcome = await ra_connect_login(username, password)
     if not isinstance(outcome, Linked):
         return outcome
-    data: dict[str, object] = {
-        "ra_login_sealed": seal({"username": outcome.username, "token": outcome.token}),
-        "ra_username": outcome.username,
-    }
-    if outcome.username != user.ra_username:
-        # The synced progression belongs to the previously linked profile.
-        data["ra_progression"] = {}
-    db_user_handler.update_user(user.id, data)
+    # The progression reset is judged on the locked row, not on `user`, which
+    # was read before the login2 call and may be stale by now.
+    db_user_handler.set_ra_link(
+        user.id,
+        outcome.username,
+        seal({"username": outcome.username, "token": outcome.token}),
+    )
     record(AuditAction.USER_RA_LOGIN_SET, actor, AuditTarget.of_user(user))
     return outcome
 

@@ -189,6 +189,47 @@ async def test_linking_another_account_drops_the_old_progression(admin_user: Use
     assert _user(admin_user.id).ra_progression == {}
 
 
+async def test_linking_judges_the_progression_reset_on_the_current_row(
+    admin_user: User,
+):
+    # The caller's copy still names the RA account, but while the login2 call
+    # was in flight another link moved the row to bob and synced his progression.
+    db_user_handler.update_user(admin_user.id, {"ra_username": RA_USER})
+    stale = _user(admin_user.id)
+    db_user_handler.update_user(
+        admin_user.id,
+        {"ra_username": "bob", "ra_progression": {"count": 1, "results": []}},
+    )
+    assert stale.ra_username == RA_USER
+
+    with ra_connect(json_reply(success())):
+        await _link(stale)
+
+    stored = _user(admin_user.id)
+    assert stored.ra_username == RA_USER
+    assert stored.ra_progression == {}
+
+
+async def test_linking_keeps_the_rows_progression_when_a_stale_copy_differs(
+    admin_user: User,
+):
+    progression = {"count": 1, "results": []}
+    stale = _user(admin_user.id)
+    db_user_handler.update_user(
+        admin_user.id, {"ra_username": RA_USER, "ra_progression": progression}
+    )
+    assert stale.ra_username != RA_USER
+
+    with ra_connect(json_reply(success())):
+        await _link(stale)
+
+    assert _user(admin_user.id).ra_progression == progression
+
+
+def test_set_ra_link_writes_nothing_for_a_missing_user():
+    assert db_user_handler.set_ra_link(987654, RA_USER, "sealed") is False
+
+
 async def test_linking_again_replaces_the_login(admin_user: User):
     with ra_connect(
         json_reply(success(user="Alice_RA", token="first-token")),
