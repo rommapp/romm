@@ -1125,15 +1125,17 @@ wheels = [
 
 [[package]]
 name = "mariadb"
-version = "1.1.14"
+version = "1.1.15"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/ba/cedef19833be88e07bfff11964441cda8a998f1628dd3b2fa3e7751d36e0/mariadb-1.1.14.tar.gz", hash = "sha256:e6d702a53eccf20922e47f2f45cfb5c7a0c2c6c0a46e4ee2d8a80d0ff4a52f34", size = 111715, upload-time = "2025-10-07T06:45:48.017Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c1/83/1a624918318fb4b0b71c7c6a5fec666dc80b82a138061c31b4b572c9a910/mariadb-1.1.15.tar.gz", hash = "sha256:91753a40e1614357b8118beed30b818e7d10c3078a2f47d5a77d80e40f4342d0", size = 137151, upload-time = "2026-11-09T13:27:09.834Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e7/f2/7059f83543a4264b98777d7cc8aa203e1ca6a13a461f730d1c97f29628d4/mariadb-1.1.14-cp314-cp314-win32.whl", hash = "sha256:1a50b4612c0dd5b69690cebb34cef552a7f64dcadeb5aa91d70cd99bf01bc5b3", size = 190620, upload-time = "2025-10-07T06:45:41.349Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/7c/7e094b0b396d742494f6346f2ffa9709e429970b0461aca50526f5f02f12/mariadb-1.1.14-cp314-cp314-win_amd64.whl", hash = "sha256:6659725837e48fa6af05e20128fb525029f706f1921d5dbf639a25b2f80b9f93", size = 206263, upload-time = "2025-10-07T06:45:43.227Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/7b/320a8020622aebcc73a6a535606fd4bf1560c78da4cfb858820fa7e7a0bd/mariadb-1.1.15-cp314-cp314-win32.whl", hash = "sha256:9153bcf5ac281d6f1431bb4ad73d508c1a20dfabca09e8797f2ae7bf9e428469", size = 202580, upload-time = "2026-11-09T13:27:05.07Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/47/a66fa2bcf0f62749d65933343d528fb3f34f2f4b1d2f392e086c628aba56/mariadb-1.1.15-cp314-cp314-win_amd64.whl", hash = "sha256:d7ec579936bd5acb43d1d5b72f483efa922c628c04f4fe366b7120dc868798d3", size = 220822, upload-time = "2026-11-09T13:27:06.421Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/92/709f65ee55072ce10eb20f7ac21c17c81e59b461e3710f25bb8240675bff/mariadb-1.1.15-cp315-cp315-win32.whl", hash = "sha256:93f47cfb14052df965ec4c801cc335373fe77916677155021e0fde0a44e4d259", size = 202662, upload-time = "2026-11-09T13:27:07.567Z" },
+    { url = "https://files.pythonhosted.org/packages/97/1d/ebdb60bab81f1ac0c929c31a64c85577c831c0d558f8b15ef144e2a7e328/mariadb-1.1.15-cp315-cp315-win_amd64.whl", hash = "sha256:0a524fd4bae866f2cf445394af7afa6e72afaa7969294115b2b672a9bb904317", size = 220867, upload-time = "2026-11-09T13:27:08.68Z" },
 ]
 
 [[package]]
