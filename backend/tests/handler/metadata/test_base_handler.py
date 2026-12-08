@@ -28,6 +28,7 @@ from handler.metadata.base_handler import (
     _normalize_search_term,
     provider_tag_regex,
     restore_sensitive_query_params,
+    sequel_numbers,
     strip_sensitive_query_params,
     tag_id_from_filename,
 )
@@ -119,6 +120,73 @@ class TestNormalizeSearchTerm:
 
         assert result1 == result2
         assert cache_info2.hits == cache_info1.hits + 1
+
+
+@pytest.mark.parametrize(
+    ("title", "numbers"),
+    [
+        ("Red Dead Redemption", ()),
+        ("Red Dead Redemption 2", (2,)),
+        ("Final Fantasy VII", (7,)),
+        ("Street Fighter II", (2,)),
+        ("Left 4 Dead 2", (4, 2)),
+        ("Cyberpunk 2077", ()),
+        ("Portal 1", ()),
+        ("Mega Man X", ()),
+    ],
+)
+def test_sequel_numbers(title: str, numbers: tuple[int, ...]):
+    assert sequel_numbers(title) == numbers
+
+
+class TestFindBestMatchSequels:
+    """A sequel must not stand in for a game the source does not list."""
+
+    handler = ExampleMetadataHandler()
+
+    @pytest.mark.parametrize(
+        ("search_term", "names"),
+        [
+            ("Red Dead Redemption", ["Red Dead Redemption 2"]),
+            ("Red Dead Redemption 2", ["Red Dead Redemption"]),
+            ("Half-Life", ["Half-Life 2", "Half-Life: Opposing Force 2"]),
+            ("Doom II", ["Doom 3"]),
+            ("Left 4 Dead", ["Left 4 Dead 2"]),
+        ],
+    )
+    def test_another_installment_is_not_a_match(self, search_term, names):
+        assert self.handler.find_best_match(search_term, names) == (None, 0.0)
+
+    def test_the_games_own_installment_wins_among_the_candidates(self):
+        names = ["Red Dead Redemption 2", "Red Dead Redemption"]
+
+        match, score = self.handler.find_best_match("Red Dead Redemption", names)
+
+        assert (match, score) == ("Red Dead Redemption", 1.0)
+
+    @pytest.mark.parametrize(
+        ("search_term", "name"),
+        [
+            ("Final Fantasy 7", "Final Fantasy VII"),
+            ("Street Fighter 2", "Street Fighter II"),
+            ("Resident Evil 2", "Resident Evil 2 Remake"),
+            ("Cyberpunk 2077", "Cyberpunk 2077"),
+            ("Portal", "Portal 1"),
+        ],
+    )
+    def test_the_same_number_written_differently_still_matches(self, search_term, name):
+        match, _ = self.handler.find_best_match(search_term, [name])
+
+        assert match == name
+
+    def test_a_split_name_is_numbered_by_the_part_it_is_scored_on(self):
+        match, _ = self.handler.find_best_match(
+            "Undead Nightmare",
+            ["Red Dead Redemption 2: Undead Nightmare"],
+            split_game_name=True,
+        )
+
+        assert match == "Red Dead Redemption 2: Undead Nightmare"
 
 
 class TestMetadataHandlerMethods:

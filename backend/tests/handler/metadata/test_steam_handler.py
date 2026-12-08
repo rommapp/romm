@@ -9,7 +9,6 @@ from handler.metadata.steam_handler import (
     STEAM_SEARCH_RESULT_LIMIT,
     SteamHandler,
     _parse_release_date,
-    _sequel_numbers,
     extract_steam_achievements,
     extract_steam_metadata,
 )
@@ -214,22 +213,6 @@ async def test_get_rom_picks_its_own_installment_among_the_hits():
     rom = await handler.get_rom("Red Dead Redemption.zip", "win")
 
     assert rom["steam_id"] == 2668510
-
-
-@pytest.mark.parametrize(
-    ("title", "numbers"),
-    [
-        ("Red Dead Redemption", ()),
-        ("Red Dead Redemption 2", (2,)),
-        ("Final Fantasy VII", (7,)),
-        ("Left 4 Dead 2", (4, 2)),
-        ("Cyberpunk 2077", ()),
-        ("Portal 1", ()),
-        ("Mega Man X", ()),
-    ],
-)
-def test_sequel_numbers(title: str, numbers: tuple[int, ...]):
-    assert _sequel_numbers(title) == numbers
 
 
 async def test_get_rom_rejects_weak_name_matches():

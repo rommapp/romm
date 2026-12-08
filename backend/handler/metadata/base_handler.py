@@ -126,6 +126,36 @@ class CoverResult(TypedDict):
     resources: list[CoverResource]
 
 
+# Roman numerals a title can carry as a sequel number. A lone "I", "V" or "X"
+# is too often a word, so those are left out.
+_ROMAN_SEQUEL_NUMBERS: Final[dict[str, int]] = {
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+}
+
+
+def sequel_numbers(name: str) -> tuple[int, ...]:
+    """The sequel numbers a title carries, in order.
+
+    A bare 1 is ignored, as the first game rarely says so, and so are
+    four-digit years.
+    """
+    numbers = []
+    for token in re.findall(r"[a-z0-9]+", name.lower()):
+        if token.isdigit() and len(token) <= 2:
+            number = int(token)
+        else:
+            number = _ROMAN_SEQUEL_NUMBERS.get(token, 0)
+        if number > 1:
+            numbers.append(number)
+    return tuple(numbers)
+
+
 # This caches results to avoid repeated normalization of the same search term
 @lru_cache(maxsize=1024)
 def _normalize_search_term(
@@ -302,6 +332,11 @@ class MetadataHandler(abc.ABC):
             game_names: List of game names to check against
             min_similarity_score: Minimum similarity score to consider a match
 
+        Candidates numbered differently from the search term are skipped:
+        Jaro-Winkler scores "Red Dead Redemption" against "Red Dead
+        Redemption 2" at 0.997, so a sequel would otherwise stand in for a
+        game the source does not list.
+
         Returns:
             Tuple of (best_match_name, similarity_score) or (None, 0.0) if no good match
         """
@@ -311,6 +346,7 @@ class MetadataHandler(abc.ABC):
         best_match = None
         best_score = 0.0
         search_term_normalized = self.normalize_search_term(search_term)
+        wanted_numbers = sequel_numbers(search_term_normalized)
 
         for game_name in game_names:
             game_name_normalized = self.normalize_search_term(game_name)
@@ -320,6 +356,9 @@ class MetadataHandler(abc.ABC):
                 game_name_normalized = self.normalize_search_term(
                     re.split(self.SEARCH_TERM_SPLIT_PATTERN, game_name)[-1]
                 )
+
+            if sequel_numbers(game_name_normalized) != wanted_numbers:
+                continue
 
             score = jarowinkler.similarity(search_term_normalized, game_name_normalized)
             if score > best_score:
