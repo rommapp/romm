@@ -126,9 +126,10 @@ class CoverResult(TypedDict):
     resources: list[CoverResource]
 
 
-# Roman numerals a title can carry as a sequel number. A lone "I", "V" or "X"
-# is too often a word, so those are left out.
-_ROMAN_SEQUEL_NUMBERS: Final[dict[str, int]] = {
+# Words a title can carry as a sequel number: roman numerals, and "zero". A lone
+# "I", "V" or "X" is too often a word, so those are left out.
+_SEQUEL_WORDS: Final[dict[str, int]] = {
+    "zero": 0,
     "ii": 2,
     "iii": 3,
     "iv": 4,
@@ -157,7 +158,7 @@ def sequel_numbers(name: str) -> tuple[int, ...]:
         elif token.isdigit() and len(token) <= 2:
             number = int(token)
         else:
-            number = _ROMAN_SEQUEL_NUMBERS.get(token)
+            number = _SEQUEL_WORDS.get(token)
         if number is None or number == 1:
             continue
         before = tokens[i - 1] if i else ""

@@ -138,6 +138,7 @@ class TestNormalizeSearchTerm:
         ("Super Mario 3D World", ()),
         ("Mega Man X2", (2,)),
         ("Resident Evil 0", (0,)),
+        ("Resident Evil Zero", (0,)),
         ("FINAL FANTASY VII - [ 3 DISCS ]", (7,)),
         ("DEVIL MAY CRY 2 [2 DISCS]", (2,)),
         ("Final Fantasy VII (Disc 2)", (7,)),
@@ -163,6 +164,7 @@ class TestFindBestMatchSequels:
             ("Mega Man X2", ["Mega Man X3"]),
             ("Resident Evil", ["Resident Evil 0"]),
             ("Resident Evil 0", ["Resident Evil"]),
+            ("Resident Evil Zero", ["Resident Evil"]),
         ],
     )
     def test_another_installment_is_not_a_match(self, search_term, names):
@@ -186,6 +188,8 @@ class TestFindBestMatchSequels:
             ("Portal2", "Portal 2"),
             ("Portal 2", "Portal2"),
             ("Doom3", "Doom 3"),
+            ("Resident Evil Zero", "Resident Evil 0"),
+            ("Resident Evil 0", "Resident Evil Zero"),
             ("FINAL FANTASY VII - [ 3 DISCS ]", "Final Fantasy VII"),
             ("DEVIL MAY CRY 2 [2 DISCS]", "Devil May Cry 2"),
         ],
