@@ -95,6 +95,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   docker-ok:
+    name: Docker Image Pass
     if: always()
     needs: [changes, build-and-boot]
     runs-on: ubuntu-24.04
