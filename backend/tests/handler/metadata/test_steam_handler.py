@@ -9,6 +9,7 @@ from handler.metadata.steam_handler import (
     STEAM_SEARCH_RESULT_LIMIT,
     SteamHandler,
     _parse_release_date,
+    _sequel_numbers,
     extract_steam_achievements,
     extract_steam_metadata,
 )
@@ -174,6 +175,61 @@ async def test_get_rom_rejects_apps_that_are_not_games():
     rom = await handler.get_rom("Cyberpunk 2077.zip", "win")
 
     assert rom == {"steam_id": None}
+
+
+@pytest.mark.parametrize(
+    ("file_name", "hit_name", "hit_id"),
+    [
+        ("Red Dead Redemption.zip", "Red Dead Redemption 2", 1174180),
+        ("Red Dead Redemption 2.zip", "Red Dead Redemption", 2668510),
+        ("Half-Life.zip", "Half-Life 2", 220),
+        ("Doom II.zip", "Doom 3", 9050),
+    ],
+)
+async def test_get_rom_does_not_match_another_installment(
+    file_name: str, hit_name: str, hit_id: int
+):
+    handler, service = _handler(
+        search_result=[{"type": "app", "name": hit_name, "id": hit_id}]
+    )
+
+    rom = await handler.get_rom(file_name, "win")
+
+    assert rom == {"steam_id": None}
+    service.get_app_details.assert_not_awaited()
+
+
+async def test_get_rom_picks_its_own_installment_among_the_hits():
+    handler, service = _handler(
+        search_result=[
+            {"type": "app", "name": "Red Dead Redemption 2", "id": 1174180},
+            {"type": "app", "name": "Red Dead Redemption", "id": 2668510},
+        ],
+        details=cast(
+            SteamAppDetails,
+            {**CYBERPUNK, "name": "Red Dead Redemption", "steam_appid": 2668510},
+        ),
+    )
+
+    rom = await handler.get_rom("Red Dead Redemption.zip", "win")
+
+    assert rom["steam_id"] == 2668510
+
+
+@pytest.mark.parametrize(
+    ("title", "numbers"),
+    [
+        ("Red Dead Redemption", ()),
+        ("Red Dead Redemption 2", (2,)),
+        ("Final Fantasy VII", (7,)),
+        ("Left 4 Dead 2", (4, 2)),
+        ("Cyberpunk 2077", ()),
+        ("Portal 1", ()),
+        ("Mega Man X", ()),
+    ],
+)
+def test_sequel_numbers(title: str, numbers: tuple[int, ...]):
+    assert _sequel_numbers(title) == numbers
 
 
 async def test_get_rom_rejects_weak_name_matches():

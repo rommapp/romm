@@ -1,5 +1,6 @@
 import asyncio
 import posixpath
+import re
 from collections.abc import Awaitable
 from typing import Final, NotRequired, TypedDict
 from urllib.parse import urlsplit
@@ -49,6 +50,18 @@ STEAM_COVER_PROBE_TIMEOUT: Final[float] = 5.0
 # The sizes the CDN serves the portrait capsule and the landscape header at.
 STEAM_LIBRARY_CAPSULE_SIZE: Final[tuple[int, int]] = (600, 900)
 STEAM_HEADER_IMAGE_SIZE: Final[tuple[int, int]] = (460, 215)
+
+# Sequel numbers in a title, as numerals or roman numerals up to IX. Years are
+# four digits and so never count; a lone "I", "V" or "X" is too often a word.
+_SEQUEL_TOKEN_NUMBERS: Final[dict[str, int]] = {
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+}
 
 # Regex to detect Steam app ID tags in filenames like (steam-12345)
 STEAM_TAG_REGEX = provider_tag_regex("steam")
@@ -119,6 +132,19 @@ def _runs_on(app: SteamStoreSearchItem, platform_slug: str) -> bool:
         return True
 
     return bool(platforms.get(os_key, False))
+
+
+def _sequel_numbers(name: str) -> tuple[int, ...]:
+    """The sequel numbers a title carries, in order, ignoring a bare 1."""
+    numbers = []
+    for token in re.findall(r"[a-z0-9]+", name.lower()):
+        if token.isdigit() and len(token) <= 2:
+            number = int(token)
+        else:
+            number = _SEQUEL_TOKEN_NUMBERS.get(token, 0)
+        if number > 1:
+            numbers.append(number)
+    return tuple(numbers)
 
 
 def _cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
@@ -419,7 +445,14 @@ class SteamHandler(MetadataHandler):
     async def _search_and_match(self, search_term: str) -> SteamRom:
         apps = await self.steam_service.search_apps(search_term)
 
-        candidates = self._store_hits(apps)
+        # Sequels share all but a number with their original, which string
+        # similarity scores as a near-perfect match.
+        wanted = _sequel_numbers(search_term)
+        candidates = [
+            app
+            for app in self._store_hits(apps)
+            if _sequel_numbers(app["name"]) == wanted
+        ]
         if not candidates:
             log.debug("Could not find '%s' on Steam", search_term)
             return SteamRom(steam_id=None)
