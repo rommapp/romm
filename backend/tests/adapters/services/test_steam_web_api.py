@@ -60,7 +60,9 @@ async def test_lists_owned_games(session):
     )
 
     assert await _service().get_owned_games(STEAM_ID) == games
-    url = yarl.URL(session.request.await_args.args[1])
+    call = session.request.await_args
+    assert call is not None
+    url = yarl.URL(call.args[1])
     assert url.query["include_appinfo"] == "1"
     assert url.query["include_played_free_games"] == "1"
 
@@ -117,7 +119,9 @@ async def test_reads_a_players_achievements(session):
     )
 
     assert await _service().get_player_achievements(STEAM_ID, 220) == unlocks
-    url = yarl.URL(session.request.await_args.args[1])
+    call = session.request.await_args
+    assert call is not None
+    url = yarl.URL(call.args[1])
     assert (url.query["steamid"], url.query["appid"]) == (STEAM_ID, "220")
 
 

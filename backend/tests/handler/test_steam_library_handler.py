@@ -22,6 +22,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.database.base_handler import sync_engine
+from handler.database.roms_handler import DBRomsHandler
 from handler.metadata import meta_igdb_handler
 from handler.steam_library_handler import (
     STEAM_FS_SUBDIR,
@@ -146,6 +147,17 @@ async def test_creates_store_only_roms_for_games_not_in_the_library(
         1_700_000_000, timezone.utc
     ).replace(tzinfo=None)
     assert result.unmatched_rom_ids == [rom.id]
+
+
+async def test_creating_store_only_roms_clears_the_gallery_caches(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]
+
+    with patch.object(DBRomsHandler, "invalidate_filter_values_cache") as invalidate:
+        await sync_steam_library(steam_user)
+
+    invalidate.assert_called_once_with()
 
 
 async def test_links_a_rom_already_in_the_library(
@@ -558,6 +570,22 @@ async def test_a_copy_matched_after_an_unchanged_sync_is_completed(
     assert steam_api.get_player_achievements.await_count == 1
     completed = db_rom_handler.get_rom_user(later_copy.id, steam_user.id)
     assert completed is not None and completed.status == RomUserStatus.COMPLETED_100
+
+
+async def test_a_stale_job_marks_nothing_completed_after_an_unlink(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    steam_api.get_owned_games.return_value = [HALF_LIFE_2_PLAYED]
+    steam_api.get_player_achievements.return_value = _unlocks(True)
+    await sync_steam_library(steam_user)
+    await _sync_achievements(steam_user)
+    stale = _reload(steam_user)
+    later_copy = make_rom(win, "Half-Life 2 (EU)", steam_id=220)
+    db_user_handler.update_user(steam_user.id, {"steam_id": None})
+
+    await sync_steam_achievements(stale)
+
+    assert db_rom_handler.get_rom_user(later_copy.id, steam_user.id) is None
 
 
 async def test_a_game_never_played_is_not_read(

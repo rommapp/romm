@@ -931,8 +931,9 @@ class DBCollectionsHandler(DBBaseHandler):
         default suits a library change, where a ROM that stayed a member can
         still have a new name, sort position or cover to reflect.
 
-        `user_id` and `criterion` narrow the check to that user's collections
-        whose criteria set that filter, for a change only it can see.
+        Args:
+            user_id: Check only this user's collections, for a change only they can see.
+            criterion: Check only collections whose criteria set this filter.
         """
         from handler.database import db_rom_handler
 

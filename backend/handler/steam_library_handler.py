@@ -19,7 +19,6 @@ from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
-    db_rom_handler,
     db_steam_library_handler,
     db_user_handler,
 )
@@ -29,7 +28,7 @@ from handler.redis_handler import low_prio_queue, redis_lock
 from handler.scan_handler import build_physical_fs_path, scan_platform
 from logger.logger import log
 from models.platform import Platform
-from models.rom import Rom, RomStorefront, RomUserStatus
+from models.rom import Rom, RomStorefront
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from tasks.registry import SYNC_STEAM_LIBRARIES_SPEC
@@ -402,11 +401,9 @@ async def sync_steam_achievements(user: User) -> None:
         for game in progression["results"]
         if is_steam_game_completed(game)
     ]
-    statuses = dict.fromkeys(
-        db_steam_library_handler.get_rom_ids_by_app_ids(completed),
-        RomUserStatus.COMPLETED_100,
+    db_steam_library_handler.complete_roms(
+        user.id, steam_id, db_steam_library_handler.get_rom_ids_by_app_ids(completed)
     )
-    db_rom_handler.set_rom_user_statuses(user.id, statuses)
 
 
 def queue_steam_achievements_sync(user_id: int) -> None:

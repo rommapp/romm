@@ -3,7 +3,7 @@ import html
 import json
 import secrets
 from typing import Annotated, Any, Final
-from urllib.parse import quote
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Body, Form, HTTPException
 from fastapi import Path as PathVar
@@ -916,9 +916,13 @@ async def finish_steam_login(
     )
 
     def back(error: str | None = None) -> RedirectResponse:
-        query = f"?steam_error={quote(error)}" if error else "?steam=linked"
+        # `next` can carry its own query and fragment, so the outcome joins its query.
+        parts = urlsplit(destination)
+        outcome = ("steam_error", error) if error else ("steam", "linked")
+        query = urlencode([*parse_qsl(parts.query, keep_blank_values=True), outcome])
         return RedirectResponse(
-            f"{destination}{query}", status_code=status.HTTP_303_SEE_OTHER
+            urlunsplit(parts._replace(query=query)),
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     if (
@@ -939,6 +943,11 @@ async def finish_steam_login(
         return back(str(exc))
 
     link_steam_profile(user, summary)
+    enqueue_task(
+        SYNC_STEAM_LIBRARIES_TASK,
+        task_kwargs={"user_id": user.id},
+        run_by_user_id=request.user.id,
+    )
     return back()
 
 

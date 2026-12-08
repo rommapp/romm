@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from logger.logger import log
 from models.platform import Platform
-from models.rom import Rom, rom_has_file_on_disk
+from models.rom import Rom, RomUserStatus, rom_has_file_on_disk
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.database import is_non_blank
 
 from .base_handler import DBBaseHandler
+from .roms_handler import FILTER_VALUES_BUMP_KEY
 
 # Keeps each IN list well under every database's bound-parameter limit.
 STEAM_ID_CHUNK_SIZE = 1000
@@ -106,6 +107,8 @@ class DBSteamLibraryHandler(DBBaseHandler):
                 continue
             rom_ids[app_id] = rom.id
             created.append(rom.id)
+        if created:
+            session.info[FILTER_VALUES_BUMP_KEY] = True
         return StoreOnlyRoms(rom_ids=rom_ids, created_ids=created)
 
     @begin_session
@@ -216,6 +219,30 @@ class DBSteamLibraryHandler(DBBaseHandler):
             return False
         session.execute(
             update(User).where(User.id == user_id).values(steam_progression=progression)
+        )
+        return True
+
+    @begin_session
+    def complete_roms(
+        self,
+        user_id: int,
+        steam_id: str,
+        rom_ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Mark `rom_ids` completed for the user, if still linked to `steam_id`.
+
+        Returns:
+            Whether they were marked, which they aren't once the linked account changed.
+        """
+        from handler.database import db_rom_handler
+
+        if not _still_linked(session, user_id, steam_id):
+            return False
+        db_rom_handler.set_rom_user_statuses(
+            user_id,
+            dict.fromkeys(rom_ids, RomUserStatus.COMPLETED_100),
+            session=session,
         )
         return True
 

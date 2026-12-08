@@ -45,9 +45,9 @@ async def test_an_assertion_steam_signs_yields_its_steam_id(session: AsyncMock):
 
     assert steam_id == STEAM_ID
     # Steam is asked to check its own signature, never taken at its word.
-    assert session.request.await_args.kwargs["data"]["openid.mode"] == (
-        "check_authentication"
-    )
+    call = session.request.await_args
+    assert call is not None
+    assert call.kwargs["data"]["openid.mode"] == "check_authentication"
 
 
 async def test_an_assertion_steam_rejects_yields_nothing(session: AsyncMock):

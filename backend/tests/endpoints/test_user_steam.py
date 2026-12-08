@@ -67,9 +67,21 @@ def verify_sign_in():
         yield verify
 
 
-def _start_login(client: TestClient, user: User, token: str) -> str:
+@pytest.fixture(autouse=True)
+def queue_sync():
+    with patch("endpoints.user.enqueue_task") as enqueue:
+        yield enqueue
+
+
+def _start_login(
+    client: TestClient, user: User, token: str, next_path: str | None = None
+) -> str:
     """Begin a sign-in and hand back the nonce it bound to the session."""
-    response = client.get(f"/api/users/{user.id}/steam/login", headers=_bearer(token))
+    response = client.get(
+        f"/api/users/{user.id}/steam/login",
+        params={"next": next_path} if next_path else None,
+        headers=_bearer(token),
+    )
     assert response.status_code == status.HTTP_200_OK
     url = str(response.json()["url"])
     return url.split("state%3D")[-1].split("&")[0]
@@ -153,6 +165,47 @@ def test_the_callback_links_the_account_steam_vouches_for(
 
     assert response.status_code == status.HTTP_303_SEE_OTHER
     assert _linked_steam_id(admin_user.id) == STEAM_ID
+
+
+def test_linking_through_steam_queues_the_first_import(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    verify_sign_in,
+    resolve_account,
+    queue_sync: MagicMock,
+):
+    _sign_in(client, admin_user, access_token)
+
+    queue_sync.assert_called_once_with(
+        SYNC_STEAM_LIBRARIES_TASK,
+        task_kwargs={"user_id": admin_user.id},
+        run_by_user_id=admin_user.id,
+    )
+
+
+def test_the_outcome_joins_the_return_paths_own_query(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    verify_sign_in,
+    resolve_account,
+):
+    verify_sign_in.return_value = None
+    state = _start_login(
+        client, admin_user, access_token, next_path="/settings/user/1?tab=steam#top"
+    )
+
+    response = client.get(
+        f"/api/users/{admin_user.id}/steam/complete",
+        params={"state": state, "openid.claimed_id": "forged"},
+        headers=_bearer(access_token),
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"] == (
+        "/settings/user/1?tab=steam&steam_error=Steam+could+not+confirm+the+sign-in#top"
+    )
 
 
 def test_a_sign_in_steam_will_not_confirm_links_nothing(
