@@ -61,6 +61,24 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
     RomFilterSpec("metadata_providers", FilterKind.PROVIDER_IDS),
     RomFilterSpec("tags", FilterKind.JSON_ARRAY, RomFacets.tags),
     RomFilterSpec("game_modes", FilterKind.JSON_ARRAY, RomFacets.game_modes),
+    # The arcade filters, from MAME's machine list.
+    RomFilterSpec("mame_set_types", FilterKind.SCALAR_IN, RomFacets.mame_set_type),
+    RomFilterSpec("mame_sources", FilterKind.SCALAR_IN, RomFacets.mame_source),
+    RomFilterSpec("mame_statuses", FilterKind.SCALAR_IN, RomFacets.mame_status),
+    RomFilterSpec(
+        "mame_orientations", FilterKind.SCALAR_IN, RomFacets.mame_orientation
+    ),
+    RomFilterSpec("mame_displays", FilterKind.SCALAR_IN, RomFacets.mame_display),
+    RomFilterSpec("mame_controls", FilterKind.JSON_ARRAY, RomFacets.mame_controls),
+)
+
+# The arcade filters' (spec name, `roms_facets` column) with one value per rom.
+MAME_SCALAR_FACETS: tuple[tuple[str, QueryableAttribute[Any]], ...] = tuple(
+    (spec.name, spec.column)
+    for spec in ROM_FILTER_SPECS
+    if spec.name.startswith("mame_")
+    and spec.kind == FilterKind.SCALAR_IN
+    and spec.column is not None
 )
 
 # `statuses` is absent above on purpose: it matches against RomUser, after the
@@ -82,6 +100,12 @@ class RomFiltersDict(TypedDict):
     languages: list[str]
     tags: list[str]
     platforms: list[int]
+    mame_set_types: list[str]
+    mame_sources: list[str]
+    mame_statuses: list[str]
+    mame_orientations: list[str]
+    mame_displays: list[str]
+    mame_controls: list[str]
 
 
 # Filters whose criteria were stored as a single value before they accepted
@@ -216,6 +240,12 @@ class RomFilterParams(BaseModel):
         bool | None,
         Field(description="Whether the rom has any soundtrack files."),
     ] = None
+    mame_mechanical: Annotated[
+        bool | None,
+        Field(
+            description="Whether MAME lists the arcade set as a mechanical machine, such as a pinball or a medal game."
+        ),
+    ] = None
     group_by_meta_id: Annotated[
         bool,
         Field(
@@ -308,6 +338,42 @@ class RomFilterParams(BaseModel):
             description="Associated custom tag (parsed from the filename, e.g. Proto, Beta, Demo). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
+    mame_set_types: Annotated[
+        list[str] | None,
+        Field(
+            description="Arcade set type from MAME's machine list (Parent, Clone, BIOS). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    mame_sources: Annotated[
+        list[str] | None,
+        Field(
+            description="MAME source driver of the arcade set, e.g. capcom/cps1.cpp. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    mame_statuses: Annotated[
+        list[str] | None,
+        Field(
+            description="MAME driver status of the arcade set (Good, Imperfect, Preliminary). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    mame_orientations: Annotated[
+        list[str] | None,
+        Field(
+            description="Screen orientation of the arcade set (Horizontal, Vertical). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    mame_displays: Annotated[
+        list[str] | None,
+        Field(
+            description="Display type of the arcade set (Raster, Vector, LCD, SVG). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
+    mame_controls: Annotated[
+        list[str] | None,
+        Field(
+            description="Control of the arcade set, e.g. Joystick, Trackball, Lightgun. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
     game_modes: Annotated[
         list[str] | None,
         Field(
@@ -396,6 +462,42 @@ class RomFilterParams(BaseModel):
         FilterLogic,
         Field(
             description="Logic operator for tags filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_set_types_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the arcade set type filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_sources_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the source driver filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_statuses_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the driver status filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_orientations_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the orientation filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_displays_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the display type filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    mame_controls_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for the controls filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     hltb_main_story_min: Annotated[

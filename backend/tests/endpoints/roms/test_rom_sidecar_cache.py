@@ -71,6 +71,12 @@ SENTINEL_FILTER_VALUES: dict[str, Any] = {
     "languages": [],
     "tags": [],
     "platforms": [],
+    "mame_set_types": [],
+    "mame_sources": [],
+    "mame_statuses": [],
+    "mame_orientations": [],
+    "mame_displays": [],
+    "mame_controls": [],
 }
 
 

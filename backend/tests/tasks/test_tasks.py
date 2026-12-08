@@ -120,7 +120,7 @@ class TestRemoteFilePullTask:
         result = await task.run()
 
         mock_client.get.assert_called_once_with(
-            "https://example.com/data.json", timeout=120
+            "https://example.com/data.json", timeout=120, follow_redirects=False
         )
         mock_response.raise_for_status.assert_called_once()
         mock_log.info.assert_called_once_with("Scheduled remote test task started...")

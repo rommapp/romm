@@ -145,12 +145,32 @@ _RATING_SOURCES = [
 # Steam carries the Metacritic score, already on a 0-100 scale.
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
 
+MAME_METADATA_COLUMN = "mame_metadata"
+
 # The player count sources, in the order of precedence 0098 set.
-_PLAYER_COUNT_SOURCES = [
+_LEGACY_PLAYER_COUNT_SOURCES = [
     "manual_metadata",
     "ss_metadata",
     "igdb_metadata",
     "gamelist_metadata",
+]
+# 0165 appended MAME's machine list at the lowest precedence.
+_PLAYER_COUNT_SOURCES = [*_LEGACY_PLAYER_COUNT_SOURCES, MAME_METADATA_COLUMN]
+
+# (generated column, length, JSON key) of the arcade filters' scalar columns.
+MAME_TEXT_COLUMNS = [
+    ("generated_mame_set_type", 16, "set_type"),
+    ("generated_mame_source", 100, "source"),
+    ("generated_mame_status", 16, "status"),
+    ("generated_mame_orientation", 16, "orientation"),
+    ("generated_mame_display", 16, "display"),
+]
+MAME_CONTROLS_COLUMN = "generated_mame_controls"
+MAME_MECHANICAL_COLUMN = "generated_mame_mechanical"
+MAME_GENERATED_COLUMNS = [
+    *(name for name, _, _ in MAME_TEXT_COLUMNS),
+    MAME_CONTROLS_COLUMN,
+    MAME_MECHANICAL_COLUMN,
 ]
 
 # Single-column indexes on generated columns that PostgreSQL drops with the
@@ -425,15 +445,23 @@ _POSTGRES_PRIMARY_REGION = f"left(regions ->> 0, {PRIMARY_REGION_LENGTH})"
 # ---------------------------------------------------------------------------
 
 
-def player_count_column(pg: bool, *, legacy: bool = False) -> GeneratedColumn:
+def player_count_column(
+    pg: bool, *, legacy: bool = False, with_mame: bool = True
+) -> GeneratedColumn:
     """The first player count above one, or else the first count, or NULL if none.
 
     Args:
         legacy: Build 0098's chain, which reads "1" when no source has a count.
+        with_mame: Read MAME's machine list last, as 0165 does. 0164's chain does not.
     """
+    sources = (
+        _PLAYER_COUNT_SOURCES
+        if with_mame and not legacy
+        else _LEGACY_PLAYER_COUNT_SOURCES
+    )
     raw = [
         f"{src} ->> 'player_count'" if pg else _maria_text(src, "$.player_count")
-        for src in _PLAYER_COUNT_SOURCES
+        for src in sources
     ]
     if legacy:
         branches = [f"NULLIF({value}, '1')" for value in raw] + ["'1'"]
@@ -517,7 +545,38 @@ def generated_columns(pg: bool) -> list[GeneratedColumn]:
         ),
         hltb_main_story,
         hltb_main_story.unset_flag,
+        *mame_columns(pg),
     ]
+
+
+def mame_columns(pg: bool) -> list[GeneratedColumn]:
+    """The arcade filters' columns, read off `mame_metadata`."""
+    src = MAME_METADATA_COLUMN
+    columns = []
+    for name, length, key in MAME_TEXT_COLUMNS:
+        # MariaDB unquotes a JSON null to the string 'null'.
+        text = (
+            f"left({src} ->> '{key}', {length})"
+            if pg
+            else f"LEFT(NULLIF({_maria_text(src, f'$.{key}')}, 'null'), {length})"
+        )
+        columns.append(GeneratedColumn(name, f"VARCHAR({length})", text))
+
+    array_expr = _postgres_array_expr if pg else _maria_array_expr
+    columns.append(
+        GeneratedColumn(
+            MAME_CONTROLS_COLUMN,
+            "JSONB" if pg else "JSON",
+            array_expr("controls", [src]),
+        )
+    )
+    mechanical = (
+        f"({src} ->> 'mechanical') = 'true'"
+        if pg
+        else f"{_maria_text(src, '$.mechanical')} = 'true'"
+    )
+    columns.append(GeneratedColumn(MAME_MECHANICAL_COLUMN, "BOOLEAN", mechanical))
+    return columns
 
 
 def _save_target_layout_type() -> ENUM:
@@ -561,6 +620,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
         nullable=False,
         server_default=sa.false(),
     ),
+    sa.Column(MAME_METADATA_COLUMN, CustomJSON()),
 ]
 
 
@@ -818,9 +878,9 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         for column in steam_fed_columns(pg, with_steam=True)
         if column.name in present and not _reads_steam(present[column.name])
     ]
-    player_count_outdated = (
-        PLAYER_COUNT_COLUMN in present
-        and _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+    player_count_outdated = PLAYER_COUNT_COLUMN in present and (
+        _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+        or not _reads_mame(present[PLAYER_COUNT_COLUMN])
     )
     if player_count_outdated:
         outdated.append(player_count_column(pg))
@@ -937,7 +997,13 @@ def _counts_unrated_as_single_player(column: ReflectedColumn) -> bool:
     computed = column.get("computed")
     return computed is None or computed.get("sqltext", "").count(
         "player_count"
-    ) < 2 * len(_PLAYER_COUNT_SOURCES)
+    ) < 2 * len(_LEGACY_PLAYER_COUNT_SOURCES)
+
+
+def _reads_mame(column: ReflectedColumn) -> bool:
+    """Whether a reflected player count already reads MAME's machine list."""
+    computed = column.get("computed")
+    return computed is not None and MAME_METADATA_COLUMN in computed.get("sqltext", "")
 
 
 def refresh_facet_player_counts(conn: sa.Connection) -> None:

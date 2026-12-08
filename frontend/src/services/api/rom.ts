@@ -209,6 +209,14 @@ export interface GetRomsParams {
   selectedMetadataProviders?: string[] | null;
   selectedTags?: string[] | null;
   selectedStatuses?: string[] | null;
+  // Arcade filters, from MAME's machine list
+  selectedMameSetTypes?: string[] | null;
+  selectedMameSources?: string[] | null;
+  selectedMameStatuses?: string[] | null;
+  selectedMameOrientations?: string[] | null;
+  selectedMameDisplays?: string[] | null;
+  selectedMameControls?: string[] | null;
+  filterMameMechanical?: boolean | null;
   // HowLongToBeat main-story bounds, in seconds (the unit the backend stores).
   hltbMainStoryMin?: number | null;
   hltbMainStoryMax?: number | null;
@@ -227,6 +235,12 @@ export interface GetRomsParams {
   playerCountsLogic?: string | null;
   metadataProvidersLogic?: string | null;
   tagsLogic?: string | null;
+  mameSetTypesLogic?: string | null;
+  mameSourcesLogic?: string | null;
+  mameStatusesLogic?: string | null;
+  mameOrientationsLogic?: string | null;
+  mameDisplaysLogic?: string | null;
+  mameControlsLogic?: string | null;
   /** Days of the year the rom released on, as "M-D". Matches any year. */
   releasedDays?: string[] | null;
   /** Exclusive upper bound on the years `releasedDays` matches. */
@@ -239,6 +253,17 @@ export interface GetRomsParams {
   romIds?: number[] | null;
   // Cancel an in-flight request
   signal?: AbortSignal;
+}
+
+/** A list filter and its logic operator, or nothing when no value is selected. */
+function listFilterQuery(
+  key: string,
+  values: string[] | null,
+  logic: string | null,
+): Record<string, string[] | string> {
+  return values && values.length > 0
+    ? { [key]: values, [`${key}_logic`]: logic || "any" }
+    : {};
 }
 
 /** The `/roms` query string for `params`, shared with the cached client. */
@@ -278,6 +303,13 @@ export function buildGetRomsQuery({
   selectedMetadataProviders = null,
   selectedTags = null,
   selectedStatuses = null,
+  selectedMameSetTypes = null,
+  selectedMameSources = null,
+  selectedMameStatuses = null,
+  selectedMameOrientations = null,
+  selectedMameDisplays = null,
+  selectedMameControls = null,
+  filterMameMechanical = null,
   hltbMainStoryMin = null,
   hltbMainStoryMax = null,
   // Logic operators
@@ -294,6 +326,12 @@ export function buildGetRomsQuery({
   playerCountsLogic = null,
   metadataProvidersLogic = null,
   tagsLogic = null,
+  mameSetTypesLogic = null,
+  mameSourcesLogic = null,
+  mameStatusesLogic = null,
+  mameOrientationsLogic = null,
+  mameDisplaysLogic = null,
+  mameControlsLogic = null,
   releasedDays = null,
   releasedBeforeYear = null,
   withCharIndex = undefined,
@@ -415,6 +453,35 @@ export function buildGetRomsQuery({
         : undefined,
     tags_logic:
       selectedTags && selectedTags.length > 0 ? tagsLogic || "any" : undefined,
+    ...listFilterQuery(
+      "mame_set_types",
+      selectedMameSetTypes,
+      mameSetTypesLogic,
+    ),
+    ...listFilterQuery("mame_sources", selectedMameSources, mameSourcesLogic),
+    ...listFilterQuery(
+      "mame_statuses",
+      selectedMameStatuses,
+      mameStatusesLogic,
+    ),
+    ...listFilterQuery(
+      "mame_orientations",
+      selectedMameOrientations,
+      mameOrientationsLogic,
+    ),
+    ...listFilterQuery(
+      "mame_displays",
+      selectedMameDisplays,
+      mameDisplaysLogic,
+    ),
+    ...listFilterQuery(
+      "mame_controls",
+      selectedMameControls,
+      mameControlsLogic,
+    ),
+    ...(filterMameMechanical !== null
+      ? { mame_mechanical: filterMameMechanical }
+      : {}),
     ...(hltbMainStoryMin !== null
       ? { hltb_main_story_min: hltbMainStoryMin }
       : {}),

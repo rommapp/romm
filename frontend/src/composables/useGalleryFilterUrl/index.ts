@@ -36,6 +36,8 @@
 //   ?metadataProviders=…&metadataProvidersLogic=…
 //   ?tags=…&tagsLogic=…
 //   ?lengthMin=…&lengthMax=…   (HowLongToBeat main story, in hours)
+//   ?mameSetTypes=…&mameSetTypesLogic=…   (and the other arcade lists)
+//   ?filterMameMechanical=true|false
 //
 // Direction notes:
 //   * URL → store fires on every `route.query` change (browser back /
@@ -155,7 +157,55 @@ export function useGalleryFilterUrl() {
     metadataProvidersLogic,
     tagsLogic,
     statusesLogic,
+    filterMameMechanical,
   } = storeToRefs(filter);
+  const refs = storeToRefs(filter);
+
+  // The arcade lists, each under its own URL key and `<key>Logic`.
+  const arcadeLists = [
+    {
+      key: "mameSetTypes",
+      selected: refs.selectedMameSetTypes,
+      logic: refs.mameSetTypesLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameSetTypes(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameSetTypesLogic(l),
+    },
+    {
+      key: "mameSources",
+      selected: refs.selectedMameSources,
+      logic: refs.mameSourcesLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameSources(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameSourcesLogic(l),
+    },
+    {
+      key: "mameStatuses",
+      selected: refs.selectedMameStatuses,
+      logic: refs.mameStatusesLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameStatuses(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameStatusesLogic(l),
+    },
+    {
+      key: "mameOrientations",
+      selected: refs.selectedMameOrientations,
+      logic: refs.mameOrientationsLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameOrientations(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameOrientationsLogic(l),
+    },
+    {
+      key: "mameDisplays",
+      selected: refs.selectedMameDisplays,
+      logic: refs.mameDisplaysLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameDisplays(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameDisplaysLogic(l),
+    },
+    {
+      key: "mameControls",
+      selected: refs.selectedMameControls,
+      logic: refs.mameControlsLogic,
+      setSelected: (v: string[]) => filter.setSelectedFilterMameControls(v),
+      setLogic: (l: FilterLogicOperator) => filter.setMameControlsLogic(l),
+    },
+  ];
 
   // ── URL → store ──────────────────────────────────────────────
   // Hydrates the store with whatever the URL currently holds.
@@ -336,6 +386,16 @@ export function useGalleryFilterUrl() {
     ) {
       filter.setSelectedFilterLengthHours(url.lengthMin, url.lengthMax);
     }
+
+    for (const list of arcadeLists) {
+      const values = qList(q[list.key]);
+      if (!eqStrArr(values, list.selected.value)) list.setSelected(values);
+      const logic = qLogic(q[`${list.key}Logic`]);
+      if (logic && logic !== list.logic.value) list.setLogic(logic);
+    }
+    const mechanical = qBool(q.filterMameMechanical);
+    if (mechanical !== filterMameMechanical.value)
+      filterMameMechanical.value = mechanical;
   }
 
   // Apply once before the view's setup reads any of the refs.
@@ -476,6 +536,14 @@ export function useGalleryFilterUrl() {
         ? null
         : String(selectedLengthMaxHours.value),
     );
+    for (const list of arcadeLists) {
+      setList(list.key, list.selected.value);
+      setOrDelete(
+        `${list.key}Logic`,
+        list.selected.value.length > 0 ? list.logic.value : null,
+      );
+    }
+    setBool("filterMameMechanical", filterMameMechanical.value);
 
     // Only changed keys are written, so a write held back by a same-page
     // navigation can't restore values that navigation replaced.
@@ -535,6 +603,8 @@ export function useGalleryFilterUrl() {
       statusesLogic,
       selectedLengthMinHours,
       selectedLengthMaxHours,
+      ...arcadeLists.flatMap((list) => [list.selected, list.logic]),
+      filterMameMechanical,
     ],
     () => pushDebounced(),
     { deep: true },

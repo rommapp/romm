@@ -71,6 +71,19 @@ export interface SmartFilterCriteria {
   /** HowLongToBeat main-story bounds in seconds, the unit `filter_roms` takes. */
   hltb_main_story_min?: number;
   hltb_main_story_max?: number;
+  mame_mechanical?: boolean;
+  mame_set_types?: string[];
+  mame_set_types_logic?: FilterLogic;
+  mame_sources?: string[];
+  mame_sources_logic?: FilterLogic;
+  mame_statuses?: string[];
+  mame_statuses_logic?: FilterLogic;
+  mame_orientations?: string[];
+  mame_orientations_logic?: FilterLogic;
+  mame_displays?: string[];
+  mame_displays_logic?: FilterLogic;
+  mame_controls?: string[];
+  mame_controls_logic?: FilterLogic;
 }
 
 // Subset of `storeGalleryFilter`'s state shape that we read from.
@@ -119,6 +132,19 @@ export interface GalleryFilterSnapshot {
   statusesLogic: FilterLogic;
   selectedLengthMinHours: number | null;
   selectedLengthMaxHours: number | null;
+  filterMameMechanical: boolean | null;
+  selectedMameSetTypes: string[];
+  mameSetTypesLogic: FilterLogic;
+  selectedMameSources: string[];
+  mameSourcesLogic: FilterLogic;
+  selectedMameStatuses: string[];
+  mameStatusesLogic: FilterLogic;
+  selectedMameOrientations: string[];
+  mameOrientationsLogic: FilterLogic;
+  selectedMameDisplays: string[];
+  mameDisplaysLogic: FilterLogic;
+  selectedMameControls: string[];
+  mameControlsLogic: FilterLogic;
 }
 
 /**
@@ -240,6 +266,33 @@ export function buildSmartFilterCriteria(
   if (lengthMin !== null) out.hltb_main_story_min = lengthMin;
   const lengthMax = playtimeHoursToSeconds(snap.selectedLengthMaxHours);
   if (lengthMax !== null) out.hltb_main_story_max = lengthMax;
+
+  if (snap.filterMameMechanical !== null)
+    out.mame_mechanical = snap.filterMameMechanical;
+  if (snap.selectedMameSetTypes.length > 0) {
+    out.mame_set_types = snap.selectedMameSetTypes;
+    out.mame_set_types_logic = snap.mameSetTypesLogic;
+  }
+  if (snap.selectedMameSources.length > 0) {
+    out.mame_sources = snap.selectedMameSources;
+    out.mame_sources_logic = snap.mameSourcesLogic;
+  }
+  if (snap.selectedMameStatuses.length > 0) {
+    out.mame_statuses = snap.selectedMameStatuses;
+    out.mame_statuses_logic = snap.mameStatusesLogic;
+  }
+  if (snap.selectedMameOrientations.length > 0) {
+    out.mame_orientations = snap.selectedMameOrientations;
+    out.mame_orientations_logic = snap.mameOrientationsLogic;
+  }
+  if (snap.selectedMameDisplays.length > 0) {
+    out.mame_displays = snap.selectedMameDisplays;
+    out.mame_displays_logic = snap.mameDisplaysLogic;
+  }
+  if (snap.selectedMameControls.length > 0) {
+    out.mame_controls = snap.selectedMameControls;
+    out.mame_controls_logic = snap.mameControlsLogic;
+  }
 
   return out;
 }
@@ -541,6 +594,63 @@ const FIELDS: FieldSpec[] = [
     labelKey: "platform.length-at-most",
     defaultLabel: "Length at most",
     kind: "playtime",
+  },
+  {
+    storage: "mame_mechanical",
+    icon: "mdi-cog-outline",
+    labelKey: "platform.show-mame-mechanical-only",
+    defaultLabel: "Show mechanical machines only",
+    negLabelKey: "platform.show-not-mame-mechanical-only",
+    negDefaultLabel: "Hide mechanical machines",
+    kind: "bool",
+  },
+  {
+    storage: "mame_set_types",
+    logicStorage: "mame_set_types_logic",
+    icon: "mdi-family-tree",
+    labelKey: "platform.mame-set-type",
+    defaultLabel: "Set type",
+    kind: "list",
+  },
+  {
+    storage: "mame_sources",
+    logicStorage: "mame_sources_logic",
+    icon: "mdi-file-code-outline",
+    labelKey: "platform.mame-source",
+    defaultLabel: "Source driver",
+    kind: "list",
+  },
+  {
+    storage: "mame_statuses",
+    logicStorage: "mame_statuses_logic",
+    icon: "mdi-check-circle-outline",
+    labelKey: "platform.mame-status",
+    defaultLabel: "Driver status",
+    kind: "list",
+  },
+  {
+    storage: "mame_orientations",
+    logicStorage: "mame_orientations_logic",
+    icon: "mdi-phone-rotate-portrait",
+    labelKey: "platform.mame-orientation",
+    defaultLabel: "Orientation",
+    kind: "list",
+  },
+  {
+    storage: "mame_displays",
+    logicStorage: "mame_displays_logic",
+    icon: "mdi-monitor",
+    labelKey: "platform.mame-display",
+    defaultLabel: "Display",
+    kind: "list",
+  },
+  {
+    storage: "mame_controls",
+    logicStorage: "mame_controls_logic",
+    icon: "mdi-gamepad-variant-outline",
+    labelKey: "platform.mame-controls",
+    defaultLabel: "Controls",
+    kind: "list",
   },
 ];
 

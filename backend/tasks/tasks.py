@@ -237,6 +237,9 @@ class PeriodicTask(Task, ABC):
 class RemoteFilePullTask(PeriodicTask, ABC):
     """Base class for tasks that pull files from a remote URL."""
 
+    # Release downloads, such as GitHub's, answer with a redirect to a CDN.
+    follow_redirects: bool = False
+
     def __init__(self, *args: Any, url: str, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.url = url
@@ -253,7 +256,9 @@ class RemoteFilePullTask(PeriodicTask, ABC):
 
         httpx_client = ctx_httpx_client.get()
         try:
-            response = await httpx_client.get(self.url, timeout=120)
+            response = await httpx_client.get(
+                self.url, timeout=120, follow_redirects=self.follow_redirects
+            )
             response.raise_for_status()
         except httpx2.HTTPStatusError as exc:
             raise RuntimeError(

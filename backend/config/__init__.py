@@ -366,6 +366,13 @@ SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON: Final[str] = _get_env(
     "SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON",
     "0 4 * * *",  # At 4:00 AM every day
 )
+ENABLE_SCHEDULED_UPDATE_MAME_LISTXML: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_UPDATE_MAME_LISTXML")
+)
+SCHEDULED_UPDATE_MAME_LISTXML_CRON: Final[str] = _get_env(
+    "SCHEDULED_UPDATE_MAME_LISTXML_CRON",
+    "0 5 * * 0",  # At 5:00 AM every Sunday; MAME releases about once a month
+)
 ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP: Final[bool] = safe_str_to_bool(
     _get_env("ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP")
 )

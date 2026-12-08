@@ -15,7 +15,13 @@ export type FilterType =
   | "languages"
   | "playerCounts"
   | "metadataProviders"
-  | "tags";
+  | "tags"
+  | "mameSetTypes"
+  | "mameSources"
+  | "mameStatuses"
+  | "mameOrientations"
+  | "mameDisplays"
+  | "mameControls";
 
 export type FilterLogicOperator = "any" | "all" | "none";
 // A rom has one platform, so matching all of several is impossible.
@@ -41,6 +47,12 @@ const buildDefaultFilterState = () => ({
   filterLanguages: [] as string[],
   filterPlayerCounts: [] as string[],
   filterTags: [] as string[],
+  filterMameSetTypes: [] as string[],
+  filterMameSources: [] as string[],
+  filterMameStatuses: [] as string[],
+  filterMameOrientations: [] as string[],
+  filterMameDisplays: [] as string[],
+  filterMameControls: [] as string[],
   filterStatuses: Object.keys(romStatusMap),
   filterMatched: null as boolean | null, // null = all, true = matched, false = unmatched
   filterFavorites: null as boolean | null, // null = all, true = favorites, false = not favorites
@@ -53,6 +65,7 @@ const buildDefaultFilterState = () => ({
   filterMissing: null as boolean | null, // null = all, true = missing, false = not missing
   filterPhysical: null as boolean | null, // null = all, true = physical, false = has a file
   filterVerified: null as boolean | null, // null = all, true = verified, false = not verified
+  filterMameMechanical: null as boolean | null, // null = all, true = mechanical, false = not mechanical
   selectedPlatform: null as Platform | null,
   selectedPlatforms: [] as Platform[],
   selectedGenres: [] as string[],
@@ -67,6 +80,12 @@ const buildDefaultFilterState = () => ({
   selectedPlayerCounts: [] as string[],
   selectedMetadataProviders: [] as string[],
   selectedTags: [] as string[],
+  selectedMameSetTypes: [] as string[],
+  selectedMameSources: [] as string[],
+  selectedMameStatuses: [] as string[],
+  selectedMameOrientations: [] as string[],
+  selectedMameDisplays: [] as string[],
+  selectedMameControls: [] as string[],
   selectedStatuses: [] as string[],
   // HowLongToBeat main-story bounds in hours; null leaves that end open. Games
   // with no HowLongToBeat time are excluded whenever either bound is set.
@@ -87,6 +106,12 @@ const buildDefaultFilterState = () => ({
   playerCountsLogic: "any" as FilterLogicOperator,
   metadataProvidersLogic: "any" as FilterLogicOperator,
   tagsLogic: "any" as FilterLogicOperator,
+  mameSetTypesLogic: "any" as FilterLogicOperator,
+  mameSourcesLogic: "any" as FilterLogicOperator,
+  mameStatusesLogic: "any" as FilterLogicOperator,
+  mameOrientationsLogic: "any" as FilterLogicOperator,
+  mameDisplaysLogic: "any" as FilterLogicOperator,
+  mameControlsLogic: "any" as FilterLogicOperator,
 });
 
 export default defineStore("galleryFilter", {
@@ -131,6 +156,24 @@ export default defineStore("galleryFilter", {
     },
     setFilterTags(tags: string[] | null | undefined) {
       this.filterTags = tags ?? [];
+    },
+    setFilterMameSetTypes(values: string[] | null | undefined) {
+      this.filterMameSetTypes = values ?? [];
+    },
+    setFilterMameSources(values: string[] | null | undefined) {
+      this.filterMameSources = values ?? [];
+    },
+    setFilterMameStatuses(values: string[] | null | undefined) {
+      this.filterMameStatuses = values ?? [];
+    },
+    setFilterMameOrientations(values: string[] | null | undefined) {
+      this.filterMameOrientations = values ?? [];
+    },
+    setFilterMameDisplays(values: string[] | null | undefined) {
+      this.filterMameDisplays = values ?? [];
+    },
+    setFilterMameControls(values: string[] | null | undefined) {
+      this.filterMameControls = values ?? [];
     },
     setSelectedFilterPlatform(platform: Platform) {
       this.selectedPlatform = platform
@@ -216,6 +259,45 @@ export default defineStore("galleryFilter", {
     },
     setTagsLogic(logic: FilterLogicOperator) {
       this.tagsLogic = logic;
+    },
+    setSelectedFilterMameSetTypes(values: string[]) {
+      this.selectedMameSetTypes = values;
+    },
+    setMameSetTypesLogic(logic: FilterLogicOperator) {
+      this.mameSetTypesLogic = logic;
+    },
+    setSelectedFilterMameSources(values: string[]) {
+      this.selectedMameSources = values;
+    },
+    setMameSourcesLogic(logic: FilterLogicOperator) {
+      this.mameSourcesLogic = logic;
+    },
+    setSelectedFilterMameStatuses(values: string[]) {
+      this.selectedMameStatuses = values;
+    },
+    setMameStatusesLogic(logic: FilterLogicOperator) {
+      this.mameStatusesLogic = logic;
+    },
+    setSelectedFilterMameOrientations(values: string[]) {
+      this.selectedMameOrientations = values;
+    },
+    setMameOrientationsLogic(logic: FilterLogicOperator) {
+      this.mameOrientationsLogic = logic;
+    },
+    setSelectedFilterMameDisplays(values: string[]) {
+      this.selectedMameDisplays = values;
+    },
+    setMameDisplaysLogic(logic: FilterLogicOperator) {
+      this.mameDisplaysLogic = logic;
+    },
+    setSelectedFilterMameControls(values: string[]) {
+      this.selectedMameControls = values;
+    },
+    setMameControlsLogic(logic: FilterLogicOperator) {
+      this.mameControlsLogic = logic;
+    },
+    setFilterMameMechanical(value: boolean | null) {
+      this.filterMameMechanical = value;
     },
     setSelectedFilterStatuses(statuses: string[]) {
       this.selectedStatuses = statuses;
@@ -468,6 +550,7 @@ export default defineStore("galleryFilter", {
         this.filterMissing !== null ||
         this.filterPhysical !== null ||
         this.filterVerified !== null ||
+        this.filterMameMechanical !== null ||
         this.selectedPlatform ||
         this.selectedPlatforms.length > 0 ||
         this.selectedGenres.length > 0 ||
@@ -482,6 +565,12 @@ export default defineStore("galleryFilter", {
         this.selectedPlayerCounts.length > 0 ||
         this.selectedMetadataProviders.length > 0 ||
         this.selectedTags.length > 0 ||
+        this.selectedMameSetTypes.length > 0 ||
+        this.selectedMameSources.length > 0 ||
+        this.selectedMameStatuses.length > 0 ||
+        this.selectedMameOrientations.length > 0 ||
+        this.selectedMameDisplays.length > 0 ||
+        this.selectedMameControls.length > 0 ||
         this.selectedStatuses.length > 0 ||
         this.selectedLengthMinHours !== null ||
         this.selectedLengthMaxHours !== null,
@@ -505,6 +594,12 @@ export default defineStore("galleryFilter", {
       this.selectedPlayerCounts = [];
       this.selectedMetadataProviders = [];
       this.selectedTags = [];
+      this.selectedMameSetTypes = [];
+      this.selectedMameSources = [];
+      this.selectedMameStatuses = [];
+      this.selectedMameOrientations = [];
+      this.selectedMameDisplays = [];
+      this.selectedMameControls = [];
       this.selectedStatuses = [];
       this.selectedLengthMinHours = null;
       this.selectedLengthMaxHours = null;
@@ -519,6 +614,7 @@ export default defineStore("galleryFilter", {
       this.filterMissing = null;
       this.filterPhysical = null;
       this.filterVerified = null;
+      this.filterMameMechanical = null;
       // Reset logic operators to default
       this.platformsLogic = "any";
       this.genresLogic = "any";
@@ -534,6 +630,12 @@ export default defineStore("galleryFilter", {
       this.playerCountsLogic = "any";
       this.metadataProvidersLogic = "any";
       this.tagsLogic = "any";
+      this.mameSetTypesLogic = "any";
+      this.mameSourcesLogic = "any";
+      this.mameStatusesLogic = "any";
+      this.mameOrientationsLogic = "any";
+      this.mameDisplaysLogic = "any";
+      this.mameControlsLogic = "any";
     },
   },
 });

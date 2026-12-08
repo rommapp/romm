@@ -13,6 +13,9 @@
 //     companies / age-ratings / regions / languages / tags /
 //     player-counts / metadata-providers / statuses): each paired with
 //     an AND/OR/NONE logic toggle.
+//   • Arcade: MAME set type / source driver / driver status / orientation /
+//     display / controls, plus a mechanical tri-state. Shown only when the
+//     results hold arcade sets.
 //   • Game length: an open-ended HowLongToBeat main-story range in hours.
 //   • Reset button at the bottom.
 //
@@ -122,6 +125,25 @@ const {
   statusesLogic,
   selectedLengthMinHours,
   selectedLengthMaxHours,
+  filterMameSetTypes,
+  selectedMameSetTypes,
+  mameSetTypesLogic,
+  filterMameSources,
+  selectedMameSources,
+  mameSourcesLogic,
+  filterMameStatuses,
+  selectedMameStatuses,
+  mameStatusesLogic,
+  filterMameOrientations,
+  selectedMameOrientations,
+  mameOrientationsLogic,
+  filterMameDisplays,
+  selectedMameDisplays,
+  mameDisplaysLogic,
+  filterMameControls,
+  selectedMameControls,
+  mameControlsLogic,
+  filterMameMechanical,
 } = storeToRefs(filter);
 const { allPlatforms } = storeToRefs(platformsStore);
 
@@ -423,6 +445,78 @@ const multiSections = computed<MultiConfig[]>(() => [
   },
 ]);
 
+// ── Arcade: MAME's description of each set ─────────────────────
+const arcadeMechanical: BoolFilterConfig = {
+  label: t("platform.mame-mechanical"),
+  icon: "mdi-cog-outline",
+  yesIcon: "mdi-cog-outline",
+  noIcon: "mdi-cog-off-outline",
+  yesAria: t("platform.show-mame-mechanical-only"),
+  noAria: t("platform.show-not-mame-mechanical-only"),
+  value: filterMameMechanical,
+};
+
+const arcadeSections = computed<MultiConfig[]>(() => [
+  {
+    label: t("platform.mame-set-type"),
+    icon: "mdi-family-tree",
+    items: filterMameSetTypes,
+    selected: selectedMameSetTypes,
+    logic: mameSetTypesLogic,
+    setLogic: (l) => filter.setMameSetTypesLogic(l),
+  },
+  {
+    label: t("platform.mame-source"),
+    icon: "mdi-file-code-outline",
+    items: filterMameSources,
+    selected: selectedMameSources,
+    logic: mameSourcesLogic,
+    setLogic: (l) => filter.setMameSourcesLogic(l),
+  },
+  {
+    label: t("platform.mame-status"),
+    icon: "mdi-check-circle-outline",
+    items: filterMameStatuses,
+    selected: selectedMameStatuses,
+    logic: mameStatusesLogic,
+    setLogic: (l) => filter.setMameStatusesLogic(l),
+  },
+  {
+    label: t("platform.mame-orientation"),
+    icon: "mdi-phone-rotate-portrait",
+    items: filterMameOrientations,
+    selected: selectedMameOrientations,
+    logic: mameOrientationsLogic,
+    setLogic: (l) => filter.setMameOrientationsLogic(l),
+  },
+  {
+    label: t("platform.mame-display"),
+    icon: "mdi-monitor",
+    items: filterMameDisplays,
+    selected: selectedMameDisplays,
+    logic: mameDisplaysLogic,
+    setLogic: (l) => filter.setMameDisplaysLogic(l),
+  },
+  {
+    label: t("platform.mame-controls"),
+    icon: "mdi-gamepad-variant-outline",
+    items: filterMameControls,
+    selected: selectedMameControls,
+    logic: mameControlsLogic,
+    setLogic: (l) => filter.setMameControlsLogic(l),
+  },
+]);
+
+// Only arcade sets carry these values, so the section stays out of the way
+// elsewhere, unless a filter from it is still set.
+const showArcadeSection = computed(
+  () =>
+    filterMameMechanical.value !== null ||
+    arcadeSections.value.some(
+      (s) => s.items.value.length > 0 || s.selected.value.length > 0,
+    ),
+);
+
 const LOGIC_ITEMS = computed(() => [
   {
     id: "any" as const,
@@ -501,6 +595,8 @@ const activeCount = computed(() => {
   for (const f of boolFilters) if (f.value.value !== null) n += 1;
   if (selectedPlatforms.value.length > 0) n += 1;
   for (const s of multiSections.value) if (s.selected.value.length > 0) n += 1;
+  for (const s of arcadeSections.value) if (s.selected.value.length > 0) n += 1;
+  if (arcadeMechanical.value.value !== null) n += 1;
   if (hasLengthFilter.value) n += 1;
   return n;
 });
@@ -513,10 +609,11 @@ function resetAll() {
   for (const f of boolFilters) f.value.value = null;
   filter.setSelectedFilterPlatforms([]);
   filter.setPlatformsLogic("any");
-  for (const s of multiSections.value) {
+  for (const s of [...multiSections.value, ...arcadeSections.value]) {
     s.selected.value = [];
     s.setLogic("any");
   }
+  arcadeMechanical.value.value = null;
   filter.setSelectedFilterLengthHours(null, null);
 }
 
@@ -636,6 +733,59 @@ function saveAsSmartCollection() {
               {{ s.label }}
             </template>
             <template v-if="filterValuesLoading && !s.fixedItems" #no-data>
+              {{ t("common.loading") }}
+            </template>
+          </RSelect>
+          <RSegmentedControl
+            :model-value="s.logic.value"
+            :items="LOGIC_ITEMS"
+            size="small"
+            class="r-fd__logic"
+            @update:model-value="(v: FilterLogicOperator) => s.setLogic(v)"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Arcade: from MAME's machine list ───────────────────── -->
+    <section v-if="showArcadeSection" class="r-fd__section">
+      <h3 class="r-fd__heading">{{ t("platform.arcade") }}</h3>
+      <div
+        class="r-fd__bool-row"
+        :class="{
+          'r-fd__bool-row--on': arcadeMechanical.value.value !== null,
+        }"
+      >
+        <span class="r-fd__bool-label">
+          <RIcon :icon="arcadeMechanical.icon" size="16" />
+          <span>{{ arcadeMechanical.label }}</span>
+        </span>
+        <RSegmentedControl
+          :model-value="triFor(arcadeMechanical.value.value)"
+          :items="triItems(arcadeMechanical)"
+          size="small"
+          @update:model-value="(v: TriValue) => setTri(arcadeMechanical, v)"
+        />
+      </div>
+      <div class="r-fd__multi-rows">
+        <div v-for="s in arcadeSections" :key="s.label" class="r-fd__multi-row">
+          <RSelect
+            :model-value="s.selected.value"
+            :items="s.items.value.map((raw) => ({ title: raw, value: raw }))"
+            multiple
+            searchable
+            clearable
+            hide-details
+            :loading="filterValuesLoading"
+            prefix-label="stacked"
+            class="r-fd__multi-select"
+            @update:model-value="(v) => (s.selected.value = v as string[])"
+          >
+            <template #prefix-label>
+              <RIcon :icon="s.icon" size="14" />
+              {{ s.label }}
+            </template>
+            <template v-if="filterValuesLoading" #no-data>
               {{ t("common.loading") }}
             </template>
           </RSelect>

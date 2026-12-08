@@ -210,6 +210,19 @@ const {
   statusesLogic,
   selectedLengthMinHours,
   selectedLengthMaxHours,
+  selectedMameSetTypes,
+  selectedMameSources,
+  selectedMameStatuses,
+  selectedMameOrientations,
+  selectedMameDisplays,
+  selectedMameControls,
+  mameSetTypesLogic,
+  mameSourcesLogic,
+  mameStatusesLogic,
+  mameOrientationsLogic,
+  mameDisplaysLogic,
+  mameControlsLogic,
+  filterMameMechanical,
 } = storeToRefs(galleryFilterStore);
 
 // Drawer open state, bound to FilterDrawer via v-model.
@@ -245,6 +258,7 @@ const filterActiveCount = computed(() => {
   if (filterSaves.value !== null) n += 1;
   if (filterStates.value !== null) n += 1;
   if (filterSoundtrack.value !== null) n += 1;
+  if (filterMameMechanical.value !== null) n += 1;
   if (selectedPlatforms.value.length > 0) n += 1;
   for (const arr of [
     selectedGenres,
@@ -260,6 +274,12 @@ const filterActiveCount = computed(() => {
     selectedMetadataProviders,
     selectedTags,
     selectedStatuses,
+    selectedMameSetTypes,
+    selectedMameSources,
+    selectedMameStatuses,
+    selectedMameOrientations,
+    selectedMameDisplays,
+    selectedMameControls,
   ]) {
     if (arr.value.length > 0) n += 1;
   }
@@ -318,6 +338,19 @@ watch(
     statusesLogic,
     selectedLengthMinHours,
     selectedLengthMaxHours,
+    selectedMameSetTypes,
+    selectedMameSources,
+    selectedMameStatuses,
+    selectedMameOrientations,
+    selectedMameDisplays,
+    selectedMameControls,
+    mameSetTypesLogic,
+    mameSourcesLogic,
+    mameStatusesLogic,
+    mameOrientationsLogic,
+    mameDisplaysLogic,
+    mameControlsLogic,
+    filterMameMechanical,
   ],
   () => {
     void galleryRoms.refreshResults(commitRefresh);

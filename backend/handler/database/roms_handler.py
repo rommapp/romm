@@ -56,6 +56,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.rom_filters import (
+    MAME_SCALAR_FACETS,
     ROM_FILTER_SPECS,
     FilterKind,
     RomFilterParams,
@@ -343,12 +344,15 @@ _FILTER_JSON_COLUMNS = {
     "regions": RomFacets.regions,
     "languages": RomFacets.languages,
     "tags": RomFacets.tags,
+    "mame_controls": RomFacets.mame_controls,
 }
 # Cast to text in SQL: PostgreSQL's driver would otherwise decode JSONB itself.
+# `_collect_filter_values` unpacks the row in this order.
 _FILTER_VALUES_SELECT = select(
     *(cast(column, Text) for column in _FILTER_JSON_COLUMNS.values()),
     RomFacets.player_count,
     RomFacets.platform_id,
+    *(column for _, column in MAME_SCALAR_FACETS),
 )
 
 
@@ -1798,6 +1802,12 @@ class DBRomsHandler(DBBaseHandler):
                 query.filter(Rom.has_soundtrack)
                 if filters.has_soundtrack
                 else query.filter(~Rom.has_soundtrack)
+            )
+
+        # A rom MAME has no record of matches neither answer.
+        if filters.mame_mechanical is not None:
+            query = query.filter(
+                Rom.generated_mame_mechanical.is_(filters.mame_mechanical)
             )
 
         if updated_after:
@@ -4341,22 +4351,30 @@ class DBRomsHandler(DBBaseHandler):
         texts: list[set[str | None]] = [set() for _ in _FILTER_JSON_COLUMNS]
         player_counts: set[str] = set()
         platforms: set[int] = set()
+        mame_values: list[set[str]] = [set() for _ in MAME_SCALAR_FACETS]
         result = session.execute(
             statement, execution_options={"yield_per": _FILTER_VALUES_BATCH_SIZE}
         )
+        json_count = len(_FILTER_JSON_COLUMNS)
         for batch in result.partitions():
-            *json_columns, player_count_column, platform_column = zip(
-                *batch, strict=True
-            )
+            columns = list(zip(*batch, strict=True))
+            json_columns = columns[:json_count]
+            player_count_column, platform_column = columns[json_count : json_count + 2]
             for column, column_texts in zip(json_columns, texts, strict=True):
                 column_texts.update(column)
             player_counts.update(pc for pc in player_count_column if pc)
             platforms.update(platform_column)
+            for column, values in zip(
+                columns[json_count + 2 :], mame_values, strict=True
+            ):
+                values.update(value for value in column if value)
 
         filters: dict[str, list[Any]] = {
             "player_counts": sorted(player_counts),
             "platforms": sorted(platforms),
         }
+        for (name, _), values in zip(MAME_SCALAR_FACETS, mame_values, strict=True):
+            filters[name] = sorted(values)
         for name, column_texts in zip(_FILTER_JSON_COLUMNS, texts, strict=True):
             items: set[str] = set()
             for text in column_texts:

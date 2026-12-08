@@ -601,6 +601,19 @@ export default defineStore("v2GalleryRoms", {
         playerCountsLogic: galleryFilter.playerCountsLogic,
         metadataProvidersLogic: galleryFilter.metadataProvidersLogic,
         tagsLogic: galleryFilter.tagsLogic,
+        selectedMameSetTypes: galleryFilter.selectedMameSetTypes,
+        selectedMameSources: galleryFilter.selectedMameSources,
+        selectedMameStatuses: galleryFilter.selectedMameStatuses,
+        selectedMameOrientations: galleryFilter.selectedMameOrientations,
+        selectedMameDisplays: galleryFilter.selectedMameDisplays,
+        selectedMameControls: galleryFilter.selectedMameControls,
+        mameSetTypesLogic: galleryFilter.mameSetTypesLogic,
+        mameSourcesLogic: galleryFilter.mameSourcesLogic,
+        mameStatusesLogic: galleryFilter.mameStatusesLogic,
+        mameOrientationsLogic: galleryFilter.mameOrientationsLogic,
+        mameDisplaysLogic: galleryFilter.mameDisplaysLogic,
+        mameControlsLogic: galleryFilter.mameControlsLogic,
+        filterMameMechanical: galleryFilter.filterMameMechanical,
         hltbMainStoryMin: playtimeHoursToSeconds(
           galleryFilter.selectedLengthMinHours,
         ),
@@ -655,6 +668,12 @@ export default defineStore("v2GalleryRoms", {
       galleryFilter.setFilterLanguages(values.languages);
       galleryFilter.setFilterPlayerCounts(values.player_counts);
       galleryFilter.setFilterTags(values.tags);
+      galleryFilter.setFilterMameSetTypes(values.mame_set_types);
+      galleryFilter.setFilterMameSources(values.mame_sources);
+      galleryFilter.setFilterMameStatuses(values.mame_statuses);
+      galleryFilter.setFilterMameOrientations(values.mame_orientations);
+      galleryFilter.setFilterMameDisplays(values.mame_displays);
+      galleryFilter.setFilterMameControls(values.mame_controls);
     },
 
     /** Lightweight bootstrap: fetch only the gallery's metadata (total,

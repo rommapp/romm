@@ -11,6 +11,7 @@ from handler.metadata.demozoo_handler import (
     splice_pouet_vote,
 )
 from handler.metadata.hasheous_handler import HasheousRom
+from handler.metadata.mame_machines import mame_machine
 from handler.metadata.sgdb_handler import SGDBRom
 from handler.scan.sources import (
     CLAIMED_FIELDS,
@@ -137,6 +138,8 @@ def seed_rom_attrs(
         "is_physical": rom.is_physical,
         "upc": rom.upc,
         "name_sort_key_custom": False,
+        # Local and keyed on the set name alone, so every scan type refreshes it.
+        "mame_metadata": mame_machine(platform.slug, fs_rom["fs_name"]),
     }
 
     file_attrs = fs_rom_file_attrs(fs_rom)
@@ -583,9 +586,19 @@ def apply_artwork_priority(
 def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
     """Hold the stored name, summary and locked artwork against a refresh."""
     fs_name_no_tags = fs_rom_handler.get_file_name_with_no_tags(rom_attrs["fs_name"])
+    # An arcade set no source matched is named by MAME's title for it.
+    mame_name = (rom_attrs.get("mame_metadata") or {}).get("description")
     # Filename placeholders and titles a source gave aren't the user's, so a
     # matched or better-ranked title may replace them; any other name is kept.
-    placeholders = (None, "", rom.fs_name, fs_name_no_tags, rom.fs_name_no_tags)
+    placeholders = (
+        None,
+        "",
+        rom.fs_name,
+        fs_name_no_tags,
+        rom.fs_name_no_tags,
+        mame_name,
+        (rom.mame_metadata or {}).get("description"),
+    )
     claimed = {
         (kept_claims(blob) or {}).get("name")
         for column in PROVIDER_METADATA_COLUMNS
@@ -596,7 +609,11 @@ def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
     matched_name = None if matched_name in placeholders else matched_name
     rom_attrs.update(
         {
-            "name": existing_name or matched_name or fs_name_no_tags or None,
+            "name": existing_name
+            or matched_name
+            or mame_name
+            or fs_name_no_tags
+            or None,
             "summary": rom.summary or rom_attrs.get("summary") or None,
             # Only a locked slot resists the freshly resolved url. A stored
             # manual is pinned regardless, since one with no url was uploaded.

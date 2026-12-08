@@ -773,6 +773,16 @@ class RomFacets(BaseModel):
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
 
+    # The arcade filters, from MAME's machine list.
+    mame_set_type: Mapped[str | None] = mapped_column(String(length=16), default=None)
+    mame_source: Mapped[str | None] = mapped_column(String(length=100), default=None)
+    mame_status: Mapped[str | None] = mapped_column(String(length=16), default=None)
+    mame_orientation: Mapped[str | None] = mapped_column(
+        String(length=16), default=None
+    )
+    mame_display: Mapped[str | None] = mapped_column(String(length=16), default=None)
+    mame_controls: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
     )
@@ -1116,6 +1126,55 @@ class Rom(BaseModel):
         server_onupdate=FetchedValue(),
     )
     generated_hltb_main_story_unset: Mapped[bool] = mapped_column(
+        Boolean(),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+
+    # MAME's record of an arcade set, from `handler.metadata.mame_machines`. Not a
+    # provider match: every scan of a MAME-named platform sets it from the set name.
+    mame_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), nullable=True, default=None
+    )
+    # The arcade filters, read off `mame_metadata` by the database.
+    generated_mame_set_type: Mapped[str | None] = mapped_column(
+        String(length=16),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_source: Mapped[str | None] = mapped_column(
+        String(length=100),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_status: Mapped[str | None] = mapped_column(
+        String(length=16),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_orientation: Mapped[str | None] = mapped_column(
+        String(length=16),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_display: Mapped[str | None] = mapped_column(
+        String(length=16),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_controls: Mapped[list[str] | None] = mapped_column(
+        CustomJSON(),
+        nullable=True,
+        server_default=FetchedValue(),
+        server_onupdate=FetchedValue(),
+    )
+    generated_mame_mechanical: Mapped[bool | None] = mapped_column(
         Boolean(),
         nullable=True,
         server_default=FetchedValue(),

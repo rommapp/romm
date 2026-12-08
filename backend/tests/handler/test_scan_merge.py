@@ -26,3 +26,35 @@ def test_a_name_the_user_set_is_kept(platform: Platform):
     keep_base_fields(rom_attrs, rom)
 
     assert rom_attrs["name"] == "My Celeste"
+
+
+SF2CEJC_TITLE = "Street Fighter II': Champion Edition (Japan 920513)"
+
+
+def test_an_unmatched_arcade_set_takes_the_mame_title(platform: Platform):
+    rom = make_rom(platform, "sf2cejc")
+    rom_attrs = {
+        "fs_name": rom.fs_name,
+        "name": None,
+        "mame_metadata": {"description": SF2CEJC_TITLE},
+    }
+
+    keep_base_fields(rom_attrs, rom)
+
+    assert rom_attrs["name"] == SF2CEJC_TITLE
+
+
+def test_a_match_replaces_the_mame_title_from_an_earlier_scan(platform: Platform):
+    mame_metadata = {"description": SF2CEJC_TITLE}
+    rom = make_rom(
+        platform, SF2CEJC_TITLE, fs_stem="sf2cejc", mame_metadata=mame_metadata
+    )
+    rom_attrs = {
+        "fs_name": rom.fs_name,
+        "name": "Street Fighter II: Champion Edition",
+        "mame_metadata": mame_metadata,
+    }
+
+    keep_base_fields(rom_attrs, rom)
+
+    assert rom_attrs["name"] == "Street Fighter II: Champion Edition"

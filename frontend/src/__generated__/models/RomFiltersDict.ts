@@ -16,5 +16,11 @@ export type RomFiltersDict = {
     languages: Array<string>;
     tags: Array<string>;
     platforms: Array<number>;
+    mame_set_types: Array<string>;
+    mame_sources: Array<string>;
+    mame_statuses: Array<string>;
+    mame_orientations: Array<string>;
+    mame_displays: Array<string>;
+    mame_controls: Array<string>;
 };
 

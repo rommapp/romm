@@ -57,8 +57,58 @@ function emptySnapshot(): GalleryFilterSnapshot {
     statusesLogic: "any",
     selectedLengthMinHours: null,
     selectedLengthMaxHours: null,
+    filterMameMechanical: null,
+    selectedMameSetTypes: [],
+    mameSetTypesLogic: "any",
+    selectedMameSources: [],
+    mameSourcesLogic: "any",
+    selectedMameStatuses: [],
+    mameStatusesLogic: "any",
+    selectedMameOrientations: [],
+    mameOrientationsLogic: "any",
+    selectedMameDisplays: [],
+    mameDisplaysLogic: "any",
+    selectedMameControls: [],
+    mameControlsLogic: "any",
   };
 }
+
+describe("buildSmartFilterCriteria: arcade filters", () => {
+  it("serializes the arcade lists and the mechanical flag", () => {
+    const out = buildSmartFilterCriteria({
+      ...emptySnapshot(),
+      selectedMameSetTypes: ["Parent"],
+      selectedMameControls: ["Trackball", "Dial"],
+      mameControlsLogic: "none",
+      filterMameMechanical: false,
+    });
+
+    expect(out).toEqual({
+      mame_set_types: ["Parent"],
+      mame_set_types_logic: "any",
+      mame_controls: ["Trackball", "Dial"],
+      mame_controls_logic: "none",
+      mame_mechanical: false,
+    });
+  });
+
+  it("summarizes them with their logic", () => {
+    const rows = summarizeSmartFilterCriteria(
+      { mame_sources: ["capcom/cps1.cpp"], mame_sources_logic: "any" },
+      tStub,
+    );
+
+    expect(rows).toEqual([
+      {
+        key: "mame_sources",
+        icon: "mdi-file-code-outline",
+        label: "Source driver",
+        values: ["capcom/cps1.cpp"],
+        logic: "any",
+      },
+    ]);
+  });
+});
 
 describe("buildSmartFilterCriteria — metadata providers", () => {
   it("serializes selected providers with their logic operator", () => {

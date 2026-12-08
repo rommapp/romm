@@ -273,6 +273,8 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "rom_files"),
         ("0164_player_count_unset.py", "roms"),
         ("0164_player_count_unset.py", "roms_facets"),
+        ("0165_mame_arcade_filters.py", "roms"),
+        ("0165_mame_arcade_filters.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -811,6 +813,50 @@ def test_the_player_count_revision_reverses_and_replays(platform: Platform):
         for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
             assert counts(connection, table, key) == {unrated.id: None, duo.id: "2"}
         assert _roms_schema(connection) == before
+
+
+def test_the_arcade_filters_revision_reverses_and_replays(platform: Platform):
+    """0165 adds the arcade columns, mirrors them and feeds MAME's player count."""
+    migration = _load_migration("0165_mame_arcade_filters.py")
+    machine = {"set_type": "Clone", "controls": ["Joystick"], "player_count": "2"}
+    sf2ce = make_rom(platform, "sf2ce", mame_metadata=machine)
+
+    def player_count(connection: sa.Connection) -> str | None:
+        return connection.execute(
+            sa.text("SELECT player_count FROM roms_facets WHERE rom_id = :id"),
+            {"id": sf2ce.id},
+        ).scalar()
+
+    with sync_engine.begin() as connection:
+        before = {
+            table: _schema_of(connection, table) for table in ("roms", "roms_facets")
+        }
+        assert player_count(connection) == "2"
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", "mame_metadata")
+            assert not has_column(connection, "roms_facets", "mame_set_type")
+            assert player_count(connection) is None
+            migration.downgrade()
+
+            migration.upgrade()
+            migration.upgrade()
+
+        assert {
+            table: _schema_of(connection, table) for table in ("roms", "roms_facets")
+        } == before
+
+    # The rebuilt triggers mirror a later write.
+    db_rom_handler.update_rom(sf2ce.id, {"mame_metadata": machine})
+    with sync_engine.connect() as connection:
+        assert player_count(connection) == "2"
+        assert (
+            connection.execute(
+                sa.text("SELECT mame_set_type FROM roms_facets WHERE rom_id = :id"),
+                {"id": sf2ce.id},
+            ).scalar()
+            == "Clone"
+        )
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:

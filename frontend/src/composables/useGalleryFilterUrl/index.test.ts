@@ -53,3 +53,28 @@ describe("useGalleryFilterUrl platforms logic", () => {
     expect(storeGalleryFilter().platformsLogic).toBe("none");
   });
 });
+
+describe("useGalleryFilterUrl arcade filters", () => {
+  it("reads the arcade lists and the mechanical flag", async () => {
+    await mountAt(
+      "/search?mameSetTypes=Parent&mameControls=Trackball,Dial&mameControlsLogic=none&filterMameMechanical=false",
+    );
+
+    const filter = storeGalleryFilter();
+    expect(filter.selectedMameSetTypes).toEqual(["Parent"]);
+    expect(filter.selectedMameControls).toEqual(["Trackball", "Dial"]);
+    expect(filter.mameControlsLogic).toBe("none");
+    expect(filter.filterMameMechanical).toBe(false);
+  });
+
+  it("writes a selection back to the URL", async () => {
+    const router = await mountAt("/search");
+
+    storeGalleryFilter().setSelectedFilterMameSources(["capcom/cps1.cpp"]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await flushPromises();
+
+    expect(router.currentRoute.value.query.mameSources).toBe("capcom/cps1.cpp");
+    expect(router.currentRoute.value.query.mameSourcesLogic).toBe("any");
+  });
+});
