@@ -41,6 +41,22 @@ from models.user import User
 ResumeImport = Literal["none", "imported", "lost"]
 
 
+def rom_body(
+    rom: Rom, rom_name: str, platform: str, rom_path: str, rom_language: str | None
+) -> dict[str, Any]:
+    """The `rom` block of a webstation launch, shared by activate and swap-in."""
+    return {
+        "id": rom.id,
+        "name": rom_name,
+        "platform": platform,
+        "language": rom_language,
+        "path": rom_path,
+        "title_id": rom.title_id,
+        "save_target": rom.save_target,
+        "save_target_layout": rom.save_target_layout,
+    }
+
+
 async def run_launch(
     *,
     container: ResolvedContainer,
@@ -105,16 +121,7 @@ async def run_launch(
             session_id=str(session["broker_session_id"]),
             user=user,
             emulator=container.emulator,
-            rom={
-                "id": rom.id,
-                "name": rom_name,
-                "platform": platform,
-                "language": rom_language,
-                "path": rom_path,
-                "title_id": rom.title_id,
-                "save_target": rom.save_target,
-                "save_target_layout": rom.save_target_layout,
-            },
+            rom=rom_body(rom, rom_name, platform, rom_path, rom_language),
             gui_language=gui_language,
             archive_path=archive_path,
             resume_slot=resume_slot if resume_on_activate else None,
@@ -170,7 +177,7 @@ async def run_launch(
                 platform=platform,
                 container=session_key,
                 claimed_at=session["claimed_at"],
-                detail=_failure_detail(exc),
+                detail=failure_detail(exc),
                 refusals=refused.refusals if refused else None,
                 refusals_truncated=refused.truncated if refused else 0,
             ).model_dump(),
@@ -272,7 +279,7 @@ async def run_launch(
         )
 
 
-def _failure_detail(exc: BaseException) -> str:
+def failure_detail(exc: BaseException) -> str:
     """What to tell the player about a launch that never came up."""
     if isinstance(exc, broker.ImportRefusedError):
         reasons = "; ".join(r.reason for r in exc.refusals)

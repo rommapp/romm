@@ -11,6 +11,7 @@ import asyncio
 import io
 import os
 import posixpath
+import re
 import secrets
 import time
 import zipfile
@@ -111,6 +112,16 @@ async def wait_for_save_pull(
     return True
 
 
+def archive_belongs_to(name: str, game_id: str) -> bool:
+    """Whether a webstation export is the save archive of exactly this game.
+
+    The broker names each game's archive `<game_id>-<unix time>.zip`, and a
+    game swapped into a room gets `<room id>-g<n>` as its id, so a prefix match
+    on the room id would also take every later game's archive.
+    """
+    return re.fullmatch(rf"{re.escape(game_id)}-\d+\.zip", name) is not None
+
+
 def fetch_save_archive(
     container: ResolvedContainer, broker_session_id: str | None = None
 ) -> bytes | None:
@@ -121,15 +132,15 @@ def fetch_save_archive(
     """
     if container.is_webstation:
         # Exit already built the delta archive and left it on the container,
-        # named after the session that produced it. Matching on that name is
-        # what keeps an archive a previous pull failed to collect from being
-        # filed under this session's player.
+        # named `<game_id>-<time>.zip` after the game that produced it. Matching
+        # the whole name is what keeps an archive a previous pull failed to
+        # collect from being filed under this session's player, and keeps a
+        # room's later game (`<room>-g1-<time>.zip`) from passing for its first.
         if not broker_session_id:
             return None
-        prefix = f"{broker_session_id}-"
         for export in webstation.exports(container):
             name = str(export.get("name", ""))
-            if name.startswith(prefix):
+            if archive_belongs_to(name, broker_session_id):
                 return webstation.collect_export(container, name)
         return None
 
