@@ -139,15 +139,18 @@ _ROMAN_SEQUEL_NUMBERS: Final[dict[str, int]] = {
 }
 
 
-def sequel_numbers(name: str) -> tuple[int, ...]:
-    """The sequel numbers a title carries, in order.
+# A number written onto its word, as in "Portal2" or "Halo3".
+_JOINED_NUMBER: Final = re.compile(r"[a-z]{2,}(\d{1,2})")
 
-    A bare 1 is ignored, as the first game rarely says so, and so are
-    four-digit years.
-    """
+
+def sequel_numbers(name: str) -> tuple[int, ...]:
+    """The sequel numbers in a title, ignoring a bare 1 and four-digit years."""
     numbers = []
     for token in re.findall(r"[a-z0-9]+", name.lower()):
-        if token.isdigit() and len(token) <= 2:
+        joined = _JOINED_NUMBER.fullmatch(token)
+        if joined:
+            number = int(joined.group(1))
+        elif token.isdigit() and len(token) <= 2:
             number = int(token)
         else:
             number = _ROMAN_SEQUEL_NUMBERS.get(token, 0)
@@ -332,11 +335,6 @@ class MetadataHandler(abc.ABC):
             game_names: List of game names to check against
             min_similarity_score: Minimum similarity score to consider a match
 
-        Candidates numbered differently from the search term are skipped:
-        Jaro-Winkler scores "Red Dead Redemption" against "Red Dead
-        Redemption 2" at 0.997, so a sequel would otherwise stand in for a
-        game the source does not list.
-
         Returns:
             Tuple of (best_match_name, similarity_score) or (None, 0.0) if no good match
         """
@@ -357,6 +355,7 @@ class MetadataHandler(abc.ABC):
                     re.split(self.SEARCH_TERM_SPLIT_PATTERN, game_name)[-1]
                 )
 
+            # A sequel scores nearly as high as its original.
             if sequel_numbers(game_name_normalized) != wanted_numbers:
                 continue
 

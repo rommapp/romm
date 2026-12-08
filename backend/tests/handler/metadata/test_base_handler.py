@@ -133,6 +133,9 @@ class TestNormalizeSearchTerm:
         ("Cyberpunk 2077", ()),
         ("Portal 1", ()),
         ("Mega Man X", ()),
+        ("Portal2", (2,)),
+        ("Halo3", (3,)),
+        ("Super Mario 3D World", ()),
     ],
 )
 def test_sequel_numbers(title: str, numbers: tuple[int, ...]):
@@ -172,6 +175,8 @@ class TestFindBestMatchSequels:
             ("Resident Evil 2", "Resident Evil 2 Remake"),
             ("Cyberpunk 2077", "Cyberpunk 2077"),
             ("Portal", "Portal 1"),
+            ("Portal2", "Portal 2"),
+            ("Portal 2", "Portal2"),
         ],
     )
     def test_the_same_number_written_differently_still_matches(self, search_term, name):
