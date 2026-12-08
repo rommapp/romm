@@ -136,6 +136,11 @@ class TestNormalizeSearchTerm:
         ("Portal2", (2,)),
         ("Halo3", (3,)),
         ("Super Mario 3D World", ()),
+        ("Mega Man X2", (2,)),
+        ("Resident Evil 0", (0,)),
+        ("FINAL FANTASY VII - [ 3 DISCS ]", (7,)),
+        ("DEVIL MAY CRY 2 [2 DISCS]", (2,)),
+        ("Final Fantasy VII (Disc 2)", (7,)),
     ],
 )
 def test_sequel_numbers(title: str, numbers: tuple[int, ...]):
@@ -155,6 +160,9 @@ class TestFindBestMatchSequels:
             ("Half-Life", ["Half-Life 2", "Half-Life: Opposing Force 2"]),
             ("Doom II", ["Doom 3"]),
             ("Left 4 Dead", ["Left 4 Dead 2"]),
+            ("Mega Man X2", ["Mega Man X3"]),
+            ("Resident Evil", ["Resident Evil 0"]),
+            ("Resident Evil 0", ["Resident Evil"]),
         ],
     )
     def test_another_installment_is_not_a_match(self, search_term, names):
@@ -177,6 +185,9 @@ class TestFindBestMatchSequels:
             ("Portal", "Portal 1"),
             ("Portal2", "Portal 2"),
             ("Portal 2", "Portal2"),
+            ("Doom3", "Doom 3"),
+            ("FINAL FANTASY VII - [ 3 DISCS ]", "Final Fantasy VII"),
+            ("DEVIL MAY CRY 2 [2 DISCS]", "Devil May Cry 2"),
         ],
     )
     def test_the_same_number_written_differently_still_matches(self, search_term, name):

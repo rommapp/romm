@@ -139,23 +139,31 @@ _ROMAN_SEQUEL_NUMBERS: Final[dict[str, int]] = {
 }
 
 
-# A number written onto its word, as in "Portal2" or "Halo3".
-_JOINED_NUMBER: Final = re.compile(r"[a-z]{2,}(\d{1,2})")
+# A number written onto its word, as in "Portal2" or "Mega Man X2".
+_JOINED_NUMBER: Final = re.compile(r"[a-z]+(\d{1,2})")
+_DISC_WORDS: Final = frozenset({"disc", "disk", "cd"})
+_DISC_COUNT_WORDS: Final = frozenset({"discs", "disks", "cds"})
 
 
 def sequel_numbers(name: str) -> tuple[int, ...]:
-    """The sequel numbers in a title, ignoring a bare 1 and four-digit years."""
+    """The sequel numbers in a title, ignoring a bare 1, disc counts and years."""
+    tokens = re.findall(r"[a-z0-9]+", name.lower())
     numbers = []
-    for token in re.findall(r"[a-z0-9]+", name.lower()):
+    for i, token in enumerate(tokens):
         joined = _JOINED_NUMBER.fullmatch(token)
         if joined:
             number = int(joined.group(1))
         elif token.isdigit() and len(token) <= 2:
             number = int(token)
         else:
-            number = _ROMAN_SEQUEL_NUMBERS.get(token, 0)
-        if number > 1:
-            numbers.append(number)
+            number = _ROMAN_SEQUEL_NUMBERS.get(token)
+        if number is None or number == 1:
+            continue
+        before = tokens[i - 1] if i else ""
+        after = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if before in _DISC_WORDS or after in _DISC_COUNT_WORDS:
+            continue
+        numbers.append(number)
     return tuple(numbers)
 
 
