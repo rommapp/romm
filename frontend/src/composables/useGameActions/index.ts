@@ -29,6 +29,7 @@ import {
   getSoleRomFile,
   isNintendoDSRom,
 } from "@/utils";
+import { playerPath, type PlayerSlug } from "@/utils/playerPath";
 
 export interface GameActionsOptions {
   /** Resolver for the cover element to morph from when `play()` navigates to
@@ -42,8 +43,6 @@ export interface GameActionsOptions {
 
 /** Which player a launch is asking for. "auto" lets availability decide. */
 export type PlayTarget = "auto" | "local" | "stream";
-
-type PlayerSlug = "stream" | "jsdos" | "ejs" | "pico8" | "easyrpg" | "ruffle";
 
 // A conversion can take a while on large discs; stop polling after about an hour.
 const FORMAT_POLL_SECONDS = 30;
@@ -152,7 +151,7 @@ export function useGameActions(
 
   // A session someone else opened to other players on this exact ROM. Read
   // from the store, never fetched here: this composable is instantiated once
-  // per GameActionBtn, and a fetch per instance would be a request storm.
+  // per GameActionButton, and a fetch per instance would be a request storm.
   const joinableSession = computed(() => {
     const rom = getRom();
     if (!rom) return null;
@@ -397,7 +396,7 @@ export function useGameActions(
     // Last, because the play page offers the native launch beside whichever
     // in-browser core the branches above would have picked.
     else if (canPlayNative.value) slug = "ejs";
-    return slug ? `/rom/${rom.id}/${slug}` : null;
+    return slug ? playerPath(rom.id, slug) : null;
   }
 
   // Joining is its own navigation: the stream view claims a container when it
@@ -685,7 +684,7 @@ export function useGameActions(
 export type GameActions = ReturnType<typeof useGameActions>;
 
 /** Injection key for sharing one `useGameActions` instance down a subtree.
- *  A GameCard hosts ~6 GameActionBtn children (play / download / collection /
+ *  A GameCard hosts ~6 GameActionButton children (play / download / collection /
  *  favorite / status / more); each one re-instantiating the full composable
  *  (i18n + router + emitter + two stores + `useCan`×2 + favorite/can-play
  *  computeds) is what made a virtualised grid of cards thousands of live

@@ -1,10 +1,6 @@
-import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SaveSchema, StateSchema } from "@/__generated__";
-import { sessionStateName } from "@/services/api/state";
-import type { DetailedRom } from "@/stores/roms";
-import { saveContentHash } from "@/utils/saveSync/hash";
 import {
+  axisSkippedZero,
   buildStateFormData,
   captureScreenshot,
   dumpSaveFile,
@@ -17,39 +13,10 @@ import {
   patchNetplaySocketIo,
   pollSaveFiles,
   resolveScreenshot,
-  saveSave,
-  saveSaveOnUnload,
-  saveState,
+  SAVE_SYNC_MAX_WAIT_MS,
+  SAVE_SYNC_QUIET_MS,
   writeArrayBuffersAsBytes,
 } from "./emulatorJSRuntime";
-
-const saveApiMocks = vi.hoisted(() => ({
-  uploadSaves: vi.fn(),
-  updateSave: vi.fn(),
-  sendSaveOnUnload: vi.fn(),
-}));
-const stateApiMocks = vi.hoisted(() => ({
-  uploadStates: vi.fn(),
-}));
-const pendingAssetMocks = vi.hoisted(() => ({
-  write: vi.fn(),
-  clear: vi.fn(),
-}));
-
-vi.mock("@/services/api/save", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/api/save")>()),
-  default: saveApiMocks,
-}));
-vi.mock("@/services/api/state", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/api/state")>()),
-  default: stateApiMocks,
-}));
-const heartbeat = vi.hoisted(() => ({ connected: true }));
-vi.mock("@/stores/heartbeat", () => ({ default: () => heartbeat }));
-vi.mock("@/services/pending-asset", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/pending-asset")>()),
-  default: pendingAssetMocks,
-}));
 
 const STORAGE_KEY = "ejs-7-n64-Test Game-settings";
 
@@ -481,6 +448,56 @@ describe("installEJSDefaultOptionsTrap", () => {
     });
   });
 
+  describe("with a button mapped to an axis direction", () => {
+    type AxisEvent = {
+      gamepadIndex: number;
+      axis: string;
+      value: number;
+      oldValue?: number;
+    };
+
+    // Mirrors the 4.2.3 gamepadEvent branch for a button mapped to an axis.
+    function makeAxisEmulator(mapping: string) {
+      const emulator = makeEmulator({});
+      const inputs: number[] = [];
+      emulator.gamepad = {
+        gamepads: [{ index: 0, id: "pad" }],
+        listeners: {} as Record<string, (event: AxisEvent) => void>,
+      };
+      emulator.gamepad.listeners.axischanged = (event: AxisEvent) => {
+        const value = Math.abs(event.value) > 0.5 ? Math.sign(event.value) : 0;
+        if (value === 0 || mapping === `${event.axis}:${value}`)
+          inputs.push(value === 0 ? 0 : 1);
+      };
+      const move = (value: number, extra: Partial<AxisEvent> = {}) =>
+        emulator.gamepad.listeners.axischanged({
+          gamepadIndex: 0,
+          axis: "EXTRA_STICK_4",
+          value,
+          ...extra,
+        });
+      return { emulator, inputs, move };
+    }
+
+    it("releases a trigger that rests at the opposite extreme", () => {
+      const { emulator, inputs, move } = makeAxisEmulator("EXTRA_STICK_4:1");
+      window.EJS_emulator = emulator;
+
+      move(1);
+      move(-1);
+      expect(inputs).toEqual([1, 0]);
+    });
+
+    it("leaves builds that send oldValue to release on their own", () => {
+      const { emulator, inputs, move } = makeAxisEmulator("EXTRA_STICK_4:1");
+      window.EJS_emulator = emulator;
+
+      move(1, { oldValue: -1 });
+      move(-1, { oldValue: 1 });
+      expect(inputs).toEqual([1]);
+    });
+  });
+
   it("hands an FBNeo BIOS archive to the core whole on the 4.2.3 build", () => {
     const emulator = makeEmulator({});
     Object.assign(emulator.config, {
@@ -614,25 +631,92 @@ describe("createSaveSyncTracker", () => {
   const a = bytes(1, 2, 3);
   const b = bytes(4, 5, 6);
 
-  it("uploads only once the bytes have been stable for two ticks", () => {
+  it("holds new bytes once they have been stable for two ticks", () => {
     const tracker = createSaveSyncTracker();
     tracker.seed(server);
     // The first tick with new bytes may be a save the core is mid-write on.
-    expect(tracker.shouldUpload(a)).toBe(false);
+    expect(tracker.offer(a, 0)).toBe("idle");
     // The second identical tick proves it settled.
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
+    expect(tracker.offer(bytes(1, 2, 3), 1000)).toBe("hold");
+  });
+
+  it("holds each settled save once", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    tracker.offer(a, 0);
+    expect(tracker.offer(a, 1000)).toBe("hold");
+    expect(tracker.offer(a, 2000)).toBe("idle");
+    expect(tracker.offer(b, 3000)).toBe("idle");
+    expect(tracker.offer(b, 4000)).toBe("hold");
+  });
+
+  it("holds a save again once a restore started the SRAM over", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    tracker.offer(a, 0);
+    expect(tracker.offer(a, 1000)).toBe("hold");
+    tracker.baseline(b);
+    tracker.offer(a, 2000);
+    expect(tracker.offer(a, 3000)).toBe("hold");
+  });
+
+  it("uploads once the SRAM has been quiet long enough", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    tracker.offer(a, 0);
+    tracker.offer(a, 1000);
+    expect(tracker.offer(a, SAVE_SYNC_QUIET_MS - 1)).toBe("idle");
+    expect(tracker.offer(a, SAVE_SYNC_QUIET_MS)).toBe("upload");
+  });
+
+  it("uploads a burst of writes after the longest wait, never sooner", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    for (let now = 0; now <= SAVE_SYNC_MAX_WAIT_MS; now += 2000) {
+      const save = now % 4000 === 0 ? a : b;
+      expect(tracker.offer(save, now)).toBe("idle");
+      expect(tracker.offer(save, now + 1000)).toBe(
+        now >= SAVE_SYNC_MAX_WAIT_MS ? "upload" : "hold",
+      );
+    }
+  });
+
+  it("starts the wait over once a capped upload goes through", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    tracker.offer(a, 0);
+    tracker.offer(a, 1000);
+    expect(tracker.offer(a, SAVE_SYNC_MAX_WAIT_MS + 1000)).toBe("upload");
+    tracker.markUploaded(a);
+    const next = SAVE_SYNC_MAX_WAIT_MS + 1500;
+    expect(tracker.offer(b, next)).toBe("idle");
+    expect(tracker.offer(b, next + 1000)).toBe("hold");
+  });
+
+  it("starts the wait over once the SRAM is back to what the server holds", () => {
+    const tracker = createSaveSyncTracker();
+    tracker.seed(server);
+    tracker.offer(a, 0);
+    tracker.offer(a, 1000);
+    tracker.offer(server, 2000);
+    tracker.offer(server, 3000);
+    const later = SAVE_SYNC_MAX_WAIT_MS * 2;
+    expect(tracker.offer(a, later)).toBe("idle");
+    expect(tracker.offer(a, later + 1000)).toBe("idle");
+    expect(tracker.offer(a, later + SAVE_SYNC_QUIET_MS)).toBe("upload");
   });
 
   it("uploads nothing while the save is unchanged from the last upload", () => {
     const tracker = createSaveSyncTracker();
     tracker.seed(server);
-    expect(tracker.shouldUpload(bytes(9, 9))).toBe(false);
-    expect(tracker.shouldUpload(bytes(9, 9))).toBe(false);
-    expect(tracker.shouldUpload(a)).toBe(false);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
+    expect(tracker.offer(bytes(9, 9), 0)).toBe("idle");
+    expect(tracker.offer(bytes(9, 9), 1000)).toBe("idle");
+    tracker.offer(a, 2000);
+    expect(tracker.offer(bytes(1, 2, 3), 3000)).toBe("hold");
     tracker.markUploaded(a);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
+    expect(tracker.offer(bytes(1, 2, 3), SAVE_SYNC_MAX_WAIT_MS * 2)).toBe(
+      "idle",
+    );
   });
 
   it("reports pending changes without waiting for a second tick", () => {
@@ -647,22 +731,25 @@ describe("createSaveSyncTracker", () => {
     expect(tracker.hasChanges(a)).toBe(true);
   });
 
-  it("never uploads a value that keeps changing between ticks", () => {
+  it("never settles a value that keeps changing between ticks", () => {
     const tracker = createSaveSyncTracker();
     tracker.seed(null);
-    expect(tracker.shouldUpload(a)).toBe(false);
-    expect(tracker.shouldUpload(b)).toBe(false);
-    expect(tracker.shouldUpload(bytes(7))).toBe(false);
-    expect(tracker.shouldUpload(bytes(7))).toBe(true);
+    expect(tracker.offer(a, 0)).toBe("idle");
+    expect(tracker.offer(b, SAVE_SYNC_MAX_WAIT_MS)).toBe("idle");
+    expect(tracker.offer(bytes(7), SAVE_SYNC_MAX_WAIT_MS * 2)).toBe("idle");
+    expect(tracker.offer(bytes(7), SAVE_SYNC_MAX_WAIT_MS * 2 + 1000)).toBe(
+      "hold",
+    );
   });
 
   it("re-offers a save whose upload failed", () => {
     const tracker = createSaveSyncTracker();
     tracker.seed(server);
-    tracker.shouldUpload(a);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
+    tracker.offer(a, 0);
+    tracker.offer(a, 1000);
+    expect(tracker.offer(a, SAVE_SYNC_QUIET_MS)).toBe("upload");
     // No markUploaded: the upload failed. The next stable tick tries again.
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
+    expect(tracker.offer(a, SAVE_SYNC_QUIET_MS + 1000)).toBe("upload");
   });
 
   it("knows which bytes the server already holds", () => {
@@ -682,25 +769,25 @@ describe("createSaveSyncTracker", () => {
     const tracker = createSaveSyncTracker();
     tracker.baseline(bytes(1, 2, 3));
 
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
+    expect(tracker.offer(bytes(1, 2, 3), 0)).toBe("idle");
+    expect(tracker.offer(bytes(1, 2, 3), 1000)).toBe("idle");
     expect(tracker.isUploaded(bytes(1, 2, 3))).toBe(false);
 
-    expect(tracker.shouldUpload(bytes(9))).toBe(false);
-    expect(tracker.shouldUpload(bytes(9))).toBe(true);
+    expect(tracker.offer(bytes(9), 2000)).toBe("idle");
+    expect(tracker.offer(bytes(9), 3000)).toBe("hold");
 
     // Once something was uploaded, returning to the baseline bytes is a change.
     tracker.markUploaded(bytes(9));
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
+    expect(tracker.offer(bytes(1, 2, 3), 4000)).toBe("idle");
+    expect(tracker.offer(bytes(1, 2, 3), 5000)).toBe("hold");
   });
 
   it("compares content, not identity, and treats a resize as a change", () => {
     const tracker = createSaveSyncTracker();
     tracker.seed(null);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(false);
-    expect(tracker.shouldUpload(bytes(1, 2, 3))).toBe(true);
-    expect(tracker.shouldUpload(bytes(1, 2, 3, 0))).toBe(false);
+    expect(tracker.offer(bytes(1, 2, 3), 0)).toBe("idle");
+    expect(tracker.offer(bytes(1, 2, 3), 1000)).toBe("hold");
+    expect(tracker.offer(bytes(1, 2, 3, 0), 2000)).toBe("idle");
   });
 });
 
@@ -754,7 +841,7 @@ describe("captureScreenshot", () => {
   it("reads the live canvas through the game manager", async () => {
     const shot = new ArrayBuffer(8);
     (window as any).EJS_emulator = {
-      gameManager: { screenshot: async () => shot },
+      gameManager: { screenshot: () => Promise.resolve(shot) },
     };
 
     await expect(captureScreenshot()).resolves.toBe(shot);
@@ -770,9 +857,7 @@ describe("captureScreenshot", () => {
   it("swallows a capture that throws", async () => {
     (window as any).EJS_emulator = {
       gameManager: {
-        screenshot: async () => {
-          throw new Error("canvas is gone");
-        },
+        screenshot: () => Promise.reject(new Error("canvas is gone")),
       },
     };
 
@@ -781,7 +866,7 @@ describe("captureScreenshot", () => {
 
   it("treats an empty readback as no picture", async () => {
     (window as any).EJS_emulator = {
-      gameManager: { screenshot: async () => new ArrayBuffer(0) },
+      gameManager: { screenshot: () => Promise.resolve(new ArrayBuffer(0)) },
     };
 
     await expect(captureScreenshot()).resolves.toBeUndefined();
@@ -801,9 +886,9 @@ describe("captureScreenshot", () => {
         order.push("first");
         return first;
       })
-      .mockImplementationOnce(async () => {
+      .mockImplementationOnce(() => {
         order.push("second");
-        return new ArrayBuffer(4);
+        return Promise.resolve(new ArrayBuffer(4));
       });
     (window as any).EJS_emulator = { gameManager: { screenshot } };
 
@@ -934,7 +1019,7 @@ describe("resolveScreenshot", () => {
   it("prefers the live canvas over what EmulatorJS passed", async () => {
     const live = new ArrayBuffer(8);
     (window as any).EJS_emulator = {
-      gameManager: { screenshot: async () => live },
+      gameManager: { screenshot: () => Promise.resolve(live) },
     };
 
     await expect(resolveScreenshot(new ArrayBuffer(4))).resolves.toBe(live);
@@ -952,13 +1037,9 @@ describe("resolveScreenshot", () => {
 
 describe("heldFor", () => {
   const held = (bytes: ArrayBuffer) => ({
-    id: "1:a",
-    kind: "save" as const,
-    romId: 1,
-    romName: "Game",
     bytes,
-    screenshotBytes: new Uint8Array([9, 9]).buffer,
-    capturedAt: 0,
+    fileName: "game.srm",
+    screenshot: new Uint8Array([9, 9]).buffer,
   });
 
   it("hands back the row holding these exact bytes", () => {
@@ -979,150 +1060,6 @@ describe("heldFor", () => {
   });
 });
 
-describe("saveState", () => {
-  const bytes = new Uint8Array([1, 2, 3]).buffer;
-  let rom: DetailedRom;
-
-  beforeEach(() => {
-    rom = {
-      id: 1,
-      fs_name_no_ext: "game",
-      user_states: [],
-    } as unknown as DetailedRom;
-    stateApiMocks.uploadStates.mockReset();
-    stateApiMocks.uploadStates.mockResolvedValue([
-      { status: "fulfilled", value: { id: 7 } as StateSchema },
-    ]);
-    pendingAssetMocks.write.mockReset().mockResolvedValue(true);
-    heartbeat.connected = true;
-    pendingAssetMocks.clear.mockReset().mockResolvedValue(undefined);
-  });
-
-  it("uploads the screenshot named after the state", async () => {
-    await saveState({ rom, stateFile: bytes, screenshotFile: bytes });
-
-    const { statesToUpload } = stateApiMocks.uploadStates.mock.calls[0]![0];
-    expect(statesToUpload[0].screenshotFile.name).toMatch(/^game \[.*\]\.png$/);
-    expect(rom.user_states).toEqual([{ id: 7 }]);
-  });
-
-  it("still uploads the state when there is no screenshot", async () => {
-    await saveState({ rom, stateFile: bytes });
-
-    const { statesToUpload } = stateApiMocks.uploadStates.mock.calls[0]![0];
-    expect(statesToUpload[0].screenshotFile).toBeUndefined();
-  });
-
-  it("holds the state in the browser until the server takes it", async () => {
-    await saveState({ rom, stateFile: bytes, screenshotFile: bytes });
-
-    const held = pendingAssetMocks.write.mock.calls[0]![0];
-    expect(held).toMatchObject({
-      kind: "state",
-      romId: 1,
-      romName: "game",
-      fsNameNoExt: "game",
-      bytes,
-      screenshotBytes: bytes,
-    });
-    expect(pendingAssetMocks.clear).toHaveBeenCalledWith(held.id);
-  });
-
-  it("keeps a state the server refused", async () => {
-    stateApiMocks.uploadStates.mockResolvedValue([
-      { status: "rejected", reason: new Error("offline") },
-    ]);
-
-    await expect(saveState({ rom, stateFile: bytes })).resolves.toEqual({
-      state: null,
-      kept: true,
-    });
-
-    expect(pendingAssetMocks.write).toHaveBeenCalledTimes(1);
-    expect(pendingAssetMocks.clear).not.toHaveBeenCalled();
-  });
-
-  // Down, the attempt would only fail: the state is held for the shell's pass.
-  it("holds a state without trying while the server is down", async () => {
-    heartbeat.connected = false;
-
-    await expect(saveState({ rom, stateFile: bytes })).resolves.toEqual({
-      state: null,
-      kept: true,
-    });
-
-    expect(pendingAssetMocks.write).toHaveBeenCalledTimes(1);
-    expect(stateApiMocks.uploadStates).not.toHaveBeenCalled();
-  });
-
-  // A private window keeps nothing, and the notice must not promise it did.
-  it("says so when the browser could not keep it either", async () => {
-    stateApiMocks.uploadStates.mockResolvedValue([
-      { status: "rejected", reason: new Error("offline") },
-    ]);
-    pendingAssetMocks.write.mockResolvedValue(false);
-
-    await expect(saveState({ rom, stateFile: bytes })).resolves.toEqual({
-      state: null,
-      kept: false,
-    });
-  });
-
-  // The name pins the moment of the capture, so a retry updates the row the
-  // first attempt opened instead of leaving a second copy behind.
-  it("names the state after the moment it was captured", async () => {
-    await saveState({ rom, stateFile: bytes });
-
-    const { capturedAt } = pendingAssetMocks.write.mock.calls[0]![0];
-    const { statesToUpload } = stateApiMocks.uploadStates.mock.calls[0]![0];
-    expect(statesToUpload[0].stateFile.name).toMatch(
-      /^game \[\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}-\d{3}\]\.state$/,
-    );
-    expect(statesToUpload[0].stateFile.name).toBe(
-      `${sessionStateName(rom, new Date(capturedAt))}.state`,
-    );
-  });
-});
-
-describe("saveSaveOnUnload", () => {
-  const rom = { id: 1, fs_name_no_ext: "game " } as unknown as DetailedRom;
-  const bytes = new Uint8Array([1, 2, 3]).buffer;
-
-  beforeEach(() => {
-    saveApiMocks.sendSaveOnUnload.mockReset().mockReturnValue(true);
-  });
-
-  it("opens a capped autosave version named after the rom", () => {
-    expect(saveSaveOnUnload({ rom, save: null, saveFile: bytes })).toBe(true);
-
-    const request = saveApiMocks.sendSaveOnUnload.mock.calls[0]![0];
-    expect(request).toMatchObject({
-      save: null,
-      slot: "autosave",
-      autocleanup: true,
-    });
-    expect(request.saveFile.name).toBe("game.srm");
-  });
-
-  it("updates the session's version under its own name", () => {
-    const save = {
-      id: 3,
-      file_name: "a.srm",
-      slot: "main_quest",
-    } as SaveSchema;
-
-    saveSaveOnUnload({ rom, save, saveFile: bytes, slot: "main_quest" });
-
-    const request = saveApiMocks.sendSaveOnUnload.mock.calls[0]![0];
-    expect(request).toMatchObject({
-      save,
-      slot: "main_quest",
-      autocleanup: false,
-    });
-    expect(request.saveFile.name).toBe("a.srm");
-  });
-});
-
 describe("buildStateFormData", () => {
   const bytes = new Uint8Array([1, 2, 3]).buffer;
 
@@ -1135,123 +1072,16 @@ describe("buildStateFormData", () => {
   });
 });
 
-describe("saveSave", () => {
-  const save = { id: 3, file_name: "a.srm", slot: "main_quest" } as SaveSchema;
-  const updated = { ...save, file_size_bytes: 4 } as SaveSchema;
-  const bytes = new Uint8Array([1, 2, 3]).buffer;
-  let rom: DetailedRom;
-
-  beforeEach(() => {
-    rom = {
-      id: 1,
-      fs_name_no_ext: "game",
-      user_saves: [],
-    } as unknown as DetailedRom;
-    saveApiMocks.uploadSaves.mockReset();
-    saveApiMocks.updateSave.mockReset();
-    saveApiMocks.uploadSaves.mockResolvedValue([
-      { status: "fulfilled", value: { id: 2, slot: "autosave" } },
-    ]);
-    saveApiMocks.updateSave.mockResolvedValue({ data: updated });
+describe("axisSkippedZero", () => {
+  it("detects a jump between opposite directions", () => {
+    expect(axisSkippedZero(-1, 1)).toBe(true);
+    expect(axisSkippedZero(0.9, -0.8)).toBe(true);
   });
 
-  it("updates the version this session already created", async () => {
-    rom.user_saves.push(save);
-
-    await saveSave({ rom, save, saveFile: bytes, slot: "main_quest" });
-
-    expect(saveApiMocks.updateSave).toHaveBeenCalledOnce();
-    expect(saveApiMocks.uploadSaves).not.toHaveBeenCalled();
-    expect(rom.user_saves).toEqual([updated]);
-  });
-
-  it("names a first screenshot after the version it updates", async () => {
-    const shot = new Uint8Array([9]).buffer;
-    const versioned = { ...save, file_name_no_ext: "a [t]" } as SaveSchema;
-
-    await saveSave({
-      rom,
-      save: versioned,
-      saveFile: bytes,
-      screenshotFile: shot,
-    });
-
-    const { screenshotFile } = saveApiMocks.updateSave.mock.calls[0]![0];
-    expect(screenshotFile.name).toBe("a [t].png");
-  });
-
-  it("lists an updated version the rom did not know about", async () => {
-    await saveSave({ rom, save, saveFile: bytes, slot: "main_quest" });
-
-    expect(rom.user_saves).toEqual([updated]);
-  });
-
-  it("opens a capped autosave version when the session has none", async () => {
-    await saveSave({ rom, save: null, saveFile: bytes });
-
-    expect(saveApiMocks.uploadSaves).toHaveBeenCalledWith(
-      expect.objectContaining({
-        slot: "autosave",
-        autocleanup: true,
-        overwrite: true,
-        contentHash: saveContentHash(new Uint8Array(bytes)),
-      }),
-    );
-    expect(rom.user_saves).toEqual([{ id: 2, slot: "autosave" }]);
-  });
-
-  it("guards a version that continues the slot's current one", async () => {
-    await saveSave({ rom, save: null, saveFile: bytes, guarded: true });
-
-    expect(saveApiMocks.uploadSaves).toHaveBeenCalledWith(
-      expect.objectContaining({ slot: "autosave", overwrite: false }),
-    );
-  });
-
-  it("archives the progress when another device moved the slot on", async () => {
-    const conflict = new AxiosError("conflict", "ERR", undefined, undefined, {
-      status: 409,
-      statusText: "",
-      data: null,
-      headers: {},
-      config: { headers: new AxiosHeaders() },
-    });
-    const archived = { id: 8, slot: null } as SaveSchema;
-    saveApiMocks.uploadSaves
-      .mockResolvedValueOnce([{ status: "rejected", reason: conflict }])
-      .mockResolvedValueOnce([{ status: "fulfilled", value: archived }]);
-
-    const save = await saveSave({
-      rom,
-      save: null,
-      saveFile: bytes,
-      deviceId: "device-1",
-      guarded: true,
-    });
-
-    const archive = saveApiMocks.uploadSaves.mock.calls[1]![0];
-    expect(archive.slot).toBeUndefined();
-    expect(archive.deviceId).toBe("device-1");
-    expect(archive.savesToUpload[0].saveFile.name).toMatch(
-      /^game \[.+\]\.srm$/,
-    );
-    expect(save).toBe(archived);
-    expect(rom.user_saves).toEqual([archived]);
-  });
-
-  it("leaves the datetime tag of a slotted upload to the backend", async () => {
-    await saveSave({ rom, save: null, saveFile: bytes });
-
-    const { savesToUpload } = saveApiMocks.uploadSaves.mock.calls[0]![0];
-    expect(savesToUpload[0].saveFile.name).toBe("game.srm");
-  });
-
-  it("keeps every version in a named slot", async () => {
-    await saveSave({ rom, save: null, saveFile: bytes, slot: "speedrun" });
-
-    expect(saveApiMocks.updateSave).not.toHaveBeenCalled();
-    expect(saveApiMocks.uploadSaves).toHaveBeenCalledWith(
-      expect.objectContaining({ slot: "speedrun", autocleanup: false }),
-    );
+  it("ignores moves through or into the dead zone", () => {
+    expect(axisSkippedZero(-1, 0)).toBe(false);
+    expect(axisSkippedZero(0, 1)).toBe(false);
+    expect(axisSkippedZero(-0.4, 1)).toBe(false);
+    expect(axisSkippedZero(1, 0.7)).toBe(false);
   });
 });

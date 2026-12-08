@@ -22,7 +22,7 @@ import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGroupFold } from "@/composables/useGroupFold";
-import { RBtn, RCheckbox, REmptyState, RIcon } from "@/lib";
+import { RButton, RCheckbox, REmptyState, RIcon } from "@/lib";
 import { AUTOSAVE_SLOT } from "@/services/api/save";
 import {
   byFavoriteFirst,
@@ -38,6 +38,7 @@ import {
   type AssetType,
 } from "@/utils/assets";
 import { toCssUrl } from "@/utils/css";
+import { slotNameForChannel } from "@/utils/saveSlots";
 
 defineOptions({ inheritAttrs: false });
 
@@ -74,6 +75,8 @@ const props = withDefaults(
     timestamp?: AssetDateField;
     /** Off for lists whose saves are not slot versions (stream archives). */
     groupBySlot?: boolean;
+    /** Channel labels by id, so a save a channel holds groups under its slot. */
+    channelLabels?: Readonly<Record<string, string>>;
     /** Manage mode: lead each row with a checkbox for bulk actions. Distinct
      *  from `selectable`, which is the player's single-asset picker. */
     checkable?: boolean;
@@ -87,6 +90,7 @@ const props = withDefaults(
     scrollable: true,
     timestamp: "updated",
     groupBySlot: true,
+    channelLabels: () => ({}),
     checkable: false,
     checkedIds: () => new Set<number>(),
   },
@@ -111,7 +115,11 @@ const emptyLabel = computed(() =>
 );
 
 function slotOf(asset: Asset): string | null {
-  return "slot" in asset && asset.slot ? asset.slot : null;
+  if ("slot" in asset && asset.slot) return asset.slot;
+  const label = asset.channel_id
+    ? props.channelLabels[asset.channel_id]
+    : undefined;
+  return label ? slotNameForChannel(label) : null;
 }
 
 // Only saves have slots; states render as one flat, headerless group.
@@ -321,7 +329,7 @@ const fadeIndex = computed(() =>
           </li>
         </ul>
 
-        <RBtn
+        <RButton
           v-if="grouped && !checkable && group.hidden.length > 0"
           class="r-asset-list__fold"
           variant="text"
@@ -337,7 +345,7 @@ const fadeIndex = computed(() =>
               ? t("play.hide-older-versions")
               : t("play.show-older-versions", group.hidden.length)
           }}
-        </RBtn>
+        </RButton>
       </li>
     </ul>
 

@@ -2,7 +2,7 @@ import asyncio
 import html
 import json
 import secrets
-from typing import Annotated, Any, Final, cast
+from typing import Annotated, Any, Final
 from urllib.parse import quote
 
 from fastapi import Body, Form, HTTPException
@@ -34,6 +34,7 @@ from handler.audit_handler import (
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin_for_admin
+from handler.auth.oidc_avatar import discard_oidc_avatar
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -46,9 +47,8 @@ from handler.filesystem.assets_handler import (
     build_asset_file_response,
     validate_image_upload,
 )
-from handler.metadata import meta_ra_handler
-from handler.metadata.ra_handler import RAUserProgression
 from handler.notification_handler import notify
+from handler.play_session_handler import queue_ra_progress_sync
 from handler.redis_handler import QUEUES_BY_NAME
 from handler.socket_handler import close_client_token_sockets
 from handler.steam_library_handler import (
@@ -162,6 +162,17 @@ def _assert_can_manage_user(request: Request, target: User) -> None:
     "",
     [],
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "A field is invalid, or the username or email is already taken."
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": (
+                "An admin exists and the caller lacks the `users.write` scope, or"
+                " the new user is an admin and the caller is not one."
+            )
+        },
+    },
 )
 def add_user(
     request: Request,
@@ -170,18 +181,7 @@ def add_user(
     password: str = Body(..., embed=True),
     role: str = Body(..., embed=True),
 ) -> UserSchema:
-    """Create user endpoint
-
-    Args:
-        request (Request): Fastapi Requests object
-        username (str): User username
-        password (str): User password
-        email (str): User email
-        role (str): RomM Role object represented as string
-
-    Returns:
-        UserSchema: Newly created user
-    """
+    """Create a user. Before the first admin exists, any caller can create one."""
 
     admins_exist = len(db_user_handler.get_admin_users()) > 0
 
@@ -247,21 +247,40 @@ def add_user(
     "/invite-link",
     [],
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The role is not valid, or the expiration is not a positive number."
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": (
+                "An admin exists and the caller lacks the `users.write` scope, or"
+                " the link is for an admin and the caller is not one."
+            )
+        },
+    },
 )
 def create_invite_link(
-    request: Request, role: str, expiration: int | None = None
+    request: Request,
+    role: Annotated[
+        str,
+        Query(
+            description=(
+                "The role of the invited user: `user` or `admin`. Only an admin"
+                " can invite an admin, unless no admin exists yet."
+            )
+        ),
+    ],
+    expiration: Annotated[
+        int | None,
+        Query(
+            description=(
+                "The lifetime of the link, in seconds. Defaults to"
+                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed."
+            )
+        ),
+    ] = None,
 ) -> InviteLinkSchema:
-    """Create an invite link for a user.
-
-    Args:
-        request (Request): FastAPI Request object
-        role (str): The role of the user
-        expiration (int | None): Token expiration in seconds. Defaults to
-            the INVITE_TOKEN_EXPIRY_SECONDS environment variable.
-
-    Returns:
-        InviteLinkSchema: Invite link
-    """
+    """Create an invite link that lets someone register a user with the given role."""
 
     admins_exist = len(db_user_handler.get_admin_users()) > 0
 
@@ -300,7 +319,18 @@ def create_invite_link(
     return InviteLinkSchema.from_token(token)
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": (
+                "The invite token is not valid or already used, a field is invalid,"
+                " or the username or email is already taken."
+            )
+        }
+    },
+)
 def create_user_from_invite(
     request: Request,
     username: str = Body(..., embed=True),
@@ -308,17 +338,7 @@ def create_user_from_invite(
     password: str = Body(..., embed=True),
     token: str = Body(..., embed=True),
 ) -> UserSchema:
-    """Create user endpoint with invite link
-
-    Args:
-        username (str): User username
-        email (str): User email
-        password (str): User password
-        token (str): Invite link token
-
-    Returns:
-        UserSchema: Newly created user
-    """
+    """Register a user from an invite link. The new user gets the role the link was created for."""
 
     # Ahead of the "already exists" checks, which would otherwise enumerate
     # accounts for an invalid token. Not consumed, so a retry keeps the invite.
@@ -371,14 +391,7 @@ def create_user_from_invite(
 
 @protected_route(router.get, "", [Scope.USERS_READ])
 def get_users(request: Request) -> list[UserSchema]:
-    """Get all users endpoint
-
-    Args:
-        request (Request): Fastapi Request object
-
-    Returns:
-        list[UserSchema]: All users stored in the RomM's database
-    """
+    """List all users."""
 
     return [UserSchema.model_validate(u) for u in db_user_handler.get_users()]
 
@@ -387,14 +400,7 @@ def get_users(request: Request) -> list[UserSchema]:
 def get_user_identifiers(
     request: Request,
 ) -> list[int]:
-    """Get all user identifiers endpoint
-
-    Args:
-        request (Request): Fastapi Request object
-
-    Returns:
-        list[int]: All user ids stored in the RomM's database
-    """
+    """List the IDs of all users."""
 
     users = db_user_handler.get_users(only_fields=[User.id])
     return [u.id for u in users]
@@ -402,28 +408,21 @@ def get_user_identifiers(
 
 @protected_route(router.get, "/me", [Scope.ME_READ])
 def get_current_user(request: Request) -> UserSchema | None:
-    """Get current user endpoint
-
-    Args:
-        request (Request): Fastapi Request object
-
-    Returns:
-        UserSchema | None: Current user
-    """
+    """Get the user making the request."""
 
     return UserSchema.from_orm_with_request(request.user, request)
 
 
-@protected_route(router.get, "/{id}", [Scope.USERS_READ])
-def get_user(request: Request, id: int) -> UserSchema:
-    """Get user endpoint
-
-    Args:
-        request (Request): Fastapi Request object
-
-    Returns:
-        UserSchem: User stored in the RomM's database
-    """
+@protected_route(
+    router.get,
+    "/{id}",
+    [Scope.USERS_READ],
+    responses={status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."}},
+)
+def get_user(
+    request: Request, id: Annotated[int, PathVar(description="The ID of the user.")]
+) -> UserSchema:
+    """Get a user by ID."""
 
     user = db_user_handler.get_user(id)
     if not user:
@@ -436,11 +435,15 @@ def get_user(request: Request, id: int) -> UserSchema:
     router.get,
     "/{id}/avatar",
     [Scope.ASSETS_READ],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No user has this ID, or the user has no avatar."
+        }
+    },
 )
 def get_user_avatar(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> FileResponse:
     """Serve a user's avatar image. Avatars are public to any authenticated
     user (rendered next to community content, activity, and user lists)."""
@@ -465,24 +468,26 @@ def get_user_avatar(
     return build_asset_file_response(file_path)
 
 
-@protected_route(router.put, "/{id}", [Scope.ME_WRITE])
+@protected_route(
+    router.put,
+    "/{id}",
+    [Scope.ME_WRITE],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "A field is invalid or already taken, the current password is missing, or the change would demote the last admin."
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller cannot manage this user, the current password is wrong, or the email is managed by the identity provider."
+        },
+        status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
+    },
+)
 async def update_user(
-    request: Request, id: int, form_data: Annotated[UserForm, Form()]
+    request: Request,
+    id: Annotated[int, PathVar(description="The ID of the user.")],
+    form_data: Annotated[UserForm, Form()],
 ) -> UserSchema:
-    """Update user endpoint
-
-    Args:
-        request (Request): Fastapi Requests object
-        user_id (int): User internal id
-        form_data (Annotated[UserUpdateForm, Depends): Form Data with user updated info
-
-    Raises:
-        HTTPException: User is not found in database
-        HTTPException: Username already in use by another user
-
-    Returns:
-        UserSchema: Updated user info
-    """
+    """Update a user. Changing your own username, password or email needs your current password."""
 
     db_user = db_user_handler.get_user(id)
     if not db_user:
@@ -588,10 +593,12 @@ async def update_user(
     if form_data.enabled is not None and request.user.id != id:
         cleaned_data["enabled"] = form_data.enabled
 
+    # The synced progression belongs to the previously linked profile.
     if ra_username:
         cleaned_data["ra_username"] = ra_username
+        if ra_username != db_user.ra_username:
+            cleaned_data["ra_progression"] = {}
     elif ra_username == "" and db_user.ra_username:
-        # The synced progression belongs to the unlinked profile.
         cleaned_data["ra_username"] = None
         cleaned_data["ra_progression"] = {}
 
@@ -647,6 +654,9 @@ async def update_user(
                 detail="You cannot demote the last admin user",
             ) from exc
 
+        if "avatar_path" in cleaned_data:
+            await discard_oidc_avatar(db_user.avatar_path)
+
         if creds_updated and request.user.id == id:
             request.session.clear()
 
@@ -683,21 +693,20 @@ async def update_user(
     "/{id}",
     [Scope.USERS_WRITE],
     responses={
-        status.HTTP_400_BAD_REQUEST: {},
-        status.HTTP_404_NOT_FOUND: {},
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The user is the caller, or the last admin."
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The user is an admin, and the caller is not one."
+        },
+        status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
     },
 )
 async def delete_user(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> None:
-    """Delete a user by ID.
-
-    Raises:
-        HTTPException: User is not found in database
-        HTTPException: User deleting itself
-        HTTPException: User is the last admin user
-    """
+    """Delete a user by ID."""
 
     user = db_user_handler.get_user(id)
     if not user:
@@ -718,6 +727,8 @@ async def delete_user(
             status_code=400, detail="You cannot delete the last admin user"
         ) from exc
     await close_client_token_sockets(token_ids)
+    # Keyed by username, so they would otherwise pass for whoever takes it next.
+    await auth_handler.revoke_committed_credentials(user.username)
     for device_id in device_ids:
         await device_install_handler.discard_for_device(device_id)
     record(
@@ -739,13 +750,23 @@ async def delete_user(
     router.post,
     "/{id}/ra/refresh",
     [Scope.ME_WRITE],
-    status_code=status.HTTP_200_OK,
+    status_code=status.HTTP_202_ACCEPTED,
     summary="Refresh RetroAchievements",
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The user is not the caller, and the caller cannot manage this user."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No user has this ID, or the user has no RetroAchievements username."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The sync job could not be added to the task queue."
+        },
+    },
 )
 async def refresh_retro_achievements(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
     incremental: Annotated[
         bool,
         Body(
@@ -754,7 +775,7 @@ async def refresh_retro_achievements(
         ),
     ] = False,
 ) -> None:
-    """Refresh RetroAchievements progression data for a user."""
+    """Queue a refresh of a user's RetroAchievements progression; `ra:synced` reports when it ends."""
     user = db_user_handler.get_user(id)
     if user:
         _assert_can_manage_user(request, user)
@@ -764,13 +785,11 @@ async def refresh_retro_achievements(
             detail="User does not have a RetroAchievements username set",
         )
 
-    user_progression = await meta_ra_handler.get_user_progression(
-        user.ra_username,
-        current_progression=(
-            cast(RAUserProgression | None, user.ra_progression) if incremental else None
-        ),
-    )
-    db_user_handler.set_ra_progression(id, user.ra_username, user_progression)
+    if not queue_ra_progress_sync(id, refresh_all=not incremental):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Couldn't queue the RetroAchievements sync, try again later",
+        )
     return None
 
 
@@ -790,7 +809,7 @@ STEAM_OPENID_SESSION_KEY: Final = "steam_openid"
 
 
 def _safe_next_path(next_path: str | None) -> str:
-    """`next_path` if it points within RomM, else the app root."""
+    """`next_path` when it points within RomM, or the app root otherwise."""
     # A path from the caller must never become an absolute or protocol-relative
     # URL, or the callback turns into an open redirect.
     if not next_path or not next_path.startswith("/"):
@@ -813,7 +832,7 @@ def _safe_next_path(next_path: str | None) -> str:
 )
 def start_steam_login(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
     next_path: Annotated[
         str | None,
         Query(
@@ -856,7 +875,7 @@ def start_steam_login(
 )
 def steam_login_return(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> HTMLResponse:
     """Hop from Steam's cross-site redirect to the authenticated completion route."""
     # Strict session cookies are withheld on a navigation Steam started, so the
@@ -880,14 +899,13 @@ def steam_login_return(
     summary="Finish a Steam sign-in",
     responses={
         status.HTTP_303_SEE_OTHER: {},
-        status.HTTP_400_BAD_REQUEST: {},
         status.HTTP_403_FORBIDDEN: {},
         status.HTTP_404_NOT_FOUND: {},
     },
 )
 async def finish_steam_login(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
     state: Annotated[str, Query(description="The nonce the sign-in started with.")],
 ) -> RedirectResponse:
     """Link the Steam account that just signed in, then return to the app."""
@@ -933,7 +951,7 @@ async def finish_steam_login(
 )
 async def unlink_steam_account(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> UserSchema:
     """Unlink a user's Steam account and forget which games it owns."""
     user = _get_manageable_user(request, id)
@@ -949,7 +967,7 @@ async def unlink_steam_account(
 )
 def get_steam_library(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> list[int]:
     """List the Steam app ids a user's linked account owned at its last sync."""
     user = _get_manageable_user(request, id)
@@ -971,7 +989,7 @@ def get_steam_library(
 )
 async def sync_steam_account(
     request: Request,
-    id: Annotated[int, PathVar(description="User internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> TaskExecutionResponse:
     """Queue an import of the games a user's linked Steam account owns."""
     user = _get_manageable_user(request, id)

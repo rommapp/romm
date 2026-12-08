@@ -19,7 +19,10 @@ vi.mock("@/services/socket", () => ({
   default: { connected: true, connect: vi.fn(), emit: vi.fn() },
 }));
 vi.mock("@/stores/heartbeat", () => ({
-  default: () => ({ getEnabledMetadataOptions: () => [] }),
+  default: () => ({
+    getEnabledMetadataOptions: () => [],
+    value: { ROM_PATCHER: { SUPPORTED_EXTENSIONS: [".bps", ".ips"] } },
+  }),
 }));
 vi.mock("@/stores/platforms", () => ({
   default: () => ({ filteredPlatforms: { value: [] } }),
@@ -46,7 +49,7 @@ const RSelect = {
   emits: ["update:modelValue"],
   template: `<select :value="modelValue" @change="$emit('update:modelValue', $event.target.value)"><option v-for="item in items" :key="item.name" :value="item.name">{{ item.name }}</option></select>`,
 };
-const RBtn = {
+const RButton = {
   props: { disabled: { type: Boolean, default: false } },
   emits: ["click"],
   template: `<button :disabled="disabled" @click="$emit('click')"><slot /></button>`,
@@ -112,7 +115,7 @@ describe("PatcherTab", () => {
       global: {
         stubs: {
           RAlert: true,
-          RBtn,
+          RButton,
           RCheckbox: true,
           RDropzone: true,
           RExpandTransition: { template: "<div><slot /></div>" },

@@ -64,7 +64,7 @@ const EMPTY_METADATA: RomMetadataSchema = {
   developers: [],
   game_modes: [],
   age_ratings: [],
-  player_count: "",
+  player_count: null,
   first_release_date: null,
   average_rating: null,
 };
@@ -161,6 +161,7 @@ const syntheticRom = computed<SimpleRom>(() => ({
   has_nested_single_file: false,
   has_multiple_files: false,
   is_easyrpg_game: false,
+  has_jsdos_bundle: false,
   full_path: "",
   created_at: "",
   updated_at: "",

@@ -8,7 +8,7 @@ import { useRoute, useRouter } from "vue-router";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RBtn, RTag } from "@/lib";
+import { RButton, RTag } from "@/lib";
 import userApi from "@/services/api/user";
 import storeAuth from "@/stores/auth";
 import useSteamLibrary from "@/stores/steamLibrary";
@@ -117,7 +117,7 @@ async function unlink() {
   <SettingsSection :title="t('settings.steam')" icon="mdi-steam">
     <template #header-actions>
       <RTag
-        :icon="isLinked ? 'mdi-link-variant' : 'mdi-link-variant-off'"
+        :prepend-icon="isLinked ? 'mdi-link-variant' : 'mdi-link-variant-off'"
         :tone="isLinked ? 'success' : 'neutral'"
         size="small"
       >
@@ -140,7 +140,7 @@ async function unlink() {
         }}
       </p>
       <div class="r-steam__actions">
-        <RBtn
+        <RButton
           variant="flat"
           color="primary"
           prepend-icon="mdi-sync"
@@ -149,8 +149,8 @@ async function unlink() {
           @click="sync"
         >
           {{ t("common.sync") }}
-        </RBtn>
-        <RBtn
+        </RButton>
+        <RButton
           variant="text"
           color="danger"
           prepend-icon="mdi-link-variant-off"
@@ -159,14 +159,14 @@ async function unlink() {
           @click="unlink"
         >
           {{ t("settings.steam-unlink") }}
-        </RBtn>
+        </RButton>
       </div>
     </template>
 
     <template v-else>
       <p class="r-steam__summary">{{ t("settings.steam-sign-in-hint") }}</p>
       <div class="r-steam__actions">
-        <RBtn
+        <RButton
           variant="flat"
           color="primary"
           prepend-icon="mdi-steam"
@@ -174,7 +174,7 @@ async function unlink() {
           @click="link"
         >
           {{ t("settings.steam-sign-in") }}
-        </RBtn>
+        </RButton>
       </div>
     </template>
   </SettingsSection>

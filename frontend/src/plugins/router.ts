@@ -3,6 +3,7 @@ import { watch } from "vue";
 import {
   createRouter,
   createWebHistory,
+  START_LOCATION,
   type NavigationGuardWithThis,
   type RouteLocationNormalized,
 } from "vue-router";
@@ -14,7 +15,11 @@ import {
   ROUTES,
   type RouteName,
 } from "@/plugins/routeNames";
-import { startViewTransition } from "@/plugins/transition";
+import {
+  dropSupersededSkip,
+  isTransitionSkipped,
+  startViewTransition,
+} from "@/plugins/transition";
 import {
   notFoundComponent,
   routeLayouts,
@@ -509,14 +514,20 @@ watch(i18n.global.locale, async (locale) => {
 });
 
 router.beforeResolve(async (to, from) => {
+  // The initial route has no previous view to animate.
+  if (from === START_LOCATION) return;
   // Query/hash-only changes (same path: e.g. the v2 GameDetails `?tab=`
   // param) aren't a real view change. Running a view transition would
   // snapshot every `view-transition-name` element (like the details cover)
   // into the browser's top layer for the crossfade, briefly floating it over
   // the fixed navbar. Skip them: matching `scrollBehavior` above.
-  if (to.path === from.path) return;
+  if (to.path === from.path || isTransitionSkipped(to)) return;
   const viewTransition = startViewTransition();
   await viewTransition.captured;
 });
+
+// The mark outlives its navigation: it only matches the page already shown,
+// and the next navigation anywhere else drops it before any guard reads it.
+router.beforeEach((to) => dropSupersededSkip(to));
 
 export default router;

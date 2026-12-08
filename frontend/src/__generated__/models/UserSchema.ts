@@ -9,6 +9,9 @@ export type UserSchema = {
     id: number;
     username: string;
     email: (string | null);
+    /**
+     * Whether the user can sign in.
+     */
     enabled: boolean;
     role: Role;
     permission_group_id?: (number | null);
@@ -24,6 +27,9 @@ export type UserSchema = {
     steam_persona_name?: (string | null);
     steam_progression?: (SteamProgression | null);
     ui_settings?: (Record<string, any> | null);
+    /**
+     * The ID of the device making the request, when there is one.
+     */
     current_device_id?: (string | null);
     created_at: string;
     updated_at: string;

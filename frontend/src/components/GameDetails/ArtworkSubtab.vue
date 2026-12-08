@@ -9,7 +9,7 @@ import { REmptyState } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import { resolveRomArtwork } from "@/utils/romArtwork";
 
-const props = defineProps<{ rom: DetailedRom }>();
+const props = defineProps<{ rom: DetailedRom; suspended?: boolean }>();
 
 const { t } = useI18n();
 const { isPinned, togglePin } = usePinnedMedia(() => props.rom);
@@ -29,6 +29,7 @@ const artwork = computed(() => resolveRomArtwork(props.rom));
       v-else
       :items="artwork"
       captions
+      :suspended="suspended"
       :is-pinned="isPinned"
       @toggle-pin="togglePin"
     />

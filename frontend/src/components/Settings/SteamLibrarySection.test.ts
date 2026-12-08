@@ -34,7 +34,7 @@ function mountSection() {
   return mount(SteamLibrarySection, {
     global: {
       stubs: {
-        RBtn: {
+        RButton: {
           props: { disabled: { type: Boolean, default: false } },
           emits: ["click"],
           template: `<button :disabled="disabled" @click="$emit('click')"><slot /></button>`,
