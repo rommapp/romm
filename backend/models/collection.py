@@ -77,9 +77,24 @@ class Collection(BaseModel):
     loaded_covers_small: list[str] | None = None
     loaded_covers_large: list[str] | None = None
 
+    # Eager, since permission checks read it after the session has closed.
+    editors: Mapped[list["CollectionEditor"]] = relationship(
+        lazy="selectin", viewonly=True, order_by="CollectionEditor.user_id"
+    )
+
     @property
     def owner_username(self) -> str:
         return self.user.username
+
+    @property
+    def editor_ids(self) -> list[int]:
+        return [e.user_id for e in self.editors]
+
+    def is_editable_by(self, user_id: int) -> bool:
+        return user_id == self.user_id or user_id in self.editor_ids
+
+    def is_visible_to(self, user_id: int | None) -> bool:
+        return self.is_public or (user_id is not None and self.is_editable_by(user_id))
 
     @property
     def rom_ids(self) -> list[int]:
@@ -140,6 +155,26 @@ class CollectionRom(BaseModel):
     __table_args__ = (
         UniqueConstraint("collection_id", "rom_id", name="unique_collection_rom"),
     )
+
+
+class CollectionEditor(BaseModel):
+    """A user the collection's owner allows to edit it."""
+
+    __tablename__ = "collection_editors"
+
+    __table_args__ = (Index("ix_collection_editors_user_id", "user_id"),)
+
+    collection_id: Mapped[int] = mapped_column(
+        ForeignKey("collections.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    user: Mapped["User"] = relationship(lazy="joined")
+
+    @property
+    def username(self) -> str:
+        return self.user.username
 
 
 class VirtualCollectionRom(BaseModel):

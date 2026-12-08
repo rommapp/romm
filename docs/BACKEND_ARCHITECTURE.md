@@ -285,7 +285,7 @@ Every model inherits `BaseModel` (`models/base.py`), which adds `created_at` and
 - A **rom** owns its files, aggregated metadata and notes, and relates to sibling roms.
 - A **user** owns saves, states and screenshots (each tied to a rom), per-rom user data, collections, devices, client tokens and play sessions.
 - A **channel** is one playthrough of one ROM file, keyed by its SHA-1 (or name and size when unhashed). A physical game has no file, so its channels key to its `fs_name` at size -1, which no file has, and routes name it by `rom_id` instead of `rom_file_id`. It points at its current **snapshot**, a fixed save plus a bank of states (`snapshot_states`); earlier snapshots form its history and stale pushes become branches. Devices record the snapshot they hold per channel (`device_channel_sync`), and pins keep a snapshot from pruning.
-- **Collections** come in three kinds: hand-picked (`collections_roms`), smart (saved filters) and virtual (a view over metadata).
+- **Collections** come in three kinds: hand-picked (`collections_roms`), smart (saved filters) and virtual (a view over metadata). The owner of a hand-picked collection can name other accounts as editors (`collection_editors`).
 - **Permission groups** hold entity and action grants, hidden entities and age settings. A user adds their own grant overrides and hidden entities, and their age settings replace the group's when set.
 
 Every schema change ships as an Alembic migration in `alembic/versions/`.
@@ -530,7 +530,7 @@ Two Socket.IO servers, both backed by Redis for horizontal scaling, each on its 
 | `socket_handler`         | `/ws`      | Scan progress, general notifications |
 | `netplay_socket_handler` | `/netplay` | Netplay room management              |
 
-Netplay clients may be anonymous guests and name their own rooms, so they must never see the `user:{id}` or `admin` rooms. `socket_handler.emit_to_user(user_id, event, payload)` pushes to one user's open tabs from the web process or a worker. Registered devices connect to the `/devices` namespace of the `/ws` server (see [Devices](#devices-namespace-devices-on-wssocketio)); rooms and events are per namespace, so the web UI never receives device traffic.
+Netplay clients may be anonymous guests and name their own rooms, so they must never see the `user:{id}` or `admin` rooms. `socket_handler.emit_to_user(user_id, event, payload)` pushes to one user's open tabs from the web process or a worker, and `emit_to_users(event, {user_id: payload})` sends each user their own payload. Registered devices connect to the `/devices` namespace of the `/ws` server (see [Devices](#devices-namespace-devices-on-wssocketio)); rooms and events are per namespace, so the web UI never receives device traffic.
 
 ### 7.9 Notifications (`handler/notification_handler.py`)
 
@@ -603,6 +603,21 @@ Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re
 ### Notifications (`/ws`)
 
 Sent to the user's own `user:{id}` room: `notifications:new` when one is stored, and `notifications:read` / `notifications:dismissed` when another tab changes some, so every tab stays in step.
+
+### Collections (`/ws`)
+
+`collection:updated` (`{collection_id, rom_ids_added, rom_ids_removed}`) goes to the `user:{id}` rooms of a collection's owner, each editor, and any editor just removed, when its ROMs, details, sharing or editors change or it is deleted. ROM ids hidden from a recipient are left out of their copy.
+
+Editors can see the collection even when it is private, add and remove ROMs, replace the ROM list through `PUT /api/collections/{id}`, and change its name, description and cover. Only the owner can share it, change its editors (`PUT /api/collections/{id}/editors`) or delete it. Edit rights are read on every request, so a change applies at once.
+
+### Collections (`/ws`)
+
+Sent to the `user:{id}` rooms of the owner, each editor, and any editor just
+removed. ROM ids hidden from a recipient are left out of their copy:
+
+| Event                | Payload                                                              | When                                                     |
+| -------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
+| `collection:updated` | `{collection_id: int, rom_ids_added: int[], rom_ids_removed: int[]}` | ROMs, details, `/visibility` or editors changed, deleted |
 
 ### Netplay (`/netplay`)
 

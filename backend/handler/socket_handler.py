@@ -1,7 +1,7 @@
 import asyncio
 import os
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 import socketio
@@ -107,6 +107,14 @@ class SocketHandler:
             await self.write_manager().emit(event, payload, room=user_room(user_id))
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
+
+    async def emit_to_users(
+        self, event: str, payloads: Mapping[int, dict[str, Any]]
+    ) -> None:
+        """Push an event to every open tab of each user, with that user's payload."""
+        await asyncio.gather(
+            *(self.emit_to_user(uid, event, payloads[uid]) for uid in sorted(payloads))
+        )
 
     async def get_session(
         self, sid: str, namespace: str | None = None

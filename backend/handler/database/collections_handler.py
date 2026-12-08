@@ -8,6 +8,7 @@ from sqlalchemy import (
     Select,
     and_,
     delete,
+    exists,
     false,
     insert,
     literal,
@@ -34,6 +35,7 @@ from handler.database.rom_filters import RomFilterParams
 from models.collection import (
     MAX_COLLECTION_COVERS,
     Collection,
+    CollectionEditor,
     CollectionRom,
     SmartCollection,
     VirtualCollection,
@@ -151,13 +153,20 @@ class DBCollectionsHandler(DBBaseHandler):
 
         Args:
             visibility: Limits which ROMs count as members and supply covers.
-            user_id: Return this user's collections and public ones, or every
-                collection for None.
+            user_id: Return this user's collections, the ones they edit and
+                public ones, or every collection for None.
         """
         query = self._collections_query(updated_after=updated_after)
         if user_id is not None:
             query = query.where(
-                or_(Collection.user_id == user_id, Collection.is_public.is_(True))
+                or_(
+                    Collection.user_id == user_id,
+                    Collection.is_public.is_(True),
+                    exists().where(
+                        CollectionEditor.collection_id == Collection.id,
+                        CollectionEditor.user_id == user_id,
+                    ),
+                )
             )
         collections = session.scalars(query).unique().all()
         self._load_members(session, collections, visibility)
@@ -384,6 +393,49 @@ class DBCollectionsHandler(DBBaseHandler):
                 )
 
         return self._reload(session, id, visibility)
+
+    @begin_session
+    def set_collection_editors(
+        self,
+        id: int,
+        user_ids: Sequence[int],
+        *,
+        visibility: RomVisibilityFilter,
+        session: Session = INJECTED_SESSION,
+    ) -> Collection:
+        """Replace a collection's editors with `user_ids`.
+
+        Also bumps `updated_at`, so `updated_after` syncs see a gained collection.
+        """
+        session.execute(
+            delete(CollectionEditor).where(CollectionEditor.collection_id == id)
+        )
+        if user_ids:
+            session.execute(
+                insert(CollectionEditor),
+                [{"collection_id": id, "user_id": uid} for uid in user_ids],
+            )
+        session.execute(
+            update(Collection)
+            .where(Collection.id == id)
+            .values(updated_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session="evaluate")
+        )
+        return self._reload(session, id, visibility)
+
+    @begin_session
+    def get_edited_collection_ids(
+        self,
+        user_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> set[int]:
+        return set(
+            session.scalars(
+                select(CollectionEditor.collection_id).where(
+                    CollectionEditor.user_id == user_id
+                )
+            ).all()
+        )
 
     @begin_session
     def delete_collection(
@@ -897,7 +949,8 @@ class DBCollectionsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> None:
         """Refresh the smart collections whose criteria name `collection_id`, since
-        sharing, unsharing or deleting it changes what their criteria match."""
+        sharing, unsharing, deleting it or changing its editors changes what their
+        criteria match."""
         rows = session.execute(
             select(SmartCollection.id, SmartCollection.filter_criteria)
         ).all()

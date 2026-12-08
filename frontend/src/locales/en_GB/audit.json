@@ -77,6 +77,7 @@
   "field-cover": "cover",
   "field-custom-name": "name",
   "field-description": "description",
+  "field-editors": "editors",
   "field-email": "email",
   "field-enabled": "enabled",
   "field-fs-name": "file name",
