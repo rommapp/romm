@@ -691,6 +691,24 @@ async def test_games_past_the_read_budget_wait_for_the_next_sync(
     assert steam_api.get_player_achievements.await_count == 2
 
 
+async def test_reads_stop_once_the_time_budget_is_spent(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    steam_api.get_owned_games.return_value = [
+        HALF_LIFE_2_PLAYED,
+        _game(400, "Portal", playtime=30, last_played=1_700_000_500),
+    ]
+    steam_api.get_player_achievements.return_value = _unlocks(True)
+    await sync_steam_library(steam_user)
+
+    # The first read starts at once and takes the whole budget.
+    with patch("handler.steam_library_handler.monotonic", side_effect=[0.0, 0.0, 1e9]):
+        await _sync_achievements(steam_user)
+
+    assert steam_api.get_player_achievements.await_count == 1
+    assert {g["rom_steam_id"] for g in _progression(steam_user)["results"]} == {220}
+
+
 async def test_reads_stop_after_several_failures_in_a_row(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):

@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Final, TypedDict, cast
 
 from rq.exceptions import DuplicateJobError
@@ -62,6 +63,9 @@ class SteamSyncResult:
 # Reads per achievements job, so a large first read stays within the job's
 # timeout and the rest are read after the next library sync.
 STEAM_ACHIEVEMENT_READS_PER_SYNC: Final[int] = 100
+# No new read starts after this, leaving room for one slow read and the write
+# before the job's timeout.
+STEAM_ACHIEVEMENT_READ_SECONDS: Final[float] = SYNC_STEAM_LIBRARIES_SPEC.timeout / 3
 # Failed reads in a row that mean Steam itself is struggling.
 STEAM_ACHIEVEMENT_FAILURES_IN_A_ROW: Final[int] = 3
 # A failed job keeps its fixed id this long, which must not block the next one.
@@ -342,6 +346,7 @@ async def get_steam_progression(
     results: list[SteamUserGameProgression] = []
     reads = failures_in_a_row = 0
     private = False
+    deadline = monotonic() + STEAM_ACHIEVEMENT_READ_SECONDS
     for entry in entries:
         if not entry.playtime_minutes:
             continue
@@ -357,6 +362,7 @@ async def get_steam_progression(
             or private
             or reads >= STEAM_ACHIEVEMENT_READS_PER_SYNC
             or failures_in_a_row >= STEAM_ACHIEVEMENT_FAILURES_IN_A_ROW
+            or monotonic() >= deadline
         ):
             reads += 1
             try:
