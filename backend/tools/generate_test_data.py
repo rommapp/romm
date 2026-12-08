@@ -207,6 +207,8 @@ TITLE_NOUNS = [
     "Crusade",
     "Arena",
     "Drifters",
+    "Bass",
+    "Puzzle",
 ]
 
 TITLE_SUBTITLES = [
@@ -232,6 +234,66 @@ TITLE_SUBTITLES = [
 ]
 
 SEQUEL_TAGS = ["", "", "", "II", "III", "IV", "2", "3", "64", "Advance", "DX"]
+
+# Each title word as Japanese (katakana) and Korean releases spell it.
+TITLE_WORDS_JA_KO: dict[str, tuple[str, str]] = {
+    "Super": ("スーパー", "슈퍼"), "Legend of": ("レジェンド・オブ", "레전드 오브"),
+    "Final": ("ファイナル", "파이널"), "Dark": ("ダーク", "다크"),
+    "Cosmic": ("コズミック", "코즈믹"), "Shadow": ("シャドウ", "섀도우"),
+    "Eternal": ("エターナル", "이터널"), "Ultimate": ("アルティメット", "얼티밋"),
+    "Mega": ("メガ", "메가"), "Hyper": ("ハイパー", "하이퍼"),
+    "Galactic": ("ギャラクティック", "갤럭틱"), "Mystic": ("ミスティック", "미스틱"),
+    "Crimson": ("クリムゾン", "크림슨"), "Golden": ("ゴールデン", "골든"),
+    "Silent": ("サイレント", "사일런트"), "Savage": ("サベージ", "새비지"),
+    "Phantom": ("ファントム", "팬텀"), "Turbo": ("ターボ", "터보"),
+    "Neo": ("ネオ", "네오"), "Quantum": ("クォンタム", "퀀텀"),
+    "Astral": ("アストラル", "아스트랄"), "Iron": ("アイアン", "아이언"),
+    "Blazing": ("ブレイジング", "블레이징"), "Frozen": ("フローズン", "프로즌"),
+    "Twilight": ("トワイライト", "트와일라잇"), "Radiant": ("レイディアント", "레이디언트"),
+    "Rogue": ("ローグ", "로그"), "Sacred": ("セイクリッド", "세이크리드"),
+    "Quest": ("クエスト", "퀘스트"), "Warriors": ("ウォリアーズ", "워리어즈"),
+    "Racing": ("レーシング", "레이싱"), "Fantasy": ("ファンタジー", "판타지"),
+    "Kingdom": ("キングダム", "킹덤"), "Empire": ("エンパイア", "엠파이어"),
+    "Galaxy": ("ギャラクシー", "갤럭시"), "Dungeon": ("ダンジョン", "던전"),
+    "Chronicles": ("クロニクル", "크로니클"), "Legends": ("レジェンズ", "레전드"),
+    "Saga": ("サーガ", "사가"), "Adventure": ("アドベンチャー", "어드벤처"),
+    "Heroes": ("ヒーローズ", "히어로즈"), "Force": ("フォース", "포스"),
+    "Strike": ("ストライク", "스트라이크"), "Tactics": ("タクティクス", "택틱스"),
+    "Odyssey": ("オデッセイ", "오디세이"), "Realm": ("レルム", "렐름"),
+    "Wars": ("ウォーズ", "워즈"), "Brigade": ("ブリゲード", "브리게이드"),
+    "Hunters": ("ハンターズ", "헌터즈"), "Conquest": ("コンクエスト", "컨퀘스트"),
+    "Frontier": ("フロンティア", "프론티어"), "Eclipse": ("エクリプス", "이클립스"),
+    "Horizon": ("ホライゾン", "호라이즌"), "Rampage": ("ランページ", "램페이지"),
+    "Circuit": ("サーキット", "서킷"), "Nightmare": ("ナイトメア", "나이트메어"),
+    "Paradise": ("パラダイス", "파라다이스"), "Inferno": ("インフェルノ", "인페르노"),
+    "Crusade": ("クルセイド", "크루세이드"), "Arena": ("アリーナ", "아레나"),
+    "Drifters": ("ドリフターズ", "드리프터즈"),
+    "Bass": ("バス", "배스"), "Puzzle": ("パズル", "퍼즐"),
+}  # fmt: skip
+
+# Each subtitle as the regional releases translate it, in `SUBTITLE_LANGUAGES` order.
+SUBTITLE_LANGUAGES = ("de", "fr", "es", "it", "pt", "ja", "ko")
+SUBTITLE_TRANSLATIONS: dict[str, tuple[str, ...]] = {
+    "The Awakening": ("Das Erwachen", "L'Éveil", "El Despertar", "Il Risveglio", "O Despertar", "目覚め", "각성"),
+    "Reborn": ("Wiedergeboren", "Renaissance", "Renacido", "Rinascita", "Renascido", "リボーン", "리본"),
+    "Final Strike": ("Der letzte Schlag", "L'Ultime Assaut", "El Golpe Final", "L'Ultimo Colpo", "O Golpe Final", "ファイナルストライク", "파이널 스트라이크"),
+    "Lost Worlds": ("Verlorene Welten", "Mondes Perdus", "Mundos Perdidos", "Mondi Perduti", "Mundos Perdidos", "失われた世界", "잃어버린 세계"),
+    "New Dawn": ("Neue Morgenröte", "Nouvelle Aube", "Nuevo Amanecer", "Nuova Alba", "Novo Amanhecer", "新たなる夜明け", "새로운 새벽"),
+    "Bloodlines": ("Blutlinien", "Lignées", "Linajes", "Stirpi", "Linhagens", "ブラッドライン", "혈통"),
+    "Revolution": ("Revolution", "Révolution", "Revolución", "Rivoluzione", "Revolução", "レボリューション", "레볼루션"),
+    "The Last Stand": ("Das letzte Gefecht", "Le Dernier Combat", "La Última Batalla", "L'Ultima Difesa", "A Última Batalha", "最後の戦い", "최후의 결전"),
+    "Ascension": ("Aufstieg", "L'Ascension", "Ascensión", "Ascesa", "Ascensão", "アセンション", "어센션"),
+    "Origins": ("Ursprünge", "Les Origines", "Orígenes", "Origini", "Origens", "オリジンズ", "오리진"),
+    "Vengeance": ("Vergeltung", "La Vengeance", "Venganza", "Vendetta", "Vingança", "復讐", "복수"),
+    "Eternal Night": ("Ewige Nacht", "Nuit Éternelle", "Noche Eterna", "Notte Eterna", "Noite Eterna", "永遠の夜", "영원한 밤"),
+    "Broken Seal": ("Das gebrochene Siegel", "Le Sceau Brisé", "El Sello Roto", "Il Sigillo Spezzato", "O Selo Quebrado", "破られた封印", "깨진 봉인"),
+    "Rising Sun": ("Aufgehende Sonne", "Soleil Levant", "Sol Naciente", "Sol Levante", "Sol Nascente", "ライジングサン", "떠오르는 태양"),
+    "Cold War": ("Kalter Krieg", "Guerre Froide", "Guerra Fría", "Guerra Fredda", "Guerra Fria", "コールドウォー", "냉전"),
+    "The Reckoning": ("Die Abrechnung", "Le Jugement", "El Juicio", "La Resa dei Conti", "O Acerto de Contas", "審判の時", "심판의 날"),
+    "Shattered Dreams": ("Zerbrochene Träume", "Rêves Brisés", "Sueños Rotos", "Sogni Infranti", "Sonhos Despedaçados", "砕かれた夢", "부서진 꿈"),
+    "Wild Hunt": ("Die wilde Jagd", "La Chasse Sauvage", "La Cacería Salvaje", "La Caccia Selvaggia", "A Caçada Selvagem", "ワイルドハント", "와일드 헌트"),
+    "Iron Throne": ("Der eiserne Thron", "Le Trône de Fer", "El Trono de Hierro", "Il Trono di Spade", "O Trono de Ferro", "鉄の玉座", "철의 왕좌"),
+}  # fmt: skip
 
 GENRES = [
     "Action",
@@ -436,10 +498,10 @@ SS_PATH_KINDS = tuple(
 # ---------------------------------------------------------------------------
 
 
-def sample_length(rng: random.Random, key: str) -> int:
-    """A list length whose percentiles match `LIST_SHAPES[key]`."""
+def sample_length(rng: random.Random, key: str, u: float | None = None) -> int:
+    """A list length whose percentiles match `LIST_SHAPES[key]`, at quantile `u` if given."""
     least, p50, p90, p99, top = LIST_SHAPES[key]
-    u = rng.random()
+    u = rng.random() if u is None else u
     if u < 0.5:
         return rng.randint(least, p50)
     if u < 0.9:
@@ -597,11 +659,82 @@ def _similar_games(rng: random.Random, more: random.Random) -> list[dict[str, An
     return games + [_similar_game(more) for _ in range(10 - len(games))]
 
 
-def _alternative_names(more: random.Random, f: dict[str, Any], shape: str) -> list[str]:
-    return [
-        f"{f['title']} ({more.choice(REGIONS)})"
-        for _ in range(sample_length(more, shape))
+def title_parts(title: str) -> tuple[str, str, str, str]:
+    """The prefix, noun, subtitle and sequel tag `make_title` built `title` from."""
+    main, _, subtitle = title.partition(": ")
+    rest = subtitle if subtitle else main
+    head, _, last = rest.rpartition(" ")
+    sequel = last if head and last in SEQUEL_TAGS else ""
+    if sequel:
+        rest = head
+    if subtitle:
+        subtitle = rest
+    else:
+        main = rest
+    prefix = next(p for p in TITLE_PREFIXES if main.startswith(f"{p} "))
+    return prefix, main.removeprefix(f"{prefix} "), subtitle, sequel
+
+
+def _to_hiragana(katakana: str) -> str:
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in katakana)
+
+
+def regional_titles(more: random.Random, f: dict[str, Any]) -> list[str]:
+    """The names a game is released under around the world, most common first."""
+    # Europe keeps the title's words and translates the subtitle; Japan and
+    # Korea transliterate the whole title.
+    prefix, noun, subtitle, sequel = title_parts(f["title"])
+    seq = f" {sequel}" if sequel else ""
+    main = f"{prefix} {noun}{seq}"
+    translated = dict(
+        zip(SUBTITLE_LANGUAGES, SUBTITLE_TRANSLATIONS.get(subtitle, ()), strict=False)
+    )
+    ja = TITLE_WORDS_JA_KO[prefix][0] + TITLE_WORDS_JA_KO[noun][0] + sequel
+    ko = f"{TITLE_WORDS_JA_KO[prefix][1]} {TITLE_WORDS_JA_KO[noun][1]}{seq}"
+    if subtitle:
+        ja += f" 〜{translated['ja']}〜"
+        ko += f": {translated['ko']}"
+    europe = [
+        (
+            f"{main} : {translated[lang]}"
+            if lang == "fr"
+            else f"{main}: {translated[lang]}"
+        )
+        for lang in ("de", "fr", "es", "it", "pt")
+        if subtitle
     ]
+    more.shuffle(europe)
+    first, *partners = f["companies"]
+    initials = "".join(
+        word[0] for word in f"{prefix} {noun}".split() if word[0].isupper()
+    )
+    names = [f"{initials} {sequel}" if len(sequel) > 3 else f"{initials}{sequel}"]
+    if subtitle:
+        names.append(main)
+    names += europe
+    names += [f"{first} {f['title']}", f"{first}'s {f['title']}"]
+    names += [f"{first}•{partner} {f['title']}" for partner in partners]
+    names += [ko, ja]
+    # A franchise's publisher brands every regional release too.
+    if f["franchises"]:
+        brands = [first, *(f"{first}-{partner}" for partner in partners)]
+        names += [f"{brand} {name}" for brand in brands for name in europe]
+    # Children's releases in Japan are often spelled in hiragana.
+    if more.random() < 0.3:
+        names.append(_to_hiragana(ja))
+    return names
+
+
+def _alternative_names(more: random.Random, f: dict[str, Any], shape: str) -> list[str]:
+    names = regional_titles(more, f)
+    if shape.startswith("ss."):
+        # ScreenScraper lists the Japanese name early and spaces its colons.
+        japanese = [name for name in names if any("぀" <= c <= "ヿ" for c in name)]
+        names = japanese[:1] + [name.replace(": ", " : ") for name in names]
+        names += [name.replace(": ", " - ") for name in names if ": " in name]
+    # Every provider knows a popular game by many names, so they share its quantile.
+    popularity = extra_rng(f, "popularity").random()
+    return list(dict.fromkeys(names))[: sample_length(more, shape, popularity)]
 
 
 def build_igdb_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
@@ -1228,18 +1361,22 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                 f = make_facts(rng, platform)
             ext = rng.choice(platform["extensions"])
 
+            # Named the way No-Intro and Redump name dumps.
             tags = f" ({f['region']})"
+            if f["region"] == "Europe" and len(f["languages"]) > 1:
+                tags += f" ({','.join(lang.title() for lang in f['languages'])})"
             if f["revision"]:
                 tags += f" ({f['revision']})"
-            fs_name = f"{f['title']}{tags}.{ext}"[:445]
+            dump_title = f["title"].replace(": ", " - ")
+            fs_name = f"{dump_title}{tags}.{ext}"[:445]
             # `roms` is uniquely indexed on (platform_id, fs_name) and the title
             # pools are small enough to collide, so disambiguate repeats.
             used_names = fs_names_by_platform.setdefault(platform["id"], set())
             if fs_name in used_names:
                 dedupe = 2
-                while f"{f['title']}{tags} (v{dedupe}).{ext}"[:445] in used_names:
+                while f"{dump_title}{tags} (v{dedupe}).{ext}"[:445] in used_names:
                     dedupe += 1
-                fs_name = f"{f['title']}{tags} (v{dedupe}).{ext}"[:445]
+                fs_name = f"{dump_title}{tags} (v{dedupe}).{ext}"[:445]
             used_names.add(fs_name)
             parts = compute_file_name_parts(fs_name)
             multi_disc = rng.random() < 0.08

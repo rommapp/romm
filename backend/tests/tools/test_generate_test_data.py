@@ -14,7 +14,12 @@ from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
-from models.rom import SEARCH_TITLE_SEPARATOR, Rom, fold_search_title
+from models.rom import (
+    SEARCH_TITLE_SEPARATOR,
+    Rom,
+    fold_search_title,
+    resolve_alternative_names,
+)
 
 IMAGE_FIELDS = {"path_cover_s", "path_cover_l", "path_screenshots"}
 # Drawn from the per-game metadata stream, or derived from what it draws.
@@ -168,6 +173,70 @@ def test_rom_rows_carry_their_aliases_and_min_age(
     for alias in aliased["igdb_metadata"]["alternative_names"]:
         assert fold_search_title(alias) in search_titles
     assert any(row["min_age"] is not None for row in rows)
+
+
+def test_title_parts_rebuild_every_title() -> None:
+    rng = random.Random(5)
+    for _ in range(2000):
+        title = generate_test_data.make_title(rng)
+        prefix, noun, subtitle, sequel = generate_test_data.title_parts(title)
+
+        rebuilt = f"{prefix} {noun}" + (f": {subtitle}" if subtitle else "")
+        assert rebuilt + (f" {sequel}" if sequel else "") == title
+
+
+# One 39,657-ROM real library's longest folded titles ran past this many
+# characters (rommapp/romm#5880); seeded data has to reach it too.
+REAL_LIBRARY_LONG_TITLES = 600
+
+
+def _seeded_aliases(games: int) -> list[list[str]]:
+    """Each seeded game's resolved aliases, for the first `games` games of seed 1337."""
+    rng = random.Random(1337)
+    aliases = []
+    for _ in range(games):
+        facts = generate_test_data.make_facts(rng, {})
+        metadata = {
+            "igdb_metadata": generate_test_data.build_igdb_metadata(rng, facts),
+            "ss_metadata": generate_test_data.build_ss_metadata(rng, facts),
+        }
+        aliases.append(resolve_alternative_names(metadata))
+    return aliases
+
+
+def test_popular_games_carry_regional_titles_past_a_real_librarys_longest() -> None:
+    lengths = [
+        sum(len(fold_search_title(t)) + 1 for t in titles)
+        for titles in _seeded_aliases(4000)
+    ]
+
+    assert max(lengths) > REAL_LIBRARY_LONG_TITLES
+    assert sum(n > 300 for n in lengths) < len(lengths) * 0.05
+
+
+def test_the_most_popular_game_is_named_in_every_region_and_script() -> None:
+    titles = max(_seeded_aliases(4000), key=len)
+    text = " ".join(titles)
+
+    assert len(titles) >= 20
+    # Its subtitle in at least four of the five European languages.
+    assert any(
+        sum(translation in text for translation in translations[:5]) >= 4
+        for translations in generate_test_data.SUBTITLE_TRANSLATIONS.values()
+    )
+    assert any("ァ" <= c <= "ヺ" for c in text)
+    assert any("가" <= c <= "힣" for c in text)
+
+
+def test_seeded_titles_hold_kana_that_differ_only_by_voicing_marks() -> None:
+    text = " ".join(" ".join(titles) for titles in _seeded_aliases(4000))
+
+    # Bass and Puzzle: バス sits inside パズル once the marks are dropped,
+    # so a search that drops them finds puzzle games for bass.
+    assert "バス" in text and "パズル" in text
+    assert "ぱずる" in text or "ばす" in text
+    # Korean is stored in jamo, so whole syllables must occur to split.
+    assert "퍼즐" in text
 
 
 def test_ss_metadata_links_every_media_kind() -> None:
