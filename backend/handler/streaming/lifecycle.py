@@ -28,7 +28,6 @@ from handler.streaming.session_store import (
     DiscSwap,
     StreamingSession,
     StreamingSessionContended,
-    broker_session_id,
     claim_drain_marker,
     drain_marker,
     drop_drain_marker,
@@ -40,6 +39,7 @@ from handler.streaming.session_store import (
     same_claim,
     session_disc_id,
     session_disc_swaps,
+    session_game_id,
     session_is_stale,
 )
 from logger.logger import log
@@ -215,7 +215,9 @@ async def collect_exit_saves(
                 "token": mark.token,
                 "container_key": container.key,
                 "platform": container.platform,
-                "broker_session": broker_session_id(session),
+                # The game's own id, never the room's: after a swap the room
+                # holds several games' archives and each files under its rom.
+                "broker_session": session_game_id(session),
                 "settled": settled,
                 "disc_file_id": session_disc_id(session),
                 "disc_swaps": session_disc_swaps(session),
@@ -349,7 +351,8 @@ async def record_play_session(session: StreamingSession) -> None:
     """
     user_id = session.get("user_id")
     rom_id = session.get("rom_id")
-    claimed_at = session.get("claimed_at")
+    # A game swapped into the room counts from its own start, not the claim's.
+    claimed_at = session.get("game_started_at") or session.get("claimed_at")
     if (
         not isinstance(user_id, int)
         or not isinstance(rom_id, int)

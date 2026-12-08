@@ -230,6 +230,53 @@ class SwapDiscResponse(BaseModel):
     platform: str
 
 
+class SwapGameResponse(BaseModel):
+    """The room now runs the next game; the stream URL has not changed."""
+
+    status: Literal["ok"]
+    # The new game's platform, which the session routes are keyed by from now on.
+    platform: str
+    container: str
+    rom_id: int
+    rom_name: str
+    # Whether the picked state was put back; None when none was picked.
+    resume: bool | None = None
+
+
+class SwapCandidateSchema(BaseModel):
+    """One game of the chosen collection, as the in-session picker lists it."""
+
+    rom_id: int
+    name: str
+    platform: str
+    path_cover_small: str | None = None
+    swappable: bool
+    # Why it is greyed out: `current_game`, `not_on_this_station` or
+    # `emulator_cannot_swap`. None when swappable.
+    reason: str | None = None
+
+
+class SwapCandidatesResponse(BaseModel):
+    """The chosen collection read live, so a game added mid-session shows up."""
+
+    collection_id: int
+    collection_name: str
+    candidates: list[SwapCandidateSchema]
+
+
+class SwapPhasePayload(BaseModel):
+    """`streaming:swap-phase`: how far a game swap has got, for the host's tabs."""
+
+    platform: str
+    container: str
+    claimed_at: str
+    # `saving` the old game, `launching` the new one, then `ready` or `failed`.
+    phase: Literal["saving", "launching", "ready", "failed"]
+    rom_id: int | None = None
+    rom_name: str | None = None
+    detail: str | None = None
+
+
 class JoinableSessionSchema(BaseModel):
     """A session its host opened to other players, plus enough of the ROM to
     draw a cover tile without a second request per session."""
