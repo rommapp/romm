@@ -3,10 +3,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from tests.factories import STEAM_ID
 
-from adapters.services.steam import SteamOpenIDService
+from adapters.services.steam import STEAM_OPENID_ENDPOINT, SteamOpenIDService
 
 CLAIMED_ID = f"https://steamcommunity.com/openid/id/{STEAM_ID}"
 RETURN_TO = "https://romm.example/api/users/1/steam/callback?state=abc"
+SIGNED = "signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle"
 
 
 def _response(body: str) -> MagicMock:
@@ -14,6 +15,18 @@ def _response(body: str) -> MagicMock:
     response.raise_for_status = MagicMock()
     response.text = body
     return response
+
+
+def _assertion(**overrides: str) -> dict[str, str]:
+    """A positive assertion as Steam sends it back, signed for RETURN_TO."""
+    return {
+        "openid.mode": "id_res",
+        "openid.op_endpoint": STEAM_OPENID_ENDPOINT,
+        "openid.claimed_id": CLAIMED_ID,
+        "openid.return_to": RETURN_TO,
+        "openid.signed": SIGNED,
+        **overrides,
+    }
 
 
 @pytest.fixture
@@ -39,9 +52,7 @@ async def test_an_assertion_steam_signs_yields_its_steam_id(session: AsyncMock):
         "ns:http://specs.openid.net/auth/2.0\nis_valid:true\n"
     )
 
-    steam_id = await SteamOpenIDService().verify(
-        {"openid.mode": "id_res", "openid.claimed_id": CLAIMED_ID}
-    )
+    steam_id = await SteamOpenIDService().verify(_assertion(), return_to=RETURN_TO)
 
     assert steam_id == STEAM_ID
     # Steam is asked to check its own signature, never taken at its word.
@@ -53,12 +64,30 @@ async def test_an_assertion_steam_signs_yields_its_steam_id(session: AsyncMock):
 async def test_an_assertion_steam_rejects_yields_nothing(session: AsyncMock):
     session.request.return_value = _response("is_valid:false\n")
 
-    assert (
-        await SteamOpenIDService().verify(
-            {"openid.mode": "id_res", "openid.claimed_id": CLAIMED_ID}
-        )
-        is None
+    assert await SteamOpenIDService().verify(_assertion(), return_to=RETURN_TO) is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"openid.return_to": "https://elsewhere.example/openid/return"},
+        {"openid.return_to": f"{RETURN_TO}x"},
+        {"openid.signed": "signed,op_endpoint,claimed_id,identity"},
+        {"openid.op_endpoint": "https://evil.example/openid/login"},
+        {"openid.signed": "signed,claimed_id,identity,return_to"},
+    ],
+)
+async def test_an_assertion_for_another_return_url_is_not_sent_to_steam(
+    overrides: dict[str, str], session: AsyncMock
+):
+    session.request.return_value = _response("is_valid:true\n")
+
+    steam_id = await SteamOpenIDService().verify(
+        _assertion(**overrides), return_to=RETURN_TO
     )
+
+    assert steam_id is None
+    session.request.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -77,14 +106,16 @@ async def test_a_claimed_id_that_is_not_steams_yields_nothing(
 
     assert (
         await SteamOpenIDService().verify(
-            {"openid.mode": "id_res", "openid.claimed_id": claimed_id}
+            _assertion(**{"openid.claimed_id": claimed_id}), return_to=RETURN_TO
         )
         is None
     )
 
 
 async def test_a_query_without_openid_params_is_not_sent_to_steam(session: AsyncMock):
-    assert await SteamOpenIDService().verify({"state": "abc"}) is None
+    assert (
+        await SteamOpenIDService().verify({"state": "abc"}, return_to=RETURN_TO) is None
+    )
 
     session.request.assert_not_awaited()
 
@@ -92,9 +123,4 @@ async def test_a_query_without_openid_params_is_not_sent_to_steam(session: Async
 async def test_a_steam_that_cannot_be_reached_yields_nothing(session: AsyncMock):
     session.request.side_effect = TimeoutError()
 
-    assert (
-        await SteamOpenIDService().verify(
-            {"openid.mode": "id_res", "openid.claimed_id": CLAIMED_ID}
-        )
-        is None
-    )
+    assert await SteamOpenIDService().verify(_assertion(), return_to=RETURN_TO) is None

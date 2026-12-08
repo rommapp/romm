@@ -133,6 +133,17 @@ def _refresh_ownership_collections(user_id: int, app_ids: Sequence[int]) -> None
         log.error(f"Couldn't refresh smart collections for Steam apps {app_ids}: {e}")
 
 
+def _refresh_status_collections(user_id: int, rom_ids: Sequence[int]) -> None:
+    """Follow roms newly marked completed into the user's smart collections."""
+    try:
+        db_collection_handler.refresh_smart_collections_for_roms(
+            rom_ids, membership_only=True, user_id=user_id
+        )
+    except Exception as e:
+        # The statuses are committed, so a stale count is the worst this costs.
+        log.error(f"Couldn't refresh smart collections after Steam completions: {e}")
+
+
 def _refresh_library_collections(rom_ids: Sequence[int]) -> None:
     """Follow roms added to the library into every smart collection they match."""
     if not rom_ids:
@@ -407,9 +418,9 @@ async def sync_steam_achievements(user: User) -> None:
         for game in progression["results"]
         if is_steam_game_completed(game)
     ]
-    db_steam_library_handler.complete_roms(
-        user.id, steam_id, db_steam_library_handler.get_rom_ids_by_app_ids(completed)
-    )
+    rom_ids = db_steam_library_handler.get_rom_ids_by_app_ids(completed)
+    if db_steam_library_handler.complete_roms(user.id, steam_id, rom_ids):
+        _refresh_status_collections(user.id, rom_ids)
 
 
 def queue_steam_achievements_sync(user_id: int) -> None:

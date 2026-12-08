@@ -229,22 +229,21 @@ class DBSteamLibraryHandler(DBBaseHandler):
         steam_id: str,
         rom_ids: Collection[int],
         session: Session = INJECTED_SESSION,
-    ) -> bool:
+    ) -> int:
         """Mark `rom_ids` completed for the user, if still linked to `steam_id`.
 
         Returns:
-            Whether they were marked, which they aren't once the linked account changed.
+            How many statuses changed, which is none once the linked account changed.
         """
         from handler.database import db_rom_handler
 
         if not _still_linked(session, user_id, steam_id):
-            return False
-        db_rom_handler.set_rom_user_statuses(
+            return 0
+        return db_rom_handler.set_rom_user_statuses(
             user_id,
             dict.fromkeys(rom_ids, RomUserStatus.COMPLETED_100),
             session=session,
         )
-        return True
 
     @begin_session
     def delete_entries(

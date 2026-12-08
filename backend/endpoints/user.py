@@ -816,6 +816,12 @@ def _safe_next_path(next_path: str | None) -> str:
         return "/"
     if next_path.startswith("//") or "\\" in next_path:
         return "/"
+    # URL parsers drop tabs and newlines, so "/\t/host" would come out as "//host".
+    if any(ch < " " or ch == "\x7f" for ch in next_path):
+        return "/"
+    parts = urlsplit(next_path)
+    if parts.scheme or parts.netloc:
+        return "/"
     return next_path
 
 
@@ -857,12 +863,13 @@ def start_steam_login(
         )
 
     nonce = secrets.token_urlsafe(32)
+    return_to = f"{base_url}/api/users/{user.id}/steam/callback?state={nonce}"
     request.session[STEAM_OPENID_SESSION_KEY] = {
         "nonce": nonce,
         "user_id": user.id,
         "next": _safe_next_path(next_path),
+        "return_to": return_to,
     }
-    return_to = f"{base_url}/api/users/{user.id}/steam/callback?state={nonce}"
     return SteamLoginSchema(
         url=SteamOpenIDService().login_url(return_to=return_to, realm=base_url)
     )
@@ -933,7 +940,9 @@ async def finish_steam_login(
         return back("This Steam sign-in did not start here")
 
     # Only Steam's own answer says who signed in; the query alone is forgeable.
-    steam_id = await SteamOpenIDService().verify(dict(request.query_params))
+    steam_id = await SteamOpenIDService().verify(
+        dict(request.query_params), return_to=str(pending.get("return_to", ""))
+    )
     if steam_id is None:
         return back("Steam could not confirm the sign-in")
 

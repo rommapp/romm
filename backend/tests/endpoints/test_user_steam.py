@@ -208,6 +208,53 @@ def test_the_outcome_joins_the_return_paths_own_query(
     )
 
 
+def test_the_assertion_must_be_signed_for_this_sign_ins_return_url(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    verify_sign_in,
+    resolve_account,
+):
+    state = _start_login(client, admin_user, access_token)
+
+    client.get(
+        f"/api/users/{admin_user.id}/steam/complete",
+        params={"state": state, "openid.claimed_id": "x"},
+        headers=_bearer(access_token),
+        follow_redirects=False,
+    )
+
+    call = verify_sign_in.await_args
+    assert call is not None
+    assert call.kwargs["return_to"] == (
+        f"{BASE_URL}/api/users/{admin_user.id}/steam/callback?state={state}"
+    )
+
+
+@pytest.mark.parametrize(
+    "next_path",
+    ["/\t/attacker.example", "/\n/attacker.example", "/\r//attacker.example"],
+)
+def test_a_return_path_hiding_another_host_returns_to_the_app_root(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    verify_sign_in,
+    resolve_account,
+    next_path: str,
+):
+    state = _start_login(client, admin_user, access_token, next_path=next_path)
+
+    response = client.get(
+        f"/api/users/{admin_user.id}/steam/complete",
+        params={"state": state, "openid.claimed_id": "x"},
+        headers=_bearer(access_token),
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"] == "/?steam=linked"
+
+
 def test_a_sign_in_steam_will_not_confirm_links_nothing(
     client: TestClient,
     access_token: str,

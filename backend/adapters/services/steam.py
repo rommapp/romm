@@ -383,19 +383,30 @@ class SteamOpenIDService:
             )
         )
 
-    async def verify(self, params: Mapping[str, str]) -> str | None:
+    async def verify(self, params: Mapping[str, str], *, return_to: str) -> str | None:
         """The SteamID64 Steam vouches for, or None when it does not.
 
         Args:
             params: The openid.* query Steam sent back, unmodified.
+            return_to: The return URL this sign-in sent Steam, which the
+                assertion must be signed for.
 
         Returns:
-            The signed-in SteamID64, or None when Steam rejects the assertion
-            or cannot be reached.
+            The signed-in SteamID64, or None when Steam rejects the assertion,
+            it was issued for another return URL, or Steam cannot be reached.
         """
         # Steam signs what it sent, so only its own answer may be trusted here.
         payload = {k: v for k, v in params.items() if k.startswith("openid.")}
         if not payload:
+            return None
+        # A valid assertion issued to another site must not link an account here.
+        signed = payload.get("openid.signed", "").split(",")
+        if (
+            payload.get("openid.return_to") != return_to
+            or "return_to" not in signed
+            or payload.get("openid.op_endpoint") != str(self.url)
+            or "op_endpoint" not in signed
+        ):
             return None
         payload["openid.mode"] = "check_authentication"
 

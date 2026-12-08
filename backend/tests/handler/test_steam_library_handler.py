@@ -572,6 +572,26 @@ async def test_a_copy_matched_after_an_unchanged_sync_is_completed(
     assert completed is not None and completed.status == RomUserStatus.COMPLETED_100
 
 
+async def test_new_completions_refresh_the_users_smart_collections(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    steam_api.get_owned_games.return_value = [HALF_LIFE_2_PLAYED]
+    steam_api.get_player_achievements.return_value = _unlocks(True)
+    await sync_steam_library(steam_user)
+
+    with patch.object(
+        db_collection_handler, "refresh_smart_collections_for_roms"
+    ) as refresh:
+        await _sync_achievements(steam_user)
+        await _sync_achievements(steam_user)
+
+    [entry] = db_steam_library_handler.get_entries(steam_user.id)
+    # The second run changes no status, so it refreshes nothing.
+    refresh.assert_called_once_with(
+        [entry.rom_id], membership_only=True, user_id=steam_user.id
+    )
+
+
 async def test_a_stale_job_marks_nothing_completed_after_an_unlink(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
