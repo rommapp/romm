@@ -1,7 +1,7 @@
 """Store the user's sealed RetroAchievements login for streaming sessions
 
-Revision ID: 0164_users_ra_login
-Revises: 0163_roms_widen_search_indexes
+Revision ID: 0165_users_ra_login
+Revises: 0164_player_count_unset
 Create Date: 2026-12-05 00:00:00.000000
 
 """
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "0164_users_ra_login"
-down_revision = "0163_roms_widen_search_indexes"
+revision = "0165_users_ra_login"
+down_revision = "0164_player_count_unset"
 branch_labels = None
 depends_on = None
 

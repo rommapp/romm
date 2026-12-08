@@ -459,7 +459,7 @@ def test_the_user_oidc_sub_revision_reverses_and_replays():
 
 
 def test_the_users_ra_login_revision_reverses_and_replays():
-    migration = _load_migration("0164_users_ra_login.py")
+    migration = _load_migration("0165_users_ra_login.py")
 
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "users")
@@ -478,7 +478,7 @@ def test_the_users_ra_login_revision_clears_logins_from_the_old_collect_flow(
     admin_user: User,
 ):
     """A login collected from an emulator may be for an account never linked in RomM."""
-    migration = _load_migration("0164_users_ra_login.py")
+    migration = _load_migration("0165_users_ra_login.py")
     db_user_handler.update_user(admin_user.id, {"ra_login_sealed": "collected"})
 
     with sync_engine.begin() as connection:
