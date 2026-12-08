@@ -181,11 +181,9 @@ class SteamService:
         return asset_url if res.status_code == 200 else None
 
 
+# Reference: https://partner.steamgames.com/doc/webapi/ISteamUserStats
 class SteamWebApiService:
-    """Service to interact with the keyed Steam Web API.
-
-    Reference: https://partner.steamgames.com/doc/webapi/ISteamUserStats
-    """
+    """Service to interact with the keyed Steam Web API."""
 
     def __init__(self, base_url: str | None = None) -> None:
         self.url = yarl.URL(base_url or "https://api.steampowered.com")
