@@ -1,3 +1,4 @@
+import itertools
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from models.rom import (
     RomFile,
     compute_full_path_hash,
     compute_search_titles,
+    fold_search_title,
     rom_id_from_resource_url,
 )
 
@@ -421,6 +423,46 @@ def test_search_titles_keep_the_end_of_a_filename_cut_to_the_room_left():
 
     assert len(titles) == SEARCH_TITLES_MAX_LENGTH
     assert titles == f"\x1f{name}\x1f (rev 1).zip\x1f"
+
+
+@pytest.mark.parametrize(
+    ("title", "folded"),
+    [
+        ("バス", "バス"),
+        ("パズル", "パズル"),
+        ("ﾊﾞｽ", "バス"),
+        ("ぽけっと", "ポケット"),
+        ("Straße Pokémon", "straße pokemon"),
+    ],
+)
+def test_fold_search_title_keeps_what_makes_a_letter(title: str, folded: str):
+    assert fold_search_title(title) == folded
+
+
+def test_fold_search_title_tells_voiced_kana_apart():
+    assert len({fold_search_title(kana) for kana in ("ハス", "バス", "パス")}) == 3
+
+
+def test_search_titles_drop_an_alias_with_no_new_word_before_one_with_new_words():
+    words = ["Toy", "Story", "Two", "Buzz", "Lightyear", "Rescue"]
+    repeats = [" ".join(order) for order in itertools.permutations(words)][:30]
+
+    titles = compute_search_titles(
+        " ".join(words),
+        {"igdb_metadata": {"alternative_names": [*repeats, "トイ・ストーリー2"]}},
+    )
+
+    assert len(titles) <= SEARCH_TITLES_MAX_LENGTH
+    assert "\x1fトイ・ストーリー2\x1f" in titles
+
+
+def test_search_titles_keep_an_alias_with_no_new_word_when_it_fits():
+    titles = compute_search_titles(
+        "Legend of Horizon: Broken Seal",
+        {"igdb_metadata": {"alternative_names": ["Legend of Horizon"]}},
+    )
+
+    assert titles == "\x1flegend of horizon: broken seal\x1flegend of horizon\x1f"
 
 
 def test_search_titles_keep_a_short_alias_after_one_past_the_cap():

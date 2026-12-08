@@ -22,8 +22,11 @@ KOREAN = "젤다의 전설"
         ("Straße", "straße"),
         # Full-width letters and the ideographic space fold to their plain forms.
         ("ＦＩＮＡＬ　ＦＡＮＴＡＳＹ", "final fantasy"),
-        # The voicing mark is a combining character, so voiced kana fold to unvoiced.
-        ("ドラゴンクエスト", "トラコンクエスト"),
+        # The voicing mark is part of the kana, so ド stays ド, not ト.
+        ("ドラゴンクエスト", "ドラゴンクエスト"),
+        # Half-width kana and hiragana fold to the full-width katakana.
+        ("ﾄﾞﾗｺﾞﾝ", "ドラゴン"),
+        ("どらごん", "ドラゴン"),
     ],
 )
 def test_folding_drops_accents_case_and_compatibility_forms(title: str, folded: str):
@@ -69,7 +72,7 @@ def golden(platform: Platform) -> None:
         ("final fantasy", {"ＦＩＮＡＬ ＦＡＮＴＡＳＹ"}),
         ("ＦＩＮＡＬ", {"ＦＩＮＡＬ ＦＡＮＴＡＳＹ"}),
         ("ドラゴン", {"ドラゴンクエスト"}),
-        ("トラコン", {"ドラゴンクエスト"}),
+        ("どらごん", {"ドラゴンクエスト"}),
         ("젤다", {KOREAN}),
         ("SuPeR MaRiO", {"Super Mario Bros"}),
         ("MARIO bros", {"Super Mario Bros"}),
@@ -83,7 +86,7 @@ def test_golden_titles_are_found_whatever_the_accents_and_case(
 
 
 # Known gaps, pinned so a change to them is a decision rather than an accident.
-@pytest.mark.parametrize("term", ["lodz", "strasse"])
+@pytest.mark.parametrize("term", ["lodz", "strasse", "トラコン"])
 @pytest.mark.usefixtures("golden")
 def test_letters_that_are_not_accented_forms_stay_distinct(term: str):
     assert _search_names(term) == set()

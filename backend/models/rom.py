@@ -194,13 +194,30 @@ SEARCH_TITLES_TYPE = String(length=SEARCH_TITLES_MAX_LENGTH).with_variant(
 )
 
 
+# The kana voicing marks: part of the letter (バ, パ, ハ differ), not an accent.
+KANA_VOICING_MARKS = frozenset("゙゚")
+# Hiragana sits 0x60 code points below the katakana for the same sound.
+HIRAGANA_TO_KATAKANA = {code: code + 0x60 for code in range(0x3041, 0x3097)}
+
+
 def fold_search_title(title: str) -> str:
-    """`title` as search compares it: accents dropped, lowercased, whitespace collapsed."""
+    """`title` as search compares it: accents dropped, lowercased, whitespace collapsed.
+
+    Hiragana folds to katakana, so either spelling finds the other.
+    """
     # The column compares bytes, so the accent-insensitive match happens here.
     decomposed = unicodedata.normalize(
         "NFKD", title.replace(SEARCH_TITLE_SEPARATOR, " ")
     )
-    bare = "".join(char for char in decomposed if not unicodedata.combining(char))
+    kept: list[str] = []
+    for char in decomposed:
+        if char in KANA_VOICING_MARKS and kept:
+            # Only the kana recompose: Hangul stays in jamo, so a syllable
+            # half-typed on a Korean keyboard still matches.
+            kept[-1] = unicodedata.normalize("NFC", kept[-1] + char)
+        elif not unicodedata.combining(char):
+            kept.append(char)
+    bare = "".join(kept).translate(HIRAGANA_TO_KATAKANA)
     return " ".join(bare.split()).lower()
 
 
@@ -252,15 +269,29 @@ def compute_search_titles(
             # start mostly repeats the name.
             folded_fs_name = folded_fs_name[-room:]
             value += folded_fs_name + sep
-    aliases = (
-        fold_search_title(title) for title in resolve_alternative_names(metadata)
-    )
-    for title in dict.fromkeys(aliases):
-        if not title or title in (folded_name, folded_fs_name):
-            continue
-        if len(value) + len(title) + len(sep) > SEARCH_TITLES_MAX_LENGTH:
-            continue
-        value += title + sep
+    aliases = [
+        title
+        for title in dict.fromkeys(
+            fold_search_title(title) for title in resolve_alternative_names(metadata)
+        )
+        if title and title not in (folded_name, folded_fs_name)
+    ]
+    if len(value) + sum(len(title) + len(sep) for title in aliases) <= (
+        SEARCH_TITLES_MAX_LENGTH
+    ):
+        return value + "".join(title + sep for title in aliases)
+    # Search matches each word anywhere in the column, so an alias whose words
+    # are all there already can't change what matches. Those go in last, so the
+    # length limit drops them before an alias that adds a word.
+    repeats = []
+    for title in aliases:
+        if all(word in value for word in title.split()):
+            repeats.append(title)
+        elif len(value) + len(title) + len(sep) <= SEARCH_TITLES_MAX_LENGTH:
+            value += title + sep
+    for title in repeats:
+        if len(value) + len(title) + len(sep) <= SEARCH_TITLES_MAX_LENGTH:
+            value += title + sep
     return value
 
 
