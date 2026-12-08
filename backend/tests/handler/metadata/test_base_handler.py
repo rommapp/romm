@@ -167,10 +167,12 @@ class TestFindBestMatchSequels:
             ("Resident Evil Zero", ["Resident Evil"]),
         ],
     )
-    def test_another_installment_is_not_a_match(self, search_term, names):
+    def test_another_installment_is_not_a_match(
+        self, search_term: str, names: list[str]
+    ) -> None:
         assert self.handler.find_best_match(search_term, names) == (None, 0.0)
 
-    def test_the_games_own_installment_wins_among_the_candidates(self):
+    def test_the_games_own_installment_wins_among_the_candidates(self) -> None:
         names = ["Red Dead Redemption 2", "Red Dead Redemption"]
 
         match, score = self.handler.find_best_match("Red Dead Redemption", names)
@@ -194,12 +196,14 @@ class TestFindBestMatchSequels:
             ("DEVIL MAY CRY 2 [2 DISCS]", "Devil May Cry 2"),
         ],
     )
-    def test_the_same_number_written_differently_still_matches(self, search_term, name):
+    def test_the_same_number_written_differently_still_matches(
+        self, search_term: str, name: str
+    ) -> None:
         match, _ = self.handler.find_best_match(search_term, [name])
 
         assert match == name
 
-    def test_a_split_name_is_numbered_by_the_part_it_is_scored_on(self):
+    def test_a_split_name_is_numbered_by_the_part_it_is_scored_on(self) -> None:
         match, _ = self.handler.find_best_match(
             "Undead Nightmare",
             ["Red Dead Redemption 2: Undead Nightmare"],
