@@ -63,7 +63,9 @@ async def test_the_request_carries_the_steam_id_and_the_key(session):
 
     query = _sent_url(session).query
     assert (query["steamids"], query["key"]) == (STEAM_ID, "secret")
-    assert "secret" not in session.request.await_args.args[1]
+    call = session.request.await_args
+    assert call is not None
+    assert "secret" not in call.args[1]
 
 
 async def test_an_unknown_account_has_no_summary(session):

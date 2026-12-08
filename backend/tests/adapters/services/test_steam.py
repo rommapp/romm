@@ -19,6 +19,7 @@ from adapters.services.steam import (
 def _sent_url(session) -> yarl.URL:
     """The URL the HTTP client would put on the wire, `params` included."""
     call = session.request.await_args
+    assert call is not None
     request = httpx2.Request(
         call.args[0], call.args[1], params=call.kwargs.get("params")
     )
@@ -240,7 +241,9 @@ async def test_get_schema_achievements_returns_the_schema_list(session):
     url = _sent_url(session)
     assert url.path == "/ISteamUserStats/GetSchemaForGame/v2/"
     assert url.query["appid"] == "400"
-    assert "key" not in yarl.URL(session.request.await_args.args[1]).query
+    call = session.request.await_args
+    assert call is not None
+    assert "key" not in yarl.URL(call.args[1]).query
 
 
 async def test_get_schema_achievements_is_empty_for_an_app_without_stats(session):
@@ -276,12 +279,10 @@ async def test_web_api_sends_the_key_apart_from_the_url(session):
     with patch("adapters.services.steam.STEAM_API_KEY", "secret"):
         await SteamWebApiService().get_schema_achievements(400)
 
-    assert session.request.await_args.kwargs["params"] == {
-        "appid": "400",
-        "l": "english",
-        "key": "secret",
-    }
-    assert "secret" not in str(session.request.await_args.args[1])
+    call = session.request.await_args
+    assert call is not None
+    assert call.kwargs["params"] == {"appid": "400", "l": "english", "key": "secret"}
+    assert "secret" not in str(call.args[1])
 
 
 async def test_web_api_error_status_degrades_to_no_achievements(session):
