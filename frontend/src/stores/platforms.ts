@@ -1,8 +1,8 @@
-import { uniqBy } from "lodash";
 import { defineStore } from "pinia";
 import type { PlatformSchema } from "@/__generated__";
 import platformApi from "@/services/api/platform";
 import { toError } from "@/utils/toError";
+import { uniqueBy } from "@/utils/uniqueBy";
 
 export type Platform = PlatformSchema;
 
@@ -12,6 +12,7 @@ export default defineStore("platforms", {
     filesystemPlatforms: [] as Platform[],
     filterText: "" as string,
     fetchingPlatforms: false as boolean,
+    platformsRequest: null as Promise<Platform[]> | null,
   }),
 
   getters: {
@@ -31,36 +32,45 @@ export default defineStore("platforms", {
         .sort((a, b) => a.display_name.localeCompare(b.display_name)),
     // Existing database platforms + unscanned folders on disk
     scannablePlatforms: ({ allPlatforms: all, filesystemPlatforms: fs }) =>
-      uniqBy([...all, ...fs], "fs_slug").sort((a, b) =>
+      uniqueBy([...all, ...fs], (p) => p.fs_slug).sort((a, b) =>
         a.display_name.localeCompare(b.display_name),
       ),
   },
 
   actions: {
     _reorder() {
-      this.allPlatforms = uniqBy(this.allPlatforms, "id").sort((a, b) => {
-        return a.display_name.localeCompare(b.display_name);
-      });
+      this.allPlatforms = uniqueBy(this.allPlatforms, (p) => p.id).sort(
+        (a, b) => {
+          return a.display_name.localeCompare(b.display_name);
+        },
+      );
     },
-    fetchPlatforms(): Promise<Platform[]> {
-      if (this.fetchingPlatforms) return Promise.resolve([]);
+    /** Load the platform list, joining a load already running. `force` waits
+     * for that load to settle and starts a new one. */
+    fetchPlatforms({ force = false } = {}): Promise<Platform[]> {
+      if (this.platformsRequest) {
+        if (!force) return this.platformsRequest;
+        return this.platformsRequest
+          .catch(() => {})
+          .then(() => this.fetchPlatforms());
+      }
       this.fetchingPlatforms = true;
 
-      return new Promise((resolve, reject) => {
-        platformApi
-          .getPlatforms()
-          .then(({ data: platforms }) => {
-            this.allPlatforms = platforms;
-            resolve(platforms);
-          })
-          .catch((error) => {
-            console.error(error);
-            reject(toError(error));
-          })
-          .finally(() => {
-            this.fetchingPlatforms = false;
-          });
-      });
+      this.platformsRequest = platformApi
+        .getPlatforms()
+        .then(({ data: platforms }) => {
+          this.allPlatforms = platforms;
+          return platforms;
+        })
+        .catch((error) => {
+          console.error(error);
+          throw toError(error);
+        })
+        .finally(() => {
+          this.fetchingPlatforms = false;
+          this.platformsRequest = null;
+        });
+      return this.platformsRequest;
     },
     fetchFilesystemPlatforms(): Promise<Platform[]> {
       return new Promise((resolve, reject) => {

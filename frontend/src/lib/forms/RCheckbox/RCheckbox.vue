@@ -139,7 +139,7 @@ const resolvedColor = computed<string>(
   () => TONE_MAP[props.color] ?? props.color ?? TONE_MAP.primary,
 );
 // Fill colour for the active box, the current multi-state's tone when
-// multi, else the `color` prop (2-state checked / indeterminate).
+// multi, or else the `color` prop (2-state checked / indeterminate).
 const fillColor = computed<string>(() => {
   const c = currentState.value?.color;
   return isMultiActive.value && c ? (TONE_MAP[c] ?? c) : resolvedColor.value;
@@ -389,7 +389,7 @@ const hasLabel = computed(
 
 /* Hover: border darkens, faint fill, soft currentColor halo around
    the box so the user feels the affordance at a glance (same idiom
-   RBtn / RSwitch use). */
+   RButton / RSwitch use). */
 .r-checkbox:hover:not(.r-checkbox--disabled) .r-checkbox__box {
   border-color: var(--r-color-fg-secondary);
   background: var(--r-color-surface-hover);

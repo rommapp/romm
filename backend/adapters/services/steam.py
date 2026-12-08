@@ -1,12 +1,11 @@
 import json
 from typing import Final
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 from fastapi import HTTPException
 
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from adapters.services.steam_types import (
     SteamAppDetails,
@@ -20,8 +19,6 @@ from adapters.services.steam_types import (
 )
 from config import STEAM_API_KEY
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import RateLimiter
 
 # Undocumented, but the storefront starts returning 429 at roughly 200 requests
@@ -62,8 +59,6 @@ class SteamService:
     async def _request[T](
         self, url: str, tp: type[T], request_timeout: int = 120
     ) -> T | None:
-        aiohttp_session = ctx_aiohttp_session.get()
-
         async def send() -> T | None:
             await _rate_limiter.acquire()
             log.debug(
@@ -71,13 +66,13 @@ class SteamService:
                 url,
                 request_timeout,
             )
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                timeout=ClientTimeout(total=request_timeout),
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
-            body = await res.read()
+            body = res.content
             # A throttled storefront answers 200 with a bare `null`.
             if body.strip() == b"null":
                 return None
@@ -94,7 +89,7 @@ class SteamService:
         except TimeoutError:
             log.debug("Request to URL=%s timed out on every attempt", url)
             return None
-        except aiohttp.ClientResponseError as exc:
+        except httpx2.HTTPStatusError as exc:
             log.error(exc)
             return None
         except json.JSONDecodeError as exc:
@@ -173,30 +168,17 @@ class SteamService:
 
     async def _probe_cdn_asset(self, asset_url: str) -> str | None:
         """Served by the CDN, not the storefront, so the probe skips the limiter."""
-        aiohttp_session = ctx_aiohttp_session.get()
-
         try:
-            res = await aiohttp_session.head(
+            res = await send_request(
+                "HEAD",
                 asset_url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                timeout=ClientTimeout(total=15),
-                # aiohttp defaults HEAD to not following redirects, and the CDN
-                # can answer an asset path with one.
-                allow_redirects=True,
+                request_timeout=15,
             )
-        except (aiohttp.ClientError, TimeoutError) as exc:
+        except (httpx2.HTTPError, TimeoutError) as exc:
             log.debug("Could not probe Steam asset %s: %s", asset_url, exc)
             return None
 
-        return asset_url if res.status == 200 else None
-
-
-async def web_api_key_middleware(
-    req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
-) -> aiohttp.ClientResponse:
-    """Add the key after the URL is logged, so it never reaches the logs."""
-    req.url = req.url.update_query({"key": STEAM_API_KEY or ""})
-    return await handler(req)
+        return asset_url if res.status_code == 200 else None
 
 
 class SteamWebApiService:
@@ -211,21 +193,21 @@ class SteamWebApiService:
     async def _request[T](
         self, url: yarl.URL, tp: type[T], request_timeout: int = 60
     ) -> T | None:
-        aiohttp_session = ctx_aiohttp_session.get()
-
         async def send() -> T | None:
             await _web_api_rate_limiter.acquire()
             log.debug("Steam Web API request: URL=%s", url)
-            res = await aiohttp_session.get(
-                url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(web_api_key_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+            # The key rides in `params`, so the URL logged here and by the
+            # shared client never carries it.
+            res = await send_request(
+                "GET",
+                str(url),
+                request_timeout=request_timeout,
+                params={"key": STEAM_API_KEY or ""},
             )
             res.raise_for_status()
             # The path ends in the method name, then its version.
             return parse_response(
-                tp, await res.read(), source=f"Steam Web API {url.parent.parent.name}"
+                tp, res.content, source=f"Steam Web API {url.parent.parent.name}"
             )
 
         try:
@@ -239,8 +221,16 @@ class SteamWebApiService:
         except TimeoutError:
             log.debug("Request to URL=%s timed out on every attempt", url)
             return None
+        except httpx2.HTTPStatusError as exc:
+            # Only the status, because the exception text carries the keyed URL.
+            log.error(
+                "Steam Web API request to URL=%s failed with status %s",
+                url,
+                exc.response.status_code,
+            )
+            return None
         # A connection failure arrives as the 503 `send_with_retries` raises.
-        except (aiohttp.ClientError, HTTPException) as exc:
+        except HTTPException as exc:
             log.error(exc)
             return None
         # Also a body that is not UTF-8, which `json` raises as a UnicodeDecodeError.

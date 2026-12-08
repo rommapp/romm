@@ -1,6 +1,5 @@
 """Tests for the IGDB metadata handler."""
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -8,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx2
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 
 import config
 from adapters.services.igdb import (
@@ -23,8 +23,8 @@ from adapters.services.igdb_types import (
     GameLocalization,
     GameType,
 )
+from handler.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import igdb_handler
-from handler.metadata.base_handler import PS1_SERIAL_INDEX_KEY
 from handler.metadata.igdb_handler import (
     FAMICOM_IGDB_ID,
     NES_IGDB_ID,
@@ -42,7 +42,7 @@ from handler.metadata.igdb_handler import (
     derive_player_count,
     extract_localized_data,
     extract_metadata_from_igdb_rom,
-    get_igdb_preferred_locale,
+    get_igdb_preferred_locales,
 )
 from handler.redis_handler import as_text, async_cache
 from utils.arcade_platforms import ARCADE_PLATFORMS
@@ -50,6 +50,69 @@ from utils.context import ctx_httpx_client
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 GENESIS_IGDB_ID = 29
+
+
+@pytest.mark.parametrize("slug, version", [("n64", False), ("zx-spectrum", True)])
+async def test_platform_launch_year_targets_platform_or_revision(slug, version):
+    handler = IGDBHandler()
+    with (
+        patch.object(handler, "is_enabled", return_value=True),
+        patch.object(
+            handler.igdb_service,
+            "platform_discovery",
+            new_callable=AsyncMock,
+            return_value={"first_release_year": 1996},
+        ) as lookup,
+    ):
+        assert await handler.get_platform_discovery(slug) == {
+            "first_release_year": 1996
+        }
+    assert lookup.await_args is not None
+    assert lookup.await_args.kwargs == {"version": version}
+
+
+async def test_platform_launch_year_disabled_does_not_contact_igdb():
+    handler = IGDBHandler()
+    with (
+        patch.object(handler, "is_enabled", return_value=False),
+        patch.object(
+            handler.igdb_service, "platform_discovery", new_callable=AsyncMock
+        ) as lookup,
+    ):
+        assert await handler.get_platform_discovery("n64") == {}
+    lookup.assert_not_awaited()
+
+
+async def test_platform_launch_year_failure_does_not_abort_scan():
+    handler = IGDBHandler()
+    with (
+        patch.object(handler, "is_enabled", return_value=True),
+        patch.object(
+            handler.igdb_service,
+            "platform_discovery",
+            new_callable=AsyncMock,
+            side_effect=HTTPException(status_code=503),
+        ),
+    ):
+        assert await handler.get_platform_discovery("n64") == {}
+
+
+async def test_platform_discovery_preserves_logo_transparency():
+    handler = IGDBHandler()
+    with (
+        patch.object(handler, "is_enabled", return_value=True),
+        patch.object(
+            handler.igdb_service,
+            "platform_discovery",
+            new_callable=AsyncMock,
+            return_value={
+                "url_logo": "//images.igdb.com/igdb/image/upload/t_thumb/example.jpg"
+            },
+        ),
+    ):
+        assert await handler.get_platform_discovery("n64") == {
+            "url_logo": "https://images.igdb.com/igdb/image/upload/t_720p/example.png"
+        }
 
 
 def _make_game(
@@ -159,17 +222,48 @@ class TestGetPlatformDuplicateSlugs:
             assert handler.get_platform(slug)["family_slug"] == "interton"
 
 
-class TestGetIGDBPreferredLocale:
+def _locales(regions: list[str], priority: list[str], mode: str) -> list[str]:
+    rom = MagicMock()
+    rom.regions = regions
+    config = MagicMock(SCAN_REGION_PRIORITY=priority, SCAN_REGION_MODE=mode)
+
+    with patch("handler.filesystem.base_handler.cm.get_config", return_value=config):
+        return get_igdb_preferred_locales(rom)
+
+
+class TestGetIGDBPreferredLocales:
     def test_multi_region_rom_respects_user_priority(self):
         """The configured priority wins over filename tag order."""
-        rom = MagicMock()
-        rom.regions = ["Japan", "USA"]
-        config = MagicMock(SCAN_REGION_PRIORITY=["JP", "us"])
+        assert _locales(["Japan", "USA"], ["JP", "us"], "prefer_rom_tags") == ["ja-JP"]
 
-        with patch("handler.metadata.igdb_handler.cm.get_config", return_value=config):
-            locale = get_igdb_preferred_locale(rom)
+    def test_prefer_rom_tags_keeps_the_rom_s_region(self):
+        assert _locales(["Japan"], ["us", "jp"], "prefer_rom_tags") == ["ja-JP"]
 
-        assert locale == "ja-JP"
+    def test_prefer_config_outranks_the_rom_s_region(self):
+        """A Japan-tagged rom keeps the default title when the config lists USA first."""
+        assert _locales(["Japan"], ["us", "jp"], "prefer_config") == []
+
+    def test_prefer_config_falls_back_to_the_rom_s_region(self):
+        """When IGDB has no locale for any config region, the rom's tags decide."""
+        assert _locales(["Japan"], ["br"], "prefer_config") == ["ja-JP"]
+
+    def test_prefer_config_keeps_later_config_regions_as_fallbacks(self):
+        assert _locales(["Japan"], ["eu", "jp", "us"], "prefer_config") == [
+            "EU",
+            "ja-JP",
+        ]
+
+    def test_a_european_country_tag_uses_the_eu_locale(self):
+        assert _locales(["France"], ["jp", "us"], "prefer_rom_tags") == [
+            "EU",
+            "ja-JP",
+        ]
+
+    def test_screenscraper_world_region_uses_the_default(self):
+        assert _locales(["Japan"], ["ss", "jp"], "prefer_config") == []
+
+    def test_untagged_rom_follows_the_config(self):
+        assert _locales([], ["kr", "us"], "prefer_rom_tags") == ["ko-KR"]
 
 
 class TestSearchRomGameTypeFilter:
@@ -786,15 +880,15 @@ class TestSonySerialFilenames:
                 "handler.metadata.igdb_handler.IGDBHandler.is_enabled",
                 return_value=True,
             ),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch("handler.metadata.base_handler.fixture_get") as mock_get,
             patch.object(
                 IGDBHandler, "_search_rom", new_callable=AsyncMock, return_value=None
             ),
         ):
-            mock_hget.return_value = json.dumps({"title": "Gran Turismo"})
+            mock_get.return_value = {"title": "Gran Turismo"}
             result = await handler.get_rom(MagicMock(), "SCUS-94163.bin", PS1_IGDB_ID)
 
-        mock_hget.assert_awaited_once_with(PS1_SERIAL_INDEX_KEY, "SCUS-94163")
+        mock_get.assert_called_once_with(PS1_SERIAL_TABLE, "SCUS-94163")
         assert result.get("name") == "Gran Turismo"
         assert result["igdb_id"] is None
 
@@ -1436,26 +1530,38 @@ def _localized_game() -> Game:
 
 class TestExtractLocalizedData:
     def test_no_locale_keeps_the_default(self):
-        assert extract_localized_data(_localized_game(), None) == (
+        assert extract_localized_data(_localized_game(), []) == (
             "Pocket Monsters",
             "//images.igdb.com/default.jpg",
         )
 
     def test_a_matching_locale_uses_its_name_and_cover(self):
-        assert extract_localized_data(_localized_game(), "ja-JP") == (
+        assert extract_localized_data(_localized_game(), ["ja-JP"]) == (
             "ポケットモンスター",
             "//images.igdb.com/ja.jpg",
         )
 
     def test_a_locale_without_its_own_cover_keeps_the_default_cover(self):
-        assert extract_localized_data(_localized_game(), "EU") == (
+        assert extract_localized_data(_localized_game(), ["EU"]) == (
             "Eu Monsters",
             "//images.igdb.com/default.jpg",
         )
 
     def test_an_unknown_locale_keeps_the_default(self):
-        assert extract_localized_data(_localized_game(), "ko-KR") == (
+        assert extract_localized_data(_localized_game(), ["ko-KR"]) == (
             "Pocket Monsters",
+            "//images.igdb.com/default.jpg",
+        )
+
+    def test_a_missing_locale_falls_through_to_the_next_one(self):
+        assert extract_localized_data(_localized_game(), ["ko-KR", "ja-JP"]) == (
+            "ポケットモンスター",
+            "//images.igdb.com/ja.jpg",
+        )
+
+    def test_the_first_available_locale_wins(self):
+        assert extract_localized_data(_localized_game(), ["EU", "ja-JP"]) == (
+            "Eu Monsters",
             "//images.igdb.com/default.jpg",
         )
 
@@ -1571,7 +1677,7 @@ class TestAlternativeNames:
             ],
         )
 
-        rom = build_igdb_rom(IGDBHandler(), game, None, GENESIS_IGDB_ID)
+        rom = build_igdb_rom(IGDBHandler(), game, [], GENESIS_IGDB_ID)
 
         assert rom["name"] == "Bleach: The 3rd Phantom"
         assert rom["igdb_metadata"]["alternative_names"] == [
@@ -1590,7 +1696,7 @@ class TestAlternativeNames:
             )
         ]
 
-        rom = build_igdb_rom(IGDBHandler(), game, "ja-JP", GENESIS_IGDB_ID)
+        rom = build_igdb_rom(IGDBHandler(), game, ["ja-JP"], GENESIS_IGDB_ID)
 
         assert rom["name"] == "ブリーチ ザ・サード・ファントム"
         assert rom["igdb_metadata"]["alternative_names"] == [

@@ -187,7 +187,7 @@ const onCoverLoad = () => {
   if (activeSrc.value) revealedCoverSrcs.add(activeSrc.value);
   measureNaturalRatio();
 };
-// True ratio once known, else the style ratio as a first guess.
+// True ratio once known, or else the style ratio as a first guess.
 const boxRatio = computed(() => naturalRatio.value ?? art.ratio.value);
 
 const selfHover = useElementHover(() =>

@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 import pytest
 
-from models.firmware import KNOWN_BIOS_FILE, KNOWN_BIOS_KEY, Firmware
+from handler.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE
+from models.firmware import Firmware
 
 NAOMI_BIOS = {"size": 100, "md5": "abc", "sha1": "def", "crc": "123"}
 
@@ -19,9 +20,9 @@ def _verify(platform_slug: str) -> bool:
     )
 
 
-def _known_bios(key: str, field: str) -> str | None:
-    assert key == KNOWN_BIOS_KEY
-    return json.dumps(NAOMI_BIOS) if field == "arcade:naomi.zip" else None
+def _known_bios(table: str, key: str) -> dict[str, object] | None:
+    assert table == KNOWN_BIOS_TABLE
+    return NAOMI_BIOS if key == "arcade:naomi.zip" else None
 
 
 @pytest.mark.parametrize(
@@ -30,12 +31,12 @@ def _known_bios(key: str, field: str) -> str | None:
 def test_an_arcade_platform_verifies_against_the_arcade_bios_list(
     platform_slug: str,
 ):
-    with patch("models.firmware.sync_cache.hget", side_effect=_known_bios):
+    with patch("models.firmware.fixture_get", side_effect=_known_bios):
         assert _verify(platform_slug)
 
 
 def test_a_non_arcade_platform_does_not_borrow_the_arcade_bios_list():
-    with patch("models.firmware.sync_cache.hget", side_effect=_known_bios):
+    with patch("models.firmware.fixture_get", side_effect=_known_bios):
         assert not _verify("snes")
 
 
@@ -49,7 +50,7 @@ def _verify_gb_bios(
 ) -> bool:
     with KNOWN_BIOS_FILE.open() as f:
         dump = json.load(f)["gb:gb_bios.bin"]
-    with patch("models.firmware.sync_cache.hget", return_value=None):
+    with patch("models.firmware.fixture_get", return_value=None):
         return Firmware.verify_file_hashes(
             platform_slug=platform_slug,
             file_name=file_name,

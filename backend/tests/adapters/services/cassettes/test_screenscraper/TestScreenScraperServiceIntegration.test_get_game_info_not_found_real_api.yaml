@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://api.screenscraper.fr/api2/jeuInfos.php?crc=FFFFFFFFFFFFFFFF&systemeid=999999
+      uri: https://api.screenscraper.fr/api2/jeuInfos.php?crc=FFFFFFFFFFFFFFFF&systemeid=999999&devid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&devpassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&output=json&softname=romm&ssid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&sspassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string: "Champ crc, md5 ou sha1 erron\xE9  "

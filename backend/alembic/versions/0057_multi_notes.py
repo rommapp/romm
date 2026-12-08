@@ -10,11 +10,18 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import text
 
+from utils.database import is_mysql_server
+
 # revision identifiers, used by Alembic.
 revision = "0057_multi_notes"
 down_revision = "0056_gamelist_xml"
 branch_labels = None
 depends_on = None
+
+
+def _empty_text_default() -> str | sa.TextClause:
+    # MySQL Server accepts a TEXT default only as an expression.
+    return text("('')") if is_mysql_server(op.get_bind().dialect) else ""
 
 
 def upgrade() -> None:
@@ -66,7 +73,7 @@ def upgrade() -> None:
         "rom_user",
         "note_raw_markdown",
         existing_type=sa.Text(),
-        server_default="",
+        server_default=_empty_text_default(),
         nullable=True,
     )
     op.alter_column(
@@ -112,7 +119,10 @@ def downgrade() -> None:
     with op.batch_alter_table("rom_user", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column(
-                "note_raw_markdown", sa.Text(), nullable=False, server_default=""
+                "note_raw_markdown",
+                sa.Text(),
+                nullable=False,
+                server_default=_empty_text_default(),
             ),
             if_not_exists=True,
         )

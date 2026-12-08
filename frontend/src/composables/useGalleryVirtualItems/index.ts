@@ -135,9 +135,6 @@ interface Options {
   notFoundMessage?: Ref<string> | ComputedRef<string>;
   /** Skeleton row count while loading the first window. */
   skeletonRowCount?: number;
-  /** Result count already known while loading (null when unknown); caps the
-   *  skeleton at that many placeholders. */
-  skeletonTotal?: Ref<number | null> | ComputedRef<number | null>;
   /** Fixed card-art height in px, shared by every card so every row has the
    *  same height. Defaults to the md footprint (158px / (2/3) → 237px). */
   cardHeight?: MaybeRefOrGetter<number>;
@@ -224,6 +221,50 @@ export function assignFlatRowLetters(
   return out;
 }
 
+/** Every letter the items in `[first, last]` cover, in screen order. */
+export function lettersInRange(
+  items: readonly GalleryItem[],
+  first: number,
+  last: number,
+): Set<string> {
+  const set = new Set<string>();
+  for (let i = first; i <= last; i++) {
+    const it = items[i];
+    if (!it) continue;
+    if (it.kind === "letter-header") set.add(it.letter);
+    else if (it.kind === "row") for (const l of it.letters) set.add(l);
+    else if (it.kind === "list-row") set.add(it.letter);
+  }
+  return set;
+}
+
+/** A letter picked in the jump menu, and whether it has reached the screen. */
+export interface LetterPick {
+  letter: string;
+  shown: boolean;
+}
+
+/** Drops a pick once its letter has been on screen and scrolled away. */
+export function settleLetterPick(
+  pick: LetterPick | null,
+  visible: ReadonlySet<string>,
+): LetterPick | null {
+  if (!pick) return null;
+  if (visible.has(pick.letter))
+    return pick.shown ? pick : { ...pick, shown: true };
+  return pick.shown ? null : pick;
+}
+
+/** The picked letter while it is on screen, because a jump often lands on a
+ *  row that starts with the letter before it. */
+export function currentLetterIn(
+  visible: ReadonlySet<string>,
+  pick: LetterPick | null,
+): string {
+  if (pick && visible.has(pick.letter)) return pick.letter;
+  return visible.values().next().value ?? "";
+}
+
 export function useGalleryVirtualItems(opts: Options) {
   const skeletonRows = opts.skeletonRowCount ?? 4;
 
@@ -235,11 +276,6 @@ export function useGalleryVirtualItems(opts: Options) {
     opts.cardHeight != null
       ? toValue(opts.cardHeight)
       : Math.round(REFERENCE_COVER_WIDTH_PX / DEFAULT_COVER_RATIO);
-
-  const cappedSkeletons = (count: number) => {
-    const known = opts.skeletonTotal?.value ?? null;
-    return known === null ? count : Math.min(count, known);
-  };
 
   // Uniform row height (cards share one fixed art height) keeps the scroller
   // exact-offset regardless of how many variable-width cards a row holds.
@@ -347,9 +383,7 @@ export function useGalleryVirtualItems(opts: Options) {
       if (opts.loadingInitial.value && opts.total.value === 0) {
         // Bootstrap phase: placeholder rows give the scroller a shape while
         // metadata is in flight. Enough to fill a typical viewport.
-        const skeletonListRows = cappedSkeletons(
-          Math.max(skeletonRows * 4, 12),
-        );
+        const skeletonListRows = Math.max(skeletonRows * 4, 12);
         for (let i = 0; i < skeletonListRows; i++) {
           items.push({
             kind: "skeleton-list-row",
@@ -357,7 +391,7 @@ export function useGalleryVirtualItems(opts: Options) {
             index: i,
           });
         }
-        if (items.length > 0) return items;
+        return items;
       }
       if (opts.total.value === 0) {
         items.push({
@@ -388,7 +422,7 @@ export function useGalleryVirtualItems(opts: Options) {
     // `total` and `charIndex`.
     if (opts.loadingInitial.value && opts.total.value === 0) {
       const columns = Math.max(1, opts.columns.value);
-      let cards = cappedSkeletons(skeletonRows * columns);
+      let cards = skeletonRows * columns;
       for (let i = 0; cards > 0; i++) {
         const rowCards = Math.min(columns, cards);
         items.push({
