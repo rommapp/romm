@@ -35,6 +35,14 @@ def _service() -> SteamWebApiService:
     return SteamWebApiService()
 
 
+def _sent_url(session) -> yarl.URL:
+    """The URL the HTTP client would put on the wire, `params` included."""
+    call = session.request.await_args
+    assert call is not None
+    request = httpx2.Request(call.args[0], call.args[1], params=call.kwargs["params"])
+    return yarl.URL(str(request.url))
+
+
 async def test_returns_the_player_summary(session):
     player = {
         "steamid": STEAM_ID,
@@ -45,6 +53,17 @@ async def test_returns_the_player_summary(session):
     session.request.return_value = _response({"response": {"players": [player]}})
 
     assert await _service().get_player_summary(STEAM_ID) == player
+
+
+async def test_the_request_carries_the_steam_id_and_the_key(session):
+    session.request.return_value = _response({"response": {"players": []}})
+
+    with patch("adapters.services.steam.STEAM_API_KEY", "secret"):
+        await _service().get_player_summary(STEAM_ID)
+
+    query = _sent_url(session).query
+    assert (query["steamids"], query["key"]) == (STEAM_ID, "secret")
+    assert "secret" not in session.request.await_args.args[1]
 
 
 async def test_an_unknown_account_has_no_summary(session):
@@ -60,9 +79,7 @@ async def test_lists_owned_games(session):
     )
 
     assert await _service().get_owned_games(STEAM_ID) == games
-    call = session.request.await_args
-    assert call is not None
-    url = yarl.URL(call.args[1])
+    url = _sent_url(session)
     assert url.query["include_appinfo"] == "1"
     assert url.query["include_played_free_games"] == "1"
 
@@ -119,9 +136,7 @@ async def test_reads_a_players_achievements(session):
     )
 
     assert await _service().get_player_achievements(STEAM_ID, 220) == unlocks
-    call = session.request.await_args
-    assert call is not None
-    url = yarl.URL(call.args[1])
+    url = _sent_url(session)
     assert (url.query["steamid"], url.query["appid"]) == (STEAM_ID, "220")
 
 

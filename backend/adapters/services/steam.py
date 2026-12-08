@@ -221,12 +221,13 @@ class SteamWebApiService:
             await _web_api_rate_limiter.acquire()
             log.debug("Steam Web API request: URL=%s", url)
             # The key rides in `params`, so the URL logged here and by the
-            # shared client never carries it.
+            # shared client never carries it. `params` replaces the URL's own
+            # query, so that query travels in it too.
             res = await send_request(
                 "GET",
-                str(url),
+                str(url.with_query(None)),
                 request_timeout=request_timeout,
-                params={"key": STEAM_API_KEY or ""},
+                params={**url.query, "key": STEAM_API_KEY or ""},
             )
             res.raise_for_status()
             # The path ends in the method name, then its version.
