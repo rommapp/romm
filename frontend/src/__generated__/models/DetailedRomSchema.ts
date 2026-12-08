@@ -161,7 +161,7 @@ export type DetailedRomSchema = {
      */
     csdb_metadata: (RomCsdbMetadata | null);
     /**
-     * The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     * The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
     /**
