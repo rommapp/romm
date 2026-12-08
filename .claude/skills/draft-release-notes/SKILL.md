@@ -235,10 +235,8 @@ gh release view 5.1.0-beta.1 --json body --jq .body
 
 ## 7. Humanize the prose
 
-Read `.claude/skills/humanizer/SKILL.md` and apply it in embedded mode, rather
-than invoking the skill, since a personal install of the same name would load
-instead. Only the Highlights and callouts written or changed for this tag are in
-scope. Highlights carried over from the previous release on the line stay as
+Invoke `writing:humanizer` and apply it in embedded mode. Only the Highlights
+and callouts written or changed for this tag are in scope. Highlights carried over from the previous release on the line stay as
 they are, so the notes do not churn between prereleases. Bullet lines, tables,
 `## New Contributors` and `**Full Changelog**` are copied, not written, so leave
 them alone. Keep every `#NNNN`, backticked key, `yaml` block, screenshot

@@ -91,6 +91,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   mypy-ok:
+    name: Mypy Pass
     if: always()
     needs: [changes, mypy]
     runs-on: ubuntu-24.04

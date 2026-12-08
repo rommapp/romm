@@ -142,6 +142,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   frontend-ok:
+    name: Frontend Checks Pass
     if: always()
     needs: [changes, test, build, typecheck]
     runs-on: ubuntu-24.04
