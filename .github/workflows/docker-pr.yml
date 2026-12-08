@@ -4,15 +4,6 @@ name: Docker Image Check
 # change to what the image is built from gets built and booted here first.
 on:
   pull_request:
-    paths:
-      - "docker/**"
-      - "backend/**"
-      - "frontend/**"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
-      - .github/workflows/docker-pr.yml
-      - .github/scripts/check_romm_boot.sh
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
@@ -23,7 +14,32 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "docker/**"
+              - "backend/**"
+              - "frontend/**"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+              - ".github/workflows/docker-pr.yml"
+              - ".github/scripts/check_romm_boot.sh"
+
   build-and-boot:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -76,3 +92,14 @@ jobs:
       - name: Dump container logs
         if: failure()
         run: docker logs romm 2>&1 | tail -200 || true
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  docker-ok:
+    if: always()
+    needs: [changes, build-and-boot]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
