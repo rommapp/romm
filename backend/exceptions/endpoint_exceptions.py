@@ -54,6 +54,21 @@ class CollectionAlreadyExistsException(Exception):
         return self.message
 
 
+class CollectionVersionConflictError(Exception):
+    def __init__(self, id: int) -> None:
+        self.message = (
+            "Collection was modified by another request. Reload and try again."
+        )
+        super().__init__(self.message)
+        log.info(f"Stale If-Match for collection with id '{id}'")
+        raise HTTPException(
+            status_code=status.HTTP_412_PRECONDITION_FAILED, detail=self.message
+        )
+
+    def __repr__(self) -> str:
+        return self.message
+
+
 class MusicPlaylistNotFoundException(Exception):
     def __init__(self, id: int) -> None:
         self.message = f"Playlist with id '{id}' not found"

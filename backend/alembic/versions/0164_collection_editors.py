@@ -1,4 +1,4 @@
-"""Add collection_editors table
+"""Add collection_editors table and collections.version
 
 Revision ID: 0164_collection_editors
 Revises: 0163_roms_widen_search_indexes
@@ -8,6 +8,8 @@ Create Date: 2026-12-06 00:00:00.000000
 
 import sqlalchemy as sa
 from alembic import op
+
+from utils.database import has_column
 
 # revision identifiers, used by Alembic.
 revision = "0164_collection_editors"
@@ -49,7 +51,16 @@ def upgrade() -> None:
         unique=False,
         if_not_exists=True,
     )
+    if not has_column(op.get_bind(), "collections", "version"):
+        op.add_column(
+            "collections",
+            sa.Column(
+                "version", sa.Integer(), nullable=False, server_default=sa.text("1")
+            ),
+        )
 
 
 def downgrade() -> None:
+    if has_column(op.get_bind(), "collections", "version"):
+        op.drop_column("collections", "version")
     op.drop_table("collection_editors", if_exists=True)

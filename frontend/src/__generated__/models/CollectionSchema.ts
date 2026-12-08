@@ -41,6 +41,10 @@ export type CollectionSchema = {
     owner_username: string;
     editors?: Array<CollectionEditorSchema>;
     /**
+     * Bumped by each settings change. Send it back in `If-Match` to refuse a stale write.
+     */
+    version?: number;
+    /**
      * The number of roms in the collection.
      */
     readonly rom_count: number;

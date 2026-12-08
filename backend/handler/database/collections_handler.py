@@ -30,6 +30,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from config import FRONTEND_RESOURCES_PATH
 from decorators.database import INJECTED_SESSION, begin_session
+from exceptions.endpoint_exceptions import CollectionVersionConflictError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.rom_filters import RomFilterParams
 from models.collection import (
@@ -81,6 +82,32 @@ class DBCollectionsHandler(DBBaseHandler):
         collection = session.merge(collection)
         session.flush()
         return self._reload(session, collection.id, visibility)
+
+    def _bump_collection(
+        self,
+        session: Session,
+        id: int,
+        data: Mapping[str, Any],
+        *,
+        expected_version: int | None,
+        bump_version: bool = True,
+    ) -> None:
+        """Update the collection row, refusing with 412 if `expected_version` is stale.
+
+        Runs before any member or editor rows change, so the row lock is taken
+        first and a refused write leaves those rows alone.
+        """
+        values = dict(data)
+        if bump_version:
+            values["version"] = Collection.version + 1
+        query = update(Collection).where(Collection.id == id)
+        if expected_version is not None:
+            query = query.where(Collection.version == expected_version)
+        result = session.execute(
+            query.values(**values).execution_options(synchronize_session="evaluate")
+        )
+        if expected_version is not None and affected_rows(result) == 0:
+            raise CollectionVersionConflictError(id)
 
     @begin_session
     def get_collection(
@@ -293,13 +320,22 @@ class DBCollectionsHandler(DBBaseHandler):
         rom_ids: list[int] | None = None,
         *,
         visibility: RomVisibilityFilter,
+        expected_version: int | None = None,
+        bump_version: bool = True,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
-        session.execute(
-            update(Collection)
-            .where(Collection.id == id)
-            .values(**data)
-            .execution_options(synchronize_session="evaluate")
+        """Update a collection's fields and, unless `rom_ids` is None, its members.
+
+        Args:
+            expected_version: Refuse with 412 unless the row is at this version.
+            bump_version: Whether this write counts as a settings change.
+        """
+        self._bump_collection(
+            session,
+            id,
+            data,
+            expected_version=expected_version,
+            bump_version=bump_version,
         )
 
         if rom_ids is not None:
@@ -401,12 +437,20 @@ class DBCollectionsHandler(DBBaseHandler):
         user_ids: Sequence[int],
         *,
         visibility: RomVisibilityFilter,
+        expected_version: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
         """Replace a collection's editors with `user_ids`.
 
-        Also bumps `updated_at`, so `updated_after` syncs see a gained collection.
+        Also bumps `updated_at`, so `updated_after` syncs see a gained collection,
+        and `version`. Refuses with 412 unless the row is at `expected_version`.
         """
+        self._bump_collection(
+            session,
+            id,
+            {"updated_at": datetime.now(timezone.utc)},
+            expected_version=expected_version,
+        )
         session.execute(
             delete(CollectionEditor).where(CollectionEditor.collection_id == id)
         )
@@ -415,12 +459,6 @@ class DBCollectionsHandler(DBBaseHandler):
                 insert(CollectionEditor),
                 [{"collection_id": id, "user_id": uid} for uid in user_ids],
             )
-        session.execute(
-            update(Collection)
-            .where(Collection.id == id)
-            .values(updated_at=datetime.now(timezone.utc))
-            .execution_options(synchronize_session="evaluate")
-        )
         return self._reload(session, id, visibility)
 
     @begin_session

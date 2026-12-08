@@ -624,6 +624,41 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
+def test_the_collection_editors_revision_reverses_and_replays(admin_user: User):
+    migration = _load_migration("0164_collection_editors.py")
+    collection = db_collection_handler.add_collection(
+        Collection(name="Game Night", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
+    )
+
+    with sync_engine.begin() as connection:
+        before = {
+            table: _schema_of(connection, table)
+            for table in ("collections", "collection_editors")
+        }
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("collection_editors")
+            assert not has_column(connection, "collections", "version")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        after = {
+            table: _schema_of(connection, table)
+            for table in ("collections", "collection_editors")
+        }
+        # Rows that predate the column start at version 1.
+        versions = connection.execute(
+            sa.text("SELECT version FROM collections WHERE id = :id"),
+            {"id": collection.id},
+        ).scalar_one()
+
+    assert after == before
+    assert versions == 1
+
+
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
     rom: Rom, admin_user: User
 ):

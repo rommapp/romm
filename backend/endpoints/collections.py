@@ -4,9 +4,9 @@ from datetime import datetime
 from io import BytesIO
 from typing import Annotated, Any, Final, TypeVar
 
-from fastapi import Body, File, Form, HTTPException
+from fastapi import Body, File, Form, Header, HTTPException
 from fastapi import Path as PathVar
-from fastapi import Query, Request, UploadFile, status
+from fastapi import Query, Request, Response, UploadFile, status
 from pydantic import Field, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
@@ -26,6 +26,7 @@ from exceptions.endpoint_exceptions import (
     CollectionAlreadyExistsException,
     CollectionNotFoundInDatabaseException,
     CollectionPermissionError,
+    CollectionVersionConflictError,
 )
 from handler.audit_handler import AuditTarget, changed_fields, record
 from handler.auth.constants import Scope
@@ -192,6 +193,35 @@ def _check_criteria_collection(
         raise CollectionNotFoundInDatabaseException(collection_id)
 
 
+def _parse_if_match(if_match: str | None, collection_id: int) -> int | None:
+    """The collection version an `If-Match` header asks for, or None for no precondition.
+
+    A missing or blank header and `*` set no precondition. A header that names
+    no positive version can never match, so it is refused like a stale one.
+    """
+    if if_match is None:
+        return None
+    value = if_match.strip()
+    if not value or value == "*":
+        return None
+    value = value.removeprefix("W/")
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        value = value[1:-1]
+    if value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value)
+    raise CollectionVersionConflictError(collection_id)
+
+
+def _check_version(collection: Collection, expected_version: int | None) -> None:
+    """Refuse with 412 before any side effect if the caller's copy is stale."""
+    if expected_version is not None and expected_version != collection.version:
+        raise CollectionVersionConflictError(collection.id)
+
+
+def _set_etag(response: Response, collection: Collection) -> None:
+    response.headers["ETag"] = f'"{collection.version}"'
+
+
 def _visible_or_404[C: (Collection, SmartCollection)](
     request: Request, collection: C | None, id: int
 ) -> C:
@@ -261,6 +291,20 @@ NOT_EDITOR_403 = {
     "description": "The collection is public, but the caller neither owns nor edits it."
 }
 NAME_TAKEN_409 = {"description": "The caller already has a collection with this name."}
+STALE_VERSION_412 = {
+    "description": "`If-Match` names a version other than the collection's current one, or is not a valid version."
+}
+IfMatchHeader = Annotated[
+    str | None,
+    Header(
+        alias="If-Match",
+        description=(
+            "The collection `version` (its `ETag`) the change is based on. The"
+            " change is refused with 412 if the collection has moved on. Leave it"
+            " out, or send `*`, to skip the check."
+        ),
+    ),
+]
 SMART_NAME_TAKEN_409 = {
     "description": "The caller already has a smart collection with this name."
 }
@@ -277,6 +321,7 @@ SMART_NAME_TAKEN_409 = {
 )
 async def add_collection(
     request: Request,
+    response: Response,
     is_public: bool | None = None,
     is_favorite: bool | None = None,
     artwork: UploadFile | None = COLLECTION_ARTWORK_FILE,
@@ -338,6 +383,7 @@ async def add_collection(
     _added_collection.path_cover_l = path_cover_l
 
     # Update the collection with the cover path and update database
+    # route-errors: ignore, no expected_version is passed, so this never raises 412.
     created_collection = db_collection_handler.update_collection(
         _added_collection.id,
         {
@@ -345,9 +391,11 @@ async def add_collection(
             "path_cover_l": path_cover_l,
         },
         visibility=get_rom_visibility_filter(request),
+        bump_version=False,
     )
 
     _record_collection(request, AuditAction.COLLECTION_CREATE, created_collection)
+    _set_etag(response, created_collection)
     return CollectionSchema.model_validate(created_collection)
 
 
@@ -532,7 +580,9 @@ def get_smart_collection_identifiers(
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-def get_collection(request: Request, id: CollectionIdPath) -> CollectionSchema:
+def get_collection(
+    request: Request, response: Response, id: CollectionIdPath
+) -> CollectionSchema:
     """Get one of the caller's collections, one they edit, or another user's public collection."""
 
     collection = _visible_or_404(
@@ -543,6 +593,7 @@ def get_collection(request: Request, id: CollectionIdPath) -> CollectionSchema:
         id,
     )
 
+    _set_etag(response, collection)
     return CollectionSchema.model_validate(collection)
 
 
@@ -603,20 +654,23 @@ def get_smart_collection(
         },
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
         status.HTTP_409_CONFLICT: NAME_TAKEN_409,
+        status.HTTP_412_PRECONDITION_FAILED: STALE_VERSION_412,
     },
 )
 async def update_collection(
     request: Request,
+    response: Response,
     id: CollectionIdPath,
+    if_match: IfMatchHeader = None,
     remove_cover: Annotated[
         bool,
         Query(description="Whether to delete the cover and its URL."),
     ] = False,
     is_public: IsPublicUpdateQuery = None,
     artwork: UploadFile | None = COLLECTION_ARTWORK_FILE,
-    rom_ids: str = Form(
-        ...,
-        description="Collection ROM IDs as a JSON array string (e.g. [1,2,3]).",
+    rom_ids: str | None = Form(
+        default=None,
+        description="Collection ROM IDs as a JSON array string (e.g. [1,2,3]). Leave it out to keep the current ROMs.",
     ),
     name: str | None = Form(
         default=None,
@@ -629,11 +683,12 @@ async def update_collection(
     ),
     url_cover: str | None = Form(default=None, description="Updated remote cover URL."),
 ) -> CollectionSchema:
-    """Update a collection the caller owns or edits and replace its roms with `rom_ids`, leaving the roms the caller cannot see as they are. Only the owner may change `is_public`."""
+    """Update a collection the caller owns or edits and replace its roms with `rom_ids`, leaving the roms the caller cannot see as they are. Leaving out `rom_ids` keeps the current roms. Only the owner may change `is_public`."""
     visibility = get_rom_visibility_filter(request)
     collection = _editable_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
+    expected_version = _parse_if_match(if_match, id)
 
     # Sharing stays with the owner; an editor may resend the current value.
     if (
@@ -652,18 +707,23 @@ async def update_collection(
         if namesake and namesake.id != collection.id:
             raise CollectionAlreadyExistsException(name)
 
-    try:
-        parsed_rom_ids = ROM_IDS_ADAPTER.validate_json(rom_ids, strict=True)
-    except PydanticValidationError as e:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid list for rom_ids field in update collection",
-        ) from e
-    # The caller can't add roms hidden from them, nor drop members they can't see.
-    hidden = _hidden_rom_ids(request, parsed_rom_ids)
-    parsed_rom_ids = [
-        rid for rid in parsed_rom_ids if rid not in hidden
-    ] + collection.hidden_rom_ids
+    parsed_rom_ids: list[int] | None = None
+    if rom_ids is not None:
+        try:
+            parsed_rom_ids = ROM_IDS_ADAPTER.validate_json(rom_ids, strict=True)
+        except PydanticValidationError as e:
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid list for rom_ids field in update collection",
+            ) from e
+        # The caller can't add roms hidden from them, nor drop members they can't see.
+        hidden = _hidden_rom_ids(request, parsed_rom_ids)
+        parsed_rom_ids = [
+            rid for rid in parsed_rom_ids if rid not in hidden
+        ] + collection.hidden_rom_ids
+
+    # Before any cover is written, so a stale request leaves the files alone.
+    _check_version(collection, expected_version)
 
     cleaned_data = {
         "name": name if name is not None else collection.name,
@@ -722,7 +782,11 @@ async def update_collection(
                     raise HTTPException(status_code=400, detail=str(e)) from e
 
     updated_collection = db_collection_handler.update_collection(
-        id, cleaned_data, parsed_rom_ids, visibility=visibility
+        id,
+        cleaned_data,
+        parsed_rom_ids,
+        visibility=visibility,
+        expected_version=expected_version,
     )
     changed = changed_fields(
         collection, cleaned_data, ("name", "description", "is_public")
@@ -736,29 +800,34 @@ async def update_collection(
         or changed_fields(collection, cleaned_data, ["url_cover"])
     ):
         changed.append("cover")
-    before_ids, after_ids = set(collection.rom_ids), set(updated_collection.rom_ids)
-    if before_ids != after_ids:
+    # A save that leaves the roms alone is not credited with roms another
+    # request added or removed meanwhile.
+    added_ids: set[int] = set()
+    removed_ids: set[int] = set()
+    if parsed_rom_ids is not None:
+        before_ids = set(collection.rom_ids)
+        after_ids = set(updated_collection.rom_ids)
+        added_ids, removed_ids = after_ids - before_ids, before_ids - after_ids
+    if added_ids or removed_ids:
         refresh_affected_smart_collections(
-            sorted(before_ids ^ after_ids), membership_only=True
+            sorted(added_ids | removed_ids), membership_only=True
         )
-    if changed or before_ids != after_ids:
+    if changed or added_ids or removed_ids:
         _record_collection(
             request,
             AuditAction.COLLECTION_EDIT,
             updated_collection,
             {
                 "changed": changed,
-                "added": len(after_ids - before_ids),
-                "removed": len(before_ids - after_ids),
+                "added": len(added_ids),
+                "removed": len(removed_ids),
             },
         )
         await _emit_collection_updated(
-            id,
-            _audience(updated_collection),
-            after_ids - before_ids,
-            before_ids - after_ids,
+            id, _audience(updated_collection), added_ids, removed_ids
         )
 
+    _set_etag(response, updated_collection)
     return CollectionSchema.model_validate(updated_collection)
 
 
@@ -769,29 +838,45 @@ async def update_collection(
     responses={
         status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
+        status.HTTP_412_PRECONDITION_FAILED: STALE_VERSION_412,
     },
 )
 async def update_collection_visibility(
     request: Request,
+    response: Response,
     id: CollectionIdPath,
     is_public: Annotated[
         bool,
         Body(embed=True),
     ],
+    if_match: IfMatchHeader = None,
 ) -> CollectionSchema:
     """Share or unshare a collection (owner only), leaving its games and cover."""
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
     )
-    was_public = collection.is_public
+    expected_version = _parse_if_match(if_match, id)
+    # Even an unchanged value is refused when stale, so the caller reloads.
+    _check_version(collection, expected_version)
+    visibility = get_rom_visibility_filter(request)
+
+    if collection.is_public == is_public:
+        unchanged = db_collection_handler.get_collection(id, visibility=visibility)
+        if unchanged is None:
+            raise CollectionNotFoundInDatabaseException(id)
+        _set_etag(response, unchanged)
+        return CollectionSchema.model_validate(unchanged)
 
     updated_collection = db_collection_handler.update_collection(
-        id, {"is_public": is_public}, visibility=get_rom_visibility_filter(request)
+        id,
+        {"is_public": is_public},
+        visibility=visibility,
+        expected_version=expected_version,
     )
-    if was_public != is_public:
-        refresh_scoped_smart_collections(id)
-        await _emit_collection_updated(id, _audience(updated_collection))
+    refresh_scoped_smart_collections(id)
+    await _emit_collection_updated(id, _audience(updated_collection))
 
+    _set_etag(response, updated_collection)
     return CollectionSchema.model_validate(updated_collection)
 
 
@@ -819,12 +904,15 @@ class CollectionEditorsPayload(BaseModel):
         },
         status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
+        status.HTTP_412_PRECONDITION_FAILED: STALE_VERSION_412,
     },
 )
 async def update_collection_editors(
     request: Request,
+    response: Response,
     id: CollectionIdPath,
     payload: CollectionEditorsPayload,
+    if_match: IfMatchHeader = None,
 ) -> CollectionSchema:
     """Replace the accounts that may edit a collection (owner only)."""
     collection = _owned_or_error(
@@ -834,6 +922,8 @@ async def update_collection_editors(
         ),
         id,
     )
+
+    expected_version = _parse_if_match(if_match, id)
 
     if collection.is_favorite:
         raise HTTPException(
@@ -853,11 +943,17 @@ async def update_collection_editors(
                 detail="Some users can't be editors",
             )
 
+    # Even an unchanged list is refused when stale, so the caller reloads.
+    _check_version(collection, expected_version)
     if before == user_ids:
+        _set_etag(response, collection)
         return CollectionSchema.model_validate(collection)
 
     updated_collection = db_collection_handler.set_collection_editors(
-        id, sorted(user_ids), visibility=get_rom_visibility_filter(request)
+        id,
+        sorted(user_ids),
+        visibility=get_rom_visibility_filter(request),
+        expected_version=expected_version,
     )
     # Smart collections scoped to this one depend on who can see it.
     refresh_scoped_smart_collections(id)
@@ -876,6 +972,7 @@ async def update_collection_editors(
         id, [*_audience(updated_collection), *(before - user_ids)]
     )
 
+    _set_etag(response, updated_collection)
     return CollectionSchema.model_validate(updated_collection)
 
 
@@ -906,7 +1003,8 @@ async def add_roms_to_collection(
         id, rom_ids, visibility=visibility
     )
     refresh_affected_smart_collections(rom_ids, membership_only=True)
-    if added := sorted(set(updated_collection.rom_ids) - before):
+    # Only the roms this request asked for, not ones another request added.
+    if added := sorted((set(updated_collection.rom_ids) - before) & set(rom_ids)):
         _record_collection(
             request,
             AuditAction.COLLECTION_ADD_ROMS,
@@ -945,7 +1043,8 @@ async def remove_roms_from_collection(
         id, rom_ids, visibility=visibility
     )
     refresh_affected_smart_collections(rom_ids, membership_only=True)
-    if removed := sorted(before - set(updated_collection.rom_ids)):
+    # Only the roms this request asked for, not ones another request removed.
+    if removed := sorted((before - set(updated_collection.rom_ids)) & set(rom_ids)):
         _record_collection(
             request,
             AuditAction.COLLECTION_REMOVE_ROMS,

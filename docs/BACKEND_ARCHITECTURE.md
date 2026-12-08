@@ -599,7 +599,7 @@ Sent to the user's own `user:{id}` room: `notifications:new` when one is stored,
 
 Editors can see the collection even when it is private, add and remove ROMs, replace the ROM list through `PUT /api/collections/{id}`, and change its name, description and cover. Only the owner can share it, change its editors (`PUT /api/collections/{id}/editors`) or delete it. Edit rights are read on every request, so a change applies at once.
 
-### Collections (`/ws`)
+`PUT /api/collections/{id}` replaces the ROMs only when `rom_ids` is sent; leaving it out saves the details and keeps the current ROMs, including ones another editor added meanwhile. Each collection carries a `version`, returned as the `ETag` of `POST /api/collections`, `GET /api/collections/{id}` and the three `PUT` routes. `PUT /api/collections/{id}`, `/visibility` and `/editors` bump it on a real change and accept `If-Match`: a stale or malformed version is refused with `412 Precondition Failed` before anything is written, while a missing header or `*` skips the check. `POST` and `DELETE /api/collections/{id}/roms` leave the version alone, so live ROM adds never conflict with a settings save, and their audit entry and event name only the ROMs that request asked for.
 
 Sent to the `user:{id}` rooms of the owner, each editor, and any editor just
 removed. ROM ids hidden from a recipient are left out of their copy:

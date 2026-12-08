@@ -54,6 +54,8 @@ class CollectionSchema(BaseCollectionSchema):
     user_id: int
     owner_username: str
     editors: list[CollectionEditorSchema] = []
+    version: int = 1
+    """Bumped by each settings change. Send it back in `If-Match` to refuse a stale write."""
 
     @classmethod
     def for_user(

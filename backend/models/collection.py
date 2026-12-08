@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import AfterValidator
-from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from config import FRONTEND_RESOURCES_PATH
@@ -58,6 +58,11 @@ class Collection(BaseModel):
     path_cover_s: Mapped[str | None] = mapped_column(Text, default="")
     url_cover: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL of cover pulled from metadata providers"
+    )
+    # Bumped by each settings write, for If-Match checks. ROM adds and removes
+    # leave it alone so they never conflict with a settings save.
+    version: Mapped[int] = mapped_column(
+        nullable=False, default=1, server_default=text("1")
     )
 
     roms: Mapped[list["Rom"]] = relationship(
