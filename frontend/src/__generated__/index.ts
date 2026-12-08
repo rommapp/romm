@@ -227,6 +227,7 @@ export type { PlaySessionIngestResult } from './models/PlaySessionIngestResult';
 export type { PlaySessionSchema } from './models/PlaySessionSchema';
 export type { PouetCredit } from './models/PouetCredit';
 export type { RAGameRomAchievement } from './models/RAGameRomAchievement';
+export type { RALoginPayload } from './models/RALoginPayload';
 export type { RAProgression } from './models/RAProgression';
 export type { RAUserGameProgression } from './models/RAUserGameProgression';
 export type { RecommendedRomSchema } from './models/RecommendedRomSchema';
