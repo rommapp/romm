@@ -41,9 +41,8 @@ from handler.auth.constants import (
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.email_handler import EmailError, send_email
 from handler.redis_handler import async_cache, redis_client, sync_cache
-from logger.formatter import CYAN
+from logger.formatter import CYAN, STDOUT_ONLY
 from logger.formatter import highlight as hl
-from logger.log_stream_handler import STDOUT_ONLY
 from logger.logger import log
 from utils.urls import get_public_base_url
 

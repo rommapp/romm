@@ -359,6 +359,8 @@ _FILTER_VALUES_BATCH_SIZE = 5000
 # refuses a statement with more than 65535.
 _ROM_USER_WRITE_BATCH_SIZE = 1000
 
+_ROM_FILES_PAGE_SIZE = 2000
+
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
 
@@ -694,8 +696,14 @@ def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySor
         if rom_user_column is not None:
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
     if order_by in ROM_METADATA_ORDER_COLUMNS:
+        column = ROM_METADATA_ORDER_COLUMNS[order_by]
+        # The player count has no unset flag, so putting its NULLs last needs a
+        # sort that its index cannot serve.
         return _GallerySortKey(
-            ROM_METADATA_ORDER_COLUMNS[order_by], "rom", nullable=True
+            column,
+            "rom",
+            nullable=column.key in SORTABLE_NULLABLE_ROM_COLUMNS
+            or column is Rom.generated_player_count,
         )
     if rom_column is None:
         metadata_column = _mapped_sort_column(RomMetadata, order_by)
@@ -3330,18 +3338,29 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> list[RomFile]:
         """Fetch a ROM's files on demand, with the `RomFile.rom` backref loaded."""
-        return list(
-            session.scalars(
-                select(RomFile)
-                .filter_by(rom_id=rom_id)
-                .options(
-                    joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
-                    selectinload(RomFile.track_meta),
+        # Read in pages by id, because one fetch buffers every raw row beside its
+        # ORM object and doubles peak memory for a folder of thousands of files.
+        files: list[RomFile] = []
+        last_id = 0
+        while True:
+            page = (
+                session.scalars(
+                    select(RomFile)
+                    .filter(RomFile.rom_id == rom_id, RomFile.id > last_id)
+                    .order_by(RomFile.id)
+                    .limit(_ROM_FILES_PAGE_SIZE)
+                    .options(
+                        joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
+                        selectinload(RomFile.track_meta),
+                    )
                 )
+                .unique()
+                .all()
             )
-            .unique()
-            .all()
-        )
+            files.extend(page)
+            if len(page) < _ROM_FILES_PAGE_SIZE:
+                return files
+            last_id = page[-1].id
 
     @begin_session
     def update_rom_file(

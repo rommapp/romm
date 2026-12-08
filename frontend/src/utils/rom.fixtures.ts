@@ -20,7 +20,7 @@ export function romMetadataFixture(
     developers: [],
     game_modes: [],
     age_ratings: [],
-    player_count: "",
+    player_count: null,
     first_release_date: null,
     average_rating: null,
     ...overrides,

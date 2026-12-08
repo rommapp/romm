@@ -17,8 +17,8 @@
 //                                then refetch platforms to reconcile counts.
 //   * `scan:done_ko`:           scan errored; flip `scanning` off.
 //
-// Both reach every connected user, so only the tab that started the scan
-// toasts its end. Whoever else it concerns gets a notification.
+// Only the tab that started the scan toasts its end; other affected users
+// get a notification.
 //
 // Events alone can't tell a tab that loads mid-scan what's going on, so
 // install also reconciles against the running RQ job; see
@@ -30,7 +30,7 @@
 import { useDebounceFn } from "@vueuse/core";
 import type { Emitter } from "mitt";
 import { inject, watch } from "vue";
-import type { ScanStats, ScanTaskStatusResponse } from "@/__generated__";
+import type { ScanTaskStatusResponse } from "@/__generated__";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import platformApi from "@/services/api/platform";
 import taskApi from "@/services/api/task";
@@ -39,7 +39,10 @@ import storeCollections from "@/stores/collections";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
-import storeScanning, { type ScanningPlatform } from "@/stores/scanning";
+import storeScanning, {
+  type ScanningPlatform,
+  type ScanStatsEvent,
+} from "@/stores/scanning";
 import type { Events } from "@/types/emitter";
 
 /** `scan:scanning_rom` payload; `is_new` marks a ROM this scan added. */
@@ -185,12 +188,12 @@ export function installScanLifecycle() {
   // changes, so a scan over a settled library can go a long while emitting
   // nothing else. Flipping `scanning` here is what lets a tab that missed the
   // start of the scan catch up on the next tick.
-  useSocketEvent<ScanStats>("scan:update_stats", (stats) => {
+  useSocketEvent<ScanStatsEvent>("scan:update_stats", (stats) => {
     scanningStore.setScanning(true);
     scanningStore.setScanStats(stats);
   });
 
-  useSocketEvent<ScanStats>("scan:done", (stats) => {
+  useSocketEvent<ScanStatsEvent>("scan:done", (stats) => {
     markScanEnded();
     // Apply the last ROM batch now, or its count bumps would land on the
     // platforms refetched below.

@@ -569,7 +569,7 @@ async def test_a_file_rom_converto_did_not_recognize_is_not_sent_again(
     read_infos = mocker.patch.object(
         rom_converto_service,
         "read_infos",
-        AsyncMock(side_effect=lambda paths: dict.fromkeys(paths)),
+        AsyncMock(side_effect=lambda paths, firmware_dir=None: dict.fromkeys(paths)),
     )
 
     first = await refresh_rom_files(rom)
@@ -603,7 +603,7 @@ async def test_a_fresh_rom_converto_id_is_reconciled(
         rom_converto_service,
         "read_infos",
         AsyncMock(
-            side_effect=lambda paths: {
+            side_effect=lambda paths, firmware_dir=None: {
                 p: RomConvertoInfo(title_id="SLUS-00002", title_version=None)
                 for p in paths
             }

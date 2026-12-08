@@ -4,7 +4,7 @@ import pytest
 
 from endpoints.sockets import logs
 from handler.database import db_user_handler
-from handler.socket_handler import AUTHENTICATED_ROOM, socket_handler
+from handler.socket_handler import socket_handler
 from models.user import Role
 from utils import auth as auth_utils
 
@@ -38,10 +38,7 @@ async def test_ties_the_socket_to_its_login_session(mocker, user, enter_room, bi
 
     await logs.connect("sid-1", {})
 
-    assert [c.args for c in enter_room.await_args_list] == [
-        ("sid-1", "user:3"),
-        ("sid-1", AUTHENTICATED_ROOM),
-    ]
+    enter_room.assert_awaited_once_with("sid-1", "user:3")
     bind.assert_awaited_once_with("sid-1", "s1")
 
 

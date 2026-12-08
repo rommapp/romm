@@ -17,8 +17,6 @@ if TYPE_CHECKING:
 # Where a socket's own session records the login session that opened it.
 LOGIN_SESSION_ID_KEY: Final = "login_session_id"
 DEVICES_NAMESPACE: Final = "/devices"
-# Every signed-in socket joins it, so scan events never reach anonymous sockets.
-AUTHENTICATED_ROOM: Final = "authenticated"
 
 
 def client_token_sockets_key(token_id: int) -> str:

@@ -929,6 +929,16 @@ class TestScanFileLoaders:
         assert len(files) == 2
         assert all("track_meta" not in sa_inspect(f).unloaded for f in files)
 
+    def test_rom_files_for_rom_id_reads_every_page(
+        self, multi_file_rom: Rom, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr("handler.database.roms_handler._ROM_FILES_PAGE_SIZE", 1)
+
+        files = db_rom_handler.rom_files_for_rom_id(multi_file_rom.id)
+
+        assert sorted(f.file_name for f in files) == ["disc1.bin", "disc2.bin"]
+        assert all(f.rom.full_path == multi_file_rom.full_path for f in files)
+
 
 class TestSyncRomFilesWithReusedRows:
     def test_rows_handed_back_are_a_noop(self, rom: Rom):
