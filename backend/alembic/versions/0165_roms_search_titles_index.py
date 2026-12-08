@@ -1,7 +1,7 @@
 """Search every length of term through one narrow index on the titles
 
-Revision ID: 0164_roms_search_titles_index
-Revises: 0163_roms_widen_search_indexes
+Revision ID: 0165_roms_search_titles_index
+Revises: 0164_player_count_unset
 Create Date: 2026-12-06 00:00:00.000000
 
 """
@@ -26,8 +26,8 @@ from utils.database import (
 from utils.roms_columns import restore_generated_indexes, search_titles_is_text
 
 # revision identifiers, used by Alembic.
-revision = "0164_roms_search_titles_index"
-down_revision = "0163_roms_widen_search_indexes"
+revision = "0165_roms_search_titles_index"
+down_revision = "0164_player_count_unset"
 branch_labels = None
 depends_on = None
 

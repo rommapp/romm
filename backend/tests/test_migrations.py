@@ -39,6 +39,7 @@ from utils.database import (
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
+    column_collation,
     exact_collation,
     full_path_digest_sql,
     has_column,
@@ -271,7 +272,9 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "states"),
         ("0161_save_channels.py", "screenshots"),
         ("0161_save_channels.py", "rom_files"),
-        ("0164_roms_search_titles_index.py", "roms"),
+        ("0164_player_count_unset.py", "roms"),
+        ("0164_player_count_unset.py", "roms_facets"),
+        ("0165_roms_search_titles_index.py", "roms"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -530,8 +533,8 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
             migration.upgrade()
             assert None not in titles(connection).values()
 
-            # 0146 fills titles without the filename, which 0164 adds.
-            _load_migration("0164_roms_search_titles_index.py").upgrade()
+            # 0146 fills titles without the filename, which 0165 adds.
+            _load_migration("0165_roms_search_titles_index.py").upgrade()
             assert titles(connection) == expected
 
         assert _schema_of(connection, "roms") == before
@@ -543,8 +546,8 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
 def test_the_search_titles_index_revision_reverses_replays_and_refills(
     platform: Platform,
 ):
-    """0164 brings FULLTEXT back on downgrade, and refills every row on upgrade."""
-    migration = _load_migration("0164_roms_search_titles_index.py")
+    """0165 brings FULLTEXT back on downgrade, and refills every row on upgrade."""
+    migration = _load_migration("0165_roms_search_titles_index.py")
     rom = make_rom(
         platform,
         "Final Fantasy VII",
@@ -670,6 +673,58 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
+def test_the_save_channels_revision_links_under_another_default_collation():
+    """Channel tables created under another server default still link to devices and channels."""
+    migration = _load_migration("0161_save_channels.py")
+
+    with sync_engine.begin() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL foreign keys ignore collation")
+        device_collation = column_collation(connection, "devices", "id")
+        default = connection.execute(
+            sa.text(
+                "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA "
+                "WHERE SCHEMA_NAME = DATABASE()"
+            )
+        ).scalar_one()
+        other = (
+            "utf8mb4_unicode_ci"
+            if device_collation == "utf8mb4_general_ci"
+            else "utf8mb4_general_ci"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
+            try:
+                migration.upgrade()
+                snapshot_collation = column_collation(
+                    connection, "snapshots", "origin_device_id"
+                )
+                sync_collation = column_collation(
+                    connection, "device_channel_sync", "device_id"
+                )
+                # A native UUID column has no collation, so the set holds only None.
+                channel_collations = {
+                    column_collation(connection, table, column)
+                    for table, column in (
+                        ("channels", "id"),
+                        ("snapshots", "channel_id"),
+                        ("device_channel_sync", "channel_id"),
+                        ("saves", "channel_id"),
+                        ("states", "channel_id"),
+                    )
+                }
+            finally:
+                connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
+                # Rebuild the tables under the default the rest of the suite expects.
+                migration.downgrade()
+                migration.upgrade()
+
+    assert snapshot_collation == device_collation
+    assert sync_collation == device_collation
+    assert len(channel_collations) == 1
+
+
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
     rom: Rom, admin_user: User
 ):
@@ -764,6 +819,44 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
     )
     with sync_engine.connect() as connection:
         assert ages(connection, "roms_facets", "rom_id")[unrated.id] == 7
+
+
+def test_the_player_count_revision_reverses_and_replays(platform: Platform):
+    """0164 leaves the player count NULL when no provider reports one, on `roms` and `roms_facets`."""
+    migration = _load_migration("0164_player_count_unset.py")
+    unrated = make_rom(platform, "Unrated")
+    duo = make_rom(
+        platform,
+        "Duo",
+        igdb_metadata={"player_count": "1"},
+        gamelist_metadata={"player_count": "2"},
+    )
+
+    def counts(
+        connection: sa.Connection, table: str, key: str
+    ) -> dict[int, str | None]:
+        column = "generated_player_count" if table == "roms" else "player_count"
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, {column} FROM {table} WHERE {key} IN (:a, :b)"
+            ),  # nosec B608
+            {"a": unrated.id, "b": duo.id},
+        )
+        return dict(rows.all())
+
+    with sync_engine.begin() as connection:
+        before = _roms_schema(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert counts(connection, "roms", "id") == {unrated.id: "1", duo.id: "2"}
+            assert counts(connection, "roms_facets", "rom_id")[unrated.id] == "1"
+
+            migration.upgrade()
+            migration.upgrade()
+
+        for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
+            assert counts(connection, table, key) == {unrated.id: None, duo.id: "2"}
+        assert _roms_schema(connection) == before
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:

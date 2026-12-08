@@ -761,7 +761,7 @@ class RomMetadata(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     first_release_date: Mapped[int | None] = mapped_column(BigInteger(), default=None)
     average_rating: Mapped[float | None] = mapped_column(default=None)
     # Votes behind `average_rating`; zero where no provider reported one.
@@ -814,7 +814,7 @@ class RomFacets(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
@@ -899,6 +899,21 @@ class RomDeletionTarget(NamedTuple):
 def rom_fs_resources_path(platform_id: int, id: int) -> str:
     """Resources subfolder a rom's artwork and documents are written to."""
     return f"roms/{platform_id}/{id}"
+
+
+# Steam names an icon by a content hash, or by a developer-chosen file name.
+_STEAM_ICON_FILENAME = re.compile(r"[\w-]+\.(?:jpe?g|png|gif)", re.IGNORECASE)
+
+
+def steam_achievement_icon_path(
+    platform_id: int, rom_id: int, icon_file: object
+) -> str | None:
+    """Where a Steam achievement icon is stored, or None for an unusable name."""
+    if not isinstance(icon_file, str) or not _STEAM_ICON_FILENAME.fullmatch(icon_file):
+        return None
+    return (
+        f"{rom_fs_resources_path(platform_id, rom_id)}/steam/achievements/{icon_file}"
+    )
 
 
 _ROM_RESOURCE_URL_ID = re.compile(
@@ -1498,6 +1513,30 @@ class Rom(BaseModel):
             )
         ]
         return {**self.ra_metadata, "achievements": achievements}
+
+    @cached_property
+    def merged_steam_metadata(self) -> dict[str, Any] | None:
+        if not self.steam_metadata:
+            return self.steam_metadata
+        # `raw_steam_metadata` stores any JSON object, so the shape is not given.
+        stored = self.steam_metadata.get("achievements")
+        if not isinstance(stored, list):
+            return self.steam_metadata
+
+        def resource_url(icon_file: object) -> str | None:
+            path = steam_achievement_icon_path(self.platform_id, self.id, icon_file)
+            return f"{FRONTEND_RESOURCES_PATH}/{path}" if path else None
+
+        achievements = [
+            {
+                **achievement,
+                "icon_path": resource_url(achievement.get("icon_file")),
+                "icon_gray_path": resource_url(achievement.get("icon_gray_file")),
+            }
+            for achievement in stored
+            if isinstance(achievement, Mapping)
+        ]
+        return {**self.steam_metadata, "achievements": achievements}
 
     # Used only during scan process
     @property

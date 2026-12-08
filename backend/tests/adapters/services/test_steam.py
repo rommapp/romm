@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
+import yarl
 from fastapi import HTTPException, status
 from tests.adapters.services.scripted_server import status_error
 
@@ -11,6 +12,7 @@ from adapters.services.steam import (
     STEAM_HEADER_IMAGE_URL,
     STEAM_LIBRARY_CAPSULE_URL,
     SteamService,
+    SteamWebApiService,
 )
 
 
@@ -203,3 +205,89 @@ async def test_header_image_url_is_none_when_missing(session):
     session.request.return_value = MagicMock(status_code=http.HTTPStatus.NOT_FOUND)
 
     assert await SteamService().get_header_image_url(400) is None
+
+
+async def test_get_schema_achievements_returns_the_schema_list(session):
+    achievement = {
+        "name": "PORTAL_GET_PORTALGUNS",
+        "defaultvalue": 0,
+        "displayName": "Lab Rat",
+        "hidden": 0,
+        "description": "Maintain a portal",
+        "icon": "https://cdn.example/apps/400/a.jpg",
+        "icongray": "https://cdn.example/apps/400/b.jpg",
+    }
+    session.request.return_value = _response(
+        {
+            "game": {
+                "gameName": "Portal",
+                "gameVersion": "4",
+                "availableGameStats": {"achievements": [achievement]},
+            }
+        }
+    )
+
+    assert await SteamWebApiService().get_schema_achievements(400) == [achievement]
+    url = yarl.URL(session.request.await_args.args[1])
+    assert url.path == "/ISteamUserStats/GetSchemaForGame/v2/"
+    assert url.query["appid"] == "400"
+    assert "key" not in url.query
+
+
+async def test_get_schema_achievements_is_empty_for_an_app_without_stats(session):
+    session.request.return_value = _response({"game": {}})
+
+    assert await SteamWebApiService().get_schema_achievements(400) == []
+
+
+async def test_get_global_achievement_percentages(session):
+    entries = [{"name": "PORTAL_GET_PORTALGUNS", "percent": "80.9"}]
+    session.request.return_value = _response(
+        {"achievementpercentages": {"achievements": entries}}
+    )
+
+    assert await SteamWebApiService().get_global_achievement_percentages(400) == entries
+    url = yarl.URL(session.request.await_args.args[1])
+    assert url.query["gameid"] == "400"
+
+
+async def test_web_api_response_source_names_the_method(session):
+    session.request.return_value = _response({"game": {}})
+
+    with patch("adapters.services.steam.parse_response", return_value=None) as parse:
+        await SteamWebApiService().get_schema_achievements(400)
+
+    assert parse.call_args.kwargs["source"] == "Steam Web API GetSchemaForGame"
+
+
+async def test_web_api_sends_the_key_apart_from_the_url(session):
+    """The key rides in `params`, so the URL that gets logged never carries it."""
+    session.request.return_value = _response({"game": {}})
+
+    with patch("adapters.services.steam.STEAM_API_KEY", "secret"):
+        await SteamWebApiService().get_schema_achievements(400)
+
+    assert session.request.await_args.kwargs["params"] == {"key": "secret"}
+    assert "secret" not in str(session.request.await_args.args[1])
+
+
+async def test_web_api_error_status_degrades_to_no_achievements(session):
+    """A rejected key or a game without stats must not abort the scan."""
+    session.request.side_effect = status_error(http.HTTPStatus.FORBIDDEN)
+
+    assert await SteamWebApiService().get_schema_achievements(400) == []
+    assert session.request.await_count == 1
+
+
+async def test_web_api_truncated_body_degrades_to_no_achievements(session):
+    session.request.side_effect = httpx2.ReadError("payload not completed")
+
+    assert await SteamWebApiService().get_schema_achievements(400) == []
+
+
+async def test_web_api_connection_failure_degrades_to_no_achievements(session):
+    """An optional extra must not fail the storefront match it enriches."""
+    session.request.side_effect = httpx2.ConnectError("refused")
+
+    assert await SteamWebApiService().get_schema_achievements(400) == []
+    assert await SteamWebApiService().get_global_achievement_percentages(400) == []

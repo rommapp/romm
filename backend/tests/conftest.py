@@ -63,7 +63,8 @@ from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.user import Role, User
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
-from utils.database import get_db_url
+from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
+from utils.database import get_db_url, is_mysql_server
 
 engine = create_engine(get_db_url(), pool_pre_ping=True)
 session = sessionmaker(bind=engine, expire_on_commit=False)
@@ -487,6 +488,16 @@ def executed_statements() -> Iterator[list[str]]:
     """Every statement the sync engine runs while the fixture is active."""
     with _capture_statements(sync_engine) as statements:
         yield statements
+
+
+@pytest.fixture
+def xfail_on_mysql_fulltext_trigger_bug(request: pytest.FixtureRequest) -> None:
+    """Expect a failure on MySQL 8.4+, which drops the FULLTEXT update of a `roms` row
+    when an AFTER UPDATE trigger ignores a duplicate key."""
+    if is_mysql_server(sync_engine.dialect):
+        request.applymarker(
+            pytest.mark.xfail(reason="MySQL 8.4+ FULLTEXT trigger bug", strict=False)
+        )
 
 
 _VCR_REDACTED = "x" * 30

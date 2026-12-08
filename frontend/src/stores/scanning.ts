@@ -3,6 +3,9 @@ import type { ScanStats } from "@/__generated__";
 import type { SimpleRom } from "@/stores/roms";
 import type { Platform } from "./platforms";
 
+/** Scan counts as the socket sends them: null for a user with hidden entries. */
+export type ScanStatsEvent = { [K in keyof ScanStats]: ScanStats[K] | null };
+
 export interface ScanningPlatform extends Pick<
   Platform,
   "id" | "name" | "display_name" | "slug" | "fs_slug" | "is_identified"
@@ -18,7 +21,7 @@ export default defineStore("scanning", {
     /** Whether the running scan was started from this tab, which toasts its end. */
     startedInThisTab: false,
     scanningPlatforms: [] as ScanningPlatform[],
-    scanStats: {} as ScanStats,
+    scanStats: {} as ScanStatsEvent,
   }),
 
   actions: {
@@ -26,7 +29,7 @@ export default defineStore("scanning", {
       this.scanning = scanning;
       if (!scanning) this.startedInThisTab = false;
     },
-    setScanStats(stats: ScanStats) {
+    setScanStats(stats: ScanStatsEvent) {
       this.scanStats = stats;
     },
     reset() {

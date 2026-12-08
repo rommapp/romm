@@ -7,6 +7,7 @@ from typing import Any, Final, NotRequired, TypedDict, get_type_hints
 
 from fastapi import Request
 from pydantic import (
+    AliasChoices,
     ConfigDict,
     Field,
     ValidationInfo,
@@ -369,7 +370,7 @@ class RomMetadataSchema(BaseModel):
     developers: list[str]
     game_modes: list[str]
     age_ratings: list[str]
-    player_count: str
+    player_count: str | None
     first_release_date: int | None
     """The first release date, as a Unix timestamp in milliseconds."""
     average_rating: float | None
@@ -484,8 +485,10 @@ class RomSchema(BaseModel):
     """The raw Pouët metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     csdb_metadata: RomCsdbMetadata | None
     """The raw CSDb metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
-    steam_metadata: RomSteamMetadata | None
-    """The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    steam_metadata: RomSteamMetadata | None = Field(
+        validation_alias=AliasChoices("merged_steam_metadata", "steam_metadata")
+    )
+    """The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None

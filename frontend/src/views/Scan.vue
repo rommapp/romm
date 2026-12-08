@@ -31,6 +31,7 @@ import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ScanHashMatcherSwitches from "@/components/Scan/ScanHashMatcherSwitches.vue";
 import ScanInfoDialog from "@/components/Scan/ScanInfoDialog.vue";
+import ScanLiveCounters from "@/components/Scan/ScanLiveCounters.vue";
 import ScanPlatform from "@/components/Scan/ScanPlatform.vue";
 import ScanProviderSelect from "@/components/Scan/ScanProviderSelect.vue";
 import ScanTypeSelect from "@/components/Scan/ScanTypeSelect.vue";
@@ -147,47 +148,6 @@ const canStartScan = computed(
     (!needsMetadataSource.value || effectiveMetadataSources.value.length > 0),
 );
 
-// Live status header: pulled in from the (now retired) floating
-// ScanStatsBar. Counters live in the scanning store; `total` lags
-// `scanned` during platform discovery, so we clamp to avoid showing
-// a >100% bar or counters that visually go backwards.
-const liveStats = computed(() => {
-  const platformsScanned = scanStats.value.scanned_platforms ?? 0;
-  const platformsTotal = scanStats.value.total_platforms ?? 0;
-  const platformsNew = scanStats.value.new_platforms ?? 0;
-  const platformsIdentified = Math.min(
-    scanStats.value.identified_platforms ?? 0,
-    platformsScanned,
-  );
-  const romsScanned = scanStats.value.scanned_roms ?? 0;
-  const romsTotal = scanStats.value.total_roms ?? 0;
-  const romsNew = scanStats.value.new_roms ?? 0;
-  const romsIdentified = Math.min(
-    scanStats.value.identified_roms ?? 0,
-    romsScanned,
-  );
-  const firmwareScanned = scanStats.value.scanned_firmware ?? 0;
-  const firmwareNew = scanStats.value.new_firmware ?? 0;
-  const romsUpdated = scanStats.value.updated_roms ?? 0;
-  const filesNew = scanStats.value.new_files ?? 0;
-  return {
-    platforms: {
-      scanned: platformsScanned,
-      total: platformsTotal,
-      new: platformsNew,
-      identified: platformsIdentified,
-    },
-    roms: {
-      scanned: romsScanned,
-      total: romsTotal,
-      new: romsNew,
-      identified: romsIdentified,
-    },
-    firmware: { scanned: firmwareScanned, new: firmwareNew },
-    files: { new: filesNew, updatedRoms: romsUpdated },
-  };
-});
-
 const hasResults = computed(
   () => scanning.value || scanningPlatforms.value.length > 0,
 );
@@ -201,13 +161,14 @@ const liveStatusLabel = computed(() => {
 // Progress bar: determinate once totals are known, indeterminate
 // during initial platform discovery. Clamps to 100% so the bar never
 // goes past full.
+const romsScanned = computed(() => scanStats.value.scanned_roms ?? 0);
 const progressTotal = computed(() =>
-  Math.max(liveStats.value.roms.total, liveStats.value.roms.scanned),
+  Math.max(scanStats.value.total_roms ?? 0, romsScanned.value),
 );
 const hasProgressTotal = computed(() => progressTotal.value > 0);
 const progressValue = computed(() =>
   hasProgressTotal.value
-    ? Math.min(100, (liveStats.value.roms.scanned / progressTotal.value) * 100)
+    ? Math.min(100, (romsScanned.value / progressTotal.value) * 100)
     : 0,
 );
 
@@ -423,103 +384,7 @@ function stopScan() {
           </span>
         </div>
 
-        <div v-if="hasResults" class="r-scan-live__counters">
-          <RTooltip
-            :text="
-              t('scan.platforms-scanned-with-details', {
-                n_scanned_platforms: liveStats.platforms.scanned,
-                n_total_platforms: liveStats.platforms.total,
-                n_new_platforms: liveStats.platforms.new,
-                n_identified_platforms: liveStats.platforms.identified,
-              })
-            "
-            location="bottom"
-          >
-            <template #activator="{ props: tipProps }">
-              <span v-bind="tipProps" class="r-scan-live__chip">
-                <RIcon icon="mdi-controller" size="14" />
-                <span class="r-scan-live__chip-num">
-                  {{ liveStats.platforms.scanned }}
-                </span>
-                <span
-                  v-if="liveStats.platforms.total"
-                  class="r-scan-live__chip-den"
-                >
-                  /{{ liveStats.platforms.total }}
-                </span>
-              </span>
-            </template>
-          </RTooltip>
-
-          <RTooltip
-            :text="
-              t('scan.roms-scanned-with-details', {
-                n_scanned_roms: liveStats.roms.scanned,
-                n_total_roms: liveStats.roms.total,
-                n_new_roms: liveStats.roms.new,
-                n_identified_roms: liveStats.roms.identified,
-              })
-            "
-            location="bottom"
-          >
-            <template #activator="{ props: tipProps }">
-              <span v-bind="tipProps" class="r-scan-live__chip">
-                <RIcon icon="mdi-disc" size="14" />
-                <span class="r-scan-live__chip-num">
-                  {{ liveStats.roms.scanned }}
-                </span>
-                <span v-if="liveStats.roms.total" class="r-scan-live__chip-den">
-                  /{{ liveStats.roms.total }}
-                </span>
-              </span>
-            </template>
-          </RTooltip>
-
-          <RTooltip
-            v-if="liveStats.firmware.scanned > 0"
-            :text="
-              t('scan.firmware-scanned-with-details', {
-                n_scanned_firmware: liveStats.firmware.scanned,
-                n_new_firmware: liveStats.firmware.new,
-              })
-            "
-            location="bottom"
-          >
-            <template #activator="{ props: tipProps }">
-              <span
-                v-bind="tipProps"
-                class="r-scan-live__chip r-scan-live__chip--alt"
-              >
-                <RIcon icon="mdi-memory" size="14" />
-                <span class="r-scan-live__chip-num">
-                  {{ liveStats.firmware.scanned }}
-                </span>
-              </span>
-            </template>
-          </RTooltip>
-          <RTooltip
-            v-if="liveStats.files.new > 0 || liveStats.files.updatedRoms > 0"
-            :text="
-              t('scan.files-scanned-with-details', {
-                n_new_files: liveStats.files.new,
-                n_updated_roms: liveStats.files.updatedRoms,
-              })
-            "
-            location="bottom"
-          >
-            <template #activator="{ props: tipProps }">
-              <span
-                v-bind="tipProps"
-                class="r-scan-live__chip r-scan-live__chip--alt"
-              >
-                <RIcon icon="mdi-file-plus-outline" size="14" />
-                <span class="r-scan-live__chip-num">
-                  {{ liveStats.files.new }}
-                </span>
-              </span>
-            </template>
-          </RTooltip>
-        </div>
+        <ScanLiveCounters v-if="hasResults" :stats="scanStats" />
 
         <div v-if="scanning" class="r-scan-live__actions">
           <RTooltip :text="t('scan.abort-scan')" location="bottom">
@@ -793,46 +658,6 @@ function stopScan() {
   .r-scan-live__pulse {
     animation: none;
   }
-}
-
-/* Chip min-width keeps 1 → 2 → 3-digit transitions from reflowing
-   neighbours; an explicit min-width also disables the flex content floor. */
-.r-scan-live__counters {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
-}
-.r-scan-live__chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: var(--r-radius-pill);
-  background: color-mix(in srgb, var(--r-color-brand-primary) 18%, transparent);
-  color: var(--r-color-brand-primary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  min-width: 64px;
-  flex-shrink: 0;
-}
-.r-scan-live__chip--alt {
-  background: color-mix(
-    in srgb,
-    var(--r-color-status-base-success) 18%,
-    transparent
-  );
-  color: var(--r-color-success);
-}
-.r-scan-live__chip-num {
-  font-weight: var(--r-font-weight-semibold);
-}
-.r-scan-live__chip-den {
-  opacity: 0.7;
 }
 
 .r-scan-live__actions {

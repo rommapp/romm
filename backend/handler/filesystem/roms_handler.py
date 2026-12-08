@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, NotRequired, Self, TypedDict
+from typing import Any, Final, NamedTuple, NotRequired, Self, TypedDict
 
 from adapters.services.rom_converto import (
     CONVERTO_PLATFORM_SLUGS,
@@ -303,7 +303,16 @@ class ParsedRomFiles:
 
 
 RomFileKey = tuple[str, str]
-DirEntry = tuple[Path, str, os.stat_result]
+
+
+class FileStat(NamedTuple):
+    """The stat fields a directory listing keeps, using far less memory than an `os.stat_result`."""
+
+    st_size: int
+    st_mtime: float
+
+
+DirEntry = tuple[Path, str, FileStat]
 
 
 def rom_file_key(rom_file: RomFile) -> RomFileKey:
@@ -765,7 +774,8 @@ class FSRomsHandler(FSHandler):
             if self.is_excluded_multi_part(file_name, cnfg):
                 continue
             try:
-                entries.append((f_path, file_name, os.stat(Path(f_path, file_name))))
+                st = os.stat(Path(f_path, file_name))
+                entries.append((f_path, file_name, FileStat(st.st_size, st.st_mtime)))
             except OSError as exc:
                 log.warning(f"Skipping unreadable file {f_path / file_name}: {exc}")
         # Listing order is filesystem-specific; the ROM-level hash must not be.
@@ -1219,7 +1229,8 @@ class FSRomsHandler(FSHandler):
             )
         ]
         converto_recognized = await self._read_converto_infos(
-            converto_sources, platform_firmware_dir(rom.platform_fs_slug, cnfg)
+            converto_sources,
+            platform_firmware_dir(rom.platform_fs_slug, cnfg, rom.platform_slug),
         )
 
         # Same bytes parse to the same ids, and the stored rows already hold

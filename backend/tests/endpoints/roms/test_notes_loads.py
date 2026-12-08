@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
 
 from handler.database import db_rom_handler
+from handler.database.base_handler import sync_engine
 from models.rom import Rom
 from models.user import User
 
@@ -22,6 +23,9 @@ EAGER_TABLES = (
     "track_meta",
     "rom_file_doc_meta",
 )
+
+# What the ORM reads back after an insert when the server lacks INSERT ... RETURNING.
+NOTE_DEFAULTS_READBACK = "SELECT rom_notes.created_at, rom_notes.updated_at FROM"
 
 # Truncated at the bind placeholder: MariaDB renders `?` and psycopg
 # `%(id_1)s::INTEGER`, and CI runs both.
@@ -81,7 +85,10 @@ def test_create_note_resolves_the_rom_without_the_related_load(
 
     assert response.status_code == status.HTTP_200_OK
     _assert_narrow_rom_lookup(executed_statements)
-    assert _reads(executed_statements, "rom_notes") == []
+    reads = _reads(executed_statements, "rom_notes")
+    if not sync_engine.dialect.insert_returning:
+        reads = [s for s in reads if not s.startswith(NOTE_DEFAULTS_READBACK)]
+    assert reads == []
 
 
 def test_update_note_resolves_the_rom_without_the_related_load(

@@ -144,6 +144,23 @@ class TestRomFacets:
         assert facets.publishers == ["Team Cherry"]
         assert facets.game_modes == ["Single player"]
 
+    def test_unrated_player_count_matches_no_player_count_filter(
+        self, rom: Rom, platform: Platform
+    ):
+        solo = make_rom(
+            platform,
+            "solo",
+            igdb_metadata={"player_count": "1"},
+        )
+
+        facets = _facets(rom.id)
+        assert facets is not None
+        assert facets.player_count is None
+        assert [r.id for r in db_rom_handler.get_roms_scalar(player_counts=["1"])] == [
+            solo.id
+        ]
+        assert db_rom_handler.get_rom_filters(UNRESTRICTED)["player_counts"] == ["1"]
+
     def test_delete_cascades(self, rom: Rom):
         rom_id = rom.id
         db_rom_handler.delete_rom(rom_id)

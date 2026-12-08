@@ -360,6 +360,9 @@ RUN python3 -m compileall -q /backend
 # readiness gates, restart of anything that dies, and a bounded SIGTERM/SIGKILL
 # shutdown so a process that refuses to exit cannot strand PID 1.
 COPY --from=s6-overlay-fetch /s6-overlay/ /
+# Under no-new-privileges (TrueNAS apps) suexec loses its setuid root and can't
+# chown /run, so s6 boots in single-uid mode from a world-writable /run.
+RUN chmod 1777 /run
 
 # Setup entrypoint, service definitions and config files
 COPY ./docker/init_scripts/docker-entrypoint.sh /docker-entrypoint.sh
