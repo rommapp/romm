@@ -150,6 +150,7 @@ def sequel_numbers(name: str) -> tuple[int, ...]:
     tokens = re.findall(r"[a-z0-9]+", name.lower())
     numbers = []
     for i, token in enumerate(tokens):
+        number: int | None
         joined = _JOINED_NUMBER.fullmatch(token)
         if joined:
             number = int(joined.group(1))
