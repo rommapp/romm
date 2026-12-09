@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// AchievementsTab: a summary, a filter row and the achievement list, for each
-// provider that has a set for this game. With more than one, a switch picks
-// which set to show.
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { REmptyState, RSegmentedControl } from "@/lib";
@@ -37,6 +34,7 @@ watch(
   (ids) => {
     if (!sourceId.value || !ids.includes(sourceId.value)) {
       sourceId.value = ids[0] ?? null;
+      typeFilter.value = "all";
     }
   },
 );
@@ -75,7 +73,8 @@ const completion = computed(() =>
 
 const filtered = computed<AchievementRow[]>(() => {
   let list = achievements.value;
-  if (typeFilter.value !== "all") {
+  // The type buttons are hidden for a set without types, so no filter applies.
+  if (hasTypes.value && typeFilter.value !== "all") {
     list = list.filter((a) => a.type === typeFilter.value);
   }
   if (statusFilter.value === "earned") {

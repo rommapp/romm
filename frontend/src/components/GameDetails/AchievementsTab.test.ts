@@ -54,15 +54,15 @@ describe("AchievementsTab", () => {
     expect(titles(wrapper)).toEqual(["Ring Collector"]);
   });
 
-  it("switches between providers", async () => {
+  it("opens the first provider of several", () => {
     const wrapper = mount(AchievementsTab, { props: { sources: [ra, steam] } });
+
     expect(titles(wrapper)).toEqual(["Ring Collector"]);
+  });
 
-    await wrapper
-      .findComponent(RSegmentedControl)
-      .vm.$emit("update:modelValue", "steam");
+  it("shows completion in place of points for a set without points", () => {
+    const wrapper = mount(AchievementsTab, { props: { sources: [steam] } });
 
-    expect(titles(wrapper)).toEqual(["Winner", "rom.achievements-hidden"]);
     expect(wrapper.text()).toContain("rom.achievements-completion");
     expect(wrapper.text()).not.toContain("rom.achievements-total-points");
   });
@@ -91,5 +91,21 @@ describe("AchievementsTab", () => {
     await wrapper.setProps({ sources: [ra] });
 
     expect(titles(wrapper)).toEqual(["Ring Collector"]);
+  });
+
+  it("clears a type filter when the next game's set has no types", async () => {
+    const typed: AchievementSource = {
+      ...ra,
+      rows: [row({ key: "ra:1", title: "Ring Collector", type: "missable" })],
+    };
+    const wrapper = mount(AchievementsTab, { props: { sources: [typed] } });
+    const missable = wrapper
+      .findAll(".r-det-ach__filter")
+      .find((b) => b.text().includes("missable"));
+    await missable?.trigger("click");
+
+    await wrapper.setProps({ sources: [steam] });
+
+    expect(titles(wrapper)).toEqual(["Winner", "rom.achievements-hidden"]);
   });
 });

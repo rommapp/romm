@@ -85,7 +85,8 @@ export function steamAchievementRows(
       description: a.description,
       icon: icon ?? "",
       earned: isEarned,
-      unlockedAt: isEarned ? unlockTime : null,
+      // Steam reports 0 when it never recorded the unlock time.
+      unlockedAt: unlockTime ? unlockTime : null,
       hidden: a.hidden && !isEarned,
       points: null,
       type: null,

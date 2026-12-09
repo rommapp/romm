@@ -107,6 +107,15 @@ describe("steamAchievementRows", () => {
     });
   });
 
+  it("leaves out an unlock time Steam never recorded", () => {
+    const [row] = steamAchievementRows(
+      [steam({})],
+      [{ api_name: "ACH_WIN", unlock_time: 0 }],
+    );
+
+    expect(row).toMatchObject({ earned: true, unlockedAt: null });
+  });
+
   it("prefers the stored icons over Steam's CDN", () => {
     const [row] = steamAchievementRows(
       [steam({ icon_gray_path: "/assets/win_gray.jpg" })],
