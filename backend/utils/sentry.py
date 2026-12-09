@@ -2,7 +2,7 @@ import json
 from typing import TYPE_CHECKING, Any, Final
 
 from config import SENTRY_DSN
-from logger.formatter import redact_sensitive
+from logger.formatter import SENSITIVE_KEYS, redact_sensitive
 from utils import get_version
 
 if TYPE_CHECKING:
@@ -10,9 +10,7 @@ if TYPE_CHECKING:
 
 
 # A value under one of these keys is masked whole, whatever its shape.
-SENSITIVE_DICT_KEYS: Final = frozenset(
-    {"retroachievements", "token", "password", "p", "ra_login_sealed"}
-)
+SENSITIVE_DICT_KEYS: Final = frozenset(key.lower() for key in SENSITIVE_KEYS)
 
 
 def _redact(value: Any) -> Any:

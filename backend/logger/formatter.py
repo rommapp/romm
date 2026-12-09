@@ -86,6 +86,8 @@ SENSITIVE_KEYS: Final = {
     "y",
     "password",
     "p",
+    "retroachievements",
+    "ra_login_sealed",
 }
 # Only one-letter keys are anchored, so `p=` masks but `step=` doesn't, while a
 # longer key still masks as a suffix (`authtoken=`, `access_token=`).
@@ -98,7 +100,7 @@ SENSITIVE_KEYS_REGEX: Final = re.compile(
 # The same secrets as JSON members, as a request body or a bytes repr shows them.
 # No closing quote is required, so a value cut short by truncation still masks.
 SENSITIVE_JSON_KEYS_REGEX: Final = re.compile(
-    r"\"(token|password|sspassword|devpassword|api_key|client_secret)\"\s*:\s*\"[^\"]*",
+    rf"\"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})\"\s*:\s*\"[^\"]*",
     re.IGNORECASE,
 )
 
