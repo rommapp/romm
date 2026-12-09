@@ -135,6 +135,7 @@ Here are some cool projects maintained by members of our community. Please note 
 
 ### Consoles
 
+- [cabinetos][cabinetos]: A games console for your TV: your whole library from your own RomM server, played with a controller. Built on Bazzite by [@MMagTech](https://github.com/MMagTech)
 - [RommDeck][rommdeck]: Steam Deck client with game downloads, bi-directional save sync, and emulator profiles by [@s0liton](https://github.com/s0liton)
 - [RommPS][rommps]: Client for jailbroken PS5s with game downloads and save sync by [@s0liton](https://github.com/s0liton)
 - [SwitchRomM][switchromm]: Homebrew Switch client for browsing and downloading from your RomM server by [@Shalasere](https://github.com/Shalasere)
@@ -259,4 +260,5 @@ Here are a few projects that we think you might like:
 [wizarr]: https://github.com/wizarrrr/wizarr
 [zneko-launcher]: https://github.com/zneko-org/zneko-launcher
 [rommdeck]: https://github.com/s0liton/RommDeck
+[cabinetos]: https://github.com/MMagTech/cabinetos
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher
