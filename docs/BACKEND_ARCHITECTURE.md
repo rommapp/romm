@@ -722,7 +722,7 @@ marked `destructive` asks for a typed confirmation before the UI runs it, and
 one marked `single_instance` answers 409 while a job of it is queued or running.
 
 `convert_library` is both, and runs only with `ROM_CONVERTO_ENABLED` set. It
-only converts losslessly (no xiso) and only identified ROMs, since a converted
+only converts losslessly (no xiso or pbp) and only identified ROMs, since a converted
 file no longer hash-matches a DAT. It stages each output under a `.romm_tmp_`
 directory beside the ROM, rewrites `.m3u` entries in folder ROMs, and refreshes
 the ROM's files while the originals are still on disk, so the ROM keeps its id,

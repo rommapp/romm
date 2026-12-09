@@ -263,6 +263,23 @@ def test_a_format_needs_a_single_file(
     assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
 
 
+def test_one_file_picked_from_a_multi_file_rom_converts(
+    client: TestClient, access_token: str, multi_file_rom: Rom, conversion
+):
+    picked = multi_file_rom.files[0]
+
+    response = client.get(
+        f"/api/roms/{multi_file_rom.id}/content/test_multi_file_rom.zip",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"format": "chd", "file_ids": str(picked.id)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert _redirect(response) == "/cache/converts/1-abc/test_rom.chd"
+    assert conversion.convert.call_args.args[1].id == picked.id
+
+
 @pytest.mark.parametrize(
     ("method", "visitor"),
     [

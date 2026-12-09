@@ -1209,6 +1209,8 @@ class TestResolveOperation:
             ("3ds", "z3ds", "Game.3ds", ("ctr", "compress"), ".3ds", "Game.zcci"),
             ("3ds", "cci", "My Game.CIA", ("ctr", "convert"), ".cia", "My Game.cci"),
             ("psp", "chd", "Game.ISO", ("chd", "compress"), ".iso", "Game.chd"),
+            ("psx", "pbp", "Game.chd", ("psx", "to-pbp"), ".chd", "Game.pbp"),
+            ("psx", "pbp", "Game.cue", ("psx", "to-pbp"), ".cue", "Game.pbp"),
         ],
     )
     def test_resolves_operation_and_output_name(
@@ -1233,6 +1235,7 @@ class TestResolveOperation:
             pytest.param("psp", "iso", "Game.iso", id="already-in-target-format"),
             pytest.param("psx", "iso", "Game.chd", id="cd-chd-has-no-extract"),
             pytest.param("psx", "iso", "Game.cue", id="psx-cue-can-have-audio"),
+            pytest.param("psp", "pbp", "Game.chd", id="psp-chd-is-no-ps1-disc"),
             pytest.param("saturn", "iso", "Game.cue", id="saturn-cue-can-have-audio"),
             pytest.param("segacd", "iso", "Game.cue", id="segacd-cue-can-have-audio"),
             pytest.param("dc", "iso", "Game.cue", id="dc-cue-can-have-audio"),
@@ -1272,6 +1275,10 @@ class TestLibraryTargetsByPlatform:
         assert resolve_operation("xbox", "xiso", "game.iso") is not None
         assert resolve_operation("xbox", "xiso", "game.iso", lossless=True) is None
 
+    def test_a_psp_eboot_is_no_library_target_for_ps1(self):
+        assert LIBRARY_TARGETS_BY_PLATFORM["psx"] == {"chd"}
+        assert resolve_operation("psx", "pbp", "game.chd", lossless=True) is None
+
 
 class TestDownloadTargets:
     @pytest.mark.parametrize(
@@ -1280,6 +1287,9 @@ class TestDownloadTargets:
             ("psp", "game.chd", ["cso", "iso", "zso"]),
             ("psp", "game.iso", ["chd", "cso", "zso"]),
             ("xbox", "game.iso", ["xiso"]),
+            ("psx", "game.chd", ["pbp"]),
+            ("psx", "game.cue", ["chd", "pbp"]),
+            ("psx", "game.pbp", []),
             ("psp", "game.txt", []),
             ("gb", "game.gb", []),
         ],
