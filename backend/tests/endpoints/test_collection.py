@@ -542,7 +542,11 @@ class TestAddRomsToCollection:
 
 class TestRemoveRomsFromCollection:
     def _seed(
-        self, client: TestClient, access_token: str, collection_id, rom_ids
+        self,
+        client: TestClient,
+        access_token: str,
+        collection_id: int,
+        rom_ids: list[int],
     ) -> None:
         """Helper: add ROMs to a collection before testing removal."""
         client.post(

@@ -168,10 +168,10 @@ class TestProcessChanges:
     def enqueue_in(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(scan_queue, "enqueue_in")
 
-    def rom_change(self, fs_slug: str = "gba"):
+    def rom_change(self, fs_slug: str = "gba") -> tuple[EventType, str]:
         return (EventType.ADDED, f"{LIBRARY_BASE_PATH}/roms/{fs_slug}/game.gba")
 
-    def platform_dir_change(self, fs_slug: str = "gba"):
+    def platform_dir_change(self, fs_slug: str = "gba") -> tuple[EventType, str]:
         return (EventType.ADDED, f"{LIBRARY_BASE_PATH}/roms/{fs_slug}")
 
     def test_schedules_a_quick_scan_for_the_changed_platform(

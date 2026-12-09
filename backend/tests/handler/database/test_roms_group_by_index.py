@@ -25,7 +25,7 @@ from typing import Any, cast
 
 from sqlalchemy import Table, inspect
 from sqlalchemy.dialects import mysql
-from sqlalchemy.sql import Subquery
+from sqlalchemy.sql import ClauseElement, Subquery
 from sqlalchemy.sql.expression import Select
 from tests.conftest import engine
 
@@ -45,7 +45,9 @@ INDEX_COLUMNS = [
 ]
 
 
-def _subqueries(clause, found: list[Subquery] | None = None) -> list[Subquery]:
+def _subqueries(
+    clause: ClauseElement, found: list[Subquery] | None = None
+) -> list[Subquery]:
     found = found if found is not None else []
     for child in clause.get_children():
         if isinstance(child, Subquery):

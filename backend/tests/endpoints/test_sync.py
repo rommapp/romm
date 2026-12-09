@@ -908,7 +908,8 @@ def _negotiate(
         headers={"Authorization": f"Bearer {access_token}"},
     )
     assert resp.status_code == status.HTTP_200_OK
-    return resp.json()
+    result: dict[str, Any] = resp.json()
+    return result
 
 
 def _slot_version(

@@ -1,6 +1,7 @@
 import io
 import zipfile
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from tests._embedded_archives import EMBEDDINGS, embedded_archive
@@ -29,7 +30,7 @@ def _zip(members: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def _by_sigil(sigil, members: dict[str, bytes], root: Path) -> str:
+def _by_sigil(sigil: ModuleType, members: dict[str, bytes], root: Path) -> str:
     for name, data in members.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(data)

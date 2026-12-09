@@ -1,6 +1,7 @@
 """Admin CRUD for groups, memberships, overrides and hidden entities, and the
 end-to-end effect on a member's /permissions/me."""
 
+from typing import Any
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
@@ -16,14 +17,14 @@ from models.permission import PermissionGroup
 from models.user import User
 
 
-def _fresh_user_auth(user_id) -> dict[str, str]:
+def _fresh_user_auth(user_id: int) -> dict[str, str]:
     # Reload the user so the token carries the post-change projected scopes.
     user = db_user_handler.get_user(user_id)
     assert user is not None
     return user_headers(user)
 
 
-def _me_actions(client: TestClient, user_id):
+def _me_actions(client: TestClient, user_id: int) -> tuple[set[str], dict[str, Any]]:
     body = client.get("/api/permissions/me", headers=_fresh_user_auth(user_id)).json()
     return {g["action"] for g in body["grants"]}, body
 

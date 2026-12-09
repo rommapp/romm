@@ -23,6 +23,7 @@ from handler.snapshots.write import (
     write_snapshot,
 )
 from models.assets import SaveFormat, SaveShape
+from models.base import BaseModel
 from models.channel import DEFAULT_CHANNEL_LABEL
 from models.rom import Rom, RomFile
 from models.user import User
@@ -103,7 +104,7 @@ def part(data: bytes, name: str = "game.srm") -> UploadPart:
     return UploadPart(content=data, file_name=name)
 
 
-def count(model) -> int:
+def count(model: type[BaseModel]) -> int:
     with sync_session() as session:
         return session.scalar(select(func.count()).select_from(model)) or 0
 

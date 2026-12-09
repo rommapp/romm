@@ -49,8 +49,8 @@ def rom(
     )
 
 
-def resolve(roms: dict[int, FakeRom]) -> Callable[[int], FakeRom | None]:
-    return lambda rom_id: roms.get(rom_id)
+def resolve(roms: dict[int, FakeRom]) -> Callable[[int], Rom | None]:
+    return lambda rom_id: cast("Rom | None", roms.get(rom_id))
 
 
 def test_caps_each_series_at_the_limit() -> None:

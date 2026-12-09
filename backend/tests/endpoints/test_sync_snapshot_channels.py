@@ -921,13 +921,14 @@ async def test_a_legacy_upload_on_the_same_core_joins_another_emulators_line(
 async def test_a_legacy_reupload_keeps_the_versions_it_does_not_resend(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ) -> None:
-    def backup(data: bytes, **params: str) -> Response:
-        return client.post(
+    def backup(data: bytes, **params: str) -> dict[str, Any]:
+        body: dict[str, Any] = client.post(
             "/api/saves",
             params={"rom_id": rom.id, "emulator": "retroarch", **params},
             files={"saveFile": ("backup.srm", data)},
             headers=auth(access_token),
         ).json()
+        return body
 
     first = backup(b"first", emulator_version="1.21", core="mgba", core_version="0.10")
     second = backup(b"second")

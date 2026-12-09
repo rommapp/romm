@@ -3,6 +3,7 @@ from typing import Any
 
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.auth_helpers import bearer
 
 from handler.auth.base_handler import oauth_handler
@@ -33,7 +34,7 @@ def _add(
     return event
 
 
-def _ids(response) -> list[int]:
+def _ids(response: Response) -> list[int]:
     return [event["id"] for event in response.json()["items"]]
 
 

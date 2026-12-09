@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -352,7 +353,7 @@ class TestDeviceCapabilities:
         ],
     )
     def test_rejects_capabilities_that_are_not_named_flags(
-        self, client: TestClient, access_token: str, capabilities
+        self, client: TestClient, access_token: str, capabilities: dict[str, Any]
     ) -> None:
         response = client.post(
             "/api/devices",
@@ -813,7 +814,7 @@ class TestDeviceTokenBinding:
         method: str,
         body: dict[str, dict[str, str]] | None,
     ) -> None:
-        kwargs = {"json": body} if body else {}
+        kwargs: dict[str, Any] = {"json": body} if body else {}
         response = client.request(
             method, "/api/devices/other-dev", headers=bound_headers, **kwargs
         )

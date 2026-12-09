@@ -1074,7 +1074,7 @@ async def test_scan_rom_ignores_the_ra_id_hasheous_maps_the_game_to(
     mock_ra_details: AsyncMock,
     mock_ra_search: AsyncMock,
     mock_playmatch_enabled: MagicMock,
-    metadata_sources,
+    metadata_sources: list[str],
     ra_searched: bool,
 ) -> None:
     """Hasheous maps an RA game to every dump of a title, so a dump whose hash RA
@@ -1132,7 +1132,7 @@ async def test_scan_rom_ignores_the_ra_id_hasheous_maps_the_game_to(
 async def test_scan_rom_hashes_drops_an_ra_hash_match_the_new_hash_lost(
     mock_get_rom: AsyncMock,
     mock_playmatch_enabled: MagicMock,
-    ra_result,
+    ra_result: RAGameRom | Exception,
     expected: bool,
 ) -> None:
     """Only an RA lookup that answered clears the flag; a failed one keeps it."""

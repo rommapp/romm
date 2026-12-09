@@ -84,7 +84,7 @@ async def _scan(
     ],
 )
 async def test_a_lower_ranked_source_does_not_rename_a_game(
-    lookups: SimpleNamespace, launchbox_metadata
+    lookups: SimpleNamespace, launchbox_metadata: LaunchboxMetadata
 ) -> None:
     result = await _scan(
         TITLE,
@@ -124,7 +124,7 @@ async def test_a_higher_ranked_source_replaces_a_lower_ranked_title(
     ],
 )
 async def test_an_update_settles_on_the_higher_ranked_title(
-    lookups: SimpleNamespace, hltb_metadata
+    lookups: SimpleNamespace, hltb_metadata: HLTBMetadata
 ) -> None:
     result = await _scan(
         HLTB_TITLE,

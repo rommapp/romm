@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -10,6 +10,7 @@ import pytest
 from handler.metadata.steam_handler import SteamRom
 from handler.scan.lookups import resolve_steam_rom
 from handler.scan.sources import ScanType
+from models.rom import Rom
 
 MATCH = SteamRom(steam_id=1091500, name="Cyberpunk 2077")
 NO_MATCH = SteamRom(steam_id=None)
@@ -17,10 +18,13 @@ NO_MATCH = SteamRom(steam_id=None)
 
 def _rom(
     steam_id: int | None = None, steam_metadata: dict[str, Any] | None = None
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        steam_id=steam_id,
-        steam_metadata=steam_metadata or {},
+) -> Rom:
+    return cast(
+        Rom,
+        SimpleNamespace(
+            steam_id=steam_id,
+            steam_metadata=steam_metadata or {},
+        ),
     )
 
 

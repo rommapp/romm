@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from pytest_mock import MockerFixture, MockType
@@ -48,10 +49,13 @@ class TestEnqueueTask:
     """Every enqueue goes through here, so the payload is built in one place."""
 
     @pytest.fixture
-    def queue(self, mocker: MockerFixture):
-        return mocker.MagicMock()
+    def queue(self, mocker: MockerFixture) -> MagicMock:
+        queue: MagicMock = mocker.MagicMock()
+        return queue
 
-    def test_the_payload_carries_the_name_and_the_task_metadata(self, queue) -> None:
+    def test_the_payload_carries_the_name_and_the_task_metadata(
+        self, queue: MagicMock
+    ) -> None:
         enqueue_task("cleanup_zip_cache", queue=queue)
 
         args, kwargs = queue.enqueue.call_args
@@ -67,7 +71,7 @@ class TestEnqueueTask:
         assert kwargs["meta"] == task.job_meta("cleanup_zip_cache")
         assert kwargs["meta"]["task_key"] == "cleanup_zip_cache"
 
-    def test_caller_arguments_are_nested_under_the_name(self, queue) -> None:
+    def test_caller_arguments_are_nested_under_the_name(self, queue: MagicMock) -> None:
         enqueue_task("cleanup_missing_roms", queue=queue, task_kwargs={"dry_run": True})
 
         kwargs = queue.enqueue.call_args.kwargs["kwargs"]
@@ -77,7 +81,7 @@ class TestEnqueueTask:
             "run_by_user_id": None,
         }
 
-    def test_job_options_reach_rq(self, queue) -> None:
+    def test_job_options_reach_rq(self, queue: MagicMock) -> None:
         enqueue_task("cleanup_zip_cache", queue=queue, job_id="fixed", unique=True)
 
         kwargs = queue.enqueue.call_args.kwargs
@@ -98,7 +102,9 @@ class TestEnqueueTask:
 
         queue.enqueue.assert_called_once()
 
-    def test_an_unknown_name_is_refused_before_it_reaches_redis(self, queue) -> None:
+    def test_an_unknown_name_is_refused_before_it_reaches_redis(
+        self, queue: MagicMock
+    ) -> None:
         with pytest.raises(TaskNotFoundException):
             enqueue_task("no_such_task", queue=queue)
 
@@ -109,22 +115,23 @@ class TestGetActiveTaskJob:
     """A run is refused while one of these is found, so both places count."""
 
     @staticmethod
-    def _job(mocker: MockerFixture, task_key: str):
-        return mocker.MagicMock(meta={"task_key": task_key})
+    def _job(mocker: MockerFixture, task_key: str) -> MagicMock:
+        job: MagicMock = mocker.MagicMock(meta={"task_key": task_key})
+        return job
 
     @pytest.fixture
     def workers(self, mocker: MockerFixture) -> MockType:
         return mocker.patch("tasks.registry.Worker.all", return_value=[])
 
     @pytest.fixture
-    def queue(self, mocker: MockerFixture):
-        queue = mocker.MagicMock()
+    def queue(self, mocker: MockerFixture) -> MagicMock:
+        queue: MagicMock = mocker.MagicMock()
         queue.get_jobs.return_value = []
         mocker.patch("tasks.registry.ALL_QUEUES", (queue,))
         return queue
 
     def test_finds_the_job_a_worker_holds(
-        self, mocker: MockerFixture, workers: MockType, queue
+        self, mocker: MockerFixture, workers: MockType, queue: MagicMock
     ) -> None:
         running = self._job(mocker, "convert_library")
         workers.return_value = [mocker.MagicMock()]
@@ -133,7 +140,7 @@ class TestGetActiveTaskJob:
         assert get_active_task_job("convert_library") is running
 
     def test_finds_a_queued_job(
-        self, mocker: MockerFixture, workers: MockType, queue
+        self, mocker: MockerFixture, workers: MockType, queue: MagicMock
     ) -> None:
         queued = self._job(mocker, "convert_library")
         queue.get_jobs.return_value = [self._job(mocker, "scan_library"), queued]
@@ -141,7 +148,7 @@ class TestGetActiveTaskJob:
         assert get_active_task_job("convert_library") is queued
 
     def test_ignores_other_tasks(
-        self, mocker: MockerFixture, workers: MockType, queue
+        self, mocker: MockerFixture, workers: MockType, queue: MagicMock
     ) -> None:
         queue.get_jobs.return_value = [self._job(mocker, "scan_library")]
 
@@ -220,7 +227,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
     ],
 )
 def test_specs_follow_the_config_they_start_with(
-    env: dict[str, str], name: str, field: str, expected
+    env: dict[str, str], name: str, field: str, expected: bool | int
 ) -> None:
     """Specs read config once at import, so each case needs a fresh interpreter."""
     result = subprocess.run(

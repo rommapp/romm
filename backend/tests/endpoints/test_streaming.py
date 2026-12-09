@@ -6,12 +6,12 @@ import re
 import threading
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, NamedTuple, cast
+from typing import Any, Awaitable, Literal, NamedTuple, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.error import HTTPError
 
@@ -37,7 +37,7 @@ from endpoints.responses.assets import StateSchema
 from endpoints.responses.streaming import ImportRefusalSchema
 from endpoints.streaming import platform_capabilities
 from handler import asset_store
-from handler.activity_handler import activity_handler
+from handler.activity_handler import ActivityEntry, activity_handler
 from handler.auth.base_handler import oauth_handler
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
@@ -125,7 +125,7 @@ from utils.uploads import apply_datetime_tag
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
 
 
-def _reads(body: bytes):
+def _reads(body: bytes) -> Callable[..., bytes]:
     """A `read(n)` that drains like a socket: the body once, then EOF.
 
     The broker readers loop until the response runs dry, so a stub answering the
@@ -204,7 +204,7 @@ def editor_access_token(editor_user: User) -> str:
     return _access_token(editor_user)
 
 
-def _mock_cm(enabled=True, containers=None) -> MagicMock:
+def _mock_cm(enabled: bool = True, containers: list[Any] | None = None) -> MagicMock:
     """Return a mock config_manager that yields the given streaming config."""
     cfg = MagicMock()
     cfg.STREAMING_ENABLED = enabled
@@ -213,7 +213,7 @@ def _mock_cm(enabled=True, containers=None) -> MagicMock:
 
 
 @contextmanager
-def _streaming(*containers: Any, enabled=True) -> Iterator[None]:
+def _streaming(*containers: Any, enabled: bool = True) -> Iterator[None]:
     """Patch the streaming config to serve exactly the given containers.
 
     The resolver memoizes on the raw config, so the cache is dropped on the way
@@ -231,7 +231,9 @@ def _streaming(*containers: Any, enabled=True) -> Iterator[None]:
             reset_cache()
 
 
-def _container_for(rom: Rom, broker_host="http://192.168.1.10:8000") -> dict[str, Any]:
+def _container_for(
+    rom: Rom, broker_host: str = "http://192.168.1.10:8000"
+) -> dict[str, Any]:
     return {
         "platform": rom.platform_slug,
         "host": "http://192.168.1.10:3000",
@@ -253,6 +255,13 @@ def _first_container(platform: str) -> ResolvedContainer | None:
     """The container a claim for this platform would try first, or None."""
     candidates = containers_for_platform(platform)
     return candidates[0] if candidates else None
+
+
+def _only_container(platform: str) -> ResolvedContainer:
+    """The container a claim for this platform would try first."""
+    container = _first_container(platform)
+    assert container is not None
+    return container
 
 
 def _rom_on(slug: str) -> Rom:
@@ -281,7 +290,11 @@ def _load_session(key: str) -> StreamingSession:
 
 
 def _claim(
-    client: TestClient, token, rom_id, state_id=None, save_id=None
+    client: TestClient,
+    token: str,
+    rom_id: int,
+    state_id: int | None = None,
+    save_id: int | None = None,
 ) -> httpx2.Response:
     body = {"rom_id": rom_id}
     if state_id is not None:
@@ -309,7 +322,7 @@ def _launch_ready(sent: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
     return next((p for event, p in sent if event == "streaming:launch-ready"), {})
 
 
-def _claim_ok(client: TestClient, token, rom_id) -> httpx2.Response:
+def _claim_ok(client: TestClient, token: str, rom_id: int) -> httpx2.Response:
     """Claim with the broker launch stubbed, the common happy-path setup."""
     with patch("handler.streaming.commands.launch"):
         return _claim(client, token, rom_id)
@@ -355,7 +368,7 @@ def test_a_container_broker_secret_overrides_the_env_secret() -> None:
     "configured", [{}, {"broker_secret": None}, {"broker_secret": ""}]
 )
 def test_a_container_without_a_broker_secret_falls_back_to_the_env_secret(
-    configured,
+    configured: dict[str, Any],
 ) -> None:
     with patch("handler.streaming.config.STREAMING_BROKER_SECRET", "from-env"):
         container = resolve_entry({**_webstation(), **configured})
@@ -470,7 +483,12 @@ def test_get_config_ships_capabilities_for_a_ppsspp_container(
 
 
 def _picks(
-    client: TestClient, token, rom: Rom, platform: str, spec=None, core=None
+    client: TestClient,
+    token: str,
+    rom: Rom,
+    platform: str,
+    spec: ImportSpec | None = None,
+    core: states.StateCore | None = None,
 ) -> httpx2.Response:
     container = _webstation(platforms={rom.platform_slug: platform})
     with _streaming(container):
@@ -495,7 +513,7 @@ def test_state_picks_follow_the_resume_rules(
     access_token: str,
     rom: Rom,
     admin_user: User,
-    spec,
+    spec: ImportSpec | None,
     pickable: set[str],
 ) -> None:
     """The booted core's states resume natively, wherever they are filed; a
@@ -566,7 +584,10 @@ _PICK_STATES = [
     ],
 )
 def test_state_picks_split_native_from_importable(
-    core, imports_states: bool, native: list[int], pickable: list[int]
+    core: states.StateCore | None,
+    imports_states: bool,
+    native: list[int],
+    pickable: list[int],
 ) -> None:
     made = [
         State(id=i, emulator=e, core=c, file_name="Game.state")
@@ -580,7 +601,7 @@ def test_state_picks_split_native_from_importable(
 
 @pytest.mark.parametrize(("imports_states", "pickable"), [(False, []), (True, [1, 2])])
 def test_state_picks_offer_a_state_with_no_slot_only_through_an_import(
-    imports_states: bool, pickable
+    imports_states: bool, pickable: list[int]
 ) -> None:
     """The claim cannot resume `.state100` as it is, so only an import takes it."""
     made = [
@@ -645,7 +666,7 @@ def test_state_picks_ask_the_broker_its_spec_and_core_at_once(
     """So an unreachable broker costs the play screen one timeout, not two."""
     both = threading.Barrier(2, timeout=5)
 
-    def meet(*_args: Any, value=None):
+    def meet(*_args: Any, value: Any = None) -> Any:
         both.wait()
         return value
 
@@ -785,12 +806,12 @@ def test_a_platform_entry_wins_over_the_emulator_fallback() -> None:
 # ── RetroArch core override ──────────────────────────────────────────────────
 
 
-def _snes(value, **container: Any) -> ResolvedContainer:
+def _snes(value: Any, **container: Any) -> ResolvedContainer:
     """The snes record of a webstation container serving snes as `value`."""
     return _resolved(_webstation(platforms={"snes": value}, **container))
 
 
-def _warnings_of(caplog: pytest.LogCaptureFixture, build):
+def _warnings_of(caplog: pytest.LogCaptureFixture, build: Callable[[], Any]) -> Any:
     """Run `build` with the romm logger captured, returning its result."""
     romm_logger = logging.getLogger("romm")
     romm_logger.addHandler(caplog.handler)
@@ -1093,7 +1114,9 @@ def test_get_config_reports_the_foreign_picks_each_broker_imports(
         kinds=frozenset({"save", "state"}), state_channel="archive", state_slot=0
     )
 
-    def answer(container, _emulator, _platform) -> ImportSpec | None:
+    def answer(
+        container: ResolvedContainer, _emulator: str, _platform: str
+    ) -> ImportSpec | None:
         return spec if container.platform == rom.platform_slug else None
 
     with _streaming(importing, silent):
@@ -1117,7 +1140,10 @@ def test_get_config_reports_the_foreign_picks_each_broker_imports(
     ],
 )
 def test_import_spec_pickable_kinds_match_what_the_claim_accepts(
-    kinds: set[str], channel: str, slot: int | None, expected
+    kinds: set[str],
+    channel: Literal["archive", "push", "none"],
+    slot: int | None,
+    expected: list[str],
 ) -> None:
     spec = webstation.ImportSpec(
         kinds=frozenset(kinds), state_channel=channel, state_slot=slot
@@ -2010,7 +2036,11 @@ def _pool_member(rom: Rom, index: int) -> dict[str, Any]:
 
 
 def _volume(
-    client: TestClient, token, platform: str, level: int = 42, params=None
+    client: TestClient,
+    token: str,
+    platform: str,
+    level: int = 42,
+    params: dict[str, Any] | None = None,
 ) -> httpx2.Response:
     return client.post(
         f"/api/streaming/sessions/{platform}/volume",
@@ -2020,9 +2050,15 @@ def _volume(
     )
 
 
-def _session_raw(container: dict[str, Any]) -> bytes | str | None:
+def _session_raw(container: dict[str, Any] | ResolvedContainer) -> bytes | str | None:
     key = session_store.session_redis_key(_key_of(container))
     return asyncio.run(async_cache.get(key))
+
+
+def _session_json(container: dict[str, Any] | ResolvedContainer) -> StreamingSession:
+    raw = _session_raw(container)
+    assert raw is not None
+    return cast(StreamingSession, json.loads(raw))
 
 
 def _drain(container: dict[str, Any]) -> None:
@@ -2031,7 +2067,7 @@ def _drain(container: dict[str, Any]) -> None:
     assert token is not None
 
 
-def _stub_stop():
+def _stub_stop() -> AbstractContextManager[MagicMock | AsyncMock]:
     return patch("handler.streaming.commands.stop", return_value=commands.StopOutcome())
 
 
@@ -2079,7 +2115,7 @@ def test_a_busy_pool_names_the_holder_while_a_member_drains(
     with _streaming(head, tail):
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, viewer_access_token, rom.id)
-        holder = json.loads(_session_raw(tail))
+        holder = _session_json(tail)
         _drain(head)
         r = _claim_ok(client, editor_access_token, rom.id)
 
@@ -2104,7 +2140,7 @@ def test_a_busy_pool_reports_a_drain_on_any_member(
     with _streaming(head, tail):
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, viewer_access_token, rom.id)
-        holder = json.loads(_session_raw(head))
+        holder = _session_json(head)
         _drain(tail)
         r = _claim_ok(client, editor_access_token, rom.id)
 
@@ -2442,13 +2478,10 @@ def test_admin_release_rejects_a_container_that_serves_another_platform(
 def _in_a_later_ps2_pool() -> dict[str, Any]:
     """A second webstation that disagrees with `_webstation()` on the ps2
     emulator, so it forms a later ps2 pool."""
-    return cast(
-        dict[str, Any],
-        _webstation(
-            host="http://192.168.1.11:3000",
-            broker_host="http://192.168.1.11:8000",
-            platforms={"ps2": "play", "ngc": "dolphin"},
-        ),
+    return _webstation(
+        host="http://192.168.1.11:3000",
+        broker_host="http://192.168.1.11:8000",
+        platforms={"ps2": "play", "ngc": "dolphin"},
     )
 
 
@@ -2488,7 +2521,7 @@ def test_heartbeat_naming_the_container_refreshes_a_desktop_in_a_later_pool(
             params={"container": key},
             headers=bearer(access_token),
         )
-        session = json.loads(_session_raw(later))
+        session = _session_json(later)
     assert r.status_code == 200
     assert r.json()["status"] == "active"
     assert not session_store.session_is_stale(session)
@@ -2535,7 +2568,7 @@ def test_heartbeat_naming_a_container_leaves_another_users_session_alone(
             params={"container": key},
             headers=bearer(viewer_access_token),
         )
-        session = json.loads(_session_raw(later))
+        session = _session_json(later)
     assert r.status_code == 200
     assert r.json()["status"] == "ended"
     assert session_store.session_is_stale(session)
@@ -2647,12 +2680,12 @@ def test_heartbeat_refreshes_the_session_on_the_container_that_holds_it(
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, viewer_access_token, rom.id)
         _age_session_on(_pool_member(rom, 1), 120)
-        before = json.loads(_session_raw(_pool_member(rom, 1)))["last_seen"]
+        before = _session_json(_pool_member(rom, 1))["last_seen"]
         r = client.post(
             f"/api/streaming/sessions/{rom.platform_slug}/heartbeat",
             headers=bearer(viewer_access_token),
         )
-        after = json.loads(_session_raw(_pool_member(rom, 1)))["last_seen"]
+        after = _session_json(_pool_member(rom, 1))["last_seen"]
     assert r.json()["status"] == "active"
     assert after > before
 
@@ -2905,7 +2938,7 @@ def test_the_session_platform_picks_the_config_entry_for_its_container() -> None
     the platform-keyed fields (emulator, card sync) differ between them."""
     with _streaming(_nested()):
         grouped = containers_by_key()
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
     assert len(grouped[key]) == 2
     for platform in ("ps2", "ngc"):
         entry = container_for_session(grouped, key, platform)
@@ -3023,11 +3056,16 @@ def _webstation(**overrides: Any) -> dict[str, Any]:
     return _nested(**{"protocol": "webstation", "label": "Webstation", **overrides})
 
 
-def _containers(client: TestClient, token) -> httpx2.Response:
+def _containers(client: TestClient, token: str) -> httpx2.Response:
     return client.get("/api/streaming/containers", headers=bearer(token))
 
 
-def _desktop(client: TestClient, token, container_key: str, url="/streaming/room/abc"):
+def _desktop(
+    client: TestClient,
+    token: str,
+    container_key: str,
+    url: str = "/streaming/room/abc",
+) -> tuple[httpx2.Response, MagicMock | AsyncMock]:
     """Open a desktop with the broker activation stubbed."""
     with patch(
         "handler.streaming.webstation.activate", return_value={"url": url}
@@ -3040,16 +3078,18 @@ def _desktop(client: TestClient, token, container_key: str, url="/streaming/room
     return response, activate
 
 
-def _key_of(container) -> str:
+def _key_of(container: dict[str, Any] | ResolvedContainer) -> str:
     """The session key a container is claimed under, from either a raw config
     entry or a resolved record."""
     if not isinstance(container, dict):
-        return cast(str, container.key)
+        return container.key
     protocol = protocol_for(container.get("protocol"), container.get("subfolder"))
     return _derive_broker_host(container, protocol) or ""
 
 
-def _claim_webstation_ok(client: TestClient, token, rom_id) -> httpx2.Response:
+def _claim_webstation_ok(
+    client: TestClient, token: str, rom_id: int
+) -> httpx2.Response:
     """Claim a game on a webstation container, whose launch goes through
     activate rather than the per-emulator mods' /launch."""
     with patch(
@@ -3191,7 +3231,7 @@ def test_desktop_claims_the_named_container(
     """The landing URL activate returns is resolved against the stream host,
     the same way a game claim resolves its room URL."""
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         response, activate = _desktop(client, access_token, key)
     assert response.status_code == 200
     body = response.json()
@@ -3213,7 +3253,7 @@ def test_desktop_ignores_a_room_url_that_leaves_the_container(
     """The URL is the broker's answer and the browser renders it in an iframe,
     so one that is not on the configured host must not reach the player."""
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         response, _ = _desktop(client, access_token, key, url=room_url)
 
     assert response.json()["host"] == "http://192.168.1.10:3000"
@@ -3226,14 +3266,14 @@ def test_desktop_and_a_game_block_each_other(
     the container's display."""
     ps2_rom = _rom_on("ps2")
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         assert _desktop(client, access_token, key)[0].status_code == 200
         assert _claim_webstation_ok(client, access_token, ps2_rom.id).status_code == 409
 
     asyncio.run(async_cache.flushall())
 
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         assert _claim_webstation_ok(client, access_token, ps2_rom.id).status_code == 202
         assert _desktop(client, access_token, key)[0].status_code == 409
 
@@ -3287,13 +3327,13 @@ def test_an_unnamed_heartbeat_skips_the_callers_desktop(
         )
         _age_session_on(_webstation(), 120)
         _age_session_on(second, 120)
-        desktop_before = json.loads(_session_raw(_webstation()))["last_seen"]
-        game_before = json.loads(_session_raw(second))["last_seen"]
+        desktop_before = _session_json(_webstation())["last_seen"]
+        game_before = _session_json(second)["last_seen"]
         r = client.post(
             "/api/streaming/sessions/ps2/heartbeat", headers=bearer(access_token)
         )
-        desktop_after = json.loads(_session_raw(_webstation()))["last_seen"]
-        game_after = json.loads(_session_raw(second))["last_seen"]
+        desktop_after = _session_json(_webstation())["last_seen"]
+        game_after = _session_json(second)["last_seen"]
     assert r.json()["status"] == "active"
     assert game_after > game_before
     assert desktop_after == desktop_before
@@ -3342,18 +3382,18 @@ def test_an_unnamed_heartbeat_leaves_another_platforms_session_alone(
     with _streaming(_nested()):
         assert _claim_ok(client, access_token, ps2_rom.id).status_code == 202
         _age_session_on(_nested(), 120)
-        before = json.loads(_session_raw(_nested()))["last_seen"]
+        before = _session_json(_nested())["last_seen"]
         r = client.post(
             "/api/streaming/sessions/ngc/heartbeat", headers=bearer(access_token)
         )
-        after = json.loads(_session_raw(_nested()))["last_seen"]
+        after = _session_json(_nested())["last_seen"]
     assert r.json()["status"] == "ended"
     assert after == before
 
 
 def test_desktop_is_admin_only(client: TestClient, viewer_access_token: str) -> None:
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         response, _ = _desktop(client, viewer_access_token, key)
     assert response.status_code == 403
 
@@ -3371,7 +3411,7 @@ def test_desktop_rejects_a_container_without_a_webstation_broker(
 ) -> None:
     """The per-emulator mods have no activate route to ask for a desktop."""
     with _streaming(_nested()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         response, activate = _desktop(client, access_token, key)
     assert response.status_code == 400
     activate.assert_not_called()
@@ -3382,7 +3422,7 @@ def test_desktop_frees_the_claim_when_activation_fails(
 ) -> None:
     """A wedged claim would lock the container out until the TTL expires."""
     with _streaming(_webstation()):
-        container = _first_container("ps2")
+        container = _only_container("ps2")
         key = _key_of(container)
         with patch(
             "handler.streaming.webstation.activate",
@@ -3402,7 +3442,7 @@ def test_desktop_frees_the_claim_when_activation_is_cancelled(
 ) -> None:
     """A cancellation is not an Exception, so a narrower catch would leak it."""
     with _streaming(_webstation()):
-        container = _first_container("ps2")
+        container = _only_container("ps2")
         key = _key_of(container)
         with (
             patch(
@@ -3427,7 +3467,7 @@ def test_releasing_a_desktop_session_syncs_nothing_to_the_library(
     """No ROM means no saves, no states and no playtime to credit, so teardown
     must stop at stopping the emulator."""
     with _streaming(_webstation()):
-        container = _first_container("ps2")
+        container = _only_container("ps2")
         assert _desktop(client, access_token, _key_of(container))[0].status_code == 200
         with (
             _stub_stop() as stop,
@@ -3450,7 +3490,7 @@ def test_the_admin_session_list_flags_a_desktop(
     """rom_name is null on a desktop session, so the list has to say what it
     is rather than leaving the row blank."""
     with _streaming(_webstation()):
-        key = _key_of(_first_container("ps2"))
+        key = _key_of(_only_container("ps2"))
         assert _desktop(client, access_token, key)[0].status_code == 200
         response = client.get("/api/streaming/sessions", headers=bearer(access_token))
     session = response.json()["sessions"][0]
@@ -3470,10 +3510,10 @@ def test_webstation_capabilities_match_the_platform_table(
     assert rows["ps2"] == streaming.platform_capabilities("ps2")
 
 
-def _webstation_ps2() -> ResolvedContainer | None:
+def _webstation_ps2() -> ResolvedContainer:
     """The resolved ps2 entry of a webstation container, as the routes see it."""
     with _streaming(_webstation()):
-        return _first_container("ps2")
+        return _only_container("ps2")
 
 
 def _webstation_json(body: dict[str, Any]) -> MagicMock:
@@ -3704,7 +3744,7 @@ def test_takeover_aborts_when_the_owner_comes_back_first(
         real_stale = session_store.session_is_stale
         checked = False
 
-        def stale_then_fresh(session) -> bool:
+        def stale_then_fresh(session: StreamingSession) -> bool:
             # Stale for the scan that picks the candidate, fresh by the time
             # the teardown re-checks it, as if a heartbeat landed in between.
             nonlocal checked
@@ -3767,13 +3807,13 @@ def test_a_heartbeat_for_a_replaced_claim_reports_ended(
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         _age_session(rom, 60)
-        before = json.loads(_session_raw(_container_for(rom)))["last_seen"]
+        before = _session_json(_container_for(rom))["last_seen"]
         r = client.post(
             f"/api/streaming/sessions/{rom.platform_slug}/heartbeat",
             params={"claimed_at": "2020-01-01T00:00:00+00:00"},
             headers=bearer(access_token),
         )
-        after = json.loads(_session_raw(_container_for(rom)))["last_seen"]
+        after = _session_json(_container_for(rom))["last_seen"]
     assert r.status_code == 200
     assert r.json()["status"] == "ended"
     assert after == before
@@ -3790,7 +3830,7 @@ def test_a_heartbeat_naming_its_own_claim_still_refreshes_it(
             params={"claimed_at": claimed_at},
             headers=bearer(access_token),
         )
-        session = json.loads(_session_raw(_container_for(rom)))
+        session = _session_json(_container_for(rom))
     assert r.json()["status"] == "active"
     assert not session_store.session_is_stale(session)
 
@@ -3808,7 +3848,7 @@ def test_heartbeat_racing_a_teardown_reports_ended(
 
         real_find = access.find_session_for_user
 
-        async def find_then_drop(*args: Any, **kwargs: Any):
+        async def find_then_drop(*args: Any, **kwargs: Any) -> Any:
             found = await real_find(*args, **kwargs)
             await async_cache.delete(key)
             return found
@@ -3835,12 +3875,12 @@ def test_heartbeat_for_a_session_reassigned_mid_request_reports_ended(
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
         _age_session(rom, 60)
-        before = json.loads(_session_raw(container))["last_seen"]
+        before = _session_json(container)["last_seen"]
         key = session_store.session_redis_key(_key_of(container))
 
         real_find = access.find_session_for_user
 
-        async def find_then_reassign(*args: Any, **kwargs: Any):
+        async def find_then_reassign(*args: Any, **kwargs: Any) -> Any:
             found = await real_find(*args, **kwargs)
             raw = await async_cache.get(key)
             assert raw is not None
@@ -3854,7 +3894,7 @@ def test_heartbeat_for_a_session_reassigned_mid_request_reports_ended(
                 f"/api/streaming/sessions/{rom.platform_slug}/heartbeat",
                 headers=bearer(access_token),
             )
-        after = json.loads(_session_raw(container))["last_seen"]
+        after = _session_json(container)["last_seen"]
     assert r.status_code == 200
     assert r.json()["status"] == "ended"
     assert after == before
@@ -3869,12 +3909,12 @@ def test_heartbeat_for_a_claim_restamped_mid_request_reports_ended(
     with _streaming(container):
         claimed_at = _claim_ok(client, access_token, rom.id).json()["claimed_at"]
         _age_session(rom, 60)
-        before = json.loads(_session_raw(container))["last_seen"]
+        before = _session_json(container)["last_seen"]
         key = session_store.session_redis_key(_key_of(container))
 
         real_find = access.find_session_for_user
 
-        async def find_then_restamp(*args: Any, **kwargs: Any):
+        async def find_then_restamp(*args: Any, **kwargs: Any) -> Any:
             found = await real_find(*args, **kwargs)
             raw = await async_cache.get(key)
             assert raw is not None
@@ -3889,7 +3929,7 @@ def test_heartbeat_for_a_claim_restamped_mid_request_reports_ended(
                 params={"claimed_at": claimed_at},
                 headers=bearer(access_token),
             )
-        after = json.loads(_session_raw(container))["last_seen"]
+        after = _session_json(container)["last_seen"]
     assert r.status_code == 200
     assert r.json()["status"] == "ended"
     assert after == before
@@ -3929,7 +3969,7 @@ def test_heartbeat_keeps_a_disc_swap_that_landed_first(
 
         real_find = access.find_session_for_user
 
-        async def find_then_swap(*args: Any, **kwargs: Any):
+        async def find_then_swap(*args: Any, **kwargs: Any) -> Any:
             # The swap lands after the heartbeat read its copy of the session.
             found = await real_find(*args, **kwargs)
             await session_store.set_session_disc(session_key, 4242)
@@ -4057,7 +4097,7 @@ def test_a_desktop_launch_is_stamped_without_a_room(
     with _streaming(container):
         response, _ = _desktop(client, access_token, _key_of(container))
         assert response.status_code == 200
-        session = json.loads(_session_raw(container))
+        session = _session_json(container)
     assert session["launched_at"]
     assert "host" not in session
 
@@ -4242,9 +4282,9 @@ def test_a_termination_notice_lands_before_the_drain(
 
     with _streaming(container):
         _claim_ok(client, viewer_access_token, rom.id)
-        user_id = json.loads(_session_raw(container))["user_id"]
+        user_id = _session_json(container)["user_id"]
 
-        async def capture(*args: Any, **kwargs: Any):
+        async def capture(*args: Any, **kwargs: Any) -> Any:
             seen.append(
                 await session_store.get_termination(_key_of(container), user_id)
             )
@@ -4273,10 +4313,10 @@ def test_a_takeover_notice_lands_before_the_drain(
 
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
-        owner = json.loads(_session_raw(container))["user_id"]
+        owner = _session_json(container)["user_id"]
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
 
-        async def capture(*args: Any, **kwargs: Any):
+        async def capture(*args: Any, **kwargs: Any) -> Any:
             seen.append(await session_store.get_termination(_key_of(container), owner))
             return commands.StopOutcome()
 
@@ -4395,7 +4435,7 @@ def test_reclaim_clears_termination_notice(
 # ── Launch progress ───────────────────────────────────────────────────────────
 
 
-def _unstamp_launch(container: dict[str, Any]) -> None:
+def _unstamp_launch(container: dict[str, Any] | ResolvedContainer) -> None:
     """Drop the launched_at stamp, leaving the record in the state a claim
     holds while its activate is still running."""
     key = session_store.session_redis_key(_key_of(container))
@@ -4412,7 +4452,7 @@ def test_status_reports_the_extraction_phase_during_a_launch(
     ps2_rom = _rom_on("ps2")
     with _streaming(_webstation()):
         _claim_webstation_ok(client, access_token, ps2_rom.id)
-        _unstamp_launch(_first_container("ps2"))
+        _unstamp_launch(_only_container("ps2"))
         with patch(
             "handler.streaming.broker.request_safe",
             return_value={"extraction_phase": "extracting_pkg"},
@@ -4432,7 +4472,7 @@ def test_status_reports_no_phase_before_the_broker_starts_unpacking(
     ps2_rom = _rom_on("ps2")
     with _streaming(_webstation()):
         _claim_webstation_ok(client, access_token, ps2_rom.id)
-        _unstamp_launch(_first_container("ps2"))
+        _unstamp_launch(_only_container("ps2"))
         with patch(
             "handler.streaming.broker.request_safe", return_value={"active": True}
         ):
@@ -4604,7 +4644,7 @@ async def _run_spawned(tasks: list[object]) -> None:
             await task
 
 
-def _spawns_nothing():
+def _spawns_nothing() -> AbstractContextManager[MagicMock | AsyncMock]:
     """Close the spawned coroutine, which a bare MagicMock would leave unawaited."""
     return patch(
         "handler.streaming.background.spawn_sync_task",
@@ -4830,9 +4870,9 @@ def test_force_release_all_leaves_its_notice_before_the_stop(
 
     with _streaming(container):
         _claim_ok(client, viewer_access_token, rom.id)
-        owner = json.loads(_session_raw(container))["user_id"]
+        owner = _session_json(container)["user_id"]
 
-        async def capture(*args: Any, **kwargs: Any):
+        async def capture(*args: Any, **kwargs: Any) -> Any:
             seen.append(await session_store.get_termination(_key_of(container), owner))
             return commands.StopOutcome()
 
@@ -4858,7 +4898,7 @@ def test_force_release_all_without_a_config_leaves_a_newer_claim(
     key = _key_of(container)
     newer = _session_at(session_store.session_redis_key(key), user_id=99)
 
-    async def reclaimed(session, *args: Any, **kwargs: Any) -> None:
+    async def reclaimed(session: Any, *args: Any, **kwargs: Any) -> None:
         await async_cache.set(
             session_store.session_redis_key(key),
             json.dumps({**newer, "claimed_at": "2026-02-02T00:00:00+00:00"}),
@@ -5289,10 +5329,10 @@ def test_a_write_that_lands_on_nothing_is_contention_not_success() -> None:
     already stopped."""
 
     class _NoOpPipe:
-        async def watch(self, key) -> bool:
+        async def watch(self, key: str) -> bool:
             return True
 
-        async def get(self, key) -> str:
+        async def get(self, key: str) -> str:
             return json.dumps({"user_id": 1, "claimed_at": "x"})
 
         def multi(self) -> None:
@@ -5620,7 +5660,9 @@ def test_hydrate_skips_states_missing_on_disk(rom: Rom, admin_user: User) -> Non
     push.assert_not_called()
 
 
-def _hydrate_core(rom: Rom, user: User, value, state_core) -> MagicMock | AsyncMock:
+def _hydrate_core(
+    rom: Rom, user: User, value: Any, state_core: states.StateCore | None
+) -> MagicMock | AsyncMock:
     """Hydrate a RetroArch container serving the ROM as `value`, returning the
     push mock."""
     with (
@@ -5741,7 +5783,9 @@ def test_the_launch_hands_hydration_the_core_activate_booted(
     assert hydrate.call_args.kwargs["state_core"] == states.StateCore("bsnes", False)
 
 
-def _push_resume(rom: Rom, user: User, recorded, state_core):
+def _push_resume(
+    rom: Rom, user: User, recorded: str | None, state_core: states.StateCore | None
+) -> tuple[bool, MagicMock | AsyncMock]:
     """Push a resume state recorded as written by `recorded`, returning
     (pushed, push mock)."""
     state = _core_state(rom, user, "Game.state", recorded)
@@ -5769,7 +5813,11 @@ def _push_resume(rom: Rom, user: User, recorded, state_core):
     ],
 )
 def test_a_resume_push_names_the_core_that_wrote_the_state(
-    rom: Rom, admin_user: User, recorded: str | None, state_core, label: str | None
+    rom: Rom,
+    admin_user: User,
+    recorded: str | None,
+    state_core: states.StateCore | None,
+    label: str | None,
 ) -> None:
     pushed, push = _push_resume(rom, admin_user, recorded, state_core)
     assert pushed is True
@@ -6004,7 +6052,7 @@ def test_hydrate_pushes_a_newer_cloud_synced_state_of_the_booted_core(
     ],
 )
 def test_a_retroarch_state_is_filed_under_the_cores_folder(
-    core: str | None, library_name, folder: str
+    core: str | None, library_name: str | None, folder: str
 ) -> None:
     assert states.filed_emulator("retroarch", core, library_name) == folder
 
@@ -7828,7 +7876,7 @@ def test_an_exit_matching_the_slot_head_under_an_alias_adds_no_version(
 
 def _claim_without_a_pick(
     client: TestClient,
-    token,
+    token: str,
     rom: Rom,
     spec: Any,
     imported: imports.ImportHydration | None = None,
@@ -7912,7 +7960,7 @@ def _refused_save(member: str) -> broker.ImportRefusedError:
 
 def _claim_refused_once(
     client: TestClient,
-    token,
+    token: str,
     rom: Rom,
     refused: broker.ImportRefusedError,
     save_id: int | None,
@@ -9752,7 +9800,9 @@ def test_a_release_marks_its_save_pull_before_stopping_the_emulator(
     head, tail = _pool_member(rom, 0), _pool_member(rom, 1)
     at_stop: list[tuple[bool, bool]] = []
 
-    async def quiesce(container, session, *, save: Save = True):
+    async def quiesce(
+        container: ResolvedContainer, session: StreamingSession, *, save: bool = True
+    ) -> commands.StopOutcome:
         sibling_free = await session_store.get_live_session(_key_of(tail)) is None
         at_stop.append((sibling_free, await _save_pull_pending(admin_user.id, rom.id)))
         return commands.StopOutcome()
@@ -9778,14 +9828,16 @@ def test_an_abandoned_teardown_marks_its_save_pull_before_stopping_the_emulator(
     container = _container_for(rom)
     at_stop: list[bool] = []
 
-    async def quiesce(container, session, *, save: Save = True):
+    async def quiesce(
+        container: ResolvedContainer, session: StreamingSession, *, save: bool = True
+    ) -> commands.StopOutcome:
         at_stop.append(await _save_pull_pending(admin_user.id, rom.id))
         return commands.StopOutcome()
 
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
-        session = json.loads(_session_raw(container))
+        session = _session_json(container)
         with (
             patch("handler.streaming.lifecycle.quiesce_container", new=quiesce),
             patch("handler.streaming.background.spawn_sync_task") as spawn,
@@ -9832,7 +9884,7 @@ def test_an_abandoned_teardown_that_fails_before_its_pull_leaves_nothing_pending
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
-        session = json.loads(_session_raw(container))
+        session = _session_json(container)
         with (
             patch(
                 "handler.streaming.lifecycle.quiesce_container",
@@ -9998,7 +10050,7 @@ def test_an_abandoned_teardown_keeps_asking_while_the_emulator_flushes(
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
-        session = json.loads(_session_raw(container))
+        session = _session_json(container)
         with (
             _stub_stop(),
             patch("handler.streaming.background.spawn_sync_task") as spawn,
@@ -10035,7 +10087,7 @@ def test_a_force_release_keeps_asking_while_the_emulator_flushes(
     assert fetch.call_count == broker.PULL_ATTEMPTS
 
 
-def _broker_saves(body: dict[str, Any]):
+def _broker_saves(body: dict[str, Any]) -> Callable[..., Any]:
     """A broker whose save-and-exit answers with `body`, and nothing else."""
     return lambda _container, path, *args, **kwargs: (
         body if path == "/save-and-exit" else None
@@ -10418,7 +10470,7 @@ class _ResumeClaim(NamedTuple):
 
 
 def _resume_claim(
-    client: TestClient, token, rom: Rom, state_id, push_ok=True
+    client: TestClient, token: str, rom: Rom, state_id: int, push_ok: bool = True
 ) -> _ResumeClaim:
     """Claim with a resume state and full launch-path mocks.
 
@@ -10826,7 +10878,7 @@ def test_user_states_narrow_to_a_core(rom: Rom, admin_user: User) -> None:
     _core_state(rom, admin_user, "B.state", "bsnes")
     _core_state(rom, admin_user, "C.state", "snes9x")
 
-    def names(core) -> list[Any]:
+    def names(core: states.StateCore | None) -> list[Any]:
         found = states.user_states_for_emulator(
             admin_user.id, rom.id, "retroarch", core
         )
@@ -11451,7 +11503,7 @@ def test_admin_can_release_other_users_session(
 
 
 def _mc_container_for(
-    rom: Rom, broker_host="http://192.168.1.10:8000"
+    rom: Rom, broker_host: str = "http://192.168.1.10:8000"
 ) -> dict[str, Any]:
     """A container on whole-card sync, namespaced to the pcsx2 emulator."""
     return {
@@ -11462,7 +11514,11 @@ def _mc_container_for(
 
 
 def _mc_claim(
-    client: TestClient, token, rom_id, memory_card_id=None, card_import=None
+    client: TestClient,
+    token: str,
+    rom_id: int,
+    memory_card_id: int | None = None,
+    card_import: str | dict[str, Any] | None = None,
 ) -> httpx2.Response:
     body: dict[str, Any] = {"rom_id": rom_id}
     if memory_card_id is not None:
@@ -11474,9 +11530,9 @@ def _mc_claim(
 
 def _make_card(
     user: User,
-    emulator="pcsx2",
-    name="My PS2 card",
-    is_public=False,
+    emulator: str = "pcsx2",
+    name: str = "My PS2 card",
+    is_public: bool = False,
     platform_id: int | None = None,
 ) -> MemoryCard:
     return db_memory_card_handler.add_card(
@@ -11601,7 +11657,7 @@ def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom) -
     ):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
-                admin_user.id, card, _mc_container_for(rom)
+                admin_user.id, card, _resolved(_mc_container_for(rom))
             )
         )
     assert ok is True
@@ -11614,7 +11670,7 @@ def test_hydrate_blank_card_wipes_container(admin_user: User, rom: Rom) -> None:
     with patch("handler.streaming.memory_cards.push_card", return_value=True) as push:
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
-                admin_user.id, card, _mc_container_for(rom)
+                admin_user.id, card, _resolved(_mc_container_for(rom))
             )
         )
     assert ok is True
@@ -11636,7 +11692,7 @@ def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom) -> None
     ):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
-                admin_user.id, card, _mc_container_for(rom)
+                admin_user.id, card, _resolved(_mc_container_for(rom))
             )
         )
     assert ok is True
@@ -11648,7 +11704,7 @@ def test_hydrate_returns_false_on_push_failure(admin_user: User, rom: Rom) -> No
     with patch("handler.streaming.memory_cards.push_card", return_value=False):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
-                admin_user.id, card, _mc_container_for(rom)
+                admin_user.id, card, _resolved(_mc_container_for(rom))
             )
         )
     assert ok is False
@@ -11706,7 +11762,9 @@ def test_evacuate_memory_card_stores_snapshot(admin_user: User, rom: Rom) -> Non
         ) as store,
     ):
         ok = asyncio.run(
-            memory_cards.evacuate_card(admin_user.id, card.id, _mc_container_for(rom))
+            memory_cards.evacuate_card(
+                admin_user.id, card.id, _resolved(_mc_container_for(rom))
+            )
         )
     assert ok is True
     store.assert_awaited_once()
@@ -11725,7 +11783,9 @@ def test_evacuate_memory_card_confirmed_empty_is_safe_to_wipe(
         ) as store,
     ):
         ok = asyncio.run(
-            memory_cards.evacuate_card(admin_user.id, card.id, _mc_container_for(rom))
+            memory_cards.evacuate_card(
+                admin_user.id, card.id, _resolved(_mc_container_for(rom))
+            )
         )
     assert ok is True
     store.assert_not_awaited()
@@ -11747,7 +11807,9 @@ def test_evacuate_memory_card_unavailable_is_not_safe_to_wipe(
         ) as store,
     ):
         ok = asyncio.run(
-            memory_cards.evacuate_card(admin_user.id, card.id, _mc_container_for(rom))
+            memory_cards.evacuate_card(
+                admin_user.id, card.id, _resolved(_mc_container_for(rom))
+            )
         )
     assert ok is False
     store.assert_not_awaited()
@@ -11957,7 +12019,7 @@ def test_import_spec_returns_none_and_caches_on_404(rom: Rom) -> None:
     assert urlopen.call_count == 1
 
 
-def _spec_path(container) -> str:
+def _spec_path(container: ResolvedContainer) -> str:
     """The path import_spec asks the broker for."""
     with patch(
         "handler.streaming.broker.request", side_effect=_http_error(404)
@@ -12188,7 +12250,9 @@ def test_import_spec_falls_back_on_a_server_error(rom: Rom) -> None:
         pytest.param(["save"], id="not-an-object"),
     ],
 )
-def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer) -> None:
+def test_import_spec_reads_a_lasting_failure_as_no_imports(
+    rom: Rom, answer: Any
+) -> None:
     """Retrying can't fix a refused secret or a reply RomM can't read, so a pick
     gets an honest refusal rather than an endless "try again"."""
     container = _resolved(_webstation_for(rom))
@@ -12690,7 +12754,11 @@ def _adoption_storage(card_bytes: bytes) -> Iterator[None]:
     the assertion is on what actually gets pushed back to the container."""
 
     async def _scan(
-        file_name, user, emulator, card_id, content_hash=None
+        file_name: str,
+        user: User,
+        emulator: str,
+        card_id: int,
+        content_hash: str | None = None,
     ) -> MemoryCardVersion:
         return _card_version(card_id, file_name, content_hash or "adopted-hash")
 
@@ -13103,9 +13171,9 @@ def test_memory_card_route_names_the_emulator_on_a_webstation_container(
     Wii) also needs the platform. The per-emulator brokers serve the one card
     they have and need neither."""
     with _streaming(_mc_webstation_for(rom)):
-        nested = _first_container(rom.platform_slug)
+        nested = _only_container(rom.platform_slug)
     with _streaming(_mc_container_for(rom)):
-        flat = _first_container(rom.platform_slug)
+        flat = _only_container(rom.platform_slug)
     assert (
         nested.memory_card_route()
         == f"/stream/api/session/memory-card?emulator=pcsx2&platform={rom.platform_slug}"
@@ -13230,7 +13298,7 @@ def test_record_play_session_ignores_malformed_session(
 # ── Activity board ────────────────────────────────────────────────────────────
 
 
-def _activity_entry(container: dict[str, Any], user: User):
+def _activity_entry(container: dict[str, Any], user: User) -> ActivityEntry | None:
     return asyncio.run(activity_handler.get_active(user.id, _key_of(container)))
 
 
@@ -13320,7 +13388,7 @@ def test_summarize_memory_card_handles_unparsable_content() -> None:
     ],
 )
 def test_kiosk_mode_cannot_mutate_sessions(
-    client: TestClient, method: str, path: str, body
+    client: TestClient, method: str, path: str, body: dict[str, Any] | None
 ) -> None:
     """KIOSK_MODE hands anonymous visitors READ_SCOPES, which must not suffice.
 
@@ -13342,7 +13410,9 @@ def test_kiosk_mode_can_still_read_config(client: TestClient) -> None:
 # ── RetroArch core on activate ──────────────────────────────────────────────
 
 
-def _ra_claim(client: TestClient, token, rom: Rom, value, reply: dict[str, Any]):
+def _ra_claim(
+    client: TestClient, token: str, rom: Rom, value: Any, reply: dict[str, Any]
+) -> tuple[Any, list[tuple[str, dict[str, Any]]], MagicMock | AsyncMock]:
     """Claim `rom` on a webstation container serving its platform as `value`,
     with the broker transport answering `reply`. Returns the activate body,
     what the launch pushed, and the exit_session mock. Stubs the transport
@@ -13556,7 +13626,7 @@ def _ws_for(rom: Rom) -> dict[str, Any]:
 
 
 def _claim_multiplayer(
-    client: TestClient, token, rom_id, multiplayer=True
+    client: TestClient, token: str, rom_id: int, multiplayer: bool = True
 ) -> httpx2.Response:
     """Claim with multiplayer requested and whichever broker the container
     speaks stubbed out."""
@@ -13579,6 +13649,8 @@ def test_a_multiplayer_claim_is_recorded_on_the_session(
         _claim_multiplayer(client, access_token, rom.id)
         raw = _session_raw(container)
 
+    assert raw is not None
+
     assert json.loads(raw)["multiplayer"] is True
 
 
@@ -13600,7 +13672,7 @@ def test_the_activate_body_carries_the_multiplayer_flag(
     assert request.call_args.kwargs["body"]["multiplayer"] is True
 
 
-def _activate_body(client: TestClient, token, rom: Rom) -> dict[str, Any]:
+def _activate_body(client: TestClient, token: str, rom: Rom) -> dict[str, Any]:
     """Claim through the webstation protocol and return the activate body."""
     with _streaming(_ws_for(rom)):
         with patch(
@@ -13711,6 +13783,8 @@ def test_a_claim_on_a_container_that_cannot_seat_a_joiner_stays_solo(
         _claim_multiplayer(client, access_token, rom.id)
         raw = _session_raw(container)
 
+    assert raw is not None
+
     assert json.loads(raw)["multiplayer"] is False
 
 
@@ -13722,13 +13796,17 @@ def test_a_claim_is_solo_unless_asked_otherwise(
         _claim_ok(client, access_token, rom.id)
         raw = _session_raw(container)
 
+    assert raw is not None
+
     assert json.loads(raw)["multiplayer"] is False
 
 
 # ── joinable sessions ────────────────────────────────────────────────────────
 
 
-def _joinable(client: TestClient, token, rom_id=None) -> httpx2.Response:
+def _joinable(
+    client: TestClient, token: str, rom_id: int | None = None
+) -> httpx2.Response:
     params = {} if rom_id is None else {"rom_id": rom_id}
     return client.get(
         "/api/streaming/sessions/joinable", params=params, headers=bearer(token)
@@ -13907,7 +13985,7 @@ def test_joinable_hides_a_session_on_a_hidden_platform(
 
 
 def _join(
-    client: TestClient, token, platform: Platform, container=None
+    client: TestClient, token: str, platform: str, container: str | None = None
 ) -> httpx2.Response:
     params = {} if container is None else {"container": container}
     return client.post(
@@ -13987,20 +14065,19 @@ def test_joining_a_rom_on_a_hidden_platform_is_404_masked(
 def _ws_pool_member(rom: Rom, index: int, **overrides: Any) -> dict[str, Any]:
     """One member of a pool of webstation containers, the broker a joiner needs,
     on a distinct host so the room URL says which member answered."""
-    return cast(
-        dict[str, Any],
-        _webstation(
-            **{
-                "host": f"http://192.168.1.1{index}:3000",
-                "broker_host": f"http://192.168.1.1{index}:8000",
-                "platforms": {rom.platform_slug: "pcsx2"},
-                **overrides,
-            }
-        ),
+    return _webstation(
+        **{
+            "host": f"http://192.168.1.1{index}:3000",
+            "broker_host": f"http://192.168.1.1{index}:8000",
+            "platforms": {rom.platform_slug: "pcsx2"},
+            **overrides,
+        }
     )
 
 
-def _joined_room(url: str = "/webstation/?token=abc"):
+def _joined_room(
+    url: str = "/webstation/?token=abc",
+) -> AbstractContextManager[MagicMock | AsyncMock]:
     return patch("handler.streaming.webstation.join", return_value={"url": url})
 
 
@@ -14320,6 +14397,7 @@ def test_swap_disc_calls_the_broker_and_records_the_disc(
         "platform": rom.platform_slug,
     }
     assert swap.call_args.args[1].endswith(disc.full_path)
+    assert raw is not None
     assert json.loads(raw)["disc_file_id"] == disc.id
 
 
@@ -14339,6 +14417,7 @@ def test_swap_disc_reports_a_broker_failure(
             )
         raw = _session_raw(container)
     assert r.status_code == 502
+    assert raw is not None
     assert "disc_file_id" not in json.loads(raw)
 
 
@@ -14490,7 +14569,9 @@ def test_a_state_captured_after_a_swap_records_the_disc(
     assert pull.call_args.kwargs["disc_file_id"] == disc.id
 
 
-def _retroarch_resume(client: TestClient, token, rom: Rom, state_id):
+def _retroarch_resume(
+    client: TestClient, token: str, rom: Rom, state_id: int
+) -> tuple[httpx2.Response, MagicMock]:
     """Claim with a resume state on a retroarch container, launch mocked.
     Returns (response, restore mock)."""
     container = {**_container_for(rom), "emulator": "retroarch"}
@@ -14537,7 +14618,9 @@ def test_resuming_a_state_with_no_disc_swaps_nothing(
 # ── claim: starting disc ────────────────────────────────────────────────────
 
 
-def _claim_disc(client: TestClient, token, rom_id, disc_file_id) -> httpx2.Response:
+def _claim_disc(
+    client: TestClient, token: str, rom_id: int, disc_file_id: int
+) -> httpx2.Response:
     return client.post(
         "/api/streaming/sessions",
         json={"rom_id": rom_id, "disc_file_id": disc_file_id},
@@ -14824,6 +14907,7 @@ def test_restore_session_disc_swaps_and_records_the_disc(admin_user: User) -> No
     assert ok is True
     assert swap.call_args.args[1].endswith(disc.full_path)
     raw = _session_raw(container)
+    assert raw is not None
     assert json.loads(raw)["disc_file_id"] == disc.id
 
 
@@ -14837,12 +14921,13 @@ def test_restore_session_disc_refuses_a_file_from_another_rom(
     with patch("handler.streaming.commands.swap_disc") as swap:
         ok = asyncio.run(
             states.restore_session_disc(
-                streamed.id, container, session_key, file_id=stranger.id
+                streamed.id, _resolved(container), session_key, file_id=stranger.id
             )
         )
     assert ok is False
     swap.assert_not_called()
     raw = _session_raw(container)
+    assert raw is not None
     assert "disc_file_id" not in json.loads(raw)
 
 
@@ -14861,7 +14946,7 @@ def test_restore_session_disc_bails_out_when_the_file_is_gone(
         ):
             ok = asyncio.run(
                 states.restore_session_disc(
-                    rom.id, container, session_key, file_id=999999
+                    rom.id, _resolved(container), session_key, file_id=999999
                 )
             )
     finally:
@@ -14886,6 +14971,7 @@ def test_restore_session_disc_does_not_record_on_broker_failure(
         )
     assert ok is False
     raw = _session_raw(container)
+    assert raw is not None
     assert "disc_file_id" not in json.loads(raw)
 
 

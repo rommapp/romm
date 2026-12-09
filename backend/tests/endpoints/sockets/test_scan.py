@@ -3002,7 +3002,11 @@ class TestScanConcurrency:
         ids=["left-out", "none", "picked"],
     )
     async def test_a_scan_without_apis_uses_the_enabled_sources(
-        self, mocker: MockerFixture, emit: AsyncMock, options, expected
+        self,
+        mocker: MockerFixture,
+        emit: AsyncMock,
+        options: dict[str, Any],
+        expected: list[str],
     ) -> None:
         patch_scan_jobs(mocker)
         mocker.patch.object(
@@ -3025,6 +3029,7 @@ class TestScanConcurrency:
 
         enqueue.assert_not_called()
         emit.assert_awaited_once()
+        assert emit.await_args is not None
         assert emit.await_args.args[0] == "scan:done_ko"
 
     async def test_checks_again_once_another_request_has_queued_its_scan(
@@ -3220,6 +3225,7 @@ class TestScanConcurrency:
 
         await scan_handler("sid", {"type": "quick"})
 
+        assert emit.await_args is not None
         assert emit.await_args.args[1] == "Quick Scan is already running"
 
     async def test_refusal_says_a_stopping_scan_is_worth_retrying(
@@ -3237,6 +3243,7 @@ class TestScanConcurrency:
 
         await scan_handler("sid", {"type": "quick"})
 
+        assert emit.await_args is not None
         assert "still stopping" in emit.await_args.args[1]
 
     async def test_refusal_reports_a_queued_scan_as_queued(
@@ -3249,6 +3256,7 @@ class TestScanConcurrency:
 
         await scan_handler("sid", {"type": "quick"})
 
+        assert emit.await_args is not None
         assert emit.await_args.args[1] == "Full Scan is already queued"
 
     async def test_a_rom_scan_is_accepted_while_a_library_scan_runs(
@@ -3496,10 +3504,11 @@ class TestReportScanFailure:
     """A scan that could not report its own end is reported for it."""
 
     @pytest.fixture
-    def emit(self, mocker: MockerFixture):
+    def emit(self, mocker: MockerFixture) -> AsyncMock:
         manager = AsyncMock()
         mocker.patch.object(scan_module, "_get_socket_manager", return_value=manager)
-        return manager.emit
+        emit: AsyncMock = manager.emit
+        return emit
 
     def report(self, exc: type[BaseException], *, reported: bool = False) -> None:
         job = make_job(
@@ -3508,39 +3517,44 @@ class TestReportScanFailure:
         )
         scan_module.report_scan_failure(job, MagicMock(), exc, exc("boom"), None)
 
-    def test_reports_a_scan_its_worker_abandoned(self, emit) -> None:
+    def test_reports_a_scan_its_worker_abandoned(self, emit: AsyncMock) -> None:
         self.report(AbandonedJobError)
 
         emit.assert_awaited_once()
+        assert emit.await_args is not None
         assert emit.await_args.args[0] == "scan:done_ko"
 
-    def test_reports_a_scan_the_job_timeout_killed(self, emit) -> None:
+    def test_reports_a_scan_the_job_timeout_killed(self, emit: AsyncMock) -> None:
         # SIGALRM parked between coroutine steps unwinds the event loop, so
         # scan_platforms never runs its own exit paths and never flags the job.
         self.report(JobTimeoutException)
 
         emit.assert_awaited_once()
+        assert emit.await_args is not None
         assert emit.await_args.args[0] == "scan:done_ko"
         assert "SCAN_TIMEOUT" in emit.await_args.args[1]
 
     def test_reports_a_failure_that_never_reached_the_scans_own_handler(
-        self, emit
+        self, emit: AsyncMock
     ) -> None:
         # The setup before scan_platforms' try block has no exit path of its
         # own, so nothing but this tells the clients the scan is gone.
         self.report(RuntimeError)
 
         emit.assert_awaited_once()
+        assert emit.await_args is not None
         assert emit.await_args.args[0] == "scan:done_ko"
 
-    def test_stays_quiet_for_a_failure_the_scan_already_reported(self, emit) -> None:
+    def test_stays_quiet_for_a_failure_the_scan_already_reported(
+        self, emit: AsyncMock
+    ) -> None:
         # scan_platforms emits on its way out, so reporting here would double up.
         self.report(RuntimeError, reported=True)
 
         emit.assert_not_awaited()
 
     def test_stays_quiet_when_the_timeout_landed_inside_the_coroutine(
-        self, emit
+        self, emit: AsyncMock
     ) -> None:
         # SIGALRM raised in a scan_platforms frame is caught by its own
         # `except Exception`, which emits and re-raises.
@@ -3549,7 +3563,7 @@ class TestReportScanFailure:
         emit.assert_not_awaited()
 
     def test_notifies_whoever_started_the_scan(
-        self, emit, mocker: MockerFixture
+        self, emit: AsyncMock, mocker: MockerFixture
     ) -> None:
         notify_scan_end = mocker.patch.object(
             scan_module, "notify_scan_end", AsyncMock()
@@ -3566,7 +3580,7 @@ class TestReportScanFailure:
         )
 
     def test_reports_a_scan_whose_kwargs_can_no_longer_be_loaded(
-        self, emit, mocker: MockerFixture
+        self, emit: AsyncMock, mocker: MockerFixture
     ) -> None:
         # An abandoned scan pickled by an older release must not crash the
         # registry sweep that calls this.
@@ -3585,7 +3599,7 @@ class TestReportScanFailure:
             None, "the worker running it stopped unexpectedly"
         )
 
-    def test_swallows_a_report_that_cannot_be_sent(self, emit) -> None:
+    def test_swallows_a_report_that_cannot_be_sent(self, emit: AsyncMock) -> None:
         # RQ re-raises out of the registry sweep that calls this, which would
         # leave the abandoned scans in the registry and stop the worker.
         emit.side_effect = ConnectionError("redis is gone")
@@ -3919,7 +3933,7 @@ class TestIdentifyRomIncrementalHashing:
 
     @pytest.mark.parametrize("scan_type", [ScanType.HASHES, ScanType.COMPLETE])
     async def test_full_rescans_rehash_everything(
-        self, identify_harness: SimpleNamespace, scan_type
+        self, identify_harness: SimpleNamespace, scan_type: ScanType
     ) -> None:
         rom = identify_harness.existing_rom()
 

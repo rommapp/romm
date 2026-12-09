@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 
 import httpx2
@@ -103,7 +103,11 @@ class TestCheckUrl:
 
 
 def _serve(
-    mocker: MockerFixture, handler: Callable[[httpx2.Request], httpx2.Response]
+    mocker: MockerFixture,
+    handler: (
+        Callable[[httpx2.Request], httpx2.Response]
+        | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+    ),
 ) -> None:
     mocker.patch.object(
         webhook,

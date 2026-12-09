@@ -16,12 +16,13 @@ from handler.filesystem import (
 )
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
+from models.rom import Rom
 from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 
 
 @pytest.fixture
-def platform_with_roms(admin_user: User):
+def platform_with_roms(admin_user: User) -> tuple[Platform, list[Rom]]:
     platform = make_platform("snes", name="Super Nintendo")
 
     rom = make_rom(
@@ -65,7 +66,7 @@ def platform_with_roms(admin_user: User):
 
 
 @pytest.fixture
-def platform_with_minimal_rom(admin_user: User):
+def platform_with_minimal_rom(admin_user: User) -> tuple[Platform, list[Rom]]:
     platform = make_platform("gb", name="Game Boy")
 
     rom = make_rom(platform, "unknown", fs_extension="gb", name=None)
@@ -74,7 +75,9 @@ def platform_with_minimal_rom(admin_user: User):
     return platform, [rom]
 
 
-def test_export_gamelist_xml_basic(platform_with_roms) -> None:
+def test_export_gamelist_xml_basic(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     platform, _roms = platform_with_roms
     exporter = GamelistExporter(local_export=True)
 
@@ -122,7 +125,7 @@ def test_export_gamelist_xml_basic(platform_with_roms) -> None:
 
 
 def test_export_gamelist_prefers_explicit_publisher_developer(
-    platform_with_roms,
+    platform_with_roms: tuple[Platform, list[Rom]],
 ) -> None:
     platform, roms = platform_with_roms
     # The companies order would map developer=Nintendo / publisher=Nintendo EAD;
@@ -148,7 +151,9 @@ def test_export_gamelist_prefers_explicit_publisher_developer(
     assert publisher is not None and publisher.text == "Nintendo"
 
 
-def test_export_gamelist_xml_rating(platform_with_roms) -> None:
+def test_export_gamelist_xml_rating(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     platform, _ = platform_with_roms
     exporter = GamelistExporter(local_export=True)
 
@@ -162,7 +167,9 @@ def test_export_gamelist_xml_rating(platform_with_roms) -> None:
     assert rating.text == "0.92"
 
 
-def test_export_gamelist_xml_release_date(platform_with_roms) -> None:
+def test_export_gamelist_xml_release_date(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     platform, _ = platform_with_roms
     exporter = GamelistExporter(local_export=True)
 
@@ -175,7 +182,9 @@ def test_export_gamelist_xml_release_date(platform_with_roms) -> None:
     assert release_date.text == "19920623T000000"
 
 
-def test_export_gamelist_xml_minimal_rom(platform_with_minimal_rom) -> None:
+def test_export_gamelist_xml_minimal_rom(
+    platform_with_minimal_rom: tuple[Platform, list[Rom]],
+) -> None:
     platform, _ = platform_with_minimal_rom
     exporter = GamelistExporter(local_export=True)
 
@@ -242,7 +251,9 @@ def test_export_gamelist_xml_invalid_platform() -> None:
         exporter.export_platform_to_xml(99999, request=None)
 
 
-def test_export_gamelist_xml_scrap_element(platform_with_roms) -> None:
+def test_export_gamelist_xml_scrap_element(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     platform, _ = platform_with_roms
     exporter = GamelistExporter(local_export=True)
 
@@ -257,7 +268,7 @@ def test_export_gamelist_xml_scrap_element(platform_with_roms) -> None:
 
 @pytest.mark.parametrize("tag", ["thumbnail", "image", "video", "screenshot", "manual"])
 def test_export_gamelist_xml_local_media_relative_path(
-    platform_with_roms, tag: str
+    platform_with_roms: tuple[Platform, list[Rom]], tag: str
 ) -> None:
     platform, _ = platform_with_roms
     exporter = GamelistExporter(local_export=True)
@@ -272,7 +283,7 @@ def test_export_gamelist_xml_local_media_relative_path(
 
 
 def test_export_gamelist_xml_local_ss_metadata_media_relative(
-    platform_with_roms,
+    platform_with_roms: tuple[Platform, list[Rom]],
 ) -> None:
     platform, roms = platform_with_roms
 
@@ -318,7 +329,7 @@ def test_export_gamelist_xml_local_ss_metadata_media_relative(
 
 
 def test_export_gamelist_xml_miximage_variants_use_distinct_tags(
-    platform_with_roms,
+    platform_with_roms: tuple[Platform, list[Rom]],
 ) -> None:
     """Both miximage variants must reach the XML under their own tag."""
     platform, roms = platform_with_roms
@@ -344,7 +355,9 @@ def test_export_gamelist_xml_miximage_variants_use_distinct_tags(
     assert miximages[0].text != miximages_v2[0].text
 
 
-def test_export_gamelist_xml_gamelist_backcover_fallback(platform_with_roms) -> None:
+def test_export_gamelist_xml_gamelist_backcover_fallback(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     """A back cover discovered by the gamelist handler must reach <boxback>."""
     platform, roms = platform_with_roms
 
@@ -362,7 +375,9 @@ def test_export_gamelist_xml_gamelist_backcover_fallback(platform_with_roms) -> 
     assert boxback.text == "./backcovers/Super Mario World (USA).png"
 
 
-def test_export_gamelist_xml_launchbox_box_art_fallback(platform_with_roms) -> None:
+def test_export_gamelist_xml_launchbox_box_art_fallback(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     """LaunchBox box art must reach <boxback> and <box3d> when nothing else has it."""
     platform, roms = platform_with_roms
 
@@ -389,7 +404,7 @@ def test_export_gamelist_xml_launchbox_box_art_fallback(platform_with_roms) -> N
 
 
 def test_export_gamelist_xml_local_no_absolute_paths_anywhere(
-    platform_with_roms,
+    platform_with_roms: tuple[Platform, list[Rom]],
 ) -> None:
     """Catch-all: when local_export=True, no element text should contain
     the FRONTEND_RESOURCES_PATH absolute prefix."""
@@ -406,7 +421,9 @@ def test_export_gamelist_xml_local_no_absolute_paths_anywhere(
             )
 
 
-def test_export_gamelist_xml_rejects_path_traversal(platform_with_roms) -> None:
+def test_export_gamelist_xml_rejects_path_traversal(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     """Paths with traversal segments must not escape the resources directory."""
     platform, roms = platform_with_roms
 
@@ -449,7 +466,8 @@ def isolated_filesystem(
 
 
 async def test_export_platform_to_file_copies_assets(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """export_platform_to_file copies each media file into <platform>/<media dir>/
     and writes gamelist.xml referencing those relative paths."""
@@ -500,7 +518,8 @@ async def test_export_platform_to_file_copies_assets(
 
 
 async def test_export_platform_to_file_keeps_miximage_variants_separate(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """The two miximage variants share a file extension, so they must land in
     separate asset directories instead of overwriting each other."""
@@ -543,7 +562,8 @@ async def test_export_platform_to_file_keeps_miximage_variants_separate(
 
 
 async def test_export_platform_to_file_omits_tags_when_copy_fails(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """When a source resource is missing, place_export_asset returns False; the
     corresponding tag must be omitted from gamelist.xml and no asset file
@@ -581,7 +601,8 @@ async def test_export_platform_to_file_omits_tags_when_copy_fails(
 
 
 async def test_export_platform_to_file_uses_esde_media_dirs(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """3D boxes and physical media land in ES-DE's folder names beside the ROMs."""
     platform, roms = platform_with_roms
@@ -616,7 +637,8 @@ async def test_export_platform_to_file_uses_esde_media_dirs(
 
 
 async def test_export_platform_to_file_reuses_existing_esde_media(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Media already scraped by ES-DE into <platform>/covers/ is left untouched."""
     platform, _ = platform_with_roms
@@ -639,7 +661,9 @@ async def test_export_platform_to_file_reuses_existing_esde_media(
     assert list(existing.parent.iterdir()) == [existing]
 
 
-def test_export_gamelist_xml_mix_falls_back_to_miximage_v2(platform_with_roms) -> None:
+def test_export_gamelist_xml_mix_falls_back_to_miximage_v2(
+    platform_with_roms: tuple[Platform, list[Rom]],
+) -> None:
     """RetroBat has a single <mix> tag, so it takes the v2 miximage when v1 is absent."""
     platform, roms = platform_with_roms
 
@@ -673,7 +697,8 @@ def _write_gamelist(
 
 
 async def test_export_platform_to_file_keeps_unmanaged_tags(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Favorites, play stats and emulator overrides survive a re-export, while
     the tags RomM owns are replaced rather than duplicated."""
@@ -728,7 +753,8 @@ async def test_export_platform_to_file_keeps_unmanaged_tags(
 
 
 async def test_export_platform_to_file_keeps_unmatched_entries(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Entries RomM knows nothing about, folders and scraper blocks stay put."""
     platform, _ = platform_with_roms
@@ -771,7 +797,8 @@ async def test_export_platform_to_file_keeps_unmatched_entries(
 
 
 async def test_export_platform_to_file_keeps_esde_alternative_emulator(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """ES-DE's <alternativeEmulator> sibling and per-game <altemulator> are
     written back, and the result still parses through the gamelist handler."""
@@ -808,7 +835,8 @@ async def test_export_platform_to_file_keeps_esde_alternative_emulator(
 
 
 async def test_export_platform_to_file_refuses_to_overwrite_unparseable_gamelist(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """A gamelist.xml that cannot be read is never replaced."""
     platform, _ = platform_with_roms
@@ -821,7 +849,8 @@ async def test_export_platform_to_file_refuses_to_overwrite_unparseable_gamelist
 
 
 async def test_export_platform_to_file_reads_bom_prefixed_gamelist(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """A UTF-8 BOM, as Windows editors write it, does not block the merge."""
     platform, _ = platform_with_roms
@@ -847,7 +876,8 @@ async def test_export_platform_to_file_reads_bom_prefixed_gamelist(
 
 
 async def test_export_platform_to_file_keeps_colliding_filenames(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Two entries whose paths share a filename are both kept: the first is
     merged with RomM's data, the second is carried over untouched."""
@@ -889,7 +919,8 @@ async def test_export_platform_to_file_keeps_colliding_filenames(
 
 
 async def test_export_platform_to_file_keeps_comments_and_instructions(
-    platform_with_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """XML comments and processing instructions are written back wherever
     they sat: beside <gameList>, inside it, and inside a <game>."""
@@ -932,7 +963,7 @@ async def test_export_platform_to_file_keeps_comments_and_instructions(
 
 
 @pytest.fixture
-def platform_with_structured_roms(admin_user: User):
+def platform_with_structured_roms(admin_user: User) -> tuple[Platform, list[Rom]]:
     """A platform whose roms sit in nested folders, as a custom library structure
     leaves them, with two of them sharing a file name."""
     platform = make_platform("apple-iigs", name="Apple IIGS")
@@ -955,7 +986,7 @@ def platform_with_structured_roms(admin_user: User):
 
 
 def test_export_gamelist_xml_paths_follow_the_library_structure(
-    platform_with_structured_roms,
+    platform_with_structured_roms: tuple[Platform, list[Rom]],
 ) -> None:
     platform, _ = platform_with_structured_roms
 
@@ -971,7 +1002,8 @@ def test_export_gamelist_xml_paths_follow_the_library_structure(
 
 
 async def test_export_platform_to_file_media_follows_the_library_structure(
-    platform_with_structured_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_structured_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Two roms sharing a file name keep their own media, under their own folder."""
     platform, roms = platform_with_structured_roms
@@ -1001,7 +1033,8 @@ async def test_export_platform_to_file_media_follows_the_library_structure(
 
 
 async def test_export_platform_to_file_matches_existing_entries_by_path(
-    platform_with_structured_roms, isolated_filesystem: IsolatedFilesystem
+    platform_with_structured_roms: tuple[Platform, list[Rom]],
+    isolated_filesystem: IsolatedFilesystem,
 ) -> None:
     """Identically named roms in different folders keep their own entry rather
     than both merging into the first one."""

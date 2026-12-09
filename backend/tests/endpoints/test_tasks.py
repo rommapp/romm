@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, Mock, PropertyMock, patch
 
@@ -96,7 +96,7 @@ def mock_non_manual_task() -> Mock:
     return task
 
 
-def create_mock_job(job_id="1", status="queued") -> Mock:
+def create_mock_job(job_id: str = "1", status: str = "queued") -> Mock:
     """Helper function to create a mock job with proper datetime attributes"""
     from datetime import datetime
 
@@ -498,7 +498,11 @@ class TestGetTaskById:
     )
     @patch("endpoints.tasks.Job.fetch")
     def test_a_finished_cleanup_reports_its_stats(
-        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str, stats
+        self,
+        mock_job_fetch: MagicMock,
+        client: TestClient,
+        access_token: str,
+        stats: CleanupMissingRomsStats | CleanupMissingFirmwareStats,
     ) -> None:
         mock_job_fetch.return_value = _job_with_meta({"cleanup_stats": stats.to_dict()})
 
@@ -904,15 +908,17 @@ class TestStartScan:
         patch_scan_jobs(mocker)
         job = create_mock_job("scan-job")
 
-        def enqueue(*args: Any, meta, **kwargs: Any) -> Mock:
+        def enqueue(*args: Any, meta: dict[str, Any], **kwargs: Any) -> Mock:
             job.meta = meta
             return job
 
         return mocker.patch.object(scan_queue, "enqueue", side_effect=enqueue)
 
     @pytest.fixture
-    def post_scan(self, client: TestClient, access_token: str):
-        def post(token=access_token, **kwargs: Any) -> Response:
+    def post_scan(
+        self, client: TestClient, access_token: str
+    ) -> Callable[..., Response]:
+        def post(token: str = access_token, **kwargs: Any) -> Response:
             return client.post(
                 "/api/tasks/scan",
                 headers={"Authorization": f"Bearer {token}"},
@@ -922,7 +928,10 @@ class TestStartScan:
         return post
 
     def test_queues_the_scan_it_was_asked_for(
-        self, enqueue: MockType, post_scan, admin_user: User
+        self,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
+        admin_user: User,
     ) -> None:
         response = post_scan(
             json={
@@ -962,7 +971,12 @@ class TestStartScan:
         ids=["empty", "missing", "no-apis"],
     )
     def test_no_options_queue_a_quick_scan_of_everything(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan, body, sources
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
+        body: dict[str, Any],
+        sources: list[str],
     ) -> None:
         mocker.patch(
             "endpoints.sockets.scan.get_enabled_metadata_sources",
@@ -987,7 +1001,12 @@ class TestStartScan:
         ],
     )
     def test_a_client_token_needs_tasks_run(
-        self, enqueue: MockType, post_scan, admin_user: User, scopes: str, expected
+        self,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
+        admin_user: User,
+        scopes: str,
+        expected: int,
     ) -> None:
         _, raw_token = make_device_token(admin_user, None, scopes=scopes)
 
@@ -997,7 +1016,10 @@ class TestStartScan:
         assert enqueue.called == (expected == status.HTTP_202_ACCEPTED)
 
     def test_a_library_scan_in_flight_is_refused(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
     ) -> None:
         patch_scan_jobs(
             mocker,
@@ -1011,7 +1033,10 @@ class TestStartScan:
         enqueue.assert_not_called()
 
     def test_a_held_request_lock_is_refused(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
     ) -> None:
         patch_held_scan_request_lock(mocker)
 
@@ -1021,7 +1046,10 @@ class TestStartScan:
         enqueue.assert_not_called()
 
     def test_a_rom_scan_is_accepted_while_a_library_scan_runs(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
     ) -> None:
         patch_scan_jobs(mocker, running=make_job(SCAN_PLATFORMS_FUNC))
 
@@ -1032,7 +1060,10 @@ class TestStartScan:
         assert enqueue.call_args.kwargs["at_front"] is True
 
     def test_a_running_rom_scan_does_not_block_a_library_scan(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
     ) -> None:
         patch_scan_jobs(mocker, running=make_scoped_job())
 
@@ -1042,7 +1073,10 @@ class TestStartScan:
         enqueue.assert_called_once()
 
     def test_without_a_scan_worker_is_refused(
-        self, mocker: MockerFixture, enqueue: MockType, post_scan
+        self,
+        mocker: MockerFixture,
+        enqueue: MockType,
+        post_scan: Callable[..., Response],
     ) -> None:
         mocker.patch.object(Worker, "all", return_value=[])
 
@@ -1066,7 +1100,7 @@ class TestStartScan:
     def test_an_invalid_body_is_rejected(
         self,
         enqueue: MockType,
-        post_scan,
+        post_scan: Callable[..., Response],
         body: dict[str, list[int]] | dict[str, list[str]] | dict[str, str],
     ) -> None:
         response = post_scan(json=body)

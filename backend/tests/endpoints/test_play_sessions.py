@@ -63,10 +63,10 @@ def device(admin_user: User) -> Device:
 
 
 def _session(
-    rom_id=None,
-    save_slot=None,
-    start_offset_hours=-1,
-    duration_minutes=30,
+    rom_id: int | None = None,
+    save_slot: str | None = None,
+    start_offset_hours: int = -1,
+    duration_minutes: int = 30,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     start = now + timedelta(hours=start_offset_hours)
@@ -80,11 +80,13 @@ def _session(
     }
 
 
-def _ingest(device_id=None, sessions=None) -> dict[str, Any]:
+def _ingest(
+    device_id: str | None = None, sessions: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     return {"device_id": device_id, "sessions": sessions or []}
 
 
-def _prime_rom_user(rom_id, user_id, **fields: Any) -> RomUser | None:
+def _prime_rom_user(rom_id: int, user_id: int, **fields: Any) -> RomUser | None:
     """Fetch (or create) the rom_user and seed it with the given fields."""
     rom_user = db_rom_handler.get_rom_user(rom_id=rom_id, user_id=user_id)
     if rom_user is None:
@@ -667,7 +669,7 @@ class TestPlaySessionRomUserUpdates:
         access_token: str,
         admin_user: User,
         rom: Rom,
-        protected_status,
+        protected_status: RomUserStatus,
     ) -> None:
         _prime_rom_user(rom.id, admin_user.id, status=protected_status)
 

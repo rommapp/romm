@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import SAWarning
+from sqlalchemy.sql import ClauseElement
 from sqlalchemy.sql.compiler import FROM_LINTING
 from tests.factories import make_rom
 
@@ -36,7 +37,7 @@ def _make_rom(platform: Platform, fs_name: str, **fields: Any) -> Rom:
     return db_rom_handler.update_rom(rom.id, fields)
 
 
-def _cartesian_warnings(statement) -> list[str]:
+def _cartesian_warnings(statement: ClauseElement) -> list[str]:
     """Every cartesian-product lint the statement compiles with."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

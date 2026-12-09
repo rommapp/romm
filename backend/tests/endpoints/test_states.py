@@ -12,6 +12,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_save, make_screenshot, make_state
 
@@ -879,8 +880,8 @@ def _exact_screenshot_names() -> Iterator[None]:
         rom_id: int,
         user_id: int,
         file_name: str,
-        file_name_no_ext=None,
-        session=None,
+        file_name_no_ext: str | None = None,
+        session: Session | None = None,
     ) -> Screenshot | None:
         names = {n for n in (file_name, file_name_no_ext) if n}
         with sync_session() as db:

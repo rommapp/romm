@@ -7,7 +7,7 @@ platforms with no LaunchBox metadata at all while a manual match still works.
 
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -16,6 +16,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.playmatch_handler import PlaymatchRomMatch
 from handler.scan.lookups import resolve_launchbox_rom
 from handler.scan.sources import ScanType
+from models.rom import Rom
 
 MATCH = LaunchboxRom(launchbox_id=266, name="Mario Kart 64")
 NO_MATCH = LaunchboxRom(launchbox_id=None)
@@ -40,10 +41,13 @@ def _playmatch(launchbox_id: int | None) -> PlaymatchRomMatch:
 
 def _rom(
     launchbox_id: int | None = None, launchbox_metadata: dict[str, Any] | None = None
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        launchbox_id=launchbox_id,
-        launchbox_metadata=launchbox_metadata or {},
+) -> Rom:
+    return cast(
+        Rom,
+        SimpleNamespace(
+            launchbox_id=launchbox_id,
+            launchbox_metadata=launchbox_metadata or {},
+        ),
     )
 
 

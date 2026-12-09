@@ -70,7 +70,7 @@ def cached_copy(conversion: SimpleNamespace) -> Path:
     return final
 
 
-def _redirect(response) -> str:
+def _redirect(response: Response) -> str:
     return unquote(response.headers["X-Accel-Redirect"])
 
 
