@@ -58,9 +58,9 @@ function buttons(wrapper: ReturnType<typeof mount>) {
 
 async function fillAndLink(wrapper: ReturnType<typeof mount>) {
   const inputs = wrapper.findAll("input");
-  await inputs[0].setValue("raUser");
-  await inputs[1].setValue("hunter2");
-  await buttons(wrapper)[0].trigger("click");
+  await inputs[0]!.setValue("raUser");
+  await inputs[1]!.setValue("hunter2");
+  await buttons(wrapper)[0]!.trigger("click");
   await flushPromises();
 }
 
@@ -88,13 +88,13 @@ beforeEach(() => {
 describe("RetroAchievementsSection link form", () => {
   it("disables Link until username and password are filled", async () => {
     const wrapper = mount(RetroAchievementsSection);
-    expect(buttons(wrapper)[0].attributes("disabled")).toBeDefined();
+    expect(buttons(wrapper)[0]!.attributes("disabled")).toBeDefined();
 
-    await wrapper.findAll("input")[0].setValue("raUser");
-    expect(buttons(wrapper)[0].attributes("disabled")).toBeDefined();
+    await wrapper.findAll("input")[0]!.setValue("raUser");
+    expect(buttons(wrapper)[0]!.attributes("disabled")).toBeDefined();
 
-    await wrapper.findAll("input")[1].setValue("hunter2");
-    expect(buttons(wrapper)[0].attributes("disabled")).toBeUndefined();
+    await wrapper.findAll("input")[1]!.setValue("hunter2");
+    expect(buttons(wrapper)[0]!.attributes("disabled")).toBeUndefined();
   });
 
   it("links, reloads the user and clears the password", async () => {
@@ -111,7 +111,7 @@ describe("RetroAchievementsSection link form", () => {
     expect(fetchCurrentUser).toHaveBeenCalledTimes(1);
     expect(snackbarSuccess).toHaveBeenCalled();
     expect(
-      (wrapper.findAll("input")[1].element as HTMLInputElement).value,
+      (wrapper.findAll("input")[1]!.element as HTMLInputElement).value,
     ).toBe("");
   });
 
@@ -142,7 +142,7 @@ describe("RetroAchievementsSection link form", () => {
       icon: "mdi-close-circle",
     });
     expect(
-      (wrapper.findAll("input")[1].element as HTMLInputElement).value,
+      (wrapper.findAll("input")[1]!.element as HTMLInputElement).value,
     ).toBe("");
   });
 
@@ -165,7 +165,7 @@ describe("RetroAchievementsSection link form", () => {
     const wrapper = mount(RetroAchievementsSection);
 
     expect(buttons(wrapper)).toHaveLength(2);
-    await buttons(wrapper)[1].trigger("click");
+    await buttons(wrapper)[1]!.trigger("click");
     await flushPromises();
 
     expect(refreshRetroAchievements).toHaveBeenCalledWith({
@@ -183,13 +183,13 @@ describe("RetroAchievementsSection link form", () => {
     );
     const wrapper = mount(RetroAchievementsSection);
     const inputs = wrapper.findAll("input");
-    await inputs[0].setValue("raUser");
-    await inputs[1].setValue("hunter2");
+    await inputs[0]!.setValue("raUser");
+    await inputs[1]!.setValue("hunter2");
 
-    await buttons(wrapper)[0].trigger("click");
-    await buttons(wrapper)[0].trigger("click");
+    await buttons(wrapper)[0]!.trigger("click");
+    await buttons(wrapper)[0]!.trigger("click");
     expect(linkRetroAchievements).toHaveBeenCalledTimes(1);
-    expect(buttons(wrapper)[0].attributes("disabled")).toBeDefined();
+    expect(buttons(wrapper)[0]!.attributes("disabled")).toBeDefined();
 
     finish({ data: {} });
     await flushPromises();
@@ -213,7 +213,7 @@ describe("RetroAchievementsSection link form", () => {
     });
     expect(fetchCurrentUser).not.toHaveBeenCalled();
     expect(
-      (wrapper.findAll("input")[1].element as HTMLInputElement).value,
+      (wrapper.findAll("input")[1]!.element as HTMLInputElement).value,
     ).toBe("");
   });
 });
@@ -239,7 +239,7 @@ describe("RetroAchievementsSection linked state", () => {
     unlinkRetroAchievements.mockResolvedValue({ data: {} });
     const wrapper = mount(RetroAchievementsSection);
 
-    await buttons(wrapper)[1].trigger("click");
+    await buttons(wrapper)[1]!.trigger("click");
     await flushPromises();
 
     expect(unlinkRetroAchievements).toHaveBeenCalledWith({ id: 1 });
@@ -250,7 +250,7 @@ describe("RetroAchievementsSection linked state", () => {
     confirm.mockResolvedValue(false);
     const wrapper = mount(RetroAchievementsSection);
 
-    await buttons(wrapper)[1].trigger("click");
+    await buttons(wrapper)[1]!.trigger("click");
     await flushPromises();
 
     expect(unlinkRetroAchievements).not.toHaveBeenCalled();
@@ -262,7 +262,7 @@ describe("RetroAchievementsSection linked state", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const wrapper = mount(RetroAchievementsSection);
 
-    await buttons(wrapper)[1].trigger("click");
+    await buttons(wrapper)[1]!.trigger("click");
     await flushPromises();
 
     expect(snackbarError).toHaveBeenCalledWith("settings.ra-unlink-failed", {
@@ -274,7 +274,7 @@ describe("RetroAchievementsSection linked state", () => {
     refreshRetroAchievements.mockResolvedValue({});
     const wrapper = mount(RetroAchievementsSection);
 
-    await buttons(wrapper)[0].trigger("click");
+    await buttons(wrapper)[0]!.trigger("click");
     await flushPromises();
 
     expect(refreshRetroAchievements).toHaveBeenCalledWith({
