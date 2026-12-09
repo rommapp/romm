@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, get_type_hints
+from typing import Any, Final, get_type_hints
 
 # Allow running as `python3 tools/generate_test_data.py` from backend/.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -967,6 +967,45 @@ def _image_pool(args: argparse.Namespace) -> Iterator[ProcessPoolExecutor | None
     pool.shutdown()
 
 
+CHILD_AGE_LIMIT: Final = 10
+PERSONAS: Final = {
+    "parent": "admin, sees every ROM",
+    "child": f"age limit {CHILD_AGE_LIMIT}, unrated ROMs hidden",
+}
+
+
+def _persona_rows(ids: Ids, pw_hash: str, now: datetime) -> list[dict[str, Any]]:
+    """A parent admin and a child limited by age, to check visibility by hand."""
+    rows = []
+    for persona, role, age_limit, hide_unrated in (
+        ("parent", Role.ADMIN, None, None),
+        ("child", Role.USER, CHILD_AGE_LIMIT, True),
+    ):
+        uid = ids.take("users")
+        username = f"{persona}_{uid}"
+        rows.append(
+            {
+                "id": uid,
+                "username": username,
+                "hashed_password": pw_hash,
+                "email": f"{username}@example.com",
+                "enabled": True,
+                "role": role,
+                "avatar_path": "",
+                "last_login": now,
+                "last_active": now,
+                "ra_username": "",
+                "ra_progression": {},
+                "ui_settings": {"theme": "dark", "uiVersion": "v2"},
+                "age_limit": age_limit,
+                "hide_unrated_roms": hide_unrated,
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+    return rows
+
+
 def main() -> int:
     args = _parse_args()
     pin_utc = _pin_utc(is_postgresql(sync_engine))
@@ -1100,10 +1139,15 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                     "theme": rng.choice(["dark", "light"]),
                     "uiVersion": rng.choice(["v1", "v2"]),
                 },
+                "age_limit": None,
+                "hide_unrated_roms": None,
                 "created_at": created,
                 "updated_at": created,
             }
         )
+    # Outside user_ids and the rng, so a persona changes no other seeded row.
+    persona_rows = _persona_rows(ids, pw_hash, now) if args.users else []
+    user_rows.extend(persona_rows)
 
     # ------------------------------ devices --------------------------------
     device_rows = []
@@ -1816,6 +1860,8 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
             f"\nLogin with username '{user_rows[0]['username']}' "
             "and the password passed via --password (default: 'password')."
         )
+        for row in persona_rows:
+            print(f"  {row['username']}: {PERSONAS[row['username'].split('_')[0]]}")
     return 0
 
 
