@@ -13,6 +13,7 @@ from tests.factories import make_platform, make_rom, make_state
 from tests.handler.snapshots.pushes import first_push, part, push, save_entry
 
 from adapters.services.rom_converto import (
+    Operation,
     RomConvertoOperationError,
     rom_converto_service,
 )
@@ -59,7 +60,7 @@ def converted(mocker: MockerFixture) -> list[tuple[str, Path]]:
     calls: list[tuple[str, Path]] = []
 
     def convert(
-        operation, src: Path, out: Path, firmware_dir: Path | None = None
+        operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
     ) -> None:
         calls.append((src.name, out))
         out.write_bytes(b"c")
@@ -388,7 +389,7 @@ async def test_an_output_appearing_during_conversion_is_never_overwritten(
     theirs = library / rom.fs_path / "game.chd"
 
     def convert(
-        operation, src: Path, out: Path, firmware_dir: Path | None = None
+        operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
     ) -> None:
         theirs.write_bytes(b"theirs")
         out.write_bytes(b"c")
@@ -601,7 +602,7 @@ async def test_each_disc_and_playlist_channel_follows_its_own_file(
     mocker: MockerFixture,
 ) -> None:
     def convert(
-        operation, src: Path, out: Path, firmware_dir: Path | None = None
+        operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
     ) -> None:
         out.write_bytes(src.name.encode())
 
@@ -731,7 +732,7 @@ def _distinct_outputs(mocker: MockerFixture, fail: str | None = None) -> None:
     """Fake rom-converto writing each output from its source's name, failing on `fail`."""
 
     def convert(
-        operation, src: Path, out: Path, firmware_dir: Path | None = None
+        operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
     ) -> None:
         if src.name == fail:
             raise RomConvertoOperationError("boom")

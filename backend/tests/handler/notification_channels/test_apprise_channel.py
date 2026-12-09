@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -24,6 +25,9 @@ from handler.notification_channels.webhook import ERROR_DETAIL_CHARS
 from models.notification import NotificationLevel
 
 from .fixtures import make_notification
+
+NotifyCalls = list[tuple[Apprise, dict[str, Any]]]
+NotifyInstaller = Callable[..., NotifyCalls]
 
 _DISCORD = {"webhook_id": "1234567890", "webhook_token": "abcdefghijklmnop"}
 _JSON = {"host": "hooks.example.com", "path": "romm"}
@@ -111,7 +115,7 @@ class TestCatalog:
         ],
     )
     def test_knows_what_a_services_own_url_fills_in(
-        self, service: str, url_fields
+        self, service: str, url_fields: tuple[str, ...]
     ) -> None:
         assert find_service(service).url_fields == url_fields
 
@@ -188,7 +192,7 @@ class TestBuildUrl:
         ],
     )
     def test_fills_in_the_template_the_fields_make_up(
-        self, service: str, fields, url: str
+        self, service: str, fields: dict[str, FieldValue], url: str
     ) -> None:
         assert build_url(find_service(service), fields) == url
         checked_fields(service, fields)
@@ -302,7 +306,7 @@ class TestFieldsFromUrl:
         ],
     )
     def test_reads_a_url_back_into_its_service_and_fields(
-        self, url: str, service: str, fields
+        self, url: str, service: str, fields: dict[str, FieldValue]
     ) -> None:
         found, read = fields_from_url(url)
 
@@ -350,7 +354,7 @@ class TestFieldsFromUrl:
         ],
     )
     def test_reads_back_the_url_an_email_field_makes(
-        self, service: str, fields
+        self, service: str, fields: dict[str, FieldValue]
     ) -> None:
         found, read = fields_from_url(build_url(find_service(service), fields))
 
@@ -430,13 +434,11 @@ class TestMergeFields:
 
 class TestSend:
     @pytest.fixture
-    def notify(self, mocker: MockerFixture):
+    def notify(self, mocker: MockerFixture) -> NotifyInstaller:
         """Stands in for Apprise's notify; keeps what it got and returns `result`."""
-        calls: list[tuple[Apprise, dict[str, Any]]] = []
+        calls: NotifyCalls = []
 
-        def install(
-            result: bool = True, log: Any = None
-        ) -> list[tuple[Apprise, dict[str, Any]]]:
+        def install(result: bool = True, log: Any = None) -> NotifyCalls:
             def fake(self: Apprise, **kwargs: Any) -> bool:
                 calls.append((self, kwargs))
                 if log:
@@ -448,7 +450,7 @@ class TestSend:
 
         return install
 
-    def test_sends_the_title_body_and_link(self, notify) -> None:
+    def test_sends_the_title_body_and_link(self, notify: NotifyInstaller) -> None:
         calls = notify()
 
         send("json", _JSON, _message())
@@ -461,7 +463,7 @@ class TestSend:
             "body_format": NotifyFormat.TEXT,
         }
 
-    def test_mentions_ping_nobody(self, notify) -> None:
+    def test_mentions_ping_nobody(self, notify: NotifyInstaller) -> None:
         calls = notify()
 
         send("json", _JSON, _message(title="@everyone look", body="<@123> and @here"))
@@ -470,7 +472,7 @@ class TestSend:
         assert kwargs["title"] == "@\u200beveryone look"
         assert kwargs["body"].startswith("<\u200b@123> and @\u200bhere")
 
-    def test_a_title_alone_is_also_the_body(self, notify) -> None:
+    def test_a_title_alone_is_also_the_body(self, notify: NotifyInstaller) -> None:
         calls = notify()
 
         send("json", _JSON, _message(body=None, url=None))
@@ -487,7 +489,9 @@ class TestSend:
             (NotificationLevel.ERROR, NotifyType.FAILURE),
         ],
     )
-    def test_carries_the_level(self, notify, level, notify_type) -> None:
+    def test_carries_the_level(
+        self, notify: NotifyInstaller, level: NotificationLevel, notify_type: NotifyType
+    ) -> None:
         calls = notify()
 
         send("json", _JSON, _message(notification=make_notification(level=level)))
@@ -495,7 +499,7 @@ class TestSend:
         [(_, kwargs)] = calls
         assert kwargs["notify_type"] == notify_type
 
-    def test_sends_as_romm_with_its_icon(self, notify) -> None:
+    def test_sends_as_romm_with_its_icon(self, notify: NotifyInstaller) -> None:
         calls = notify()
 
         send("discord", _DISCORD, _message())
@@ -505,7 +509,7 @@ class TestSend:
         assert plugin.app_id == "RomM"
         assert plugin.image_url(NotifyType.INFO) == apprise_channel.ROMM_ICON_URL
 
-    def test_holds_a_service_to_its_own_limits(self, notify) -> None:
+    def test_holds_a_service_to_its_own_limits(self, notify: NotifyInstaller) -> None:
         calls = notify()
 
         # Apprise gives email 15 seconds to connect.
@@ -517,7 +521,7 @@ class TestSend:
         assert (plugin.retry, plugin.redirects) == (0, False)
 
     def test_a_refusal_says_what_apprise_warned_and_the_start_of_the_reply(
-        self, notify
+        self, notify: NotifyInstaller
     ) -> None:
         reply = b'{"message": "Invalid Form Body", "code": 50035}' + b"x" * 500
 
@@ -537,7 +541,7 @@ class TestSend:
         assert answered.startswith('{"message": "Invalid Form Body", "code": 50035}')
         assert len(answered) == ERROR_DETAIL_CHARS
 
-    def test_an_empty_reply_adds_nothing(self, notify) -> None:
+    def test_an_empty_reply_adds_nothing(self, notify: NotifyInstaller) -> None:
         def log() -> None:
             logger = logging.getLogger("apprise")
             logger.warning("Failed to send JSON POST notification: error=500.")
@@ -558,7 +562,7 @@ class TestSend:
         server_log.warning.assert_called_once_with("Apprise: A plugin failed to load")
 
     def test_keeps_no_warning_logged_outside_a_send(
-        self, notify, mocker: MockerFixture
+        self, notify: NotifyInstaller, mocker: MockerFixture
     ) -> None:
         mocker.patch.object(apprise_channel, "log")
         logging.getLogger("apprise").warning("Something from another send")

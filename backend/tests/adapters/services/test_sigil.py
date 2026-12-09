@@ -405,7 +405,9 @@ class TestSigilService:
 
 
 def make_rom(
-    slug: str = UPS.PSX, title_id: str | None = "SLUS-00892", save_target="SLUS-00892"
+    slug: str = UPS.PSX,
+    title_id: str | None = "SLUS-00892",
+    save_target: str | None = "SLUS-00892",
 ) -> Rom:
     return Rom(
         id=1,

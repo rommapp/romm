@@ -1,4 +1,5 @@
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -112,7 +113,7 @@ class TestScanResourceDirs:
     """The resource tree walk backing the cleanup task."""
 
     @staticmethod
-    def _make_tree(root, layout: dict[int, list[int]]) -> None:
+    def _make_tree(root: Path, layout: dict[int, list[int]]) -> None:
         for platform_id, rom_ids in layout.items():
             for rom_id in rom_ids:
                 (root / str(platform_id) / str(rom_id)).mkdir(parents=True)
@@ -151,7 +152,7 @@ class TestScanResourceDirs:
 
         real_scandir = os.scandir
 
-        def flaky_scandir(path):
+        def flaky_scandir(path: str) -> Iterator[os.DirEntry[str]]:
             if path.endswith(os.sep + "1"):
                 raise PermissionError(13, "Permission denied")
             return real_scandir(path)

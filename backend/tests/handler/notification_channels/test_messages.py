@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pytest_mock import MockerFixture, MockType
 
@@ -122,7 +124,11 @@ def base_url(mocker: MockerFixture) -> MockType:
     ],
 )
 def test_words_romms_own_kinds_in_english(
-    kind, data, title: str, body: str | None, url: str | None
+    kind: NotificationKind,
+    data: dict[str, Any],
+    title: str,
+    body: str | None,
+    url: str | None,
 ) -> None:
     message = render(make_notification(kind=kind, data=data, title=None, body=None))
 

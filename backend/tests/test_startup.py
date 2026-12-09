@@ -99,7 +99,7 @@ def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
     ],
 )
 def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(
-    mocker: MockerFixture, status, freed: bool
+    mocker: MockerFixture, status: JobStatus, freed: bool
 ) -> None:
     job = mocker.Mock(get_status=mocker.Mock(return_value=status))
     mocker.patch.object(Job, "fetch", return_value=job)
@@ -130,7 +130,7 @@ def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task: MockType) -> N
     "job_id",
     (startup.RECOMPUTE_SAVE_HASHES_JOB_ID, startup.CONVERT_IMAGES_TO_WEBP_JOB_ID),
 )
-def test_backfill_job_ids_are_valid_rq_ids(job_id) -> None:
+def test_backfill_job_ids_are_valid_rq_ids(job_id: str) -> None:
     """RQ rejects any job_id not matching [A-Za-z0-9_-]+ (ValueError in set_id),
     which the broad except here would swallow -> backfill silently never
     enqueues. A colon was the original culprit."""
@@ -147,7 +147,7 @@ def test_both_backfills_name_a_registered_task() -> None:
     "error", (DuplicateJobError("exists"), RuntimeError("redis gone"))
 )
 def test_a_failed_backfill_enqueue_does_not_crash_startup(
-    mocker: MockerFixture, error
+    mocker: MockerFixture, error: Exception
 ) -> None:
     """An in-flight job from a previous restart, or a Redis outage, is survivable."""
     mocker.patch.object(

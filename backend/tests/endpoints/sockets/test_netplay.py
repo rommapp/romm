@@ -291,7 +291,7 @@ class TestOpenRoomAuthorization:
         ids=["none", "read", "write"],
     )
     async def test_rejects_without_emulation_read_and_write(
-        self, server: Mock, rooms: Mock, authorized: None, held
+        self, server: Mock, rooms: Mock, authorized: None, held: tuple[PermAction, ...]
     ) -> None:
         _grant(rooms, *held)
 

@@ -1059,7 +1059,7 @@ def test_store_pending_writes_neither_key_when_one_write_fails(
         pipe = real_pipeline(*args, **kwargs)
         queue_set = pipe.set
 
-        def set_(name, *args: Any, **kwargs: Any) -> bool | str | bytes | None:
+        def set_(name: str, *args: Any, **kwargs: Any) -> bool | str | bytes | None:
             if name.startswith("device_auth:uc:"):
                 raise ConnectionError("valkey went away")
             return queue_set(name, *args, **kwargs)

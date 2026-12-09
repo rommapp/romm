@@ -189,7 +189,12 @@ class TestFSRomsHandler:
         ],
     )
     def test_parse_tags_tosec_compound_tags(
-        self, handler: FSRomsHandler, tag: str, regions, languages, other_tags
+        self,
+        handler: FSRomsHandler,
+        tag: str,
+        regions: list[str],
+        languages: list[str],
+        other_tags: list[str],
     ) -> None:
         parsed = handler.parse_tags(f"Game (1986)(Devstudio)({tag}).tap")
 
@@ -1482,8 +1487,6 @@ class TestFSRomsHandler:
         non_hashable_platform.fs_slug = "n64"
         non_hashable_platform.slug = "nintendo-64"
 
-        config.has_structure_path_b = True
-
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
 
@@ -1670,7 +1673,7 @@ class TestFSRomsHandler:
         archive = tmp_path / "game.7z"
         archive.write_bytes(archive_bytes)
 
-        def _partial_then_fail(path):
+        def _partial_then_fail(path: Path) -> Iterator[Iterator[bytes]]:
             def _chunks() -> Iterator[bytes]:
                 yield b"partial inner member bytes"
                 raise ArchiveReadError(f"Extraction of {path} failed")
@@ -3651,7 +3654,9 @@ class TestParseTagsProperties:
         assert self.handler.parse_tags(fs_name) == self.handler.parse_tags(fs_name)
 
     @given(st.lists(region_code), st.lists(language_code))
-    def test_known_codes_map_to_known_names(self, regions, languages) -> None:
+    def test_known_codes_map_to_known_names(
+        self, regions: list[str], languages: list[str]
+    ) -> None:
         fs_name = "Game"
         for code in regions:
             fs_name += f"({code})"
@@ -3804,7 +3809,9 @@ class TestIncrementalRomFiles:
             sha1_hash="row-sha1" if hashed else "",
         )
 
-    def _folder_rom(self, handler: FSRomsHandler, platform: Platform):
+    def _folder_rom(
+        self, handler: FSRomsHandler, platform: Platform
+    ) -> tuple[Rom, list[RomFile]]:
         rom = self._rom(platform)
         game = self._write(handler, f"{self.ROM_DIR}/game.n64", b"game bytes")
         hack = self._write(handler, f"{self.ROM_DIR}/hack/patched.n64", b"hack bytes")

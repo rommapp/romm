@@ -117,7 +117,7 @@ class TestCreate:
         [_apprise("syslog", host="localhost"), _apprise(webhook_id="1234567890")],
     )
     def test_fields_apprise_cannot_use_are_refused(
-        self, client: TestClient, access_token: str, payload
+        self, client: TestClient, access_token: str, payload: dict[str, Any]
     ) -> None:
         response = client.post(API, json=payload, headers=bearer(access_token))
 
@@ -150,7 +150,7 @@ class TestCreate:
         ],
     )
     def test_refuses_a_malformed_channel(
-        self, client: TestClient, access_token: str, payload
+        self, client: TestClient, access_token: str, payload: dict[str, Any]
     ) -> None:
         response = client.post(API, json=payload, headers=bearer(access_token))
 

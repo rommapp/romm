@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 from unittest.mock import MagicMock
 
 import pytest
@@ -580,7 +580,7 @@ def metadata_file(
         snes_platform.fs_slug
     )
     platform_dir.mkdir(parents=True)
-    return cast(Path, platform_dir / "metadata.pegasus.txt")
+    return platform_dir / "metadata.pegasus.txt"
 
 
 def _write_metadata(metadata_file: Path, content: str | bytes) -> None:

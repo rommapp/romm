@@ -1,7 +1,7 @@
 import asyncio
 import http
 import json
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
@@ -13,6 +13,7 @@ from adapters.services import steamgriddb
 from adapters.services.steamgriddb import SteamGridDBAuth, SteamGridDBService
 from adapters.services.steamgriddb_types import (
     SGDBDimension,
+    SGDBGrid,
     SGDBMime,
     SGDBStyle,
     SGDBTag,
@@ -388,8 +389,8 @@ class TestSteamGridDBServiceUnit:
         self, service: SteamGridDBService
     ) -> None:
         """Test iter_grids_for_game with single page of results."""
-        mock_grid_1 = {"id": 1, "score": 100}
-        mock_grid_2 = {"id": 2, "score": 90}
+        mock_grid_1 = cast(SGDBGrid, {"id": 1, "score": 100})
+        mock_grid_2 = cast(SGDBGrid, {"id": 2, "score": 90})
         mock_response = {
             "page": 0,
             "total": 2,

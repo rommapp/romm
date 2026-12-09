@@ -46,7 +46,12 @@ class TestForwards:
             (NotificationLevel.ERROR, NotificationLevel.WARNING, False),
         ],
     )
-    def test_by_level(self, min_level, level, expected: bool) -> None:
+    def test_by_level(
+        self,
+        min_level: NotificationLevel,
+        level: NotificationLevel,
+        expected: bool,
+    ) -> None:
         assert (
             forwards(_channel(min_level=min_level), make_notification(level=level))
             is expected
@@ -60,7 +65,7 @@ class TestForwards:
             ("argosy.sync_done", True),
         ],
     )
-    def test_by_topic(self, kind, expected: bool) -> None:
+    def test_by_topic(self, kind: str, expected: bool) -> None:
         channel = _channel(topics=[NotificationTopic.SCANS, NotificationTopic.CUSTOM])
 
         assert forwards(channel, make_notification(kind=kind)) is expected
@@ -137,6 +142,7 @@ class TestSendToChannel:
 
         await send_to_channel(channel, sample_message(), allow_private=False)
 
+        assert send.await_args is not None
         config, _ = send.await_args.args
         assert config == {"url": "https://hooks.example.com", "secret": "k"}
 
@@ -159,6 +165,7 @@ class TestDeliverToChannel:
     def test_records_a_delivery(self, db: MockType, send: MockType) -> None:
         self._run()
 
+        assert send.await_args is not None
         assert send.await_args.kwargs == {"allow_private": False}
         db.record_delivery.assert_called_once_with(3)
 
@@ -169,6 +176,7 @@ class TestDeliverToChannel:
 
         self._run()
 
+        assert send.await_args is not None
         assert send.await_args.kwargs == {"allow_private": True}
 
     def test_skips_a_channel_turned_off_meanwhile(
@@ -222,5 +230,6 @@ class TestDeliverToChannel:
         db.record_failure.assert_called_once_with(
             3, "discord.com answered 404", counts=True
         )
+        assert tell.await_args is not None
         channel, error = tell.await_args.args
         assert (channel.id, error) == (3, "discord.com answered 404")

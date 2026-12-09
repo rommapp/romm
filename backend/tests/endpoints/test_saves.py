@@ -2,9 +2,10 @@ import os
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from io import BytesIO
 from pathlib import Path
+from typing import Self
 from unittest import mock
 
 import pytest
@@ -1045,7 +1046,7 @@ class TestSaveConflictDetection:
         Device B has an old sync from before Device A's upload, so conflict.
         Slot-less uploads negotiate against the null-slot (archival) row.
         """
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=2)
         db_device_save_sync_handler.upsert_sync(
@@ -1098,7 +1099,7 @@ class TestSaveConflictDetection:
         Device A synced the save, then web UI uploaded a new version (without device_id).
         Device A tries to upload without re-downloading - should conflict.
         """
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=1)
         db_device_save_sync_handler.upsert_sync(
@@ -1141,7 +1142,7 @@ class TestSaveConflictDetection:
         device: Device,
     ) -> None:
         """Verify overwrite=true bypasses conflict detection."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=1)
         db_device_save_sync_handler.upsert_sync(
@@ -1178,7 +1179,7 @@ class TestSaveConflictDetection:
         device: Device,
     ) -> None:
         """Verify conflict response contains all necessary details for client handling."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=1)
         db_device_save_sync_handler.upsert_sync(
@@ -1224,7 +1225,7 @@ class TestSaveConflictDetection:
         Slot conflict detection checks if device has synced the latest save in the slot,
         not by exact filename (since datetime tags make each upload unique).
         """
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         db_slot_save = make_save(
             rom,
@@ -1943,7 +1944,7 @@ class TestSlotValidation:
 
 def _seed_slot_saves(admin_user: User, rom: Rom, slot: str, count: int) -> list[Save]:
     """``count`` versions of ``slot``, one hour apart, oldest first."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta, timezone, tzinfo
 
     saves = []
     base_time = datetime.now(timezone.utc) - timedelta(hours=20)
@@ -2713,7 +2714,7 @@ class TestSaveDeleteThumbnail:
     """Deleting a save takes its thumbnail only when nothing else shows it."""
 
     def _add_thumbnail(
-        self, assets_dir, rom: Rom, user: User, file_name: str
+        self, assets_dir: Path, rom: Rom, user: User, file_name: str
     ) -> tuple[Screenshot, Path]:
         thumbnail = make_screenshot(rom, user, file_name, file_size_bytes=3)
         path = assets_dir / thumbnail.file_path / thumbnail.file_name
@@ -2860,7 +2861,7 @@ class TestSavesSummaryEndpoint:
     def summary_saves(
         self, admin_user: User, rom: Rom, platform: Platform
     ) -> list[Save]:
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         from handler.database import db_save_handler
 
@@ -3327,7 +3328,7 @@ class TestConfirmDownload:
         save: Save,
         device: Device,
     ) -> None:
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta, timezone, tzinfo
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=5)
         db_device_save_sync_handler.upsert_sync(
@@ -4710,8 +4711,8 @@ class TestApplyDatetimeTag:
 
         class FrozenDatetime(datetime):
             @classmethod
-            def now(cls, tz=None) -> datetime:
-                return datetime.fromtimestamp(captured_at.timestamp(), tz)
+            def now(cls, tz: tzinfo | None = None) -> Self:
+                return cls.fromtimestamp(captured_at.timestamp(), tz)
 
         with mock.patch("utils.uploads.datetime", FrozenDatetime):
             tagged = apply_datetime_tag("suikoden [2020-01-01_00-00-00].srm")

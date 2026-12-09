@@ -180,8 +180,8 @@ def test_add_user_from_unauthorized_user(
     request: pytest.FixtureRequest,
     client: TestClient,
     admin_user: User,
-    fixture_requesting_user: User,
-    existing_admin_users: list[User],
+    fixture_requesting_user: str,
+    existing_admin_users: bool,
     expected_status_code: int,
 ) -> None:
     requesting_user = request.getfixturevalue(fixture_requesting_user)
@@ -413,13 +413,13 @@ def test_overlapping_registrations_spend_one_invite_once(
     live_redis = redis_client
 
     class _RendezvousRedis:
-        def get(self, key, *args: Any, **kwargs: Any) -> bytes | str | None:
+        def get(self, key: str, *args: Any, **kwargs: Any) -> bytes | str | None:
             value = live_redis.get(key, *args, **kwargs)
             if key.startswith("invite-jti:"):
                 rendezvous.wait(timeout=30)
             return value
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
             return getattr(live_redis, name)
 
     responses: list[httpx2.Response] = []

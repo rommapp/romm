@@ -131,7 +131,7 @@ def test_needs_the_emulation_read_grant(
     editor_user: User,
     game: Rom,
     own_only: bool,
-    expected,
+    expected: int,
 ) -> None:
     """The player is the only reader, and a game it runs counts as the user's own."""
     with sync_session.begin() as s:

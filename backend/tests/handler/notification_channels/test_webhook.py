@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx2
@@ -102,7 +102,9 @@ class TestCheckUrl:
             check_url(url, allow_private=True)
 
 
-def _serve(mocker: MockerFixture, handler) -> None:
+def _serve(
+    mocker: MockerFixture, handler: Callable[[httpx2.Request], httpx2.Response]
+) -> None:
     mocker.patch.object(
         webhook,
         "_client",
@@ -115,7 +117,7 @@ _CONFIG = WebhookConfig(url="https://hooks.example.com/romm")
 
 class TestSend:
     @pytest.fixture
-    def respond(self, mocker: MockerFixture):
+    def respond(self, mocker: MockerFixture) -> Callable[..., list[httpx2.Request]]:
         def install(status_code: int, text: str = "") -> list[httpx2.Request]:
             calls: list[httpx2.Request] = []
 
@@ -132,7 +134,9 @@ class TestSend:
 
         return install
 
-    async def test_posts_the_built_request(self, respond) -> None:
+    async def test_posts_the_built_request(
+        self, respond: Callable[..., list[httpx2.Request]]
+    ) -> None:
         calls = respond(204)
 
         await send(_CONFIG, _message(), allow_private=False)
@@ -141,7 +145,9 @@ class TestSend:
         assert str(request.url) == "https://hooks.example.com/romm"
         assert json.loads(request.content)["title"] == "Maintenance tonight"
 
-    async def test_a_refusal_says_who_refused_and_why(self, respond) -> None:
+    async def test_a_refusal_says_who_refused_and_why(
+        self, respond: Callable[..., list[httpx2.Request]]
+    ) -> None:
         respond(404, '{"message": "Unknown Webhook"}')
 
         with pytest.raises(

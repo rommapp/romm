@@ -14,6 +14,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from adapters.services.rom_converto import (
+    Operation,
     RomConvertoBinaryNotFoundError,
     RomConvertoOperationError,
     RomConvertoTimeoutError,
@@ -107,7 +108,9 @@ def convert_outputs(mocker: MockerFixture) -> list[Path]:
     """Fake the adapter: write each requested output and record its path."""
     outputs: list[Path] = []
 
-    async def convert(operation, src, out, firmware_dir=None) -> None:
+    async def convert(
+        operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+    ) -> None:
         outputs.append(out)
         out.write_bytes(b"converted")
 
@@ -265,7 +268,9 @@ class TestGetOrConvert:
         os.utime(newer, (now - 200, now - 200))
         f = _rom_file(file_size_bytes=10)
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             out.write_bytes(b"converted" * 6)
 
         mocker.patch(
@@ -320,7 +325,9 @@ class TestGetOrConvert:
         started = asyncio.Event()
         release = asyncio.Event()
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             started.set()
             await release.wait()
             out.write_bytes(b"converted")
@@ -349,7 +356,9 @@ class TestGetOrConvert:
         started = asyncio.Event()
         release = asyncio.Event()
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             started.set()
             await release.wait()
             out.write_bytes(b"x" * 100)
@@ -433,14 +442,16 @@ class TestGetOrConvert:
         cache_root: Path,
         converto: ConvertoConfig,
         mocker: MockerFixture,
-        error,
+        error: type[Exception],
         writes_partial: bool,
     ) -> None:
         f = _rom_file()
         final = _final_path(f)
         marker = final.parent / FAILED_FILE
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             if writes_partial:
                 out.write_bytes(b"partial")
                 out.with_name(f".{out.name}.ABCDEF.tmp").write_bytes(b"scratch")
@@ -459,7 +470,9 @@ class TestGetOrConvert:
         os.utime(marker, (expired, expired))
         assert conversion_cache.cleanup_stale_conversions() == 1
 
-        async def succeed(op, src, out, firmware_dir=None) -> None:
+        async def succeed(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             out.write_bytes(b"converted")
 
         convert_mock.side_effect = succeed
@@ -483,7 +496,9 @@ class TestGetOrConvert:
         final = _final_path(f)
         failed = False
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             nonlocal failed
             if not failed and stage in ("convert-os-error", "missing-binary"):
                 failed = True
@@ -527,7 +542,9 @@ class TestGetOrConvert:
         final = _final_path(f)
         started = asyncio.Event()
 
-        async def convert(op, src, out, firmware_dir=None) -> None:
+        async def convert(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             out.write_bytes(b"partial")
             out.with_name(f".{out.name}.ABCDEF.tmp").write_bytes(b"scratch")
             out.with_suffix(".bin").write_bytes(b"data")
@@ -590,7 +607,9 @@ class TestGetOrConvert:
         # A new file changes the folder's mtime; a rewritten one changes only its own.
         (firmware_dir / key_file).write_bytes(b"new keys")
 
-        async def succeed(op, src, out, firmware_dir=None) -> None:
+        async def succeed(
+            op: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             out.write_bytes(b"converted")
 
         convert_mock.side_effect = succeed
@@ -701,7 +720,7 @@ class TestGetCachedConverted:
         ],
     )
     def test_touch_failure_still_serves_the_copy(
-        self, cache_root: Path, mocker: MockerFixture, error
+        self, cache_root: Path, mocker: MockerFixture, error: type[Exception]
     ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
@@ -733,7 +752,7 @@ class TestGetCachedConverted:
         final = _seed_cached(f)
         flock = fcntl.flock
 
-        def replace_dir(fd, mode) -> None:
+        def replace_dir(fd: int, mode: int) -> None:
             flock(fd, mode)
             shutil.rmtree(final.parent)
             if recreate:
@@ -785,7 +804,9 @@ class TestHasRoomFor:
 
         if vanishes == "file":
 
-            def stat_after_removal(path, *args: Any, **kwargs: Any):
+            def stat_after_removal(
+                path: str, *args: Any, **kwargs: Any
+            ) -> os.stat_result:
                 if path == str(vanished):
                     vanished.unlink(missing_ok=True)
                 return stat(path, *args, **kwargs)
@@ -793,7 +814,7 @@ class TestHasRoomFor:
             mocker.patch("os.stat", side_effect=stat_after_removal)
         else:
 
-            def scan_after_removal(path):
+            def scan_after_removal(path: str) -> Iterator[os.DirEntry[str]]:
                 if path == str(vanished.parent):
                     shutil.rmtree(vanished.parent)
                 return scandir(path)
@@ -900,7 +921,7 @@ class TestCleanupStaleConversions:
         final = _seed_cached(f)
         files = conversion_cache._files
 
-        def serve_during_listing(key_dir) -> list[Path]:
+        def serve_during_listing(key_dir: Path) -> list[Path]:
             listed = files(key_dir)
             assert get_cached_converted(1, f, "psp", "chd") == final
             return listed
@@ -991,7 +1012,7 @@ class TestCleanupStaleConversions:
         cache_root: Path,
         converto: ConvertoConfig,
         mocker: MockerFixture,
-        age_seconds,
+        age_seconds: int,
         kept: bool,
     ) -> None:
         converto.cache_max_size_gb = 1
@@ -1016,7 +1037,7 @@ class TestCleanupStaleConversions:
         os.utime(final, (served, served))
         iterdir = Path.iterdir
 
-        def serve_after_listing(path) -> Iterator[None]:
+        def serve_after_listing(path: Path) -> Iterator[Path]:
             yield from iterdir(path)
             if path == cache_root:
                 assert get_cached_converted(1, f, "psp", "chd", touch=True) == final
@@ -1140,7 +1161,9 @@ class TestResolveFormatDownload:
     async def test_falls_back_to_a_later_format_when_a_conversion_fails(
         self, cache_root: Path, mocker: MockerFixture
     ) -> None:
-        async def convert(operation, src, out, firmware_dir=None) -> None:
+        async def convert(
+            operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             if out.suffix == ".cso":
                 raise RomConvertoOperationError("bad image")
             out.write_bytes(b"converted")
@@ -1180,7 +1203,9 @@ class TestResolveFormatDownload:
         f = _rom_file()
         final = _final_path(f)
 
-        async def convert(operation, src, out, firmware_dir=None) -> None:
+        async def convert(
+            operation: Operation, src: Path, out: Path, firmware_dir: Path | None = None
+        ) -> None:
             out.write_bytes(b"converted")
 
         async def convert_then_serve(*args: Any, **kwargs: Any) -> Path | None:

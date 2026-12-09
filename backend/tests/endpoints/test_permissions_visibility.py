@@ -44,7 +44,7 @@ from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
 
 
-def _make_group(name, grants) -> int:
+def _make_group(name: str, grants: list[tuple[PermEntity, PermAction, bool]]) -> int:
     with sync_session.begin() as s:
         group = PermissionGroup(name=name)
         s.add(group)
@@ -252,7 +252,7 @@ def test_platform_with_only_hidden_roms_counts_none(
     assert (body["rom_count"], body["fs_size_bytes"]) == (0, 0)
 
 
-def _rom_with_cover(platform: Platform, name, **overrides: Any) -> Rom:
+def _rom_with_cover(platform: Platform, name: str, **overrides: Any) -> Rom:
     rom = make_rom(platform, name, **overrides)
     return db_rom_handler.update_rom(
         rom.id,
@@ -263,7 +263,7 @@ def _rom_with_cover(platform: Platform, name, **overrides: Any) -> Rom:
     )
 
 
-def _cover_rom_ids(body) -> tuple[Any, ...]:
+def _cover_rom_ids(body: dict[str, Any]) -> tuple[Any, ...]:
     """The rom ids in a collection's small and large cover URLs, sorted."""
     return tuple(
         sorted(int(url.split("/")[-3]) for url in body[key])
@@ -345,7 +345,7 @@ def test_hidden_rom_is_dropped_from_a_virtual_collections_covers(
     assert _cover_rom_ids(body) == (visible, visible)
 
 
-def _member_ids(collection_id) -> set[Any]:
+def _member_ids(collection_id: int) -> set[Any]:
     collection = db_collection_handler.get_collection(
         collection_id, visibility=UNRESTRICTED
     )
@@ -515,7 +515,7 @@ def test_export_of_hidden_platform_is_404_masked(
     platform: Platform,
     monkeypatch: pytest.MonkeyPatch,
     path: str,
-    exporter,
+    exporter: type[GamelistExporter] | type[PegasusExporter],
 ) -> None:
     # Editor holds platforms write, so the coarse gate passes. The hide must
     # mask the export before it reads or rewrites the platform's metadata file.
@@ -592,7 +592,11 @@ def test_hidden_rom_child_upload_routes_are_404_masked(
     ],
 )
 def test_hidden_rom_child_delete_routes_are_404_masked(
-    client: TestClient, editor_user: User, rom: Rom, path: str, category
+    client: TestClient,
+    editor_user: User,
+    rom: Rom,
+    path: str,
+    category: RomFileCategory,
 ) -> None:
     # The child file must match the route's category, otherwise the route 404s
     # on the category check and the visibility gate is never exercised.

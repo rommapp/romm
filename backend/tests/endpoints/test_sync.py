@@ -3,6 +3,7 @@
 import asyncio
 import os
 import time
+from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from typing import Any
@@ -895,7 +896,12 @@ class TestPushPullTrigger:
         assert "session_id" in call_kwargs.kwargs
 
 
-def _negotiate(client: TestClient, access_token: str, device_id, saves):
+def _negotiate(
+    client: TestClient,
+    access_token: str,
+    device_id: str,
+    saves: list[dict[str, Any]],
+) -> dict[str, Any]:
     resp = client.post(
         "/api/sync/negotiate",
         json={"device_id": device_id, "saves": saves},
@@ -1305,14 +1311,19 @@ class TestNegotiateAdvanced:
         access_token: str,
         rom: Rom,
         *,
-        filename,
-        content_hash,
-        device_id,
+        filename: str,
+        content_hash: str,
+        device_id: str,
     ) -> Response:
         """Upload through the real add_save so apply_datetime_tag runs; scan_save is mocked to echo the server-computed (tagged) file_name, never a hand-authored one."""
 
         def make_scanned(
-            *, file_name, user, platform_fs_slug, rom_id, emulator
+            *,
+            file_name: str,
+            user: User,
+            platform_fs_slug: str,
+            rom_id: int,
+            emulator: str | None,
         ) -> Save:
             return Save(
                 file_name=file_name,
@@ -1352,7 +1363,7 @@ class TestNegotiateAdvanced:
             )
 
     @staticmethod
-    def _autosave_entry(rom: Rom, content_hash) -> dict[str, Any]:
+    def _autosave_entry(rom: Rom, content_hash: str) -> dict[str, Any]:
         return {
             "rom_id": rom.id,
             "file_name": "pokemon_violet.zip",
@@ -1487,7 +1498,9 @@ class TestNegotiateAdvanced:
 
 
 def _play_session(
-    rom_id=None, start_offset_hours=-1, duration_minutes=30
+    rom_id: int | None = None,
+    start_offset_hours: int = -1,
+    duration_minutes: int = 30,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     start = now + timedelta(hours=start_offset_hours)
@@ -1668,7 +1681,7 @@ class TestNegotiateConflictEvents:
         }
 
     @staticmethod
-    def _patch_emit(side_effect: Any = None):
+    def _patch_emit(side_effect: Any = None) -> AbstractContextManager[mock.AsyncMock]:
         return mock.patch(
             "endpoints.sync.emit_sync_conflict",
             new_callable=mock.AsyncMock,
@@ -1676,7 +1689,7 @@ class TestNegotiateConflictEvents:
         )
 
     @staticmethod
-    def _patch_broker_emit(side_effect: Any):
+    def _patch_broker_emit(side_effect: Any) -> AbstractContextManager[Any]:
         """Fail below emit_sync_conflict, where production failures happen."""
         return mock.patch.object(
             socket_handler,

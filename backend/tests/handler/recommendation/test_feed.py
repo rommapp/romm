@@ -142,7 +142,7 @@ class TestFeedCacheInvalidation:
     """
 
     @staticmethod
-    def _rom_user(rom: Rom, user) -> RomUser:
+    def _rom_user(rom: Rom, user: User) -> RomUser:
         return db_rom_handler.get_rom_user(
             rom_id=rom.id, user_id=user.id
         ) or db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)

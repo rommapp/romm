@@ -7,11 +7,11 @@ from starlette.applications import Starlette
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.middleware import Middleware
 from starlette.middleware.authentication import AuthenticationMiddleware
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from config import ROMM_AUTH_SECRET_KEY
 from handler.auth.constants import ALGORITHM, SESSION_COOKIE_NAME
@@ -21,7 +21,7 @@ from models.user import User
 
 
 class BasicAuthBackend(AuthenticationBackend):
-    async def authenticate(self, conn):
+    async def authenticate(self, conn: HTTPConnection) -> tuple[AuthCredentials, User]:
         return AuthCredentials(["authenticated"]), User(id=1, username="user_1")
 
 
@@ -253,10 +253,10 @@ class TestCSRFMiddleware:
         async def receive() -> dict[str, Any]:
             return {}
 
-        async def send(msg) -> None:
+        async def send(msg: Message) -> None:
             pass
 
-        async def dummy_app(scope, receive, send) -> None:
+        async def dummy_app(scope: Scope, receive: Receive, send: Send) -> None:
             await send({"type": "websocket.accept"})
 
         middleware = CSRFMiddleware(dummy_app, secret="test")
@@ -286,7 +286,7 @@ class TestCSRFMiddleware:
         """Tokens issued for one user must not validate for another."""
 
         # We simulate two users by calling _generate_csrf_token with different IDs
-        async def noop_app(scope, receive, send) -> None:
+        async def noop_app(scope: Scope, receive: Receive, send: Send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -307,7 +307,7 @@ class TestCSRFMiddleware:
         the cookie to forge the matching header.
         """
 
-        async def noop_app(scope, receive, send) -> None:
+        async def noop_app(scope: Scope, receive: Receive, send: Send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -318,7 +318,7 @@ class TestCSRFMiddleware:
     def test_anonymous_still_requires_cookie_and_header_to_match(self) -> None:
         """Relaxing the user binding must not relax double-submit itself."""
 
-        async def noop_app(scope, receive, send) -> None:
+        async def noop_app(scope: Scope, receive: Receive, send: Send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -331,7 +331,7 @@ class TestCSRFMiddleware:
         """The security property: a signed-in caller can't use another user's
         token, even though the anonymous case is now lenient."""
 
-        async def noop_app(scope, receive, send) -> None:
+        async def noop_app(scope: Scope, receive: Receive, send: Send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -387,7 +387,7 @@ class TestCSRFMiddleware:
     def test_bad_signature_returns_false(self) -> None:
         """_csrf_tokens_match should return False on BadSignature."""
 
-        async def noop_app(scope, receive, send) -> None:
+        async def noop_app(scope: Scope, receive: Receive, send: Send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")

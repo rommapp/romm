@@ -1,6 +1,6 @@
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from exceptions.config_exceptions import ConfigNotWritableException
 
 @contextmanager
 def capture_romm_logs(
-    caplog: pytest.LogCaptureFixture, level=logging.WARNING
+    caplog: pytest.LogCaptureFixture, level: int = logging.WARNING
 ) -> Iterator[pytest.LogCaptureFixture]:
     """Capture the `romm` logger, whose records never reach caplog on their own.
 
@@ -217,7 +217,9 @@ def test_empty_config_loader() -> None:
         ),
     ],
 )
-def test_parse_structure_template_valid(template: str, platform_dir, levels) -> None:
+def test_parse_structure_template_valid(
+    template: str, platform_dir: tuple[str, ...], levels: tuple[str | None, ...]
+) -> None:
     structure = parse_structure_template(template)
     assert structure.platform_dir == platform_dir
     assert tuple(level.literal for level in structure.levels) == levels
@@ -264,7 +266,9 @@ def test_parse_structure_template_invalid(template: str) -> None:
         ("{platform}/firmware/bios", (), ("firmware", "bios")),
     ],
 )
-def test_parse_firmware_template_valid(template: str, platform_dir, subdir) -> None:
+def test_parse_firmware_template_valid(
+    template: str, platform_dir: tuple[str, ...], subdir: tuple[str, ...]
+) -> None:
     template_parsed = parse_firmware_template(template)
     assert template_parsed.platform_dir == platform_dir
     assert template_parsed.subdir == subdir
@@ -854,7 +858,7 @@ def test_default_core_must_be_a_non_empty_string(tmp_path: Path, value: str) -> 
 
 
 @pytest.fixture
-def critical(mocker: MockerFixture):
+def critical(mocker: MockerFixture) -> Callable[[], str]:
     """The last message the config manager logged before exiting."""
     spy = mocker.patch("config.config_manager.log.critical")
     return lambda: str(spy.call_args[0][0])
@@ -882,7 +886,7 @@ def _write_exclude_config(tmp_path: Path, path: str, value: str) -> ConfigManage
 @pytest.mark.parametrize("path", EXCLUDE_LIST_PATHS)
 @pytest.mark.parametrize("value", ["ps2", "5", "{ps2: true}"])
 def test_exclude_list_rejects_a_non_list(
-    tmp_path: Path, critical, path, value: str
+    tmp_path: Path, critical: Callable[[], str], path: str, value: str
 ) -> None:
     """A bare string would otherwise be split into one exclusion per character."""
     with pytest.raises(SystemExit) as excinfo:
@@ -895,7 +899,7 @@ def test_exclude_list_rejects_a_non_list(
 @pytest.mark.parametrize("path", EXCLUDE_LIST_PATHS)
 @pytest.mark.parametrize("value", ["[7z, 001]", "[ps2, ~]"])
 def test_exclude_list_rejects_a_non_string_entry(
-    tmp_path: Path, critical, path, value: str
+    tmp_path: Path, critical: Callable[[], str], path: str, value: str
 ) -> None:
     with pytest.raises(SystemExit) as excinfo:
         _write_exclude_config(tmp_path, path, value)
@@ -1066,7 +1070,7 @@ def test_a_failed_migration_write_marks_the_config_read_only(
 
 
 def test_an_unmigratable_folder_exits_without_rewriting_the_config(
-    tmp_path: Path, library: Path, critical
+    tmp_path: Path, library: Path, critical: Callable[[], str]
 ) -> None:
     block = "  roms_folder: games{old}\n"
     with pytest.raises(SystemExit) as excinfo:
@@ -1079,7 +1083,7 @@ def test_an_unmigratable_folder_exits_without_rewriting_the_config(
 
 @pytest.mark.parametrize("value", ['""', "42"])
 def test_an_invalid_retired_folder_key_exits(
-    tmp_path: Path, library: Path, value: str, critical
+    tmp_path: Path, library: Path, value: str, critical: Callable[[], str]
 ) -> None:
     with pytest.raises(SystemExit) as excinfo:
         _write_filesystem_config(tmp_path, f"  roms_folder: {value}\n")
@@ -1088,7 +1092,9 @@ def test_an_invalid_retired_folder_key_exits(
     assert "filesystem.roms_folder" in critical()
 
 
-def test_an_override_may_not_move_the_platform_folder(tmp_path: Path, critical) -> None:
+def test_an_override_may_not_move_the_platform_folder(
+    tmp_path: Path, critical: Callable[[], str]
+) -> None:
     """A platform outside the folder platforms are enumerated in would never be
     discovered."""
     with pytest.raises(SystemExit) as excinfo:
@@ -1127,7 +1133,7 @@ def test_an_invalid_firmware_template_is_rejected(tmp_path: Path) -> None:
 
 
 def test_the_retired_library_layout_check_names_the_template(
-    tmp_path: Path, library: Path, critical
+    tmp_path: Path, library: Path, critical: Callable[[], str]
 ) -> None:
     """A `{platform}/roms` library used to be auto-detected; now it has to say so
     rather than scan as empty and mark every rom missing."""

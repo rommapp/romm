@@ -110,6 +110,7 @@ def test_publishing_stores_the_entry_and_broadcasts_it(
     try:
         with _captured_emits() as emit:
             asyncio.run(activity_handler.publish_active(entry))
+        assert emit.await_args is not None
         assert emit.await_args[0] == ("activity:update", dict(entry))
         assert emit.await_args.kwargs == {"to": [f"user:{admin_user.id}"]}
         assert (
@@ -141,6 +142,7 @@ def test_clearing_broadcasts_only_when_there_was_something_to_clear(
             asyncio.run(activity_handler.publish_clear(admin_user.id, "container-1"))
             == rom.id
         )
+        assert emit.await_args is not None
         assert emit.await_args[0] == (
             "activity:clear",
             {
@@ -215,7 +217,7 @@ def test_active_for_rom_spares_a_member_a_heartbeat_revived(clean_cache: None) -
     asyncio.run(_seed(7, {"dev": _session("dev", 9)}, "1:dev"))
     real_mget = async_cache.mget
 
-    async def mget_then_heartbeat(keys) -> list[bytes | str | None]:
+    async def mget_then_heartbeat(keys: list[str]) -> list[bytes | str | None]:
         raws = await real_mget(keys)
         await async_cache.set("activity:user:1:dev", json.dumps(_session("dev", 7)))
         return raws

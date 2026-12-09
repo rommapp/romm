@@ -103,7 +103,7 @@ async def test_a_save_under_a_later_discs_serial_is_the_games(
     "card", [ps1_card([(OTHER, 1)]), ps1_card([])], ids=["another game's", "empty"]
 )
 async def test_a_card_with_none_of_the_games_saves_stays_as_it_is(
-    binding: ModuleType, card
+    binding: ModuleType, card: bytes
 ) -> None:
     found = await game_card(card, cross(binding), "Chrono Cross (USA).cue")
 

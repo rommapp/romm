@@ -559,7 +559,7 @@ class TestFSResourcesHandler:
 
         # Only screenshots that reached the disk get a recorded path, so the
         # stand-in has to write them.
-        async def store(_rom, _url, idx) -> bool:
+        async def store(_rom: Rom, _url: str, idx: int) -> bool:
             directory = tmp_path / f"{rom.fs_resources_path}/screenshots"
             directory.mkdir(parents=True, exist_ok=True)
             (directory / f"{idx}.jpg").write_bytes(b"jpeg")
@@ -883,7 +883,7 @@ class TestFSResourcesHandler:
         # database at a missing file, and the gallery at a broken image.
         handler.base_path = tmp_path
 
-        async def store_only_the_first(_rom, _url, idx) -> bool:
+        async def store_only_the_first(_rom: Rom, _url: str, idx: int) -> bool:
             if idx != 0:
                 return False
             path = tmp_path / "roms/1/1/screenshots"
@@ -912,7 +912,7 @@ class TestFSResourcesHandler:
         (screenshots / "0.jpg").write_bytes(b"old")
         (screenshots / "1.jpg").write_bytes(b"old")
 
-        async def fail_the_second(_rom, _url, idx) -> bool:
+        async def fail_the_second(_rom: Rom, _url: str, idx: int) -> bool:
             if idx == 1:
                 return False
             (screenshots / "0.jpg").write_bytes(b"new")
@@ -943,7 +943,7 @@ class TestFSResourcesHandler:
 
         attempted: list[int] = []
 
-        async def record(_rom, _url, idx) -> bool:
+        async def record(_rom: Rom, _url: str, idx: int) -> bool:
             attempted.append(idx)
             (screenshots / f"{idx}.jpg").write_bytes(b"jpeg")
             return True
@@ -1841,10 +1841,10 @@ class _DroppedResponse:
 
 
 class _FakeStreamContext:
-    def __init__(self, response) -> None:
+    def __init__(self, response: Any) -> None:
         self._response = response
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Any:
         return self._response
 
     async def __aexit__(self, *_args: Any) -> bool:
@@ -1852,10 +1852,10 @@ class _FakeStreamContext:
 
 
 class _FakeHttpxClient:
-    def __init__(self, response) -> None:
+    def __init__(self, response: Any) -> None:
         self._response = response
 
-    def stream(self, *_args: Any, **_kwargs: Any):
+    def stream(self, *_args: Any, **_kwargs: Any) -> _FakeStreamContext:
         return _FakeStreamContext(self._response)
 
 
@@ -2312,11 +2312,11 @@ class TestDownloadLimits:
 class _SlotAwareClient:
     """Records the limiter state and timeout seen at the moment of the request."""
 
-    def __init__(self, response) -> None:
+    def __init__(self, response: Any) -> None:
         self._response = response
         self.calls: list[dict[str, Any]] = []
 
-    def stream(self, *_args: Any, **kwargs: Any):
+    def stream(self, *_args: Any, **kwargs: Any) -> _FakeStreamContext:
         self.calls.append(
             {
                 "timeout": kwargs.get("timeout"),
@@ -2467,7 +2467,7 @@ class _CountingClient:
         self._payload = payload
         self.requests: list[str] = []
 
-    def stream(self, _method: str, url: str, **_kwargs: Any):
+    def stream(self, _method: str, url: str, **_kwargs: Any) -> _FakeStreamContext:
         self.requests.append(url)
         return _FakeStreamContext(_CountingResponse(self._payload))
 
@@ -2495,7 +2495,7 @@ class TestCoverSingleFetch:
         return rom
 
     @staticmethod
-    def _cover_dir(handler: FSResourcesHandler, entity) -> Path:
+    def _cover_dir(handler: FSResourcesHandler, entity: Rom | Collection) -> Path:
         return cast(Path, handler.base_path / entity.fs_resources_path / "cover")
 
     @staticmethod
@@ -2515,9 +2515,9 @@ class TestCoverSingleFetch:
     @staticmethod
     async def _get_cover(
         handler: FSResourcesHandler,
-        entity,
+        entity: Rom | Collection,
         overwrite: bool,
-        client,
+        client: _CountingClient | _FakeHttpxClient,
         url: str | None = COVER_URL,
     ) -> tuple[str | None, str | None]:
         with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
@@ -2665,7 +2665,7 @@ class TestCoverSingleFetch:
         copied_to: list[str] = []
         original_copy = handler.copy_file
 
-        async def counting_copy(src, dest, allow_link=False) -> None:
+        async def counting_copy(src: Path, dest: str, allow_link: bool = False) -> None:
             copied_to.append(dest)
             await original_copy(src, dest, allow_link=allow_link)
 
@@ -2839,7 +2839,7 @@ class TestConcurrentDownloads:
     ) -> None:
         tracker = InFlight()
 
-        async def store(_rom, _url, idx):
+        async def store(_rom: Rom, _url: str, idx: int) -> bool:
             # The first screenshot finishes last, so order can't come from timing.
             await tracker.hold(0.03 if idx == 0 else 0.01)
             return idx != 1

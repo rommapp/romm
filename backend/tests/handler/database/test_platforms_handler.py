@@ -69,7 +69,7 @@ def _pegi(rating: str) -> dict[str, list[dict[str, str]]]:
 PEGI_18 = _pegi("18")
 
 
-def _totals(platform: Platform):
+def _totals(platform: Platform) -> tuple[int, int]:
     return platform.rom_count, platform.fs_size_bytes
 
 

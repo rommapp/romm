@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -20,6 +20,8 @@ from models.device import Device
 from models.user import User
 
 NAMESPACE = DEVICES_NAMESPACE
+
+DeviceTokenFactory = Callable[..., tuple[ClientToken, str]]
 
 
 async def _members(key: str) -> set[str]:
@@ -63,7 +65,7 @@ def enter_room(
 
 
 @pytest.fixture
-def device_token():
+def device_token() -> DeviceTokenFactory:
     """A token for a new ``dev-socket`` device, or an unbound one."""
 
     def _make(
@@ -85,7 +87,7 @@ class TestConnect:
         enter_room: MockType,
         socket_session: dict[str, Any],
         admin_user: User,
-        device_token,
+        device_token: DeviceTokenFactory,
     ) -> None:
         token, raw = device_token(admin_user)
 
@@ -100,7 +102,7 @@ class TestConnect:
         }
 
     async def test_accepts_a_bearer_header(
-        self, enter_room: MockType, admin_user: User, device_token
+        self, enter_room: MockType, admin_user: User, device_token: DeviceTokenFactory
     ) -> None:
         _, raw = device_token(admin_user)
 
@@ -109,7 +111,7 @@ class TestConnect:
         enter_room.assert_awaited_once()
 
     async def test_tracks_the_socket_for_revocation_and_presence(
-        self, enter_room: MockType, admin_user: User, device_token
+        self, enter_room: MockType, admin_user: User, device_token: DeviceTokenFactory
     ) -> None:
         token, raw = device_token(admin_user)
 
@@ -129,7 +131,7 @@ class TestConnect:
         mocker: MockerFixture,
         enter_room: MockType,
         admin_user: User,
-        device_token,
+        device_token: DeviceTokenFactory,
     ) -> None:
         token, raw = device_token(admin_user)
         mocker.patch.object(
@@ -151,7 +153,7 @@ class TestConnect:
         background: MagicMock,
         fire_and_forget: MagicMock,
         admin_user: User,
-        device_token,
+        device_token: DeviceTokenFactory,
     ) -> None:
         token, raw = device_token(admin_user)
 
@@ -163,7 +165,7 @@ class TestConnect:
         fire_and_forget.assert_called_once_with(background.return_value)
 
     async def test_bumps_the_tokens_last_use(
-        self, enter_room: MockType, admin_user: User, device_token
+        self, enter_room: MockType, admin_user: User, device_token: DeviceTokenFactory
     ) -> None:
         token, raw = device_token(admin_user)
 
@@ -174,7 +176,7 @@ class TestConnect:
         assert stored.last_used_at is not None
 
     async def test_never_writes_the_devices_capabilities(
-        self, enter_room: MockType, admin_user: User, device_token
+        self, enter_room: MockType, admin_user: User, device_token: DeviceTokenFactory
     ) -> None:
         _, raw = device_token(admin_user)
 
@@ -197,7 +199,11 @@ class TestConnect:
         ],
     )
     async def test_refuses_a_token_that_does_not_speak_for_a_device(
-        self, enter_room: MockType, admin_user: User, device_token, token_kwargs
+        self,
+        enter_room: MockType,
+        admin_user: User,
+        device_token: DeviceTokenFactory,
+        token_kwargs: dict[str, Any],
     ) -> None:
         _, raw = device_token(admin_user, **token_kwargs)
 
@@ -226,7 +232,7 @@ class TestConnect:
         mocker: MockerFixture,
         enter_room: MockType,
         admin_user: User,
-        device_token,
+        device_token: DeviceTokenFactory,
     ) -> None:
         _, raw = device_token(admin_user)
         mocker.patch.object(devices, "DEVICE_INSTALL_ENABLED", False)

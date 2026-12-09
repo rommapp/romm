@@ -11,7 +11,7 @@ from sqlalchemy.engine import Dialect
 # Named binds keep the expected SQL identical across dialects. PostgreSQL uses
 # the production psycopg driver, which adds bind casts psycopg2 does not.
 MARIADB_DIALECT: Dialect = MariaDBDialect(paramstyle="named")
-POSTGRESQL_DIALECT: Dialect = psycopg.dialect(paramstyle="named")
+POSTGRESQL_DIALECT: Dialect = psycopg.dialect(paramstyle="named")  # type: ignore[no-untyped-call]
 
 
 def compile_sql(

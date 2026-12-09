@@ -1,7 +1,8 @@
 import asyncio
+from typing import cast
 
 import pytest
-from fastapi import status
+from fastapi import FastAPI, status
 from fastapi.exceptions import HTTPException
 from fastapi.testclient import TestClient
 
@@ -29,10 +30,11 @@ def test_refreshing_oauth_token_basic(client: TestClient, refresh_token: str) ->
 
 def test_the_schema_token_url_is_the_token_route(client: TestClient) -> None:
     """Clients such as Swagger UI's Authorize button request tokens from this URL."""
-    schemes = client.app.openapi()["components"]["securitySchemes"]
+    app = cast(FastAPI, client.app)
+    schemes = app.openapi()["components"]["securitySchemes"]
     password_flow = schemes["OAuth2PasswordBearer"]["flows"]["password"]
 
-    assert password_flow["tokenUrl"] == client.app.url_path_for("token")
+    assert password_flow["tokenUrl"] == app.url_path_for("token")
 
 
 def test_refreshing_oauth_token_without_refresh_token(client: TestClient) -> None:

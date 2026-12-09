@@ -4,7 +4,7 @@ import itertools
 import os
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -56,7 +56,7 @@ EDITOR_AUTH = ("test_editor", "test_editor_password")
 EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 
 
-def _mock_asset_md5():
+def _mock_asset_md5() -> mock._patch[mock.AsyncMock]:
     async def md5s(assets: Sequence[Save | State | Screenshot]) -> list[str | None]:
         return [EMPTY_MD5] * len(assets)
 
@@ -67,7 +67,7 @@ def _mock_asset_md5():
     )
 
 
-def _retroarch_upload_cap(client: TestClient, max_size: int):
+def _retroarch_upload_cap(client: TestClient, max_size: int) -> mock._patch[int]:
     """Lower the upload size limit guarding `/api/sync/retroarch` for one test."""
     app = client.app
     layer = app.middleware_stack or app.build_middleware_stack()  # type: ignore[attr-defined]
@@ -128,7 +128,7 @@ def states_path(admin_user: User, rom: Rom) -> str:
 
 
 @pytest.fixture
-def make_state(admin_user: User, rom: Rom, states_path: str):
+def make_state(admin_user: User, rom: Rom, states_path: str) -> Callable[[str], State]:
     def make(file_name: str) -> State:
         return factories.make_state(
             rom,
@@ -143,7 +143,7 @@ def make_state(admin_user: User, rom: Rom, states_path: str):
 
 
 @pytest.fixture
-def synced_state(make_state):
+def synced_state(make_state: Callable[[str], State]) -> State:
     """A state with RetroArch's own `<rom>.state` name, unlike the shared fixture."""
     return make_state("test_rom.state")
 
@@ -163,7 +163,7 @@ def synced_state_screenshot(
 
 
 @pytest.fixture
-def web_state(make_state):
+def web_state(make_state: Callable[[str], State]) -> State:
     """A state with the web player's label-plus-timestamp name."""
     return make_state("test_rom [2026-07-24 12-04-52-733].state")
 
@@ -307,7 +307,7 @@ class TestRetroArchSyncPathParsing:
             f"saves/{'x' * 51}/test_rom.srm",
         ],
     )
-    def test_rejects_unsupported_paths(self, path) -> None:
+    def test_rejects_unsupported_paths(self, path: str) -> None:
         assert sync_handler.parse_retroarch_sync_path(path) is None
 
     @pytest.mark.parametrize(
@@ -321,7 +321,9 @@ class TestRetroArchSyncPathParsing:
             ("states", "Super Mario World.state.auto", "Super Mario World"),
         ],
     )
-    def test_derives_game_name(self, kind: str, file_name: str, game_name: str) -> None:
+    def test_derives_game_name(
+        self, kind: sync_handler.AssetKind, file_name: str, game_name: str
+    ) -> None:
         assert sync_handler.game_name_from_file_name(kind, file_name) == game_name
 
 
@@ -394,7 +396,7 @@ class TestRetroArchSyncStateSlotResolution:
         assert resolved.id == web_state.id
 
     def test_resolves_to_the_newer_of_two_competing_states(
-        self, admin_user: User, rom: Rom, make_state
+        self, admin_user: User, rom: Rom, make_state: Callable[[str], State]
     ) -> None:
         older = make_state("test_rom.state")
         newer = make_state("test_rom [2026-07-24 12-04-52-733].state")
@@ -407,7 +409,9 @@ class TestRetroArchSyncStateSlotResolution:
         assert resolved is not None
         assert resolved.id == newer.id
 
-    def test_does_not_cross_slots(self, admin_user: User, rom: Rom, make_state) -> None:
+    def test_does_not_cross_slots(
+        self, admin_user: User, rom: Rom, make_state: Callable[[str], State]
+    ) -> None:
         """A slot-1 state never resolves for a slot-0 request."""
         make_state("test_rom.state1")
 
@@ -468,7 +472,7 @@ class TestRetroArchSyncManifest:
         client: TestClient,
         admin_user: User,
         rom: Rom,
-        make_state,
+        make_state: Callable[[str], State],
     ) -> None:
         """The newest state in a slot wins, whichever client created it."""
         older = make_state("test_rom.state")
@@ -662,7 +666,10 @@ class TestRetroArchSyncStateScreenshots:
         new_callable=mock.AsyncMock,
     )
     def test_rejects_a_screenshot_the_owning_state_name_pushes_over_255_bytes(
-        self, mock_write_file: mock.AsyncMock, client: TestClient, make_state
+        self,
+        mock_write_file: mock.AsyncMock,
+        client: TestClient,
+        make_state: Callable[[str], State],
     ) -> None:
         # The client's name fits, but the screenshot takes the slot's longer state name.
         make_state(f"test_rom [{'x' * 236}].state")
@@ -743,7 +750,7 @@ class TestRetroArchSyncStateScreenshots:
         client: TestClient,
         admin_user: User,
         rom: Rom,
-        make_state,
+        make_state: Callable[[str], State],
         synced_state_screenshot: Screenshot,
     ) -> None:
         make_state("test_rom.state1")
@@ -2769,7 +2776,7 @@ class TestRetroArchSyncHeldState:
         admin_user: User,
         rom: Rom,
         states_path: str,
-        make_state,
+        make_state: Callable[[str], State],
     ) -> None:
         held = make_state("test_rom [2026-07-24 12-04-52-733].state")
         _hold(held)
@@ -2801,7 +2808,7 @@ class TestRetroArchSyncHeldState:
         client: TestClient,
         admin_user: User,
         states_path: str,
-        make_state,
+        make_state: Callable[[str], State],
     ) -> None:
         held = make_state("test_rom.state")
         _hold(held)
@@ -2877,7 +2884,7 @@ class TestRetroArchSyncHeldState:
         mock_remove_file: mock.AsyncMock,
         client: TestClient,
         admin_user: User,
-        make_state,
+        make_state: Callable[[str], State],
     ) -> None:
         held = make_state("test_rom.state")
         _hold(held)

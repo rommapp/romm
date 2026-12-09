@@ -298,7 +298,7 @@ class TestRAHasherArchiveSkip:
         ],
     )
     async def test_skips_subprocess_for_archive_on_disc_platform(
-        self, service: RAHasherService, ups, ext: str
+        self, service: RAHasherService, ups: UPS, ext: str
     ) -> None:
         """No subprocess should be spawned; calculate_hash returns '' immediately."""
         assert ups in RA_BUFFER_HASH_UNSUPPORTED
@@ -736,7 +736,7 @@ class TestRAHasherRvzNativeHashing:
         ],
     )
     async def test_native_hash_short_circuits_rahasher(
-        self, service: RAHasherService, ups, slug: str, native_fn: str, ext: str
+        self, service: RAHasherService, ups: UPS, slug: str, native_fn: str, ext: str
     ) -> None:
         """A successful native hash returns without spawning RAHasher."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
@@ -765,7 +765,12 @@ class TestRAHasherRvzNativeHashing:
         ],
     )
     async def test_folder_glob_without_descriptor_hashes_largest_rvz_natively(
-        self, service: RAHasherService, tmp_path: Path, ups, slug: str, native_fn: str
+        self,
+        service: RAHasherService,
+        tmp_path: Path,
+        ups: UPS,
+        slug: str,
+        native_fn: str,
     ) -> None:
         """A disc folder with no .cue/.gdi/.m3u falls back to the largest
         file; when that is an .rvz it must reach the native hasher."""
@@ -849,7 +854,7 @@ class TestRAHasherRvzNativeHashing:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("ups,slug", [(UPS.NGC, "ngc"), (UPS.WII, "wii")])
     async def test_native_hashing_skipped_for_raw_iso(
-        self, service: RAHasherService, ups, slug: str
+        self, service: RAHasherService, ups: UPS, slug: str
     ) -> None:
         """Plain .iso discs still go to RAHasher (it reads them fine)."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
@@ -1147,7 +1152,7 @@ class TestRAHasherArchiveExtraction:
         """Build an extractor mock that writes `inner_name` into the given
         destination directory, like the real helper does."""
 
-        def _extract(archive_path, dest_dir):
+        def _extract(archive_path: Path, dest_dir: Path) -> Path:
             extracted = dest_dir / inner_name
             extracted.write_bytes(b"rom-bytes")
             return extracted

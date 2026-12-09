@@ -699,7 +699,7 @@ async def test_retry_still_requires_recorded_times() -> None:
 async def test_alias_beats_a_near_miss_on_another_game_name() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug) -> list[Any]:
+    async def search_games(_term: str, _platform_slug: str) -> list[Any]:
         return [
             _game(5773, "Mega Man X", alias="Rockman X"),
             _game(59383, "Rockman EXE WS"),
@@ -716,7 +716,7 @@ async def test_alias_beats_a_near_miss_on_another_game_name() -> None:
 async def test_alias_matches_when_the_name_is_far_off() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug) -> list[Any]:
+    async def search_games(_term: str, _platform_slug: str) -> list[Any]:
         return [_game(9940, "Trials of Mana", alias="Seiken Densetsu 3")]
 
     with patch.object(handler, "search_games", side_effect=search_games):
@@ -730,7 +730,7 @@ async def test_alias_matches_when_the_name_is_far_off() -> None:
 async def test_each_comma_separated_alias_is_scored() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug) -> list[Any]:
+    async def search_games(_term: str, _platform_slug: str) -> list[Any]:
         return [_game(9940, "Trials of Mana", alias="Seiken Densetsu 3, SD3")]
 
     with patch.object(handler, "search_games", side_effect=search_games):
@@ -743,7 +743,7 @@ async def test_each_comma_separated_alias_is_scored() -> None:
 async def test_an_alias_does_not_outrank_another_game_with_that_name() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug) -> list[Any]:
+    async def search_games(_term: str, _platform_slug: str) -> list[Any]:
         return [
             _game(1, "Mega Man X Collection", alias="Mega Man X"),
             _game(5773, "Mega Man X"),
@@ -995,7 +995,7 @@ async def test_the_live_page_shape_still_parses() -> None:
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_transport_failures_report_service_unavailable(
-    mock_ctx_httpx_client: MagicMock, transport_error
+    mock_ctx_httpx_client: MagicMock, transport_error: httpx2.TransportError
 ) -> None:
     """A slow or unreachable HLTB must not surface as a bare 500 on the rom edit."""
     handler = _handler()
@@ -1111,7 +1111,7 @@ async def test_search_games_propagates_an_unreachable_hltb() -> None:
     ],
 )
 async def test_search_games_filters_by_the_roms_platform(
-    platform_slug: str, values
+    platform_slug: str, values: list[str]
 ) -> None:
     """HowLongToBeat ignores a platform sent as a bare name, so "gran turismo"
     for the PSP came back with the PlayStation game first."""

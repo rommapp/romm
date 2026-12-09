@@ -236,7 +236,9 @@ class TestRequestsAgainstAServer:
         ],
     )
     async def test_missing_platform_dates_stay_unknown(
-        self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock], data
+        self,
+        igdb_server: tuple[ScriptedServer, IGDBService, MagicMock],
+        data: list[Any],
     ) -> None:
         fake, service, _ = igdb_server
         fake.replies["platforms"] = [(200, data)]

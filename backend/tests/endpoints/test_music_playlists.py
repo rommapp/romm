@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from fastapi import status
@@ -19,7 +19,7 @@ from models.user import User
 def playlist_id(
     client: TestClient,
     access_token: str,
-    music_library,  # noqa: F811
+    music_library: dict[str, Any],  # noqa: F811
 ) -> int:
     r = client.post(
         "/api/music/playlists",
@@ -92,7 +92,7 @@ def test_playlist_duplicate_name_400(
 def test_playlist_unknown_id_404(
     client: TestClient,
     access_token: str,
-    music_library,  # noqa: F811
+    music_library: dict[str, Any],  # noqa: F811
 ) -> None:
     assert (
         client.get(
@@ -290,7 +290,10 @@ def test_playlist_remove_tracks(
 
 
 def test_playlist_survives_a_rescan(
-    client: TestClient, access_token: str, playlist_id: int, music_library  # noqa: F811
+    client: TestClient,
+    access_token: str,
+    playlist_id: int,
+    music_library: dict[str, Any],  # noqa: F811
 ) -> None:
     """Rescans reconcile rom_files in place, so entries keep resolving."""
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill", "Jingle"])
@@ -337,7 +340,7 @@ def test_playlist_tracks_respect_viewer_hidden_platforms(
     client: TestClient,
     access_token: str,
     playlist_id: int,
-    music_library,  # noqa: F811
+    music_library: dict[str, Any],  # noqa: F811
 ) -> None:
     _add_tracks(client, access_token, playlist_id, ["Green Hill", "Overworld"])
     entries = db_music_playlist_handler.get_playlist_entries(playlist_id)
@@ -375,7 +378,10 @@ def test_playlist_rows_carry_is_favorite(
 
 
 def test_identical_copies_are_separate_entries(
-    client: TestClient, access_token: str, playlist_id: int, music_library  # noqa: F811
+    client: TestClient,
+    access_token: str,
+    playlist_id: int,
+    music_library: dict[str, Any],  # noqa: F811
 ) -> None:
     """Two files with the same content are two tracks, each addressable."""
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill"])
@@ -406,7 +412,7 @@ def test_identical_copies_are_separate_entries(
 
 
 def test_playlists_require_scopes(
-    client: TestClient, admin_user: User, music_library  # noqa: F811
+    client: TestClient, admin_user: User, music_library: dict[str, Any]  # noqa: F811
 ) -> None:
     from datetime import timedelta
 

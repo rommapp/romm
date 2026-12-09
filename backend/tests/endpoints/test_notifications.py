@@ -303,7 +303,7 @@ class TestCreateNotification:
         client: TestClient,
         access_token: str,
         admin_user: User,
-        field,
+        field: dict[str, Any],
         emit: MockType,
     ) -> None:
         response = client.post(

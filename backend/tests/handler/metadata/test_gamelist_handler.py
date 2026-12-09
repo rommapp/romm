@@ -13,6 +13,7 @@ from handler.metadata.gamelist_handler import (
     ESDE_MEDIA_MAP,
     GamelistHandler,
     GamelistMetadataMedia,
+    MediaPathKey,
     build_media_file_index,
     extract_media_from_gamelist_rom,
     extract_metadata_from_gamelist_rom,
@@ -625,7 +626,10 @@ def test_parse_gamelist_xml_validates_each_media_folder_once(
     ],
 )
 def test_populate_rom_specific_paths_records_discovered_media(
-    url_key: str, media_type, expected_path_key: str, expected_filename: str
+    url_key: str,
+    media_type: MetadataMediaType,
+    expected_path_key: MediaPathKey,
+    expected_filename: str,
 ) -> None:
     """Media the handler discovers locally must get a path recorded, otherwise
     it is never copied into the resources directory (issue #4128)."""

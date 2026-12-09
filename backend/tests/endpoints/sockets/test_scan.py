@@ -273,8 +273,8 @@ def patched(mocker: MockerFixture) -> AsyncMock:
     mocker.patch.object(config_manager, "get_config", return_value=config)
 
     # Skip the actual per-platform scanning, returning the stats unchanged.
-    async def fake_identify(**kwargs: Any):
-        return kwargs["scan_stats"]
+    async def fake_identify(**kwargs: Any) -> ScanStats:
+        return cast(ScanStats, kwargs["scan_stats"])
 
     mocker.patch.object(scan_module, "_identify_platform", side_effect=fake_identify)
     return socket_manager
@@ -423,13 +423,13 @@ class TestScanEventsReachOnlyTheirAudience:
             return_value={VIEWER_ID: UNRESTRICTED, self.RESTRICTED_ID: UNRESTRICTED},
         )
 
-        async def restrict_during_the_last_platform(**kwargs: Any):
+        async def restrict_during_the_last_platform(**kwargs: Any) -> ScanStats:
             if kwargs["platform_slug"] == "new2":
                 get_visibilities.return_value = {
                     VIEWER_ID: UNRESTRICTED,
                     self.RESTRICTED_ID: RomVisibilityFilter(age_limit=13),
                 }
-            return kwargs["scan_stats"]
+            return cast(ScanStats, kwargs["scan_stats"])
 
         mocker.patch.object(
             scan_module,
@@ -572,6 +572,7 @@ class TestNotifyScanEnd:
     ) -> None:
         await scan_module.notify_scan_end(3, ScanStats(scanned_roms=5))
 
+        assert notify.await_args is not None
         user_id, kind, level, data = notify.await_args.args
         assert (user_id, kind, level) == (
             3,
@@ -586,6 +587,7 @@ class TestNotifyScanEnd:
     ) -> None:
         await scan_module.notify_scan_end(3, "boom")
 
+        assert notify.await_args is not None
         user_id, kind, _, data = notify.await_args.args
         assert (user_id, kind, data) == (
             3,
@@ -606,6 +608,7 @@ class TestNotifyScanEnd:
     ) -> None:
         await scan_module.notify_scan_end(None, ScanStats(new_roms=2))
 
+        assert notify_admins.await_args is not None
         assert notify_admins.await_args.args[0] == NotificationKind.SCAN_COMPLETED
         notify.assert_not_awaited()
 
@@ -614,6 +617,7 @@ class TestNotifyScanEnd:
     ) -> None:
         await scan_module.notify_scan_end(None, "boom")
 
+        assert notify_admins.await_args is not None
         assert notify_admins.await_args.args[0] == NotificationKind.SCAN_FAILED
 
 
@@ -735,7 +739,7 @@ class TestScreenScraperScanReporting:
     when the scan actually uses ScreenScraper."""
 
     @pytest.fixture
-    def patched(self, patched, mocker: MockerFixture):
+    def patched(self, patched: AsyncMock, mocker: MockerFixture) -> AsyncMock:
         """The shared harness, narrowed to a single platform with no roms."""
         mocker.patch.object(
             fs_platform_handler,
@@ -747,7 +751,7 @@ class TestScreenScraperScanReporting:
         return patched
 
     async def test_begins_a_screenscraper_scan(
-        self, patched, mocker: MockerFixture
+        self, patched: AsyncMock, mocker: MockerFixture
     ) -> None:
         begin = mocker.patch.object(
             scan_module, "begin_ss_scan", new=AsyncMock(return_value=None)
@@ -762,7 +766,7 @@ class TestScreenScraperScanReporting:
         begin.assert_awaited_once()
 
     async def test_leaves_screenscraper_state_alone_when_it_is_not_used(
-        self, patched, mocker: MockerFixture
+        self, patched: AsyncMock, mocker: MockerFixture
     ) -> None:
         """The state is process-global and DEV_MODE scans run in-process, so a
         scan without ScreenScraper must not clear an overlapping scan's limits
@@ -780,7 +784,7 @@ class TestScreenScraperScanReporting:
         begin.assert_not_awaited()
 
     async def test_reports_the_screenscraper_summary_at_the_end(
-        self, patched, mocker: MockerFixture
+        self, patched: AsyncMock, mocker: MockerFixture
     ) -> None:
         mocker.patch.object(
             scan_module, "begin_ss_scan", new=AsyncMock(return_value=None)
@@ -796,7 +800,7 @@ class TestScreenScraperScanReporting:
         summary.assert_called_once()
 
     async def test_stays_quiet_when_screenscraper_is_not_used(
-        self, patched, mocker: MockerFixture
+        self, patched: AsyncMock, mocker: MockerFixture
     ) -> None:
         summary = mocker.patch.object(scan_module, "log_ss_scan_summary")
 
@@ -1003,7 +1007,7 @@ class TestShouldScanRom:
     )
     def test_comprehensive_scenarios(
         self,
-        scan_type,
+        scan_type: ScanType,
         rom_exists: bool,
         is_identified: bool | None,
         rom_in_list: bool,
@@ -1052,7 +1056,7 @@ class TestShouldReparseTags:
             ScanType.UNMATCHED,
         ],
     )
-    def test_other_scans_leave_tags_alone(self, scan_type, rom: Rom) -> None:
+    def test_other_scans_leave_tags_alone(self, scan_type: ScanType, rom: Rom) -> None:
         assert _should_reparse_tags(scan_type, rom, []) is False
 
     def test_hashes_rescan_leaves_tags_alone(self, rom: Rom) -> None:
@@ -1696,7 +1700,7 @@ class TestIdentifyRomTitleIdEmbedRename:
     NEW_NAME = "Game [0100ABCD12340000][v0].nsp"
 
     @pytest.fixture
-    def patched(self, mocker: MockerFixture):
+    def patched(self, mocker: MockerFixture) -> tuple[Mock, Platform]:
         db, platform = patch_identify_rom(
             mocker,
             parsed=ParsedRomFiles(
@@ -1716,7 +1720,9 @@ class TestIdentifyRomTitleIdEmbedRename:
         db.get_matching_missing_rom.return_value = None
         return db, platform
 
-    async def test_new_entry_carries_embedded_name(self, patched) -> None:
+    async def test_new_entry_carries_embedded_name(
+        self, patched: tuple[Mock, Platform]
+    ) -> None:
         db, platform = patched
         fs_rom = make_fs_rom("Game.nsp")
 
@@ -1729,7 +1735,7 @@ class TestIdentifyRomTitleIdEmbedRename:
         assert fs_rom["fs_name"] == self.NEW_NAME
 
     async def test_missing_entry_is_looked_up_by_the_discovered_name(
-        self, patched
+        self, patched: tuple[Mock, Platform]
     ) -> None:
         db, platform = patched
 
@@ -1737,7 +1743,9 @@ class TestIdentifyRomTitleIdEmbedRename:
 
         assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] == "Game.nsp"
 
-    async def test_shared_check_reads_the_discovered_name(self, patched) -> None:
+    async def test_shared_check_reads_the_discovered_name(
+        self, patched: tuple[Mock, Platform]
+    ) -> None:
         db, platform = patched
 
         await run_identify_rom(
@@ -1756,7 +1764,7 @@ class TestIdentifyRomPersistsFileCategory:
     UPDATE_TITLE_ID = "0100F4700B2E0800"
 
     @pytest.fixture
-    def patched(self, mocker: MockerFixture):
+    def patched(self, mocker: MockerFixture) -> tuple[Mock, Platform]:
         update_file = RomFile(
             file_name="Game [UPD][v655360].nsp",
             file_path="switch/roms",
@@ -1785,7 +1793,9 @@ class TestIdentifyRomPersistsFileCategory:
         )
         return db, platform
 
-    async def test_rebuilt_file_keeps_category(self, patched) -> None:
+    async def test_rebuilt_file_keeps_category(
+        self, patched: tuple[Mock, Platform]
+    ) -> None:
         db, platform = patched
 
         await run_identify_rom(platform, make_fs_rom("Game.nsp"))
@@ -2101,7 +2111,9 @@ class TestIdentifyPlatformEmitsRestoredRoms:
 
         return db_rom
 
-    async def _run(self, socket_manager, scan_type=ScanType.UPDATE) -> None:
+    async def _run(
+        self, socket_manager: AsyncMock, scan_type: ScanType = ScanType.UPDATE
+    ) -> None:
         await scan_module._identify_platform(
             platform_slug="test",
             scan_type=scan_type,
@@ -2244,7 +2256,7 @@ class TestIdentifyPlatformFirmwareReporting:
         )
         return db_firmware
 
-    async def _emitted_platform_payload(self, socket_manager):
+    async def _emitted_platform_payload(self, socket_manager: AsyncMock) -> Any:
         await scan_module._identify_platform(
             platform_slug="test",
             scan_type=ScanType.QUICK,
@@ -2293,7 +2305,7 @@ class TestShouldHashFirmware:
         return firmware
 
     @pytest.mark.parametrize("scan_type", [ScanType.COMPLETE, ScanType.HASHES])
-    def test_hashes_when_the_scan_asked_for_hashes(self, scan_type) -> None:
+    def test_hashes_when_the_scan_asked_for_hashes(self, scan_type: ScanType) -> None:
         assert scan_module._should_hash_firmware(scan_type, self._stored()) is True
 
     @pytest.mark.parametrize(
@@ -2305,7 +2317,7 @@ class TestShouldHashFirmware:
             ScanType.UNMATCHED,
         ],
     )
-    def test_skips_a_known_entry_on_every_other_scan(self, scan_type) -> None:
+    def test_skips_a_known_entry_on_every_other_scan(self, scan_type: ScanType) -> None:
         assert scan_module._should_hash_firmware(scan_type, self._stored()) is False
 
     def test_hashes_an_entry_missing_from_the_database(self) -> None:
@@ -2359,7 +2371,7 @@ class TestIdentifyFirmwareRehashing:
         *,
         size: int = 1024,
         md5: str = "d41d8cd9",
-        missing=False,
+        missing: bool = False,
         file_path: str = "bios/test",
     ) -> Firmware:
         firmware = Firmware(file_name="bios.bin", file_path=file_path, platform_id=1)
@@ -2386,7 +2398,7 @@ class TestIdentifyFirmwareRehashing:
         ],
     )
     async def test_skips_rehashing_an_unchanged_file(
-        self, patched: SimpleNamespace, scan_type
+        self, patched: SimpleNamespace, scan_type: ScanType
     ) -> None:
         assert await self._run(scan_type) == 0
 
@@ -2395,7 +2407,7 @@ class TestIdentifyFirmwareRehashing:
 
     @pytest.mark.parametrize("scan_type", [ScanType.COMPLETE, ScanType.HASHES])
     async def test_rehashes_when_the_scan_asked_for_hashes(
-        self, patched: SimpleNamespace, scan_type
+        self, patched: SimpleNamespace, scan_type: ScanType
     ) -> None:
         await self._run(scan_type)
 
@@ -2681,8 +2693,8 @@ class TestScopedScanSkipsLibraryWork:
         rom = MagicMock(id=7, platform_id=1)
         mocker.patch.object(db_rom_handler, "get_roms_by_ids", return_value=[rom])
 
-        async def fake_scoped(**kwargs: Any):
-            return kwargs["scan_stats"]
+        async def fake_scoped(**kwargs: Any) -> ScanStats:
+            return cast(ScanStats, kwargs["scan_stats"])
 
         # Returning a real ScanStats: a bare AsyncMock's return value is another
         # AsyncMock, whose to_dict() would leak a coroutine out of finish().
@@ -2816,9 +2828,9 @@ class TestPostScanRecommendations:
     ) -> None:
         top_up = mocker.patch.object(scan_module, "top_up_similarity")
 
-        async def scan_two_roms(**kwargs: Any):
+        async def scan_two_roms(**kwargs: Any) -> ScanStats:
             kwargs["scanned_rom_ids"].update({11, 12})
-            return kwargs["scan_stats"]
+            return cast(ScanStats, kwargs["scan_stats"])
 
         mocker.patch.object(
             scan_module, "_identify_platform", side_effect=scan_two_roms
@@ -3151,7 +3163,8 @@ class TestScanConcurrency:
     ) -> None:
         # A scan enqueued by an older release sits on one of the other queues,
         # where a worker will still run it.
-        patch_scan_jobs(mocker, **{queue: [make_job(SCAN_PLATFORMS_FUNC)]})
+        queued: dict[str, Any] = {queue: [make_job(SCAN_PLATFORMS_FUNC)]}
+        patch_scan_jobs(mocker, **queued)
         enqueue = mocker.patch.object(scan_queue, "enqueue")
 
         await scan_handler("sid", {"type": "quick"})

@@ -214,7 +214,7 @@ def test_get_setup_library_info_reports_a_ready_library(
             mock_get_platforms.return_value = ["n64", "psx"]
 
             # Create mock entry objects with .name attribute
-            def create_mock_entry(name) -> MagicMock:
+            def create_mock_entry(name: str) -> MagicMock:
                 entry = MagicMock()
                 entry.name = name
                 return entry
@@ -275,7 +275,7 @@ def test_get_setup_library_info_counts_one_platform(
             mock_get_platforms.return_value = ["gba"]
 
             # Create mock entry objects with .name attribute
-            def create_mock_entry(name) -> MagicMock:
+            def create_mock_entry(name: str) -> MagicMock:
                 entry = MagicMock()
                 entry.name = name
                 return entry

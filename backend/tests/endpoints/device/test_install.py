@@ -287,7 +287,7 @@ class TestCreate:
         rom: Rom,
         rom_files: dict[str, RomFile],
         emits: dict[str, Any],
-        capabilities,
+        capabilities: dict[str, bool] | None,
     ) -> None:
         db_device_handler.add_device(
             Device(

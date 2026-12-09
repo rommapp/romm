@@ -64,6 +64,7 @@ class TestNotify:
         [stored] = add_notifications.call_args.args[0]
         assert stored.user_id == 3
         assert stored.kind == NotificationKind.SCAN_COMPLETED
+        assert emit.await_args is not None
         user_id, event, payload = emit.await_args.args
         assert (user_id, event) == (3, NOTIFICATIONS_NEW_EVENT)
         assert payload["id"] == 7
@@ -95,6 +96,7 @@ class TestNotify:
             icon="mdi-sync",
         )
 
+        assert emit.await_args is not None
         payload = emit.await_args.args[2]
         assert payload["kind"] == "argosy.sync_done"
         assert (payload["title"], payload["body"]) == (

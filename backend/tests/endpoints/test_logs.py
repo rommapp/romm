@@ -98,16 +98,18 @@ def _fake_lock_cache() -> MagicMock:
     """A str-valued lock store, since the test fakeredis returns bytes."""
     store: dict[str, Any] = {}
 
-    async def set_(key, value, nx=False, ex=None) -> bool | None:
+    async def set_(
+        key: str, value: str, nx: bool = False, ex: int | None = None
+    ) -> bool | None:
         if nx and key in store:
             return None
         store[key] = value
         return True
 
-    async def get(key) -> Any | None:
+    async def get(key: str) -> Any | None:
         return store.get(key)
 
-    async def delete(key) -> None:
+    async def delete(key: str) -> None:
         store.pop(key, None)
 
     cache = MagicMock()

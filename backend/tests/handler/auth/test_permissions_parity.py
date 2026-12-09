@@ -8,10 +8,13 @@ Two layers:
     silently drift from ``permissions_map.py``.
 """
 
+from collections.abc import Iterable
+
 from handler.auth.constants import EDIT_SCOPES, FULL_SCOPES, WRITE_SCOPES
 from handler.auth.permissions_map import (
     LEGACY_EDITOR_GRANTS,
     LEGACY_VIEWER_GRANTS,
+    Grant,
     grants_to_scopes,
 )
 from handler.database.base_handler import sync_session
@@ -66,7 +69,7 @@ def _grant_tuples(group: PermissionGroup) -> set[tuple[str, str, bool]]:
     return {(g.entity.value, g.action.value, g.own_only) for g in group.grants}
 
 
-def _expected_tuples(matrix) -> set[tuple[str, str, bool]]:
+def _expected_tuples(matrix: Iterable[Grant]) -> set[tuple[str, str, bool]]:
     return {(e.value, a.value, o) for (e, a, o) in matrix}
 
 

@@ -921,7 +921,7 @@ async def test_a_legacy_upload_on_the_same_core_joins_another_emulators_line(
 async def test_a_legacy_reupload_keeps_the_versions_it_does_not_resend(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
 ) -> None:
-    def backup(data: bytes, **params: str):
+    def backup(data: bytes, **params: str) -> Response:
         return client.post(
             "/api/saves",
             params={"rom_id": rom.id, "emulator": "retroarch", **params},

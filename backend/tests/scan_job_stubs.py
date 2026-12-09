@@ -1,6 +1,6 @@
 """Job stubs and Redis patching shared by the scan job discovery tests."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from itertools import count
 from typing import Any
@@ -25,7 +25,7 @@ _job_ids = count()
 def make_job(
     func_name: str,
     *,
-    status=JobStatus.QUEUED,
+    status: JobStatus = JobStatus.QUEUED,
     task_name: str | None = None,
     task_type: TaskType | None = None,
     meta: dict[str, Any] | None = None,
@@ -61,12 +61,12 @@ def make_scoped_job() -> MagicMock:
 def patch_scan_jobs(
     mocker: MockerFixture,
     *,
-    running=None,
-    scan_queued=(),
-    high_queued=(),
-    low_queued=(),
-    scheduled=(),
-    worker_lost=False,
+    running: MagicMock | None = None,
+    scan_queued: Sequence[MagicMock] = (),
+    high_queued: Sequence[MagicMock] = (),
+    low_queued: Sequence[MagicMock] = (),
+    scheduled: Sequence[MagicMock] = (),
+    worker_lost: bool = False,
 ) -> MagicMock:
     """Point every place scan discovery looks at a fixed set of jobs.
 

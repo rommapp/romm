@@ -1,5 +1,6 @@
 """Pure unit tests for the fine-grained enforcement helpers (no DB needed)."""
 
+from collections.abc import Callable, Iterable
 from types import SimpleNamespace
 from typing import cast
 
@@ -20,7 +21,12 @@ from models.platform import Platform
 from models.rom import Rom
 
 
-def _perms(*, is_admin=False, user_id=1, grants=()) -> ResolvedPermissions:
+def _perms(
+    *,
+    is_admin: bool = False,
+    user_id: int | None = 1,
+    grants: Iterable[ResolvedGrant] = (),
+) -> ResolvedPermissions:
     return ResolvedPermissions(
         is_admin=is_admin,
         user_id=user_id,
@@ -82,7 +88,9 @@ def _request(perms: ResolvedPermissions) -> Request:
     )
 
 
-def _hiding(*, rom_ids=(), platform_ids=()) -> ResolvedPermissions:
+def _hiding(
+    *, rom_ids: Iterable[int] = (), platform_ids: Iterable[int] = ()
+) -> ResolvedPermissions:
     return ResolvedPermissions(
         is_admin=False,
         user_id=1,
@@ -92,7 +100,7 @@ def _hiding(*, rom_ids=(), platform_ids=()) -> ResolvedPermissions:
     )
 
 
-def _not_found(call) -> tuple[int, object]:
+def _not_found(call: Callable[[], object]) -> tuple[int, object]:
     with pytest.raises(HTTPException) as exc:
         call()
     return exc.value.status_code, exc.value.detail

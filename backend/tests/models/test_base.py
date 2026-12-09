@@ -61,7 +61,7 @@ def test_compute_file_name_parts(
         ),
     ],
 )
-def test_compute_title_file_names(file_name: str, title_file_names) -> None:
+def test_compute_title_file_names(file_name: str, title_file_names: list[str]) -> None:
     assert compute_title_file_names(file_name) == title_file_names
 
 

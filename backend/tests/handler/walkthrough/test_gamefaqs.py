@@ -118,7 +118,9 @@ def test_detects_cloudflare_refusal_without_mitigation_header(status: int) -> No
         (500, {}),  # upstream fault
     ],
 )
-def test_other_responses_are_not_treated_as_challenges(status: int, headers) -> None:
+def test_other_responses_are_not_treated_as_challenges(
+    status: int, headers: dict[str, str]
+) -> None:
     assert not is_bot_challenge(_response(status, headers))
 
 

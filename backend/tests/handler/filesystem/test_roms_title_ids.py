@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from pytest_mock import MockerFixture
+from pytest_mock import MockerFixture, MockType
 
 from adapters.services.rom_converto import RomConvertoInfo, rom_converto_service
 from adapters.services.sigil import SigilExtractionResult
@@ -45,7 +45,10 @@ def psx_rom() -> Rom:
 
 
 def _patch_service(
-    mocker: MockerFixture, read_infos=None, enabled: bool = True, scan_metadata=True
+    mocker: MockerFixture,
+    read_infos: MockType | None = None,
+    enabled: bool = True,
+    scan_metadata: bool = True,
 ) -> None:
     mocker.patch.object(
         rom_converto_service, "is_enabled", mocker.AsyncMock(return_value=enabled)
@@ -216,9 +219,9 @@ class TestGetRomFilesWithConverto:
         return SimpleNamespace(handler=handler, rom=rom, rom_dir=rom_dir)
 
     @pytest.fixture
-    def sigil_reads(self, mocker: MockerFixture):
+    def sigil_reads(self, mocker: MockerFixture) -> MockType:
         """Sigil identifies every file as SLUS-00001 with its own save target."""
-        return mocker.patch(
+        reads: MockType = mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(
                 return_value=SigilExtractionResult(
@@ -228,10 +231,11 @@ class TestGetRomFilesWithConverto:
                 )
             ),
         )
+        return reads
 
     @pytest.mark.asyncio
     async def test_converto_id_wins_and_sigil_keeps_the_save_target(
-        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+        self, scan_env: SimpleNamespace, sigil_reads: MockType, mocker: MockerFixture
     ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         disc2 = scan_env.rom_dir / "Game (Disc 2).iso"
@@ -261,7 +265,7 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_reads_from_the_rom_platform_firmware_dir(
-        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+        self, scan_env: SimpleNamespace, sigil_reads: MockType, mocker: MockerFixture
     ) -> None:
         read_infos = mocker.AsyncMock(return_value={})
         mocker.patch.object(rom_converto_service, "read_infos", read_infos)
@@ -363,7 +367,7 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_a_stored_sigil_id_yields_to_a_fresh_extraction(
-        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+        self, scan_env: SimpleNamespace, sigil_reads: MockType, mocker: MockerFixture
     ) -> None:
         mocker.patch.object(
             rom_converto_service, "read_infos", mocker.AsyncMock(return_value={})
@@ -540,7 +544,7 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_unchanged_rows_are_not_reread(
-        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+        self, scan_env: SimpleNamespace, sigil_reads: MockType, mocker: MockerFixture
     ) -> None:
         discs = [scan_env.rom_dir / f"Game (Disc {n}).iso" for n in (1, 2)]
         read_infos = mocker.AsyncMock(return_value={disc: _info() for disc in discs})
@@ -563,7 +567,7 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_unchanged_rows_rom_converto_never_read_are_backfilled(
-        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+        self, scan_env: SimpleNamespace, sigil_reads: MockType, mocker: MockerFixture
     ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         read_infos = mocker.AsyncMock(return_value={})
@@ -701,7 +705,7 @@ async def test_converto_active_for_supported_platform(
     handler: FSRomsHandler,
     psx_rom: Rom,
     mocker: MockerFixture,
-    service_state: dict[str, bool],
+    service_state: dict[str, Any],
     expected: bool,
 ) -> None:
     _patch_service(mocker, **service_state)

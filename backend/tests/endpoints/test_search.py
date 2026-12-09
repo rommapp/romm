@@ -78,7 +78,7 @@ def test_a_failing_provider_costs_only_its_own_matches(
 
 @pytest.mark.parametrize("failing", sorted(_BY_NAME))
 def test_no_single_provider_can_take_the_search_down(
-    client: TestClient, access_token: str, rom: Rom, failing
+    client: TestClient, access_token: str, rom: Rom, failing: str
 ) -> None:
     response = _search(client, access_token, rom, failing=failing)
 
@@ -176,10 +176,10 @@ def _search_covers(
     client: TestClient,
     access_token: str,
     *,
-    sgdb,
-    steam,
-    cover_priority=None,
-    sgdb_enabled=True,
+    sgdb: list[CoverResult] | Exception | type[Exception],
+    steam: list[CoverResult] | Exception | type[Exception],
+    cover_priority: list[MetadataSource] | None = None,
+    sgdb_enabled: bool = True,
 ) -> Response:
     """Search covers with the providers answering as given: a result list,
     or an exception (instance or class) the handler raises."""
@@ -309,7 +309,10 @@ def test_cover_search_needs_one_cover_provider(
     ],
 )
 def test_an_age_rule_keeps_nsfw_covers_out_of_the_search(
-    client: TestClient, access_token: str, visibility, sfw_only: bool
+    client: TestClient,
+    access_token: str,
+    visibility: RomVisibilityFilter,
+    sfw_only: bool,
 ) -> None:
     sgdb_details = AsyncMock(return_value=[])
     with (

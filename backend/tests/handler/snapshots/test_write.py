@@ -1,6 +1,7 @@
 import io
 import uuid
 import zipfile
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -376,7 +377,11 @@ async def test_a_part_that_does_not_match_its_hash_is_refused_and_removed(
     ids=["refused", "approved"],
 )
 async def test_a_softcore_save_over_a_hardcore_current_needs_approval(
-    admin_user: User, rom: Rom, hashed_file: RomFile, approve: bool, outcome
+    admin_user: User,
+    rom: Rom,
+    hashed_file: RomFile,
+    approve: bool,
+    outcome: Outcome | None,
 ) -> None:
     first = await write_snapshot(
         push(
@@ -680,12 +685,16 @@ async def test_concurrent_pushes_tagged_on_one_millisecond_keep_their_own_files(
     assert stored_bytes(rival_save.full_path) == b"rival"
 
 
-def _race_store_parts(monkeypatch: pytest.MonkeyPatch, rival) -> None:
+def _race_store_parts(
+    monkeypatch: pytest.MonkeyPatch, rival: Callable[[], Awaitable[object]]
+) -> None:
     """Run `rival` while the push writes its files, before the commit's lock."""
     store_parts = write_module._store_parts
     raced: list[bool] = []
 
-    async def store_then_race(write: SnapshotWrite, plan):
+    async def store_then_race(
+        write: SnapshotWrite, plan: write_module._Plan
+    ) -> list[write_module._StoredFile]:
         if not raced:
             raced.append(True)
             stored = await store_parts(write, plan)
@@ -1106,7 +1115,9 @@ async def test_a_repeat_whose_current_moves_before_commit_is_planned_again(
     moved: list[WriteResult] = []
     racing: list[bool] = []
 
-    async def plan_then_move(write: SnapshotWrite, match_current: bool = True):
+    async def plan_then_move(
+        write: SnapshotWrite, match_current: bool = True
+    ) -> write_module._Plan:
         plan = await planned(write, match_current)
         if not racing:
             racing.append(True)

@@ -430,7 +430,7 @@ def _version_for(card_id: int, file_name: str, content_hash: str) -> MemoryCardV
     )
 
 
-def _stub_storage(card_id: int, file_name: str, content_hash: str):
+def _stub_storage(card_id: int, file_name: str, content_hash: str) -> tuple[Any, Any]:
     """Keep a real store_memory_card_version call off the disk: the write is a
     no-op and the scan hands back the version it would have produced."""
 

@@ -195,7 +195,9 @@ def test_delete_screenshot_other_user_returns_404(
 # ---------- Gallery visibility query ----------
 
 
-def _add_screenshot(rom: Rom, user, name, *, is_gallery, is_public) -> Screenshot:
+def _add_screenshot(
+    rom: Rom, user: User, name: str, *, is_gallery: bool, is_public: bool
+) -> Screenshot:
     return make_screenshot(
         rom,
         user,

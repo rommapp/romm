@@ -186,6 +186,7 @@ class TestRevokedSessionsCloseTheirSockets:
 
         phone.post("/revoke")
 
+        assert close_login_sessions.await_args is not None
         assert ids <= set(close_login_sessions.await_args.args[0])
 
     def test_logging_in_over_another_users_session_closes_its_sockets(

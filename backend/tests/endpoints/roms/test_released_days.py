@@ -60,7 +60,7 @@ def _get(client: TestClient, token: str, **params: Any) -> Response:
     )
 
 
-def _names(response) -> list[str]:
+def _names(response: Response) -> list[str]:
     return [rom["name"] for rom in response.json()["items"]]
 
 

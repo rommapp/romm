@@ -210,7 +210,7 @@ def test_a_playlists_track_count_leaves_out_hidden_tracks(
     client: TestClient,
     access_token: str,
     editor_user: User,
-    music_library,  # noqa: F811
+    music_library: dict[str, Any],  # noqa: F811
 ) -> None:
     admin = {"Authorization": f"Bearer {access_token}"}
     playlist_id = client.post(
