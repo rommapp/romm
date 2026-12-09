@@ -6,7 +6,7 @@ from tests.factories import STEAM_ID
 from endpoints.sockets.scan import ScanPayload
 from exceptions.socket_exceptions import NoScanWorkerException
 from handler.database import db_user_handler
-from handler.scan.sources import ScanType
+from handler.scan.sources import MetadataSource, ScanType
 from handler.steam_library_handler import SteamLibraryError, SteamSyncResult
 from models.user import User
 from tasks.scheduled.sync_steam_libraries import (
@@ -100,6 +100,22 @@ async def test_a_requested_sync_scans_for_that_user(
         ScanPayload(type=ScanType.UNMATCHED, roms_ids=[1, 3]),
         started_by_user_id=linked_user.id,
     )
+
+
+async def test_games_without_steam_data_get_a_steam_only_scan(
+    task: SyncSteamLibrariesTask, linked_user: User, queue_scan
+):
+    with patch(
+        f"{MODULE}.sync_steam_library",
+        new_callable=AsyncMock,
+        return_value=SteamSyncResult(unmatched_rom_ids=[2], missing_steam_rom_ids=[5]),
+    ):
+        await task.run(user_id=linked_user.id)
+
+    assert [call.args[0] for call in queue_scan.await_args_list] == [
+        ScanPayload(type=ScanType.UNMATCHED, roms_ids=[2]),
+        ScanPayload(type=ScanType.UNMATCHED, roms_ids=[5], apis=[MetadataSource.STEAM]),
+    ]
 
 
 async def test_no_scan_worker_leaves_the_games_for_the_next_sync(

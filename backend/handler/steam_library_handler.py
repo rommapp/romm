@@ -24,6 +24,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.filesystem import fs_platform_handler, fs_resource_handler
+from handler.metadata import meta_steam_handler
 from handler.metadata.steam_handler import STEAM_PLATFORMS
 from handler.redis_handler import low_prio_queue, redis_lock
 from handler.scan_handler import build_physical_fs_path, scan_platform
@@ -63,6 +64,8 @@ class SteamSyncResult:
     duplicates_removed: int = 0
     # Store-only roms no metadata source matched yet, new ones included.
     unmatched_rom_ids: list[int] = field(default_factory=list)
+    # Games without a file that another source matched but Steam never did.
+    missing_steam_rom_ids: list[int] = field(default_factory=list)
 
 
 # Reads per achievements job, so a large first read stays within the job's
@@ -324,11 +327,19 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
     _refresh_ownership_collections(user.id, [*changes.added, *changes.removed])
     _refresh_library_collections(store_only.created_ids)
     result.duplicates_removed = await _remove_superseded_store_only_roms(rom_ids)
+    owned_rom_ids = [entry.rom_id for entry in entries]
     result.unmatched_rom_ids = (
-        db_steam_library_handler.get_unmatched_store_only_rom_ids(
-            [entry.rom_id for entry in entries]
-        )
+        db_steam_library_handler.get_unmatched_store_only_rom_ids(owned_rom_ids)
     )
+    if meta_steam_handler.is_enabled():
+        unmatched = set(result.unmatched_rom_ids)
+        result.missing_steam_rom_ids = [
+            rom_id
+            for rom_id in db_steam_library_handler.get_file_less_rom_ids_without_steam_data(
+                owned_rom_ids
+            )
+            if rom_id not in unmatched
+        ]
     queue_steam_achievements_sync(user.id)
     return result
 

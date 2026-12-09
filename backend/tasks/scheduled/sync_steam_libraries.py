@@ -5,7 +5,7 @@ from config import STEAM_API_KEY
 from endpoints.sockets.scan import ScanPayload, queue_scan
 from exceptions.socket_exceptions import NoScanWorkerException
 from handler.database import db_user_handler
-from handler.scan.sources import ScanType
+from handler.scan.sources import MetadataSource, ScanType
 from handler.steam_library_handler import (
     SteamLibraryError,
     sync_steam_achievements,
@@ -20,11 +20,15 @@ from utils.context import initialize_context
 from . import UpdateStats
 
 
-async def _scan_unmatched_roms(rom_ids: list[int], user_id: int | None) -> None:
+async def _scan_unmatched_roms(
+    rom_ids: list[int],
+    user_id: int | None,
+    apis: list[MetadataSource] | None = None,
+) -> None:
     try:
         # A quick scan only reconciles files, so these never get metadata from it.
         await queue_scan(
-            ScanPayload(type=ScanType.UNMATCHED, roms_ids=rom_ids),
+            ScanPayload(type=ScanType.UNMATCHED, roms_ids=rom_ids, apis=apis),
             started_by_user_id=user_id,
         )
     except NoScanWorkerException:
@@ -77,6 +81,7 @@ class SyncSteamLibrariesTask(PeriodicTask):
         update_stats.update(processed=0, total=len(users))
 
         unmatched_rom_ids: list[int] = []
+        missing_steam_rom_ids: list[int] = []
         for processed, user in enumerate(users, start=1):
             try:
                 result = await sync_steam_library(user)
@@ -93,10 +98,17 @@ class SyncSteamLibrariesTask(PeriodicTask):
                     f"{result.duplicates_removed} duplicates removed"
                 )
                 unmatched_rom_ids.extend(result.unmatched_rom_ids)
+                missing_steam_rom_ids.extend(result.missing_steam_rom_ids)
             update_stats.update(processed=processed)
 
         if unmatched_rom_ids:
             await _scan_unmatched_roms(sorted(set(unmatched_rom_ids)), user_id)
+        # Asking only Steam keeps a game Steam can't find from reaching every
+        # other source on each sync.
+        if missing_steam_rom_ids:
+            await _scan_unmatched_roms(
+                sorted(set(missing_steam_rom_ids)), user_id, [MetadataSource.STEAM]
+            )
 
         return update_stats.to_dict()
 

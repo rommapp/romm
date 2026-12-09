@@ -31,7 +31,7 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import DBRomsHandler
-from handler.metadata import meta_igdb_handler
+from handler.metadata import meta_igdb_handler, meta_steam_handler
 from handler.steam_library_handler import (
     STEAM_FS_SUBDIR,
     SteamLibraryError,
@@ -411,6 +411,67 @@ async def test_a_matched_store_only_rom_is_not_scanned_again(
     result = await sync_steam_library(steam_user)
 
     assert result.unmatched_rom_ids == []
+
+
+@pytest.fixture
+def steam_metadata_on():
+    with patch.object(type(meta_steam_handler), "is_enabled", return_value=True):
+        yield
+
+
+@pytest.mark.usefixtures("steam_metadata_on")
+async def test_a_game_another_source_matched_is_asked_of_steam(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]
+    [rom_id] = (await sync_steam_library(steam_user)).unmatched_rom_ids
+    db_rom_handler.update_rom(rom_id, {"url_cover": "https://example.com/cover.jpg"})
+
+    result = await sync_steam_library(steam_user)
+
+    assert (result.unmatched_rom_ids, result.missing_steam_rom_ids) == ([], [rom_id])
+
+
+@pytest.mark.usefixtures("steam_metadata_on")
+async def test_a_game_added_by_hand_without_steam_data_is_asked_of_steam(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    added = make_physical_rom(win, steam_user, steam_id=HADES)
+    steam_api.get_owned_games.return_value = [_game(HADES, "Hades")]
+
+    result = await sync_steam_library(steam_user)
+
+    assert result.missing_steam_rom_ids == [added.id]
+
+
+@pytest.mark.usefixtures("steam_metadata_on")
+async def test_a_game_steam_matched_or_with_a_file_is_not_asked_again(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    make_physical_rom(
+        win, steam_user, steam_id=HADES, steam_metadata={"genres": ["Action"]}
+    )
+    make_rom(win, "Portal", steam_id=400)
+    steam_api.get_owned_games.return_value = [
+        _game(HADES, "Hades"),
+        _game(400, "Portal"),
+    ]
+
+    result = await sync_steam_library(steam_user)
+
+    assert result.missing_steam_rom_ids == []
+
+
+async def test_games_are_not_asked_of_steam_while_its_metadata_is_off(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    make_physical_rom(win, steam_user, steam_id=HADES)
+    steam_api.get_owned_games.return_value = [_game(HADES, "Hades")]
+
+    with patch.object(type(meta_steam_handler), "is_enabled", return_value=False):
+        result = await sync_steam_library(steam_user)
+
+    assert result.missing_steam_rom_ids == []
 
 
 async def test_a_sync_moves_an_owned_on_steam_smart_collection(

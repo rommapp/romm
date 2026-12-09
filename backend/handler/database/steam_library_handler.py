@@ -3,7 +3,9 @@ from datetime import UTC, datetime
 from itertools import batched
 from typing import Final, NamedTuple, cast
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Text
+from sqlalchemy import cast as sql_cast
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,6 +25,7 @@ from models.rom import (
     RomUser,
     RomUserStatus,
     rom_has_file_on_disk,
+    rom_without_file,
 )
 from models.snapshot import Snapshot
 from models.steam_library import SteamLibraryEntry
@@ -237,6 +240,29 @@ class DBSteamLibraryHandler(DBBaseHandler):
                 ).all()
             )
         return unmatched
+
+    @begin_session
+    def get_file_less_rom_ids_without_steam_data(
+        self, rom_ids: Sequence[int], session: Session = INJECTED_SESSION
+    ) -> list[int]:
+        """The roms among `rom_ids` with no file and no Steam match stored yet."""
+        # A library scan only walks files, so nothing else fills these in.
+        missing: list[int] = []
+        for chunk in batched(rom_ids, STEAM_ID_CHUNK_SIZE, strict=False):
+            missing.extend(
+                session.scalars(
+                    select(Rom.id).where(
+                        Rom.id.in_(chunk),
+                        Rom.steam_id.is_not(None),
+                        rom_without_file(),
+                        or_(
+                            Rom.steam_metadata.is_(None),
+                            sql_cast(Rom.steam_metadata, Text).in_(("{}", "null")),
+                        ),
+                    )
+                ).all()
+            )
+        return missing
 
     @begin_session
     def get_owned_app_ids(
