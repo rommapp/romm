@@ -176,7 +176,7 @@ async function sync() {
         </RTextField>
       </div>
     </template>
-    <p class="r-ra__note" :class="{ 'r-ra__note--alone': isLinked }">
+    <p v-if="isLinked" class="r-ra__note">
       {{ t("settings.ra-token-note") }}
     </p>
     <div class="r-ra__actions">
@@ -223,13 +223,9 @@ async function sync() {
 
 .r-ra__note {
   margin: 0;
-  padding: 0 16px 14px;
+  padding: 14px 16px;
   font-size: 12px;
   color: var(--r-color-fg-muted);
-}
-
-.r-ra__note--alone {
-  padding-top: 14px;
 }
 
 .r-ra__actions {

@@ -86,6 +86,12 @@ beforeEach(() => {
 });
 
 describe("RetroAchievementsSection link form", () => {
+  it("shows no token note", () => {
+    const wrapper = mount(RetroAchievementsSection);
+
+    expect(wrapper.find(".r-ra__note").exists()).toBe(false);
+  });
+
   it("disables Link until username and password are filled", async () => {
     const wrapper = mount(RetroAchievementsSection);
     expect(buttons(wrapper)[0]!.attributes("disabled")).toBeDefined();
@@ -232,6 +238,12 @@ describe("RetroAchievementsSection linked state", () => {
 
     expect(wrapper.find("input").exists()).toBe(false);
     expect(buttons(wrapper)).toHaveLength(2);
+  });
+
+  it("shows the token note", () => {
+    const wrapper = mount(RetroAchievementsSection);
+
+    expect(wrapper.find(".r-ra__note").exists()).toBe(true);
   });
 
   it("unlinks after confirmation", async () => {
