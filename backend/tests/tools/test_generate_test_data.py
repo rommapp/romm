@@ -222,7 +222,22 @@ def test_a_wipe_empties_the_rows_a_cascade_would_have_removed() -> None:
     assert after == {"roms": 0, "platforms": 0, "roms_facets": 0, "alembic_version": 1}
 
 
+@pytest.mark.parametrize(("flags", "runs"), [((), 1), (("--dry-run",), 0)])
 def test_a_seed_ends_by_analyzing_its_tables(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: tuple[str, ...],
+    runs: int,
+) -> None:
+    analyzed: list[bool] = []
+    monkeypatch.setattr(generate_test_data, "_analyze", analyzed.append)
+
+    _rom_rows(monkeypatch, tmp_path, "--no-images", *flags)
+
+    assert len(analyzed) == runs
+
+
+def test_analyze_refreshes_the_seeded_tables(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     generate_test_data._analyze(sync_engine.dialect.name == "postgresql")
