@@ -12,16 +12,20 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_physical_rom
+from tests.factories import make_physical_rom, make_store_only_rom
 from tests.handler.snapshots.pushes import SRAM, md5
 from tests.scan_rom_stubs import fake_scan_rom
 
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import (
+    db_rom_handler,
+    db_snapshot_handler,
+    db_steam_library_handler,
+)
 from handler.database.base_handler import sync_session
 from handler.snapshots.file_key import FileKey
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
-from models.rom import Rom, RomFile
+from models.rom import Rom, RomFile, RomStorefront
 from models.user import User
 from utils.memory_cards import content_hash_of_bytes
 
@@ -213,6 +217,32 @@ def test_a_deleted_physical_game_comes_back_with_its_channel_when_added_again(
     ] == [first["id"]]
 
 
+def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_again(
+    client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
+):
+    store_only = make_store_only_rom(platform, admin_user)
+    first = first_push(client, headers, store_only)
+    db_rom_handler.delete_rom(store_only.id)
+
+    reimported = db_steam_library_handler.add_store_only_roms(
+        [
+            Rom(
+                platform_id=platform.id,
+                fs_name=store_only.fs_name,
+                fs_path=store_only.fs_path,
+                fs_size_bytes=0,
+                name="Hades",
+                steam_id=store_only.steam_id,
+                storefront=RomStorefront.STEAM,
+            )
+        ]
+    )
+
+    channel = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
+    assert channel is not None
+    assert channel.rom_id == reimported.rom_ids[store_only.steam_id]
+
+
 def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
     client: TestClient,
     headers: dict[str, str],
@@ -334,5 +364,20 @@ def test_physical_games_whose_names_differ_only_in_case_keep_their_own_channels(
 
 
 def test_a_game_with_files_has_no_physical_key(rom: Rom):
-    with pytest.raises(ValueError, match="not a physical game"):
+    with pytest.raises(ValueError, match="has files"):
         FileKey.of_physical(rom)
+
+
+def test_a_steam_game_from_a_library_import_takes_a_push_by_its_id(
+    client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
+):
+    store_only = make_store_only_rom(platform, admin_user)
+
+    first = first_push(client, headers, store_only)
+    listed = client.get(
+        "/api/channels", params={"rom_id": store_only.id}, headers=headers
+    ).json()
+
+    assert [(c["id"], c["rom_id"], c["rom_file_id"]) for c in listed] == [
+        (first["channel_id"], store_only.id, None)
+    ]

@@ -89,7 +89,8 @@ class SyncSteamLibrariesTask(PeriodicTask):
                 log.info(
                     f"Synced {user.username}'s Steam library: {result.owned} owned, "
                     f"{result.linked} already in the library, {result.created} "
-                    f"added, {result.removed} no longer owned"
+                    f"added, {result.removed} no longer owned, "
+                    f"{result.duplicates_removed} duplicates removed"
                 )
                 unmatched_rom_ids.extend(result.unmatched_rom_ids)
             update_stats.update(processed=processed)

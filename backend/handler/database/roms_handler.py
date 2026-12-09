@@ -2680,7 +2680,10 @@ class DBRomsHandler(DBBaseHandler):
                     data.get("fs_name", stored.fs_name),
                 ),
             }
-            if stored.is_physical and data.get("fs_name") not in (None, stored.fs_name):
+            if stored.never_has_file and data.get("fs_name") not in (
+                None,
+                stored.fs_name,
+            ):
                 physical_key = FileKey.of_physical(stored)
 
         session.execute(

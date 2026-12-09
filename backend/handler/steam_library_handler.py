@@ -23,7 +23,7 @@ from handler.database import (
     db_steam_library_handler,
     db_user_handler,
 )
-from handler.filesystem import fs_platform_handler
+from handler.filesystem import fs_platform_handler, fs_resource_handler
 from handler.metadata.steam_handler import STEAM_PLATFORMS
 from handler.redis_handler import low_prio_queue, redis_lock
 from handler.scan_handler import build_physical_fs_path, scan_platform
@@ -56,6 +56,8 @@ class SteamSyncResult:
     linked: int = 0
     created: int = 0
     removed: int = 0
+    # Store-only copies deleted because a game someone added stands in for them.
+    duplicates_removed: int = 0
     # Store-only roms no metadata source matched yet, new ones included.
     unmatched_rom_ids: list[int] = field(default_factory=list)
 
@@ -153,6 +155,20 @@ def _refresh_library_collections(rom_ids: Sequence[int]) -> None:
     except Exception as e:
         # The roms are committed, so a stale count is the worst this costs.
         log.error(f"Couldn't refresh smart collections for new Steam roms: {e}")
+
+
+async def _remove_superseded_store_only_roms(rom_ids: dict[int, int]) -> int:
+    """Delete store-only copies of games someone has since added by hand."""
+    deleted = db_steam_library_handler.delete_superseded_store_only_roms(rom_ids)
+    for rom in deleted:
+        try:
+            await fs_resource_handler.remove_directory(rom.fs_resources_path)
+        except FileNotFoundError:
+            pass
+    if deleted:
+        log.info(f"Removed {len(deleted)} Steam store-only duplicates of added games")
+    _refresh_library_collections([rom.id for rom in deleted])
+    return len(deleted)
 
 
 def _forget_library(user_id: int) -> None:
@@ -304,6 +320,7 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
     result.removed = len(changes.removed)
     _refresh_ownership_collections(user.id, [*changes.added, *changes.removed])
     _refresh_library_collections(store_only.created_ids)
+    result.duplicates_removed = await _remove_superseded_store_only_roms(rom_ids)
     result.unmatched_rom_ids = (
         db_steam_library_handler.get_unmatched_store_only_rom_ids(
             [entry.rom_id for entry in entries]

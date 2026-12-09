@@ -1,22 +1,37 @@
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import batched
-from typing import NamedTuple, cast
+from typing import Final, NamedTuple, cast
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
+from handler.snapshots.file_key import FileKey
 from logger.logger import log
+from models.assets import Save, Screenshot, State
+from models.channel import Channel
+from models.collection import CollectionRom
+from models.deleted_asset import DeletedAsset
 from models.platform import Platform
-from models.rom import Rom, RomUserStatus, rom_has_file_on_disk
+from models.play_session import PlaySession
+from models.rom import (
+    Rom,
+    RomNote,
+    RomStorefront,
+    RomUser,
+    RomUserStatus,
+    rom_has_file_on_disk,
+)
+from models.snapshot import Snapshot
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.database import is_non_blank
 
 from .base_handler import DBBaseHandler
 from .roms_handler import FILTER_VALUES_BUMP_KEY
+from .snapshots_handler import link_channels_to_keys
 
 # Keeps each IN list well under every database's bound-parameter limit.
 STEAM_ID_CHUNK_SIZE = 1000
@@ -48,6 +63,59 @@ class StoreOnlyRoms(NamedTuple):
     created_ids: list[int]
 
 
+class DeletedRom(NamedTuple):
+    id: int
+    fs_resources_path: str
+
+
+# A row in any of these holds someone's data on the rom, which deleting it would lose.
+USER_DATA_MODELS: Final = (
+    SteamLibraryEntry,
+    Save,
+    State,
+    Screenshot,
+    Snapshot,
+    Channel,
+    DeletedAsset,
+    RomNote,
+    PlaySession,
+    CollectionRom,
+)
+
+
+def _rom_user_is_blank(row: RomUser) -> bool:
+    return not (
+        row.rating
+        or row.difficulty
+        or row.completion
+        or row.backlogged
+        or row.now_playing
+        or row.hidden
+        or row.last_played
+        or row.pinned_media is not None
+    )
+
+
+def _holds_user_data(session: Session, rom_id: int, kept_rom_id: int) -> bool:
+    """Whether deleting `rom_id` would lose data `kept_rom_id` doesn't also hold."""
+    for model in USER_DATA_MODELS:
+        if session.scalar(select(model.rom_id).where(model.rom_id == rom_id).limit(1)):
+            return True
+    kept_statuses = dict(
+        session.execute(
+            select(RomUser.user_id, RomUser.status).where(RomUser.rom_id == kept_rom_id)
+        ).all()
+    )
+    for row in session.scalars(select(RomUser).where(RomUser.rom_id == rom_id)):
+        # A status the kept rom has for the same user, such as the completion
+        # the achievements sync sets on every copy, is no loss.
+        if not _rom_user_is_blank(row):
+            return True
+        if row.status is not None and kept_statuses.get(row.user_id) != row.status:
+            return True
+    return False
+
+
 class DBSteamLibraryHandler(DBBaseHandler):
     @begin_session
     def get_rom_ids_by_steam_app_id(
@@ -56,14 +124,18 @@ class DBSteamLibraryHandler(DBBaseHandler):
         steam_app_ids: Sequence[int],
         session: Session = INJECTED_SESSION,
     ) -> dict[int, int]:
-        """Each Steam app's rom on the given platforms, preferring one with a file."""
+        """Each Steam app's rom on the given platforms.
+
+        A rom with a file comes first, then a physical game someone added by hand,
+        then a store-only rom, and the oldest of those.
+        """
         rom_ids: dict[int, int] = {}
         for chunk in batched(steam_app_ids, STEAM_ID_CHUNK_SIZE, strict=False):
             rows = session.execute(
                 select(Rom.steam_id, Rom.id)
                 .join(Platform, Platform.id == Rom.platform_id)
                 .where(Platform.slug.in_(platform_slugs), Rom.steam_id.in_(chunk))
-                .order_by(rom_has_file_on_disk().desc(), Rom.id)
+                .order_by(rom_has_file_on_disk().desc(), Rom.is_physical.desc(), Rom.id)
             ).all()
             for app_id, rom_id in rows:
                 # The IN filter already excludes a NULL steam_id.
@@ -107,9 +179,45 @@ class DBSteamLibraryHandler(DBBaseHandler):
                 continue
             rom_ids[app_id] = rom.id
             created.append(rom.id)
+            # Channels left by an earlier copy of this game come back with it.
+            link_channels_to_keys(
+                session, rom.id, rom.platform_id, [FileKey.of_physical(rom)]
+            )
         if created:
             session.info[FILTER_VALUES_BUMP_KEY] = True
         return StoreOnlyRoms(rom_ids=rom_ids, created_ids=created)
+
+    @begin_session
+    def delete_superseded_store_only_roms(
+        self, kept_rom_ids: Mapping[int, int], session: Session = INJECTED_SESSION
+    ) -> list[DeletedRom]:
+        """Delete the store-only roms another rom now stands in for, if no one's data is on them.
+
+        Args:
+            kept_rom_ids: Each Steam app id's rom, as `get_rom_ids_by_steam_app_id` picks it.
+
+        Returns:
+            The deleted roms.
+        """
+        from handler.database import db_rom_handler
+
+        deleted: list[DeletedRom] = []
+        for chunk in batched(kept_rom_ids, STEAM_ID_CHUNK_SIZE, strict=False):
+            superseded = session.scalars(
+                select(Rom).where(
+                    Rom.steam_id.in_(chunk),
+                    Rom.storefront == RomStorefront.STEAM,
+                    Rom.is_physical.is_(False),
+                    Rom.id.not_in([kept_rom_ids[app_id] for app_id in chunk]),
+                )
+            ).all()
+            for rom in superseded:
+                kept_rom_id = kept_rom_ids[cast(int, rom.steam_id)]
+                if _holds_user_data(session, rom.id, kept_rom_id):
+                    continue
+                deleted.append(DeletedRom(rom.id, rom.fs_resources_path))
+                db_rom_handler.delete_rom(rom.id, session=session)
+        return deleted
 
     @begin_session
     def get_unmatched_store_only_rom_ids(

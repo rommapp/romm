@@ -237,7 +237,7 @@ async def _same_save_identity(
         await asyncio.to_thread(part_bytes, sent),
         platform_slug=write.rom.platform_slug,
         features=write.sigil_features,
-        physical=write.rom.is_physical,
+        physical=write.rom.never_has_file,
     )
     return plan.sent_save_identity == held.save.identity_hash
 
@@ -526,7 +526,7 @@ async def _store_part(
                     fs_asset_handler.validate_path(path),
                     platform_slug=write.rom.platform_slug,
                     features=write.sigil_features,
-                    physical=write.rom.is_physical,
+                    physical=write.rom.never_has_file,
                 )
             ),
             shape=entry.shape,

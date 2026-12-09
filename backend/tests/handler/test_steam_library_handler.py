@@ -6,7 +6,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from rq.exceptions import DuplicateJobError
 from sqlalchemy import event
-from tests.factories import STEAM_ID, make_platform, make_rom, steam_player_summary
+from tests.factories import (
+    STEAM_ID,
+    make_physical_rom,
+    make_platform,
+    make_rom,
+    make_save,
+    steam_player_summary,
+)
 
 from adapters.services.steam import SteamWebAPIError
 from adapters.services.steam_types import (
@@ -14,6 +21,7 @@ from adapters.services.steam_types import (
     SteamPlayerAchievement,
 )
 from endpoints.responses.identity import UserSchema
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
@@ -38,9 +46,9 @@ from handler.steam_library_handler import (
     sync_steam_library,
     unlink_steam_profile,
 )
-from models.collection import SmartCollection
+from models.collection import Collection, SmartCollection
 from models.platform import Platform
-from models.rom import RomStorefront, RomUserStatus
+from models.rom import Rom, RomStorefront, RomUserStatus
 from models.user import User
 
 
@@ -217,6 +225,90 @@ async def test_prefers_a_rom_with_a_file_over_one_without(
 
     [entry] = db_steam_library_handler.get_entries(steam_user.id)
     assert entry.rom_id == with_file.id
+
+
+HADES = 1145360
+
+
+async def _imported_then_added_by_hand(
+    steam_api: MagicMock, user: User, win: Platform
+) -> tuple[Rom, Rom]:
+    """Import Hades from the library, then add it by hand, as a physical game."""
+    steam_api.get_owned_games.return_value = [_game(HADES, "Hades")]
+    await sync_steam_library(user)
+    [entry] = db_steam_library_handler.get_entries(user.id)
+    imported = db_rom_handler.get_rom(entry.rom_id)
+    assert imported is not None
+    return imported, make_physical_rom(win, user, steam_id=HADES)
+
+
+def _set_status(rom: Rom, user: User, status: RomUserStatus) -> None:
+    rom_user = db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    db_rom_handler.update_rom_user(rom_user.id, {"status": status})
+
+
+async def test_a_game_added_by_hand_replaces_its_store_only_copy(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
+
+    result = await sync_steam_library(steam_user)
+
+    [entry] = db_steam_library_handler.get_entries(steam_user.id)
+    assert entry.rom_id == added.id
+    assert result.duplicates_removed == 1
+    assert db_rom_handler.get_rom(imported.id) is None
+
+
+async def test_a_store_only_copy_marked_complete_like_the_added_game_is_removed(
+    steam_api: MagicMock, steam_user: User, win: Platform
+):
+    imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
+    for rom in (imported, added):
+        _set_status(rom, steam_user, RomUserStatus.COMPLETED_100)
+
+    await sync_steam_library(steam_user)
+
+    assert db_rom_handler.get_rom(imported.id) is None
+
+
+def _rate(rom: Rom, user: User) -> None:
+    rom_user = db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    db_rom_handler.update_rom_user(rom_user.id, {"rating": 8})
+
+
+def _collect(rom: Rom, user: User) -> None:
+    collection = db_collection_handler.add_collection(
+        Collection(name="Roguelikes", description="", user_id=user.id),
+        visibility=UNRESTRICTED,
+    )
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom.id], visibility=UNRESTRICTED
+    )
+
+
+@pytest.mark.parametrize(
+    "keep",
+    [
+        lambda rom, user: make_save(rom, user, "hades.sav"),
+        _rate,
+        _collect,
+        lambda rom, user: _set_status(rom, user, RomUserStatus.COMPLETED_100),
+    ],
+    ids=["save", "rating", "collection", "status only it has"],
+)
+async def test_a_store_only_copy_holding_someones_data_is_kept(
+    keep: Any, steam_api: MagicMock, steam_user: User, win: Platform
+):
+    imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
+    keep(imported, steam_user)
+
+    result = await sync_steam_library(steam_user)
+
+    [entry] = db_steam_library_handler.get_entries(steam_user.id)
+    assert entry.rom_id == added.id
+    assert result.duplicates_removed == 0
+    assert db_rom_handler.get_rom(imported.id) is not None
 
 
 async def test_imported_games_reach_collections_that_do_not_filter_on_steam(
