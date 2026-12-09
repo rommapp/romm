@@ -423,12 +423,16 @@ function achievementTypeLabel(type: string | null | undefined): string {
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-md);
 }
-.r-det-ach__row--locked {
+/* Only the badge fades: faded text would fall below 4.5:1 contrast. */
+.r-det-ach__row--locked .r-det-ach__badge {
   opacity: var(--r-opacity-inactive);
 }
 /* Steam has no locked icon for some achievements, so the unlocked one stands in. */
 .r-det-ach__row--locked .r-det-ach__badge img {
   filter: grayscale(1);
+}
+.r-det-ach__row--locked .r-det-ach__title {
+  color: var(--r-color-fg-muted);
 }
 
 .r-det-ach__badge {
@@ -459,7 +463,7 @@ function achievementTypeLabel(type: string | null | undefined): string {
 }
 .r-det-ach__meta {
   font-size: 10.5px;
-  color: var(--r-color-fg-faint);
+  color: var(--r-color-fg-muted);
   margin-top: 3px;
 }
 
