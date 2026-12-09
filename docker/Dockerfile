@@ -84,7 +84,7 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION}-python${PYTHON_VERSION}-alpine@sha256:${
 # BACKEND PYTHON BUILD
 FROM python-alias AS backend-build
 
-# cargo, cmake and g++ are needed to build pillow-jxl-plugin
+# cargo, cmake, g++ and make are needed to build pillow-jxl-plugin
 # libpq-dev is needed to build psycopg-c
 # mariadb-connector-c-dev is needed to build mariadb-connector
 RUN apk add --no-cache \
@@ -93,6 +93,7 @@ RUN apk add --no-cache \
     g++ \
     gcc \
     libpq-dev \
+    make \
     mariadb-connector-c-dev \
     musl-dev
 
