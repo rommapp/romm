@@ -1,0 +1,8 @@
+version: 1
+owners: []
+rules:
+  - match:
+      [/notification_channels/, /notification_handler.py, /audit_handler.py]
+    owners: ["@zurdi15", "@gantoine"]
+  - match: /redis_handler.py
+    owners: ["@sdornan", "@gantoine"]

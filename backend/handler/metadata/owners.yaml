@@ -1,0 +1,5 @@
+version: 1
+owners: ["@sdornan", "@gantoine"]
+rules:
+  - match: [/__init__.py, /base_handler.py, /launchbox_handler/]
+    owners: ["@gantoine", "@sdornan"]
