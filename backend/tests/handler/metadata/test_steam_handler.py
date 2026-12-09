@@ -176,6 +176,45 @@ async def test_get_rom_rejects_apps_that_are_not_games():
     assert rom == {"steam_id": None}
 
 
+@pytest.mark.parametrize(
+    ("file_name", "hit_name", "hit_id"),
+    [
+        ("Red Dead Redemption.zip", "Red Dead Redemption 2", 1174180),
+        ("Red Dead Redemption 2.zip", "Red Dead Redemption", 2668510),
+        ("Half-Life.zip", "Half-Life 2", 220),
+        ("Doom II.zip", "Doom 3", 9050),
+    ],
+)
+async def test_get_rom_does_not_match_another_installment(
+    file_name: str, hit_name: str, hit_id: int
+):
+    handler, service = _handler(
+        search_result=[{"type": "app", "name": hit_name, "id": hit_id}]
+    )
+
+    rom = await handler.get_rom(file_name, "win")
+
+    assert rom == {"steam_id": None}
+    service.get_app_details.assert_not_awaited()
+
+
+async def test_get_rom_picks_its_own_installment_among_the_hits():
+    handler, service = _handler(
+        search_result=[
+            {"type": "app", "name": "Red Dead Redemption 2", "id": 1174180},
+            {"type": "app", "name": "Red Dead Redemption", "id": 2668510},
+        ],
+        details=cast(
+            SteamAppDetails,
+            {**CYBERPUNK, "name": "Red Dead Redemption", "steam_appid": 2668510},
+        ),
+    )
+
+    rom = await handler.get_rom("Red Dead Redemption.zip", "win")
+
+    assert rom["steam_id"] == 2668510
+
+
 async def test_get_rom_rejects_weak_name_matches():
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Totally Unrelated Game", "id": 42}]
