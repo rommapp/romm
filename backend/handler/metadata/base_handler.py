@@ -126,6 +126,49 @@ class CoverResult(TypedDict):
     resources: list[CoverResource]
 
 
+# Words a title can carry as a sequel number: roman numerals, and "zero". A lone
+# "I", "V" or "X" is too often a word, so those are left out.
+_SEQUEL_WORDS: Final[dict[str, int]] = {
+    "zero": 0,
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+}
+
+
+# A number written onto its word, as in "Portal2" or "Mega Man X2".
+_JOINED_NUMBER: Final = re.compile(r"[a-z]+(\d{1,2})")
+_DISC_WORDS: Final = frozenset({"disc", "disk", "cd"})
+_DISC_COUNT_WORDS: Final = frozenset({"discs", "disks", "cds"})
+
+
+def sequel_numbers(name: str) -> tuple[int, ...]:
+    """The sequel numbers in a title, ignoring a bare 1, disc counts and years."""
+    tokens = re.findall(r"[a-z0-9]+", name.lower())
+    numbers = []
+    for i, token in enumerate(tokens):
+        number: int | None
+        joined = _JOINED_NUMBER.fullmatch(token)
+        if joined:
+            number = int(joined.group(1))
+        elif token.isdigit() and len(token) <= 2:
+            number = int(token)
+        else:
+            number = _SEQUEL_WORDS.get(token)
+        if number is None or number == 1:
+            continue
+        before = tokens[i - 1] if i else ""
+        after = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if before in _DISC_WORDS or after in _DISC_COUNT_WORDS:
+            continue
+        numbers.append(number)
+    return tuple(numbers)
+
+
 # This caches results to avoid repeated normalization of the same search term
 @lru_cache(maxsize=1024)
 def _normalize_search_term(
@@ -311,6 +354,7 @@ class MetadataHandler(abc.ABC):
         best_match = None
         best_score = 0.0
         search_term_normalized = self.normalize_search_term(search_term)
+        wanted_numbers = sequel_numbers(search_term_normalized)
 
         for game_name in game_names:
             game_name_normalized = self.normalize_search_term(game_name)
@@ -320,6 +364,10 @@ class MetadataHandler(abc.ABC):
                 game_name_normalized = self.normalize_search_term(
                     re.split(self.SEARCH_TERM_SPLIT_PATTERN, game_name)[-1]
                 )
+
+            # A sequel scores nearly as high as its original.
+            if sequel_numbers(game_name_normalized) != wanted_numbers:
+                continue
 
             score = jarowinkler.similarity(search_term_normalized, game_name_normalized)
             if score > best_score:
