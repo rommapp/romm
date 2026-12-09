@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 from redis.exceptions import RedisError
-from sqlalchemy import event
+from sqlalchemy import Connection, event, text
+from tests.factories import make_platform, make_rom
 from tools import generate_test_data
 
 from handler.database import db_rom_handler
@@ -198,20 +199,52 @@ def test_the_longest_keyword_list_holds_distinct_keywords() -> None:
     assert len(set(keywords)) == len(keywords) >= top
 
 
-def test_a_wipe_clears_snapshots_before_the_saves_and_states_they_hold() -> None:
-    class _Recorder:
-        def __init__(self) -> None:
-            self.deleted: list[str] = []
+def _row_counts(conn: Connection, tables: tuple[str, ...]) -> dict[str, int]:
+    # nosec B608 - table names are the test's own literals
+    return {
+        t: conn.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one()  # nosec B608
+        for t in tables
+    }
 
-        def execute(self, statement: Any) -> None:
-            self.deleted.append(str(statement).removeprefix("DELETE FROM "))
 
-    conn = _Recorder()
+def test_a_wipe_empties_the_rows_a_cascade_would_have_removed() -> None:
+    make_rom(make_platform("snes"), "Bass Masters")
+    # roms_facets is filled by a trigger and emptied only by ON DELETE CASCADE.
+    tables = ("roms", "platforms", "roms_facets", "alembic_version")
 
-    generate_test_data._wipe(conn)  # type: ignore[arg-type]
+    with sync_engine.connect() as conn:
+        before = _row_counts(conn, tables)
+        generate_test_data._wipe(conn, sync_engine.dialect.name == "postgresql")
+        conn.commit()
+        after = _row_counts(conn, tables)
 
-    assert conn.deleted.index("snapshots") < conn.deleted.index("states")
-    assert conn.deleted.index("snapshots") < conn.deleted.index("saves")
+    assert before["roms_facets"] == 1
+    assert after == {"roms": 0, "platforms": 0, "roms_facets": 0, "alembic_version": 1}
+
+
+@pytest.mark.parametrize(("flags", "runs"), [((), 1), (("--dry-run",), 0)])
+def test_a_seed_ends_by_analyzing_its_tables(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: tuple[str, ...],
+    runs: int,
+) -> None:
+    analyzed: list[bool] = []
+    monkeypatch.setattr(generate_test_data, "_analyze", analyzed.append)
+
+    _rom_rows(monkeypatch, tmp_path, "--no-images", *flags)
+
+    assert len(analyzed) == runs
+
+
+def test_analyze_refreshes_the_seeded_tables(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    generate_test_data._analyze(sync_engine.dialect.name == "postgresql")
+
+    out = capsys.readouterr().out
+    assert "Analyzing" in out
+    assert "analyzed in" in out
 
 
 def test_igdb_metadata_always_has_ten_similar_games() -> None:
