@@ -45,6 +45,9 @@ STEAM_LIBRARY_PLATFORM_LOCK_TIMEOUT_SECONDS: Final = 300
 
 STEAM_ID64_RE: Final = re.compile(r"^7656119\d{10}$")
 
+# Said by every route and job that needs the Web API key.
+STEAM_API_KEY_REQUIRED: Final = "Set STEAM_API_KEY to import Steam libraries"
+
 
 class SteamLibraryError(Exception):
     """A Steam account can't be linked or synced, worded for the user."""
@@ -103,7 +106,7 @@ def is_steam_game_completed(progression: SteamUserGameProgression) -> bool:
 
 def steam_web_api() -> SteamWebApiService:
     if not STEAM_API_KEY:
-        raise SteamLibraryError("Set STEAM_API_KEY to import Steam libraries")
+        raise SteamLibraryError(STEAM_API_KEY_REQUIRED)
     return SteamWebApiService()
 
 

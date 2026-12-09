@@ -52,6 +52,7 @@ from handler.play_session_handler import queue_ra_progress_sync
 from handler.redis_handler import QUEUES_BY_NAME
 from handler.socket_handler import close_client_token_sockets
 from handler.steam_library_handler import (
+    STEAM_API_KEY_REQUIRED,
     SteamLibraryError,
     link_steam_profile,
     resolve_steam_account,
@@ -853,7 +854,7 @@ def start_steam_login(
     if not STEAM_API_KEY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Set STEAM_API_KEY to import Steam libraries",
+            detail=STEAM_API_KEY_REQUIRED,
         )
     base_url = get_public_base_url()
     if base_url is None:
@@ -1014,7 +1015,7 @@ async def sync_steam_account(
     if not STEAM_API_KEY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Set STEAM_API_KEY to import Steam libraries",
+            detail=STEAM_API_KEY_REQUIRED,
         )
     if not user.steam_id:
         raise HTTPException(
