@@ -421,7 +421,7 @@ def test_a_sealed_value_without_a_usable_login_is_none(admin_user: User, caplog,
     assert RA_TOKEN not in caplog.text
 
 
-# ── profile edit (R5) ───────────────────────────────────────────────────────
+# ── profile edit ───────────────────────────────────────────────────────────
 
 
 def test_dropping_for_another_account_clears_the_login(admin_user: User):

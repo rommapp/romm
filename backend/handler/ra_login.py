@@ -119,11 +119,7 @@ async def ra_connect_login(username: str, password: str) -> LoginOutcome:
 async def link(
     user: User, username: str, password: str, actor: AuditActor
 ) -> LoginOutcome:
-    """Log in to RA as `username`; on success store the sealed login on `user`.
-
-    `ra_username` becomes RA's spelling of the account. On any failure nothing
-    about the user changes. The password is used for the one call only.
-    """
+    """Log in to RA as `username` and, on success, store the sealed login and RA's spelling of the name on `user`."""
     outcome = await ra_connect_login(username, password)
     if not isinstance(outcome, Linked):
         return outcome

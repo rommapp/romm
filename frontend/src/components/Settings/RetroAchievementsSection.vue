@@ -78,8 +78,8 @@ async function link() {
     password.value = "";
     submitting.value = false;
   }
-  // The backend resets progression on link and queues nothing, so start a
-  // full sync. Best effort: the link already counts as done.
+  // Linking queues no sync and may reset progression, so start a full one.
+  // A failure here leaves the link in place.
   try {
     await userApi.refreshRetroAchievements({
       id: auth.user.id,

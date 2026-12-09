@@ -176,10 +176,7 @@ class DBUsersHandler(DBBaseHandler):
         sealed: str,
         session: Session = INJECTED_SESSION,
     ) -> bool:
-        """Store a linked RA login and its username, under a lock on the user row.
-
-        The username is compared with the row as it is now, not with an earlier
-        copy, so a link to another account always drops that account's progression.
+        """Store a linked RA login and its username, resetting progression when the locked row names another account.
 
         Returns:
             Whether the user still exists and was written.
