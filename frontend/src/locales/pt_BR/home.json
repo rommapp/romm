@@ -1,5 +1,5 @@
 {
-  "continue-playing": "Continuar assistindo",
+  "continue-playing": "Continuar jogando",
   "empty-detected-games": "{count} jogo detectado | {count} jogos detectados",
   "empty-detected-platforms": "{count} plataforma detectada | {count} plataformas detectadas",
   "empty-headline": "Sua biblioteca está vazia",
@@ -15,7 +15,7 @@
   "live-session-live": "Ao vivo",
   "live-sessions": "Sessões multijogador disponíveis",
   "no-games-yet": "Nenhum jogo adicionado ainda.",
-  "recently-added": "Recentemente adicionados",
+  "recently-added": "Adicionados recentemente",
   "widget-anniversaries": "Aniversários",
   "widget-anniversaries-error": "Não foi possível carregar os aniversários",
   "widget-anniversaries-next": "Próximo jogo",
