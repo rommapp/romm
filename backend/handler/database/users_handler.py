@@ -185,7 +185,7 @@ class DBUsersHandler(DBBaseHandler):
             Whether the user still exists and was written.
         """
         row = session.execute(
-            select(User.id, User.ra_username).where(User.id == id).with_for_update()
+            select(User.ra_username).where(User.id == id).with_for_update()
         ).one_or_none()
         if row is None:
             return False

@@ -1,18 +1,17 @@
 """The RetroAchievements login a user links in RomM, kept sealed on the user."""
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
 import httpx2
 
+from adapters.services.provider_http import send_request
 from handler.audit_handler import AuditActor, AuditTarget, record
 from handler.database import db_user_handler
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.user import User
 from utils import get_version
-from utils.context import ctx_httpx_client
 from utils.secret_box import UnsealError, seal, unseal
 
 RA_CONNECT_URL: Final = "https://retroachievements.org/dorequest.php"
@@ -53,14 +52,14 @@ def user_agent() -> str:
 
 async def _post_login2(username: str, password: str) -> httpx2.Response:
     # A form body, so the password is in no URL, access log or exception text.
-    async with asyncio.timeout(RA_LOGIN_TIMEOUT_SECONDS):
-        return await ctx_httpx_client.get().post(
-            RA_CONNECT_URL,
-            data={"r": "login2", "u": username, "p": password},
-            headers={"user-agent": user_agent()},
-            timeout=RA_LOGIN_TIMEOUT_SECONDS,
-            follow_redirects=False,
-        )
+    return await send_request(
+        "POST",
+        RA_CONNECT_URL,
+        request_timeout=RA_LOGIN_TIMEOUT_SECONDS,
+        data={"r": "login2", "u": username, "p": password},
+        headers={"user-agent": user_agent()},
+        follow_redirects=False,
+    )
 
 
 def _read_reply(response: httpx2.Response, username: str) -> LoginOutcome:
@@ -72,10 +71,9 @@ def _read_reply(response: httpx2.Response, username: str) -> LoginOutcome:
         except ValueError:
             body = None
     if isinstance(body, dict) and body.get("Success") is True:
-        user = body.get("User")
-        token = body.get("Token")
-        if isinstance(user, str) and user and isinstance(token, str) and token:
-            return Linked(user, token)
+        login = usable_login({"username": body.get("User"), "token": body.get("Token")})
+        if login is not None:
+            return Linked(**login)
     elif isinstance(body, dict) and body.get("Success") is False:
         code = body.get("Code")
         code = code if isinstance(code, str) else None
@@ -98,7 +96,7 @@ async def ra_connect_login(username: str, password: str) -> LoginOutcome:
     for attempt in (1, 2):
         try:
             response = await _post_login2(username, password)
-        except TimeoutError, httpx2.TimeoutException:
+        except TimeoutError:
             log.warning("RetroAchievements login for %s timed out", username)
             return Unreachable("timeout")
         except httpx2.ConnectError:
@@ -129,8 +127,6 @@ async def link(
     outcome = await ra_connect_login(username, password)
     if not isinstance(outcome, Linked):
         return outcome
-    # The progression reset is judged on the locked row, not on `user`, which
-    # was read before the login2 call and may be stale by now.
     if not db_user_handler.set_ra_link(
         user.id,
         outcome.username,

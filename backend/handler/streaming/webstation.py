@@ -344,20 +344,6 @@ def core_library_name(container: ResolvedContainer, core: str) -> str | None:
     return cached[1].library_names.get(core) if cached is not None else None
 
 
-def _with_ra_login(body: dict[str, Any], user: User) -> dict[str, Any]:
-    """`body` plus the user's stored login when it activates a game, for any emulator."""
-    if "rom" not in body:
-        return body
-    login = _current_ra_login(user)
-    return body if login is None else {**body, "retroachievements": login}
-
-
-def _current_ra_login(user: User) -> dict[str, str] | None:
-    """The user's stored login as the database holds it now, not as `user` was loaded."""
-    fresh = db_user_handler.get_user(user.id)
-    return None if fresh is None else ra_login.ra_login_for_activate(fresh)
-
-
 def activate(
     container: ResolvedContainer,
     *,
@@ -396,6 +382,10 @@ def activate(
         body["rom"] = {**rom, "core": core} if core else rom
         if core and container.experimental_cores:
             body["rom"]["experimental_cores"] = True
+        # Re-read, since `user` may predate a link or unlink.
+        fresh = db_user_handler.get_user(user.id)
+        if fresh and (login := ra_login.ra_login_for_activate(fresh)):
+            body["retroachievements"] = login
     if gui_language:
         # Describes the player, not the rom, so it goes alongside `rom` rather
         # than inside it and is sent for a romless launch too.
@@ -417,7 +407,7 @@ def activate(
         resp = broker.request(
             container,
             path,
-            body=_with_ra_login(body, user),
+            body=body,
             timeout=STREAMING_LAUNCH_TIMEOUT,
         )
     except urllib.error.HTTPError as exc:

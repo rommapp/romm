@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from sentry_sdk.types import Breadcrumb, Event
+from tests.ra_connect_stub import RA_PASSWORD, RA_TOKEN
 
 from utils import get_version
 from utils.sentry import _redact_breadcrumb, _redact_event, init_sentry
@@ -95,10 +96,6 @@ def test_init_sentry_never_loads_the_sdk_without_a_dsn():
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.rpartition("LOADED:")[2].strip() == "False"
-
-
-RA_PASSWORD = "hunter2-pw-secret"  # nosec B105
-RA_TOKEN = "connect-tok-123"  # nosec B105
 
 
 def test_an_event_reaches_sentry_without_an_ra_password_or_token():

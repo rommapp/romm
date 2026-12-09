@@ -40,7 +40,6 @@ from handler.filesystem.assets_handler import (
 )
 from handler.notification_handler import notify
 from handler.play_session_handler import queue_ra_progress_sync
-from handler.ra_login import drop_ra_login_not_for
 from handler.socket_handler import close_client_token_sockets
 from logger.logger import log
 from models.audit_event import AuditAction
@@ -645,8 +644,11 @@ async def update_user(
             await discard_oidc_avatar(db_user.avatar_path)
 
         # The linked login belongs to one RA account; naming another drops it.
-        if "ra_username" in cleaned_data:
-            drop_ra_login_not_for(id, cleaned_data["ra_username"])
+        if (
+            "ra_username" in cleaned_data
+            and cleaned_data["ra_username"] != db_user.ra_username
+        ):
+            ra_login.drop_ra_login_not_for(id, cleaned_data["ra_username"])
 
         if creds_updated and request.user.id == id:
             request.session.clear()
@@ -792,16 +794,20 @@ class RALoginPayload(BaseModel):
     password: str = Field(default="", repr=False)
 
 
-def _own_user_or_403(request: Request, id: int) -> User:
-    """The caller's own user; linking and unlinking act on nobody else, admins included."""
-    if id != request.user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+def _user_or_404(id: int) -> User:
     db_user = db_user_handler.get_user(id)
     if not db_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
     return db_user
+
+
+def _own_user_or_403(request: Request, id: int) -> User:
+    """The caller's own user; linking and unlinking act on nobody else, admins included."""
+    if id != request.user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    return _user_or_404(id)
 
 
 @protected_route(
@@ -865,12 +871,7 @@ async def link_ra_login(
             ),
             detail="RetroAchievements is unreachable, try again.",
         )
-    linked = db_user_handler.get_user(id)
-    if not linked:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
-    return UserSchema.model_validate(linked)
+    return UserSchema.model_validate(_user_or_404(id))
 
 
 @protected_route(
@@ -890,9 +891,4 @@ def unlink_ra_login(
     """Drop the stored login; the RetroAchievements username and progression stay."""
     db_user = _own_user_or_403(request, id)
     ra_login.unlink(db_user, AuditActor.from_request(request))
-    unlinked = db_user_handler.get_user(id)
-    if not unlinked:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
-    return UserSchema.model_validate(unlinked)
+    return UserSchema.model_validate(_user_or_404(id))

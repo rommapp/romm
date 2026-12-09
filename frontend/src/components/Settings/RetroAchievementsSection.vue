@@ -68,7 +68,6 @@ async function link() {
       username: username.value.trim(),
       password: password.value,
     });
-    password.value = "";
     await auth.fetchCurrentUser();
     snackbar.success(t("settings.ra-linked"), { icon: "mdi-check-bold" });
   } catch (err) {

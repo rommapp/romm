@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import storeAuth from "@/stores/auth";
+import { responseError } from "@/test-utils/serverError";
 import { userFixture } from "@/utils/user.fixtures";
 import RetroAchievementsSection from "./RetroAchievementsSection.vue";
 
@@ -48,11 +49,7 @@ vi.mock("@/composables/useSocketEvent", () => ({
 }));
 
 function httpError(status: number | null): AxiosError {
-  const err = new AxiosError("failed");
-  if (status !== null) {
-    err.response = { status } as AxiosError["response"];
-  }
-  return err;
+  return status === null ? new AxiosError("failed") : responseError(status, {});
 }
 
 function buttons(wrapper: ReturnType<typeof mount>) {

@@ -77,6 +77,6 @@ def ra_connect(*replies: httpx2.Response | Exception) -> Iterator[RAConnectStub]
     stub = RAConnectStub()
     stub.replies = list(replies)
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(stub))
-    with patch("handler.ra_login.ctx_httpx_client") as ctx:
+    with patch("adapters.services.provider_http.ctx_httpx_client") as ctx:
         ctx.get.return_value = client
         yield stub

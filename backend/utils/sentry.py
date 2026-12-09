@@ -45,11 +45,10 @@ def _redact_body(body: str) -> Any:
 def _redact_event(event: "Event", hint: "Hint") -> "Event":
     """Mask credentials an exception message, stack local or request body can carry."""
     redacted: Event = _redact(event)
-    request = redacted.get("request")
-    if isinstance(request, dict):
-        data = request.get("data")
-        if isinstance(data, str):
-            request["data"] = _redact_body(data)
+    # Parse the raw body, not its regex-masked copy, so it is masked in one pass.
+    data = event.get("request", {}).get("data")
+    if isinstance(data, str):
+        redacted["request"]["data"] = _redact_body(data)
     return redacted
 
 
