@@ -106,7 +106,7 @@ def _holds_user_data(session: Session, rom_id: int, kept_rom_id: int) -> bool:
             select(RomUser.user_id, RomUser.status).where(RomUser.rom_id == kept_rom_id)
         ).all()
     )
-    for row in session.scalars(select(RomUser).where(RomUser.rom_id == rom_id)):
+    for row in session.scalars(select(RomUser).where(RomUser.rom_id == rom_id)).all():
         # A status the kept rom has for the same user, such as the completion
         # the achievements sync sets on every copy, is no loss.
         if not _rom_user_is_blank(row):

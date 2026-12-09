@@ -220,7 +220,8 @@ def test_a_deleted_physical_game_comes_back_with_its_channel_when_added_again(
 def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_again(
     client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
 ):
-    store_only = make_store_only_rom(platform, admin_user)
+    app_id = 1145360
+    store_only = make_store_only_rom(platform, admin_user, app_id)
     first = first_push(client, headers, store_only)
     db_rom_handler.delete_rom(store_only.id)
 
@@ -232,7 +233,7 @@ def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_
                 fs_path=store_only.fs_path,
                 fs_size_bytes=0,
                 name="Hades",
-                steam_id=store_only.steam_id,
+                steam_id=app_id,
                 storefront=RomStorefront.STEAM,
             )
         ]
@@ -240,7 +241,7 @@ def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_
 
     channel = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
     assert channel is not None
-    assert channel.rom_id == reimported.rom_ids[store_only.steam_id]
+    assert channel.rom_id == reimported.rom_ids[app_id]
 
 
 def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
