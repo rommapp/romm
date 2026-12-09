@@ -1025,7 +1025,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
     if not args.dry_run:
         with sync_engine.connect() as conn:
             if args.wipe:
-                _wipe(conn)
+                _wipe(conn, postgresql)
                 conn.commit()
             for name, model in id_tables.items():
                 current = conn.execute(select(func.max(model.__table__.c.id))).scalar()
@@ -1789,6 +1789,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
     # The handlers group siblings on each ROM write, which the bulk insert skips.
     if not args.dry_run:
         db_rom_handler.rebuild_sibling_groups()
+        _analyze(postgresql)
 
     # Rows written straight to the database don't rotate the gallery and feed
     # caches in Redis, so rotate them here.
@@ -1839,39 +1840,88 @@ def _advance_sequences(conn: Connection, models: Iterable[type[BaseModel]]) -> N
         )
 
 
-def _wipe(conn: Connection) -> None:
-    """Delete all rows from the tables this script populates (FK-safe order)."""
+# The tables this script populates. roms_metadata and sibling_roms are views.
+SEEDED_TABLES = (
+    "play_sessions",
+    "device_save_sync",
+    "sync_sessions",
+    "client_tokens",
+    "collections_roms",
+    "smart_collections",
+    "collections",
+    "rom_notes",
+    "rom_user",
+    "screenshots",
+    "snapshots",
+    "states",
+    "saves",
+    "track_meta",
+    "rom_files",
+    "roms",
+    "firmware",
+    "devices",
+    "users",
+    "platforms",
+)
+
+
+def _seed_tables(conn: Connection) -> list[str]:
+    """The seeded tables plus every table whose foreign keys lead to one of them."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    referrers: dict[str, set[str]] = {}
+    for table in inspector.get_table_names():
+        for fk in inspector.get_foreign_keys(table):
+            referrers.setdefault(fk["referred_table"], set()).add(table)
+
+    tables = set(SEEDED_TABLES)
+    pending = list(tables)
+    while pending:
+        for table in referrers.get(pending.pop(), set()) - tables:
+            tables.add(table)
+            pending.append(table)
+    return sorted(tables)
+
+
+def _wipe(conn: Connection, postgresql: bool) -> None:
+    """Empty the seeded tables with TRUNCATE, far faster than DELETE on a big library."""
     from sqlalchemy import text
 
-    # roms_metadata and sibling_roms are views, so they are intentionally
-    # absent: deleting their underlying roms clears them.
-    tables = [
-        "play_sessions",
-        "device_save_sync",
-        "sync_sessions",
-        "client_tokens",
-        "collections_roms",
-        "smart_collections",
-        "collections",
-        "rom_notes",
-        "rom_user",
-        "screenshots",
-        # Holds saves and states back with RESTRICT; its pins and states cascade.
-        "snapshots",
-        "states",
-        "saves",
-        "track_meta",
-        "rom_files",
-        "roms",
-        "firmware",
-        "devices",
-        "users",
-        "platforms",
-    ]
+    # TRUNCATE skips ON DELETE CASCADE, so the tables a cascade would have
+    # emptied are truncated too.
+    tables = _seed_tables(conn)
     print("Wiping existing rows from %d tables..." % len(tables))
-    for t in tables:
-        # nosec B608 - table names are from the hardcoded list above, not user input
-        conn.execute(text(f"DELETE FROM {t}"))  # nosec B608
+    # nosec B608 - table names come from the database's own catalog, not user input
+    if postgresql:
+        conn.execute(text(f"TRUNCATE {', '.join(tables)}"))  # nosec B608
+        return
+    conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+    try:
+        for t in tables:
+            conn.execute(text(f"TRUNCATE TABLE {t}"))  # nosec B608
+    finally:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+
+
+def _analyze(postgresql: bool) -> None:
+    """Refresh the planner statistics, which bulk inserts leave stale."""
+    from sqlalchemy import text
+
+    started = time.time()
+    with sync_engine.connect() as conn:
+        tables = _seed_tables(conn)
+        print(f"Analyzing {len(tables)} tables...", flush=True)
+        # nosec B608 - table names come from the database's own catalog, not user input
+        if postgresql:
+            conn.execute(text(f"ANALYZE {', '.join(tables)}"))  # nosec B608
+        else:
+            # MariaDB and MySQL answer with a status row per table.
+            conn.execute(
+                text(f"ANALYZE TABLE {', '.join(tables)}")
+            ).fetchall()  # nosec B608
+        conn.commit()
+    print(f"  analyzed in {time.time() - started:.1f}s")
 
 
 if __name__ == "__main__":
