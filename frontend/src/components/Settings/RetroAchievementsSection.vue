@@ -1,10 +1,6 @@
 <script setup lang="ts">
-// RetroAchievementsSection: links a RomM account to a RetroAchievements
-// profile and triggers a re-sync. Linking sends the RA username and password
-// once to the backend, which keeps only a sealed token for streamed games;
-// the password is cleared after every attempt and never stored here. The
-// linked state offers Sync and Unlink. Listens to `auth.user` so the
-// connection chip stays accurate.
+// The password goes to the backend once per link attempt and is cleared after
+// it; the backend keeps only a sealed token, for streamed games.
 import axios from "axios";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";

@@ -87,10 +87,18 @@ SENSITIVE_KEYS: Final = {
     "password",
     "p",
 }
-# Anchored so a short key like `p` masks `p=...` but not `step=` or `group=`.
-# `_` may precede a key, so `access_token=` stays masked.
+# Only one-letter keys are anchored, so `p=` masks but `step=` doesn't, while a
+# longer key still masks as a suffix (`authtoken=`, `access_token=`).
+_SHORT_KEYS: Final = "|".join(re.escape(k) for k in SENSITIVE_KEYS if len(k) == 1)
+_LONG_KEYS: Final = "|".join(re.escape(k) for k in SENSITIVE_KEYS if len(k) > 1)
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"(?<![A-Za-z0-9])({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
+    rf"({_LONG_KEYS}|(?<![A-Za-z0-9])(?:{_SHORT_KEYS}))=[^&\s\"']*",
+    re.IGNORECASE,
+)
+# The same secrets as JSON members, as a request body or a bytes repr shows them.
+# No closing quote is required, so a value cut short by truncation still masks.
+SENSITIVE_JSON_KEYS_REGEX: Final = re.compile(
+    r"\"(token|password|sspassword|devpassword|api_key|client_secret)\"\s*:\s*\"[^\"]*",
     re.IGNORECASE,
 )
 
@@ -105,7 +113,8 @@ _UNREDACTED_ATTR: Final = "_unredacted_message"
 
 def redact_sensitive(text: str) -> str:
     """Mask sensitive values (api keys, tokens, …) in a log string."""
-    return SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+    text = SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+    return SENSITIVE_JSON_KEYS_REGEX.sub(r'"\1": "***', text)
 
 
 class RedactFilter(logging.Filter):

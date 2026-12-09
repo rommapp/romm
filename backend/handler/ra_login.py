@@ -131,11 +131,12 @@ async def link(
         return outcome
     # The progression reset is judged on the locked row, not on `user`, which
     # was read before the login2 call and may be stale by now.
-    db_user_handler.set_ra_link(
+    if not db_user_handler.set_ra_link(
         user.id,
         outcome.username,
         seal({"username": outcome.username, "token": outcome.token}),
-    )
+    ):
+        return outcome
     record(AuditAction.USER_RA_LOGIN_SET, actor, AuditTarget.of_user(user))
     return outcome
 

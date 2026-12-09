@@ -177,6 +177,22 @@ async def test_linking_keeps_progression_for_the_same_account(admin_user: User):
     assert _user(admin_user.id).ra_progression == progression
 
 
+async def test_linking_keeps_progression_when_ra_only_respells_the_account(
+    admin_user: User,
+):
+    progression = {"count": 1, "results": []}
+    db_user_handler.update_user(
+        admin_user.id, {"ra_username": "alice_ra", "ra_progression": progression}
+    )
+
+    with ra_connect(json_reply(success(user="Alice_RA"))):
+        await _link(_user(admin_user.id), "alice_ra")
+
+    stored = _user(admin_user.id)
+    assert stored.ra_username == "Alice_RA"
+    assert stored.ra_progression == progression
+
+
 async def test_linking_another_account_drops_the_old_progression(admin_user: User):
     db_user_handler.update_user(
         admin_user.id,
@@ -228,6 +244,16 @@ async def test_linking_keeps_the_rows_progression_when_a_stale_copy_differs(
 
 def test_set_ra_link_writes_nothing_for_a_missing_user():
     assert db_user_handler.set_ra_link(987654, RA_USER, "sealed") is False
+
+
+async def test_linking_a_user_deleted_meanwhile_records_no_event(admin_user: User):
+    stale = _user(admin_user.id)
+    stale.id = 987654
+
+    with ra_connect(json_reply(success())):
+        await _link(stale)
+
+    assert [e for e in recorded_events() if e.action == "user.ra_login_set"] == []
 
 
 async def test_linking_again_replaces_the_login(admin_user: User):

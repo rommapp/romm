@@ -190,7 +190,7 @@ class DBUsersHandler(DBBaseHandler):
         if row is None:
             return False
         values: dict[str, Any] = {"ra_login_sealed": sealed, "ra_username": ra_username}
-        if row.ra_username != ra_username:
+        if (row.ra_username or "").casefold() != ra_username.casefold():
             # The synced progression belongs to the previously linked profile.
             values["ra_progression"] = {}
         session.execute(
