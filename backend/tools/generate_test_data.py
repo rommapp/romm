@@ -235,6 +235,15 @@ TITLE_SUBTITLES = [
 
 SEQUEL_TAGS = ["", "", "", "II", "III", "IV", "2", "3", "64", "Advance", "DX"]
 
+# Unicode blocks by code point, so checking a script needs no reading knowledge of it.
+KANA = range(0x3040, 0x3100)  # Hiragana and Katakana
+HANGUL_SYLLABLES = range(0xAC00, 0xD7A4)
+
+
+def has_script(text: str, block: range) -> bool:
+    return any(ord(c) in block for c in text)
+
+
 # Each title word as Japanese (katakana) and Korean releases spell it.
 TITLE_WORDS_JA_KO: dict[str, tuple[str, str]] = {
     "Super": ("スーパー", "슈퍼"), "Legend of": ("レジェンド・オブ", "레전드 오브"),
@@ -676,7 +685,10 @@ def title_parts(title: str) -> tuple[str, str, str, str]:
 
 
 def _to_hiragana(katakana: str) -> str:
-    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in katakana)
+    # Katakana U+30A1 to U+30F6 each sit 0x60 above the hiragana for the same sound.
+    return "".join(
+        chr(ord(c) - 0x60) if 0x30A1 <= ord(c) <= 0x30F6 else c for c in katakana
+    )
 
 
 def regional_titles(more: random.Random, f: dict[str, Any]) -> list[str]:
@@ -729,7 +741,7 @@ def _alternative_names(more: random.Random, f: dict[str, Any], shape: str) -> li
     names = regional_titles(more, f)
     if shape.startswith("ss."):
         # ScreenScraper lists the Japanese name early and spaces its colons.
-        japanese = [name for name in names if any("぀" <= c <= "ヿ" for c in name)]
+        japanese = [name for name in names if has_script(name, KANA)]
         names = japanese[:1] + [name.replace(": ", " : ") for name in names]
         names += [name.replace(": ", " - ") for name in names if ": " in name]
     # Every provider knows a popular game by many names, so they share its quantile.

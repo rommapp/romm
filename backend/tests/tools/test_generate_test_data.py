@@ -224,18 +224,18 @@ def test_the_most_popular_game_is_named_in_every_region_and_script() -> None:
         sum(translation in text for translation in translations[:5]) >= 4
         for translations in generate_test_data.SUBTITLE_TRANSLATIONS.values()
     )
-    assert any("ァ" <= c <= "ヺ" for c in text)
-    assert any("가" <= c <= "힣" for c in text)
+    assert generate_test_data.has_script(text, generate_test_data.KANA)
+    assert generate_test_data.has_script(text, generate_test_data.HANGUL_SYLLABLES)
 
 
 def test_seeded_titles_hold_kana_that_differ_only_by_voicing_marks() -> None:
     text = " ".join(" ".join(titles) for titles in _seeded_aliases(4000))
 
-    # Bass and Puzzle: バス sits inside パズル once the marks are dropped,
-    # so a search that drops them finds puzzle games for bass.
+    # Bass (バス) and Puzzle (パズル): the roms collation, utf8mb4_uca1400_ai_ci,
+    # ignores voicing marks and kana type, so LIKE '%バス%' matches パズル and ぱずる.
     assert "バス" in text and "パズル" in text
     assert "ぱずる" in text or "ばす" in text
-    # Korean is stored in jamo, so whole syllables must occur to split.
+    # Puzzle in Korean (퍼즐), as two whole Hangul syllables.
     assert "퍼즐" in text
 
 

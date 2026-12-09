@@ -1,28 +1,27 @@
-"""Compare the seeder's search title lengths with a real library's, without a database.
+"""Compare seeded search title lengths and script coverage with a real library."""
 
-Builds the same facts and provider metadata the seeder builds for a seed, then
-reports how long each game's folded name and aliases get, next to one real
-library's numbers, and how many games carry Japanese or Korean titles.
-
-Usage (from backend/): PYTHONPATH=. uv run python tools/search_titles_shape.py [games] [seed]
-"""
-
+# Usage (from backend/): PYTHONPATH=. uv run python tools/search_titles_shape.py [games] [seed]
+import os
 import random
 import sys
 
-from tools.generate_test_data import (
+# The seeder builds its database engine on import, and that needs credentials,
+# though this script never connects.
+os.environ.setdefault("DB_USER", "offline")
+os.environ.setdefault("DB_PASSWD", "offline")
+
+from tools.generate_test_data import (  # noqa: E402
+    HANGUL_SYLLABLES,
+    KANA,
     build_igdb_metadata,
     build_moby_metadata,
     build_platform_pool,
     build_ss_metadata,
+    has_script,
     make_facts,
 )
 
-from models.rom import (
-    SEARCH_TITLE_SEPARATOR,
-    fold_search_title,
-    resolve_alternative_names,
-)
+from models.rom import compute_search_titles  # noqa: E402
 
 # One 39,657-ROM library on 5.4.1, without file names (rommapp/romm#5880).
 REAL = {
@@ -54,12 +53,10 @@ def main() -> None:
         for column, share in PRESENCE:
             if presence.random() >= share:
                 metadata[column] = {}
-        titles = [f["title"], *resolve_alternative_names(metadata)]
-        value = SEARCH_TITLE_SEPARATOR.join(fold_search_title(t) for t in titles)
-        lengths.append(len(value) + 2)
-        joined = "".join(titles)
-        kana += any("぀" <= c <= "ヿ" for c in joined)
-        hangul += any("가" <= c <= "힣" for c in joined)
+        value = compute_search_titles(f["title"], metadata)
+        lengths.append(len(value))
+        kana += has_script(value, KANA)
+        hangul += has_script(value, HANGUL_SYLLABLES)
 
     print(f"{games} games, name and aliases folded, file names left out")
     print(f"{'':12} {'seed':>10} {'real':>10}")
