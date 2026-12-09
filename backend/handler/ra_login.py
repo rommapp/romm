@@ -22,7 +22,7 @@ _MAX_REPLY_BYTES: Final = 64 * 1024
 
 @dataclass(frozen=True)
 class Linked:
-    """RA accepted the login: its spelling of the account and the Connect token."""
+    """RA accepted the login. Holds RA's spelling of the username and the Connect token."""
 
     username: str
     token: str = field(repr=False)
@@ -30,14 +30,14 @@ class Linked:
 
 @dataclass(frozen=True)
 class Rejected:
-    """RA refused the login: wrong password, unknown or locked account, unverified email."""
+    """RA refused the login, for a wrong password, an unknown or locked account, or an unverified email."""
 
     code: str | None
 
 
 @dataclass(frozen=True)
 class Unreachable:
-    """RA could not be asked, or gave no usable answer."""
+    """RA could not be reached, or its reply was unusable."""
 
     reason: Literal["timeout", "network", "bad_reply"]
 
@@ -46,12 +46,12 @@ LoginOutcome = Linked | Rejected | Unreachable
 
 
 def user_agent() -> str:
-    """How RomM names itself to RA, as its rules for third-party clients ask."""
+    """Return the user agent RomM sends to RA, in the form RA asks of third-party clients."""
     return f"RomM/{get_version()} (Server)"
 
 
 async def _post_login2(username: str, password: str) -> httpx2.Response:
-    # A form body, so the password is in no URL, access log or exception text.
+    # A form body keeps the password out of URLs, access logs and exception text.
     return await send_request(
         "POST",
         RA_CONNECT_URL,
@@ -63,7 +63,7 @@ async def _post_login2(username: str, password: str) -> httpx2.Response:
 
 
 def _read_reply(response: httpx2.Response, username: str) -> LoginOutcome:
-    """The login2 reply as an outcome, read from `Success`, not the status line."""
+    """Turn the login2 reply into an outcome, judged by its `Success` field rather than the HTTP status."""
     body: object = None
     if len(response.content) <= _MAX_REPLY_BYTES:
         try:
@@ -105,7 +105,7 @@ async def ra_connect_login(username: str, password: str) -> LoginOutcome:
             log.warning("RetroAchievements login for %s could not connect", username)
             return Unreachable("network")
         except httpx2.HTTPError as exc:
-            # The type alone: an httpx message can quote the request.
+            # Log only the type, since an httpx message can quote the request.
             log.warning(
                 "RetroAchievements login for %s failed, %s",
                 username,
@@ -134,10 +134,10 @@ async def link(
 
 
 def unlink(user: User, actor: AuditActor) -> bool:
-    """Drop the stored login, keeping `ra_username` and progression; whether one was dropped."""
+    """Drop the stored login but keep `ra_username` and progression. Returns whether a login was dropped."""
     if user.ra_login_sealed is None:
         return False
-    # Compare-and-clear, so a link that lands meanwhile survives.
+    # Clear only an unchanged value, so a link stored in the meantime survives.
     if not db_user_handler.clear_ra_login_sealed(user.id, user.ra_login_sealed):
         return False
     record(AuditAction.USER_RA_LOGIN_CLEAR, actor, AuditTarget.of_user(user))
@@ -145,7 +145,7 @@ def unlink(user: User, actor: AuditActor) -> bool:
 
 
 def ra_login_for_activate(user: User) -> dict[str, str] | None:
-    """The login to send on activate, or None when there is none usable."""
+    """Return the login to send on activate, or None if no usable login is stored."""
     if not user.ra_login_sealed:
         return None
     try:
@@ -164,7 +164,7 @@ def ra_login_for_activate(user: User) -> dict[str, str] | None:
 
 
 def usable_login(value: object) -> dict[str, str] | None:
-    """`value` as a login, or None unless its username and token are non-empty strings."""
+    """Return `value` as a login if its username and token are non-empty strings, or None otherwise."""
     if not isinstance(value, dict):
         return None
     username = value.get("username")
@@ -177,7 +177,7 @@ def usable_login(value: object) -> dict[str, str] | None:
 
 
 def drop_ra_login_not_for(user_id: int, ra_username: str | None) -> bool:
-    """Drop the stored login unless it is for `ra_username`; RA names ignore case."""
+    """Drop the stored login unless it is for `ra_username`, compared without case as RA does."""
     user = db_user_handler.get_user(user_id)
     if user is None or user.ra_login_sealed is None:
         return False
@@ -188,5 +188,5 @@ def drop_ra_login_not_for(user_id: int, ra_username: str | None) -> bool:
         and login["username"].casefold() == ra_username.casefold()
     ):
         return False
-    # Only the value judged here, so a login stored since then survives.
+    # Clear only the value checked above, so a login stored since then survives.
     return db_user_handler.clear_ra_login_sealed(user_id, user.ra_login_sealed)

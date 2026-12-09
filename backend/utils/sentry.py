@@ -34,7 +34,7 @@ def _redact(value: Any) -> Any:
 
 
 def _redact_body(body: str) -> Any:
-    """A raw JSON request body as its parsed, masked form; any other text as a string."""
+    """Parse and mask a JSON request body, or mask any other body as a string."""
     try:
         parsed = json.loads(body)
     except ValueError:

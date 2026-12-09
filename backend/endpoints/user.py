@@ -57,7 +57,7 @@ from utils.validation import (
 # One login2 call per click; this caps password guessing through RomM.
 RA_LINK_RATE_LIMIT: Final = 5
 RA_LINK_RATE_LIMIT_WINDOW_SECONDS: Final = 60
-# RA caps its own passwords well below this; it only bounds the request.
+# RA allows far shorter passwords; this only bounds the request size.
 RA_PASSWORD_MAX_LENGTH: Final = 256
 
 router = APIRouter(
@@ -787,7 +787,7 @@ async def refresh_retro_achievements(
 
 
 class RALoginPayload(BaseModel):
-    """The RetroAchievements account to link; the password is used once and dropped."""
+    """The RetroAchievements account to link. The password is used for one login and never stored."""
 
     # Checked in the route, not here: a 422 would echo the body, password included.
     username: str = ""
@@ -804,7 +804,7 @@ def _user_or_404(id: int) -> User:
 
 
 def _own_user_or_403(request: Request, id: int) -> User:
-    """The caller's own user; linking and unlinking act on nobody else, admins included."""
+    """Return the caller's own user. Nobody, admins included, can link or unlink for another user."""
     if id != request.user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     return _user_or_404(id)
@@ -822,7 +822,7 @@ def _own_user_or_403(request: Request, id: int) -> User:
         status.HTTP_403_FORBIDDEN: {"description": "The user is not the caller."},
         status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
         status.HTTP_429_TOO_MANY_REQUESTS: {
-            "description": "Too many link attempts; try again in a minute."
+            "description": "Too many link attempts. Try again in a minute."
         },
         status.HTTP_502_BAD_GATEWAY: {
             "description": "RetroAchievements could not be reached or gave no usable answer."
@@ -837,7 +837,7 @@ async def link_ra_login(
     id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
     payload: RALoginPayload,
 ) -> UserSchema:
-    """Log in to RetroAchievements and keep only the sealed token, for streamed games."""
+    """Log in to RetroAchievements and store only the encrypted token, for streamed games to use."""
     db_user = _own_user_or_403(request, id)
     if not (
         0 < len(payload.username) <= TEXT_FIELD_LENGTH
@@ -869,7 +869,7 @@ async def link_ra_login(
                 if outcome.reason == "timeout"
                 else status.HTTP_502_BAD_GATEWAY
             ),
-            detail="RetroAchievements is unreachable, try again.",
+            detail="RetroAchievements could not be reached. Try again.",
         )
     return UserSchema.model_validate(_user_or_404(id))
 
@@ -888,7 +888,7 @@ def unlink_ra_login(
     request: Request,
     id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> UserSchema:
-    """Drop the stored login; the RetroAchievements username and progression stay."""
+    """Delete the stored RetroAchievements token. The RetroAchievements username and progression are kept."""
     db_user = _own_user_or_403(request, id)
     ra_login.unlink(db_user, AuditActor.from_request(request))
     return UserSchema.model_validate(_user_or_404(id))

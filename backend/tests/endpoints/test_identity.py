@@ -1351,7 +1351,10 @@ def test_an_unreachable_ra_is_a_502_or_504(
         response = _link(client, editor_access_token, editor_user.id)
 
     assert response.status_code == code
-    assert response.json()["detail"] == "RetroAchievements is unreachable, try again."
+    assert (
+        response.json()["detail"]
+        == "RetroAchievements could not be reached. Try again."
+    )
     assert RA_PASSWORD not in response.text
 
 

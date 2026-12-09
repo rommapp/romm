@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The password goes to the backend once per link attempt and is cleared after
-// it; the backend keeps only a sealed token, for streamed games.
+// it. The backend keeps only a sealed token, for streamed games.
 import axios from "axios";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -79,7 +79,7 @@ async function link() {
     submitting.value = false;
   }
   // Linking queues no sync and may reset progression, so start a full one.
-  // A failure here leaves the link in place.
+  // A failed sync doesn't undo the link.
   try {
     await userApi.refreshRetroAchievements({
       id: auth.user.id,

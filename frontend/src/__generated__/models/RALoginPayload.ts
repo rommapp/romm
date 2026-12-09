@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * The RetroAchievements account to link; the password is used once and dropped.
+ * The RetroAchievements account to link. The password is used for one login and never stored.
  */
 export type RALoginPayload = {
     username?: string;

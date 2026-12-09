@@ -23,7 +23,7 @@ export type UserSchema = {
     ra_username?: (string | null);
     ra_progression?: (RAProgression | null);
     /**
-     * Whether a RetroAchievements login is linked; the login itself is never sent.
+     * True when the user has linked a RetroAchievements account. The stored login is never sent.
      */
     ra_login_stored?: boolean;
     ui_settings?: (Record<string, any> | null);

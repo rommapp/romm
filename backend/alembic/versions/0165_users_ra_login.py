@@ -17,7 +17,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Holds a utils.secret_box seal, so plain Text with no collation.
+    # The column holds a utils.secret_box seal, so it is plain Text with no collation.
     with op.batch_alter_table("users", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column("ra_login_sealed", sa.Text(), nullable=True),

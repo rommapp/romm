@@ -159,7 +159,7 @@ class DBUsersHandler(DBBaseHandler):
         sealed: str,
         session: Session = INJECTED_SESSION,
     ) -> bool:
-        """Null `ra_login_sealed` only while it still holds `sealed`; whether it did."""
+        """Set `ra_login_sealed` to null if it still holds `sealed`, and return whether it did."""
         result = session.execute(
             update(User)
             .where(User.id == id, User.ra_login_sealed == sealed)

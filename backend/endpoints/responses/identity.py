@@ -36,7 +36,7 @@ class UserSchema(BaseModel):
     ra_username: str | None = None
     ra_progression: RAProgression | None = None
     ra_login_stored: bool = False
-    """Whether a RetroAchievements login is linked; the login itself is never sent."""
+    """True when the user has linked a RetroAchievements account. The stored login is never sent."""
     ui_settings: dict[str, Any] | None = None
     current_device_id: str | None = None
     """The ID of the device making the request, when there is one."""
