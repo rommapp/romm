@@ -11,7 +11,8 @@ from sqlalchemy import Connection, event, text
 from tests.factories import make_platform, make_rom
 from tools import generate_test_data
 
-from handler.database import db_rom_handler
+from handler.auth.permissions import resolve_permissions
+from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
@@ -273,3 +274,48 @@ def test_metadata_builders_draw_a_fixed_count_from_the_main_stream() -> None:
     # A new draw on `rng` shifts every later row for a given --seed; draw from
     # `extra_rng` instead, or update this value if the shift is intended.
     assert rng.random() == 0.7712019761851616
+
+
+def test_the_child_sees_only_rated_roms_up_to_its_age_and_the_parent_sees_all(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(db_rom_handler, "invalidate_filter_values_cache", lambda: None)
+    monkeypatch.setattr(generate_test_data, "invalidate_all_cached_feeds", lambda: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "generate_test_data.py",
+            "--roms", "60",
+            "--platforms", "3",
+            "--users", "1",
+            "--collections", "1",
+            "--play-sessions", "2",
+            "--no-images",
+            "--wipe",
+            "--resources-path", str(tmp_path),
+        ],
+    )  # fmt: skip
+    assert generate_test_data.main() == 0
+
+    logins = [
+        line.split(":")[0].strip()
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(("  parent_", "  child_"))
+    ]
+    parent, child = (db_user_handler.get_user_by_username(name) for name in logins)
+    with sync_engine.connect() as conn:
+        roms = conn.execute(Rom.__table__.select()).all()
+    assert parent and child
+    limit = generate_test_data.CHILD_AGE_LIMIT
+    child_view = resolve_permissions(child).rom_visibility
+    child_sees = {r.id for r in roms if child_view.allows(r)}
+
+    assert {r.min_age is None for r in roms} == {True, False}
+    assert any(r.min_age is not None and r.min_age > limit for r in roms)
+    assert child_sees == {
+        r.id for r in roms if r.min_age is not None and r.min_age <= limit
+    }
+    assert all(resolve_permissions(parent).rom_visibility.allows(r) for r in roms)
