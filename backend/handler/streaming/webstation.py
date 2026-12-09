@@ -411,7 +411,8 @@ def activate(
             timeout=STREAMING_LAUNCH_TIMEOUT,
         )
     except urllib.error.HTTPError as exc:
-        broker.raise_http_error(exc)
+        # The body can carry the user's RA token, which a broker may echo back.
+        broker.raise_http_error(exc, show_detail="retroachievements" not in body)
     except (urllib.error.URLError, OSError) as exc:
         broker.raise_unreachable(
             exc,

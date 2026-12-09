@@ -11464,6 +11464,14 @@ def test_raise_http_error_still_raises_502_for_a_plain_broker_error():
     assert raised.value.status_code == 502
 
 
+def test_raise_http_error_can_leave_the_broker_reply_out_of_the_502():
+    exc = _http_error(500)
+    with patch.object(exc, "read", side_effect=_reads(b"boom")):
+        with pytest.raises(HTTPException) as raised:
+            broker.raise_http_error(exc, show_detail=False)
+    assert raised.value.detail == "Broker returned 500"
+
+
 def test_broker_error_body_gives_up_on_a_slow_body():
     exc = _http_error(500)
     with (
@@ -13330,6 +13338,41 @@ def test_activate_and_its_failure_log_no_ra_token(
 
     assert RA_TOKEN not in caplog.text
     assert RA_TOKEN not in failed.text
+
+
+def test_a_broker_echoing_the_ra_token_leaves_it_out_of_the_502_and_logs(
+    admin_user: User, caplog
+):
+    user = db_user_handler.get_user(admin_user.id)
+    assert user is not None
+    _seal_login_for(admin_user.id)
+    echo = json.dumps(
+        {"detail": {"retroachievements": {"username": "alice", "token": RA_TOKEN}}}
+    ).encode()
+    exc = _http_error(422)
+    romm_logger = logging.getLogger("romm")
+    romm_logger.addHandler(caplog.handler)
+    try:
+        with (
+            caplog.at_level(logging.ERROR, logger="romm"),
+            patch.object(exc, "read", side_effect=_reads(echo)),
+            patch("handler.streaming.broker.request", side_effect=exc),
+            pytest.raises(HTTPException) as raised,
+        ):
+            webstation.activate(
+                _snes("retroarch"),
+                session_id="s",
+                user=user,
+                emulator="retroarch",
+                rom={"id": 1, "name": "Game", "platform": "snes"},
+            )
+    finally:
+        romm_logger.removeHandler(caplog.handler)
+
+    assert raised.value.status_code == 502
+    assert raised.value.detail == "Broker returned 422"
+    assert "broker HTTP error 422" in caplog.text
+    assert RA_TOKEN not in caplog.text
 
 
 @pytest.mark.parametrize(
