@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -16,13 +17,13 @@ from models.user import User
 from utils.router import APIRouter
 
 
-def test_create_oauth_token():
+def test_create_oauth_token() -> None:
     token = oauth_handler.create_access_token(data={"sub": "test_user"})
 
     assert isinstance(token, str)
 
 
-async def test_get_current_active_user_from_bearer_token(admin_user):
+async def test_get_current_active_user_from_bearer_token(admin_user: User) -> None:
     token = oauth_handler.create_access_token(
         data={
             "sub": admin_user.username,
@@ -41,12 +42,12 @@ async def test_get_current_active_user_from_bearer_token(admin_user):
     assert claims["type"] == "access"
 
 
-async def test_get_current_active_user_from_bearer_token_invalid_token():
+async def test_get_current_active_user_from_bearer_token_invalid_token() -> None:
     with pytest.raises(HTTPException):
         await oauth_handler.get_current_active_user_from_bearer_token("invalid_token")
 
 
-async def test_get_current_active_user_from_bearer_token_invalid_user():
+async def test_get_current_active_user_from_bearer_token_invalid_user() -> None:
     token = oauth_handler.create_access_token(
         data={"sub": "invalid_user", "iss": "romm:oauth"}
     )
@@ -55,7 +56,9 @@ async def test_get_current_active_user_from_bearer_token_invalid_user():
         await oauth_handler.get_current_active_user_from_bearer_token(token)
 
 
-async def test_get_current_active_user_from_bearer_token_disabled_user(admin_user):
+async def test_get_current_active_user_from_bearer_token_disabled_user(
+    admin_user: User,
+) -> None:
     token = oauth_handler.create_access_token(
         data={
             "sub": admin_user.username,
@@ -73,7 +76,9 @@ async def test_get_current_active_user_from_bearer_token_disabled_user(admin_use
         assert e.detail == "Disabled user"
 
 
-async def test_get_current_active_user_from_bearer_token_expired_token(admin_user):
+async def test_get_current_active_user_from_bearer_token_expired_token(
+    admin_user: User,
+) -> None:
     token = oauth_handler.create_access_token(
         data={
             "sub": admin_user.username,
@@ -99,7 +104,7 @@ def _live_refresh_token(claims: dict[str, str]) -> str:
     )
 
 
-async def test_consume_refresh_token_rejects_foreign_issuer(admin_user: User):
+async def test_consume_refresh_token_rejects_foreign_issuer(admin_user: User) -> None:
     token = _live_refresh_token(
         {"sub": admin_user.username, "iss": "someone-else", "type": "refresh"}
     )
@@ -110,7 +115,7 @@ async def test_consume_refresh_token_rejects_foreign_issuer(admin_user: User):
     assert exc.value is OAuthCredentialsException
 
 
-async def test_consume_refresh_token_rejects_access_token(admin_user: User):
+async def test_consume_refresh_token_rejects_access_token(admin_user: User) -> None:
     token = _live_refresh_token(
         {"sub": admin_user.username, "iss": "romm:oauth", "type": "access"}
     )
@@ -121,7 +126,7 @@ async def test_consume_refresh_token_rejects_access_token(admin_user: User):
     assert exc.value is OAuthCredentialsException
 
 
-async def test_consume_refresh_token_rejects_missing_subject():
+async def test_consume_refresh_token_rejects_missing_subject() -> None:
     token = oauth_handler.create_refresh_token(
         data={"iss": "romm:oauth"}, expires_delta=timedelta(minutes=5)
     )
@@ -132,7 +137,7 @@ async def test_consume_refresh_token_rejects_missing_subject():
     assert exc.value is OAuthCredentialsException
 
 
-async def test_consume_refresh_token_rejects_deleted_user(admin_user: User):
+async def test_consume_refresh_token_rejects_deleted_user(admin_user: User) -> None:
     token = oauth_handler.create_refresh_token(
         data={"sub": admin_user.username, "iss": "romm:oauth"},
         expires_delta=timedelta(minutes=5),
@@ -145,7 +150,7 @@ async def test_consume_refresh_token_rejects_deleted_user(admin_user: User):
     assert exc.value is OAuthCredentialsException
 
 
-async def test_consume_refresh_token_rejects_disabled_user(admin_user: User):
+async def test_consume_refresh_token_rejects_disabled_user(admin_user: User) -> None:
     token = oauth_handler.create_refresh_token(
         data={"sub": admin_user.username, "iss": "romm:oauth"},
         expires_delta=timedelta(minutes=5),
@@ -158,11 +163,11 @@ async def test_consume_refresh_token_rejects_disabled_user(admin_user: User):
     assert exc.value is UserDisabledException
 
 
-def test_protected_route():
+def test_protected_route() -> None:
     router = APIRouter()
 
     @protected_route(router.get, "/test")
-    def test_route(request: Request):
+    def test_route(request: Request) -> dict[str, str]:
         return {"test": "test"}
 
     req = Request({"type": "http", "method": "GET", "url": "/test"})
@@ -171,7 +176,7 @@ def test_protected_route():
 
 
 @pytest.fixture
-def clear_revocations():
+def clear_revocations() -> Iterator[None]:
     yield
     for key in sync_cache.scan_iter("oauth-revoked-before:*"):
         sync_cache.delete(key)
@@ -188,7 +193,7 @@ def _oauth_tokens(user: User) -> tuple[str, str]:
 
 
 @pytest.mark.usefixtures("clear_revocations")
-async def test_revoked_tokens_are_rejected(admin_user: User):
+async def test_revoked_tokens_are_rejected(admin_user: User) -> None:
     access, refresh = _oauth_tokens(admin_user)
 
     oauth_handler.revoke_user_tokens(admin_user.username)
@@ -202,7 +207,7 @@ async def test_revoked_tokens_are_rejected(admin_user: User):
 
 
 @pytest.mark.usefixtures("clear_revocations")
-async def test_tokens_issued_right_after_a_revocation_work(admin_user: User):
+async def test_tokens_issued_right_after_a_revocation_work(admin_user: User) -> None:
     oauth_handler.revoke_user_tokens(admin_user.username)
 
     access, refresh = _oauth_tokens(admin_user)
@@ -216,7 +221,7 @@ async def test_tokens_issued_right_after_a_revocation_work(admin_user: User):
 @pytest.mark.usefixtures("clear_revocations")
 async def test_a_revocation_leaves_other_users_tokens_alone(
     admin_user: User, editor_user: User
-):
+) -> None:
     access, refresh = _oauth_tokens(editor_user)
 
     oauth_handler.revoke_user_tokens(admin_user.username)
@@ -228,7 +233,7 @@ async def test_a_revocation_leaves_other_users_tokens_alone(
 
 
 @pytest.mark.usefixtures("clear_revocations")
-async def test_a_revocation_rejects_a_token_without_iat(admin_user: User):
+async def test_a_revocation_rejects_a_token_without_iat(admin_user: User) -> None:
     expire = int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp())
     token = jwt.encode(
         {"alg": ALGORITHM},

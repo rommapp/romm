@@ -19,7 +19,7 @@ def test_create_physical_rom_by_name(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -50,7 +50,7 @@ def test_physical_rom_content_is_not_downloadable(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     created = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -78,7 +78,7 @@ def test_create_physical_rom_by_upc_resolves_title(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -102,7 +102,7 @@ def test_create_physical_rom_unresolved_upc_returns_400(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -113,7 +113,7 @@ def test_create_physical_rom_unresolved_upc_returns_400(
 
 def test_create_physical_rom_requires_name_or_upc(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -124,7 +124,7 @@ def test_create_physical_rom_requires_name_or_upc(
 
 def test_create_physical_rom_unknown_platform_returns_404(
     client: TestClient, access_token: str
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),
@@ -141,7 +141,7 @@ def test_create_physical_rom_duplicate_name_returns_409(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     payload = {"platform_id": platform.id, "name": "Sonic"}
     first = client.post(
         "/api/roms/physical", headers=bearer(access_token), json=payload
@@ -166,7 +166,7 @@ def test_create_physical_rom_rolls_back_a_failed_enrichment(
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     """A failure after the initial insert must not strand a metadata-less row,
     which the unique index would then turn into a 409 on every retry."""
     payload = {"platform_id": platform.id, "name": "Sonic"}
@@ -196,7 +196,7 @@ def test_roms_listing_physical_filter(
     access_token: str,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     """`?physical=` is what the v2 gallery's physical filter sends."""
     create = client.post(
         "/api/roms/physical",
@@ -217,7 +217,7 @@ def test_roms_listing_physical_filter(
 
 def test_create_physical_rom_requires_write_scope(
     client: TestClient, viewer_access_token: str, platform: Platform
-):
+) -> None:
     response = client.post(
         "/api/roms/physical",
         headers=bearer(viewer_access_token),
@@ -235,7 +235,7 @@ def test_physical_rom_intermingles_in_listing(
     access_token: str,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     create = client.post(
         "/api/roms/physical",
         headers=bearer(access_token),

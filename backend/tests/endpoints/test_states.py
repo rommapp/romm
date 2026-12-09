@@ -1,12 +1,16 @@
 import hashlib
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import select
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_save, make_screenshot, make_state
@@ -36,8 +40,12 @@ from utils.validation import MAX_ROM_IDS_PER_QUERY
 
 @mock.patch("endpoints.states.fs_asset_handler.validate_path")
 def test_owner_downloads_own_state(
-    mock_validate_path, client, access_token: str, state: State, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    access_token: str,
+    state: State,
+    tmp_path: Path,
+) -> None:
     test_file = tmp_path / "test.state"
     test_file.write_bytes(b"STATE_DATA")
     mock_validate_path.return_value = test_file
@@ -50,8 +58,8 @@ def test_owner_downloads_own_state(
 
 
 def test_other_user_cannot_download_private_state(
-    client, viewer_access_token: str, state: State
-):
+    client: TestClient, viewer_access_token: str, state: State
+) -> None:
     response = client.get(
         f"/api/states/{state.id}/content", headers=bearer(viewer_access_token)
     )
@@ -60,8 +68,12 @@ def test_other_user_cannot_download_private_state(
 
 @mock.patch("endpoints.states.fs_asset_handler.validate_path")
 def test_other_user_downloads_public_state(
-    mock_validate_path, client, viewer_access_token: str, state: State, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    viewer_access_token: str,
+    state: State,
+    tmp_path: Path,
+) -> None:
     db_state_handler.update_state(state.id, {"is_public": True})
     test_file = tmp_path / "test.state"
     test_file.write_bytes(b"SHARED_STATE")
@@ -75,8 +87,12 @@ def test_other_user_downloads_public_state(
 
 
 def test_hidden_rom_masks_public_state_download(
-    client, viewer_access_token: str, viewer_user: User, state: State, rom: Rom
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    state: State,
+    rom: Rom,
+) -> None:
     # A public state on a ROM hidden from the caller must stay 404-masked;
     # sharing cannot override the hidden-resource boundary.
     db_state_handler.update_state(state.id, {"is_public": True})
@@ -89,8 +105,8 @@ def test_hidden_rom_masks_public_state_download(
 
 
 def test_another_users_detached_public_state_is_not_served(
-    client, viewer_access_token: str, state: State
-):
+    client: TestClient, viewer_access_token: str, state: State
+) -> None:
     db_state_handler.update_state(state.id, {"is_public": True, "rom_id": None})
 
     response = client.get(
@@ -100,12 +116,12 @@ def test_another_users_detached_public_state_is_not_served(
 
 
 def test_hidden_platform_masks_public_state_download(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     state: State,
     platform: Platform,
-):
+) -> None:
     # Hiding the parent platform cascades to its states as well.
     db_state_handler.update_state(state.id, {"is_public": True})
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
@@ -116,18 +132,18 @@ def test_hidden_platform_masks_public_state_download(
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_download_state_not_found(client, access_token: str):
+def test_download_state_not_found(client: TestClient, access_token: str) -> None:
     response = client.get("/api/states/99999/content", headers=bearer(access_token))
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 def test_sharing_state_syncs_thumbnail_visibility(
-    client,
+    client: TestClient,
     access_token: str,
     state: State,
     rom: Rom,
     admin_user: User,
-):
+) -> None:
     # Thumbnail whose filename stem matches the state (how State.screenshot links).
     thumb = make_screenshot(
         rom, admin_user, "test_state.png", file_size_bytes=1, is_public=False
@@ -157,8 +173,8 @@ def test_sharing_state_syncs_thumbnail_visibility(
     ids=["state-file", "screenshot-file"],
 )
 def test_add_state_rejects_oversized_uploads(
-    client, access_token: str, rom: Rom, files: dict[str, Any]
-):
+    client: TestClient, access_token: str, rom: Rom, files: dict[str, Any]
+) -> None:
     with mock.patch.object(uploads, "MAX_ASSET_UPLOAD_SIZE_BYTES", 32):
         response = client.post(
             f"/api/states?rom_id={rom.id}",
@@ -176,8 +192,12 @@ def test_add_state_rejects_oversized_uploads(
     "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_add_state_rejects_emulator_that_is_not_one_folder(
-    mock_write, client, access_token: str, rom: Rom, emulator: str
-):
+    mock_write: mock.AsyncMock,
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    emulator: str,
+) -> None:
     response = client.post(
         "/api/states",
         params={"rom_id": rom.id, "emulator": emulator},
@@ -189,7 +209,9 @@ def test_add_state_rejects_emulator_that_is_not_one_folder(
     mock_write.assert_not_awaited()
 
 
-def test_add_state_rejects_overlong_emulator(client, access_token: str, rom: Rom):
+def test_add_state_rejects_overlong_emulator(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     response = client.post(
         "/api/states",
         params={"rom_id": rom.id, "emulator": "e" * (EMULATOR_MAX_LENGTH + 1)},
@@ -205,13 +227,13 @@ def test_add_state_rejects_overlong_emulator(client, access_token: str, rom: Rom
 )
 @mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
 def test_hidden_rom_masks_state_upload(
-    _mock_scan,
-    mock_write,
-    client,
+    _mock_scan: mock.AsyncMock,
+    mock_write: mock.AsyncMock,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     rom: Rom,
-):
+) -> None:
     # Uploading onto a ROM hidden from the caller is 404-masked the same way
     # downloading from one is, and nothing reaches disk.
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -231,14 +253,14 @@ def test_hidden_rom_masks_state_upload(
 )
 @mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
 def test_hidden_platform_masks_state_upload(
-    _mock_scan,
-    mock_write,
-    client,
+    _mock_scan: mock.AsyncMock,
+    mock_write: mock.AsyncMock,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     # Hiding the parent platform cascades to uploads against its ROMs.
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
 
@@ -260,15 +282,15 @@ def test_hidden_platform_masks_state_upload(
 )
 @mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
 def test_reupload_updates_file_path_and_emulator(
-    mock_scan,
-    _mock_write,
-    mock_remove,
-    client,
+    mock_scan: mock.AsyncMock,
+    _mock_write: mock.AsyncMock,
+    mock_remove: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
     platform: Platform,
     admin_user: User,
-):
+) -> None:
     """Re-uploading the same filename under a different emulator must move the
     row's file_path/emulator to where the new bytes landed, so the row never
     serves the previous emulator's state."""
@@ -313,7 +335,7 @@ def test_reupload_updates_file_path_and_emulator(
 
 
 @contextmanager
-def _kiosk_mode():
+def _kiosk_mode() -> Iterator[None]:
     """Both call sites of the setting, as a real KIOSK_MODE=true deploy sees it."""
     with (
         mock.patch("handler.auth.hybrid_auth.KIOSK_MODE", True),
@@ -325,13 +347,13 @@ def _kiosk_mode():
 @mock.patch("handler.asset_store.scan_state")
 @mock.patch("handler.asset_store.fs_asset_handler.write_file")
 def test_kiosk_mode_lets_logged_in_user_upload_state(
-    mock_write_file,
-    mock_scan_state,
-    client,
+    mock_write_file: mock.MagicMock,
+    mock_scan_state: mock.MagicMock,
+    client: TestClient,
     viewer_access_token: str,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     mock_scan_state.return_value = State(
         file_name="game.state",
         file_name_no_tags="game",
@@ -353,7 +375,9 @@ def test_kiosk_mode_lets_logged_in_user_upload_state(
     assert response.json()["file_name"] == "game.state"
 
 
-def test_kiosk_mode_anonymous_visitor_cannot_upload_state(client, rom: Rom):
+def test_kiosk_mode_anonymous_visitor_cannot_upload_state(
+    client: TestClient, rom: Rom
+) -> None:
     with _kiosk_mode():
         response = client.post(
             f"/api/states?rom_id={rom.id}",
@@ -364,8 +388,8 @@ def test_kiosk_mode_anonymous_visitor_cannot_upload_state(client, rom: Rom):
 
 
 def test_state_list_detail_and_rom_detail_send_the_content_hash(
-    client, access_token: str, rom: Rom, state: State
-):
+    client: TestClient, access_token: str, rom: Rom, state: State
+) -> None:
     content_hash = "a" * 32
     db_state_handler.update_state(state.id, {"content_hash": content_hash})
 
@@ -385,8 +409,8 @@ def test_state_list_detail_and_rom_detail_send_the_content_hash(
 
 
 def test_uploaded_state_reports_its_content_hash(
-    client, access_token: str, rom: Rom, _isolated_assets_dir
-):
+    client: TestClient, access_token: str, rom: Rom, _isolated_assets_dir: Path
+) -> None:
     data = b"STATE BYTES"
 
     uploaded = client.post(
@@ -405,8 +429,13 @@ def test_uploaded_state_reports_its_content_hash(
 
 class TestRomIdsScope:
     def test_scopes_results_to_listed_roms(
-        self, client, access_token: str, rom: Rom, state: State, second_state: State
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        state: State,
+        second_state: State,
+    ) -> None:
         response = client.get(
             f"/api/states?rom_ids={rom.id}", headers=bearer(access_token)
         )
@@ -416,13 +445,13 @@ class TestRomIdsScope:
 
     def test_accepts_repeated_ids(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         second_rom: Rom,
         state: State,
         second_state: State,
-    ):
+    ) -> None:
         response = client.get(
             f"/api/states?rom_ids={rom.id}&rom_ids={second_rom.id}",
             headers=bearer(access_token),
@@ -432,8 +461,8 @@ class TestRomIdsScope:
         assert {item["id"] for item in response.json()} == {state.id, second_state.id}
 
     def test_tolerates_duplicates(
-        self, client, access_token: str, rom: Rom, state: State
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, state: State
+    ) -> None:
         response = client.get(
             f"/api/states?rom_ids={rom.id}&rom_ids={rom.id}",
             headers=bearer(access_token),
@@ -443,8 +472,8 @@ class TestRomIdsScope:
         assert [item["id"] for item in response.json()] == [state.id]
 
     def test_omitted_returns_all_states(
-        self, client, access_token: str, state: State, second_state: State
-    ):
+        self, client: TestClient, access_token: str, state: State, second_state: State
+    ) -> None:
         response = client.get("/api/states", headers=bearer(access_token))
 
         assert response.status_code == status.HTTP_200_OK
@@ -452,13 +481,13 @@ class TestRomIdsScope:
 
     def test_narrows_to_the_intersection_with_rom_id(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         second_rom: Rom,
         state: State,
         second_state: State,
-    ):
+    ) -> None:
         response = client.get(
             f"/api/states?rom_id={rom.id}&rom_ids={second_rom.id}",
             headers=bearer(access_token),
@@ -467,21 +496,27 @@ class TestRomIdsScope:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == []
 
-    def test_rejects_non_integer_ids(self, client, access_token: str):
+    def test_rejects_non_integer_ids(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/states?rom_ids=1&rom_ids=abc", headers=bearer(access_token)
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_rejects_non_positive_ids(self, client, access_token: str):
+    def test_rejects_non_positive_ids(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/states?rom_ids=1&rom_ids=0", headers=bearer(access_token)
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_rejects_scope_over_the_limit(self, client, access_token: str):
+    def test_rejects_scope_over_the_limit(
+        self, client: TestClient, access_token: str
+    ) -> None:
         rom_ids = "&".join(f"rom_ids={i}" for i in range(1, MAX_ROM_IDS_PER_QUERY + 2))
 
         response = client.get(f"/api/states?{rom_ids}", headers=bearer(access_token))
@@ -493,13 +528,13 @@ class TestRomIdsScope:
     "handler.asset_store.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
 )
 def test_delete_state_removes_file_and_screenshot(
-    mock_remove,
-    client,
+    mock_remove: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
     admin_user: User,
     state: State,
-):
+) -> None:
     make_screenshot(rom, admin_user, "test_state.png", file_size_bytes=3)
 
     response = client.post(
@@ -526,30 +561,30 @@ class TestStateDeleteThumbnail:
     """Deleting a state takes its thumbnail only when nothing else shows it."""
 
     @pytest.fixture
-    def screenshots_dir(self, _isolated_assets_dir, platform: Platform):
+    def screenshots_dir(self, _isolated_assets_dir: Path, platform: Platform) -> Path:
         path = _isolated_assets_dir / platform.slug / "screenshots"
         path.mkdir(parents=True)
         return path
 
     def _add_screenshot(
-        self, rom: Rom, user: User, file_name: str, **fields
+        self, rom: Rom, user: User, file_name: str, **fields: Any
     ) -> Screenshot:
         return make_screenshot(rom, user, file_name, file_size_bytes=3, **fields)
 
-    def _delete(self, client, token: str, state_id: int):
+    def _delete(self, client: TestClient, token: str, state_id: int) -> Response:
         return client.post(
             "/api/states/delete", json={"states": [state_id]}, headers=bearer(token)
         )
 
     def test_a_thumbnail_a_save_still_shows_stays(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
         state: State,
-        screenshots_dir,
-    ):
+        screenshots_dir: Path,
+    ) -> None:
         make_save(rom, admin_user, "test_state.srm", file_size_bytes=1)
         thumbnail = self._add_screenshot(rom, admin_user, "test_state.png")
         (screenshots_dir / "test_state.png").write_bytes(b"PNG")
@@ -562,13 +597,13 @@ class TestStateDeleteThumbnail:
 
     def test_a_gallery_screenshot_sharing_the_stem_stays(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
         state: State,
-        screenshots_dir,
-    ):
+        screenshots_dir: Path,
+    ) -> None:
         gallery = self._add_screenshot(
             rom, admin_user, "test_state.png", is_gallery=True
         )
@@ -582,13 +617,13 @@ class TestStateDeleteThumbnail:
 
     def test_a_file_another_row_spells_differently_stays(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
         state: State,
-        screenshots_dir,
-    ):
+        screenshots_dir: Path,
+    ) -> None:
         variant = self._add_screenshot(rom, admin_user, "Test_state.png")
         # Newer, so the state resolves it whether or not lookups ignore case.
         thumbnail = self._add_screenshot(rom, admin_user, "test_state.png")
@@ -609,8 +644,8 @@ class TestStateFavoritesAndLabels:
     """Owner-only annotations on a state: the star and the free-text labels."""
 
     def test_starring_and_unstarring_a_state_persists(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         response = client.put(
             f"/api/states/{state.id}/favorite",
             json={"is_favorite": True},
@@ -631,8 +666,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.is_favorite is False
 
     def test_setting_state_labels_persists(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         response = client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["100% run", "before the boss"]},
@@ -646,8 +681,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed.labels == ["100% run", "before the boss"]
 
     def test_setting_state_labels_replaces_the_previous_set(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["100% run", "seed 42"]},
@@ -674,8 +709,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == []
 
     def test_state_labels_are_trimmed_and_blanks_dropped(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         response = client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["  100% run  ", "   ", "", "seed 42"]},
@@ -688,8 +723,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["100% run", "seed 42"]
 
     def test_state_labels_are_deduplicated_case_insensitively(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         response = client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["Run", "run", "RUN", "Seed"]},
@@ -703,8 +738,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["Run", "Seed"]
 
     def test_overlong_state_label_is_rejected(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["seed 42"]},
@@ -723,8 +758,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["seed 42"]
 
     def test_too_many_state_labels_are_rejected(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["seed 42"]},
@@ -742,8 +777,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["seed 42"]
 
     def test_annotating_a_state_leaves_updated_at_untouched(
-        self, client, access_token: str, state: State
-    ):
+        self, client: TestClient, access_token: str, state: State
+    ) -> None:
         # Backdate the row: the column has second precision, so a stray touch
         # would otherwise be invisible within the same second.
         db_state_handler.update_state(
@@ -779,8 +814,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed.is_public is True
 
     def test_non_owner_cannot_star_a_state(
-        self, client, viewer_access_token: str, state: State
-    ):
+        self, client: TestClient, viewer_access_token: str, state: State
+    ) -> None:
         response = client.put(
             f"/api/states/{state.id}/favorite",
             json={"is_favorite": True},
@@ -792,8 +827,12 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.is_favorite is False
 
     def test_non_owner_cannot_label_a_state(
-        self, client, access_token: str, viewer_access_token: str, state: State
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        viewer_access_token: str,
+        state: State,
+    ) -> None:
         client.put(
             f"/api/states/{state.id}/labels",
             json={"labels": ["mine"]},
@@ -811,8 +850,8 @@ class TestStateFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["mine"]
 
     def test_starring_a_missing_state_returns_not_found(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.put(
             "/api/states/99999/favorite",
             json={"is_favorite": True},
@@ -821,8 +860,8 @@ class TestStateFavoritesAndLabels:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_labelling_a_missing_state_returns_not_found(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.put(
             "/api/states/99999/labels",
             json={"labels": ["ghost"]},
@@ -832,7 +871,7 @@ class TestStateFavoritesAndLabels:
 
 
 @contextmanager
-def _exact_screenshot_names():
+def _exact_screenshot_names() -> Iterator[None]:
     """Resolve screenshots by exact name, as PostgreSQL compares them."""
 
     def lookup(
@@ -842,7 +881,7 @@ def _exact_screenshot_names():
         file_name: str,
         file_name_no_ext=None,
         session=None,
-    ):
+    ) -> Screenshot | None:
         names = {n for n in (file_name, file_name_no_ext) if n}
         with sync_session() as db:
             rows = db.scalars(
@@ -863,14 +902,16 @@ class TestStateRename:
     """Renaming a state moves its file and keeps its screenshot bound."""
 
     @pytest.fixture
-    def state_file(self, _isolated_assets_dir, state: State):
+    def state_file(self, _isolated_assets_dir: Path, state: State) -> Path:
         path = _isolated_assets_dir / state.full_path
         path.parent.mkdir(parents=True)
         path.write_bytes(b"STATE_DATA")
         return path
 
     @pytest.fixture
-    def thumbnail(self, _isolated_assets_dir, rom: Rom, admin_user: User):
+    def thumbnail(
+        self, _isolated_assets_dir: Path, rom: Rom, admin_user: User
+    ) -> Screenshot:
         screenshot = make_screenshot(
             rom, admin_user, "test_state.png", file_size_bytes=3
         )
@@ -884,7 +925,9 @@ class TestStateRename:
         # Same stem as the state, so both resolve `test_state.png`.
         return make_save(rom, admin_user, "test_state.srm", file_size_bytes=1)
 
-    def _rename(self, client, token: str, state_id: int, file_name: str):
+    def _rename(
+        self, client: TestClient, token: str, state_id: int, file_name: str
+    ) -> Response:
         return client.put(
             f"/api/states/{state_id}/file-name",
             json={"file_name": file_name},
@@ -892,8 +935,13 @@ class TestStateRename:
         )
 
     def test_renaming_moves_the_file_and_its_screenshot(
-        self, client, access_token: str, state: State, state_file, thumbnail
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        state: State,
+        state_file: Path,
+        thumbnail: Screenshot,
+    ) -> None:
         response = self._rename(client, access_token, state.id, "Before boss.state")
 
         assert response.status_code == status.HTTP_200_OK
@@ -913,8 +961,8 @@ class TestStateRename:
         assert renamed is not None and renamed.file_name_no_ext == "Before boss"
 
     def test_renaming_leaves_updated_at_untouched(
-        self, client, access_token: str, state: State, state_file
-    ):
+        self, client: TestClient, access_token: str, state: State, state_file: Path
+    ) -> None:
         db_state_handler.update_state(
             state.id, {"updated_at": datetime(2020, 1, 1, tzinfo=timezone.utc)}
         )
@@ -929,8 +977,8 @@ class TestStateRename:
         assert refreshed.updated_at == before.updated_at
 
     def test_name_is_sanitized(
-        self, client, access_token: str, state: State, state_file
-    ):
+        self, client: TestClient, access_token: str, state: State, state_file: Path
+    ) -> None:
         response = self._rename(
             client, access_token, state.id, "../boss: phase 2.state"
         )
@@ -941,14 +989,14 @@ class TestStateRename:
 
     def test_name_another_state_holds_is_a_conflict(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         state: State,
-        state_file,
-    ):
+        state_file: Path,
+    ) -> None:
         # A different emulator's folder, so only the row makes the name taken.
         make_state(
             rom,
@@ -968,12 +1016,12 @@ class TestStateRename:
 
     def test_name_binding_another_screenshot_is_a_conflict(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
+        state_file: Path,
         screenshot: Screenshot,
-    ):
+    ) -> None:
         # Taking the stem would show that screenshot, and delete it with the state.
         response = self._rename(client, access_token, state.id, "test_screenshot.state")
 
@@ -981,8 +1029,13 @@ class TestStateRename:
         assert state_file.exists()
 
     def test_gallery_screenshot_sharing_the_stem_stays_put(
-        self, client, access_token: str, state: State, state_file, thumbnail
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        state: State,
+        state_file: Path,
+        thumbnail: Screenshot,
+    ) -> None:
         db_screenshot_handler.update_screenshot(thumbnail.id, {"is_gallery": True})
 
         response = self._rename(client, access_token, state.id, "renamed.state")
@@ -993,8 +1046,12 @@ class TestStateRename:
         assert gallery is not None and gallery.file_name == "test_state.png"
 
     def test_file_missing_from_disk_returns_not_found(
-        self, client, access_token: str, state: State, _isolated_assets_dir
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        state: State,
+        _isolated_assets_dir: Path,
+    ) -> None:
         response = self._rename(client, access_token, state.id, "renamed.state")
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -1002,8 +1059,13 @@ class TestStateRename:
         assert refreshed is not None and refreshed.file_name == "test_state.state"
 
     def test_name_with_nothing_before_the_extension_is_rejected(
-        self, client, access_token: str, state: State, state_file, thumbnail
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        state: State,
+        state_file: Path,
+        thumbnail: Screenshot,
+    ) -> None:
         response = self._rename(client, access_token, state.id, ".state")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -1012,8 +1074,8 @@ class TestStateRename:
         assert kept is not None and kept.file_name == "test_state.png"
 
     def test_blank_name_is_rejected(
-        self, client, access_token: str, state: State, state_file
-    ):
+        self, client: TestClient, access_token: str, state: State, state_file: Path
+    ) -> None:
         response = self._rename(client, access_token, state.id, "   ")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -1021,13 +1083,13 @@ class TestStateRename:
 
     def test_a_thumbnail_shared_with_a_save_is_copied_not_moved(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         response = self._rename(client, access_token, state.id, "renamed.state")
 
         assert response.status_code == status.HTTP_200_OK
@@ -1040,13 +1102,13 @@ class TestStateRename:
 
     def test_a_shared_thumbnail_stays_when_the_stem_does(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         response = self._rename(client, access_token, state.id, "test_state.st2")
 
         assert response.status_code == status.HTTP_200_OK
@@ -1056,13 +1118,13 @@ class TestStateRename:
 
     def test_a_case_only_rename_keeps_a_preview(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         response = self._rename(client, access_token, state.id, "Test_state.state")
 
         assert response.status_code == status.HTTP_200_OK
@@ -1075,13 +1137,13 @@ class TestStateRename:
 
     def test_a_case_only_rename_copies_a_shared_thumbnail_for_exact_lookups(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         with _exact_screenshot_names():
             response = self._rename(client, access_token, state.id, "Test_state.state")
 
@@ -1094,13 +1156,13 @@ class TestStateRename:
 
     def test_a_folding_filesystem_gives_the_shared_file_a_second_row(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         screenshots_dir = state_file.parents[2] / "screenshots"
         # A second link stands in for a case-insensitive filesystem's alias.
         os.link(screenshots_dir / "test_state.png", screenshots_dir / "Test_state.png")
@@ -1119,13 +1181,13 @@ class TestStateRename:
 
     def test_a_failed_row_update_leaves_a_folded_shared_file(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         state: State,
-        state_file,
-        thumbnail,
+        state_file: Path,
+        thumbnail: Screenshot,
         shared_save: Save,
-    ):
+    ) -> None:
         screenshots_dir = state_file.parents[2] / "screenshots"
         os.link(screenshots_dir / "test_state.png", screenshots_dir / "Test_state.png")
 
@@ -1145,8 +1207,13 @@ class TestStateRename:
         assert (screenshots_dir / "test_state.png").read_bytes() == b"PNG"
 
     def test_a_failed_row_update_puts_the_files_back(
-        self, client, access_token: str, state: State, state_file, thumbnail
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        state: State,
+        state_file: Path,
+        thumbnail: Screenshot,
+    ) -> None:
         with (
             mock.patch(
                 "handler.asset_store.db_state_handler.update_state",
@@ -1166,8 +1233,12 @@ class TestStateRename:
         assert kept is not None and kept.file_name == "test_state.png"
 
     def test_non_owner_cannot_rename_a_state(
-        self, client, viewer_access_token: str, state: State, state_file
-    ):
+        self,
+        client: TestClient,
+        viewer_access_token: str,
+        state: State,
+        state_file: Path,
+    ) -> None:
         db_state_handler.update_state(state.id, {"is_public": True})
 
         response = self._rename(client, viewer_access_token, state.id, "mine.state")
@@ -1176,7 +1247,9 @@ class TestStateRename:
         assert state_file.exists()
 
 
-def test_upload_state_over_255_bytes_rejected(client, access_token: str, rom: Rom):
+def test_upload_state_over_255_bytes_rejected(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     response = client.post(
         "/api/states",
         params={"rom_id": rom.id, "emulator": "retroarch"},
@@ -1192,8 +1265,8 @@ def test_upload_state_over_255_bytes_rejected(client, access_token: str, rom: Ro
     "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_add_state_rejects_a_screenshot_name_over_255_bytes_before_storing(
-    mock_write, client, access_token: str, rom: Rom
-):
+    mock_write: mock.AsyncMock, client: TestClient, access_token: str, rom: Rom
+) -> None:
     response = client.post(
         "/api/states",
         params={"rom_id": rom.id},
@@ -1213,8 +1286,8 @@ def test_add_state_rejects_a_screenshot_name_over_255_bytes_before_storing(
     "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_update_state_rejects_a_screenshot_name_over_255_bytes_before_writing(
-    mock_write, client, access_token: str, state: State
-):
+    mock_write: mock.AsyncMock, client: TestClient, access_token: str, state: State
+) -> None:
     response = client.put(
         f"/api/states/{state.id}",
         files={
@@ -1235,8 +1308,13 @@ def test_update_state_rejects_a_screenshot_name_over_255_bytes_before_writing(
 )
 @mock.patch("endpoints.states.fs_asset_handler.write_file", new_callable=mock.AsyncMock)
 def test_update_state_records_the_new_bytes_hash(
-    _mock_write, _mock_hash, client, access_token: str, admin_user, state: State
-):
+    _mock_write: mock.AsyncMock,
+    _mock_hash: mock.AsyncMock,
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    state: State,
+) -> None:
     response = client.put(
         f"/api/states/{state.id}",
         files={"stateFile": (state.file_name, b"STATE!", "application/octet-stream")},
@@ -1262,14 +1340,14 @@ class TestStateOriginDevice:
     @mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
     def test_upload_records_the_device(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         device: Device,
-    ):
+    ) -> None:
         mock_scan.return_value = State(
             file_name="game.state",
             file_name_no_tags="game",
@@ -1289,8 +1367,8 @@ class TestStateOriginDevice:
         assert response.json()["origin_device_id"] == device.id
 
     def test_upload_naming_another_users_device_is_refused(
-        self, client, access_token: str, rom: Rom, editor_user: User
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, editor_user: User
+    ) -> None:
         other = db_device_handler.add_device(
             Device(id="someone-elses", user_id=editor_user.id, name="Theirs")
         )
@@ -1314,14 +1392,14 @@ class TestStateOriginDevice:
     )
     def test_new_content_takes_the_writers_device(
         self,
-        _mock_write,
-        _mock_hash,
-        client,
+        _mock_write: mock.AsyncMock,
+        _mock_hash: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         state: State,
         device: Device,
         names_device: bool,
-    ):
+    ) -> None:
         db_state_handler.update_state(state.id, {"origin_device_id": device.id})
         query = f"?device_id={device.id}" if names_device else ""
 

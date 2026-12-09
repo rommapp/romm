@@ -5,13 +5,13 @@ from fastapi.testclient import TestClient
 from tests.factories import make_save, make_screenshot, make_state
 
 from handler.database import db_deleted_asset_handler
-from models.assets import Save
+from models.assets import Save, State
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
 
 
-def test_delete_saves(client, access_token, save):
+def test_delete_saves(client: TestClient, access_token: str, save: Save) -> None:
     response = client.post(
         "/api/saves/delete",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -32,8 +32,8 @@ def test_delete_saves(client, access_token, save):
 
 
 def test_delete_saves_hashes_a_save_that_never_recorded_one(
-    client, access_token, save: Save
-):
+    client: TestClient, access_token: str, save: Save
+) -> None:
     assert save.content_hash is None
 
     with mock.patch(
@@ -54,7 +54,7 @@ def test_delete_saves_hashes_a_save_that_never_recorded_one(
     assert record.content_hashes == ["deadbeef"]
 
 
-def test_delete_states(client, access_token, state):
+def test_delete_states(client: TestClient, access_token: str, state: State) -> None:
     response = client.post(
         "/api/states/delete",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -72,7 +72,7 @@ def test_get_states_prefers_exact_matching_screenshot_filename(
     rom: Rom,
     platform: Platform,
     admin_user: User,
-):
+) -> None:
     state_1 = make_state(
         rom,
         admin_user,
@@ -120,7 +120,7 @@ def test_get_states_screenshot_match_is_scoped_by_user(
     platform: Platform,
     admin_user: User,
     editor_user: User,
-):
+) -> None:
     state = make_state(
         rom,
         admin_user,
@@ -147,7 +147,7 @@ def test_get_saves_prefers_exact_matching_screenshot_filename(
     rom: Rom,
     platform: Platform,
     admin_user: User,
-):
+) -> None:
     save_1 = make_save(
         rom,
         admin_user,

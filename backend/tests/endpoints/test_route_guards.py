@@ -16,7 +16,10 @@ from tests.auth_helpers import hide, user_headers
 from decorators.auth import oauth2_password_bearer
 from handler.database import db_user_handler
 from handler.database.base_handler import sync_session
+from models.firmware import Firmware
 from models.permission import HiddenEntity, PermEntity
+from models.rom import Rom, RomFile
+from models.user import User
 
 # Handlers that answer callers without protected_route; each checks the caller itself.
 PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
@@ -85,7 +88,7 @@ def _is_protected(route: APIRoute) -> bool:
     return declared and bool(getattr(route.endpoint, "required_scopes", None))
 
 
-def test_every_api_route_requires_auth_or_is_listed_public():
+def test_every_api_route_requires_auth_or_is_listed_public() -> None:
     unguarded = sorted(
         f"{','.join(sorted(route.methods or ()))} {path} -> {_handler_name(route)}"
         for path, route in _api_routes()
@@ -194,8 +197,12 @@ def _unhide_all(user_id: int) -> None:
 
 
 def test_every_entity_route_answers_a_hidden_id_like_a_missing_one(
-    client, editor_user, rom, rom_file, firmware
-):
+    client: TestClient,
+    editor_user: User,
+    rom: Rom,
+    rom_file: RomFile,
+    firmware: Firmware,
+) -> None:
     """A hidden rom, platform or firmware is indistinguishable from one that doesn't exist."""
     headers = user_headers(editor_user)
     rom_ids = dict.fromkeys(_ROM_SEGMENTS, rom.id)

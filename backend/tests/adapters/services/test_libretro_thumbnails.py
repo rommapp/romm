@@ -64,7 +64,9 @@ async def fetch_with(
 
 
 @pytest.mark.asyncio
-async def test_fetch_listing_caches_parsed_filenames(service):
+async def test_fetch_listing_caches_parsed_filenames(
+    service: LibretroThumbnailsService,
+) -> None:
     system_name = "Test - Success"
     session = mock_session_returning(LISTING_BODY)
 
@@ -80,7 +82,9 @@ async def test_fetch_listing_caches_parsed_filenames(service):
 
 
 @pytest.mark.asyncio
-async def test_fetch_listing_caches_miss_on_404(service):
+async def test_fetch_listing_caches_miss_on_404(
+    service: LibretroThumbnailsService,
+) -> None:
     """A missing directory is stable, so the empty result should be cached."""
     system_name = "Test - Missing"
     session = mock_session_raising(status_error(404))
@@ -95,7 +99,9 @@ async def test_fetch_listing_caches_miss_on_404(service):
 
 
 @pytest.mark.asyncio
-async def test_fetch_listing_serves_cached_miss_without_a_request(service):
+async def test_fetch_listing_serves_cached_miss_without_a_request(
+    service: LibretroThumbnailsService,
+) -> None:
     """The second lookup for a missing directory must not hit the network."""
     system_name = "Test - Missing Repeat"
     first_session = mock_session_raising(status_error(404))
@@ -108,7 +114,9 @@ async def test_fetch_listing_serves_cached_miss_without_a_request(service):
 
 
 @pytest.mark.asyncio
-async def test_fetch_listing_caches_miss_on_410(service):
+async def test_fetch_listing_caches_miss_on_410(
+    service: LibretroThumbnailsService,
+) -> None:
     system_name = "Test - Gone"
     session = mock_session_raising(status_error(410))
 
@@ -122,7 +130,9 @@ async def test_fetch_listing_caches_miss_on_410(service):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [403, 408, 429, 503])
-async def test_fetch_listing_does_not_cache_retryable_errors(service, status):
+async def test_fetch_listing_does_not_cache_retryable_errors(
+    service: LibretroThumbnailsService, status: int
+) -> None:
     """A directory that exists must not be masked by a transient failure."""
     system_name = f"Test - Retryable {status}"
     session = mock_session_raising(status_error(status))
@@ -134,7 +144,9 @@ async def test_fetch_listing_does_not_cache_retryable_errors(service, status):
 
 
 @pytest.mark.asyncio
-async def test_fetch_listing_does_not_cache_connection_errors(service):
+async def test_fetch_listing_does_not_cache_connection_errors(
+    service: LibretroThumbnailsService,
+) -> None:
     system_name = "Test - Connection Error"
     session = mock_session_raising(httpx2.ConnectError("nope"))
 
@@ -183,7 +195,7 @@ async def libretro_server(
 class TestAgainstAServer:
     async def test_reads_the_listing_and_asks_for_it_once(
         self, libretro_server: tuple[LibretroServer, LibretroThumbnailsService]
-    ):
+    ) -> None:
         fake, service = libretro_server
         fake.replies = [
             (
@@ -210,7 +222,7 @@ class TestAgainstAServer:
 
     async def test_a_corrupt_cached_listing_is_fetched_again(
         self, libretro_server: tuple[LibretroServer, LibretroThumbnailsService]
-    ):
+    ) -> None:
         fake, service = libretro_server
         key = service._cache_key("Test - Corrupt", LibretroArtType.BOX_ART)
         await async_cache.set(key, "{not json")
@@ -222,7 +234,7 @@ class TestAgainstAServer:
 
     async def test_a_timed_out_listing_is_empty_and_not_cached(
         self, libretro_server: tuple[LibretroServer, LibretroThumbnailsService]
-    ):
+    ) -> None:
         fake, service = libretro_server
         fake.replies = [5.0]
 
@@ -241,7 +253,7 @@ class TestAgainstAServer:
         libretro_server: tuple[LibretroServer, LibretroThumbnailsService],
         reply: tuple[int, str] | float,
         reachable: bool,
-    ):
+    ) -> None:
         fake, service = libretro_server
         fake.replies = [reply]
 
@@ -255,7 +267,7 @@ class TestAgainstAServer:
         libretro_server: tuple[LibretroServer, LibretroThumbnailsService],
         target: tuple[int, str],
         reachable: bool,
-    ):
+    ) -> None:
         fake, service = libretro_server
         fake.replies = [
             httpx2.Response(301, headers={"Location": f"{SCRIPTED_ORIGIN}/moved/"}),
@@ -266,7 +278,7 @@ class TestAgainstAServer:
         assert [r.url.path for r in fake.requests] == ["/", "/moved/"]
         assert {r.method for r in fake.requests} == {"HEAD"}
 
-    async def test_an_unreachable_server_is_not_reachable(self):
+    async def test_an_unreachable_server_is_not_reachable(self) -> None:
         service = LibretroThumbnailsService(base_url="http://127.0.0.1:9")
         async with httpx2.AsyncClient() as client:
             async with set_context_var(ctx_httpx_client, client):

@@ -23,7 +23,7 @@ class TestSonySerialFilenames:
     """Tests for Sony serial resolution in get_rom."""
 
     @pytest.mark.asyncio
-    async def test_serial_at_filename_start_resolves_title(self):
+    async def test_serial_at_filename_start_resolves_title(self) -> None:
         """A serial in the first two characters of the filename must still hit
         the serial index. Regression: re.IGNORECASE was passed as the ``pos``
         argument of ``Pattern.search()``, skipping the first two characters,
@@ -58,7 +58,7 @@ class TestSearchTermEncoding:
     """Tests that search terms are passed to the service layer unencoded."""
 
     @pytest.mark.asyncio
-    async def test_search_rom_does_not_pre_encode_special_characters(self):
+    async def test_search_rom_does_not_pre_encode_special_characters(self) -> None:
         """The service layer URL-encodes the title exactly once via
         ``with_query``. Regression: the handler pre-quoted the term, so titles
         containing "&", "+" or "'" were double-encoded ("&" -> "%2526") and
@@ -82,7 +82,7 @@ class TestSearchTermEncoding:
         assert "%" not in title
 
     @pytest.mark.asyncio
-    async def test_get_matched_roms_by_name_does_not_pre_encode(self):
+    async def test_get_matched_roms_by_name_does_not_pre_encode(self) -> None:
         """Same double-encoding regression for the manual-search path."""
         handler = MobyGamesHandler()
 
@@ -193,7 +193,7 @@ class TestHeartbeat:
         monkeypatch: pytest.MonkeyPatch,
         reply: object,
         healthy: bool,
-    ):
+    ) -> None:
         handler, _ = moby
         call = AsyncMock(
             side_effect=reply if isinstance(reply, Exception) else None,
@@ -205,7 +205,7 @@ class TestHeartbeat:
 
     async def test_without_a_key_nothing_is_asked(
         self, moby: tuple[MobyGamesHandler, AsyncMock], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, list_games = moby
         monkeypatch.setattr(moby_handler, "MOBYGAMES_API_KEY", "")
         groups = AsyncMock()
@@ -227,10 +227,10 @@ class TestHelpers:
         ("fs_name", "moby_id"),
         [("Game (moby-123).sfc", 123), ("Game (MOBY-9).sfc", 9), ("Game.sfc", None)],
     )
-    def test_reads_the_moby_id_tag(self, fs_name: str, moby_id: int | None):
+    def test_reads_the_moby_id_tag(self, fs_name: str, moby_id: int | None) -> None:
         assert MobyGamesHandler.extract_mobygames_id_from_filename(fs_name) == moby_id
 
-    def test_a_supported_platform_has_its_moby_id(self):
+    def test_a_supported_platform_has_its_moby_id(self) -> None:
         assert MobyGamesHandler().get_platform("snes") == {
             "moby_id": 15,
             "slug": "snes",
@@ -238,13 +238,13 @@ class TestHelpers:
             "name": "SNES",
         }
 
-    def test_an_unknown_platform_has_none(self):
+    def test_an_unknown_platform_has_none(self) -> None:
         assert MobyGamesHandler().get_platform("not-a-platform") == {
             "moby_id": None,
             "slug": "not-a-platform",
         }
 
-    def test_metadata_carries_score_genres_titles_and_platforms(self):
+    def test_metadata_carries_score_genres_titles_and_platforms(self) -> None:
         metadata = moby_handler.extract_metadata_from_moby_rom(_game(1, "Zelda"))
 
         assert metadata == {
@@ -254,7 +254,7 @@ class TestHelpers:
             "platforms": [{"moby_id": 15, "name": "SNES"}],
         }
 
-    def test_a_game_without_a_score_has_none(self):
+    def test_a_game_without_a_score_has_none(self) -> None:
         unscored: MobyGame = {**_game(1, "Zelda"), "moby_score": None}
 
         metadata = moby_handler.extract_metadata_from_moby_rom(unscored)
@@ -265,7 +265,7 @@ class TestHelpers:
 class TestGetRom:
     async def test_a_title_match_returns_the_game(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["zelda"] = [_game(2, "Zelda")]
 
@@ -291,7 +291,7 @@ class TestGetRom:
 
     async def test_the_html_description_becomes_plain_text(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["zelda"] = [
             {
@@ -308,7 +308,7 @@ class TestGetRom:
 
     async def test_empty_fields_are_left_out(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Zelda"] = [
             {
@@ -325,7 +325,7 @@ class TestGetRom:
 
     async def test_of_games_sharing_a_title_the_oldest_wins(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Zelda"] = [_game(9, "Zelda"), _game(4, "Zelda")]
 
@@ -335,7 +335,7 @@ class TestGetRom:
 
     async def test_a_subtitle_is_searched_alone_when_the_full_title_misses(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Link's Awakening"] = [_game(5, "Link's Awakening")]
 
@@ -353,7 +353,7 @@ class TestGetRom:
 
     async def test_a_loose_match_is_no_match(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Zelda"] = [_game(2, "Something Else Entirely")]
 
@@ -363,7 +363,7 @@ class TestGetRom:
 
     async def test_a_platform_mobygames_lacks_is_skipped(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
 
         assert await handler.get_rom(Rom(fs_name="a.sfc"), "a.sfc", 0) == {
@@ -374,7 +374,7 @@ class TestGetRom:
 
     async def test_a_filename_tag_is_looked_up_by_id(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_id[7] = [_game(7, "Tagged")]
 
@@ -387,7 +387,7 @@ class TestGetRom:
 
     async def test_an_unknown_filename_tag_falls_back_to_the_title(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Zelda"] = [_game(2, "Zelda")]
 
@@ -399,7 +399,7 @@ class TestGetRom:
 
     async def test_an_arcade_set_is_searched_by_its_mame_title(
         self, moby: tuple[MobyGamesHandler, AsyncMock], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, list_games = moby
         monkeypatch.setattr(
             handler, "_mame_format", AsyncMock(return_value="Street Fighter II")
@@ -412,7 +412,7 @@ class TestGetRom:
 
     async def test_an_unmatched_arcade_set_keeps_its_mame_title(
         self, moby: tuple[MobyGamesHandler, AsyncMock], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, _ = moby
         monkeypatch.setattr(
             handler, "_mame_format", AsyncMock(return_value="Street Fighter II")
@@ -425,7 +425,7 @@ class TestGetRom:
 
     async def test_a_ps2_opl_name_is_searched_by_its_title(
         self, moby: tuple[MobyGamesHandler, AsyncMock], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, _ = moby
         opl = AsyncMock(return_value="Okami")
         monkeypatch.setattr(handler, "_ps2_opl_format", opl)
@@ -448,7 +448,7 @@ class TestGetRom:
         monkeypatch: pytest.MonkeyPatch,
         platform: int,
         formatter: str,
-    ):
+    ) -> None:
         handler, _ = moby
         monkeypatch.setattr(handler, formatter, AsyncMock(return_value="Okami"))
 
@@ -472,7 +472,7 @@ class TestGetRom:
         monkeypatch: pytest.MonkeyPatch,
         fs_name: str,
         formatter: str,
-    ):
+    ) -> None:
         handler, _ = moby
         entry = {
             "name": "Odyssey",
@@ -499,7 +499,9 @@ class TestGetRom:
 
 
 class TestLookupsById:
-    async def test_returns_the_game(self, moby: tuple[MobyGamesHandler, AsyncMock]):
+    async def test_returns_the_game(
+        self, moby: tuple[MobyGamesHandler, AsyncMock]
+    ) -> None:
         handler, list_games = moby
         list_games.by_id[7] = [_game(7, "Zelda")]
 
@@ -511,7 +513,7 @@ class TestLookupsById:
 
     async def test_an_unknown_id_is_no_match(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, _ = moby
 
         assert await handler.get_rom_by_id(7) == {"moby_id": None}
@@ -521,7 +523,7 @@ class TestLookupsById:
 class TestMatchedRomsByName:
     async def test_lists_every_game_found(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
         list_games.by_title["Zelda"] = [_game(2, "Zelda"), _game(3, "Zelda II")]
 
@@ -534,7 +536,7 @@ class TestMatchedRomsByName:
 
     async def test_without_a_platform_nothing_is_searched(
         self, moby: tuple[MobyGamesHandler, AsyncMock]
-    ):
+    ) -> None:
         handler, list_games = moby
 
         assert await handler.get_matched_roms_by_name("Zelda", None) == []

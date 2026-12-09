@@ -1,4 +1,5 @@
 import pytest
+from pytest_mock import MockerFixture
 
 from config.config_manager import config_manager as cm
 from models.assets import Save
@@ -21,7 +22,9 @@ from models.rom import Rom, compute_name_sort_key
         ),
     ],
 )
-def test_compute_file_name_parts(file_name, no_tags, no_ext, extension):
+def test_compute_file_name_parts(
+    file_name: str, no_tags: str, no_ext: str, extension: str
+) -> None:
     parts = compute_file_name_parts(file_name)
 
     assert parts.no_tags == no_tags
@@ -58,7 +61,7 @@ def test_compute_file_name_parts(file_name, no_tags, no_ext, extension):
         ),
     ],
 )
-def test_compute_title_file_names(file_name, title_file_names):
+def test_compute_title_file_names(file_name: str, title_file_names) -> None:
     assert compute_title_file_names(file_name) == title_file_names
 
 
@@ -73,18 +76,20 @@ def test_compute_title_file_names(file_name, title_file_names):
         (None, ""),
     ],
 )
-def test_compute_name_sort_key(name, expected):
+def test_compute_name_sort_key(name: str | None, expected: str) -> None:
     assert compute_name_sort_key(name) == expected
 
 
-def test_compute_name_sort_key_drops_the_configured_articles(mocker):
+def test_compute_name_sort_key_drops_the_configured_articles(
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(cm.config, "SORT_ARTICLES", ["der", "die", "das"])
 
     assert compute_name_sort_key("Die Siedler") == "siedler"
     assert compute_name_sort_key("The Legend of Zelda") == "the legend of zelda"
 
 
-def test_a_custom_sort_key_keeps_its_leading_article():
+def test_a_custom_sort_key_keeps_its_leading_article() -> None:
     assert compute_name_sort_key("The Legend", articles=()) == "the legend"
 
     rom = Rom(name="The Legend of Zelda", name_sort_key="The Legend")
@@ -92,7 +97,7 @@ def test_a_custom_sort_key_keeps_its_leading_article():
     assert rom.name_sort_key == "the legend"
 
 
-def test_rom_validator_derives_fs_name_parts_on_construction():
+def test_rom_validator_derives_fs_name_parts_on_construction() -> None:
     rom = Rom(fs_name="The Legend of Zelda (USA) (Rev 1).z64")
 
     assert rom.fs_name_no_tags == "The Legend of Zelda"
@@ -103,7 +108,7 @@ def test_rom_validator_derives_fs_name_parts_on_construction():
     assert rom.name_sort_key is None
 
 
-def test_rom_validator_resyncs_on_mutation():
+def test_rom_validator_resyncs_on_mutation() -> None:
     rom = Rom(fs_name="old.zip", name="The Old Game")
     assert rom.name_sort_key == "old game"
 
@@ -115,7 +120,7 @@ def test_rom_validator_resyncs_on_mutation():
     assert rom.name_sort_key == "new game 000000000002"
 
 
-def test_asset_validator_derives_file_name_parts():
+def test_asset_validator_derives_file_name_parts() -> None:
     # Defined on the abstract BaseAsset, inherited by every asset subclass.
     save = Save(file_name="Sonic [!] (proto).srm")
 
@@ -124,7 +129,7 @@ def test_asset_validator_derives_file_name_parts():
     assert save.file_extension == "srm"
 
 
-def test_firmware_validator_derives_file_name_parts():
+def test_firmware_validator_derives_file_name_parts() -> None:
     firmware = Firmware(file_name="bios (world).bin")
 
     assert firmware.file_name_no_tags == "bios"

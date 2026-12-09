@@ -24,7 +24,7 @@ from models.device import Device
 from models.user import User
 
 
-def test_verify_password():
+def test_verify_password() -> None:
     assert auth_handler.verify_password(
         "password", auth_handler.get_password_hash("password")
     )
@@ -39,7 +39,7 @@ def test_verify_password():
     assert not auth_handler.verify_password("password", None)
 
 
-def test_verify_password_long_secret():
+def test_verify_password_long_secret() -> None:
     long_password = "x" * 100
     assert auth_handler.verify_password(
         long_password, auth_handler.get_password_hash(long_password)
@@ -59,13 +59,13 @@ def test_verify_password_long_secret():
         ),
     ],
 )
-def test_verify_password_passlib_hash(password: str, legacy_hash: str):
+def test_verify_password_passlib_hash(password: str, legacy_hash: str) -> None:
     """Hashes stored by passlib 1.7 with bcrypt 4 keep verifying."""
     assert auth_handler.verify_password(password, legacy_hash)
     assert not auth_handler.verify_password("wrong", legacy_hash)
 
 
-def test_authenticate_user(admin_user: User):
+def test_authenticate_user(admin_user: User) -> None:
     current_user = auth_handler.authenticate_user("test_admin", "test_admin_password")
 
     assert current_user
@@ -78,7 +78,7 @@ def _assert_ran_real_bcrypt_check(checkpw: MagicMock) -> None:
     assert bcrypt.checkpw(b"probe", hashed) is False
 
 
-def test_authenticate_user_unknown_username_runs_bcrypt():
+def test_authenticate_user_unknown_username_runs_bcrypt() -> None:
     with patch.object(bcrypt, "checkpw", wraps=bcrypt.checkpw) as checkpw:
         assert auth_handler.authenticate_user("no_such_user", "password") is None
 
@@ -90,7 +90,7 @@ def test_authenticate_user_unknown_username_runs_bcrypt():
 )
 def test_authenticate_user_unusable_hash_runs_bcrypt(
     admin_user: User, stored_hash: str | None
-):
+) -> None:
     db_user_handler.update_user(admin_user.id, {"hashed_password": stored_hash})
 
     with patch.object(bcrypt, "checkpw", wraps=bcrypt.checkpw) as checkpw:
@@ -99,13 +99,13 @@ def test_authenticate_user_unusable_hash_runs_bcrypt(
     _assert_ran_real_bcrypt_check(checkpw)
 
 
-def test_authenticate_user_wrong_password(admin_user: User):
+def test_authenticate_user_wrong_password(admin_user: User) -> None:
     assert auth_handler.authenticate_user("test_admin", "wrong_password") is None
 
 
-async def test_get_current_active_user_from_session(editor_user: User):
+async def test_get_current_active_user_from_session(editor_user: User) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self.scope["session"] = {"iss": "romm:auth", "sub": editor_user.username}
 
@@ -117,9 +117,11 @@ async def test_get_current_active_user_from_session(editor_user: User):
     assert current_user.id == editor_user.id
 
 
-async def test_get_current_active_user_from_session_bad_username(editor_user: User):
+async def test_get_current_active_user_from_session_bad_username(
+    editor_user: User,
+) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self.scope["session"] = {"iss": "romm:auth", "sub": "not_real_username"}
 
@@ -132,9 +134,11 @@ async def test_get_current_active_user_from_session_bad_username(editor_user: Us
         assert e.detail == "User not found"
 
 
-async def test_get_current_active_user_from_session_disabled_user(editor_user: User):
+async def test_get_current_active_user_from_session_disabled_user(
+    editor_user: User,
+) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self.scope["session"] = {"iss": "romm:auth", "sub": editor_user.username}
             self._headers = Headers()
@@ -150,9 +154,9 @@ async def test_get_current_active_user_from_session_disabled_user(editor_user: U
         assert e.detail == "Inactive user test_editor"
 
 
-async def test_hybrid_auth_backend_session(editor_user: User):
+async def test_hybrid_auth_backend_session(editor_user: User) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self.scope["session"] = {"iss": "romm:auth", "sub": editor_user.username}
 
@@ -168,9 +172,9 @@ async def test_hybrid_auth_backend_session(editor_user: User):
     assert creds.scopes == EDIT_SCOPES
 
 
-async def test_hybrid_auth_backend_empty_session_and_headers(editor_user: User):
+async def test_hybrid_auth_backend_empty_session_and_headers(editor_user: User) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers()
 
@@ -181,7 +185,7 @@ async def test_hybrid_auth_backend_empty_session_and_headers(editor_user: User):
     assert result is None
 
 
-async def test_hybrid_auth_backend_bearer_auth_header(editor_user: User):
+async def test_hybrid_auth_backend_bearer_auth_header(editor_user: User) -> None:
     access_token = oauth_handler.create_access_token(
         data={
             "sub": editor_user.username,
@@ -191,7 +195,7 @@ async def test_hybrid_auth_backend_bearer_auth_header(editor_user: User):
     )
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": f"Bearer {access_token}"})
 
@@ -206,9 +210,9 @@ async def test_hybrid_auth_backend_bearer_auth_header(editor_user: User):
     assert set(creds.scopes).issubset(editor_user.oauth_scopes)
 
 
-async def test_hybrid_auth_backend_bearer_invalid_token(editor_user: User):
+async def test_hybrid_auth_backend_bearer_invalid_token(editor_user: User) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": "Bearer invalid_token"})
 
@@ -219,7 +223,7 @@ async def test_hybrid_auth_backend_bearer_invalid_token(editor_user: User):
     assert result is None
 
 
-async def test_hybrid_auth_backend_bearer_expired_token(editor_user: User):
+async def test_hybrid_auth_backend_bearer_expired_token(editor_user: User) -> None:
     expired_token = oauth_handler.create_access_token(
         data={
             "sub": editor_user.username,
@@ -230,7 +234,7 @@ async def test_hybrid_auth_backend_bearer_expired_token(editor_user: User):
     )
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": f"Bearer {expired_token}"})
 
@@ -241,11 +245,11 @@ async def test_hybrid_auth_backend_bearer_expired_token(editor_user: User):
     assert result is None
 
 
-async def test_hybrid_auth_backend_basic_auth_header(editor_user: User):
+async def test_hybrid_auth_backend_basic_auth_header(editor_user: User) -> None:
     token = b64encode(b"test_editor:test_editor_password").decode()
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": f"Basic {token}"})
 
@@ -263,7 +267,7 @@ async def test_hybrid_auth_backend_basic_auth_header(editor_user: User):
 
 async def test_hybrid_auth_backend_basic_auth_runs_db_and_bcrypt_off_event_loop(
     editor_user: User, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     token = b64encode(b"test_editor:test_editor_password").decode()
     loop_thread = threading.get_ident()
     check_threads: list[int] = []
@@ -294,9 +298,11 @@ async def test_hybrid_auth_backend_basic_auth_runs_db_and_bcrypt_off_event_loop(
     assert active_threads and loop_thread not in active_threads
 
 
-async def test_hybrid_auth_backend_basic_auth_header_unencoded(editor_user: User):
+async def test_hybrid_auth_backend_basic_auth_header_unencoded(
+    editor_user: User,
+) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers(
                 {"Authorization": "Basic test_editor:test_editor_password"}
@@ -309,9 +315,9 @@ async def test_hybrid_auth_backend_basic_auth_header_unencoded(editor_user: User
     assert result is None
 
 
-async def test_hybrid_auth_backend_invalid_scheme():
+async def test_hybrid_auth_backend_invalid_scheme() -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": "Some invalid_scheme"})
 
@@ -325,9 +331,9 @@ async def test_hybrid_auth_backend_invalid_scheme():
 @pytest.mark.parametrize("authorization_header", ["Bearer ", "Foo", "a b c"])
 async def test_hybrid_auth_backend_malformed_authorization_header(
     authorization_header: str,
-):
+) -> None:
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": authorization_header})
 
@@ -338,7 +344,7 @@ async def test_hybrid_auth_backend_malformed_authorization_header(
     assert result is None
 
 
-async def test_hybrid_auth_backend_with_refresh_token(editor_user: User):
+async def test_hybrid_auth_backend_with_refresh_token(editor_user: User) -> None:
     refresh_token = oauth_handler.create_refresh_token(
         data={
             "sub": editor_user.username,
@@ -349,7 +355,7 @@ async def test_hybrid_auth_backend_with_refresh_token(editor_user: User):
     )
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": f"Bearer {refresh_token}"})
 
@@ -360,7 +366,7 @@ async def test_hybrid_auth_backend_with_refresh_token(editor_user: User):
     assert result is None
 
 
-async def test_hybrid_auth_backend_scope_subset(editor_user: User):
+async def test_hybrid_auth_backend_scope_subset(editor_user: User) -> None:
     scopes = editor_user.oauth_scopes[:3]
     access_token = oauth_handler.create_access_token(
         data={
@@ -371,7 +377,7 @@ async def test_hybrid_auth_backend_scope_subset(editor_user: User):
     )
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}}
             self._headers = Headers({"Authorization": f"Bearer {access_token}"})
 
@@ -396,11 +402,11 @@ def _issue_client_token(user: User, device_id: str | None = None) -> str:
 
 async def test_hybrid_auth_client_token_unbound_sets_device_id_none(
     editor_user: User,
-):
+) -> None:
     raw_token = _issue_client_token(editor_user)
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}, "state": {}}
             self._headers = Headers({"Authorization": f"Bearer {raw_token}"})
 
@@ -416,7 +422,7 @@ async def test_hybrid_auth_client_token_unbound_sets_device_id_none(
 
 async def test_hybrid_auth_client_token_bound_sets_device_id_and_bumps_last_seen(
     editor_user: User,
-):
+) -> None:
     device = db_device_handler.add_device(
         Device(
             id="bound-device-1",
@@ -428,7 +434,7 @@ async def test_hybrid_auth_client_token_bound_sets_device_id_and_bumps_last_seen
     raw_token = _issue_client_token(editor_user, device_id=device.id)
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}, "state": {}}
             self._headers = Headers({"Authorization": f"Bearer {raw_token}"})
 
@@ -448,7 +454,7 @@ async def test_hybrid_auth_client_token_bound_sets_device_id_and_bumps_last_seen
 
 async def test_hybrid_auth_client_token_inside_the_debounce_window_writes_nothing(
     editor_user: User, executed_statements: list[str]
-):
+) -> None:
     device = db_device_handler.add_device(
         Device(id="debounced-device", user_id=editor_user.id)
     )
@@ -463,7 +469,7 @@ async def test_hybrid_auth_client_token_inside_the_debounce_window_writes_nothin
     executed_statements.clear()
 
     class MockConnection(HTTPConnection):
-        def __init__(self):
+        def __init__(self) -> None:
             self.scope: dict[str, dict[str, Any]] = {"session": {}, "state": {}}
             self._headers = Headers({"Authorization": f"Bearer {raw_token}"})
 

@@ -50,11 +50,13 @@ def unrelated(platform: Platform) -> Rom:
         "final fantasy 9",
     ],
 )
-def test_an_alternative_title_finds_the_rom(ff9: Rom, unrelated: Rom, term: str):
+def test_an_alternative_title_finds_the_rom(
+    ff9: Rom, unrelated: Rom, term: str
+) -> None:
     assert _search_ids(term) == [ff9.id]
 
 
-def test_the_name_still_finds_the_rom(ff9: Rom, unrelated: Rom):
+def test_the_name_still_finds_the_rom(ff9: Rom, unrelated: Rom) -> None:
     assert _search_ids("final fantasy ix") == [ff9.id]
 
 
@@ -69,13 +71,13 @@ def test_the_name_still_finds_the_rom(ff9: Rom, unrelated: Rom):
 )
 def test_each_provider_contributes_its_titles(
     platform: Platform, unrelated: Rom, column: str, key: str
-):
+) -> None:
     rom = _add_rom(platform, "Seiken Densetsu", **{column: {key: ["Secret of Mana"]}})
 
     assert _search_ids("secret of mana") == [rom.id]
 
 
-def test_titles_from_every_provider_are_searchable_together(platform: Platform):
+def test_titles_from_every_provider_are_searchable_together(platform: Platform) -> None:
     rom = _add_rom(
         platform,
         "Final Fantasy IX",
@@ -87,7 +89,7 @@ def test_titles_from_every_provider_are_searchable_together(platform: Platform):
     assert _search_ids("ffix") == [rom.id]
 
 
-def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
+def test_a_rom_without_titles_stores_only_its_name(platform: Platform) -> None:
     rom = _add_rom(
         platform,
         "Chrono Trigger",
@@ -98,7 +100,7 @@ def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
     assert _stored_titles(rom) == "\x1fchrono trigger\x1f"
 
 
-def test_the_titles_are_stored_folded(platform: Platform):
+def test_the_titles_are_stored_folded(platform: Platform) -> None:
     rom = _add_rom(
         platform,
         "Final Fantasy IX",
@@ -122,19 +124,19 @@ def test_the_titles_are_stored_folded(platform: Platform):
 )
 def test_an_alias_with_an_escaped_character_finds_the_rom(
     platform: Platform, unrelated: Rom, alias: str, term: str
-):
+) -> None:
     rom = _add_rom(platform, "Name", igdb_metadata={"alternative_names": [alias]})
 
     assert _search_ids(term) == [rom.id]
 
 
 @pytest.mark.parametrize("term", ['"', ",", "["])
-def test_json_punctuation_matches_nothing(ff9: Rom, term: str):
+def test_json_punctuation_matches_nothing(ff9: Rom, term: str) -> None:
     assert _search_ids(term) == []
 
 
 @pytest.mark.usefixtures("xfail_on_mysql_fulltext_trigger_bug")
-def test_updating_the_metadata_refreshes_the_aliases(ff9: Rom):
+def test_updating_the_metadata_refreshes_the_aliases(ff9: Rom) -> None:
     db_rom_handler.update_rom(
         ff9.id, {"igdb_metadata": {"alternative_names": ["Final Fantasy Nine"]}}
     )
@@ -144,7 +146,7 @@ def test_updating_the_metadata_refreshes_the_aliases(ff9: Rom):
 
 
 @pytest.mark.usefixtures("xfail_on_mysql_fulltext_trigger_bug")
-def test_hand_set_titles_replace_the_providers(ff9: Rom, unrelated: Rom):
+def test_hand_set_titles_replace_the_providers(ff9: Rom, unrelated: Rom) -> None:
     db_rom_handler.update_rom(
         ff9.id, {"manual_metadata": {"alternative_names": ["Пісня кристалів"]}}
     )
@@ -153,7 +155,7 @@ def test_hand_set_titles_replace_the_providers(ff9: Rom, unrelated: Rom):
     assert _search_ids("ff9") == []
 
 
-def test_the_mariadb_search_matches_the_titles_column_in_one_fulltext_index():
+def test_the_mariadb_search_matches_the_titles_column_in_one_fulltext_index() -> None:
     query = db_rom_handler._filter_by_search_term(select(Rom.id), "ff9")
 
     assert "MATCH (roms.name, roms.fs_name, roms.search_titles)" in compile_sql(
@@ -161,7 +163,7 @@ def test_the_mariadb_search_matches_the_titles_column_in_one_fulltext_index():
     )
 
 
-def test_the_postgresql_search_matches_the_titles_column():
+def test_the_postgresql_search_matches_the_titles_column() -> None:
     query = db_rom_handler._filter_by_search_term(select(Rom.id), "ff9")
 
     assert "roms.search_titles ILIKE" in compile_sql(query, POSTGRESQL_DIALECT)

@@ -23,7 +23,7 @@ from models.user import User
         (" [2026-02-24_21-20-16]", None),
     ],
 )
-def test_a_slot_names_its_channel(slot: str, label: str | None):
+def test_a_slot_names_its_channel(slot: str, label: str | None) -> None:
     assert channel_label(slot) == label
 
 
@@ -39,13 +39,15 @@ def _file(name: str, category: RomFileCategory | None = None) -> RomFile:
         (["Game (Disc 2).chd", "Game (Disc 1).chd"], "Game (Disc 1).chd"),
     ],
 )
-def test_the_sync_file_is_the_one_an_emulator_loads(names: list[str], expected: str):
+def test_the_sync_file_is_the_one_an_emulator_loads(
+    names: list[str], expected: str
+) -> None:
     chosen = sync_file([_file(name) for name in names])
 
     assert chosen is not None and chosen.file_name == expected
 
 
-def test_the_sync_file_skips_a_manual():
+def test_the_sync_file_skips_a_manual() -> None:
     chosen = sync_file(
         [_file("a manual.pdf", RomFileCategory.MANUAL), _file("game.sfc")]
     )
@@ -68,7 +70,7 @@ def game_file(rom: Rom) -> RomFile:
 
 def test_a_slotted_upload_files_under_the_slots_channel(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     first = make_save(rom, admin_user, "a.srm", slot="autosave")
     second = make_save(rom, admin_user, "b.srm", slot="autosave")
     tagged = make_save(rom, admin_user, "c.srm", slot="Run [2026-01-01_00-00-00]")
@@ -88,7 +90,7 @@ def test_a_slotted_upload_files_under_the_slots_channel(
 
 def test_a_renamed_channel_keeps_its_slot(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     first = make_save(rom, admin_user, "a.srm", slot="autosave")
     assert first.channel_id is not None
     db_snapshot_handler.update_channel(first.channel_id, {"label": "Main run"})
@@ -100,7 +102,7 @@ def test_a_renamed_channel_keeps_its_slot(
 
 def test_a_slot_spelled_in_another_case_shares_its_channel(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     first = make_save(rom, admin_user, "a.srm", slot="Second File")
 
     later = make_save(rom, admin_user, "b.srm", slot="second file")
@@ -134,7 +136,7 @@ def _add_cue(rom: Rom) -> RomFile:
 
 def test_a_slot_keeps_its_channel_when_an_added_file_moves_the_sync_file(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     channel = _channel(admin_user, rom, FileKey.of_file(game_file))
     _add_cue(rom)
 
@@ -145,7 +147,7 @@ def test_a_slot_keeps_its_channel_when_an_added_file_moves_the_sync_file(
 
 def test_a_slot_takes_the_channel_on_the_sync_file_first(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     _channel(admin_user, rom, FileKey.of_file(game_file))
     on_cue = _channel(admin_user, rom, FileKey.of_file(_add_cue(rom)))
 
@@ -156,7 +158,7 @@ def test_a_slot_takes_the_channel_on_the_sync_file_first(
 
 def test_another_roms_channel_on_a_copy_of_the_file_is_not_the_slots(
     rom: Rom, second_rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     theirs = _channel(admin_user, second_rom, FileKey.of_file(game_file))
     _add_cue(rom)
 
@@ -167,7 +169,7 @@ def test_another_roms_channel_on_a_copy_of_the_file_is_not_the_slots(
 
 def test_a_channel_on_a_file_the_rom_no_longer_holds_is_not_the_slots(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     gone = _channel(admin_user, rom, FileKey(sha1="f" * 40, name="old.sfc", size=1024))
 
     save = make_save(rom, admin_user, "a.srm", slot="autosave")
@@ -177,7 +179,7 @@ def test_a_channel_on_a_file_the_rom_no_longer_holds_is_not_the_slots(
 
 def test_moving_a_save_out_of_its_slot_makes_it_a_backup(
     rom: Rom, admin_user: User, game_file: RomFile
-):
+) -> None:
     save = make_save(rom, admin_user, "a.srm", slot="autosave")
 
     moved = db_save_handler.update_save(save.id, {"slot": None})
@@ -205,7 +207,7 @@ def test_cores_decide_before_emulators_and_naming_nothing_loads(
     emulators: list[str | None] | None,
     cores: list[str | None] | None,
     loads: bool,
-):
+) -> None:
     save = Save(core=core, emulator=emulator)
 
     assert may_load(save, emulators, cores) is loads

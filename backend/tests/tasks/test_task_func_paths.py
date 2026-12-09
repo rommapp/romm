@@ -18,7 +18,7 @@ JOB_FUNC_PATHS = (
 
 
 @pytest.mark.parametrize("func", JOB_FUNC_PATHS)
-def test_task_func_resolves_in_a_fresh_interpreter(func):
+def test_task_func_resolves_in_a_fresh_interpreter(func: str) -> None:
     """The RQ worker resolves a job by importing its func path into a process
     where that module is the first application module imported. An import cycle
     that stays hidden in the web process breaks the job there."""

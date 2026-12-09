@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.auth_helpers import hide, user_headers
 from tests.endpoints.test_music import (  # noqa: F401
     _track_id,
@@ -44,8 +45,8 @@ def _negotiate(
 
 class TestSyncNegotiate:
     def test_a_hidden_roms_save_is_neither_offered_nor_paired(
-        self, client, viewer_user: User, rom: Rom, second_rom: Rom
-    ):
+        self, client: TestClient, viewer_user: User, rom: Rom, second_rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="vis-neg", user_id=viewer_user.id, sync_enabled=True)
         )
@@ -92,7 +93,7 @@ def _add_game_file(rom: Rom) -> RomFile:
 
 class TestDeviceInstalls:
     @pytest.fixture(autouse=True)
-    def emits(self, mocker) -> dict[str, AsyncMock]:
+    def emits(self, mocker: MockerFixture) -> dict[str, AsyncMock]:
         return {
             name: mocker.patch.object(device_install, name, AsyncMock())
             for name in ("emit_install_queued", "emit_install_updated", "notify")
@@ -113,7 +114,7 @@ class TestDeviceInstalls:
         _, raw_token = make_device_token(editor_user, device.id)
         return {"Authorization": f"Bearer {raw_token}"}
 
-    def _queue(self, client, editor_user: User, rom: Rom) -> str:
+    def _queue(self, client: TestClient, editor_user: User, rom: Rom) -> str:
         _add_game_file(rom)
         response = client.post(
             "/api/devices/vis-install/installs",
@@ -124,8 +125,14 @@ class TestDeviceInstalls:
         return str(response.json()["id"])
 
     def test_a_request_for_a_rom_hidden_later_is_left_out(
-        self, client, editor_user, device, device_headers, rom, second_rom
-    ):
+        self,
+        client: TestClient,
+        editor_user: User,
+        device: Device,
+        device_headers: dict[str, str],
+        rom: Rom,
+        second_rom: Rom,
+    ) -> None:
         hidden_id = self._queue(client, editor_user, rom)
         shown_id = self._queue(client, editor_user, second_rom)
         hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
@@ -141,8 +148,14 @@ class TestDeviceInstalls:
         assert stored is not None and stored.status == "pending"
 
     def test_the_outcome_of_a_rom_hidden_meanwhile_does_not_name_it(
-        self, client, editor_user, device, device_headers, rom, emits
-    ):
+        self,
+        client: TestClient,
+        editor_user: User,
+        device: Device,
+        device_headers: dict[str, str],
+        rom: Rom,
+        emits: dict[str, AsyncMock],
+    ) -> None:
         request_id = self._queue(client, editor_user, rom)
         client.post("/api/devices/vis-install/installs/claim", headers=device_headers)
         hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
@@ -160,7 +173,9 @@ class TestDeviceInstalls:
         assert (data["rom_id"], data["rom_name"]) == (None, None)
 
 
-def test_a_hidden_seed_is_not_named(client, viewer_user: User, platform: Platform):
+def test_a_hidden_seed_is_not_named(
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     seed = make_rated_rom(
         platform,
         "Super Metroid",
@@ -192,11 +207,11 @@ def test_a_hidden_seed_is_not_named(client, viewer_user: User, platform: Platfor
 
 
 def test_a_playlists_track_count_leaves_out_hidden_tracks(
-    client,
+    client: TestClient,
     access_token: str,
     editor_user: User,
     music_library,  # noqa: F811
-):
+) -> None:
     admin = {"Authorization": f"Bearer {access_token}"}
     playlist_id = client.post(
         "/api/music/playlists", json={"name": "Mix", "is_public": True}, headers=admin
@@ -225,8 +240,8 @@ def test_a_playlists_track_count_leaves_out_hidden_tracks(
 
 
 def test_setup_library_lists_a_hidden_platform_as_unknown(
-    client, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     hidden = make_platform("snes")
     hide(PermEntity.PLATFORMS, hidden.id, user_id=viewer_user.id)
 
@@ -238,7 +253,9 @@ def test_setup_library_lists_a_hidden_platform_as_unknown(
 
 
 class TestFeeds:
-    def test_a_hidden_platform_reads_as_missing(self, client, viewer_user: User):
+    def test_a_hidden_platform_reads_as_missing(
+        self, client: TestClient, viewer_user: User
+    ) -> None:
         missing = client.get(
             "/api/feeds/kekatsu/nds", headers=user_headers(viewer_user)
         )
@@ -249,8 +266,8 @@ class TestFeeds:
         assert hidden.json() == missing.json()
 
     def test_a_visible_platform_sharing_a_hidden_ones_slug_is_served(
-        self, client, viewer_user: User
-    ):
+        self, client: TestClient, viewer_user: User
+    ) -> None:
         hidden = make_platform("nds")
         make_platform("nds", fs_slug="nintendo-ds")
         hide(PermEntity.PLATFORMS, hidden.id, user_id=viewer_user.id)
@@ -262,8 +279,8 @@ class TestFeeds:
         assert response.status_code == status.HTTP_200_OK
 
     def test_tinfoil_reports_a_hidden_switch_as_missing(
-        self, client, viewer_user: User
-    ):
+        self, client: TestClient, viewer_user: User
+    ) -> None:
         switch = make_platform("switch")
         make_rom(switch, "Zelda", fs_extension="nsp")
         hide(PermEntity.PLATFORMS, switch.id, user_id=viewer_user.id)

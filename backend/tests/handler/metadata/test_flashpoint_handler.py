@@ -19,7 +19,7 @@ from utils.context import ctx_httpx_client
 
 
 @pytest.mark.asyncio
-async def test_search_games_propagates_an_unreachable_flashpoint():
+async def test_search_games_propagates_an_unreachable_flashpoint() -> None:
     """A failed search has to stay distinguishable from a term with no hits."""
     handler = FlashpointHandler()
 
@@ -37,7 +37,7 @@ async def test_search_games_propagates_an_unreachable_flashpoint():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_by_id_propagates_an_unreachable_flashpoint():
+async def test_get_rom_by_id_propagates_an_unreachable_flashpoint() -> None:
     handler = FlashpointHandler()
 
     with (
@@ -130,7 +130,7 @@ def _art(kind: str) -> str:
 class TestRequest:
     async def test_drops_empty_query_values_and_names_romm(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         await handler._request(
             handler.search_url, {"smartSearch": "buddy", "id": None, "filter": ""}
         )
@@ -141,7 +141,7 @@ class TestRequest:
 
     async def test_a_server_error_means_unavailable(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.status = 502
 
         with pytest.raises(HTTPException) as exc:
@@ -161,7 +161,7 @@ class TestRequest:
     )
     async def test_a_transport_failure_means_unavailable(
         self, handler: FlashpointHandler, api: FakeFlashpoint, error: Exception
-    ):
+    ) -> None:
         api.error = error
 
         with pytest.raises(HTTPException) as exc:
@@ -171,24 +171,28 @@ class TestRequest:
 
     async def test_a_body_that_is_not_json_is_empty(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.body = b"<html>maintenance</html>"
 
         assert await handler._request(handler.search_url, {}) == {}
 
 
 class TestHeartbeat:
-    async def test_reachable(self, handler: FlashpointHandler, api: FakeFlashpoint):
+    async def test_reachable(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ) -> None:
         assert await handler.heartbeat()
 
-    async def test_unreachable(self, handler: FlashpointHandler, api: FakeFlashpoint):
+    async def test_unreachable(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ) -> None:
         api.status = 500
 
         assert not await handler.heartbeat()
 
     async def test_an_empty_answer_is_down(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.body = b"[]"
 
         assert not await handler.heartbeat()
@@ -198,7 +202,7 @@ class TestHeartbeat:
         handler: FlashpointHandler,
         api: FakeFlashpoint,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         monkeypatch.setattr(flashpoint_handler, "FLASHPOINT_API_ENABLED", False)
 
         assert not await handler.heartbeat()
@@ -206,21 +210,23 @@ class TestHeartbeat:
 
 
 class TestGetPlatform:
-    def test_browser_is_flashpoints_only_platform(self, handler: FlashpointHandler):
+    def test_browser_is_flashpoints_only_platform(
+        self, handler: FlashpointHandler
+    ) -> None:
         assert handler.get_platform("browser") == {
             "slug": "browser",
             "name": "Browser (Flash/HTML5)",
             "flashpoint_id": 1,
         }
 
-    def test_any_other_platform_is_unknown(self, handler: FlashpointHandler):
+    def test_any_other_platform_is_unknown(self, handler: FlashpointHandler) -> None:
         assert handler.get_platform("gba") == {"slug": "gba", "flashpoint_id": None}
 
 
 class TestGetRom:
     async def test_matches_by_title_and_maps_the_game(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.search_results = [
             _api_game(id="aaaaaaaa-0000-4000-8000-000000000000", title="Bubble Tanks"),
             _api_game(),
@@ -253,7 +259,7 @@ class TestGetRom:
 
     async def test_a_uuid_in_the_file_name_is_looked_up_by_id(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         rom = await handler.get_rom(f"{GAME_ID}.swf", "browser")
 
         assert api.queries == [{"id": GAME_ID, "filter": "false"}]
@@ -261,7 +267,7 @@ class TestGetRom:
 
     async def test_a_weak_match_is_no_match(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.search_results = [_api_game(title="Something Else Entirely")]
 
         rom = await handler.get_rom("Interactive Buddy.swf", "browser")
@@ -270,7 +276,7 @@ class TestGetRom:
 
     async def test_no_results_is_no_match(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         api.search_results = []
 
         assert await handler.get_rom("Interactive Buddy.swf", "browser") == {
@@ -279,7 +285,7 @@ class TestGetRom:
 
     async def test_other_platforms_are_not_searched(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         assert await handler.get_rom("Zelda.gba", "gba") == {"flashpoint_id": None}
         assert api.requests == []
 
@@ -288,7 +294,7 @@ class TestGetRom:
         handler: FlashpointHandler,
         api: FakeFlashpoint,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         monkeypatch.setattr(flashpoint_handler, "FLASHPOINT_API_ENABLED", False)
 
         assert await handler.get_rom("Interactive Buddy.swf", "browser") == {
@@ -300,7 +306,7 @@ class TestGetRom:
 class TestGetMatchedRomsByName:
     async def test_returns_every_result(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         other_id = "aaaaaaaa-0000-4000-8000-000000000000"
         api.search_results = [_api_game(), _api_game(id=other_id, title="Buddy 2")]
 
@@ -311,13 +317,15 @@ class TestGetMatchedRomsByName:
 
     async def test_other_platforms_are_not_searched(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         assert await handler.get_matched_roms_by_name("buddy.swf", "gba") == []
         assert api.requests == []
 
 
 class TestGetRomById:
-    async def test_maps_the_game(self, handler: FlashpointHandler, api: FakeFlashpoint):
+    async def test_maps_the_game(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ) -> None:
         rom = await handler.get_rom_by_id(GAME_ID)
 
         assert rom.get("name") == "Interactive Buddy"
@@ -333,14 +341,14 @@ class TestGetRomById:
         handler: FlashpointHandler,
         api: FakeFlashpoint,
         results: list[Any],
-    ):
+    ) -> None:
         api.search_results = results
 
         assert await handler.get_rom_by_id(GAME_ID) == {"flashpoint_id": None}
 
     async def test_no_id_sends_nothing(
         self, handler: FlashpointHandler, api: FakeFlashpoint
-    ):
+    ) -> None:
         assert await handler.get_rom_by_id("") == {"flashpoint_id": None}
         assert api.requests == []
 
@@ -370,19 +378,19 @@ class TestExtractFlashpointMetadata:
         }
         return cast(FlashpointGame, game)
 
-    def test_lists_developer_and_publisher_as_companies(self):
+    def test_lists_developer_and_publisher_as_companies(self) -> None:
         metadata = extract_flashpoint_metadata(self._game())
 
         assert metadata["companies"] == ["Shock Value", "Newgrounds"]
         assert (metadata["franchises"], metadata["game_modes"]) == ([], [])
 
     @pytest.mark.parametrize("release_date", ["", "March 2005", "2005-13-01"])
-    def test_an_unreadable_release_date_is_empty(self, release_date: str):
+    def test_an_unreadable_release_date_is_empty(self, release_date: str) -> None:
         metadata = extract_flashpoint_metadata(self._game(release_date=release_date))
 
         assert metadata["first_release_date"] == ""
 
-    def test_the_release_date_does_not_depend_on_the_server_timezone(self):
+    def test_the_release_date_does_not_depend_on_the_server_timezone(self) -> None:
         with local_timezone("America/Los_Angeles"):
             metadata = extract_flashpoint_metadata(self._game())
 

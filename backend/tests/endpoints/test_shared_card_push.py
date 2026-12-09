@@ -138,8 +138,11 @@ def whole_card(cross_fill: int = 0x11, other_fill: int = 0x33) -> bytes:
 
 
 def test_a_whole_card_is_stored_as_the_games_saves_alone(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = whole_card()
 
     body = created(push(client, headers, cross_file, card))
@@ -154,8 +157,11 @@ def test_a_whole_card_is_stored_as_the_games_saves_alone(
 
 
 def test_another_games_change_on_the_card_leaves_the_channel_unchanged(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     first = created(push(client, headers, cross_file, whole_card()))
 
     again = push(
@@ -175,8 +181,11 @@ def test_another_games_change_on_the_card_leaves_the_channel_unchanged(
 
 
 def test_the_games_change_on_the_card_makes_a_snapshot(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     first = created(push(client, headers, cross_file, whole_card()))
 
     second = created(
@@ -189,8 +198,11 @@ def test_the_games_change_on_the_card_makes_a_snapshot(
 
 
 def test_a_per_game_card_is_stored_as_sent(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = ps1_card([(CROSS, 2)], {1: 0x11, 2: 0x11})
 
     body = created(push(client, headers, cross_file, card, file_name="game.srm"))
@@ -201,8 +213,11 @@ def test_a_per_game_card_is_stored_as_sent(
 
 
 def test_a_card_with_none_of_the_games_saves_is_stored_as_sent(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = ps1_card([(OTHER, 1)], {1: 0x33})
 
     body = created(push(client, headers, cross_file, card))
@@ -212,8 +227,11 @@ def test_a_card_with_none_of_the_games_saves_is_stored_as_sent(
 
 
 def test_a_card_whose_bytes_miss_the_declared_hash_is_refused(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     response = push(
         client, headers, cross_file, whole_card(), declared=whole_card(0x99)
     )
@@ -223,8 +241,11 @@ def test_a_card_whose_bytes_miss_the_declared_hash_is_refused(
 
 
 def test_naming_the_whole_cards_hash_alone_asks_for_the_card(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = whole_card()
     first = created(push(client, headers, cross_file, card))
 
@@ -236,7 +257,7 @@ def test_naming_the_whole_cards_hash_alone_asks_for_the_card(
 
 def test_without_sigil_the_card_is_stored_as_sent(
     client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+) -> None:
     card = whole_card()
 
     with mock.patch("adapters.services.sigil.sigil", None):
@@ -267,7 +288,7 @@ def test_a_sigil_failure_stores_the_card_as_sent(
     headers: dict[str, str],
     cross_file: RomFile,
     failing_split: mock.AsyncMock,
-):
+) -> None:
     card = whole_card()
 
     body = created(push(client, headers, cross_file, card))
@@ -278,8 +299,11 @@ def test_a_sigil_failure_stores_the_card_as_sent(
 
 
 def test_a_save_under_a_later_discs_serial_is_kept_as_the_games(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = ps1_card([(CROSS_DISC_2, 1), (OTHER, 1)], {1: 0x22, 2: 0x33})
 
     body = created(push(client, headers, cross_file, card))
@@ -290,8 +314,8 @@ def test_a_save_under_a_later_discs_serial_is_kept_as_the_games(
 
 
 def test_a_whole_ps2_card_is_stored_as_the_games_saves_alone(
-    binding, client: TestClient, headers: dict[str, str], admin_user: User
-):
+    binding: ModuleType, client: TestClient, headers: dict[str, str], admin_user: User
+) -> None:
     rom_file = _game_rom(
         admin_user,
         "ps2",
@@ -329,8 +353,8 @@ def test_a_whole_ps2_card_is_stored_as_the_games_saves_alone(
 
 
 def test_a_gamecube_raw_card_is_stored_as_the_games_save_file(
-    binding, client: TestClient, headers: dict[str, str], admin_user: User
-):
+    binding: ModuleType, client: TestClient, headers: dict[str, str], admin_user: User
+) -> None:
     rom_file = _game_rom(
         admin_user,
         "ngc",
@@ -360,7 +384,7 @@ def test_a_gamecube_raw_card_is_stored_as_the_games_save_file(
 
 def test_a_saturn_volume_is_stored_as_sent(
     client: TestClient, headers: dict[str, str], admin_user: User
-):
+) -> None:
     rom_file = _game_rom(
         admin_user, "saturn", "Rayman (USA)", [("Rayman (USA).cue", "")]
     )
@@ -373,8 +397,11 @@ def test_a_saturn_volume_is_stored_as_sent(
 
 
 def test_a_legacy_slot_upload_of_a_whole_card_is_stored_as_sent(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     card = whole_card()
 
     response = client.post(
@@ -394,12 +421,12 @@ def test_a_legacy_slot_upload_of_a_whole_card_is_stored_as_sent(
 
 
 def test_another_user_reading_a_shared_channel_gets_the_games_saves_alone(
-    binding,
+    binding: ModuleType,
     client: TestClient,
     headers: dict[str, str],
     editor_headers: dict[str, str],
     cross_file: RomFile,
-):
+) -> None:
     body = created(push(client, headers, cross_file, whole_card()))
     client.patch(
         f"/api/channels/{body['channel_id']}",
@@ -414,8 +441,11 @@ def test_another_user_reading_a_shared_channel_gets_the_games_saves_alone(
 
 
 def test_a_split_save_converts_for_a_per_game_card(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     body = created(push(client, headers, cross_file, whole_card()))
 
     response = client.get(
@@ -430,8 +460,11 @@ def test_a_split_save_converts_for_a_per_game_card(
 
 
 def test_a_split_save_merges_into_a_card_keeping_the_other_games_save(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     body = created(push(client, headers, cross_file, whole_card(cross_fill=0x11)))
     client_card = ps1_card([(CROSS, 2), (THIRD, 1)], {1: 0x55, 2: 0x55, 3: 0x66})
 
@@ -460,8 +493,11 @@ def test_a_split_save_merges_into_a_card_keeping_the_other_games_save(
 
 
 def test_two_cards_with_the_same_saves_of_the_game_share_one_stored_save(
-    binding, client: TestClient, headers: dict[str, str], cross_file: RomFile
-):
+    binding: ModuleType,
+    client: TestClient,
+    headers: dict[str, str],
+    cross_file: RomFile,
+) -> None:
     first = created(push(client, headers, cross_file, whole_card(), label="one"))
     other_card = ps1_card([(THIRD, 3), (CROSS, 2)], {1: 0x44, 4: 0x11, 5: 0x11})
 

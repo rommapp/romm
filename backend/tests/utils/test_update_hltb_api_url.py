@@ -18,21 +18,21 @@ self.__BUILD_MANIFEST={"/api/forum/search":["x.js"],"/api/search/site":["y.js"],
 """
 
 
-def test_search_route_is_the_one_paired_with_a_session_mint():
+def test_search_route_is_the_one_paired_with_a_session_mint() -> None:
     assert candidate_search_routes(MANIFEST) == ["/api/search/site"]
 
 
-def test_a_route_without_an_init_sibling_is_not_a_candidate():
+def test_a_route_without_an_init_sibling_is_not_a_candidate() -> None:
     assert candidate_search_routes('{"/api/search/site":[]}') == []
 
 
-def test_search_like_candidates_are_tried_first():
+def test_search_like_candidates_are_tried_first() -> None:
     manifest = '{"/api/aaa":[],"/api/aaa/init":[],"/api/search/site":[],"/api/search/site/init":[]}'
 
     assert candidate_search_routes(manifest) == ["/api/search/site", "/api/aaa"]
 
 
-def test_build_manifest_is_located_by_its_hashed_build_id():
+def test_build_manifest_is_located_by_its_hashed_build_id() -> None:
     html = '<script src="/_next/static/xXfhvAtyEbN6z1HpYBEoi/_buildManifest.js" defer></script>'
 
     match = BUILD_MANIFEST_REGEX.search(html)
@@ -43,7 +43,7 @@ def test_build_manifest_is_located_by_its_hashed_build_id():
     )
 
 
-def test_turbopack_chunks_are_not_mistaken_for_the_manifest():
+def test_turbopack_chunks_are_not_mistaken_for_the_manifest() -> None:
     html = '<script src="/_next/static/chunks/turbopack-3c7ykt0_ogp3s.js"></script>'
 
     assert BUILD_MANIFEST_REGEX.search(html) is None
@@ -67,7 +67,7 @@ SESSION = {"token": "t", "hpKey": "ign_k", "hpVal": "v"}
 GAME = {"game_id": 6909, "game_name": "Paper Mario"}
 
 
-def test_a_route_serving_real_games_is_accepted():
+def test_a_route_serving_real_games_is_accepted() -> None:
     client = _client(SESSION, {"data": [GAME]})
 
     assert (
@@ -86,7 +86,9 @@ def test_a_route_serving_real_games_is_accepted():
         pytest.param([GAME], id="not-a-json-object"),
     ],
 )
-def test_a_route_that_mints_but_does_not_serve_games_is_rejected(search_body: object):
+def test_a_route_that_mints_but_does_not_serve_games_is_rejected(
+    search_body: object,
+) -> None:
     client = _client(SESSION, search_body)
 
     assert (
@@ -101,7 +103,7 @@ def test_a_route_that_mints_but_does_not_serve_games_is_rejected(search_body: ob
         pytest.param([SESSION], id="not-a-json-object"),
     ],
 )
-def test_an_incomplete_session_is_rejected_before_searching(session: object):
+def test_an_incomplete_session_is_rejected_before_searching(session: object) -> None:
     client = _client(session, {"data": [GAME]})
 
     assert (
@@ -111,7 +113,7 @@ def test_an_incomplete_session_is_rejected_before_searching(session: object):
     client.post.assert_not_called()
 
 
-def test_the_search_carries_the_session_and_honeypot_key():
+def test_the_search_carries_the_session_and_honeypot_key() -> None:
     client = _client(SESSION, {"data": [GAME]})
 
     serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
@@ -123,7 +125,7 @@ def test_the_search_carries_the_session_and_honeypot_key():
     assert kwargs["json"]["searchTerms"] == [VALIDATION_SEARCH_TERM]
 
 
-def test_a_token_only_session_searches_without_a_honeypot_key():
+def test_a_token_only_session_searches_without_a_honeypot_key() -> None:
     client = _client({"token": "t"}, {"data": [GAME]})
 
     assert (

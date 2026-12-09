@@ -15,6 +15,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 from tests._zipfile_shim import reload_zipfile
 from tests.factories import make_save
 
@@ -41,7 +42,7 @@ def _write_fixture_a_zip(target: Path) -> bytes:
 
 
 @pytest.fixture
-def isolated_assets_dir(tmp_path, monkeypatch):
+def isolated_assets_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Redirect fs_asset_handler to tmp_path so writes/lookups stay scoped."""
     new_base = Path(tmp_path).resolve()
     monkeypatch.setattr(fs_asset_handler, "base_path", new_base)
@@ -53,13 +54,13 @@ class TestRecomputeSaveContentHashesTask:
     def task(self) -> RecomputeSaveContentHashesTask:
         return RecomputeSaveContentHashesTask()
 
-    def test_module_singleton_exists(self):
+    def test_module_singleton_exists(self) -> None:
         assert recompute_save_content_hashes_task is not None
         assert isinstance(
             recompute_save_content_hashes_task, RecomputeSaveContentHashesTask
         )
 
-    def test_init(self, task: RecomputeSaveContentHashesTask):
+    def test_init(self, task: RecomputeSaveContentHashesTask) -> None:
         assert task.spec.title == "Recompute save content hashes"
         assert task.spec.manual_run is True
         assert task.spec.cron_string is None
@@ -71,7 +72,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """A save whose stored hash already matches must not be rewritten."""
         rel_dir = f"{platform.fs_slug}/saves/test_emulator"
         file_name = "correct.zip"
@@ -108,7 +109,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """A zip save whose stored hash is the raw wrapper MD5 (the pre-fix
         value) must be rewritten to the per-entry zip-hash. This is the exact
         recovery the task exists for."""
@@ -151,7 +152,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """A non-zip save (e.g. raw .sav) whose stored hash already matches
         the raw MD5 of its bytes must not be rewritten. This exercises the
         _compute_file_hash dispatch path that the zip-only suite missed.
@@ -196,7 +197,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """A non-zip save whose stored hash is wrong must be rewritten to the
         raw MD5 of its bytes. This pins that the dispatch correctly routes
         non-zip files to _compute_file_hash and not _compute_zip_hash.
@@ -243,7 +244,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """Direct dispatch check: for a non-zip file, compute_content_hash
         must call _compute_file_hash, not _compute_zip_hash. Spying on both
         nails down the routing in a way the hash-equality assertions don't.
@@ -297,7 +298,7 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """A DB row whose backing file is gone must be tallied as missing_fs
         and the stored hash must be left alone (no overwrite-to-None)."""
         rel_dir = f"{platform.fs_slug}/saves/test_emulator"
@@ -337,8 +338,8 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-        mocker,
-    ):
+        mocker: MockerFixture,
+    ) -> None:
         rel_dir = f"{platform.fs_slug}/saves/test_emulator"
         file_name = "fixture_a.zip"
         _write_fixture_a_zip(isolated_assets_dir / rel_dir / file_name)
@@ -376,8 +377,8 @@ class TestRecomputeSaveContentHashesTask:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-        mocker,
-    ):
+        mocker: MockerFixture,
+    ) -> None:
         """A row whose hash genuinely needs rewriting but whose update_save
         call raises should land in the errors bucket, not silently succeed."""
         rel_dir = f"{platform.fs_slug}/saves/test_emulator"

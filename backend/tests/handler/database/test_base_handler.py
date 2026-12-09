@@ -41,7 +41,7 @@ class _Connection:
     sync_engine.dialect.name not in ("mariadb", "mysql"),
     reason="PostgreSQL runs at READ COMMITTED by default",
 )
-def test_sessions_run_at_read_committed():
+def test_sessions_run_at_read_committed() -> None:
     with sync_engine.connect() as conn:
         assert conn.get_isolation_level() == "READ COMMITTED"
 
@@ -50,7 +50,7 @@ def test_sessions_run_at_read_committed():
     sync_engine.dialect.name != "mariadb",
     reason="only MariaDB sorts by row id when the sort key is long",
 )
-def test_mariadb_sessions_keep_sort_values_with_the_rows():
+def test_mariadb_sessions_keep_sort_values_with_the_rows() -> None:
     with sync_engine.connect() as conn:
         value = conn.execute(sa.text("SELECT @@max_length_for_sort_data")).scalar()
 
@@ -59,7 +59,7 @@ def test_mariadb_sessions_keep_sort_values_with_the_rows():
 
 def test_raise_sort_data_limit_sets_the_session_variable(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(sync_engine.dialect, "is_mariadb", True, raising=False)
     cursor = _Cursor(0, "ROW")
     connection = _Connection(cursor)
@@ -71,7 +71,9 @@ def test_raise_sort_data_limit_sets_the_session_variable(
     ]
 
 
-def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPatch):
+def test_raise_sort_data_limit_skips_a_mysql_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(sync_engine.dialect, "is_mariadb", False, raising=False)
     cursor = _Cursor(0, "ROW")
 
@@ -80,7 +82,7 @@ def test_raise_sort_data_limit_skips_a_mysql_server(monkeypatch: pytest.MonkeyPa
     assert cursor.executed == []
 
 
-def test_mysql_server_sessions_truncate_fractional_seconds():
+def test_mysql_server_sessions_truncate_fractional_seconds() -> None:
     with sync_engine.connect() as conn:
         if not is_mysql_server(conn.dialect):
             pytest.skip("only MySQL Server rounds fractional seconds")
@@ -101,7 +103,7 @@ def test_mysql_server_sessions_truncate_fractional_seconds():
 )
 def test_truncate_fractional_seconds_only_on_mysql_server(
     monkeypatch: pytest.MonkeyPatch, is_mariadb: bool, expected: list[str]
-):
+) -> None:
     monkeypatch.setattr(sync_engine.dialect, "name", "mysql")
     monkeypatch.setattr(sync_engine.dialect, "is_mariadb", is_mariadb, raising=False)
     cursor = _Cursor(0, "ROW")
@@ -122,7 +124,7 @@ def test_truncate_fractional_seconds_only_on_mysql_server(
 )
 def test_read_committed_unless_statement_binlog(
     log_bin: int, binlog_format: str, sets_it: bool
-):
+) -> None:
     cursor = _Cursor(log_bin, binlog_format)
     connection = _Connection(cursor)
 

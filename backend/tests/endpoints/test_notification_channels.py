@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture, MockType
 from tests.auth_helpers import bearer
 
 from handler.database import db_notification_channel_handler
@@ -13,12 +15,13 @@ from models.notification_channel import (
     MAX_CONSECUTIVE_DELIVERY_FAILURES,
     MAX_NOTIFICATION_CHANNELS_PER_USER,
 )
+from models.user import User
 
 API = "/api/notification-channels"
 
 
 def _webhook(
-    url: str = "https://hooks.example.com/romm/token", **fields
+    url: str = "https://hooks.example.com/romm/token", **fields: Any
 ) -> dict[str, Any]:
     return {"type": "webhook", "name": "Hook", "url": url, **fields}
 
@@ -26,7 +29,7 @@ def _webhook(
 _DISCORD = {"webhook_id": "1234567890", "webhook_token": "abcdefghijklmnop"}
 
 
-def _apprise(service: str = "discord", **fields) -> dict[str, Any]:
+def _apprise(service: str = "discord", **fields: Any) -> dict[str, Any]:
     return {
         "type": "apprise",
         "name": "Discord",
@@ -36,18 +39,20 @@ def _apprise(service: str = "discord", **fields) -> dict[str, Any]:
 
 
 @pytest.fixture
-def emailed(mocker):
+def emailed(mocker: MockerFixture) -> MockType:
     mocker.patch.object(channels, "EMAIL_ENABLED", True)
     return mocker.patch.object(confirmation, "send_email")
 
 
 @pytest.fixture
-def sent(mocker):
+def sent(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(channels, "send_to_channel", AsyncMock())
 
 
 class TestCreate:
-    def test_a_webhook_hides_its_token(self, client, access_token):
+    def test_a_webhook_hides_its_token(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             API, json=_webhook(secret="k"), headers=bearer(access_token)
         )
@@ -60,14 +65,16 @@ class TestCreate:
         assert body["topics"] is None
         assert "token" not in response.text
 
-    def test_an_admin_may_reach_the_local_network(self, client, access_token):
+    def test_an_admin_may_reach_the_local_network(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             API, json=_webhook("http://192.168.1.2/hook"), headers=bearer(access_token)
         )
 
         assert response.status_code == status.HTTP_201_CREATED
 
-    def test_a_user_may_not(self, client, viewer_access_token):
+    def test_a_user_may_not(self, client: TestClient, viewer_access_token: str) -> None:
         response = client.post(
             API,
             json=_webhook("http://192.168.1.2/hook"),
@@ -76,7 +83,9 @@ class TestCreate:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_an_admin_forwards_through_apprise(self, client, access_token):
+    def test_an_admin_forwards_through_apprise(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             API, json=_apprise(**_DISCORD, botname="RomM"), headers=bearer(access_token)
         )
@@ -93,7 +102,9 @@ class TestCreate:
         assert body["stored_secrets"] == ["webhook_id", "webhook_token"]
         assert "abcdefghijklmnop" not in response.text
 
-    def test_a_user_may_not_use_apprise(self, client, viewer_access_token):
+    def test_a_user_may_not_use_apprise(
+        self, client: TestClient, viewer_access_token: str
+    ) -> None:
         response = client.post(
             API, json=_apprise(), headers=bearer(viewer_access_token)
         )
@@ -105,12 +116,16 @@ class TestCreate:
         "payload",
         [_apprise("syslog", host="localhost"), _apprise(webhook_id="1234567890")],
     )
-    def test_fields_apprise_cannot_use_are_refused(self, client, access_token, payload):
+    def test_fields_apprise_cannot_use_are_refused(
+        self, client: TestClient, access_token: str, payload
+    ) -> None:
         response = client.post(API, json=payload, headers=bearer(access_token))
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_a_user_has_at_most_so_many(self, client, access_token):
+    def test_a_user_has_at_most_so_many(
+        self, client: TestClient, access_token: str
+    ) -> None:
         for n in range(MAX_NOTIFICATION_CHANNELS_PER_USER):
             created = client.post(
                 API, json=_webhook(name=f"Hook {n}"), headers=bearer(access_token)
@@ -134,12 +149,16 @@ class TestCreate:
             _webhook(name=""),
         ],
     )
-    def test_refuses_a_malformed_channel(self, client, access_token, payload):
+    def test_refuses_a_malformed_channel(
+        self, client: TestClient, access_token: str, payload
+    ) -> None:
         response = client.post(API, json=payload, headers=bearer(access_token))
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_no_email_without_a_mail_server(self, client, access_token, mocker):
+    def test_no_email_without_a_mail_server(
+        self, client: TestClient, access_token: str, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(channels, "EMAIL_ENABLED", False)
 
         response = client.post(
@@ -151,8 +170,8 @@ class TestCreate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_an_address_the_server_refuses_is_not_kept(
-        self, client, access_token, admin_user, emailed
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, emailed: MockType
+    ) -> None:
         emailed.side_effect = EmailError("The SMTP server refused the message")
 
         response = client.post(
@@ -166,7 +185,9 @@ class TestCreate:
 
 
 class TestAppriseServices:
-    def test_an_admin_gets_each_service_with_its_fields(self, client, access_token):
+    def test_an_admin_gets_each_service_with_its_fields(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(f"{API}/apprise-services", headers=bearer(access_token))
 
         assert response.status_code == status.HTTP_200_OK
@@ -179,7 +200,9 @@ class TestAppriseServices:
             False,
         )
 
-    def test_an_admin_pastes_a_discord_webhook(self, client, access_token):
+    def test_an_admin_pastes_a_discord_webhook(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             f"{API}/apprise-services/parse",
             json={
@@ -191,7 +214,9 @@ class TestAppriseServices:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"service": "discord", "fields": _DISCORD}
 
-    def test_a_url_it_cant_read_is_refused(self, client, access_token):
+    def test_a_url_it_cant_read_is_refused(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             f"{API}/apprise-services/parse",
             json={"url": "nowhere://romm"},
@@ -200,7 +225,9 @@ class TestAppriseServices:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_a_user_gets_none(self, client, viewer_access_token):
+    def test_a_user_gets_none(
+        self, client: TestClient, viewer_access_token: str
+    ) -> None:
         listed = client.get(
             f"{API}/apprise-services", headers=bearer(viewer_access_token)
         )
@@ -215,7 +242,9 @@ class TestAppriseServices:
 
 
 class TestEmailConfirmation:
-    def test_the_emailed_code_confirms_the_address(self, client, access_token, emailed):
+    def test_the_emailed_code_confirms_the_address(
+        self, client: TestClient, access_token: str, emailed: MockType
+    ) -> None:
         created = client.post(
             API,
             json={"type": "email", "name": "Mail", "address": "a@example.com"},
@@ -243,7 +272,9 @@ class TestEmailConfirmation:
         assert confirmed.status_code == status.HTTP_200_OK
         assert confirmed.json()["confirmed"] is True
 
-    def test_a_new_code_has_to_wait(self, client, access_token, emailed):
+    def test_a_new_code_has_to_wait(
+        self, client: TestClient, access_token: str, emailed: MockType
+    ) -> None:
         created = client.post(
             API,
             json={"type": "email", "name": "Mail", "address": "a@example.com"},
@@ -259,8 +290,8 @@ class TestEmailConfirmation:
 
 class TestOwnership:
     def test_each_user_sees_only_their_own(
-        self, client, access_token, viewer_access_token
-    ):
+        self, client: TestClient, access_token: str, viewer_access_token: str
+    ) -> None:
         client.post(API, json=_webhook(), headers=bearer(access_token))
 
         response = client.get(API, headers=bearer(viewer_access_token))
@@ -273,8 +304,13 @@ class TestOwnership:
         [("patch", ""), ("delete", ""), ("post", "/test"), ("post", "/resend-code")],
     )
     def test_someone_elses_is_not_found(
-        self, client, access_token, viewer_access_token, method, suffix
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        viewer_access_token: str,
+        method: str,
+        suffix: str,
+    ) -> None:
         created = client.post(API, json=_webhook(), headers=bearer(access_token)).json()
 
         response = client.request(
@@ -288,7 +324,9 @@ class TestOwnership:
 
 
 class TestUpdate:
-    def test_changes_the_filters_and_drops_the_secret(self, client, access_token):
+    def test_changes_the_filters_and_drops_the_secret(
+        self, client: TestClient, access_token: str
+    ) -> None:
         created = client.post(
             API, json=_webhook(secret="k"), headers=bearer(access_token)
         ).json()
@@ -311,7 +349,9 @@ class TestUpdate:
         assert body["has_secret"] is False
         assert body["enabled"] is False
 
-    def test_apprise_secrets_stay_until_given_again(self, client, access_token):
+    def test_apprise_secrets_stay_until_given_again(
+        self, client: TestClient, access_token: str
+    ) -> None:
         created = client.post(API, json=_apprise(), headers=bearer(access_token)).json()
         path = f"{API}/{created['id']}"
 
@@ -327,7 +367,9 @@ class TestUpdate:
         assert renamed.json()["target"] == created["target"]
         assert retitled.json()["target"] == "discord://Bot@1...0/a...p/"
 
-    def test_null_topics_forwards_everything_again(self, client, access_token):
+    def test_null_topics_forwards_everything_again(
+        self, client: TestClient, access_token: str
+    ) -> None:
         created = client.post(
             API, json=_webhook(topics=["scans"]), headers=bearer(access_token)
         ).json()
@@ -342,7 +384,9 @@ class TestUpdate:
 
 
 class TestTest:
-    def test_a_delivery_is_recorded(self, client, access_token, sent):
+    def test_a_delivery_is_recorded(
+        self, client: TestClient, access_token: str, sent: MockType
+    ) -> None:
         created = client.post(API, json=_webhook(), headers=bearer(access_token)).json()
 
         response = client.post(
@@ -353,7 +397,9 @@ class TestTest:
         [listed] = client.get(API, headers=bearer(access_token)).json()
         assert listed["last_delivered_at"] is not None
 
-    def test_a_failure_is_reported_but_not_counted(self, client, access_token, sent):
+    def test_a_failure_is_reported_but_not_counted(
+        self, client: TestClient, access_token: str, sent: MockType
+    ) -> None:
         sent.side_effect = EmailError("refused")
         created = client.post(API, json=_webhook(), headers=bearer(access_token)).json()
 
@@ -368,7 +414,9 @@ class TestTest:
 
 
 class TestDeliveryBookkeeping:
-    def test_turns_off_once_it_failed_too_often(self, client, access_token, admin_user):
+    def test_turns_off_once_it_failed_too_often(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         created = client.post(API, json=_webhook(), headers=bearer(access_token)).json()
 
         for _ in range(MAX_CONSECUTIVE_DELIVERY_FAILURES - 1):
@@ -388,8 +436,8 @@ class TestDeliveryBookkeeping:
         )
 
     def test_an_unconfirmed_address_gets_nothing(
-        self, client, access_token, admin_user, emailed
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, emailed: MockType
+    ) -> None:
         client.post(
             API,
             json={"type": "email", "name": "Mail", "address": "a@example.com"},

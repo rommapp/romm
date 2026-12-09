@@ -8,7 +8,9 @@ from models.platform import Platform
 
 
 @pytest.mark.parametrize("fs_slug", ["ps2-cds", "ps2-dvds"])
-async def test_a_bound_platform_records_firmware_from_its_slug_folder(fs_slug: str):
+async def test_a_bound_platform_records_firmware_from_its_slug_folder(
+    fs_slug: str,
+) -> None:
     platform = Platform(name="Nintendo 64", slug="n64", fs_slug=fs_slug)
     platform.id = 1
     config = Config(STRUCTURE_TEMPLATES={"firmware": "{platform}/bios"})

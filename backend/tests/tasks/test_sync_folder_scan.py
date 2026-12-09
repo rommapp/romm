@@ -81,7 +81,7 @@ def _sessions(device: Device) -> list[SyncSession]:
 
 async def test_a_disabled_scan_does_nothing(
     monkeypatch: pytest.MonkeyPatch, admin_user: User, sync_root: Path
-):
+) -> None:
     spec = dataclasses.replace(sync_folder_scan_task.spec, enabled=False)
     monkeypatch.setattr(sync_folder_scan_task, "spec", spec)
     device = _device(admin_user, "deck")
@@ -93,7 +93,7 @@ async def test_a_disabled_scan_does_nothing(
 
 async def test_without_file_transfer_devices_there_is_nothing_to_scan(
     admin_user: User, sync_root: Path
-):
+) -> None:
     _device(admin_user, "api-deck", sync_mode=SyncMode.API)
 
     assert await sync_folder_scan_task.run() == {"status": "no_devices"}
@@ -104,7 +104,7 @@ async def test_processes_each_devices_incoming_files(
     sync_root: Path,
     emitted: dict[str, AsyncMock],
     process_file: MagicMock,
-):
+) -> None:
     deck = _device(admin_user, "deck")
     handheld = _device(admin_user, "handheld")
     deck_a = _incoming(sync_root, "deck", "gba", "a.srm")
@@ -136,7 +136,7 @@ async def test_a_failed_file_is_counted_in_its_session(
     sync_root: Path,
     emitted: dict[str, AsyncMock],
     process_file: MagicMock,
-):
+) -> None:
     deck = _device(admin_user, "deck")
     _incoming(sync_root, "deck", "gba", "a.srm")
     process_file.side_effect = OSError("unreadable")
@@ -154,7 +154,7 @@ async def test_devices_with_sync_off_or_nothing_incoming_are_skipped(
     sync_root: Path,
     emitted: dict[str, AsyncMock],
     process_file: MagicMock,
-):
+) -> None:
     paused = _device(admin_user, "paused", sync_enabled=False)
     idle = _device(admin_user, "idle")
     _incoming(sync_root, "paused", "gba", "a.srm")

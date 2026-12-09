@@ -32,7 +32,7 @@ def track_ids(rom: Rom) -> list[int]:
     ]
 
 
-def test_playlist_crud(admin_user: User, playlist: MusicPlaylist):
+def test_playlist_crud(admin_user: User, playlist: MusicPlaylist) -> None:
     fetched = db_music_playlist_handler.get_playlist(playlist.id)
     assert fetched is not None
     assert fetched.name == "Focus"
@@ -50,14 +50,16 @@ def test_playlist_crud(admin_user: User, playlist: MusicPlaylist):
     assert db_music_playlist_handler.get_playlist(playlist.id) is None
 
 
-def test_playlist_name_unique_per_user(admin_user: User, playlist: MusicPlaylist):
+def test_playlist_name_unique_per_user(
+    admin_user: User, playlist: MusicPlaylist
+) -> None:
     with pytest.raises(IntegrityError):
         db_music_playlist_handler.add_playlist(
             MusicPlaylist(name="Focus", user_id=admin_user.id)
         )
 
 
-def test_playlist_same_name_other_user(playlist: MusicPlaylist):
+def test_playlist_same_name_other_user(playlist: MusicPlaylist) -> None:
     other = db_user_handler.add_user(
         User(
             username="second",
@@ -73,7 +75,9 @@ def test_playlist_same_name_other_user(playlist: MusicPlaylist):
     assert dup.id != playlist.id
 
 
-def test_get_playlists_own_and_public(admin_user: User, playlist: MusicPlaylist):
+def test_get_playlists_own_and_public(
+    admin_user: User, playlist: MusicPlaylist
+) -> None:
     other = db_user_handler.add_user(
         User(
             username="second",
@@ -94,7 +98,9 @@ def test_get_playlists_own_and_public(admin_user: User, playlist: MusicPlaylist)
     assert {p.id for p in visible} == {playlist.id, public.id}
 
 
-def test_add_tracks_positions_and_dedupe(track_ids, playlist: MusicPlaylist):
+def test_add_tracks_positions_and_dedupe(
+    track_ids: list[int], playlist: MusicPlaylist
+) -> None:
     aaa, bbb, ccc = track_ids
     added = db_music_playlist_handler.add_tracks_to_playlist(
         playlist.id, [aaa, bbb, aaa]
@@ -112,7 +118,9 @@ def test_add_tracks_positions_and_dedupe(track_ids, playlist: MusicPlaylist):
     ]
 
 
-def test_remove_tracks_keeps_order(track_ids, playlist: MusicPlaylist):
+def test_remove_tracks_keeps_order(
+    track_ids: list[int], playlist: MusicPlaylist
+) -> None:
     aaa, bbb, ccc = track_ids
     db_music_playlist_handler.add_tracks_to_playlist(playlist.id, [aaa, bbb, ccc])
     removed = db_music_playlist_handler.remove_tracks_from_playlist(
@@ -123,7 +131,9 @@ def test_remove_tracks_keeps_order(track_ids, playlist: MusicPlaylist):
     assert [e.rom_file_id for e in entries] == [aaa, ccc]
 
 
-def test_set_order_rewrites_and_appends_unlisted(track_ids, playlist: MusicPlaylist):
+def test_set_order_rewrites_and_appends_unlisted(
+    track_ids: list[int], playlist: MusicPlaylist
+) -> None:
     aaa, bbb, ccc = track_ids
     db_music_playlist_handler.add_tracks_to_playlist(playlist.id, [aaa, bbb, ccc])
     entries = db_music_playlist_handler.get_playlist_entries(playlist.id)
@@ -140,7 +150,9 @@ def test_set_order_rewrites_and_appends_unlisted(track_ids, playlist: MusicPlayl
     ]
 
 
-def test_track_counts(track_ids, playlist: MusicPlaylist, admin_user: User):
+def test_track_counts(
+    track_ids: list[int], playlist: MusicPlaylist, admin_user: User
+) -> None:
     other = db_music_playlist_handler.add_playlist(
         MusicPlaylist(name="Empty", user_id=admin_user.id)
     )
@@ -153,8 +165,8 @@ def test_track_counts(track_ids, playlist: MusicPlaylist, admin_user: User):
 
 
 def test_track_counts_leave_out_hidden_roms(
-    track_ids, playlist: MusicPlaylist, rom: Rom
-):
+    track_ids: list[int], playlist: MusicPlaylist, rom: Rom
+) -> None:
     db_music_playlist_handler.add_tracks_to_playlist(playlist.id, track_ids)
     hidden = RomVisibilityFilter(hidden_rom_ids=frozenset({rom.id}))
     assert (
@@ -162,7 +174,9 @@ def test_track_counts_leave_out_hidden_roms(
     )
 
 
-def test_favorites_add_remove_idempotent(track_ids, admin_user: User):
+def test_favorites_add_remove_idempotent(
+    track_ids: list[int], admin_user: User
+) -> None:
     aaa = track_ids[0]
     assert db_music_playlist_handler.add_favorite_tracks(admin_user.id, [aaa, aaa]) == 1
     assert db_music_playlist_handler.add_favorite_tracks(admin_user.id, [aaa]) == 0
@@ -170,15 +184,17 @@ def test_favorites_add_remove_idempotent(track_ids, admin_user: User):
     assert db_music_playlist_handler.remove_favorite_tracks(admin_user.id, [aaa]) == 0
 
 
-def test_playlist_tracks_cascade_on_playlist_delete(track_ids, playlist: MusicPlaylist):
+def test_playlist_tracks_cascade_on_playlist_delete(
+    track_ids: list[int], playlist: MusicPlaylist
+) -> None:
     db_music_playlist_handler.add_tracks_to_playlist(playlist.id, track_ids[:1])
     db_music_playlist_handler.delete_playlist(playlist.id)
     assert db_music_playlist_handler.get_playlist_entries(playlist.id) == []
 
 
 def test_playlist_tracks_cascade_on_rom_file_delete(
-    track_ids, playlist: MusicPlaylist, admin_user: User
-):
+    track_ids: list[int], playlist: MusicPlaylist, admin_user: User
+) -> None:
     """A file that leaves the library takes its entries with it."""
     aaa, bbb, _ = track_ids
     db_music_playlist_handler.add_tracks_to_playlist(playlist.id, [aaa, bbb])

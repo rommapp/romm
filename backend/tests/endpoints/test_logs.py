@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import status
+from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
 
 from endpoints.logs import MAX_LOG_LIMIT
@@ -16,18 +17,22 @@ from utils import json_module
 SAMPLE_ENTRY = {"ts": 1, "level": "INFO", "module": "startup", "message": "hello"}
 
 
-def test_get_logs_requires_auth(client):
+def test_get_logs_requires_auth(client: TestClient) -> None:
     response = client.get("/api/logs")
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_get_logs_forbidden_without_logs_read(client, viewer_access_token):
+def test_get_logs_forbidden_without_logs_read(
+    client: TestClient, viewer_access_token: str
+) -> None:
     # Viewers lack the `logs.read` (admin-only) scope the endpoint requires.
     response = client.get("/api/logs", headers=bearer(viewer_access_token))
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_get_logs_returns_entries_for_admin(client, access_token):
+def test_get_logs_returns_entries_for_admin(
+    client: TestClient, access_token: str
+) -> None:
     with patch(
         "endpoints.logs.get_recent_logs",
         new_callable=AsyncMock,
@@ -39,14 +44,16 @@ def test_get_logs_returns_entries_for_admin(client, access_token):
     assert response.json() == [SAMPLE_ENTRY]
 
 
-def test_get_logs_disabled_returns_not_found(client, access_token):
+def test_get_logs_disabled_returns_not_found(
+    client: TestClient, access_token: str
+) -> None:
     # When DISABLE_LOGS_VIEWER is set, the endpoint is gone even for admins.
     with patch("endpoints.logs.DISABLE_LOGS_VIEWER", True):
         response = client.get("/api/logs", headers=bearer(access_token))
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_get_logs_clamps_limit(client, access_token):
+def test_get_logs_clamps_limit(client: TestClient, access_token: str) -> None:
     with patch(
         "endpoints.logs.get_recent_logs",
         new_callable=AsyncMock,
@@ -69,7 +76,7 @@ def test_get_logs_clamps_limit(client, access_token):
         mock_recent.assert_awaited_with(25)
 
 
-def test_get_recent_logs_returns_oldest_first_and_skips_malformed():
+def test_get_recent_logs_returns_oldest_first_and_skips_malformed() -> None:
     # The ring buffer is newest-first (LPUSH); get_recent_logs must return
     # oldest-first and drop any unparseable entry.
     newest_first = [
@@ -91,16 +98,16 @@ def _fake_lock_cache() -> MagicMock:
     """A str-valued lock store, since the test fakeredis returns bytes."""
     store: dict[str, Any] = {}
 
-    async def set_(key, value, nx=False, ex=None):
+    async def set_(key, value, nx=False, ex=None) -> bool | None:
         if nx and key in store:
             return None
         store[key] = value
         return True
 
-    async def get(key):
+    async def get(key) -> Any | None:
         return store.get(key)
 
-    async def delete(key):
+    async def delete(key) -> None:
         store.pop(key, None)
 
     cache = MagicMock()
@@ -111,7 +118,7 @@ def _fake_lock_cache() -> MagicMock:
     return cache
 
 
-def test_log_forwarder_resumes_after_a_redis_error():
+def test_log_forwarder_resumes_after_a_redis_error() -> None:
     broken = MagicMock()
     broken.subscribe = AsyncMock(side_effect=ConnectionError("valkey restarted"))
     broken.aclose = AsyncMock()
@@ -121,7 +128,7 @@ def test_log_forwarder_resumes_after_a_redis_error():
     healthy.aclose = AsyncMock()
     messages = [{"data": json_module.dumps(SAMPLE_ENTRY)}]
 
-    async def get_message(**kwargs):
+    async def get_message(**kwargs: Any) -> dict[str, str] | None:
         if messages:
             return messages.pop()
         await asyncio.sleep(kwargs["timeout"])

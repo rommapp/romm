@@ -37,7 +37,7 @@ def _write_zip(
 class TestRAHasherValidHashRegex:
     """Test the hash validation regex."""
 
-    def test_valid_hash_regex_matches_valid_hash(self):
+    def test_valid_hash_regex_matches_valid_hash(self) -> None:
         """Test that valid 32-character hex hashes match the regex."""
         valid_hashes = [
             "a1b2c3d4e5f6789012345678901234ab",
@@ -49,7 +49,7 @@ class TestRAHasherValidHashRegex:
         for hash_value in valid_hashes:
             assert RAHASHER_VALID_HASH_REGEX.search(hash_value) is not None
 
-    def test_valid_hash_regex_rejects_invalid_hash(self):
+    def test_valid_hash_regex_rejects_invalid_hash(self) -> None:
         """Test that invalid hashes don't match the regex."""
         invalid_hashes = [
             "a1b2c3d4e5f6789012345678901234",  # Too short
@@ -67,12 +67,12 @@ class TestRAHasherService:
     """Test the RAHasher service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         """Create a RAHasherService instance for testing."""
         return RAHasherService()
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_success(self, service: RAHasherService):
+    async def test_calculate_hash_success(self, service: RAHasherService) -> None:
         """Test successful hash calculation."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 0  # RAHasher returns 0 on success
@@ -89,7 +89,9 @@ class TestRAHasherService:
         mock_proc.stdout.read.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_rahasher_not_found(self, service: RAHasherService):
+    async def test_calculate_hash_rahasher_not_found(
+        self, service: RAHasherService
+    ) -> None:
         """Test when RAHasher executable is not found."""
         with patch(
             "asyncio.create_subprocess_exec",
@@ -102,7 +104,9 @@ class TestRAHasherService:
         assert result == ""
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_rahasher_failure(self, service: RAHasherService):
+    async def test_calculate_hash_rahasher_failure(
+        self, service: RAHasherService
+    ) -> None:
         """Test when RAHasher fails with non-1 return code."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 2  # Error return code
@@ -118,7 +122,7 @@ class TestRAHasherService:
         mock_proc.stderr.read.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_no_stdout(self, service: RAHasherService):
+    async def test_calculate_hash_no_stdout(self, service: RAHasherService) -> None:
         """Test when RAHasher has no stdout."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 1
@@ -133,7 +137,7 @@ class TestRAHasherService:
         assert result == ""
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_empty_output(self, service: RAHasherService):
+    async def test_calculate_hash_empty_output(self, service: RAHasherService) -> None:
         """Test when RAHasher returns empty output."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 1
@@ -148,7 +152,9 @@ class TestRAHasherService:
         assert result == ""
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_invalid_hash_format(self, service: RAHasherService):
+    async def test_calculate_hash_invalid_hash_format(
+        self, service: RAHasherService
+    ) -> None:
         """Test when RAHasher returns invalid hash format."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 1
@@ -163,7 +169,9 @@ class TestRAHasherService:
         assert result == ""
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_with_extra_output(self, service: RAHasherService):
+    async def test_calculate_hash_with_extra_output(
+        self, service: RAHasherService
+    ) -> None:
         """Test when RAHasher returns hash with extra text."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 0
@@ -180,7 +188,9 @@ class TestRAHasherService:
         assert result == "a1b2c3d4e5f6789012345678901234ab"
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_subprocess_args(self, service: RAHasherService):
+    async def test_calculate_hash_subprocess_args(
+        self, service: RAHasherService
+    ) -> None:
         """Test that subprocess is called with correct arguments."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 1
@@ -203,7 +213,9 @@ class TestRAHasherService:
         )
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_different_platforms(self, service: RAHasherService):
+    async def test_calculate_hash_different_platforms(
+        self, service: RAHasherService
+    ) -> None:
         """Test hash calculation for different platforms."""
         test_cases = [
             (3, "/path/to/game.smc", "snes"),
@@ -235,7 +247,9 @@ class TestRAHasherService:
             )
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_stderr_handling(self, service: RAHasherService):
+    async def test_calculate_hash_stderr_handling(
+        self, service: RAHasherService
+    ) -> None:
         """Test proper handling of stderr when RAHasher fails."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 2
@@ -250,7 +264,7 @@ class TestRAHasherService:
         mock_proc.stderr.read.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_stderr_none(self, service: RAHasherService):
+    async def test_calculate_hash_stderr_none(self, service: RAHasherService) -> None:
         """Test handling when stderr is None."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 2
@@ -268,7 +282,7 @@ class TestRAHasherArchiveSkip:
     """Verify RAHasher is skipped when an archive is fed to a disc-based platform."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
     @pytest.mark.asyncio
@@ -284,8 +298,8 @@ class TestRAHasherArchiveSkip:
         ],
     )
     async def test_skips_subprocess_for_archive_on_disc_platform(
-        self, service: RAHasherService, ups, ext
-    ):
+        self, service: RAHasherService, ups, ext: str
+    ) -> None:
         """No subprocess should be spawned; calculate_hash returns '' immediately."""
         assert ups in RA_BUFFER_HASH_UNSUPPORTED
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
@@ -302,7 +316,7 @@ class TestRAHasherArchiveSkip:
     @pytest.mark.asyncio
     async def test_does_not_skip_archive_for_cartridge_platform(
         self, service: RAHasherService, tmp_path: Path
-    ):
+    ) -> None:
         """Cartridge platforms (e.g. NES) support buffer hash; don't skip."""
         assert UPS.NES not in RA_BUFFER_HASH_UNSUPPORTED
         nes_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NES]
@@ -325,8 +339,8 @@ class TestRAHasherArchiveSkip:
 
     @pytest.mark.asyncio
     async def test_skips_wildcard_folder_with_archives_on_disc_platform(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Folder-based ROM whose directory contains compressed files must be
         skipped for disc-based platforms — same as a single archive file."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -344,8 +358,8 @@ class TestRAHasherArchiveSkip:
 
     @pytest.mark.asyncio
     async def test_does_not_skip_wildcard_folder_without_archives_on_disc_platform(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Folder-based ROM with only raw disc images must still go through RAHasher,
         handed the real descriptor file rather than the unexpanded glob."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -375,8 +389,8 @@ class TestRAHasherArchiveSkip:
 
     @pytest.mark.asyncio
     async def test_cartridge_platform_folder_with_archives_hashes_largest(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Cartridge platforms: folder with archives should hash the largest archive directly."""
         assert UPS.GBA not in RA_BUFFER_HASH_UNSUPPORTED
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
@@ -405,7 +419,7 @@ class TestRAHasherArchiveSkip:
     @pytest.mark.asyncio
     async def test_does_not_skip_raw_iso_for_disc_platform(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """Raw disc images must still go through RAHasher for disc platforms."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
@@ -429,13 +443,13 @@ class TestPickRAFile:
     """Unit tests for picking a single real file to hand RAHasher for a
     folder-based ROM (the standard Redump .cue + .bin layout, .gdi sets, etc.)."""
 
-    def test_returns_none_for_missing_folder(self, tmp_path):
+    def test_returns_none_for_missing_folder(self, tmp_path: Path) -> None:
         assert _pick_ra_file(tmp_path / "does-not-exist") is None
 
-    def test_returns_none_for_empty_folder(self, tmp_path):
+    def test_returns_none_for_empty_folder(self, tmp_path: Path) -> None:
         assert _pick_ra_file(tmp_path) is None
 
-    def test_prefers_cue_over_bin(self, tmp_path):
+    def test_prefers_cue_over_bin(self, tmp_path: Path) -> None:
         """A bin/cue disc: hand RAHasher the .cue, which references the tracks."""
         (tmp_path / "game.bin").write_bytes(b"x" * 5000)
         cue = tmp_path / "game.cue"
@@ -443,7 +457,7 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == cue
 
-    def test_prefers_cue_for_multi_bin_disc(self, tmp_path):
+    def test_prefers_cue_for_multi_bin_disc(self, tmp_path: Path) -> None:
         """Multi-track disc with several .bin files and one .cue → the .cue."""
         for i in range(1, 4):
             (tmp_path / f"game (Track {i}).bin").write_bytes(b"x" * (1000 * i))
@@ -452,7 +466,7 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == cue
 
-    def test_prefers_gdi_for_dreamcast(self, tmp_path):
+    def test_prefers_gdi_for_dreamcast(self, tmp_path: Path) -> None:
         """Dreamcast GD-ROM: the .gdi descriptor points at the track files."""
         (tmp_path / "track01.bin").write_bytes(b"x" * 4000)
         (tmp_path / "track02.raw").write_bytes(b"x" * 9000)
@@ -461,7 +475,7 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == gdi
 
-    def test_picks_m3u_when_only_descriptor(self, tmp_path):
+    def test_picks_m3u_when_only_descriptor(self, tmp_path: Path) -> None:
         """A folder whose only descriptor is an .m3u playlist resolves to it."""
         (tmp_path / "data.bin").write_bytes(b"x" * 4000)
         m3u = tmp_path / "game.m3u"
@@ -469,7 +483,7 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == m3u
 
-    def test_cue_wins_over_m3u(self, tmp_path):
+    def test_cue_wins_over_m3u(self, tmp_path: Path) -> None:
         """When both a .cue and an .m3u exist, the per-disc .cue is preferred."""
         m3u = tmp_path / "game.m3u"
         m3u.write_bytes(b"x" * 4000)
@@ -478,7 +492,9 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == cue
 
-    def test_falls_back_to_largest_file_without_descriptor(self, tmp_path):
+    def test_falls_back_to_largest_file_without_descriptor(
+        self, tmp_path: Path
+    ) -> None:
         """No descriptor (e.g. raw .iso, or a multi-file cartridge set): the
         largest file is the best single-file guess."""
         (tmp_path / "small.dat").write_bytes(b"x" * 100)
@@ -487,14 +503,14 @@ class TestPickRAFile:
 
         assert _pick_ra_file(tmp_path) == big
 
-    def test_descriptor_match_is_case_insensitive(self, tmp_path):
+    def test_descriptor_match_is_case_insensitive(self, tmp_path: Path) -> None:
         (tmp_path / "game.bin").write_bytes(b"x" * 5000)
         cue = tmp_path / "GAME.CUE"
         cue.write_bytes(b"x" * 50)
 
         assert _pick_ra_file(tmp_path) == cue
 
-    def test_ignores_subdirectories(self, tmp_path):
+    def test_ignores_subdirectories(self, tmp_path: Path) -> None:
         (tmp_path / "subdir").mkdir()
         cue = tmp_path / "game.cue"
         cue.write_bytes(b"x" * 50)
@@ -508,13 +524,13 @@ class TestRAHasherWildcardFolderResolution:
     so it never expands the glob itself (GitHub issue #3497)."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
     @pytest.mark.asyncio
     async def test_resolves_glob_to_cue_descriptor(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
         (tmp_path / "game.bin").write_bytes(b"x" * 5000)
         cue = tmp_path / "game.cue"
@@ -544,8 +560,8 @@ class TestRAHasherWildcardFolderResolution:
 
     @pytest.mark.asyncio
     async def test_resolves_glob_to_largest_file_without_descriptor(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Folder-stored cartridge set / raw image with no descriptor: hand
         RAHasher the largest single file rather than the unexpanded glob."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
@@ -573,8 +589,8 @@ class TestRAHasherWildcardFolderResolution:
 
     @pytest.mark.asyncio
     async def test_unresolvable_empty_folder_does_not_crash(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """An empty/unresolvable folder leaves the glob untouched (nothing to
         hash) and still returns gracefully."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -598,14 +614,14 @@ class TestRAHasherPspNativeHashing:
     instead of being handed to RAHasher, which can't read them (issue #3600)."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("ext", [".cso", ".ciso", ".zso", ".dax"])
     async def test_native_hash_short_circuits_rahasher(
-        self, service: RAHasherService, ext
-    ):
+        self, service: RAHasherService, ext: str
+    ) -> None:
         """A successful native hash returns without spawning RAHasher."""
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
@@ -627,7 +643,7 @@ class TestRAHasherPspNativeHashing:
     @pytest.mark.asyncio
     async def test_falls_back_to_rahasher_when_native_fails(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """If native hashing returns nothing, RAHasher is still attempted."""
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
@@ -656,7 +672,7 @@ class TestRAHasherPspNativeHashing:
     @pytest.mark.asyncio
     async def test_native_hashing_skipped_for_non_psp_platform(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """A .cso on a non-PSP platform must not trigger native PSP hashing."""
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
 
@@ -676,7 +692,9 @@ class TestRAHasherPspNativeHashing:
         mock_native.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_native_hashing_skipped_for_raw_iso(self, service: RAHasherService):
+    async def test_native_hashing_skipped_for_raw_iso(
+        self, service: RAHasherService
+    ) -> None:
         """Plain .iso PSP discs still go to RAHasher (it reads them fine)."""
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
@@ -705,7 +723,7 @@ class TestRAHasherRvzNativeHashing:
     (issues #3649 and #3650)."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
     @pytest.mark.asyncio
@@ -718,8 +736,8 @@ class TestRAHasherRvzNativeHashing:
         ],
     )
     async def test_native_hash_short_circuits_rahasher(
-        self, service: RAHasherService, ups, slug, native_fn, ext
-    ):
+        self, service: RAHasherService, ups, slug: str, native_fn: str, ext: str
+    ) -> None:
         """A successful native hash returns without spawning RAHasher."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
 
@@ -747,8 +765,8 @@ class TestRAHasherRvzNativeHashing:
         ],
     )
     async def test_folder_glob_without_descriptor_hashes_largest_rvz_natively(
-        self, service: RAHasherService, tmp_path, ups, slug, native_fn
-    ):
+        self, service: RAHasherService, tmp_path: Path, ups, slug: str, native_fn: str
+    ) -> None:
         """A disc folder with no .cue/.gdi/.m3u falls back to the largest
         file; when that is an .rvz it must reach the native hasher."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
@@ -774,7 +792,7 @@ class TestRAHasherRvzNativeHashing:
     @pytest.mark.asyncio
     async def test_falls_back_to_rahasher_when_native_fails(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """If native hashing returns nothing, RAHasher is still attempted."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
 
@@ -803,7 +821,7 @@ class TestRAHasherRvzNativeHashing:
     @pytest.mark.asyncio
     async def test_native_hashing_skipped_for_other_platforms(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """An .rvz on a non-GameCube/Wii platform must not hash natively."""
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
 
@@ -831,8 +849,8 @@ class TestRAHasherRvzNativeHashing:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("ups,slug", [(UPS.NGC, "ngc"), (UPS.WII, "wii")])
     async def test_native_hashing_skipped_for_raw_iso(
-        self, service: RAHasherService, ups, slug
-    ):
+        self, service: RAHasherService, ups, slug: str
+    ) -> None:
         """Plain .iso discs still go to RAHasher (it reads them fine)."""
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
 
@@ -868,10 +886,10 @@ class TestRAHasherM3uNativeResolution:
     the first disc so the native hashers see it (issue #3797)."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
-    def _make_ngc_folder(self, tmp_path):
+    def _make_ngc_folder(self, tmp_path: Path) -> Path:
         """The exact layout from issue #3797: two .rvz discs plus an .m3u."""
         disc1 = tmp_path / "Tales of Symphonia (Usa) (Disc 1).rvz"
         disc1.write_bytes(b"x" * 200)
@@ -885,8 +903,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_ngc_folder_with_m3u_hashes_first_disc_natively(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """The folder glob resolves to the .m3u, which must then resolve to
         disc 1 and short-circuit into the native GameCube hasher."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
@@ -909,8 +927,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_wii_folder_with_m3u_hashes_first_disc_natively(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         wii_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.WII]
         disc1 = tmp_path / "game (Disc 1).wia"
         disc1.write_bytes(b"x" * 200)
@@ -934,8 +952,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_direct_m3u_file_resolves_to_native_disc(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """A standalone .m3u scanned as a single-file ROM must resolve the
         same way as the folder-glob path."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
@@ -959,8 +977,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_psp_m3u_resolves_to_native_container(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
         disc1 = tmp_path / "game (Disc 1).cso"
         disc1.write_bytes(b"x" * 200)
@@ -984,8 +1002,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_m3u_of_cue_discs_still_goes_to_rahasher(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Playlists of formats RAHasher reads (bin/cue) keep their current
         behavior: the .m3u itself is handed to RAHasher."""
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -1014,8 +1032,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_rvz_m3u_on_other_platform_keeps_playlist(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """An .rvz playlist on a non-GameCube/Wii platform must not trigger
         native resolution; behavior is unchanged."""
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -1051,8 +1069,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_dangling_m3u_falls_through_to_rahasher(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """A playlist whose first entry is missing on disk keeps the .m3u
         path and falls through to RAHasher without crashing."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
@@ -1083,8 +1101,8 @@ class TestRAHasherM3uNativeResolution:
 
     @pytest.mark.asyncio
     async def test_native_failure_falls_back_to_rahasher_with_disc(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """If the native hasher can't parse the resolved disc, RAHasher is
         still attempted with the disc file (no worse than before)."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
@@ -1121,11 +1139,11 @@ class TestRAHasherArchiveExtraction:
     matches nothing on RetroAchievements (GitHub issue #3808)."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         return RAHasherService()
 
     @staticmethod
-    def _fake_extractor(inner_name: str):
+    def _fake_extractor(inner_name: str) -> MagicMock:
         """Build an extractor mock that writes `inner_name` into the given
         destination directory, like the real helper does."""
 
@@ -1141,8 +1159,8 @@ class TestRAHasherArchiveExtraction:
         "ext", [".7z", ".rar", ".gz", ".bz2", ".xz", ".tar", ".tgz"]
     )
     async def test_non_zip_archive_extracted_before_hashing(
-        self, service: RAHasherService, ext
-    ):
+        self, service: RAHasherService, ext: str
+    ) -> None:
         """RAHasher must receive the extracted ROM file, never the archive."""
         gba_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
         extractor = self._fake_extractor("game.gba")
@@ -1174,7 +1192,7 @@ class TestRAHasherArchiveExtraction:
     @pytest.mark.asyncio
     async def test_zip_archive_still_handed_to_rahasher_directly(
         self, service: RAHasherService, tmp_path: Path
-    ):
+    ) -> None:
         """RAHasher decompresses a single-entry .zip natively; no extraction round-trip."""
         gba_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
         archive = _write_zip(tmp_path / "game.zip", ["game.gba"])
@@ -1226,7 +1244,7 @@ class TestRAHasherArchiveExtraction:
         tmp_path: Path,
         entries: list[str],
         compression: int,
-    ):
+    ) -> None:
         """RAHasher hashes a multi-entry zip whole and fails on non-deflate
         methods, so those zips go through extraction like any other archive."""
         genesis_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GENESIS]
@@ -1260,7 +1278,7 @@ class TestRAHasherArchiveExtraction:
     @pytest.mark.asyncio
     async def test_extraction_failure_returns_empty_hash_without_rahasher(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """When extraction fails (unsupported codec, corrupt archive), no
         hash is produced at all; the archive must never reach RAHasher,
         which would silently hash the raw container bytes."""
@@ -1282,7 +1300,9 @@ class TestRAHasherArchiveExtraction:
         mock_subprocess.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_arcade_archives_bypass_extraction(self, service: RAHasherService):
+    async def test_arcade_archives_bypass_extraction(
+        self, service: RAHasherService
+    ) -> None:
         """Arcade RA hashes are computed from the file's basename, not its
         contents, so any container format already hashes correctly and
         extraction (which renames the file) would break it."""
@@ -1313,7 +1333,7 @@ class TestRAHasherArchiveExtraction:
     @pytest.mark.asyncio
     async def test_disc_platform_archives_still_skipped_without_extraction(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """Disc platforms keep the existing skip; no extraction is attempted
         (a multi-gigabyte disc image round-trip is out of scope)."""
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
@@ -1334,8 +1354,8 @@ class TestRAHasherArchiveExtraction:
 
     @pytest.mark.asyncio
     async def test_folder_of_non_zip_archives_extracts_largest(
-        self, service: RAHasherService, tmp_path
-    ):
+        self, service: RAHasherService, tmp_path: Path
+    ) -> None:
         """Folder-based ROM holding non-zip archives: the largest archive is
         picked (existing behavior) and must then go through extraction."""
         gba_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
@@ -1370,7 +1390,7 @@ class TestRAHasherArchiveExtraction:
     @pytest.mark.asyncio
     async def test_extracted_rvz_short_circuits_native_hasher(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """GameCube is buffer-hash capable, so its archives are extracted;
         when the archive holds an .rvz the native hasher must see it."""
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
@@ -1398,7 +1418,7 @@ class TestRAHasherArchiveExtraction:
     @pytest.mark.asyncio
     async def test_temp_extraction_dir_removed_after_hashing(
         self, service: RAHasherService
-    ):
+    ) -> None:
         """The temp directory holding the extracted ROM must not outlive the
         hash calculation."""
         gba_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.GBA]
@@ -1428,16 +1448,16 @@ class TestRAHasherArchiveExtraction:
 class TestRAHasherError:
     """Test the RAHasherError exception."""
 
-    def test_rahasher_error_is_exception(self):
+    def test_rahasher_error_is_exception(self) -> None:
         """Test that RAHasherError is an Exception."""
         assert issubclass(RAHasherError, Exception)
 
-    def test_rahasher_error_can_be_raised(self):
+    def test_rahasher_error_can_be_raised(self) -> None:
         """Test that RAHasherError can be raised and caught."""
         with pytest.raises(RAHasherError):
             raise RAHasherError("Test error")
 
-    def test_rahasher_error_with_message(self):
+    def test_rahasher_error_with_message(self) -> None:
         """Test that RAHasherError can carry a message."""
         message = "Hash calculation failed"
         try:
@@ -1451,12 +1471,12 @@ class TestRAHasherServicePerformance:
     """Performance tests for RAHasher service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RAHasherService:
         """Create a RAHasherService instance for performance testing."""
         return RAHasherService()
 
     @pytest.mark.asyncio
-    async def test_concurrent_hash_calculations(self, service: RAHasherService):
+    async def test_concurrent_hash_calculations(self, service: RAHasherService) -> None:
         """Test multiple concurrent hash calculations."""
         mock_proc = AsyncMock()
         mock_proc.wait.return_value = 0

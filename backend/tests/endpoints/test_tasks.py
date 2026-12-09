@@ -1,8 +1,12 @@
+from collections.abc import Iterator
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, PropertyMock, patch
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from pytest_mock import MockerFixture, MockType
 from rq import Worker
 from rq.exceptions import DeserializationError, NoSuchJobError
 from tests.factories import make_device_token
@@ -18,6 +22,7 @@ from endpoints.tasks import SINGLE_INSTANCE_LOCK_PREFIX
 from handler.redis_handler import low_prio_queue, redis_client, scan_queue
 from handler.scan.sources import ScanType
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
+from models.user import User
 from tasks.manual.cleanup_missing_firmware import CleanupMissingFirmwareStats
 from tasks.manual.cleanup_missing_roms import CleanupMissingRomsStats
 from tasks.tasks import TaskSpec, TaskType
@@ -38,14 +43,14 @@ def _job_with_meta(meta: dict[str, Any]) -> Mock:
 
 
 @pytest.fixture(autouse=True)
-def task_worker_listening():
+def task_worker_listening() -> Iterator[MagicMock | AsyncMock]:
     """A live task worker, so a run is accepted unless a test takes it away."""
     with patch("endpoints.tasks.has_live_worker", return_value=True) as mocked:
         yield mocked
 
 
 @pytest.fixture
-def mock_task():
+def mock_task() -> Mock:
     """Create a mock task for testing"""
     task = Mock(spec=TaskSpec)
     task.title = "Test Task"
@@ -62,7 +67,7 @@ def mock_task():
 
 
 @pytest.fixture
-def mock_disabled_task():
+def mock_disabled_task() -> Mock:
     """Create a mock disabled task for testing"""
     task = Mock(spec=TaskSpec)
     task.title = "Disabled Task"
@@ -77,7 +82,7 @@ def mock_disabled_task():
 
 
 @pytest.fixture
-def mock_non_manual_task():
+def mock_non_manual_task() -> Mock:
     """Create a mock task that cannot be run manually"""
     task = Mock(spec=TaskSpec)
     task.title = "Non-Manual Task"
@@ -91,7 +96,7 @@ def mock_non_manual_task():
     return task
 
 
-def create_mock_job(job_id="1", status="queued"):
+def create_mock_job(job_id="1", status="queued") -> Mock:
     """Helper function to create a mock job with proper datetime attributes"""
     from datetime import datetime
 
@@ -150,7 +155,7 @@ class TestListTasks:
             ),
         },
     )
-    def test_list_tasks_success(self, client, access_token):
+    def test_list_tasks_success(self, client: TestClient, access_token: str) -> None:
         """Test successful listing of all tasks"""
         response = client.get(
             "/api/tasks", headers={"Authorization": f"Bearer {access_token}"}
@@ -200,7 +205,7 @@ class TestListTasks:
     @patch("endpoints.tasks.RESCAN_ON_FILESYSTEM_CHANGE_DELAY", 10)
     @patch("endpoints.tasks.MANUAL_TASKS", {})
     @patch("endpoints.tasks.VISIBLE_SCHEDULED_TASKS", {})
-    def test_list_tasks_empty(self, client, access_token):
+    def test_list_tasks_empty(self, client: TestClient, access_token: str) -> None:
         """Test listing tasks when no tasks are available"""
         response = client.get(
             "/api/tasks", headers={"Authorization": f"Bearer {access_token}"}
@@ -215,7 +220,9 @@ class TestListTasks:
         assert data["watcher"][0]["enabled"] is False
         assert "10 minute delay" in data["watcher"][0]["description"]
 
-    def test_missing_firmware_cleanup_is_registered(self, client, access_token):
+    def test_missing_firmware_cleanup_is_registered(
+        self, client: TestClient, access_token: str
+    ) -> None:
         """Unpatched registry: the Missing tab runs this task by name, so a
         missing registration is a 404 at the point of use (issue #4075)."""
         response = client.get(
@@ -228,12 +235,14 @@ class TestListTasks:
         assert manual["cleanup_missing_firmware"]["manual_run"] is True
         assert manual["cleanup_missing_firmware"]["type"] == TaskType.CLEANUP.value
 
-    def test_list_tasks_unauthorized(self, client):
+    def test_list_tasks_unauthorized(self, client: TestClient) -> None:
         """Test that unauthorized requests are rejected"""
         response = client.get("/api/tasks")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_list_tasks_insufficient_scope(self, client, admin_user):
+    def test_list_tasks_insufficient_scope(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         """Test that requests without proper scope are rejected"""
         # Create a token without TASKS_RUN scope
         from datetime import timedelta
@@ -262,13 +271,13 @@ class TestRunSingleTask:
     @patch("endpoints.tasks.enqueue_task", return_value=create_mock_job())
     def test_run_single_task_success(
         self,
-        mock_enqueue,
-        client,
-        access_token,
-        admin_user,
-        mock_task,
-        task_worker_listening,
-    ):
+        mock_enqueue: MagicMock,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        mock_task: Mock,
+        task_worker_listening: MagicMock | AsyncMock,
+    ) -> None:
         """Test successful running of a single task"""
         with patch("endpoints.tasks.RUNNABLE_TASKS", {"test_task": mock_task}):
             response = client.post(
@@ -297,8 +306,13 @@ class TestRunSingleTask:
 
     @patch("endpoints.tasks.enqueue_task")
     def test_run_single_task_without_a_worker_is_refused(
-        self, mock_enqueue, client, access_token, mock_task, task_worker_listening
-    ):
+        self,
+        mock_enqueue: MagicMock,
+        client: TestClient,
+        access_token: str,
+        mock_task: Mock,
+        task_worker_listening: MagicMock | AsyncMock,
+    ) -> None:
         task_worker_listening.return_value = False
         with patch("endpoints.tasks.RUNNABLE_TASKS", {"test_task": mock_task}):
             response = client.post(
@@ -313,8 +327,13 @@ class TestRunSingleTask:
     @patch("endpoints.tasks.enqueue_task")
     @patch("endpoints.tasks.get_active_task_job", return_value=create_mock_job())
     def test_a_single_instance_task_already_active_is_refused(
-        self, _active, mock_enqueue, client, access_token, mock_task
-    ):
+        self,
+        _active: MagicMock,
+        mock_enqueue: MagicMock,
+        client: TestClient,
+        access_token: str,
+        mock_task: Mock,
+    ) -> None:
         mock_task.single_instance = True
         with patch("endpoints.tasks.RUNNABLE_TASKS", {"test_task": mock_task}):
             response = client.post(
@@ -329,8 +348,13 @@ class TestRunSingleTask:
     @patch("endpoints.tasks.enqueue_task", return_value=create_mock_job())
     @patch("endpoints.tasks.get_active_task_job", return_value=None)
     def test_a_second_run_racing_the_first_is_refused(
-        self, _active, mock_enqueue, client, access_token, mock_task
-    ):
+        self,
+        _active: MagicMock,
+        mock_enqueue: MagicMock,
+        client: TestClient,
+        access_token: str,
+        mock_task: Mock,
+    ) -> None:
         mock_task.single_instance = True
         redis_client.delete(f"{SINGLE_INSTANCE_LOCK_PREFIX}test_task")
         with patch("endpoints.tasks.RUNNABLE_TASKS", {"test_task": mock_task}):
@@ -347,7 +371,9 @@ class TestRunSingleTask:
         mock_enqueue.assert_called_once()
 
     @patch("endpoints.tasks.RUNNABLE_TASKS", {})
-    def test_run_single_task_not_found(self, client, access_token):
+    def test_run_single_task_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         """Test running a non-existent task"""
         response = client.post(
             "/api/tasks/run/nonexistent_task",
@@ -374,7 +400,9 @@ class TestRunSingleTask:
             ),
         },
     )
-    def test_run_single_task_disabled(self, mock_enqueue, client, access_token):
+    def test_run_single_task_disabled(
+        self, mock_enqueue: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test running a disabled task"""
         response = client.post(
             "/api/tasks/run/disabled_task",
@@ -401,7 +429,9 @@ class TestRunSingleTask:
             ),
         },
     )
-    def test_run_single_task_non_manual(self, mock_enqueue, client, access_token):
+    def test_run_single_task_non_manual(
+        self, mock_enqueue: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test running a task that cannot be run manually"""
         response = client.post(
             "/api/tasks/run/non_manual_task",
@@ -412,7 +442,7 @@ class TestRunSingleTask:
         data = response.json()
         assert "cannot be run" in data["detail"].lower()
 
-    def test_run_single_task_unauthorized(self, client):
+    def test_run_single_task_unauthorized(self, client: TestClient) -> None:
         """Test running a task without authentication"""
         response = client.post("/api/tasks/run/test_task")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -425,8 +455,12 @@ class TestGetTasksStatus:
     @patch("endpoints.tasks.ALL_QUEUES", new=())
     @patch("endpoints.tasks.Job.fetch")
     def test_get_tasks_status_skips_expired_jobs(
-        self, mock_job_fetch, mock_worker_all, client, access_token
-    ):
+        self,
+        mock_job_fetch: MagicMock,
+        mock_worker_all: MagicMock,
+        client: TestClient,
+        access_token: str,
+    ) -> None:
         """Test that get_tasks_status skips jobs that have expired from Redis"""
         mock_finished_registry = Mock()
         mock_finished_registry.get_job_ids.return_value = ["expired-job-id"]
@@ -464,8 +498,8 @@ class TestGetTaskById:
     )
     @patch("endpoints.tasks.Job.fetch")
     def test_a_finished_cleanup_reports_its_stats(
-        self, mock_job_fetch, client, access_token, stats
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str, stats
+    ) -> None:
         mock_job_fetch.return_value = _job_with_meta({"cleanup_stats": stats.to_dict()})
 
         response = client.get(
@@ -479,8 +513,13 @@ class TestGetTaskById:
     @pytest.mark.parametrize(("platform_id", "platform_ids"), [(3, [3]), (None, None)])
     @patch("endpoints.tasks.Job.fetch")
     def test_a_cleanup_predating_platform_ids_reports_them(
-        self, mock_job_fetch, client, access_token, platform_id, platform_ids
-    ):
+        self,
+        mock_job_fetch: MagicMock,
+        client: TestClient,
+        access_token: str,
+        platform_id: int | None,
+        platform_ids: list[int] | None,
+    ) -> None:
         """Stats stored by an older release name a single platform."""
         mock_job_fetch.return_value = _job_with_meta(
             {
@@ -509,8 +548,8 @@ class TestGetTaskById:
 
     @patch("endpoints.tasks.Job.fetch")
     def test_a_job_whose_kwargs_can_no_longer_be_loaded_still_reports(
-        self, mock_job_fetch, client, access_token
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """A job pickled by an older release may not unpickle after an upgrade."""
         job = _job_with_meta({})
         type(job).kwargs = PropertyMock(side_effect=DeserializationError("stale"))
@@ -525,7 +564,9 @@ class TestGetTaskById:
         assert response.json()["task_key"] is None
 
     @patch("endpoints.tasks.Job.fetch")
-    def test_get_task_by_id_success(self, mock_job_fetch, client, access_token):
+    def test_get_task_by_id_success(
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test successful retrieval of a task by job ID"""
         # Mock job object with all necessary attributes
         mock_job = Mock()
@@ -585,8 +626,13 @@ class TestGetTaskById:
     )
     @patch("endpoints.tasks.Job.fetch")
     def test_the_response_reports_the_registry_key(
-        self, mock_job_fetch, meta, expected_key, client, access_token
-    ):
+        self,
+        mock_job_fetch: MagicMock,
+        meta: dict[str, str],
+        expected_key: str | None,
+        client: TestClient,
+        access_token: str,
+    ) -> None:
         """The key a run is matched to its catalog entry by, null when it has none."""
         mock_job_fetch.return_value = _job_with_meta(meta)
 
@@ -599,8 +645,8 @@ class TestGetTaskById:
 
     @patch("endpoints.tasks.Job.fetch")
     def test_a_job_predating_the_field_falls_back_to_its_payload(
-        self, mock_job_fetch, client, access_token
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """An in-flight job survives the upgrade matchable, without its meta."""
         job = _job_with_meta({"task_name": "Scheduled ZIP cache cleanup"})
         job.kwargs = {"name": "cleanup_zip_cache", "task_kwargs": {}}
@@ -615,8 +661,8 @@ class TestGetTaskById:
 
     @patch("endpoints.tasks.Job.fetch")
     def test_a_scan_predating_a_counter_reports_it_as_zero(
-        self, mock_job_fetch, client, access_token
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Stats stored by an older release lack the counters it predates."""
         mock_job_fetch.return_value = _job_with_meta(
             {
@@ -650,8 +696,8 @@ class TestGetTaskById:
 
     @patch("endpoints.tasks.Job.fetch")
     def test_a_scan_that_never_reported_stats_keeps_none(
-        self, mock_job_fetch, client, access_token
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """A queued scan has no counters yet, which is not the same as zeroes."""
         mock_job_fetch.return_value = _job_with_meta({"task_type": TaskType.SCAN})
 
@@ -664,7 +710,9 @@ class TestGetTaskById:
         assert response.json()["meta"]["scan_stats"] is None
 
     @patch("endpoints.tasks.Job.fetch")
-    def test_get_task_by_id_not_found(self, mock_job_fetch, client, access_token):
+    def test_get_task_by_id_not_found(
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test retrieval of a non-existent task by job ID"""
         mock_job_fetch.side_effect = Exception("Job not found")
 
@@ -679,8 +727,8 @@ class TestGetTaskById:
 
     @patch("endpoints.tasks.Job.fetch")
     def test_get_task_by_id_with_exception_info(
-        self, mock_job_fetch, client, access_token
-    ):
+        self, mock_job_fetch: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test retrieval of a task that failed with exception"""
         mock_job = Mock()
         mock_job.enqueued_at = Mock()
@@ -713,7 +761,7 @@ class TestGetTaskById:
 
         assert data["status"] == "failed"
 
-    def test_get_task_by_id_unauthorized(self, client):
+    def test_get_task_by_id_unauthorized(self, client: TestClient) -> None:
         """Test retrieval of a task without authentication"""
         response = client.get("/api/tasks/test-job-id")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -724,8 +772,8 @@ class TestTaskInfoBuilding:
 
     @patch("endpoints.tasks._build_task_info")
     def test_build_task_info_structure(
-        self, mock_build_task_info, client, access_token
-    ):
+        self, mock_build_task_info: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test that _build_task_info creates correct TaskInfo structure"""
         # Mock the helper function to return a known structure
         mock_build_task_info.return_value = {
@@ -769,7 +817,9 @@ class TestIntegration:
     @patch("endpoints.tasks.ENABLE_RESCAN_ON_FILESYSTEM_CHANGE", True)
     @patch("endpoints.tasks.RESCAN_ON_FILESYSTEM_CHANGE_DELAY", 5)
     @patch("endpoints.tasks.enqueue_task", return_value=create_mock_job())
-    def test_full_workflow(self, mock_enqueue, client, access_token):
+    def test_full_workflow(
+        self, mock_enqueue: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         """Test a complete workflow: list tasks, then run a specific task"""
         # First, list all tasks
         list_response = client.get(
@@ -800,7 +850,7 @@ class TestIntegration:
             assert run_response.status_code == status.HTTP_200_OK
             assert mock_enqueue.called
 
-    def test_error_handling(self, client, access_token):
+    def test_error_handling(self, client: TestClient, access_token: str) -> None:
         """Test error handling for various scenarios"""
         # Test with invalid task name
         response = client.post(
@@ -830,8 +880,8 @@ class TestRunSingleTaskArgumentHandling:
         },
     )
     def test_body_cannot_override_the_task_name(
-        self, mock_enqueue, client, access_token
-    ):
+        self, mock_enqueue: MagicMock, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             "/api/tasks/run/allowed_task",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -849,20 +899,20 @@ class TestStartScan:
     """Test suite for the start_scan endpoint"""
 
     @pytest.fixture
-    def enqueue(self, mocker):
+    def enqueue(self, mocker: MockerFixture) -> MockType:
         # No scan in flight unless a test patches the scan jobs again.
         patch_scan_jobs(mocker)
         job = create_mock_job("scan-job")
 
-        def enqueue(*args, meta, **kwargs):
+        def enqueue(*args: Any, meta, **kwargs: Any) -> Mock:
             job.meta = meta
             return job
 
         return mocker.patch.object(scan_queue, "enqueue", side_effect=enqueue)
 
     @pytest.fixture
-    def post_scan(self, client, access_token):
-        def post(token=access_token, **kwargs):
+    def post_scan(self, client: TestClient, access_token: str):
+        def post(token=access_token, **kwargs: Any) -> Response:
             return client.post(
                 "/api/tasks/scan",
                 headers={"Authorization": f"Bearer {token}"},
@@ -871,7 +921,9 @@ class TestStartScan:
 
         return post
 
-    def test_queues_the_scan_it_was_asked_for(self, enqueue, post_scan, admin_user):
+    def test_queues_the_scan_it_was_asked_for(
+        self, enqueue: MockType, post_scan, admin_user: User
+    ) -> None:
         response = post_scan(
             json={
                 "type": "update",
@@ -910,8 +962,8 @@ class TestStartScan:
         ids=["empty", "missing", "no-apis"],
     )
     def test_no_options_queue_a_quick_scan_of_everything(
-        self, mocker, enqueue, post_scan, body, sources
-    ):
+        self, mocker: MockerFixture, enqueue: MockType, post_scan, body, sources
+    ) -> None:
         mocker.patch(
             "endpoints.sockets.scan.get_enabled_metadata_sources",
             return_value=["igdb"],
@@ -935,8 +987,8 @@ class TestStartScan:
         ],
     )
     def test_a_client_token_needs_tasks_run(
-        self, enqueue, post_scan, admin_user, scopes, expected
-    ):
+        self, enqueue: MockType, post_scan, admin_user: User, scopes: str, expected
+    ) -> None:
         _, raw_token = make_device_token(admin_user, None, scopes=scopes)
 
         response = post_scan(token=raw_token, json={})
@@ -944,7 +996,9 @@ class TestStartScan:
         assert response.status_code == expected
         assert enqueue.called == (expected == status.HTTP_202_ACCEPTED)
 
-    def test_a_library_scan_in_flight_is_refused(self, mocker, enqueue, post_scan):
+    def test_a_library_scan_in_flight_is_refused(
+        self, mocker: MockerFixture, enqueue: MockType, post_scan
+    ) -> None:
         patch_scan_jobs(
             mocker,
             running=make_job(SCAN_PLATFORMS_FUNC, task_name="Quick Scan"),
@@ -956,7 +1010,9 @@ class TestStartScan:
         assert response.json()["detail"] == "Quick Scan is already running"
         enqueue.assert_not_called()
 
-    def test_a_held_request_lock_is_refused(self, mocker, enqueue, post_scan):
+    def test_a_held_request_lock_is_refused(
+        self, mocker: MockerFixture, enqueue: MockType, post_scan
+    ) -> None:
         patch_held_scan_request_lock(mocker)
 
         response = post_scan(json={})
@@ -965,8 +1021,8 @@ class TestStartScan:
         enqueue.assert_not_called()
 
     def test_a_rom_scan_is_accepted_while_a_library_scan_runs(
-        self, mocker, enqueue, post_scan
-    ):
+        self, mocker: MockerFixture, enqueue: MockType, post_scan
+    ) -> None:
         patch_scan_jobs(mocker, running=make_job(SCAN_PLATFORMS_FUNC))
 
         response = post_scan(json={"roms_ids": [7]})
@@ -976,8 +1032,8 @@ class TestStartScan:
         assert enqueue.call_args.kwargs["at_front"] is True
 
     def test_a_running_rom_scan_does_not_block_a_library_scan(
-        self, mocker, enqueue, post_scan
-    ):
+        self, mocker: MockerFixture, enqueue: MockType, post_scan
+    ) -> None:
         patch_scan_jobs(mocker, running=make_scoped_job())
 
         response = post_scan(json={})
@@ -985,7 +1041,9 @@ class TestStartScan:
         assert response.status_code == status.HTTP_202_ACCEPTED
         enqueue.assert_called_once()
 
-    def test_without_a_scan_worker_is_refused(self, mocker, enqueue, post_scan):
+    def test_without_a_scan_worker_is_refused(
+        self, mocker: MockerFixture, enqueue: MockType, post_scan
+    ) -> None:
         mocker.patch.object(Worker, "all", return_value=[])
 
         response = post_scan(json={})
@@ -1005,13 +1063,20 @@ class TestStartScan:
             {"scan_type": "complete"},
         ],
     )
-    def test_an_invalid_body_is_rejected(self, enqueue, post_scan, body):
+    def test_an_invalid_body_is_rejected(
+        self,
+        enqueue: MockType,
+        post_scan,
+        body: dict[str, list[int]] | dict[str, list[str]] | dict[str, str],
+    ) -> None:
         response = post_scan(json=body)
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         enqueue.assert_not_called()
 
-    def test_unauthenticated_is_rejected(self, enqueue, client):
+    def test_unauthenticated_is_rejected(
+        self, enqueue: MockType, client: TestClient
+    ) -> None:
         response = client.post("/api/tasks/scan", json={})
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED

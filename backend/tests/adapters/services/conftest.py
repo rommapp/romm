@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
 import httpx2
@@ -10,7 +11,7 @@ from utils.rate_limiter import ConcurrencyLimiter
 
 
 @pytest.fixture(autouse=True)
-def disable_metadata_rate_limiters(monkeypatch):
+def disable_metadata_rate_limiters(monkeypatch: pytest.MonkeyPatch) -> None:
     """Neutralize the pre-emptive rate limiters during tests."""
     for module in (
         "adapters.services.igdb",
@@ -29,7 +30,7 @@ def disable_metadata_rate_limiters(monkeypatch):
 
 
 @pytest_asyncio.fixture
-async def real_httpx_client():
+async def real_httpx_client() -> AsyncIterator[httpx2.AsyncClient]:
     """Make a real httpx2 client the shared client, so VCR can record and replay its requests."""
     async with httpx2.AsyncClient() as client:
         async with set_context_var(ctx_httpx_client, client):

@@ -15,14 +15,14 @@ def _last_used_at(token_id: int) -> datetime | None:
 
 
 class TestUpdateLastUsed:
-    def test_bumps_when_never_used(self, admin_user: User):
+    def test_bumps_when_never_used(self, admin_user: User) -> None:
         token, _ = make_device_token(admin_user, None)
 
         db_client_token_handler.update_last_used(token.id)
 
         assert _last_used_at(token.id) is not None
 
-    def test_bumps_when_last_used_is_old(self, admin_user: User):
+    def test_bumps_when_last_used_is_old(self, admin_user: User) -> None:
         old = datetime.now(timezone.utc) - timedelta(minutes=10)
         token, _ = make_device_token(admin_user, None, last_used_at=old)
 
@@ -33,7 +33,9 @@ class TestUpdateLastUsed:
         # MariaDB returns naive datetimes; normalize to UTC for comparison
         assert to_utc(refreshed) > old
 
-    def test_skips_when_last_used_within_debounce_window(self, admin_user: User):
+    def test_skips_when_last_used_within_debounce_window(
+        self, admin_user: User
+    ) -> None:
         recent = datetime.now(timezone.utc) - timedelta(minutes=1)
         token, _ = make_device_token(admin_user, None, last_used_at=recent)
 
@@ -43,12 +45,12 @@ class TestUpdateLastUsed:
         assert refreshed is not None
         assert abs((to_utc(refreshed) - recent).total_seconds()) < 1
 
-    def test_unknown_token_is_a_no_op(self):
+    def test_unknown_token_is_a_no_op(self) -> None:
         db_client_token_handler.update_last_used(999_999)
 
     def test_does_not_read_the_token_before_updating_it(
         self, admin_user: User, executed_statements: list[str]
-    ):
+    ) -> None:
         token, _ = make_device_token(admin_user, None)
         executed_statements.clear()
 
@@ -60,7 +62,7 @@ class TestUpdateLastUsed:
 
     def test_survives_a_concurrent_request_committing_the_same_update(
         self, admin_user: User
-    ):
+    ) -> None:
         """Guards against MariaDB error 1020, "Record has changed since last read"."""
         token, _ = make_device_token(admin_user, None)
 

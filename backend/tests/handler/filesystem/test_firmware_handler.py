@@ -17,11 +17,11 @@ class TestFSFirmwareHandler:
     """Test suite for FSFirmwareHandler class"""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSFirmwareHandler:
         return FSFirmwareHandler()
 
     @pytest.fixture
-    def config(self):
+    def config(self) -> Config:
         return Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=["tmp"],
@@ -37,11 +37,13 @@ class TestFSFirmwareHandler:
             },
         )
 
-    def test_init_uses_library_base_path(self, handler: FSFirmwareHandler):
+    def test_init_uses_library_base_path(self, handler: FSFirmwareHandler) -> None:
         """Test that FSFirmwareHandler initializes with LIBRARY_BASE_PATH"""
         assert handler.base_path == Path(LIBRARY_BASE_PATH).resolve()
 
-    async def test_get_firmware(self, handler: FSFirmwareHandler, config):
+    async def test_get_firmware(
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         """Test get_firmware method"""
         platform_fs_slug = "n64"
 
@@ -62,8 +64,8 @@ class TestFSFirmwareHandler:
             assert "scph1001.bin" in result
 
     async def test_get_firmware_nonexistent_platform(
-        self, handler: FSFirmwareHandler, config
-    ):
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         """Test get_firmware method with nonexistent platform"""
         platform_fs_slug = "nonexistent"
 
@@ -73,7 +75,7 @@ class TestFSFirmwareHandler:
             with pytest.raises(FirmwareNotFoundException):
                 await handler.get_firmware(platform_fs_slug)
 
-    async def test_calculate_file_hashes(self, handler: FSFirmwareHandler):
+    async def test_calculate_file_hashes(self, handler: FSFirmwareHandler) -> None:
         """Test calculate_file_hashes method with actual file"""
         firmware_path = "n64/bios"
         file_name = "bios1.bin"
@@ -109,7 +111,7 @@ class TestFSFirmwareHandler:
 
     async def test_calculate_file_hashes_different_files(
         self, handler: FSFirmwareHandler
-    ):
+    ) -> None:
         """Test calculate_file_hashes with different files have different hashes"""
         firmware_path = "n64/bios"
 
@@ -123,7 +125,7 @@ class TestFSFirmwareHandler:
 
     async def test_calculate_file_hashes_nonexistent_file(
         self, handler: FSFirmwareHandler
-    ):
+    ) -> None:
         """Test calculate_file_hashes with nonexistent file"""
         firmware_path = "n64/bios"
         file_name = "nonexistent.bin"
@@ -131,7 +133,9 @@ class TestFSFirmwareHandler:
         with pytest.raises(FileNotFoundError):
             await handler.calculate_file_hashes(firmware_path, file_name)
 
-    def test_integration_with_base_handler_methods(self, handler: FSFirmwareHandler):
+    def test_integration_with_base_handler_methods(
+        self, handler: FSFirmwareHandler
+    ) -> None:
         """Test that FSFirmwareHandler properly inherits from FSHandler"""
         # Test that handler has base methods
         assert hasattr(handler, "validate_path")
@@ -142,8 +146,8 @@ class TestFSFirmwareHandler:
         assert hasattr(handler, "exclude_single_files")
 
     def test_firmware_path_follows_the_configured_template(
-        self, handler: FSFirmwareHandler, config
-    ):
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         with patch(
             "handler.filesystem.firmware_handler.cm.get_config", return_value=config
         ):
@@ -151,7 +155,7 @@ class TestFSFirmwareHandler:
 
     def test_firmware_path_can_lead_with_the_firmware_folder(
         self, handler: FSFirmwareHandler
-    ):
+    ) -> None:
         config = Config(STRUCTURE_TEMPLATES={"firmware": "bios/{platform}"})
 
         with patch(
@@ -168,7 +172,7 @@ class TestFSFirmwareHandler:
     )
     def test_platform_firmware_dir_is_the_platform_folder_under_the_library(
         self, templates: dict[str, str], expected: str
-    ):
+    ) -> None:
         config = Config(STRUCTURE_TEMPLATES=templates)
 
         with patch(
@@ -180,12 +184,14 @@ class TestFSFirmwareHandler:
         "fs_slug",
         [pytest.param("/etc", id="absolute"), pytest.param("..", id="parent")],
     )
-    def test_platform_firmware_dir_is_none_outside_the_library(self, fs_slug: str):
+    def test_platform_firmware_dir_is_none_outside_the_library(
+        self, fs_slug: str
+    ) -> None:
         config = Config(STRUCTURE_TEMPLATES={"firmware": "{platform}/bios"})
 
         assert platform_firmware_dir(fs_slug, config) is None
 
-    def test_platform_firmware_dir_reads_a_passed_config(self):
+    def test_platform_firmware_dir_reads_a_passed_config(self) -> None:
         config = Config(STRUCTURE_TEMPLATES={})
 
         with patch(
@@ -207,16 +213,21 @@ class TestFSFirmwareHandler:
         ],
     )
     def test_firmware_path_falls_back_to_the_slug_folder(
-        self, handler: FSFirmwareHandler, config, fs_slug: str, slug: str, expected
-    ):
+        self,
+        handler: FSFirmwareHandler,
+        config: Config,
+        fs_slug: str,
+        slug: str,
+        expected: str,
+    ) -> None:
         with patch(
             "handler.filesystem.firmware_handler.cm.get_config", return_value=config
         ):
             assert handler.get_firmware_fs_structure(fs_slug, slug) == expected
 
     async def test_get_firmware_reads_the_slug_folder_of_a_bound_platform(
-        self, handler: FSFirmwareHandler, config
-    ):
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         with patch(
             "handler.filesystem.firmware_handler.cm.get_config", return_value=config
         ):
@@ -224,13 +235,17 @@ class TestFSFirmwareHandler:
                 await handler.get_firmware("n64")
             )
 
-    def test_platform_firmware_dir_falls_back_to_the_slug_folder(self, config):
+    def test_platform_firmware_dir_falls_back_to_the_slug_folder(
+        self, config: Config
+    ) -> None:
         assert (
             platform_firmware_dir("ps2-cds", config, "n64")
             == Path(LIBRARY_BASE_PATH) / "n64/bios"
         )
 
-    async def test_multiple_platform_handling(self, handler: FSFirmwareHandler, config):
+    async def test_multiple_platform_handling(
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         """Test handling of different platform slugs"""
         platforms = ["n64", "psx"]  # Use platforms that actually exist in test data
 
@@ -247,8 +262,8 @@ class TestFSFirmwareHandler:
                 assert len(firmware_files) > 0  # Should have at least one file
 
     async def test_exclude_single_files_integration(
-        self, handler: FSFirmwareHandler, config
-    ):
+        self, handler: FSFirmwareHandler, config: Config
+    ) -> None:
         """Test that exclude_single_files works with actual files"""
         platform_fs_slug = "n64"
 
@@ -272,7 +287,7 @@ class TestFSFirmwareHandler:
 
     async def test_file_operations_with_actual_structure(
         self, handler: FSFirmwareHandler
-    ):
+    ) -> None:
         """Test that file operations work with the actual directory structure"""
         # Test that we can list files
         n64_files = await handler.list_files("n64/bios")
@@ -286,7 +301,9 @@ class TestFSFirmwareHandler:
         assert await handler.file_exists("psx/bios/scph1001.bin")
         assert not await handler.file_exists("n64/bios/nonexistent.bin")
 
-    async def test_stream_file_with_actual_files(self, handler: FSFirmwareHandler):
+    async def test_stream_file_with_actual_files(
+        self, handler: FSFirmwareHandler
+    ) -> None:
         """Test streaming actual files"""
         async with await handler.stream_file("n64/bios/bios1.bin") as f:
             content = await f.read()

@@ -8,6 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from pytest_mock import MockerFixture
 
 from utils import zip_cache
 from utils.filesystem import SERVED_FILE_MODE
@@ -43,43 +44,43 @@ def _entry(
 
 
 class TestGetCacheKey:
-    def test_deterministic(self):
+    def test_deterministic(self) -> None:
         entries = [_entry("a.bin", 100), _entry("b.bin", 200)]
         key1 = get_cache_key("1", entries, False)
         key2 = get_cache_key("1", entries, False)
         assert key1 == key2
 
-    def test_different_namespaces(self):
+    def test_different_namespaces(self) -> None:
         entries = [_entry()]
         assert get_cache_key("1", entries, False) != get_cache_key("2", entries, False)
 
-    def test_different_hidden_folder(self):
+    def test_different_hidden_folder(self) -> None:
         entries = [_entry()]
         assert get_cache_key("1", entries, False) != get_cache_key("1", entries, True)
 
-    def test_different_files(self):
+    def test_different_files(self) -> None:
         e1 = [_entry("a.bin")]
         e2 = [_entry("b.bin")]
         assert get_cache_key("1", e1, False) != get_cache_key("1", e2, False)
 
-    def test_different_updated_at(self):
+    def test_different_updated_at(self) -> None:
         e1 = [_entry(epoch=1000.0)]
         e2 = [_entry(epoch=2000.0)]
         assert get_cache_key("1", e1, False) != get_cache_key("1", e2, False)
 
-    def test_order_independent(self):
+    def test_order_independent(self) -> None:
         entries_a = [_entry("a.bin", 100), _entry("b.bin", 200)]
         entries_b = [_entry("b.bin", 200), _entry("a.bin", 100)]
         assert get_cache_key("1", entries_a, False) == get_cache_key(
             "1", entries_b, False
         )
 
-    def test_returns_hex_string(self):
+    def test_returns_hex_string(self) -> None:
         key = get_cache_key("1", [_entry()], False)
         assert len(key) == CACHE_KEY_LENGTH
         int(key, 16)
 
-    def test_file_change_invalidates_cache(self):
+    def test_file_change_invalidates_cache(self) -> None:
         entries_v1 = [
             _entry("disc1.chd", 500, epoch=1000.0),
             _entry("disc2.chd", 600, epoch=1000.0),
@@ -92,49 +93,53 @@ class TestGetCacheKey:
             "1", entries_v2, False
         )
 
-    def test_file_size_change_invalidates_cache(self):
+    def test_file_size_change_invalidates_cache(self) -> None:
         e1 = [_entry("game.bin", size=1000, epoch=1000.0)]
         e2 = [_entry("game.bin", size=2000, epoch=1000.0)]
         assert get_cache_key("1", e1, False) != get_cache_key("1", e2, False)
 
-    def test_bulk_namespace(self):
+    def test_bulk_namespace(self) -> None:
         entries = [_entry()]
         key_single = get_cache_key("42", entries)
         key_bulk = get_cache_key("bulk-abc123", entries)
         assert key_single != key_bulk
 
-    def test_empty_entries(self):
+    def test_empty_entries(self) -> None:
         key = get_cache_key("1", [], False)
         assert len(key) == CACHE_KEY_LENGTH
         int(key, 16)
 
 
 class TestGetBulkNamespace:
-    def test_deterministic(self):
+    def test_deterministic(self) -> None:
         assert get_bulk_namespace([1, 2, 3]) == get_bulk_namespace([1, 2, 3])
 
-    def test_order_independent(self):
+    def test_order_independent(self) -> None:
         assert get_bulk_namespace([3, 1, 2]) == get_bulk_namespace([1, 2, 3])
 
-    def test_starts_with_prefix(self):
+    def test_starts_with_prefix(self) -> None:
         ns = get_bulk_namespace([1, 2])
         assert ns.startswith(f"{BULK_NAMESPACE_PREFIX}-")
 
-    def test_short_enough_for_filesystem(self):
+    def test_short_enough_for_filesystem(self) -> None:
         ids = list(range(1, 101))
         ns = get_bulk_namespace(ids)
         assert len(ns) < 255
 
-    def test_different_ids_produce_different_namespace(self):
+    def test_different_ids_produce_different_namespace(self) -> None:
         assert get_bulk_namespace([1, 2]) != get_bulk_namespace([1, 3])
 
 
 class TestGetCachedZip:
-    def test_returns_none_when_missing(self, tmp_path, mocker):
+    def test_returns_none_when_missing(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(tmp_path))
         assert get_cached_zip("1", "abc123") is None
 
-    def test_returns_path_and_stat_when_exists(self, tmp_path, mocker):
+    def test_returns_path_and_stat_when_exists(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         (ns_dir / "abc123.zip").write_bytes(b"fake")
@@ -144,7 +149,9 @@ class TestGetCachedZip:
         assert result.path.name == "abc123.zip"
         assert result.stat.st_size == 4
 
-    def test_old_key_not_returned_for_new_key(self, tmp_path, mocker):
+    def test_old_key_not_returned_for_new_key(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         (ns_dir / "oldkey.zip").write_bytes(b"old content")
@@ -154,7 +161,7 @@ class TestGetCachedZip:
 
 
 @pytest.fixture
-def library(tmp_path, mocker):
+def library(tmp_path: Path, mocker: MockerFixture) -> Path:
     lib = tmp_path / "library"
     (lib / "roms").mkdir(parents=True)
     (lib / "roms" / "a.bin").write_bytes(b"data")
@@ -177,7 +184,7 @@ def build_library_zip(
 
 class TestBuildCachedZip:
     @pytest.fixture
-    def source_files(self, tmp_path):
+    def source_files(self, tmp_path: Path) -> Path:
         lib = tmp_path / "library"
         rom_dir = lib / "roms" / "nes"
         rom_dir.mkdir(parents=True)
@@ -185,7 +192,9 @@ class TestBuildCachedZip:
         (rom_dir / "disc2.chd").write_bytes(b"disc2data")
         return lib
 
-    def test_builds_valid_zip(self, tmp_path, source_files, mocker):
+    def test_builds_valid_zip(
+        self, tmp_path: Path, source_files: Path, mocker: MockerFixture
+    ) -> None:
         cache_dir = tmp_path / "cache"
         entries = [
             ZipFileEntry("disc1.chd", "roms/nes/disc1.chd", 9, 1000.0),
@@ -208,7 +217,9 @@ class TestBuildCachedZip:
             assert "disc2.chd" in names
             assert zf.read("disc1.chd") == b"disc1data"
 
-    def test_includes_m3u(self, tmp_path, source_files, mocker):
+    def test_includes_m3u(
+        self, tmp_path: Path, source_files: Path, mocker: MockerFixture
+    ) -> None:
         cache_dir = tmp_path / "cache"
         entries = [ZipFileEntry("disc1.chd", "roms/nes/disc1.chd", 9, 1000.0)]
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(cache_dir))
@@ -225,7 +236,7 @@ class TestBuildCachedZip:
             assert "game.m3u" in zf.namelist()
             assert zf.read("game.m3u") == b"disc1.chd\ndisc2.chd"
 
-    def test_skips_build_if_exists(self, tmp_path, mocker):
+    def test_skips_build_if_exists(self, tmp_path: Path, mocker: MockerFixture) -> None:
         cache_dir = tmp_path / "cache" / "42"
         cache_dir.mkdir(parents=True)
         existing = cache_dir / "existing.zip"
@@ -241,7 +252,9 @@ class TestBuildCachedZip:
         )
         assert result.read_bytes() == b"already here"
 
-    def test_cleans_up_temp_on_error(self, tmp_path, source_files, mocker):
+    def test_cleans_up_temp_on_error(
+        self, tmp_path: Path, source_files: Path, mocker: MockerFixture
+    ) -> None:
         cache_dir = tmp_path / "cache"
         entries = [ZipFileEntry("missing.bin", "roms/nes/missing.bin", 100, 1000.0)]
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(cache_dir))
@@ -260,7 +273,9 @@ class TestBuildCachedZip:
         if rom_cache.exists():
             assert not list(rom_cache.glob("*.tmp"))
 
-    def test_new_key_builds_alongside_old(self, tmp_path, source_files, mocker):
+    def test_new_key_builds_alongside_old(
+        self, tmp_path: Path, source_files: Path, mocker: MockerFixture
+    ) -> None:
         cache_dir = tmp_path / "cache"
         rom_cache = cache_dir / "42"
         rom_cache.mkdir(parents=True)
@@ -283,10 +298,10 @@ class TestBuildCachedZip:
 
 
 class TestGetZipRedirectPath:
-    def test_single_rom_path(self):
+    def test_single_rom_path(self) -> None:
         assert str(get_zip_redirect_path("42", "abc123")) == "/cache/zips/42/abc123.zip"
 
-    def test_bulk_path(self):
+    def test_bulk_path(self) -> None:
         ns = get_bulk_namespace([1, 2, 3])
         path = str(get_zip_redirect_path(ns, "abc123"))
         assert path.startswith("/cache/zips/bulk-")
@@ -294,11 +309,13 @@ class TestGetZipRedirectPath:
 
 
 class TestResolveCachedZip:
-    async def test_returns_none_for_empty_entries(self):
+    async def test_returns_none_for_empty_entries(self) -> None:
         result = await resolve_cached_zip("42", [], log_label="test")
         assert result is None
 
-    async def test_returns_redirect_on_cache_hit(self, tmp_path, mocker):
+    async def test_returns_redirect_on_cache_hit(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         entries = [_entry()]
         cache_key = get_cache_key("42", entries)
         ns_dir = tmp_path / "42"
@@ -312,7 +329,9 @@ class TestResolveCachedZip:
         assert str(result) == f"/cache/zips/42/{cache_key}.zip"
         build.assert_not_called()
 
-    async def test_builds_and_returns_redirect_on_miss(self, tmp_path, mocker):
+    async def test_builds_and_returns_redirect_on_miss(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         entries = [_entry()]
         cache_key = get_cache_key("42", entries)
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(tmp_path))
@@ -323,7 +342,9 @@ class TestResolveCachedZip:
         assert str(result) == f"/cache/zips/42/{cache_key}.zip"
         build.assert_called_once()
 
-    async def test_returns_none_when_build_fails(self, tmp_path, mocker):
+    async def test_returns_none_when_build_fails(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(tmp_path))
         mocker.patch(
             "utils.zip_cache.build_cached_zip", side_effect=OSError("disk full")
@@ -333,15 +354,15 @@ class TestResolveCachedZip:
 
 
 class TestGetTtlHours:
-    def test_small_zip_gets_default_ttl(self):
+    def test_small_zip_gets_default_ttl(self) -> None:
         assert get_ttl_hours(1024) == DEFAULT_TTL_HOURS
 
-    def test_large_zip_gets_reduced_ttl(self):
+    def test_large_zip_gets_reduced_ttl(self) -> None:
         assert get_ttl_hours(LARGE_ZIP_THRESHOLD_BYTES + 1) == LARGE_ZIP_TTL_HOURS
 
 
 class TestCleanupStaleZips:
-    def test_deletes_old_files(self, tmp_path, mocker):
+    def test_deletes_old_files(self, tmp_path: Path, mocker: MockerFixture) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         old_zip = ns_dir / "old.zip"
@@ -353,7 +374,7 @@ class TestCleanupStaleZips:
         assert cleanup_stale_zips() == 1
         assert not old_zip.exists()
 
-    def test_keeps_recent_files(self, tmp_path, mocker):
+    def test_keeps_recent_files(self, tmp_path: Path, mocker: MockerFixture) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         recent = ns_dir / "recent.zip"
@@ -363,7 +384,9 @@ class TestCleanupStaleZips:
         assert cleanup_stale_zips() == 0
         assert recent.exists()
 
-    def test_removes_empty_directories(self, tmp_path, mocker):
+    def test_removes_empty_directories(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         old_zip = ns_dir / "old.zip"
@@ -375,11 +398,15 @@ class TestCleanupStaleZips:
         cleanup_stale_zips()
         assert not ns_dir.exists()
 
-    def test_handles_missing_cache_dir(self, tmp_path, mocker):
+    def test_handles_missing_cache_dir(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         mocker.patch("utils.zip_cache.ZIP_CACHE_PATH", str(tmp_path / "nonexistent"))
         assert cleanup_stale_zips() == 0
 
-    def test_keeps_dir_with_remaining_files(self, tmp_path, mocker):
+    def test_keeps_dir_with_remaining_files(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
 
@@ -397,7 +424,9 @@ class TestCleanupStaleZips:
         assert fresh_zip.exists()
         assert ns_dir.exists()
 
-    def test_large_files_use_shorter_ttl(self, tmp_path, mocker):
+    def test_large_files_use_shorter_ttl(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "1"
         ns_dir.mkdir()
         large_zip = ns_dir / "large.zip"
@@ -413,7 +442,7 @@ class TestCleanupStaleZips:
 
 
 class TestZipFileEntryFromRomFile:
-    def test_maps_fields(self, mocker):
+    def test_maps_fields(self, mocker: MockerFixture) -> None:
         rom_file = mocker.MagicMock()
         rom_file.file_name_for_download.return_value = ".hidden/game.chd"
         rom_file.full_path = "roms/nes/game.chd"
@@ -429,12 +458,14 @@ class TestZipFileEntryFromRomFile:
 
 
 class TestCachedZipReadability:
-    def test_build_leaves_archive_nginx_readable(self, library):
+    def test_build_leaves_archive_nginx_readable(self, library: Path) -> None:
         result = build_library_zip()
         mode = stat.S_IMODE(result.stat().st_mode)
         assert mode & SERVED_FILE_MODE == SERVED_FILE_MODE
 
-    def test_hit_repairs_owner_only_archive(self, tmp_path, mocker):
+    def test_hit_repairs_owner_only_archive(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         ns_dir = tmp_path / "42"
         ns_dir.mkdir()
         cached = ns_dir / "key.zip"
@@ -448,7 +479,9 @@ class TestCachedZipReadability:
         mode = stat.S_IMODE(result.path.stat().st_mode)
         assert mode & SERVED_FILE_MODE == SERVED_FILE_MODE
 
-    def test_concurrent_builds_share_one_write(self, library, mocker):
+    def test_concurrent_builds_share_one_write(
+        self, library: Path, mocker: MockerFixture
+    ) -> None:
         # Hold every thread until all three are at the lock, so the race is certain.
         barrier = threading.Barrier(3, timeout=10)
         original_flock = fcntl.flock
@@ -471,12 +504,12 @@ class TestCachedZipReadability:
 
 
 class TestConstants:
-    def test_bulk_cache_max_roms(self):
+    def test_bulk_cache_max_roms(self) -> None:
         assert BULK_CACHE_MAX_ROMS == 100
 
-    def test_large_zip_threshold(self):
+    def test_large_zip_threshold(self) -> None:
         assert LARGE_ZIP_THRESHOLD_BYTES == 8 * 1024 * 1024 * 1024
 
-    def test_ttl_values(self):
+    def test_ttl_values(self) -> None:
         assert DEFAULT_TTL_HOURS == 48
         assert LARGE_ZIP_TTL_HOURS == 12

@@ -16,5 +16,16 @@ from utils.facets import facet_names
         ({"id": 1, "name": "RPG"}, []),
     ],
 )
-def test_facet_names(column, names):
+def test_facet_names(
+    column: (
+        dict[str, int | str]
+        | int
+        | list[dict[str, None] | dict[str, int] | dict[str, str] | int | str | None]
+        | list[dict[str, int | str] | dict[str, str]]
+        | list[str]
+        | str
+        | None
+    ),
+    names: list[str],
+) -> None:
     assert facet_names(column) == names

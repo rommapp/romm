@@ -42,20 +42,20 @@ NAMES = [
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_the_regex_agrees_with_the_ilike_rule(name: str):
+def test_the_regex_agrees_with_the_ilike_rule(name: str) -> None:
     matches = bool(re.search(_PRERELEASE_PATTERN, name, re.IGNORECASE))
 
     assert matches == _ilike_rule(name)
 
 
-def test_mariadb_matches_one_regex_per_row():
+def test_mariadb_matches_one_regex_per_row() -> None:
     sql = compile_sql(select(_prerelease_rank()), MARIADB_DIALECT).lower()
 
     assert sql.count("regexp") == 1
     assert "like" not in sql
 
 
-def test_postgresql_keeps_one_ilike_per_tag():
+def test_postgresql_keeps_one_ilike_per_tag() -> None:
     sql = compile_sql(select(_prerelease_rank()), POSTGRESQL_DIALECT).lower()
 
     assert sql.count("ilike") == len(PRERELEASE_FILENAME_TAGS)
@@ -79,7 +79,7 @@ def test_postgresql_keeps_one_ilike_per_tag():
         ("Beta Fish (USA)", 0),
     ],
 )
-def test_the_rank_on_a_real_row(platform: Platform, stem: str, rank: int):
+def test_the_rank_on_a_real_row(platform: Platform, stem: str, rank: int) -> None:
     """Runs on whichever database the suite uses, so the engine's own regex decides."""
     rom = make_rom(platform, stem)
 

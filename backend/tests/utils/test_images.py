@@ -85,28 +85,28 @@ def growing_canvas_gif() -> bytes:
 
 
 class TestIsOversizedCover:
-    def test_header_past_the_limit(self):
+    def test_header_past_the_limit(self) -> None:
         with Image.open(BytesIO(png_header_bytes(10000, 8000))) as img:
             assert is_oversized_cover(img)
 
-    def test_header_at_the_limit(self):
+    def test_header_at_the_limit(self) -> None:
         with Image.open(BytesIO(png_header_bytes(MAX_COVER_PIXELS, 1))) as img:
             assert not is_oversized_cover(img)
 
 
 class TestIsAnimated:
     @pytest.mark.parametrize("fmt", ["GIF", "PNG", "WEBP", "AVIF"])
-    def test_multi_frame_image(self, fmt: str):
+    def test_multi_frame_image(self, fmt: str) -> None:
         with Image.open(BytesIO(animated_image_bytes(fmt))) as img:
             assert is_animated(img)
 
-    def test_single_frame_image(self):
+    def test_single_frame_image(self) -> None:
         buf = BytesIO()
         Image.new("RGB", (4, 4)).save(buf, format="PNG")
         with Image.open(buf) as img:
             assert not is_animated(img)
 
-    def test_multi_page_tiff(self):
+    def test_multi_page_tiff(self) -> None:
         # Browsers show the first page of a TIFF, so its pages aren't frames
         buf = BytesIO()
         pages = [Image.new("RGB", (4, 4)), Image.new("RGB", (4, 4), "red")]
@@ -115,7 +115,7 @@ class TestIsAnimated:
             assert getattr(img, "is_animated", False)
             assert not is_animated(img)
 
-    def test_over_pixel_budget(self, monkeypatch: pytest.MonkeyPatch):
+    def test_over_pixel_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:
         pixels = len(DURATIONS) * FRAME_SIZE[0] * FRAME_SIZE[1]
         monkeypatch.setattr("utils.images.MAX_ANIMATION_PIXELS", pixels - 1)
         with Image.open(BytesIO(animated_image_bytes("GIF"))) as img:
@@ -124,12 +124,12 @@ class TestIsAnimated:
 
 class TestFrameDurations:
     @pytest.mark.parametrize("fmt", ["GIF", "PNG", "WEBP", "AVIF"])
-    def test_reads_each_frame(self, fmt: str):
+    def test_reads_each_frame(self, fmt: str) -> None:
         with Image.open(BytesIO(animated_image_bytes(fmt))) as img:
             assert frame_durations(img) == DURATIONS
             assert img.tell() == 0
 
-    def test_passes_each_decoded_frame(self):
+    def test_passes_each_decoded_frame(self) -> None:
         seen: list[Image.Image] = []
         with Image.open(BytesIO(animated_image_bytes("PNG"))) as img:
             frame_durations(img, lambda frame: seen.append(frame.convert("RGB")))
@@ -139,26 +139,28 @@ class TestFrameDurations:
             (0, 0, 255),
         ]
 
-    def test_still_image(self):
+    def test_still_image(self) -> None:
         buf = BytesIO()
         Image.new("RGB", (4, 4)).save(buf, format="PNG")
         with Image.open(buf) as img:
             assert frame_durations(img) is None
 
     @pytest.mark.parametrize("fmt", ["GIF", "PNG"])
-    def test_damaged_frame(self, fmt: str):
+    def test_damaged_frame(self, fmt: str) -> None:
         with Image.open(BytesIO(truncated_animation_bytes(fmt))) as img:
             assert frame_durations(img) is None
             assert img.tell() == 0
 
-    def test_malformed_apng_frame(self):
+    def test_malformed_apng_frame(self) -> None:
         data = bytearray(animated_image_bytes("PNG"))
         second_fctl = data.find(b"fcTL", data.find(b"fcTL") + 4)
         data[second_fctl + 4 : second_fctl + 8] = (99).to_bytes(4, "big")
         with Image.open(BytesIO(bytes(data))) as img:
             assert frame_durations(img) is None
 
-    def test_canvas_outgrows_pixel_budget(self, monkeypatch: pytest.MonkeyPatch):
+    def test_canvas_outgrows_pixel_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # Declares 2 frames of 10x10 but decodes a 40x40 second frame
         monkeypatch.setattr("utils.images.MAX_ANIMATION_PIXELS", 1000)
         with Image.open(BytesIO(growing_canvas_gif())) as img:
@@ -178,13 +180,15 @@ class TestWebpLoop:
             ("WEBP", 0, 0),
         ],
     )
-    def test_plays_as_often_as_source(self, fmt: str, loop: int | None, expected: int):
+    def test_plays_as_often_as_source(
+        self, fmt: str, loop: int | None, expected: int
+    ) -> None:
         data = animated_image_bytes(fmt, [100, 100], loop=loop)
         with Image.open(BytesIO(data)) as img:
             assert webp_loop(img) == expected
 
 
-def test_jpeg_xl_decodes_once_utils_images_is_imported():
+def test_jpeg_xl_decodes_once_utils_images_is_imported() -> None:
     with Image.open(BytesIO(jxl_image_bytes())) as img:
         assert img.format == "JXL"
         assert img.size == FRAME_SIZE

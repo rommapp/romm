@@ -4,9 +4,11 @@ import struct
 import types
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pytest_mock import MockerFixture
 from tests._zipfile_shim import reload_zipfile
 
 import adapters.services.sigil as sigil_adapter
@@ -18,7 +20,7 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 
 class FakeSigilError(Exception):
-    def __init__(self, code: int):
+    def __init__(self, code: int) -> None:
         super().__init__(f"sigil error {code}")
         self.code = code
 
@@ -49,7 +51,7 @@ def make_fake_sigil(extract: Mock) -> types.SimpleNamespace:
     )
 
 
-def patch_log_error(monkeypatch) -> Mock:
+def patch_log_error(monkeypatch: pytest.MonkeyPatch) -> Mock:
     log_error = Mock()
     monkeypatch.setattr("adapters.services.sigil.log.error", log_error)
     return log_error
@@ -83,13 +85,13 @@ def make_result(
 
 class TestSigilService:
     @pytest.fixture
-    def service(self):
+    def service(self) -> SigilService:
         return SigilService()
 
     @pytest.mark.asyncio
     async def test_returns_none_when_binding_absent(
-        self, service: SigilService, monkeypatch
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(sigil_adapter, "sigil", None)
 
         result = await service.extract_title_id(UPS.SWITCH, "/roms/switch/game.nsp")
@@ -98,8 +100,8 @@ class TestSigilService:
 
     @pytest.mark.asyncio
     async def test_returns_none_for_unsupported_platform(
-        self, service: SigilService, monkeypatch
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         extract = Mock(return_value=make_result())
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
 
@@ -109,7 +111,9 @@ class TestSigilService:
         extract.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_maps_the_n64_identity(self, service: SigilService, monkeypatch):
+    async def test_maps_the_n64_identity(
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         extract = Mock(
             return_value=make_result(
                 title_id="NTEA",
@@ -136,8 +140,12 @@ class TestSigilService:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("slug", "sigil_slug"), [(UPS.GB, "gb"), (UPS.GBC, "gbc")])
     async def test_reads_a_game_boy_carts_features(
-        self, service: SigilService, monkeypatch, slug: str, sigil_slug: str
-    ):
+        self,
+        service: SigilService,
+        monkeypatch: pytest.MonkeyPatch,
+        slug: str,
+        sigil_slug: str,
+    ) -> None:
         extract = Mock(return_value=make_result(title_id="", save_id="", features=1))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
 
@@ -149,8 +157,8 @@ class TestSigilService:
 
     @pytest.mark.asyncio
     async def test_reads_a_gba_carts_save_chip_and_clock(
-        self, service: SigilService, monkeypatch
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # sigil's FEATURE_RTC | FEATURE_GBA_FLASH1M, as it reads Pokemon Emerald
         extract = Mock(return_value=make_result(title_id="", save_id="", features=17))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
@@ -163,8 +171,8 @@ class TestSigilService:
 
     @pytest.mark.asyncio
     async def test_successful_extraction_maps_fields(
-        self, service: SigilService, monkeypatch
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         extract = Mock(
             return_value=make_result(
                 title_id="SLUS-20152",
@@ -194,10 +202,10 @@ class TestSigilService:
     async def test_maps_switch_content_type_and_version(
         self,
         service: SigilService,
-        monkeypatch,
+        monkeypatch: pytest.MonkeyPatch,
         content_type: str,
         version: int,
-    ):
+    ) -> None:
         extract = Mock(
             return_value=make_result(
                 switch_content_type=content_type,
@@ -215,8 +223,8 @@ class TestSigilService:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("raw", ["unknown", "", None])
     async def test_absent_content_type_maps_to_none(
-        self, service: SigilService, monkeypatch, raw: str | None
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch, raw: str | None
+    ) -> None:
         extract = Mock(return_value=make_result(switch_content_type=raw))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
 
@@ -236,8 +244,12 @@ class TestSigilService:
         ],
     )
     async def test_routine_sigil_error_returns_none(
-        self, service: SigilService, monkeypatch, mocker, error: FakeSigilError
-    ):
+        self,
+        service: SigilService,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        error: FakeSigilError,
+    ) -> None:
         extract = Mock(side_effect=error)
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
         log = mocker.patch.object(sigil_adapter, "log")
@@ -257,8 +269,12 @@ class TestSigilService:
         ],
     )
     async def test_unexpected_error_returns_none(
-        self, service: SigilService, monkeypatch, mocker, error: Exception
-    ):
+        self,
+        service: SigilService,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        error: Exception,
+    ) -> None:
         extract = Mock(side_effect=error)
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
         log = mocker.patch.object(sigil_adapter, "log")
@@ -271,8 +287,8 @@ class TestSigilService:
 
     @pytest.mark.asyncio
     async def test_playlist_is_its_first_disc_and_lists_every_discs_id(
-        self, service: SigilService, monkeypatch, tmp_path: Path
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         ids = {
             "Game (Disc 1).chd": "SLUS-21359",
             "Game (Disc 2).chd": "SLUS-21360",
@@ -300,8 +316,8 @@ class TestSigilService:
 
     @pytest.mark.asyncio
     async def test_a_single_file_has_no_playlist_ids(
-        self, service: SigilService, monkeypatch
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             sigil_adapter, "sigil", make_fake_sigil(Mock(return_value=make_result()))
         )
@@ -321,8 +337,12 @@ class TestSigilService:
         ],
     )
     async def test_playlist_without_a_readable_disc_is_not_read(
-        self, service: SigilService, monkeypatch, tmp_path: Path, entry: str
-    ):
+        self,
+        service: SigilService,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        entry: str,
+    ) -> None:
         (tmp_path / "Game.7z").write_bytes(b"archive")
         (tmp_path / "Game.tar.gz").write_bytes(b"archive")
         playlist = tmp_path / "Game.m3u"
@@ -338,8 +358,8 @@ class TestSigilService:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("name", ["Game.zip", "GAME.ZIP"])
     async def test_a_zip_is_handed_to_sigil(
-        self, service: SigilService, monkeypatch, name: str
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
         extract = Mock(return_value=make_result("PCSE00640", "PCSE00640"))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
 
@@ -356,8 +376,8 @@ class TestSigilService:
         "name", ["Game.7z", "Game.rar", "Game.tar", "Game.tar.gz", "Game.gz"]
     )
     async def test_an_archive_sigil_cannot_open_is_not_read(
-        self, service: SigilService, monkeypatch, name: str
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
         extract = Mock(return_value=make_result())
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
 
@@ -369,8 +389,8 @@ class TestSigilService:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("platform_slug", [UPS.SWITCH, UPS.SWITCH_2])
     async def test_no_decryption_keys_are_passed(
-        self, service: SigilService, monkeypatch, platform_slug: UPS
-    ):
+        self, service: SigilService, monkeypatch: pytest.MonkeyPatch, platform_slug: UPS
+    ) -> None:
         """RomM never handles a user's console keys, so no key path is passed."""
         extract = Mock(return_value=make_result())
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
@@ -424,7 +444,7 @@ def persisted_kwargs(**kwargs: object) -> dict[str, object]:
 
 
 @pytest.fixture
-def fake_sigil(monkeypatch) -> types.SimpleNamespace:
+def fake_sigil(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
     fake = types.SimpleNamespace(
         SigilResult=types.SimpleNamespace(persisted=persisted_kwargs)
     )
@@ -433,7 +453,9 @@ def fake_sigil(monkeypatch) -> types.SimpleNamespace:
 
 
 class TestStoredGame:
-    def test_rebuilds_disc_ones_result_with_every_disc_id(self, fake_sigil):
+    def test_rebuilds_disc_ones_result_with_every_disc_id(
+        self, fake_sigil: SimpleNamespace
+    ) -> None:
         files = [
             make_disc("FF8 (Disc 3).chd", "SLUS-00909"),
             make_disc("FF8 (Disc 10).chd", "SLUS-00910"),
@@ -461,7 +483,9 @@ class TestStoredGame:
             "SLUS-00910",
         )
 
-    def test_unread_files_rebuild_as_a_fresh_extraction_would(self, fake_sigil):
+    def test_unread_files_rebuild_as_a_fresh_extraction_would(
+        self, fake_sigil: SimpleNamespace
+    ) -> None:
         files = [make_disc("FF8 (Disc 1).chd", "SLUS-00892")]
 
         game = SigilService.stored_game(make_rom(save_target=None), files)
@@ -477,7 +501,9 @@ class TestStoredGame:
         }
         assert game.game_ids == ("SLUS-00892",)
 
-    def test_the_rom_id_leads_when_no_file_carries_it(self, fake_sigil):
+    def test_the_rom_id_leads_when_no_file_carries_it(
+        self, fake_sigil: SimpleNamespace
+    ) -> None:
         files = [make_disc("Game.nsp", "0100ABCD12340800", "", 0)]
 
         game = SigilService.stored_game(
@@ -488,7 +514,9 @@ class TestStoredGame:
         assert game.result["features"] == 0
         assert game.game_ids == ("0100ABCD12340000", "0100ABCD12340800")
 
-    def test_every_disc_a_playlist_lists_is_a_game_id(self, fake_sigil):
+    def test_every_disc_a_playlist_lists_is_a_game_id(
+        self, fake_sigil: SimpleNamespace
+    ) -> None:
         files = [
             make_disc(
                 "FF8.m3u",
@@ -503,7 +531,7 @@ class TestStoredGame:
         assert game is not None
         assert game.game_ids == ("SLUS-00892", "SLUS-00908", "SLUS-00909")
 
-    def test_carries_the_n64_identity(self, fake_sigil):
+    def test_carries_the_n64_identity(self, fake_sigil: SimpleNamespace) -> None:
         n64 = {
             "n64_header": "1080 SNOWBOARDING",
             "n64_md5": "FA27089C425DBAB99F19245C5C997613",
@@ -547,8 +575,8 @@ class TestStoredGame:
         ],
     )
     def test_a_platform_without_title_ids_still_restores(
-        self, fake_sigil, slug: str, sigil_slug: str
-    ):
+        self, fake_sigil: SimpleNamespace, slug: str, sigil_slug: str
+    ) -> None:
         files = [make_disc("Game.gbc", None, features=1)]
 
         game = SigilService.stored_game(make_rom(slug, None, None), files)
@@ -563,8 +591,8 @@ class TestStoredGame:
         [("525a4445", "525A4445"), ("00010001/574b5445", "00010001574B5445")],
     )
     def test_a_wii_save_id_carries_its_category_only_for_a_wad(
-        self, fake_sigil, save_target: str, title_id: str
-    ):
+        self, fake_sigil: SimpleNamespace, save_target: str, title_id: str
+    ) -> None:
         files = [make_disc("Game.wad", title_id, features=0)]
 
         game = SigilService.stored_game(make_rom(UPS.WII, title_id, save_target), files)
@@ -575,10 +603,12 @@ class TestStoredGame:
         assert game.game_ids == (title_id,)
 
     @pytest.mark.parametrize("slug", [UPS.NES, UPS.XBOX, UPS.XBOX360])
-    def test_none_where_sigil_restores_no_saves(self, fake_sigil, slug: str):
+    def test_none_where_sigil_restores_no_saves(
+        self, fake_sigil: SimpleNamespace, slug: str
+    ) -> None:
         assert SigilService.stored_game(make_rom(slug), []) is None
 
-    def test_none_when_binding_absent(self, monkeypatch):
+    def test_none_when_binding_absent(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(sigil_adapter, "sigil", None)
 
         assert SigilService.stored_game(make_rom(), []) is None
@@ -587,7 +617,7 @@ class TestStoredGame:
 class TestStoredGameAgainstTheBinding:
     """Runs where the binding is built (the Docker image, a local build)."""
 
-    def test_rebuilds_a_real_sigil_result(self):
+    def test_rebuilds_a_real_sigil_result(self) -> None:
         binding = pytest.importorskip("sigil")
         files = [make_disc("FF8 (Disc 1).chd", "SLUS-00892", "SLUS_008.92", 1)]
 
@@ -599,8 +629,8 @@ class TestStoredGameAgainstTheBinding:
 
     @pytest.mark.asyncio
     async def test_a_file_without_a_title_id_is_routine(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         pytest.importorskip("sigil")
         game = tmp_path / "game.iso"
         # Large enough to hold the volume descriptors, so the read succeeds.
@@ -613,7 +643,9 @@ class TestStoredGameAgainstTheBinding:
         log_error.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_a_stub_file_is_routine(self, tmp_path: Path, monkeypatch):
+    async def test_a_stub_file_is_routine(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         pytest.importorskip("sigil")
         game = tmp_path / "game.iso"
         game.write_bytes(b"\0" * 19)
@@ -625,7 +657,9 @@ class TestStoredGameAgainstTheBinding:
         log_error.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_a_gdi_sheet_reads_its_high_density_track(self, tmp_path: Path):
+    async def test_a_gdi_sheet_reads_its_high_density_track(
+        self, tmp_path: Path
+    ) -> None:
         pytest.importorskip("sigil")
         sheet = write_gdi_disc(tmp_path, "Game", "T-0001N", "T-8111N")
 
@@ -635,7 +669,9 @@ class TestStoredGameAgainstTheBinding:
         assert result.title_id == "T-8111N"
 
     @pytest.mark.asyncio
-    async def test_a_playlist_of_sheets_lists_every_discs_id(self, tmp_path: Path):
+    async def test_a_playlist_of_sheets_lists_every_discs_id(
+        self, tmp_path: Path
+    ) -> None:
         pytest.importorskip("sigil")
         write_gdi_disc(tmp_path, "Game (Disc 1)", "T-0001N", "T-9701N")
         write_gdi_disc(tmp_path, "Game (Disc 2)", "T-0001N", "T-9702N")
@@ -649,7 +685,7 @@ class TestStoredGameAgainstTheBinding:
         assert result.playlist_title_ids == ("T-9701N", "T-9702N")
 
     @pytest.mark.asyncio
-    async def test_a_vita_zip_is_read_by_its_param_sfo(self, tmp_path: Path):
+    async def test_a_vita_zip_is_read_by_its_param_sfo(self, tmp_path: Path) -> None:
         pytest.importorskip("sigil")
         # No serial in the name, so the id can only come from the dump.
         dump = write_zip(
@@ -670,7 +706,7 @@ class TestStoredGameAgainstTheBinding:
         )
 
     @pytest.mark.asyncio
-    async def test_a_zipped_game_boy_cart_reads_its_clock(self, tmp_path: Path):
+    async def test_a_zipped_game_boy_cart_reads_its_clock(self, tmp_path: Path) -> None:
         binding = pytest.importorskip("sigil")
         # MBC3 with a timer, RAM and a battery, beside a smaller file.
         cart = write_zip(
@@ -686,7 +722,7 @@ class TestStoredGameAgainstTheBinding:
     @pytest.mark.asyncio
     async def test_a_zipped_n64_cart_reads_its_code_and_hashes_the_whole_rom(
         self, tmp_path: Path
-    ):
+    ) -> None:
         pytest.importorskip("sigil")
         rom = n64_cart("NZTE")
         cart = write_zip(tmp_path / "Game.zip", {"Game (USA).z64": rom})
@@ -769,7 +805,9 @@ def write_gdi_disc(
 
 class TestScanSummary:
     @pytest.mark.asyncio
-    async def test_counts_encrypted_files_once_per_scan(self, monkeypatch, mocker):
+    async def test_counts_encrypted_files_once_per_scan(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
         extract = Mock(side_effect=FakeNeedsKeyError(-6))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
         log = mocker.patch.object(sigil_adapter, "log")
@@ -785,7 +823,9 @@ class TestScanSummary:
         assert "2" in log.info.call_args.args[0]
 
     @pytest.mark.asyncio
-    async def test_new_scan_drops_the_last_count(self, monkeypatch, mocker):
+    async def test_new_scan_drops_the_last_count(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
         extract = Mock(side_effect=FakeNeedsKeyError(-6))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
         log = mocker.patch.object(sigil_adapter, "log")
@@ -798,7 +838,9 @@ class TestScanSummary:
         log.info.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_overlapping_scans_keep_their_own_count(self, monkeypatch, mocker):
+    async def test_overlapping_scans_keep_their_own_count(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
         extract = Mock(side_effect=FakeNeedsKeyError(-6))
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
         log = mocker.patch.object(sigil_adapter, "log")

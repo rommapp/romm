@@ -12,7 +12,7 @@ def _with_key(rom: Rom, key: str, *, custom: bool) -> Rom:
     return updated
 
 
-async def test_a_rescan_rederives_a_key_that_is_not_custom():
+async def test_a_rescan_rederives_a_key_that_is_not_custom() -> None:
     platform = add_n64_platform()
     rom = _with_key(
         add_rom(platform, "Die Hard Arcade.z64", "Die Hard Arcade"),
@@ -28,7 +28,7 @@ async def test_a_rescan_rederives_a_key_that_is_not_custom():
     assert not scanned.name_sort_key_custom
 
 
-async def test_a_rescan_keeps_a_custom_key():
+async def test_a_rescan_keeps_a_custom_key() -> None:
     platform = add_n64_platform()
     rom = _with_key(
         add_rom(platform, "Die Hard Arcade.z64", "Die Hard Arcade"),

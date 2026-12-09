@@ -2,9 +2,10 @@ import os
 import sqlite3
 from dataclasses import replace
 from typing import IO, Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+from pytest_mock import MockerFixture
 
 from config import LAUNCHBOX_API_ENABLED, TASK_TIMEOUT
 from handler.dump_store import DumpWriter, EmptyDumpError, decode
@@ -66,17 +67,20 @@ def corrupt_zip_content() -> bytes:
 
 
 class TestUpdateLaunchboxMetadataTask:
-    def test_task_initialization(self, task):
+    def test_task_initialization(self, task: UpdateLaunchboxMetadataTask) -> None:
         assert task.spec.description == "Updates the LaunchBox metadata store"
         assert task.url == "https://gamesdb.launchbox-app.com/Metadata.zip"
 
-    def test_task_instance_creation(self):
+    def test_task_instance_creation(self) -> None:
         assert isinstance(update_launchbox_metadata_task, UpdateLaunchboxMetadataTask)
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_run_when_launchbox_api_enabled(
-        self, mock_super_run, task, sample_zip_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_zip_content
 
         await task.run()
@@ -84,7 +88,9 @@ class TestUpdateLaunchboxMetadataTask:
         mock_super_run.assert_called_once_with()
         assert LAUNCHBOX_METADATA_STORE.exists()
 
-    async def test_run_when_launchbox_api_disabled(self, task, mocker):
+    async def test_run_when_launchbox_api_disabled(
+        self, task: UpdateLaunchboxMetadataTask, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=False)
         mock_log = mocker.patch("tasks.scheduled.update_launchbox_metadata.log")
 
@@ -96,7 +102,9 @@ class TestUpdateLaunchboxMetadataTask:
         assert not LAUNCHBOX_METADATA_STORE.exists()
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_a_failed_download_fails_the_run(self, mock_super_run, task):
+    async def test_a_failed_download_fails_the_run(
+        self, mock_super_run: MagicMock, task: UpdateLaunchboxMetadataTask
+    ) -> None:
         mock_super_run.side_effect = RuntimeError("Could not reach the dump")
 
         with pytest.raises(RuntimeError, match="Could not reach the dump"):
@@ -104,8 +112,11 @@ class TestUpdateLaunchboxMetadataTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_run_with_corrupt_zip_file(
-        self, mock_super_run, task, corrupt_zip_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        corrupt_zip_content: bytes,
+    ) -> None:
         """A corrupt archive fails the run rather than finishing empty."""
         mock_super_run.return_value = corrupt_zip_content
 
@@ -119,8 +130,12 @@ class TestUpdateLaunchboxMetadataTask:
     @patch.object(RemoteFilePullTask, "run")
     @patch("tasks.scheduled.update_launchbox_metadata.log")
     async def test_run_successful_completion(
-        self, mock_log, mock_super_run, task, sample_zip_content
-    ):
+        self,
+        mock_log: MagicMock,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_zip_content
 
         await task.run()
@@ -130,7 +145,12 @@ class TestUpdateLaunchboxMetadataTask:
         )
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_builds_every_table(self, mock_super_run, task, sample_zip_content):
+    async def test_builds_every_table(
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_zip_content
 
         await task.run()
@@ -173,8 +193,12 @@ class TestUpdateLaunchboxMetadataTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_an_archive_without_records_keeps_the_previous_store(
-        self, mock_super_run, task, sample_zip_content, empty_elements_zip_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+        empty_elements_zip_content: bytes,
+    ) -> None:
         """Records with empty elements are skipped, which leaves nothing to swap in."""
         mock_super_run.return_value = sample_zip_content
         await task.run()
@@ -187,8 +211,12 @@ class TestUpdateLaunchboxMetadataTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_a_failed_run_keeps_the_previous_store(
-        self, mock_super_run, task, sample_zip_content, corrupt_zip_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+        corrupt_zip_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_zip_content
         await task.run()
 
@@ -203,8 +231,11 @@ class TestUpdateLaunchboxMetadataTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_store_is_absent_until_the_import_finishes(
-        self, mock_super_run, task, sample_zip_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateLaunchboxMetadataTask,
+        sample_zip_content: bytes,
+    ) -> None:
         """The heartbeat reads a partial import as no store at all."""
         mock_super_run.return_value = sample_zip_content
         seen_mid_import: list[bool] = []
@@ -223,22 +254,26 @@ class TestUpdateLaunchboxMetadataTask:
 
 
 class TestManualRunGate:
-    def test_runnable_when_only_the_provider_is_enabled(self, task):
+    def test_runnable_when_only_the_provider_is_enabled(
+        self, task: UpdateLaunchboxMetadataTask
+    ) -> None:
         """Enabling LaunchBox without the cron must still leave a way to fill
         the store, otherwise the provider silently matches nothing."""
         assert task.spec.manual_run_when_disabled is LAUNCHBOX_API_ENABLED
         spec = replace(task.spec, enabled=False, manual_run_when_disabled=True)
         assert spec.can_run_manually is True
 
-    def test_runnable_when_scheduled(self, task):
+    def test_runnable_when_scheduled(self, task: UpdateLaunchboxMetadataTask) -> None:
         spec = replace(task.spec, enabled=True, manual_run_when_disabled=False)
         assert spec.can_run_manually is True
 
-    def test_not_runnable_when_launchbox_is_off(self, task):
+    def test_not_runnable_when_launchbox_is_off(
+        self, task: UpdateLaunchboxMetadataTask
+    ) -> None:
         spec = replace(task.spec, enabled=False, manual_run_when_disabled=False)
         assert spec.can_run_manually is False
 
-    def test_timeout_is_generous(self, task):
+    def test_timeout_is_generous(self, task: UpdateLaunchboxMetadataTask) -> None:
         """Downloading ~100MB and parsing ~500MB overruns the default timeout."""
         assert task.spec.timeout >= 30 * 60
         assert task.spec.timeout >= TASK_TIMEOUT

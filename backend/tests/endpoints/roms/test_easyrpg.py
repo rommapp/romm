@@ -1,6 +1,7 @@
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.factories import make_rom
 
 from endpoints.roms import easyrpg
@@ -41,7 +42,9 @@ def rtp(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_index_maps_the_games_files(client: TestClient, headers, game: Rom, rtp):
+def test_index_maps_the_games_files(
+    client: TestClient, headers: dict[str, str], game: Rom, rtp: None
+) -> None:
     response = client.get(f"/api/roms/{game.id}/easyrpg/index.json", headers=headers)
 
     assert response.status_code == status.HTTP_200_OK
@@ -52,7 +55,9 @@ def test_index_maps_the_games_files(client: TestClient, headers, game: Rom, rtp)
     assert cache["music"]["戦闘1"] == "Battle 1.mid"
 
 
-def test_game_files_are_handed_to_nginx(client: TestClient, headers, game: Rom):
+def test_game_files_are_handed_to_nginx(
+    client: TestClient, headers: dict[str, str], game: Rom
+) -> None:
     response = client.get(
         f"/api/roms/{game.id}/easyrpg/Music/Town.mid", headers=headers
     )
@@ -64,8 +69,8 @@ def test_game_files_are_handed_to_nginx(client: TestClient, headers, game: Rom):
 
 
 def test_rtp_files_are_served_from_the_player_assets(
-    client: TestClient, headers, game: Rom, rtp
-):
+    client: TestClient, headers: dict[str, str], game: Rom, rtp: None
+) -> None:
     response = client.get(
         f"/api/roms/{game.id}/easyrpg/Music/Battle 1.mid", headers=headers
     )
@@ -79,7 +84,9 @@ def test_rtp_files_are_served_from_the_player_assets(
 
 # Encoded, or the client collapses the dot segments before the route sees them.
 @pytest.mark.parametrize("path", ["Music/Missing.mid", "%2E%2E/other/RPG_RT.ldb"])
-def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, path):
+def test_unknown_paths_are_not_found(
+    client: TestClient, headers: dict[str, str], game: Rom, path: str
+) -> None:
     response = client.get(f"/api/roms/{game.id}/easyrpg/{path}", headers=headers)
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -87,8 +94,8 @@ def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, pat
 
 
 def test_a_folder_without_a_game_database_is_not_found(
-    client: TestClient, headers, admin_user: User, platform: Platform
-):
+    client: TestClient, headers: dict[str, str], admin_user: User, platform: Platform
+) -> None:
     rom = _make_game(admin_user, platform, "game.bin")
 
     response = client.get(f"/api/roms/{rom.id}/easyrpg/index.json", headers=headers)
@@ -97,8 +104,8 @@ def test_a_folder_without_a_game_database_is_not_found(
 
 
 def test_a_hidden_game_is_not_found(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
-):
+    client: TestClient, editor_headers: dict[str, str], editor_user: User, game: Rom
+) -> None:
     with sync_session.begin() as s:
         s.add(
             HiddenEntity(
@@ -119,8 +126,13 @@ def test_a_hidden_game_is_not_found(
     ids=["revoked", "own-only"],
 )
 def test_needs_the_emulation_read_grant(
-    client: TestClient, editor_headers, editor_user: User, game: Rom, own_only, expected
-):
+    client: TestClient,
+    editor_headers: dict[str, str],
+    editor_user: User,
+    game: Rom,
+    own_only: bool,
+    expected,
+) -> None:
     """The player is the only reader, and a game it runs counts as the user's own."""
     with sync_session.begin() as s:
         s.add(
@@ -140,7 +152,9 @@ def test_needs_the_emulation_read_grant(
     assert response.status_code == expected
 
 
-def test_is_not_found_while_disabled(mocker, client: TestClient, headers, game: Rom):
+def test_is_not_found_while_disabled(
+    mocker: MockerFixture, client: TestClient, headers: dict[str, str], game: Rom
+) -> None:
     mocker.patch.object(easyrpg, "DISABLE_EASYRPG", True)
 
     response = client.get(f"/api/roms/{game.id}/easyrpg/index.json", headers=headers)
@@ -148,7 +162,7 @@ def test_is_not_found_while_disabled(mocker, client: TestClient, headers, game: 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_requires_authentication(client: TestClient, game: Rom):
+def test_requires_authentication(client: TestClient, game: Rom) -> None:
     response = client.get(f"/api/roms/{game.id}/easyrpg/index.json")
 
     assert response.status_code in (

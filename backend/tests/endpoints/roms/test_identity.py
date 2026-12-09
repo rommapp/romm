@@ -22,7 +22,7 @@ def switch_rom(switch_platform: Platform) -> Rom:
 
 def test_stores_the_identity_a_client_extracted(
     client: TestClient, access_token: str, switch_rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{switch_rom.id}/identity",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -57,7 +57,7 @@ def test_stores_the_identity_a_client_extracted(
 )
 def test_a_switch_update_or_dlc_id_resolves_to_its_base(
     client: TestClient, access_token: str, switch_rom: Rom, submitted: str
-):
+) -> None:
     """Reassociation matches on this id, so an update id here strands the entry."""
     response = client.put(
         f"/api/roms/{switch_rom.id}/identity",
@@ -73,7 +73,7 @@ def test_a_switch_update_or_dlc_id_resolves_to_its_base(
 
 def test_a_non_switch_serial_is_stored_verbatim(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}/identity",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -89,7 +89,7 @@ def test_a_non_switch_serial_is_stored_verbatim(
 
 def test_omitted_fields_are_left_alone(
     client: TestClient, access_token: str, switch_rom: Rom
-):
+) -> None:
     db_rom_handler.update_rom(
         switch_rom.id,
         {"title_id": "0100ABCD12340000", "save_target": "0100ABCD12340000"},
@@ -108,7 +108,7 @@ def test_omitted_fields_are_left_alone(
     assert stored.save_target == "0100ABCD12340000"
 
 
-def test_an_unknown_rom_is_not_found(client: TestClient, access_token: str):
+def test_an_unknown_rom_is_not_found(client: TestClient, access_token: str) -> None:
     response = client.put(
         "/api/roms/99999/identity",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -117,7 +117,9 @@ def test_an_unknown_rom_is_not_found(client: TestClient, access_token: str):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_an_unauthenticated_write_is_rejected(client: TestClient, switch_rom: Rom):
+def test_an_unauthenticated_write_is_rejected(
+    client: TestClient, switch_rom: Rom
+) -> None:
     response = client.put(
         f"/api/roms/{switch_rom.id}/identity",
         json={"title_id": "0100ABCD12340000"},

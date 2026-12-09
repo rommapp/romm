@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import startup
+from pytest_mock import MockerFixture, MockType
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import JOB_ID_PATTERN, Job, JobStatus
 
@@ -23,11 +24,13 @@ from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 
 
 @pytest.fixture
-def enqueue_task(mocker):
+def enqueue_task(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(startup, "enqueue_task")
 
 
-def test_enqueue_recompute_skips_when_no_missing_hashes(mocker, enqueue_task):
+def test_enqueue_recompute_skips_when_no_missing_hashes(
+    mocker: MockerFixture, enqueue_task: MockType
+) -> None:
     """Saves all have content_hash -> no enqueue."""
     mocker.patch.object(
         db_save_handler, "count_saves_missing_content_hash", return_value=0
@@ -38,7 +41,9 @@ def test_enqueue_recompute_skips_when_no_missing_hashes(mocker, enqueue_task):
     enqueue_task.assert_not_called()
 
 
-def test_enqueue_recompute_fires_when_missing_hashes_present(mocker, enqueue_task):
+def test_enqueue_recompute_fires_when_missing_hashes_present(
+    mocker: MockerFixture, enqueue_task: MockType
+) -> None:
     """At least one Save row has NULL content_hash -> enqueue exactly once."""
     mocker.patch.object(
         db_save_handler, "count_saves_missing_content_hash", return_value=42
@@ -60,8 +65,11 @@ def test_enqueue_recompute_fires_when_missing_hashes_present(mocker, enqueue_tas
     ids=["unchanged", "changed", "unrecorded"],
 )
 def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
-    mocker, enqueue_task, applied, queued
-):
+    mocker: MockerFixture,
+    enqueue_task: MockType,
+    applied: tuple[str, str, str] | tuple[str, str] | None,
+    queued: bool,
+) -> None:
     mocker.patch.object(startup, "applied_sort_articles", return_value=applied)
     mocker.patch.object(startup, "sort_articles", return_value=("the", "a", "an"))
     mocker.patch.object(startup, "_free_finished_job_id")
@@ -90,7 +98,9 @@ def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
         (JobStatus.STARTED, False),
     ],
 )
-def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(mocker, status, freed):
+def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(
+    mocker: MockerFixture, status, freed: bool
+) -> None:
     job = mocker.Mock(get_status=mocker.Mock(return_value=status))
     mocker.patch.object(Job, "fetch", return_value=job)
 
@@ -99,13 +109,13 @@ def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(mocker, status, free
     assert job.delete.called is freed
 
 
-def test_a_missing_job_leaves_nothing_to_free(mocker):
+def test_a_missing_job_leaves_nothing_to_free(mocker: MockerFixture) -> None:
     mocker.patch.object(Job, "fetch", side_effect=NoSuchJobError)
 
     startup._free_finished_job_id("recompute_name_sort_keys_bootstrap_abc")
 
 
-def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task):
+def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task: MockType) -> None:
     """No in-flight bootstrap job -> enqueue the backfill exactly once."""
     startup._enqueue_convert_images_to_webp()
 
@@ -120,14 +130,14 @@ def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task):
     "job_id",
     (startup.RECOMPUTE_SAVE_HASHES_JOB_ID, startup.CONVERT_IMAGES_TO_WEBP_JOB_ID),
 )
-def test_backfill_job_ids_are_valid_rq_ids(job_id):
+def test_backfill_job_ids_are_valid_rq_ids(job_id) -> None:
     """RQ rejects any job_id not matching [A-Za-z0-9_-]+ (ValueError in set_id),
     which the broad except here would swallow -> backfill silently never
     enqueues. A colon was the original culprit."""
     assert JOB_ID_PATTERN.fullmatch(job_id)
 
 
-def test_both_backfills_name_a_registered_task():
+def test_both_backfills_name_a_registered_task() -> None:
     """The name in the payload is all the runner gets, so it has to resolve."""
     assert get_task("recompute_save_content_hashes") is not None
     assert get_task("convert_images_to_webp") is not None
@@ -136,7 +146,9 @@ def test_both_backfills_name_a_registered_task():
 @pytest.mark.parametrize(
     "error", (DuplicateJobError("exists"), RuntimeError("redis gone"))
 )
-def test_a_failed_backfill_enqueue_does_not_crash_startup(mocker, error):
+def test_a_failed_backfill_enqueue_does_not_crash_startup(
+    mocker: MockerFixture, error
+) -> None:
     """An in-flight job from a previous restart, or a Redis outage, is survivable."""
     mocker.patch.object(
         db_save_handler, "count_saves_missing_content_hash", return_value=10
@@ -147,7 +159,9 @@ def test_a_failed_backfill_enqueue_does_not_crash_startup(mocker, error):
     startup._enqueue_convert_images_to_webp()
 
 
-def test_enqueue_recompute_swallows_count_error(mocker, enqueue_task):
+def test_enqueue_recompute_swallows_count_error(
+    mocker: MockerFixture, enqueue_task: MockType
+) -> None:
     """A failed COUNT query must not crash startup."""
     mocker.patch.object(
         db_save_handler,
@@ -164,19 +178,23 @@ class TestDropLegacySchedulerState:
     """The old scheduler's keys go on the first start after the migration."""
 
     @pytest.fixture
-    def redis(self, mocker):
+    def redis(self, mocker: MockerFixture) -> MockType:
         redis = mocker.patch.object(startup, "redis_client")
         redis.scan_iter.return_value = []
         return redis
 
-    def test_removes_the_scheduler_keys_with_no_jobs_left_behind(self, redis):
+    def test_removes_the_scheduler_keys_with_no_jobs_left_behind(
+        self, redis: MockType
+    ) -> None:
         redis.zrange.return_value = []
 
         startup._drop_legacy_scheduler_state()
 
         redis.delete.assert_called_once_with(*startup.LEGACY_SCHEDULER_KEYS)
 
-    def test_deletes_orphaned_jobs_but_not_queued_ones(self, mocker, redis):
+    def test_deletes_orphaned_jobs_but_not_queued_ones(
+        self, mocker: MockerFixture, redis: MockType
+    ) -> None:
         redis.zrange.return_value = [b"orphan", b"queued"]
         for queue in (high_prio_queue, default_queue):
             mocker.patch.object(queue, "get_job_ids", return_value=[])
@@ -187,7 +205,7 @@ class TestDropLegacySchedulerState:
         assert redis.delete.call_args_list[0].args == ("rq:job:orphan",)
         assert redis.delete.call_args_list[-1].args == startup.LEGACY_SCHEDULER_KEYS
 
-    def test_survives_a_redis_failure(self, redis):
+    def test_survives_a_redis_failure(self, redis: MockType) -> None:
         redis.zrange.side_effect = RuntimeError("redis gone")
 
         startup._drop_legacy_scheduler_state()
@@ -209,8 +227,8 @@ class TestRebuildOutdatedMetadataStores:
         return path
 
     async def test_launchbox_store_left_in_the_cache_is_dropped_and_rebuilt(
-        self, enqueue_task
-    ):
+        self, enqueue_task: MockType
+    ) -> None:
         await self._seed_legacy_keys(*startup.LEGACY_LAUNCHBOX_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
@@ -223,8 +241,8 @@ class TestRebuildOutdatedMetadataStores:
         )
 
     async def test_launchbox_rebuild_waits_on_the_provider_being_enabled(
-        self, mocker, enqueue_task
-    ):
+        self, mocker: MockerFixture, enqueue_task: MockType
+    ) -> None:
         """Dropping reclaims the memory; refilling it would serve nobody."""
         mocker.patch.object(
             startup,
@@ -247,8 +265,8 @@ class TestRebuildOutdatedMetadataStores:
         enqueue_task.assert_not_called()
 
     async def test_switch_store_left_in_the_cache_is_dropped_and_rebuilt(
-        self, enqueue_task
-    ):
+        self, enqueue_task: MockType
+    ) -> None:
         await self._seed_legacy_keys(*startup.LEGACY_SWITCH_TITLEDB_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
@@ -259,7 +277,9 @@ class TestRebuildOutdatedMetadataStores:
             unique=True,
         )
 
-    async def test_file_of_an_older_revision_is_deleted_and_rebuilt(self, enqueue_task):
+    async def test_file_of_an_older_revision_is_deleted_and_rebuilt(
+        self, enqueue_task: MockType
+    ) -> None:
         old_file = self._write_store_file(SWITCH_TITLEDB_STORE, "v0")
 
         await startup._rebuild_outdated_metadata_stores()
@@ -271,7 +291,9 @@ class TestRebuildOutdatedMetadataStores:
             unique=True,
         )
 
-    async def test_a_current_file_is_kept_and_not_rebuilt(self, enqueue_task):
+    async def test_a_current_file_is_kept_and_not_rebuilt(
+        self, enqueue_task: MockType
+    ) -> None:
         current = self._write_store_file(
             SWITCH_TITLEDB_STORE, SWITCH_TITLEDB_STORE.revision
         )
@@ -283,7 +305,9 @@ class TestRebuildOutdatedMetadataStores:
         assert not await async_cache.exists(*startup.LEGACY_SWITCH_TITLEDB_CACHE_KEYS)
         enqueue_task.assert_not_called()
 
-    async def test_fixture_indexes_are_dropped_from_the_cache(self, enqueue_task):
+    async def test_fixture_indexes_are_dropped_from_the_cache(
+        self, enqueue_task: MockType
+    ) -> None:
         await self._seed_legacy_keys(*startup.LEGACY_FIXTURE_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
@@ -291,13 +315,13 @@ class TestRebuildOutdatedMetadataStores:
         assert not await async_cache.exists(*startup.LEGACY_FIXTURE_CACHE_KEYS)
         enqueue_task.assert_not_called()
 
-    async def test_nothing_to_drop_queues_nothing(self, enqueue_task):
+    async def test_nothing_to_drop_queues_nothing(self, enqueue_task: MockType) -> None:
         await startup._rebuild_outdated_metadata_stores()
 
         enqueue_task.assert_not_called()
 
 
-def test_warns_about_each_binding_to_an_unknown_platform(mocker):
+def test_warns_about_each_binding_to_an_unknown_platform(mocker: MockerFixture) -> None:
     warnings = mocker.patch.object(
         startup, "unknown_binding_warnings", return_value=["first", "second"]
     )

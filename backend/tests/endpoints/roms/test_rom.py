@@ -4,12 +4,13 @@ from base64 import b64decode
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import unquote
 
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from sqlalchemy.exc import IntegrityError
 from tests.auth_helpers import hide
 from tests.factories import make_rom
@@ -65,7 +66,7 @@ MOCK_HASHEOUS_ID = 99999
 MOCK_STEAM_ID = 101010
 
 
-def test_get_rom(client: TestClient, access_token: str, rom: Rom):
+def test_get_rom(client: TestClient, access_token: str, rom: Rom) -> None:
     response = client.get(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -78,7 +79,7 @@ def test_get_rom(client: TestClient, access_token: str, rom: Rom):
 
 def test_get_rom_lists_no_download_formats_by_default(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.get(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -89,7 +90,7 @@ def test_get_rom_lists_no_download_formats_by_default(
 
 def test_get_rom_lists_the_download_formats_offered(
     client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
-):
+) -> None:
     with patch(
         "endpoints.responses.rom.offered_download_formats", return_value=["iso"]
     ) as offered:
@@ -104,7 +105,7 @@ def test_get_rom_lists_the_download_formats_offered(
     assert [f.id for f in files] == [rom_file.id]
 
 
-def test_get_rom_simple(client: TestClient, access_token: str, rom: Rom):
+def test_get_rom_simple(client: TestClient, access_token: str, rom: Rom) -> None:
     response = client.get(
         f"/api/roms/{rom.id}/simple",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -123,7 +124,9 @@ def test_get_rom_simple(client: TestClient, access_token: str, rom: Rom):
     assert "all_user_notes" not in body
 
 
-def test_get_rom_simple_missing_returns_404(client: TestClient, access_token: str):
+def test_get_rom_simple_missing_returns_404(
+    client: TestClient, access_token: str
+) -> None:
     response = client.get(
         "/api/roms/999999/simple",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -137,7 +140,7 @@ def _user_collections_by_name(body: dict[str, Any]) -> dict[str, Any]:
 
 def test_get_rom_lists_standard_and_smart_collections(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """The detail response lists both standard and smart collections the ROM
     belongs to, tagging smart ones with `is_smart` (issue #3934)."""
     standard = db_collection_handler.add_collection(
@@ -174,7 +177,7 @@ def test_get_rom_lists_standard_and_smart_collections(
 
 def test_get_rom_omits_smart_collection_without_rom(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """A smart collection whose membership doesn't include the ROM is not listed."""
     db_collection_handler.add_smart_collection(
         SmartCollection(
@@ -197,7 +200,7 @@ def test_get_rom_omits_smart_collection_without_rom(
 
 def test_get_rom_omits_other_users_private_smart_collection(
     client: TestClient, access_token: str, viewer_user: User, rom: Rom
-):
+) -> None:
     """A private smart collection owned by another user is hidden even when it
     contains the ROM."""
     db_collection_handler.add_smart_collection(
@@ -222,7 +225,7 @@ def test_get_rom_omits_other_users_private_smart_collection(
 
 def test_get_rom_lists_public_smart_collection_from_other_user(
     client: TestClient, access_token: str, viewer_user: User, rom: Rom
-):
+) -> None:
     """A public smart collection owned by another user is listed when it contains
     the ROM."""
     smart = db_collection_handler.add_smart_collection(
@@ -250,7 +253,7 @@ def test_get_rom_lists_public_smart_collection_from_other_user(
 
 def test_download_multi_file_rom_content(
     client: TestClient, access_token: str, multi_file_rom: Rom
-):
+) -> None:
     """Downloading a multi-file (game folder) ROM must not 500.
 
     The download endpoint builds each manifest entry's name from
@@ -273,7 +276,7 @@ def test_download_multi_file_rom_content(
 
 def test_download_selected_files_generates_playlist_beside_a_variant_one(
     client: TestClient, access_token: str, multi_file_rom: Rom
-):
+) -> None:
     """A translation's .m3u does not list the base discs, so the base set gets its own."""
     db_rom_handler.add_rom_file(
         RomFile(
@@ -317,7 +320,7 @@ def _generated_playlist(body: str) -> str | None:
 
 def test_download_selected_media_carries_no_playlist(
     client: TestClient, access_token: str, multi_file_rom: Rom
-):
+) -> None:
     manuals = [
         _add_manual(multi_file_rom, "Manual.pdf"),
         _add_manual(multi_file_rom, "Guide.pdf"),
@@ -335,7 +338,7 @@ def test_download_selected_media_carries_no_playlist(
 
 def test_download_selected_disc_and_manual_lists_only_the_disc(
     client: TestClient, access_token: str, multi_file_rom: Rom
-):
+) -> None:
     manual = _add_manual(multi_file_rom, "Manual.pdf")
     disc = next(f for f in multi_file_rom.files if f.file_name == "disc1.bin")
 
@@ -357,7 +360,7 @@ def test_download_roms_by_platform(
     access_token: str,
     platform: Platform,
     rom_file: RomFile,
-):
+) -> None:
     """The `platform_id` selector expands server-side to every ROM in the
     platform, so no ID list rides in the URL."""
     response = client.get(
@@ -375,7 +378,7 @@ def test_download_roms_by_platform_skips_roms_without_a_file(
     access_token: str,
     platform: Platform,
     rom_file: RomFile,
-):
+) -> None:
     """A physical game has no files to zip, so it must not swell the archive's
     ROM count (and therefore its generated name)."""
     make_rom(
@@ -402,7 +405,7 @@ def test_download_roms_by_collection(
     access_token: str,
     admin_user: User,
     rom_file: RomFile,
-):
+) -> None:
     """The `collection_id` selector expands to the collection's ROMs."""
     collection = db_collection_handler.add_collection(
         Collection(
@@ -430,7 +433,7 @@ def test_download_roms_by_collection(
 
 def test_download_roms_without_selector_is_bad_request(
     client: TestClient, access_token: str
-):
+) -> None:
     """Neither an ID list nor a platform/collection selector -> 400."""
     response = client.get(
         "/api/roms/download",
@@ -442,7 +445,7 @@ def test_download_roms_without_selector_is_bad_request(
 
 def test_get_all_roms(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -465,7 +468,7 @@ def test_get_all_roms(
 
 def test_get_roms_without_rom_id_index(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -490,7 +493,7 @@ def test_get_roms_without_rom_id_index(
 
 def test_get_roms_without_total(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     params = {
         "platform_id": platform.id,
         "limit": 15,
@@ -530,7 +533,7 @@ def test_get_roms_without_total(
 
 def test_get_roms_keeps_total_from_the_rom_id_index(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     # The index already carries the count, so opting out of the separate
     # count query costs the caller nothing there.
     response = client.get(
@@ -575,7 +578,7 @@ def test_get_roms_sorted_by_user_field_keeps_all_roms(
     admin_user: User,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
     assert rom_user is not None
     db_rom_handler.update_rom_user(
@@ -605,7 +608,7 @@ def test_get_roms_filter_by_platforms_logic(
     rom: Rom,
     platform: Platform,
     other_platform: Platform,
-):
+) -> None:
     other_rom = make_rom(other_platform, "other_rom", fs_extension="gba")
     headers = {"Authorization": f"Bearer {access_token}"}
 
@@ -638,7 +641,7 @@ def test_get_roms_filter_by_platforms_logic(
 
 def test_get_roms_rejects_an_unknown_statuses_logic(
     client: TestClient, access_token: str
-):
+) -> None:
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -649,7 +652,7 @@ def test_get_roms_rejects_an_unknown_statuses_logic(
 
 def test_get_roms_filter_by_metadata_providers(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     rom_igdb = make_rom(
         platform,
         "rom_igdb",
@@ -684,7 +687,7 @@ def test_get_roms_filter_by_metadata_providers(
 
 def test_get_roms_filter_by_hltb_main_story(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     """`rom` carries no HowLongToBeat time, so a length range must drop it."""
     ten_hours = 10 * 3600
     rom_ten_hours = make_rom(
@@ -712,7 +715,7 @@ def test_get_roms_filter_by_hltb_main_story(
 
 def test_get_roms_rejects_a_negative_hltb_main_story_bound(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -724,7 +727,7 @@ def test_get_roms_rejects_a_negative_hltb_main_story_bound(
 
 def test_get_roms_filter_by_release_year_rating_and_game_mode(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     """`rom` carries none of the three values, so each filter must drop it."""
     match = make_rom(
         platform,
@@ -763,7 +766,7 @@ def test_get_roms_filter_by_release_year_rating_and_game_mode(
 )
 def test_get_roms_rejects_an_impossible_range_bound(
     client: TestClient, access_token: str, params: dict[str, int | str]
-):
+) -> None:
     response = client.get(
         "/api/roms",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -775,7 +778,7 @@ def test_get_roms_rejects_an_impossible_range_bound(
 
 def test_get_roms_filter_by_duplicate(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     """The gallery's "Versions" filter, which reads `sibling_roms`.
 
     `rom_japan` and `rom_korea` share nothing directly, only a key with `rom_usa`.
@@ -807,7 +810,7 @@ def test_get_roms_filter_by_duplicate(
 
 def test_get_rom_sibling_matched_by_two_providers_appears_once(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     """A pair matched by two providers is still listed once."""
     roms = [
         make_rom(platform, name, igdb_id=MOCK_IGDB_ID, ss_id=MOCK_SS_ID)
@@ -834,7 +837,7 @@ def test_get_rom_sibling_matched_by_two_providers_appears_once(
 
 def test_get_roms_filter_by_tags(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     rom_proto = make_rom(
         platform,
         "rom_proto",
@@ -1040,7 +1043,7 @@ def test_get_rom_filters_are_never_null(
 
 def test_get_all_roms_with_files(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
-):
+) -> None:
     db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
@@ -1066,14 +1069,16 @@ def test_get_all_roms_with_files(
     assert item["sibling_roms"] == []
 
 
-def test_get_rom_content_requires_auth(client: TestClient, rom: Rom, rom_file):
+def test_get_rom_content_requires_auth(
+    client: TestClient, rom: Rom, rom_file: RomFile
+) -> None:
     response = client.get(f"/api/roms/{rom.id}/content/test_rom.zip")
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_get_rom_content_single_file(
-    client: TestClient, access_token: str, rom: Rom, rom_file
-):
+    client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
+) -> None:
     response = client.get(
         f"/api/roms/{rom.id}/content/test_rom.zip",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1085,8 +1090,12 @@ def test_get_rom_content_single_file(
 
 
 def test_get_rom_content_single_file_missing_on_disk_returns_404(
-    client: TestClient, access_token: str, rom: Rom, rom_file, mocker
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    mocker: MockerFixture,
+) -> None:
     # In DEV_MODE the endpoint serves the file directly. If the file is gone
     # from disk (e.g. a renamed/moved ROM whose old entry is now missing), it
     # must return a clean 404 instead of raising a RuntimeError from
@@ -1101,8 +1110,8 @@ def test_get_rom_content_single_file_missing_on_disk_returns_404(
 
 
 def test_get_rom_content_valid_file_id(
-    client: TestClient, access_token: str, rom: Rom, rom_file
-):
+    client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
+) -> None:
     response = client.get(
         f"/api/roms/{rom.id}/content/test_rom.zip",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1114,8 +1123,8 @@ def test_get_rom_content_valid_file_id(
 
 
 def test_get_rom_content_stale_file_id_returns_404(
-    client: TestClient, access_token: str, rom: Rom, rom_file
-):
+    client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
+) -> None:
     # Regression test for #3470: a remembered file id that no longer exists
     # (e.g. after a rename gave the file a new id) must return a clean 404
     # instead of an empty-.m3u ZIP that nginx aborts as a 0-byte response.
@@ -1129,7 +1138,9 @@ def test_get_rom_content_stale_file_id_returns_404(
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_get_rom_content_missing_rom_returns_404(client: TestClient, access_token: str):
+def test_get_rom_content_missing_rom_returns_404(
+    client: TestClient, access_token: str
+) -> None:
     response = client.get(
         "/api/roms/999999/content/missing.zip",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1139,8 +1150,8 @@ def test_get_rom_content_missing_rom_returns_404(client: TestClient, access_toke
 
 
 def test_get_romfile_content_visible_rom(
-    client: TestClient, viewer_access_token: str, rom: Rom, rom_file
-):
+    client: TestClient, viewer_access_token: str, rom: Rom, rom_file: RomFile
+) -> None:
     # Baseline: a rom the viewer can see is downloadable by direct RomFile.id.
     response = client.get(
         f"/api/roms/{rom_file.id}/files/content/whatever.bin",
@@ -1152,8 +1163,12 @@ def test_get_romfile_content_visible_rom(
 
 
 def test_get_romfile_content_hidden_rom_returns_404(
-    client: TestClient, viewer_access_token: str, viewer_user, rom: Rom, rom_file
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    rom_file: RomFile,
+) -> None:
     # A file belonging to a hidden rom must 404 even by direct RomFile.id,
     # matching the ROM-level content endpoint (visibility-bypass regression).
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -1166,8 +1181,12 @@ def test_get_romfile_content_hidden_rom_returns_404(
 
 
 def test_get_romfile_hidden_rom_returns_404(
-    client: TestClient, viewer_access_token: str, viewer_user, rom: Rom, rom_file
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    rom_file: RomFile,
+) -> None:
     # The file metadata endpoint must not leak files of a hidden rom either.
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     response = client.get(
@@ -1178,8 +1197,8 @@ def test_get_romfile_hidden_rom_returns_404(
 
 
 def test_get_romfile_returns_a_visible_file(
-    client: TestClient, access_token: str, rom: Rom, rom_file
-):
+    client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
+) -> None:
     # Validating the schema reads `is_top_level` off a RomFile the handler has
     # already detached, so the parent rom has to come along in the load.
     response = client.get(
@@ -1200,7 +1219,7 @@ def test_get_romfile_returns_a_visible_file(
 
 def test_get_romfile_nested_file_is_not_top_level(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     nested = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
@@ -1224,7 +1243,7 @@ def test_get_romfile_nested_file_is_not_top_level(
 
 def test_get_romfile_keeps_a_category_folder_category(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     manual = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
@@ -1246,7 +1265,7 @@ def test_get_romfile_keeps_a_category_folder_category(
 
 def test_get_romfile_reads_a_patch_format_as_a_patch(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     # A row scanned before patch formats were classified keeps its folder's category.
     patch_file = db_rom_handler.add_rom_file(
         RomFile(
@@ -1282,7 +1301,7 @@ def test_update_rom(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1323,7 +1342,7 @@ def test_update_rom(
 
 def test_update_rom_keeps_a_custom_sort_keys_leading_article(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1336,7 +1355,7 @@ def test_update_rom_keeps_a_custom_sort_keys_leading_article(
 
 def test_update_rom_leaves_unsent_fields_alone(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     db_rom_handler.update_rom(rom.id, {"steam_id": 620, "summary": "Portals."})
 
     response = client.put(
@@ -1359,7 +1378,7 @@ def test_update_rom_reparses_tags_on_fs_name_change(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1383,7 +1402,7 @@ def test_rom_responses_include_the_parsed_version_tag(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # The version tag is taken out of `tags`, so this field is the only
     # parsed copy a client gets.
     response = client.put(
@@ -1409,7 +1428,7 @@ def test_rom_responses_return_null_for_missing_revision_and_version(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1428,7 +1447,7 @@ def test_update_rom_unmatch_metadata_clears_revision_and_version(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     headers = {"Authorization": f"Bearer {access_token}"}
     response = client.put(
         f"/api/roms/{rom.id}",
@@ -1455,7 +1474,7 @@ def test_update_rom_manual_alternative_names_are_searchable(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1486,7 +1505,7 @@ def test_update_rom_rejects_malformed_manual_metadata(
     access_token: str,
     rom: Rom,
     manual_metadata: dict[str, Any],
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1509,7 +1528,7 @@ def test_update_rom_stores_names_from_raw_metadata_objects(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     raw_igdb_metadata = {
         "genres": [{"id": 12, "name": "RPG"}, " Action "],
         "youtube_video_id": "dQw4w9WgXcQ",
@@ -1549,7 +1568,7 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     rom: Rom,
     igdb_id: int,
     kept: dict[str, str] | None,
-):
+) -> None:
     db_rom_handler.update_rom(
         rom.id,
         {
@@ -1583,7 +1602,7 @@ def test_update_rom_clears_a_match_id_that_is_not_a_number(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     db_rom_handler.update_rom(rom.id, {"sgdb_id": 5})
 
     response = client.put(
@@ -1598,7 +1617,9 @@ def test_update_rom_clears_a_match_id_that_is_not_a_number(
     assert stored.sgdb_id is None
 
 
-def test_get_rom_hides_scan_claims(client: TestClient, access_token: str, rom: Rom):
+def test_get_rom_hides_scan_claims(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     db_rom_handler.update_rom(
         rom.id,
         {
@@ -1627,7 +1648,7 @@ def test_update_rom_rejects_raw_metadata_that_is_not_an_object(
     access_token: str,
     rom: Rom,
     form_key: str,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1644,7 +1665,7 @@ def test_update_rom_rejects_fs_name_over_255_bytes(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     """The row must not take a name the filesystem would refuse to move to."""
     response = client.put(
         f"/api/roms/{rom.id}",
@@ -1676,7 +1697,7 @@ def test_update_rom_failed_move_leaves_the_row_unchanged(
     rom: Rom,
     error: Exception,
     expected_status: int,
-):
+) -> None:
     with patch.object(FSRomsHandler, "rename_fs_rom", side_effect=error):
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -1698,7 +1719,7 @@ def test_update_rom_moves_the_file_back_when_the_row_update_fails(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     with patch.object(
         db_rom_handler,
         "update_rom",
@@ -1725,7 +1746,7 @@ def test_update_rom_adds_region_tag_on_rename(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     """Renaming an untagged ROM to add ``(Europe)`` surfaces the region (issue #3471)."""
     assert rom.regions == []
 
@@ -1750,7 +1771,7 @@ def test_update_rom_refreshes_smart_collection_membership(
     access_token: str,
     admin_user: User,
     rom: Rom,
-):
+) -> None:
     # An edit changes what the saved filters match, so the cached counts have
     # to follow it rather than wait for the next scan.
     smart_collection = db_collection_handler.add_smart_collection(
@@ -1802,7 +1823,7 @@ def test_update_rom_redownloads_screenshots_when_their_order_changes(
     rom: Rom,
     previous: list[str],
     expected: bool,
-):
+) -> None:
     db_rom_handler.update_rom(rom.id, {"url_screenshots": previous})
 
     response = client.put(
@@ -1836,7 +1857,7 @@ def test_update_rom_prunes_screenshots_after_saving_their_paths(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     saved: list[list[str] | None] = []
 
     async def prune(pruned_rom: Rom, _count: int) -> None:
@@ -1882,7 +1903,7 @@ def test_update_rom_keeps_screenshots_when_the_save_is_refused(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1911,7 +1932,7 @@ def test_update_rom_rejects_local_file_url(
     rom: Rom,
     field: str,
     url: str,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1938,7 +1959,7 @@ def test_update_rom_keeps_a_scanned_local_file_url(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # The edit form posts the stored url back on every save
     db_rom_handler.update_rom(rom.id, {"url_cover": "file://n64/cover.png"})
 
@@ -1963,7 +1984,7 @@ _PNG_BYTES = (
 
 def test_update_rom_rejects_non_image_artwork(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1975,7 +1996,7 @@ def test_update_rom_rejects_non_image_artwork(
 
 def test_update_rom_rejects_artwork_with_oversized_dimensions(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -1996,7 +2017,7 @@ def test_update_rom_artwork_uses_detected_extension(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2022,7 +2043,7 @@ def test_update_rom_artwork_locks_the_cover(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # Supplying a file is the explicit act that locks the cover.
     response = client.put(
         f"/api/roms/{rom.id}",
@@ -2047,7 +2068,7 @@ def test_remove_cover_releases_the_lock(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # Dropping the hand-supplied cover hands the slot back to the providers.
     db_rom_handler.update_rom(rom.id, {"locked_fields": ["url_cover"]})
 
@@ -2080,7 +2101,7 @@ def test_saving_without_changing_urls_keeps_locks(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # The client posts the stored urls on every save, so a url merely being
     # present must not release the lock.
     db_rom_handler.update_rom(
@@ -2128,7 +2149,7 @@ def test_naming_new_source_urls_releases_both_locks(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     # Choosing a provider's artwork is a handover, and both slots release in
     # the one request.
     db_rom_handler.update_rom(
@@ -2155,7 +2176,7 @@ def test_naming_new_source_urls_releases_both_locks(
     assert refreshed.locked_fields == []
 
 
-def test_delete_roms(client: TestClient, access_token: str, rom: Rom):
+def test_delete_roms(client: TestClient, access_token: str, rom: Rom) -> None:
     response = client.post(
         "/api/roms/delete",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2168,8 +2189,8 @@ def test_delete_roms(client: TestClient, access_token: str, rom: Rom):
 
 
 def test_delete_roms_reports_results_when_the_refresh_fails(
-    client: TestClient, access_token: str, rom: Rom, mocker
-):
+    client: TestClient, access_token: str, rom: Rom, mocker: MockerFixture
+) -> None:
     # The deletes are already committed by this point, so a failure updating
     # cached smart collection membership must not cost the caller its report.
     mocker.patch.object(
@@ -2191,7 +2212,7 @@ def test_delete_roms_reports_results_when_the_refresh_fails(
 
 def test_delete_roms_reports_failed_ids(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     missing_id = rom.id + 999999
     response = client.post(
         "/api/roms/delete",
@@ -2218,13 +2239,13 @@ def test_delete_roms_reports_failed_ids(
     "endpoints.roms.fs_rom_handler.validate_path",
 )
 def test_delete_roms_from_fs_flat(
-    mock_validate_path,
-    mock_remove_file,
-    mock_remove_directory,
+    mock_validate_path: MagicMock,
+    mock_remove_file: AsyncMock,
+    mock_remove_directory: AsyncMock,
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     """Test that flat (non-directory) ROM files are deleted from filesystem."""
     from pathlib import Path
     from unittest.mock import MagicMock
@@ -2260,13 +2281,13 @@ def test_delete_roms_from_fs_flat(
     "endpoints.roms.fs_rom_handler.validate_path",
 )
 def test_delete_roms_from_fs_flat_cleans_empty_parent(
-    mock_validate_path,
-    mock_remove_file,
-    mock_remove_directory,
+    mock_validate_path: MagicMock,
+    mock_remove_file: AsyncMock,
+    mock_remove_directory: AsyncMock,
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     """Test that empty parent directories are cleaned up after flat ROM file deletion."""
     from pathlib import Path
     from unittest.mock import MagicMock
@@ -2301,12 +2322,12 @@ def test_delete_roms_from_fs_flat_cleans_empty_parent(
     "endpoints.roms.fs_rom_handler.validate_path",
 )
 def test_delete_roms_from_fs_nested(
-    mock_validate_path,
-    mock_remove_directory,
+    mock_validate_path: MagicMock,
+    mock_remove_directory: AsyncMock,
     client: TestClient,
     access_token: str,
     platform: Platform,
-):
+) -> None:
     """Test that nested (directory) ROMs are deleted using remove_directory."""
     from pathlib import Path
     from unittest.mock import MagicMock
@@ -2332,11 +2353,11 @@ def test_delete_roms_from_fs_nested(
 
 @patch("endpoints.roms.fs_rom_handler.validate_path")
 def test_delete_roms_from_fs_missing_file_still_deletes_db_entry(
-    mock_validate_path,
+    mock_validate_path: MagicMock,
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     """Test that missing ROM files do not block database deletion."""
     from handler.database import db_rom_handler
 
@@ -2358,7 +2379,7 @@ def test_delete_roms_from_fs_missing_file_still_deletes_db_entry(
 
 def test_update_rom_user_props_flat_payload(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}/props",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2373,7 +2394,7 @@ def test_update_rom_user_props_flat_payload(
 
 def test_update_rom_user_props_partial_update(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     # Set initial values
     setup_response = client.put(
         f"/api/roms/{rom.id}/props",
@@ -2398,7 +2419,7 @@ def test_update_rom_user_props_partial_update(
 
 def test_update_rom_user_props_last_played_flags(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     mark_played_response = client.put(
         f"/api/roms/{rom.id}/props?update_last_played=true",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2418,7 +2439,7 @@ def test_update_rom_user_props_last_played_flags(
 
 def test_update_rom_user_props_pinned_media(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     headers = {"Authorization": f"Bearer {access_token}"}
     pinned = ["file:12", "artwork:bezel", "screenshot:3"]
 
@@ -2442,7 +2463,7 @@ def test_update_rom_user_props_pinned_media(
 
 def test_update_rom_user_props_dedupes_pinned_media(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}/props",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2464,7 +2485,7 @@ def test_update_rom_user_props_dedupes_pinned_media(
 )
 def test_update_rom_user_props_rejects_invalid_pinned_media(
     client: TestClient, access_token: str, rom: Rom, pinned_media: list[str]
-):
+) -> None:
     response = client.put(
         f"/api/roms/{rom.id}/props",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2483,7 +2504,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating IGDB ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2503,7 +2524,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that IGDB ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2530,7 +2551,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating MobyGames ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2554,7 +2575,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that MobyGames ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2574,7 +2595,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating ScreenScraper ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2594,7 +2615,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that ScreenScraper ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2625,7 +2646,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A rematch deletes the old game's later-disc files but keeps the shared folder."""
         db_rom_handler.update_rom(
             rom.id,
@@ -2682,7 +2703,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A rematch whose game lacks a box back fetches the LaunchBox one instead."""
         back_path = f"roms/{rom.platform_id}/{rom.id}/box2d_back/box2d_back.png"
         launchbox_url = "https://images.launchbox-app.com/back.png"
@@ -2747,7 +2768,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A cleared ScreenScraper match no longer holds the shared box back."""
         back_path = f"roms/{rom.platform_id}/{rom.id}/box2d_back/box2d_back.png"
         db_rom_handler.update_rom(
@@ -2775,7 +2796,7 @@ class TestUpdateMetadataIDs:
 
     def test_get_rom_with_cleared_launchbox_media_paths(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """A LaunchBox media path cleared by a failed download still serializes."""
         db_rom_handler.update_rom(
             rom.id,
@@ -2802,7 +2823,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating RetroAchievements ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2822,7 +2843,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that RetroAchievements ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2842,7 +2863,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A relink RA can't resolve keeps the new id but none of the old game's data."""
         db_rom_handler.update_rom(
             rom.id,
@@ -2878,7 +2899,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating LaunchBox ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2919,7 +2940,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A LaunchBox match with a local video resolves a path and copies the file."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -2980,7 +3001,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Re-matching LaunchBox replaces only the box art ScreenScraper doesn't own."""
         back_path = f"roms/{rom.platform_id}/{rom.id}/box2d_back/box2d_back.png"
         box3d_path = f"roms/{rom.platform_id}/{rom.id}/box3d/box3d.png"
@@ -3023,7 +3044,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that LaunchBox ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3047,7 +3068,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating Flashpoint ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3071,7 +3092,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that Flashpoint ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3085,7 +3106,9 @@ class TestUpdateMetadataIDs:
         assert get_rom_by_id_mock.called
 
     # These metadata sources are not called when updating roms
-    def test_update_rom_sgdb_id(self, client: TestClient, access_token: str, rom: Rom):
+    def test_update_rom_sgdb_id(
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         """Test updating SteamGridDB ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3099,7 +3122,7 @@ class TestUpdateMetadataIDs:
 
     def test_update_rom_hasheous_id(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """Test updating Hasheous ID."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3122,7 +3145,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A hand-entered HowLongToBeat ID has to pull its times down with it."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3143,7 +3166,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that HLTB ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3169,7 +3192,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A hand-entered Steam app ID has to pull its store payload down with it."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3211,7 +3234,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         with patch.object(
             FSResourcesHandler, "store_achievement_image", new_callable=AsyncMock
         ) as store:
@@ -3239,7 +3262,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that Steam ID persists when handler is disabled or game not found."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3267,7 +3290,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """The match picker sends no summary for a provider that lists none."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3299,7 +3322,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """A match whose row carried no artwork still gets the provider's."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3330,7 +3353,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Hand-supplied artwork outranks whatever the provider fetched."""
         db_rom_handler.update_rom(
             rom.id, {"url_cover": "", "locked_fields": ["url_cover"]}
@@ -3361,7 +3384,7 @@ class TestUpdateMetadataIDs:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Clearing the ID has to take the stored store payload with it."""
         matched = client.put(
             f"/api/roms/{rom.id}",
@@ -3416,7 +3439,7 @@ class TestUpdateRomProviderRefetch:
         handler: type,
         form_value: str,
         stored_id: int | str,
-    ):
+    ) -> None:
         metadata_field = _metadata_field(id_field)
         with patch.object(
             handler,
@@ -3456,7 +3479,7 @@ class TestUpdateRomProviderRefetch:
         handler: type,
         form_value: str,
         stored_id: int | str,
-    ):
+    ) -> None:
         metadata_field = _metadata_field(id_field)
         db_rom_handler.update_rom(
             rom.id, {id_field: stored_id, metadata_field: {"marker": id_field}}
@@ -3487,7 +3510,7 @@ class TestUpdateRomProviderRefetch:
         handler: type,
         form_value: str,
         stored_id: int | str,
-    ):
+    ) -> None:
         """The typed id is kept, but the old game's metadata must not ride along."""
         metadata_field = _metadata_field(id_field)
         previous_id = "fp-previous" if isinstance(stored_id, str) else 99
@@ -3512,7 +3535,7 @@ class TestUpdateRomProviderRefetch:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"ss_id": 99, "ss_metadata": {"marker": 1}})
         with patch.object(
             SSHandler,
@@ -3543,7 +3566,7 @@ class TestUpdateRomProviderRefetch:
         handler: type,
         form_value: str,
         stored_id: int | str,
-    ):
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {id_field: stored_id})
         with patch.object(handler, "get_rom_by_id") as get_rom_by_id:
             response = client.put(
@@ -3559,7 +3582,7 @@ class TestUpdateRomProviderRefetch:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {"flashpoint_id": "fp-game", "flashpoint_metadata": {"marker": 1}},
@@ -3595,7 +3618,7 @@ class TestUpdateRomProviderRefetch:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """IGDB refetches after MobyGames, so its summary is the one kept."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -3622,7 +3645,7 @@ class TestUpdateRomProviderRefetch:
         handler: type | None,
         form_value: str,
         stored_id: int | str,
-    ):
+    ) -> None:
         metadata_field = _metadata_field(id_field)
         data = {
             id_field: form_value,
@@ -3676,7 +3699,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw IGDB metadata."""
         raw_metadata = {
             "genres": ["Action"],
@@ -3709,7 +3732,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw MobyGames metadata."""
         raw_metadata = {
             "genres": ["Action", "Adventure"],
@@ -3742,7 +3765,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw ScreenScraper metadata."""
         raw_metadata = {
             "ss_score": "85",
@@ -3777,7 +3800,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw LaunchBox metadata."""
         raw_metadata = {
             "first_release_date": "1675814400",
@@ -3809,7 +3832,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         box2d = f"roms/{rom.platform_id}/{rom.id}/box2d/box2d.png"
         video = f"roms/{rom.platform_id}/{rom.id}/video/video.mp4"
         physical = f"roms/{rom.platform_id}/{rom.id}/physical"
@@ -3886,7 +3909,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         folder = f"roms/{rom.platform_id}/{rom.id}"
         box2d_url = "https://example.com/box2d.png"
         disc2 = {"disc": 2, "url": "https://example.com/2.png", "path": None}
@@ -3937,7 +3960,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         raw_metadata = {
             "box3d_url": "https://example.com/box3d.png",
             "box3d_path": (
@@ -3972,7 +3995,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         response = client.put(
             f"/api/roms/{rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -3985,7 +4008,7 @@ class TestUpdateRawMetadata:
 
     def test_update_raw_hasheous_metadata(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """Test updating raw Hasheous metadata."""
         raw_metadata = {
             "tosec_match": True,
@@ -4020,7 +4043,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw Flashpoint metadata."""
         raw_metadata = {
             "franchises": ["Metroid"],
@@ -4053,7 +4076,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw HowLongToBeat metadata."""
         raw_metadata = {
             "main_story": 10000,
@@ -4084,7 +4107,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating raw Steam metadata."""
         raw_metadata = {
             "total_rating": "91",
@@ -4116,7 +4139,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating both metadata ID and raw metadata in the same request."""
         raw_igdb_metadata = {
             "genres": ["Action"],
@@ -4157,7 +4180,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating multiple metadata IDs in the same request."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -4195,7 +4218,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test updating multiple raw metadata fields in the same request."""
         raw_igdb = {
             "genres": ["Action"],
@@ -4246,7 +4269,7 @@ class TestUpdateRawMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test that invalid JSON in raw metadata is handled gracefully."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -4261,7 +4284,7 @@ class TestUpdateRawMetadata:
 
     def test_update_rom_empty_raw_metadata(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """Test that empty raw metadata is handled correctly."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -4284,7 +4307,7 @@ class TestUnmatchMetadata:
         client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         """Test the unmatch_metadata functionality that clears all metadata."""
         # Verify the ROM has existing metadata
         initial_response = client.put(
@@ -4344,7 +4367,7 @@ class TestUnmatchMetadata:
 
     def test_update_rom_unmatch_metadata_with_other_data(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """Test that unmatch_metadata works even when other data is provided."""
         response = client.put(
             f"/api/roms/{rom.id}",
@@ -4367,7 +4390,7 @@ class TestUnmatchMetadata:
 
     def test_update_rom_unmatch_metadata_clears_every_match_id(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         """Ids the edit form doesn't expose (gamelist) still keep a rom identified."""
         db_rom_handler.update_rom(
             rom.id,
@@ -4416,7 +4439,7 @@ class TestUnmatchMetadata:
         rom: Rom,
         manual: dict[str, Any],
         kept_path: str,
-    ):
+    ) -> None:
         db_rom_handler.update_rom(
             rom.id, {"path_manual": "roms/1/1/manual/1.pdf", **manual}
         )
@@ -4433,7 +4456,7 @@ class TestUnmatchMetadata:
         assert body["path_manual"] == kept_path
 
 
-def test_rom_filters_stay_individual_query_parameters(client: TestClient):
+def test_rom_filters_stay_individual_query_parameters(client: TestClient) -> None:
     """The filter model must reach clients as one parameter per field.
 
     FastAPI expands a Pydantic query model only when it is a route's sole query

@@ -22,7 +22,7 @@ def scanned(rom_file: RomFile, sha1: str | None) -> RomFile:
 
 async def test_a_rescanned_file_reattaches_its_detached_channel(
     admin_user: User, rom: Rom, hashed_file: RomFile, platform: Platform
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file)
     channel_id = result.snapshot.channel_id
     assert channel_id is not None
@@ -44,7 +44,7 @@ async def test_a_rescanned_file_reattaches_its_detached_channel(
 
 async def test_a_reattached_channel_brings_back_a_save_it_shares_with_a_deleted_one(
     admin_user: User, rom: Rom, hashed_file: RomFile, platform: Platform
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     sharing = await write_snapshot(
         push(
@@ -75,7 +75,7 @@ async def test_a_reattached_channel_brings_back_a_save_it_shares_with_a_deleted_
 
 async def test_a_rescanned_file_brings_back_an_archived_save_whose_game_was_removed(
     admin_user: User, rom: Rom, hashed_file: RomFile, platform: Platform
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file)
     channel_id = result.snapshot.channel_id
     assert channel_id is not None
@@ -100,7 +100,7 @@ async def test_a_file_on_another_platform_leaves_the_channel_detached(
     rom: Rom,
     hashed_file: RomFile,
     other_platform: Platform,
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file)
     channel_id = result.snapshot.channel_id
     assert channel_id is not None
@@ -117,7 +117,7 @@ async def test_a_file_on_another_platform_leaves_the_channel_detached(
 
 async def test_hashing_a_file_rekeys_its_channels(
     admin_user: User, rom: Rom, rom_file: RomFile
-):
+) -> None:
     result = await first_push(admin_user, rom, rom_file)
     channel_id = result.snapshot.channel_id
     assert channel_id is not None

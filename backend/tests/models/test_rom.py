@@ -19,17 +19,17 @@ from models.rom import (
 )
 
 
-def test_rom(rom: Rom):
+def test_rom(rom: Rom) -> None:
     assert rom.fs_path == "test_platform_slug/roms"
     assert rom.full_path == "test_platform_slug/roms/test_rom.zip"
 
 
-def test_rom_defaults_to_non_physical(rom: Rom):
+def test_rom_defaults_to_non_physical(rom: Rom) -> None:
     assert rom.is_physical is False
     assert rom.upc is None
 
 
-def test_physical_rom_round_trips(platform: Platform):
+def test_physical_rom_round_trips(platform: Platform) -> None:
     rom = make_rom(
         platform,
         "Sonic the Hedgehog",
@@ -46,7 +46,7 @@ def test_physical_rom_round_trips(platform: Platform):
     assert stored.upc == "012345678905"
 
 
-def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom):
+def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom) -> None:
     assert rom.has_file_on_disk is True
 
     rom.missing_from_fs = True
@@ -57,7 +57,7 @@ def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom):
     assert rom.has_file_on_disk is False
 
 
-def test_rom_with_libretro_match_is_identified(rom: Rom):
+def test_rom_with_libretro_match_is_identified(rom: Rom) -> None:
     rom.libretro_id = "abc123"
 
     assert rom.is_unidentified is False
@@ -79,14 +79,14 @@ def test_rom_with_libretro_match_is_identified(rom: Rom):
 )
 def test_is_top_level_at_any_folder_depth(
     fs_path: str, fs_name: str, file_path: str, file_name: str, expected: bool
-):
+) -> None:
     rom = Rom(fs_path=fs_path, fs_name=fs_name)
     file = RomFile(rom=rom, file_path=file_path, file_name=file_name)
 
     assert file.is_top_level is expected
 
 
-def _archive(**kwargs) -> RomFile:
+def _archive(**kwargs: Any) -> RomFile:
     return RomFile(
         file_name="sf2.zip",
         file_path="arcade",
@@ -98,7 +98,7 @@ def _archive(**kwargs) -> RomFile:
     )
 
 
-def test_lookup_hashes_uses_the_files_own_digests_by_default():
+def test_lookup_hashes_uses_the_files_own_digests_by_default() -> None:
     file = RomFile(
         file_name="game.nes",
         file_path="nes",
@@ -111,7 +111,7 @@ def test_lookup_hashes_uses_the_files_own_digests_by_default():
     assert file.lookup_hashes == LookupHashes(crc="crc", md5="md5", sha1="sha1")
 
 
-def test_lookup_hashes_prefers_the_chd_disc_data_sha1():
+def test_lookup_hashes_prefers_the_chd_disc_data_sha1() -> None:
     """A CHD's own digests cover the container, so only the embedded SHA1 is
     worth sending."""
     file = RomFile(
@@ -127,7 +127,7 @@ def test_lookup_hashes_prefers_the_chd_disc_data_sha1():
     assert file.lookup_hashes == LookupHashes(crc=None, md5=None, sha1="discsha1")
 
 
-def test_lookup_hashes_picks_the_largest_archive_member():
+def test_lookup_hashes_picks_the_largest_archive_member() -> None:
     """ROM databases index a multi-file archive by the ROM inside it, not by
     the composite hash RomM stores for the archive as a whole."""
     file = _archive(
@@ -154,7 +154,7 @@ def test_lookup_hashes_picks_the_largest_archive_member():
     )
 
 
-def test_lookup_hashes_of_a_single_member_archive_are_the_files_own():
+def test_lookup_hashes_of_a_single_member_archive_are_the_files_own() -> None:
     """The composite of a one-member archive is that member's digest, so this
     case must keep sending exactly what it sent before."""
     file = _archive(
@@ -174,7 +174,7 @@ def test_lookup_hashes_of_a_single_member_archive_are_the_files_own():
     )
 
 
-def test_lookup_hashes_without_archive_members_uses_the_files_own_digests():
+def test_lookup_hashes_without_archive_members_uses_the_files_own_digests() -> None:
     """Rows scanned before 4.9.0, unreadable archives hashed as raw bytes, and
     archives nested inside a folder ROM all leave `archive_members` NULL, and
     their own hash is already the largest member's."""
@@ -185,7 +185,7 @@ def test_lookup_hashes_without_archive_members_uses_the_files_own_digests():
     )
 
 
-def test_lookup_hashes_with_empty_archive_members_uses_the_files_own_digests():
+def test_lookup_hashes_with_empty_archive_members_uses_the_files_own_digests() -> None:
     file = _archive(archive_members=[])
 
     assert file.lookup_hashes == LookupHashes(
@@ -193,7 +193,7 @@ def test_lookup_hashes_with_empty_archive_members_uses_the_files_own_digests():
     )
 
 
-def test_lookup_hashes_tolerates_a_member_without_a_size():
+def test_lookup_hashes_tolerates_a_member_without_a_size() -> None:
     file = _archive(
         archive_members=[
             {
@@ -236,14 +236,16 @@ def test_lookup_hashes_tolerates_a_member_without_a_size():
         12345,
     ],
 )
-def test_youtube_video_id_drops_anything_that_is_not_an_id(rom: Rom, stored):
+def test_youtube_video_id_drops_anything_that_is_not_an_id(
+    rom: Rom, stored: int | str | None
+) -> None:
     """raw_*_metadata is client-writable, so the embed must not trust the blob."""
     rom.igdb_metadata = {"youtube_video_id": stored}
 
     assert rom.youtube_video_id is None
 
 
-def test_youtube_video_id_falls_through_to_the_next_valid_source(rom: Rom):
+def test_youtube_video_id_falls_through_to_the_next_valid_source(rom: Rom) -> None:
     rom.igdb_metadata = {"youtube_video_id": "javascript:x"}
     rom.demozoo_metadata = {"youtube_video_id": "ugPZnsRHUkc"}
 
@@ -254,7 +256,7 @@ class TestFullPathHash:
     """The digest the unique index reads, since fs_path plus fs_name is 5804
     bytes of utf8mb4 and InnoDB caps a key at 3072."""
 
-    def test_it_digests_the_full_path_whichever_half_is_assigned_first(self):
+    def test_it_digests_the_full_path_whichever_half_is_assigned_first(self) -> None:
         expected = compute_full_path_hash("nes/roms/Hacks", "Game.zip")
 
         name_first = Rom(fs_name="Game.zip", fs_path="nes/roms/Hacks")
@@ -263,7 +265,7 @@ class TestFullPathHash:
         assert name_first.full_path_hash == expected
         assert path_first.full_path_hash == expected
 
-    def test_it_is_re_derived_when_either_half_changes(self, rom: Rom):
+    def test_it_is_re_derived_when_either_half_changes(self, rom: Rom) -> None:
         rom.fs_path = "test_platform_slug/roms/Hacks"
         assert rom.full_path_hash == compute_full_path_hash(
             "test_platform_slug/roms/Hacks", "test_rom.zip"
@@ -274,7 +276,7 @@ class TestFullPathHash:
             "test_platform_slug/roms/Hacks", "renamed.zip"
         )
 
-    def test_the_cached_full_path_does_not_survive_a_rename(self, rom: Rom):
+    def test_the_cached_full_path_does_not_survive_a_rename(self, rom: Rom) -> None:
         """A scan reads `full_path` and then renames the file in place, so the
         cached pair has to be dropped when either half is set."""
         assert rom.full_path == "test_platform_slug/roms/test_rom.zip"
@@ -285,7 +287,7 @@ class TestFullPathHash:
         rom.fs_path = "test_platform_slug/roms/Hacks"
         assert rom.full_path == "test_platform_slug/roms/Hacks/renamed.zip"
 
-    def test_the_same_name_in_two_folders_is_two_distinct_roms(self):
+    def test_the_same_name_in_two_folders_is_two_distinct_roms(self) -> None:
         """What the (platform_id, fs_name) index used to forbid, and what a
         custom library structure makes ordinary."""
         root = Rom(fs_name="Game.zip", fs_path="nes/roms")
@@ -304,7 +306,7 @@ def _achievement(ra_id: int | None, display_order: int | None) -> dict[str, Any]
 
 
 class TestMergedRAMetadata:
-    def test_achievements_come_back_in_retroachievements_display_order(self):
+    def test_achievements_come_back_in_retroachievements_display_order(self) -> None:
         rom = Rom(
             fs_name="Game.zip",
             fs_path="nes/roms",
@@ -321,7 +323,7 @@ class TestMergedRAMetadata:
         assert merged is not None
         assert [a["ra_id"] for a in merged["achievements"]] == [10, 20, 30]
 
-    def test_ties_and_missing_orders_stay_deterministic(self):
+    def test_ties_and_missing_orders_stay_deterministic(self) -> None:
         rom = Rom(
             fs_name="Game.zip",
             fs_path="nes/roms",
@@ -339,7 +341,7 @@ class TestMergedRAMetadata:
         assert merged is not None
         assert [a["ra_id"] for a in merged["achievements"]] == [7, 8, 9, None]
 
-    def test_the_stored_metadata_keeps_its_own_order_and_relative_paths(self):
+    def test_the_stored_metadata_keeps_its_own_order_and_relative_paths(self) -> None:
         """Badge paths on disk stay relative for the filesystem handlers."""
         stored = {"achievements": [_achievement(2, 2), _achievement(1, 1)]}
         rom = Rom(fs_name="Game.zip", fs_path="nes/roms", ra_metadata=stored)
@@ -357,7 +359,7 @@ class TestMergedRAMetadata:
         )
 
 
-def test_search_titles_fold_the_name_then_each_alias():
+def test_search_titles_fold_the_name_then_each_alias() -> None:
     titles = compute_search_titles(
         "Final  Fantasy\tVII",
         {
@@ -370,7 +372,7 @@ def test_search_titles_fold_the_name_then_each_alias():
     assert titles == "\x1ffinal fantasy vii\x1fff7\x1fōkami den\x1ffinal fantasy 7\x1f"
 
 
-def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
+def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object() -> None:
     titles = compute_search_titles(
         "Name", {"igdb_metadata": ["FF7"], "moby_metadata": "FF7"}
     )
@@ -378,11 +380,11 @@ def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
     assert titles == "\x1fname\x1f"
 
 
-def test_search_titles_keep_the_name_slot_without_a_name_or_metadata():
+def test_search_titles_keep_the_name_slot_without_a_name_or_metadata() -> None:
     assert compute_search_titles(None, {"igdb_metadata": None}) == "\x1f\x1f"
 
 
-def test_search_titles_drop_aliases_past_the_length_cap():
+def test_search_titles_drop_aliases_past_the_length_cap() -> None:
     aliases = [f"alias {i:05d} " + "x" * 100 for i in range(500)]
 
     titles = compute_search_titles(
@@ -393,7 +395,7 @@ def test_search_titles_drop_aliases_past_the_length_cap():
     assert titles.endswith("\x1f")
 
 
-def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
+def test_search_titles_keep_a_short_alias_after_one_past_the_cap() -> None:
     titles = compute_search_titles(
         "Name",
         {"igdb_metadata": {"alternative_names": ["x" * SEARCH_TEXT_MAX_LENGTH, "FF7"]}},
@@ -402,7 +404,7 @@ def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
     assert titles == "\x1fname\x1fff7\x1f"
 
 
-def test_search_titles_take_the_hand_set_titles_over_the_providers():
+def test_search_titles_take_the_hand_set_titles_over_the_providers() -> None:
     titles = compute_search_titles(
         "Name",
         {
@@ -414,7 +416,9 @@ def test_search_titles_take_the_hand_set_titles_over_the_providers():
     assert titles == "\x1fname\x1fffvii\x1f"
 
 
-def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empty():
+def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empty() -> (
+    None
+):
     titles = compute_search_titles(
         "Name",
         {
@@ -426,7 +430,7 @@ def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empt
     assert titles == "\x1fname\x1fff7\x1f"
 
 
-def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
+def test_search_titles_follow_orm_and_bulk_writes(platform: Platform) -> None:
     rom = make_rom(
         platform, "Final Fantasy VII", igdb_metadata={"alternative_names": ["FF7"]}
     )
@@ -450,7 +454,7 @@ def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
     assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
 
 
-def test_alternative_names_join_every_providers_titles():
+def test_alternative_names_join_every_providers_titles() -> None:
     rom = Rom(
         name="Final Fantasy VII",
         igdb_metadata={"alternative_names": ["FF7"]},
@@ -461,7 +465,7 @@ def test_alternative_names_join_every_providers_titles():
     assert rom.alternative_names == ["FF7", "Final Fantasy 7", "FFVII"]
 
 
-def test_alternative_names_keep_one_of_each_title_however_it_is_spaced():
+def test_alternative_names_keep_one_of_each_title_however_it_is_spaced() -> None:
     rom = Rom(
         name="3D Baseball",
         igdb_metadata={"alternative_names": ["3D Baseball: The Majors"]},
@@ -477,7 +481,7 @@ def test_alternative_names_keep_one_of_each_title_however_it_is_spaced():
     assert rom.alternative_names == ["3D Baseball: The Majors"]
 
 
-def test_alternative_names_take_the_hand_set_titles_over_the_providers():
+def test_alternative_names_take_the_hand_set_titles_over_the_providers() -> None:
     rom = Rom(
         name="Final Fantasy VII",
         igdb_metadata={"alternative_names": ["FF7"]},
@@ -487,7 +491,7 @@ def test_alternative_names_take_the_hand_set_titles_over_the_providers():
     assert rom.alternative_names == ["Final Fantasy Seven"]
 
 
-def test_alternative_names_leave_out_the_displayed_name():
+def test_alternative_names_leave_out_the_displayed_name() -> None:
     rom = Rom(
         name="ファイナルファンタジーVII",
         igdb_metadata={
@@ -498,7 +502,7 @@ def test_alternative_names_leave_out_the_displayed_name():
     assert rom.alternative_names == ["Final Fantasy VII"]
 
 
-def test_alternative_names_skip_a_hand_edited_blob_that_is_not_a_list():
+def test_alternative_names_skip_a_hand_edited_blob_that_is_not_a_list() -> None:
     rom = Rom(
         name="Final Fantasy VII",
         igdb_metadata={"alternative_names": "FF7"},
@@ -517,11 +521,11 @@ def test_alternative_names_skip_a_hand_edited_blob_that_is_not_a_list():
         ("roms/3/cover/small.png", None),
     ],
 )
-def test_rom_id_from_resource_url(path: str, expected: int | None):
+def test_rom_id_from_resource_url(path: str, expected: int | None) -> None:
     assert rom_id_from_resource_url(f"{FRONTEND_RESOURCES_PATH}/{path}") == expected
 
 
-def test_rom_id_from_resource_url_needs_the_resources_prefix():
+def test_rom_id_from_resource_url_needs_the_resources_prefix() -> None:
     assert rom_id_from_resource_url("roms/3/42/cover/small.png") is None
 
 
@@ -536,12 +540,14 @@ def test_rom_id_from_resource_url_needs_the_resources_prefix():
         ("icon.svg", None),
     ],
 )
-def test_steam_achievement_icon_path(icon_file: str | None, expected: str | None):
+def test_steam_achievement_icon_path(
+    icon_file: str | None, expected: str | None
+) -> None:
     assert steam_achievement_icon_path(2, 9, icon_file) == expected
 
 
 class TestMergedSteamMetadata:
-    def test_achievements_gain_resource_urls_for_their_stored_icons(self):
+    def test_achievements_gain_resource_urls_for_their_stored_icons(self) -> None:
         achievement: dict[str, Any] = {
             "api_name": "WIN",
             "icon_url": "https://cdn.example/apps/400/a.jpg",
@@ -562,7 +568,7 @@ class TestMergedSteamMetadata:
         assert merged["achievements"][0]["icon_gray_path"] is None
         assert "icon_path" not in achievement
 
-    def test_metadata_without_achievements_is_served_as_stored(self):
+    def test_metadata_without_achievements_is_served_as_stored(self) -> None:
         stored = {"genres": ["Puzzle"]}
         rom = Rom(id=9, platform_id=2, steam_metadata=stored)
 
@@ -571,13 +577,13 @@ class TestMergedSteamMetadata:
     @pytest.mark.parametrize("achievements", [None, 123, "a", {"a": 1}])
     def test_achievements_of_the_wrong_type_are_served_as_stored(
         self, achievements: Any
-    ):
+    ) -> None:
         stored = {"genres": ["Puzzle"], "achievements": achievements}
         rom = Rom(id=9, platform_id=2, steam_metadata=stored)
 
         assert rom.merged_steam_metadata is stored
 
-    def test_entries_that_are_not_objects_are_dropped(self):
+    def test_entries_that_are_not_objects_are_dropped(self) -> None:
         stored = {"achievements": [123, None, "a", {"api_name": "WIN"}]}
         rom = Rom(id=9, platform_id=2, steam_metadata=stored)
 
@@ -589,7 +595,9 @@ class TestMergedSteamMetadata:
         ]
 
     @pytest.mark.parametrize("icon_file", [123, ["a.jpg"], {"name": "a.jpg"}, True])
-    def test_icon_names_that_are_not_strings_yield_no_path(self, icon_file: Any):
+    def test_icon_names_that_are_not_strings_yield_no_path(
+        self, icon_file: Any
+    ) -> None:
         stored = {"achievements": [{"api_name": "WIN", "icon_file": icon_file}]}
         rom = Rom(id=9, platform_id=2, steam_metadata=stored)
 

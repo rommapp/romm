@@ -57,7 +57,9 @@ class TestVirtualCollections:
         hide(PermEntity.ROMS, library["Bbb Partial"][0].id, user_id=viewer_user.id)
         return library
 
-    def test_the_list_holds_only_visible_members(self, client, viewer_user, library):
+    def test_the_list_holds_only_visible_members(
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         genres = _genres(client, viewer_user)
 
         assert sorted(genres) == ["Bbb Partial", "Ccc Visible"]
@@ -66,19 +68,25 @@ class TestVirtualCollections:
         assert partial["rom_count"] == 3
 
     def test_the_limit_counts_only_visible_collections(
-        self, client, viewer_user, library
-    ):
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         assert list(_genres(client, viewer_user, limit=1)) == ["Bbb Partial"]
 
-    def test_one_visible_member_keeps_a_collection(self, client, viewer_user, library):
+    def test_one_visible_member_keeps_a_collection(
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         for rom in library["Ccc Visible"][1:]:
             hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
         assert _genres(client, viewer_user)["Ccc Visible"]["rom_count"] == 1
 
     def test_a_member_spelled_differently_stays_in_its_collection(
-        self, client, admin_user, viewer_user, platform
-    ):
+        self,
+        client: TestClient,
+        admin_user: User,
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         # MariaDB's case-insensitive collation files all four under one name.
         roms = [
             make_rom(platform, f"rpg {index}", manual_metadata={"genres": [genre]})
@@ -93,13 +101,17 @@ class TestVirtualCollections:
             name: set(c["rom_ids"]) - {roms[0].id} for name, c in every.items()
         }
 
-    def test_the_admin_sees_every_member(self, client, admin_user, library):
+    def test_the_admin_sees_every_member(
+        self, client: TestClient, admin_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         genres = _genres(client, admin_user)
 
         assert sorted(genres) == ["Aaa Hidden", "Bbb Partial", "Ccc Visible"]
         assert genres["Bbb Partial"]["rom_count"] == 4
 
-    def test_identifiers_skip_hidden_collections(self, client, viewer_user, library):
+    def test_identifiers_skip_hidden_collections(
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         resp = client.get(
             "/api/collections/virtual/identifiers", headers=user_headers(viewer_user)
         )
@@ -108,7 +120,9 @@ class TestVirtualCollections:
         assert _genre_id("Aaa Hidden") not in resp.json()
         assert _genre_id("Ccc Visible") in resp.json()
 
-    def test_a_hidden_collection_reads_as_missing(self, client, viewer_user, library):
+    def test_a_hidden_collection_reads_as_missing(
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         resp = client.get(
             f"/api/collections/virtual/{_genre_id('Aaa Hidden')}",
             headers=user_headers(viewer_user),
@@ -117,8 +131,8 @@ class TestVirtualCollections:
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
     def test_a_partly_hidden_collection_drops_its_hidden_members(
-        self, client, viewer_user, library
-    ):
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         resp = client.get(
             f"/api/collections/virtual/{_genre_id('Bbb Partial')}",
             headers=user_headers(viewer_user),
@@ -129,7 +143,9 @@ class TestVirtualCollections:
             rom.id for rom in library["Bbb Partial"][1:]
         }
 
-    def test_the_age_rule_hides_unrated_members(self, client, viewer_user, library):
+    def test_the_age_rule_hides_unrated_members(
+        self, client: TestClient, viewer_user: User, library: dict[str, list[Rom]]
+    ) -> None:
         with sync_session.begin() as session:
             session.execute(
                 update(User)
@@ -146,8 +162,13 @@ class TestVirtualCollections:
 
 
 def test_stats_asset_totals_skip_hidden_roms(
-    client, admin_user, viewer_user, editor_user, platform, other_platform
-):
+    client: TestClient,
+    admin_user: User,
+    viewer_user: User,
+    editor_user: User,
+    platform: Platform,
+    other_platform: Platform,
+) -> None:
     visible = make_rom(platform, "visible")
     hidden = make_rom(platform, "hidden")
     elsewhere = make_rom(other_platform, "elsewhere")

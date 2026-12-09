@@ -2,6 +2,7 @@
 every test skips where it isn't built."""
 
 from types import ModuleType
+from typing import Any
 
 import pytest
 from tests.sigil_cards import (
@@ -42,7 +43,9 @@ def cross(binding: ModuleType) -> SigilGame:
 
 
 @pytest.mark.asyncio
-async def test_a_card_with_another_games_save_gives_the_games_saves_alone(binding):
+async def test_a_card_with_another_games_save_gives_the_games_saves_alone(
+    binding: ModuleType,
+) -> None:
     card = ps1_card([(CROSS, 2), (OTHER, 1)], {1: 0x11, 2: 0x11, 3: 0x33})
 
     found = await game_card(card, cross(binding), "Chrono Cross (USA).cue")
@@ -57,7 +60,9 @@ async def test_a_card_with_another_games_save_gives_the_games_saves_alone(bindin
 
 
 @pytest.mark.asyncio
-async def test_the_same_saves_on_two_different_cards_give_one_unit(binding):
+async def test_the_same_saves_on_two_different_cards_give_one_unit(
+    binding: ModuleType,
+) -> None:
     first = ps1_card([(CROSS, 2), (OTHER, 1)], {1: 0x11, 2: 0x11, 3: 0x33})
     second = ps1_card([(THIRD, 3), (CROSS, 2)], {1: 0x44, 4: 0x11, 5: 0x11})
 
@@ -69,7 +74,9 @@ async def test_the_same_saves_on_two_different_cards_give_one_unit(binding):
 
 
 @pytest.mark.asyncio
-async def test_a_card_of_the_games_saves_alone_stays_as_it_is(binding):
+async def test_a_card_of_the_games_saves_alone_stays_as_it_is(
+    binding: ModuleType,
+) -> None:
     card = ps1_card([(CROSS, 2)], {1: 0x11, 2: 0x11})
 
     found = await game_card(card, cross(binding), "Chrono Cross (USA).cue")
@@ -79,7 +86,9 @@ async def test_a_card_of_the_games_saves_alone_stays_as_it_is(binding):
 
 
 @pytest.mark.asyncio
-async def test_a_save_under_a_later_discs_serial_is_the_games(binding):
+async def test_a_save_under_a_later_discs_serial_is_the_games(
+    binding: ModuleType,
+) -> None:
     card = ps1_card([(CROSS_DISC_2, 1), (OTHER, 1)], {1: 0x22, 2: 0x33})
 
     found = await game_card(card, cross(binding), "Chrono Cross (USA).cue")
@@ -93,7 +102,9 @@ async def test_a_save_under_a_later_discs_serial_is_the_games(binding):
 @pytest.mark.parametrize(
     "card", [ps1_card([(OTHER, 1)]), ps1_card([])], ids=["another game's", "empty"]
 )
-async def test_a_card_with_none_of_the_games_saves_stays_as_it_is(binding, card):
+async def test_a_card_with_none_of_the_games_saves_stays_as_it_is(
+    binding: ModuleType, card
+) -> None:
     found = await game_card(card, cross(binding), "Chrono Cross (USA).cue")
 
     assert found.contents == CardContents.NONE_OF_THE_GAMES
@@ -101,15 +112,17 @@ async def test_a_card_with_none_of_the_games_saves_stays_as_it_is(binding, card)
 
 
 @pytest.mark.asyncio
-async def test_bytes_that_are_no_card_are_left_alone(binding):
+async def test_bytes_that_are_no_card_are_left_alone(binding: ModuleType) -> None:
     found = await game_card(b"not a card", cross(binding), "Chrono Cross (USA).cue")
 
     assert found.contents == CardContents.NOT_A_CARD
 
 
 @pytest.mark.asyncio
-async def test_a_sigil_failure_is_reported(binding, monkeypatch):
-    def refuse(*_args, **_kwargs):
+async def test_a_sigil_failure_is_reported(
+    binding: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise binding.SigilDamagedError(0, "damaged")
 
     monkeypatch.setattr(binding, "collect", refuse)
@@ -120,7 +133,7 @@ async def test_a_sigil_failure_is_reported(binding, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_ps2_card_gives_the_games_folders_alone(binding):
+async def test_a_ps2_card_gives_the_games_folders_alone(binding: ModuleType) -> None:
     ace = binding.SigilResult.persisted("ps2", "SLUS-20152", "BASLUS-20152", 0)
     norrath = binding.SigilResult.persisted("ps2", "SLUS-20565", "BASLUS-20565", 0)
     card = ps2_card(
@@ -146,8 +159,8 @@ async def test_a_ps2_card_gives_the_games_folders_alone(binding):
     [("USA", "GUGE", "47554745"), ("EUR", "GUGP", "47554750")],
 )
 async def test_a_gamecube_card_gives_the_games_save_file(
-    binding, region: str, code: str, title_id: str
-):
+    binding: ModuleType, region: str, code: str, title_id: str
+) -> None:
     nfsu2 = binding.SigilResult.persisted("gamecube", title_id, code, 0)
     sunshine = binding.SigilResult.persisted(
         "gamecube", "474D53" + title_id[-2:], "GMS" + code[-1], 0

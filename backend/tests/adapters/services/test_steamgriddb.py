@@ -33,7 +33,7 @@ GRID = {
 
 class TestSteamGridDBAuth:
     @patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "test_api_key")
-    def test_adds_a_bearer_token(self):
+    def test_adds_a_bearer_token(self) -> None:
         request = httpx2.Request("GET", "https://steamgriddb.com/api/v2/grids")
 
         sent = next(SteamGridDBAuth().auth_flow(request))
@@ -41,7 +41,7 @@ class TestSteamGridDBAuth:
         assert sent.headers["Authorization"] == "Bearer test_api_key"
 
     @patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "")
-    def test_adds_an_empty_bearer_token_when_none_is_configured(self):
+    def test_adds_an_empty_bearer_token_when_none_is_configured(self) -> None:
         request = httpx2.Request("GET", "https://steamgriddb.com/api/v2/grids")
 
         sent = next(SteamGridDBAuth().auth_flow(request))
@@ -53,25 +53,25 @@ class TestSteamGridDBServiceUnit:
     """Unit tests with mocked dependencies."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> SteamGridDBService:
         """Create a SteamGridDBService instance for testing."""
         return SteamGridDBService()
 
     @pytest.fixture
-    def service_custom_url(self):
+    def service_custom_url(self) -> SteamGridDBService:
         """Create a SteamGridDBService instance with custom URL."""
         return SteamGridDBService("https://custom.api.com")
 
-    def test_init_default_url(self, service):
+    def test_init_default_url(self, service: SteamGridDBService) -> None:
         """Test service initialization with default URL."""
         assert str(service.url) == "https://www.steamgriddb.com/api/v2"
 
-    def test_init_custom_url(self, service_custom_url):
+    def test_init_custom_url(self, service_custom_url: SteamGridDBService) -> None:
         """Test service initialization with custom URL."""
         assert str(service_custom_url.url) == "https://custom.api.com"
 
     @pytest.mark.asyncio
-    async def test_request_success(self, service):
+    async def test_request_success(self, service: SteamGridDBService) -> None:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -94,7 +94,9 @@ class TestSteamGridDBServiceUnit:
         mock_response.raise_for_status.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_request_unauthorized_raises_exception(self, service):
+    async def test_request_unauthorized_raises_exception(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test that 401 Unauthorized raises SGDBInvalidAPIKeyException."""
         mock_session = AsyncMock()
         unauthorized_error = status_error(http.HTTPStatus.UNAUTHORIZED)
@@ -111,7 +113,9 @@ class TestSteamGridDBServiceUnit:
             assert exc_info.value.status_code == status.HTTP_401_UNAUTHORIZED
 
     @pytest.mark.asyncio
-    async def test_request_other_client_error(self, service):
+    async def test_request_other_client_error(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test handling of other client errors."""
         mock_session = AsyncMock()
         client_error = status_error(http.HTTPStatus.BAD_REQUEST)
@@ -128,7 +132,7 @@ class TestSteamGridDBServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_json_decode_error(self, service):
+    async def test_request_json_decode_error(self, service: SteamGridDBService) -> None:
         """Test handling of JSON decode error."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -147,7 +151,7 @@ class TestSteamGridDBServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_basic(self, service):
+    async def test_get_grids_for_game_basic(self, service: SteamGridDBService) -> None:
         """Test get_grids_for_game with basic game ID."""
         mock_response = {
             "page": 0,
@@ -188,7 +192,9 @@ class TestSteamGridDBServiceUnit:
         assert "grids/game/123" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_styles(self, service):
+    async def test_get_grids_for_game_with_styles(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with style filters."""
         mock_response = {
             "page": 0,
@@ -212,7 +218,9 @@ class TestSteamGridDBServiceUnit:
         )
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_dimensions(self, service):
+    async def test_get_grids_for_game_with_dimensions(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with dimension filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -232,7 +240,9 @@ class TestSteamGridDBServiceUnit:
         assert "dimensions=" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_mimes(self, service):
+    async def test_get_grids_for_game_with_mimes(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with MIME type filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -248,7 +258,9 @@ class TestSteamGridDBServiceUnit:
         assert "mimes=" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_types(self, service):
+    async def test_get_grids_for_game_with_types(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with type filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -264,7 +276,9 @@ class TestSteamGridDBServiceUnit:
         assert "types=" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_tags(self, service):
+    async def test_get_grids_for_game_with_tags(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with tag filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -280,7 +294,9 @@ class TestSteamGridDBServiceUnit:
         assert "oneoftag=" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_boolean_filters(self, service):
+    async def test_get_grids_for_game_with_boolean_filters(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with boolean filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -298,7 +314,9 @@ class TestSteamGridDBServiceUnit:
         assert "epilepsy=any" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_pagination(self, service):
+    async def test_get_grids_for_game_with_pagination(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with pagination parameters."""
         mock_response = {"page": 1, "total": 100, "limit": 10, "data": []}
 
@@ -314,7 +332,9 @@ class TestSteamGridDBServiceUnit:
         assert "page=1" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_all_parameters(self, service):
+    async def test_get_grids_for_game_with_all_parameters(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with all parameters."""
         mock_response = {"page": 0, "total": 0, "limit": 5, "data": []}
 
@@ -349,7 +369,9 @@ class TestSteamGridDBServiceUnit:
         assert "page=0" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_empty_response(self, service):
+    async def test_get_grids_for_game_empty_response(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with empty response."""
         mock_response: dict[str, list[Any]] = {}
 
@@ -362,7 +384,9 @@ class TestSteamGridDBServiceUnit:
         assert result["data"] == []
 
     @pytest.mark.asyncio
-    async def test_iter_grids_for_game_single_page(self, service):
+    async def test_iter_grids_for_game_single_page(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test iter_grids_for_game with single page of results."""
         mock_grid_1 = {"id": 1, "score": 100}
         mock_grid_2 = {"id": 2, "score": 90}
@@ -383,7 +407,9 @@ class TestSteamGridDBServiceUnit:
         assert results[1] == mock_grid_2
 
     @pytest.mark.asyncio
-    async def test_iter_grids_for_game_multiple_pages(self, service):
+    async def test_iter_grids_for_game_multiple_pages(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test iter_grids_for_game with multiple pages of results."""
         # First page
         mock_response_1 = {
@@ -417,7 +443,9 @@ class TestSteamGridDBServiceUnit:
         assert mock_get.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_iter_grids_for_game_empty_results(self, service):
+    async def test_iter_grids_for_game_empty_results(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test iter_grids_for_game with no results."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -429,7 +457,9 @@ class TestSteamGridDBServiceUnit:
         assert len(results) == 0
 
     @pytest.mark.asyncio
-    async def test_iter_grids_for_game_with_filters(self, service):
+    async def test_iter_grids_for_game_with_filters(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test iter_grids_for_game with filters passed through."""
         mock_response = {"page": 0, "total": 1, "limit": 50, "data": [GRID]}
 
@@ -461,7 +491,7 @@ class TestSteamGridDBServiceUnit:
         )
 
     @pytest.mark.asyncio
-    async def test_search_games_basic(self, service):
+    async def test_search_games_basic(self, service: SteamGridDBService) -> None:
         """Test search_games with basic term."""
         mock_response = {
             "data": [
@@ -483,7 +513,7 @@ class TestSteamGridDBServiceUnit:
         assert "search/autocomplete/test" in call_args
 
     @pytest.mark.asyncio
-    async def test_search_games_no_results(self, service):
+    async def test_search_games_no_results(self, service: SteamGridDBService) -> None:
         """Test search_games with no results."""
         mock_response: dict[str, list[Any]] = {"data": []}
 
@@ -493,7 +523,9 @@ class TestSteamGridDBServiceUnit:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_search_games_empty_response(self, service):
+    async def test_search_games_empty_response(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test search_games with empty response."""
         mock_response: dict[str, list[Any]] = {}
 
@@ -503,7 +535,9 @@ class TestSteamGridDBServiceUnit:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_search_games_special_characters(self, service):
+    async def test_search_games_special_characters(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test search_games with special characters in term."""
         mock_response: dict[str, list[Any]] = {"data": []}
 
@@ -521,13 +555,15 @@ class TestSteamGridDBServiceIntegration:
     """Integration tests with real API calls using VCR cassettes."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> SteamGridDBService:
         """Create a SteamGridDBService instance for integration testing."""
         return SteamGridDBService()
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_real_api(self, service, real_httpx_client):
+    async def test_search_games_real_api(
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test search_games with real API call."""
         result = await service.search_games("Mario")
 
@@ -542,7 +578,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_grids_for_game_real_api(self, service, real_httpx_client):
+    async def test_get_grids_for_game_real_api(
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_grids_for_game with real API call."""
         result = await service.get_grids_for_game(1, limit=5)
 
@@ -563,8 +601,8 @@ class TestSteamGridDBServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_grids_for_game_with_filters_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_grids_for_game with filters using real API call."""
         result = await service.get_grids_for_game(
             1, styles=[SGDBStyle.MATERIAL], limit=3
@@ -576,7 +614,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_iter_grids_for_game_real_api(self, service, real_httpx_client):
+    async def test_iter_grids_for_game_real_api(
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test iter_grids_for_game with real API call."""
         results = []
         count = 0
@@ -596,7 +636,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, real_httpx_client):
+    async def test_error_handling_real_api(
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test error handling with real API calls."""
         with patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "invalid_key"):
             # This should handle the error gracefully
@@ -610,7 +652,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_no_results_real_api(self, service, real_httpx_client):
+    async def test_search_games_no_results_real_api(
+        self, service: SteamGridDBService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test search_games with term that returns no results using real API call."""
         result = await service.search_games("ZZZNonexistentGameZZZ")
 
@@ -623,12 +667,12 @@ class TestSteamGridDBServicePerformance:
     """Performance tests for SteamGridDB service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> SteamGridDBService:
         """Create a SteamGridDBService instance for performance testing."""
         return SteamGridDBService()
 
     @pytest.mark.asyncio
-    async def test_concurrent_requests(self, service):
+    async def test_concurrent_requests(self, service: SteamGridDBService) -> None:
         """Test multiple concurrent API requests."""
         mock_response = {
             "data": [{"id": 1, "name": "Test Game", "types": [], "verified": True}]
@@ -647,7 +691,7 @@ class TestSteamGridDBServicePerformance:
         assert mock_request.call_count == 5
 
     @pytest.mark.asyncio
-    async def test_concurrent_grid_requests(self, service):
+    async def test_concurrent_grid_requests(self, service: SteamGridDBService) -> None:
         """Test multiple concurrent grid requests."""
         mock_response = {"page": 0, "total": 1, "limit": 50, "data": [GRID]}
 
@@ -664,7 +708,9 @@ class TestSteamGridDBServicePerformance:
         assert mock_request.call_count == 3
 
     @pytest.mark.asyncio
-    async def test_iter_grids_pagination_performance(self, service):
+    async def test_iter_grids_pagination_performance(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test performance of pagination in iter_grids_for_game."""
         # Mock multiple pages
         mock_responses = [
@@ -698,12 +744,14 @@ class TestSteamGridDBServiceEdgeCases:
     """Edge case tests for SteamGridDB service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> SteamGridDBService:
         """Create a SteamGridDBService instance for edge case testing."""
         return SteamGridDBService()
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_empty_collections(self, service):
+    async def test_get_grids_for_game_with_empty_collections(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with empty collections."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -729,7 +777,9 @@ class TestSteamGridDBServiceEdgeCases:
         assert "oneoftag=" not in call_args
 
     @pytest.mark.asyncio
-    async def test_get_grids_for_game_with_zero_values(self, service):
+    async def test_get_grids_for_game_with_zero_values(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with zero values."""
         mock_response = {"page": 0, "total": 0, "limit": 0, "data": []}
 
@@ -744,7 +794,7 @@ class TestSteamGridDBServiceEdgeCases:
         assert "page=0" in call_args
 
     @pytest.mark.asyncio
-    async def test_search_games_empty_term(self, service):
+    async def test_search_games_empty_term(self, service: SteamGridDBService) -> None:
         """Test search_games with empty term."""
         mock_response: dict[str, list[Any]] = {"data": []}
 
@@ -758,7 +808,9 @@ class TestSteamGridDBServiceEdgeCases:
         assert "search/autocomplete/" in call_args
 
     @pytest.mark.asyncio
-    async def test_request_with_custom_timeout(self, service):
+    async def test_request_with_custom_timeout(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -780,7 +832,9 @@ class TestSteamGridDBServiceEdgeCases:
         assert call_kwargs["timeout"] == 30
 
     @pytest.mark.asyncio
-    async def test_iter_grids_stops_at_exact_total(self, service):
+    async def test_iter_grids_stops_at_exact_total(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test that iter_grids_for_game stops when reaching exact total."""
         # Mock response where we reach exact total
         mock_response = {
@@ -801,7 +855,9 @@ class TestSteamGridDBServiceEdgeCases:
         assert mock_get.call_count == 1  # Should only call once
 
     @pytest.mark.asyncio
-    async def test_get_grids_boolean_filter_none_values(self, service):
+    async def test_get_grids_boolean_filter_none_values(
+        self, service: SteamGridDBService
+    ) -> None:
         """Test get_grids_for_game with None values for boolean filters."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}
 
@@ -823,7 +879,7 @@ class TestSteamGridDBServiceEdgeCases:
 class TestGetGameById:
     GAME = {"id": 7, "name": "Half-Life", "types": ["steam"], "verified": True}
 
-    async def test_returns_the_game(self, monkeypatch: pytest.MonkeyPatch):
+    async def test_returns_the_game(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(steamgriddb, "STEAMGRIDDB_API_KEY", "key")
         async with scripted_server("/api/v2/games/id") as (fake, url):
             fake.replies["7"] = [(200, {"success": True, "data": self.GAME})]
@@ -834,7 +890,7 @@ class TestGetGameById:
             [request] = fake.requests
             assert request.headers["Authorization"] == "Bearer key"
 
-    async def test_an_unknown_game_is_none(self):
+    async def test_an_unknown_game_is_none(self) -> None:
         async with scripted_server("/api/v2/games/id") as (fake, url):
             fake.replies["7"] = [
                 (404, {"success": False, "errors": ["Game not found"]})

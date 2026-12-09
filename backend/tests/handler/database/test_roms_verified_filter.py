@@ -112,7 +112,7 @@ class TestVerifiedFilter:
         legacy_unverified_rom: Rom,
         legacy_verified_rom: Rom,
         chd_verified_rom: Rom,
-    ):
+    ) -> None:
         roms = db_rom_handler.get_roms_scalar(user_id=admin_user.id, verified=False)
 
         assert [r.id for r in roms] == [legacy_unverified_rom.id]
@@ -123,7 +123,7 @@ class TestVerifiedFilter:
         legacy_unverified_rom: Rom,
         legacy_verified_rom: Rom,
         chd_verified_rom: Rom,
-    ):
+    ) -> None:
         roms = db_rom_handler.get_roms_scalar(user_id=admin_user.id, verified=True)
 
         assert sorted(r.id for r in roms) == sorted(
@@ -132,7 +132,7 @@ class TestVerifiedFilter:
 
     def test_unverified_keeps_roms_without_any_hasheous_metadata(
         self, admin_user: User, rom: Rom, legacy_verified_rom: Rom
-    ):
+    ) -> None:
         roms = db_rom_handler.get_roms_scalar(user_id=admin_user.id, verified=False)
 
         assert [r.id for r in roms] == [rom.id]
@@ -142,7 +142,7 @@ class TestVerifiedFilter:
         admin_user: User,
         ra_hash_verified_rom: Rom,
         ra_id_only_rom: Rom,
-    ):
+    ) -> None:
         verified = db_rom_handler.get_roms_scalar(user_id=admin_user.id, verified=True)
         unverified = db_rom_handler.get_roms_scalar(
             user_id=admin_user.id, verified=False
@@ -154,7 +154,7 @@ class TestVerifiedFilter:
 
 class TestVerifiedPostgresPredicate:
     @pytest.mark.parametrize("verified", [True, False])
-    def test_every_key_is_coalesced_to_false(self, verified: bool):
+    def test_every_key_is_coalesced_to_false(self, verified: bool) -> None:
         query, _ = db_rom_handler.get_roms_query()
         filtered = db_rom_handler.filter_roms(
             query=query, filters=RomFilterParams(verified=verified)

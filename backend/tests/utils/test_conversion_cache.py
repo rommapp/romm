@@ -11,6 +11,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from pytest_mock import MockerFixture
 
 from adapters.services.rom_converto import (
     RomConvertoBinaryNotFoundError,
@@ -85,7 +86,7 @@ def _held_lock(key_dir: Path, *, shared: bool = False) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def converto(mocker) -> ConvertoConfig:
+def converto(mocker: MockerFixture) -> ConvertoConfig:
     """The converto.* settings every cache function reads, editable per test."""
     config = ConvertoConfig()
     mocker.patch(
@@ -96,13 +97,13 @@ def converto(mocker) -> ConvertoConfig:
 
 
 @pytest.fixture
-def cache_root(tmp_path, mocker):
+def cache_root(tmp_path: Path, mocker: MockerFixture) -> Path:
     mocker.patch.object(conversion_cache, "ROM_CONVERTO_CACHE_PATH", str(tmp_path))
     return tmp_path
 
 
 @pytest.fixture
-def convert_outputs(mocker) -> list[Path]:
+def convert_outputs(mocker: MockerFixture) -> list[Path]:
     """Fake the adapter: write each requested output and record its path."""
     outputs: list[Path] = []
 
@@ -118,8 +119,8 @@ def convert_outputs(mocker) -> list[Path]:
 
 class TestGetOrConvert:
     async def test_unresolvable_returns_none_without_touching_disk(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file(file_name="game.zip")
 
         assert await get_or_convert(1, f, "psp", "chd") is None
@@ -127,8 +128,8 @@ class TestGetOrConvert:
         assert not any(cache_root.iterdir())
 
     async def test_cache_hit_returns_path_and_records_the_serve(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f, age_seconds=3600)
         mtime = final.stat().st_mtime
@@ -139,8 +140,12 @@ class TestGetOrConvert:
         assert convert_outputs == []
 
     async def test_oversized_conversion_returns_none_without_converting(
-        self, cache_root, converto, convert_outputs, mocker
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        convert_outputs: list[Path],
+        mocker: MockerFixture,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
 
@@ -151,8 +156,12 @@ class TestGetOrConvert:
         assert convert_outputs == []
 
     async def test_admission_reserves_room_for_a_decompression(
-        self, cache_root, converto, convert_outputs, mocker
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        convert_outputs: list[Path],
+        mocker: MockerFixture,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         f = _rom_file(file_name="game.chd", file_size_bytes=30)
@@ -161,8 +170,12 @@ class TestGetOrConvert:
         assert convert_outputs == []
 
     async def test_admission_evicts_an_older_copy_to_make_room(
-        self, cache_root, converto, convert_outputs, mocker
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        convert_outputs: list[Path],
+        mocker: MockerFixture,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         older = _seed_cached(_rom_file(file_name="older.iso"))
@@ -176,8 +189,12 @@ class TestGetOrConvert:
         assert _final_path(f).read_bytes() == b"converted"
 
     async def test_admission_does_not_evict_a_recently_served_copy(
-        self, cache_root, converto, convert_outputs, mocker
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        convert_outputs: list[Path],
+        mocker: MockerFixture,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         recent = _seed_cached(_rom_file(file_name="recent.iso"))
@@ -198,8 +215,14 @@ class TestGetOrConvert:
         ],
     )
     async def test_impossible_admission_preserves_other_copies(
-        self, cache_root, converto, convert_outputs, mocker, size_bytes, blocked
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        convert_outputs: list[Path],
+        mocker: MockerFixture,
+        size_bytes: int,
+        blocked: str,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         older = _seed_cached(_rom_file(file_name="older.iso"))
@@ -229,8 +252,8 @@ class TestGetOrConvert:
         assert convert_outputs == []
 
     async def test_conversion_evicts_the_least_recently_served_other_copy(
-        self, cache_root, converto, mocker
-    ):
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         oldest = _seed_cached(_rom_file(file_name="old.iso"), age_seconds=300)
@@ -259,13 +282,13 @@ class TestGetOrConvert:
         assert conversion_cache.cache_size_bytes() <= 100
 
     async def test_post_conversion_cleanup_failure_still_serves_the_copy(
-        self, cache_root, convert_outputs, mocker
-    ):
+        self, cache_root: Path, convert_outputs: list[Path], mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
         cleanup = conversion_cache.cleanup_stale_conversions
 
-        def fail_after_publication(*args, **kwargs):
+        def fail_after_publication(*args: Any, **kwargs: Any) -> int:
             if final.exists():
                 raise RuntimeError("cleanup failed")
             return cleanup(*args, **kwargs)
@@ -279,7 +302,9 @@ class TestGetOrConvert:
         assert await get_or_convert(1, f, "psp", "chd") == final
         assert final.read_bytes() == b"converted"
 
-    async def test_locked_key_dir_returns_none(self, cache_root, convert_outputs):
+    async def test_locked_key_dir_returns_none(
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         key_dir = _final_path(f).parent
         key_dir.mkdir(parents=True)
@@ -289,8 +314,8 @@ class TestGetOrConvert:
         assert convert_outputs == []
 
     async def test_concurrent_request_returns_none_while_one_converts(
-        self, cache_root, mocker
-    ):
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         started = asyncio.Event()
         release = asyncio.Event()
@@ -311,8 +336,8 @@ class TestGetOrConvert:
         assert await first == _final_path(f)
 
     async def test_queued_conversion_checks_budget_after_a_slot_opens(
-        self, cache_root, converto, mocker
-    ):
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         mocker.patch.object(
@@ -354,8 +379,8 @@ class TestGetOrConvert:
         assert not _final_path(second_file).exists()
 
     async def test_writes_in_partial_dir_then_renames_into_place(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
 
@@ -364,7 +389,9 @@ class TestGetOrConvert:
         assert final.read_bytes() == b"converted"
         assert [p.name for p in final.parent.iterdir()] == [final.name]
 
-    async def test_leading_dot_copy_survives_cleanup(self, cache_root, convert_outputs):
+    async def test_leading_dot_copy_survives_cleanup(
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file(file_name=".hack - Infection (USA).iso")
         final = _final_path(f)
 
@@ -375,8 +402,8 @@ class TestGetOrConvert:
         assert get_cached_converted(1, f, "psp", "chd") == final
 
     async def test_removes_all_a_crashed_runs_partial_outputs(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
         final.parent.mkdir(parents=True)
@@ -402,8 +429,13 @@ class TestGetOrConvert:
         ],
     )
     async def test_failed_conversion_retries_only_after_marker_expires(
-        self, cache_root, converto, mocker, error, writes_partial
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        mocker: MockerFixture,
+        error,
+        writes_partial: bool,
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
         marker = final.parent / FAILED_FILE
@@ -445,8 +477,8 @@ class TestGetOrConvert:
         ],
     )
     async def test_transient_failure_retries_the_next_download(
-        self, cache_root, mocker, stage
-    ):
+        self, cache_root: Path, mocker: MockerFixture, stage: str
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
         failed = False
@@ -469,7 +501,7 @@ class TestGetOrConvert:
         if stage in ("mkdir", "replace"):
             write = Path.mkdir if stage == "mkdir" else os.replace
 
-            def fail_write_once(*args, **kwargs):
+            def fail_write_once(*args: Any, **kwargs: Any) -> None:
                 nonlocal failed
                 if not failed and (stage == "replace" or args[0].name == PARTIAL_DIR):
                     failed = True
@@ -488,7 +520,9 @@ class TestGetOrConvert:
         assert await get_or_convert(1, f, "psp", "chd") == final
         assert final.read_bytes() == b"converted"
 
-    async def test_cancellation_removes_every_partial_output(self, cache_root, mocker):
+    async def test_cancellation_removes_every_partial_output(
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
         started = asyncio.Event()
@@ -514,8 +548,8 @@ class TestGetOrConvert:
         assert list(final.parent.iterdir()) == []
 
     async def test_a_conversion_runs_from_the_firmware_dir(
-        self, cache_root, convert_outputs, tmp_path
-    ):
+        self, cache_root: Path, convert_outputs: list[Path], tmp_path: Path
+    ) -> None:
         firmware_dir = tmp_path / "bios"
         f = _rom_file()
 
@@ -528,8 +562,8 @@ class TestGetOrConvert:
 
     @pytest.mark.parametrize("key_file", ["seeddb.bin", "aes_keys.txt"])
     async def test_a_firmware_change_retries_a_failed_conversion(
-        self, cache_root, mocker, tmp_path, key_file
-    ):
+        self, cache_root: Path, mocker: MockerFixture, tmp_path: Path, key_file: str
+    ) -> None:
         firmware_dir = tmp_path / "bios"
         firmware_dir.mkdir()
         (firmware_dir / "aes_keys.txt").write_bytes(b"old keys")
@@ -576,11 +610,11 @@ class TestOfferedDownloadFormats:
         )
 
     @pytest.fixture(autouse=True)
-    def enabled(self, mocker, converto):
+    def enabled(self, mocker: MockerFixture, converto: ConvertoConfig) -> None:
         mocker.patch.object(conversion_cache, "ROM_CONVERTO_ENABLED", True)
         converto.download_conversion_enabled = True
 
-    def test_lists_what_the_single_file_converts_to(self):
+    def test_lists_what_the_single_file_converts_to(self) -> None:
         files = [_rom_file(file_name="game.chd")]
 
         assert offered_download_formats("psp", files, self._request()) == [
@@ -593,7 +627,9 @@ class TestOfferedDownloadFormats:
         "request_kwargs",
         [{"authenticated": False}, {"kiosk_guest": True}],
     )
-    def test_nothing_for_a_caller_who_cannot_start_one(self, request_kwargs):
+    def test_nothing_for_a_caller_who_cannot_start_one(
+        self, request_kwargs: dict[str, bool]
+    ) -> None:
         files = [_rom_file(file_name="game.chd")]
 
         assert (
@@ -601,17 +637,19 @@ class TestOfferedDownloadFormats:
             == []
         )
 
-    def test_nothing_for_several_files(self):
+    def test_nothing_for_several_files(self) -> None:
         files = [_rom_file(file_name="a.chd"), _rom_file(file_name="b.chd")]
 
         assert offered_download_formats("psp", files, self._request()) == []
 
-    def test_nothing_with_download_conversion_off(self, converto):
+    def test_nothing_with_download_conversion_off(
+        self, converto: ConvertoConfig
+    ) -> None:
         converto.download_conversion_enabled = False
 
         assert offered_download_formats("psp", [_rom_file()], self._request()) == []
 
-    def test_nothing_without_rom_converto(self, mocker):
+    def test_nothing_without_rom_converto(self, mocker: MockerFixture) -> None:
         mocker.patch.object(conversion_cache, "ROM_CONVERTO_ENABLED", False)
 
         assert offered_download_formats("psp", [_rom_file()], self._request()) == []
@@ -619,15 +657,17 @@ class TestOfferedDownloadFormats:
 
 class TestGetCachedConverted:
     @pytest.mark.parametrize("file_name", ["game.zip", "game.iso"])
-    def test_returns_none_when_unresolvable_or_not_cached(self, cache_root, file_name):
+    def test_returns_none_when_unresolvable_or_not_cached(
+        self, cache_root: Path, file_name: str
+    ) -> None:
         f = _rom_file(file_name=file_name)
 
         assert get_cached_converted(1, f, "psp", "chd") is None
 
     @pytest.mark.parametrize("touch", [False, True])
     def test_returns_the_copy_recording_the_serve_only_when_asked(
-        self, cache_root, touch
-    ):
+        self, cache_root: Path, touch: bool
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f, age_seconds=3600)
         mtime = final.stat().st_mtime
@@ -644,7 +684,9 @@ class TestGetCachedConverted:
             pytest.param(True, id="download"),
         ],
     )
-    def test_returns_none_while_key_dir_is_locked(self, cache_root, touch):
+    def test_returns_none_while_key_dir_is_locked(
+        self, cache_root: Path, touch: bool
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
 
@@ -658,7 +700,9 @@ class TestGetCachedConverted:
             pytest.param(PermissionError, id="permission-denied"),
         ],
     )
-    def test_touch_failure_still_serves_the_copy(self, cache_root, mocker, error):
+    def test_touch_failure_still_serves_the_copy(
+        self, cache_root: Path, mocker: MockerFixture, error
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
         mocker.patch.object(Path, "touch", side_effect=error)
@@ -666,7 +710,9 @@ class TestGetCachedConverted:
         assert get_cached_converted(1, f, "psp", "chd", touch=True) == final
         assert final.read_bytes() == b"cached"
 
-    def test_lock_open_failure_returns_none(self, cache_root, mocker):
+    def test_lock_open_failure_returns_none(
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         _seed_cached(f)
         mocker.patch("os.open", side_effect=PermissionError)
@@ -680,12 +726,14 @@ class TestGetCachedConverted:
             pytest.param(True, id="recreated"),
         ],
     )
-    def test_does_not_serve_a_replaced_key_dir(self, cache_root, mocker, recreate):
+    def test_does_not_serve_a_replaced_key_dir(
+        self, cache_root: Path, mocker: MockerFixture, recreate: bool
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
         flock = fcntl.flock
 
-        def replace_dir(fd, mode):
+        def replace_dir(fd, mode) -> None:
             flock(fd, mode)
             shutil.rmtree(final.parent)
             if recreate:
@@ -698,12 +746,16 @@ class TestGetCachedConverted:
 
 
 class TestHasRoomFor:
-    def test_unbounded_when_cap_is_zero(self, cache_root, converto):
+    def test_unbounded_when_cap_is_zero(
+        self, cache_root: Path, converto: ConvertoConfig
+    ) -> None:
         converto.cache_max_size_gb = 0
 
         assert conversion_cache.has_room_for(10 * conversion_cache.BYTES_PER_GB)
 
-    def test_counts_partial_output_against_the_cap(self, cache_root, converto, mocker):
+    def test_counts_partial_output_against_the_cap(
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         key_dir = cache_root / "1-a"
@@ -723,7 +775,9 @@ class TestHasRoomFor:
             pytest.param("dir", id="vanishing-dir"),
         ],
     )
-    def test_size_walk_tolerates_vanishing_entries(self, cache_root, mocker, vanishes):
+    def test_size_walk_tolerates_vanishing_entries(
+        self, cache_root: Path, mocker: MockerFixture, vanishes: str
+    ) -> None:
         vanished = _seed_cached(_rom_file(file_name="vanished.iso"))
         survivor = _seed_cached(_rom_file(file_name="survivor.iso"))
         stat = os.stat
@@ -731,7 +785,7 @@ class TestHasRoomFor:
 
         if vanishes == "file":
 
-            def stat_after_removal(path, *args, **kwargs):
+            def stat_after_removal(path, *args: Any, **kwargs: Any):
                 if path == str(vanished):
                     vanished.unlink(missing_ok=True)
                 return stat(path, *args, **kwargs)
@@ -751,7 +805,7 @@ class TestHasRoomFor:
 
 
 class TestGetRedirectPath:
-    def test_relative_to_converts_cache_path(self):
+    def test_relative_to_converts_cache_path(self) -> None:
         converted_path = Path(ROM_CONVERTO_CACHE_PATH) / "1-abc/Game.chd"
         assert get_redirect_path(converted_path) == Path(
             "/cache/converts/1-abc/Game.chd"
@@ -759,13 +813,13 @@ class TestGetRedirectPath:
 
 
 class TestCleanupStaleConversions:
-    def test_missing_root_is_noop(self, tmp_path, mocker):
+    def test_missing_root_is_noop(self, tmp_path: Path, mocker: MockerFixture) -> None:
         mocker.patch.object(
             conversion_cache, "ROM_CONVERTO_CACHE_PATH", str(tmp_path / "nope")
         )
         assert conversion_cache.cleanup_stale_conversions() == 0
 
-    def test_deletes_expired_and_keeps_fresh(self, cache_root):
+    def test_deletes_expired_and_keeps_fresh(self, cache_root: Path) -> None:
         expired = _seed_cached(_rom_file(file_name="old.iso"), age_seconds=25 * 3600)
         fresh = _seed_cached(_rom_file(file_name="new.iso"))
 
@@ -773,7 +827,7 @@ class TestCleanupStaleConversions:
         assert not expired.parent.exists()
         assert fresh.exists()
 
-    def test_a_recent_serve_keeps_an_old_copy(self, cache_root):
+    def test_a_recent_serve_keeps_an_old_copy(self, cache_root: Path) -> None:
         f = _rom_file()
         final = _seed_cached(f, age_seconds=25 * 3600)
         assert get_cached_converted(1, f, "psp", "chd", touch=True) == final
@@ -781,7 +835,9 @@ class TestCleanupStaleConversions:
         assert conversion_cache.cleanup_stale_conversions() == 0
         assert final.read_bytes() == b"cached"
 
-    def test_deletes_an_expired_copy_with_its_served_marker(self, cache_root):
+    def test_deletes_an_expired_copy_with_its_served_marker(
+        self, cache_root: Path
+    ) -> None:
         final = _seed_cached(_rom_file(), age_seconds=26 * 3600)
         marker = final.parent / SERVED_FILE
         marker.touch()
@@ -791,7 +847,7 @@ class TestCleanupStaleConversions:
         assert conversion_cache.cleanup_stale_conversions() == 1
         assert not final.parent.exists()
 
-    def test_removes_partial_outputs_from_a_kept_dir(self, cache_root):
+    def test_removes_partial_outputs_from_a_kept_dir(self, cache_root: Path) -> None:
         final = _seed_cached(_rom_file())
         partial = _partial_path(final)
         partial.parent.mkdir()
@@ -813,7 +869,9 @@ class TestCleanupStaleConversions:
             pytest.param(True, id="partial"),
         ],
     )
-    def test_deletes_dirs_without_a_served_copy(self, cache_root, leftover):
+    def test_deletes_dirs_without_a_served_copy(
+        self, cache_root: Path, leftover: bool
+    ) -> None:
         key_dir = cache_root / "1-e"
         key_dir.mkdir()
         if leftover:
@@ -824,7 +882,7 @@ class TestCleanupStaleConversions:
         assert conversion_cache.cleanup_stale_conversions() == 1
         assert not key_dir.exists()
 
-    def test_skips_a_dir_whose_conversion_is_running(self, cache_root):
+    def test_skips_a_dir_whose_conversion_is_running(self, cache_root: Path) -> None:
         key_dir = cache_root / "1-busy"
         key_dir.mkdir()
         partial_dir = key_dir / PARTIAL_DIR
@@ -835,12 +893,14 @@ class TestCleanupStaleConversions:
             assert conversion_cache.cleanup_stale_conversions() == 0
         assert key_dir.exists()
 
-    def test_kept_copy_remains_available_during_cleanup(self, cache_root, mocker):
+    def test_kept_copy_remains_available_during_cleanup(
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
         files = conversion_cache._files
 
-        def serve_during_listing(key_dir):
+        def serve_during_listing(key_dir) -> list[Path]:
             listed = files(key_dir)
             assert get_cached_converted(1, f, "psp", "chd") == final
             return listed
@@ -853,8 +913,8 @@ class TestCleanupStaleConversions:
         assert final.read_bytes() == b"cached"
 
     def test_evicts_least_recently_served_over_the_cap(
-        self, cache_root, converto, mocker
-    ):
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         dirs = {}
@@ -869,7 +929,9 @@ class TestCleanupStaleConversions:
         assert dirs["mid"].exists()
         assert dirs["new"].exists()
 
-    def test_size_eviction_orders_by_last_serve(self, cache_root, converto, mocker):
+    def test_size_eviction_orders_by_last_serve(
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         older = _seed_cached(_rom_file(file_name="older.iso"))
@@ -896,8 +958,12 @@ class TestCleanupStaleConversions:
         ],
     )
     def test_size_eviction_preserves_failure_markers(
-        self, cache_root, converto, mocker, reserve_bytes
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        mocker: MockerFixture,
+        reserve_bytes: int,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         marker_dir = cache_root / "1-failed"
@@ -921,8 +987,13 @@ class TestCleanupStaleConversions:
         ],
     )
     def test_size_eviction_respects_serve_grace(
-        self, cache_root, converto, mocker, age_seconds, kept
-    ):
+        self,
+        cache_root: Path,
+        converto: ConvertoConfig,
+        mocker: MockerFixture,
+        age_seconds,
+        kept: bool,
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         final = _seed_cached(_rom_file())
@@ -934,8 +1005,8 @@ class TestCleanupStaleConversions:
         assert final.exists() is kept
 
     def test_size_eviction_rechecks_a_copy_served_after_the_ttl_pass(
-        self, cache_root, converto, mocker
-    ):
+        self, cache_root: Path, converto: ConvertoConfig, mocker: MockerFixture
+    ) -> None:
         converto.cache_max_size_gb = 1
         mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
         f = _rom_file()
@@ -945,7 +1016,7 @@ class TestCleanupStaleConversions:
         os.utime(final, (served, served))
         iterdir = Path.iterdir
 
-        def serve_after_listing(path):
+        def serve_after_listing(path) -> Iterator[None]:
             yield from iterdir(path)
             if path == cache_root:
                 assert get_cached_converted(1, f, "psp", "chd", touch=True) == final
@@ -968,13 +1039,13 @@ class TestParseFormats:
             pytest.param("3ds,GCM", ("cci", "iso"), id="aliases"),
         ],
     )
-    def test_parses_the_list(self, raw: str, expected: tuple[str, ...]):
+    def test_parses_the_list(self, raw: str, expected: tuple[str, ...]) -> None:
         assert parse_formats(raw) == expected
 
 
 class TestResolveFormatDownload:
     @pytest.fixture(autouse=True)
-    def enabled(self, converto, mocker):
+    def enabled(self, converto: ConvertoConfig, mocker: MockerFixture) -> None:
         converto.download_conversion_enabled = True
         mocker.patch(
             "utils.conversion_cache.rom_converto_service.is_enabled",
@@ -987,7 +1058,9 @@ class TestResolveFormatDownload:
             Rom, SimpleNamespace(id=1, platform_slug="psp", platform_fs_slug="psp")
         )
 
-    async def test_a_listed_stored_format_wins_over_a_cached_copy(self, cache_root):
+    async def test_a_listed_stored_format_wins_over_a_cached_copy(
+        self, cache_root: Path
+    ) -> None:
         f = _rom_file()
         _seed_cached(f)
 
@@ -998,8 +1071,8 @@ class TestResolveFormatDownload:
         assert resolution == FormatResolution(FormatOutcome.ORIGINAL)
 
     async def test_an_aliased_files_own_extension_serves_the_original(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         rom = cast(Rom, SimpleNamespace(id=1, platform_slug="3ds"))
 
         resolution = await resolve_format_download(
@@ -1015,8 +1088,8 @@ class TestResolveFormatDownload:
         assert convert_outputs == []
 
     async def test_a_cached_copy_wins_over_an_earlier_uncached_format(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         final = _seed_cached(f)
 
@@ -1028,8 +1101,8 @@ class TestResolveFormatDownload:
         assert convert_outputs == []
 
     async def test_converts_to_the_first_listed_format_it_can_produce(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
 
         resolution = await resolve_format_download(
@@ -1041,8 +1114,8 @@ class TestResolveFormatDownload:
         assert [out.suffix for out in convert_outputs] == [".cso"]
 
     async def test_skips_a_format_whose_conversion_failed(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         f = _rom_file()
         failed = _final_path(f).parent
         failed.mkdir(parents=True)
@@ -1054,7 +1127,9 @@ class TestResolveFormatDownload:
 
         assert resolution.path is not None and resolution.path.suffix == ".cso"
 
-    async def test_reports_pending_without_starting(self, cache_root, convert_outputs):
+    async def test_reports_pending_without_starting(
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         resolution = await resolve_format_download(
             self._rom(), _rom_file(), ("chd",), allowed=True, start=False, touch=False
         )
@@ -1063,8 +1138,8 @@ class TestResolveFormatDownload:
         assert convert_outputs == []
 
     async def test_falls_back_to_a_later_format_when_a_conversion_fails(
-        self, cache_root, mocker
-    ):
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         async def convert(operation, src, out, firmware_dir=None) -> None:
             if out.suffix == ".cso":
                 raise RomConvertoOperationError("bad image")
@@ -1086,8 +1161,8 @@ class TestResolveFormatDownload:
         assert resolution.path is not None and resolution.path.suffix == ".chd"
 
     async def test_a_locked_key_dir_without_partial_output_is_pending(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         key_dir = _final_path(_rom_file()).parent
         key_dir.mkdir(parents=True)
 
@@ -1100,15 +1175,15 @@ class TestResolveFormatDownload:
         assert convert_outputs == []
 
     async def test_a_finished_conversion_is_served_while_a_download_holds_its_dir(
-        self, cache_root, mocker
-    ):
+        self, cache_root: Path, mocker: MockerFixture
+    ) -> None:
         f = _rom_file()
         final = _final_path(f)
 
         async def convert(operation, src, out, firmware_dir=None) -> None:
             out.write_bytes(b"converted")
 
-        async def convert_then_serve(*args, **kwargs) -> Path | None:
+        async def convert_then_serve(*args: Any, **kwargs: Any) -> Path | None:
             converted = await get_or_convert(*args, **kwargs)
             stack.enter_context(_held_lock(final.parent, shared=True))
             return converted
@@ -1127,8 +1202,8 @@ class TestResolveFormatDownload:
         assert resolution == FormatResolution(FormatOutcome.CONVERTED, final)
 
     async def test_is_pending_without_starting_once_too_many_conversions_run(
-        self, cache_root, convert_outputs, mocker
-    ):
+        self, cache_root: Path, convert_outputs: list[Path], mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(conversion_cache, "MAX_STARTED_CONVERSIONS", 0)
 
         resolution = await resolve_format_download(
@@ -1139,8 +1214,8 @@ class TestResolveFormatDownload:
         assert convert_outputs == []
 
     async def test_a_conversion_runs_from_the_rom_platform_firmware_dir(
-        self, cache_root, convert_outputs
-    ):
+        self, cache_root: Path, convert_outputs: list[Path]
+    ) -> None:
         rom = cast(
             Rom,
             SimpleNamespace(id=1, platform_slug="psp", platform_fs_slug="sony-psp"),

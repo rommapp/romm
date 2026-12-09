@@ -9,7 +9,9 @@ from utils.datetime import to_utc
 
 
 class TestGetDeviceByClientIdentifier:
-    def test_returns_device_for_matching_user_and_identifier(self, admin_user: User):
+    def test_returns_device_for_matching_user_and_identifier(
+        self, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="cid-device-1",
@@ -27,7 +29,7 @@ class TestGetDeviceByClientIdentifier:
         assert found is not None
         assert found.id == "cid-device-1"
 
-    def test_returns_none_for_unknown_identifier(self, admin_user: User):
+    def test_returns_none_for_unknown_identifier(self, admin_user: User) -> None:
         db_device_handler.add_device(
             Device(
                 id="cid-device-2",
@@ -43,7 +45,7 @@ class TestGetDeviceByClientIdentifier:
 
         assert found is None
 
-    def test_scopes_by_user(self, admin_user: User, editor_user: User):
+    def test_scopes_by_user(self, admin_user: User, editor_user: User) -> None:
         db_device_handler.add_device(
             Device(
                 id="cid-device-admin",
@@ -73,7 +75,7 @@ class TestGetDeviceByClientIdentifier:
         assert admin_found.id == "cid-device-admin"
         assert editor_found.id == "cid-device-editor"
 
-    def test_empty_identifier_returns_none(self, admin_user: User):
+    def test_empty_identifier_returns_none(self, admin_user: User) -> None:
         db_device_handler.add_device(
             Device(
                 id="cid-device-3",
@@ -90,7 +92,7 @@ class TestGetDeviceByClientIdentifier:
 
 
 class TestUpdateLastSeenDebounced:
-    def test_bumps_when_last_seen_is_null(self, admin_user: User):
+    def test_bumps_when_last_seen_is_null(self, admin_user: User) -> None:
         device = db_device_handler.add_device(
             Device(id="debounce-fresh", user_id=admin_user.id, last_seen=None)
         )
@@ -101,7 +103,7 @@ class TestUpdateLastSeenDebounced:
         assert refreshed is not None
         assert refreshed.last_seen is not None
 
-    def test_bumps_when_last_seen_is_old(self, admin_user: User):
+    def test_bumps_when_last_seen_is_old(self, admin_user: User) -> None:
         old = datetime.now(timezone.utc) - timedelta(minutes=10)
         device = db_device_handler.add_device(
             Device(id="debounce-old", user_id=admin_user.id, last_seen=old)
@@ -115,7 +117,9 @@ class TestUpdateLastSeenDebounced:
         # MariaDB returns naive datetimes; normalize to UTC for comparison
         assert to_utc(refreshed.last_seen) > old
 
-    def test_skips_when_last_seen_within_debounce_window(self, admin_user: User):
+    def test_skips_when_last_seen_within_debounce_window(
+        self, admin_user: User
+    ) -> None:
         recent = datetime.now(timezone.utc) - timedelta(minutes=1)
         device = db_device_handler.add_device(
             Device(id="debounce-recent", user_id=admin_user.id, last_seen=recent)
@@ -129,13 +133,13 @@ class TestUpdateLastSeenDebounced:
         assert refreshed.last_seen is not None
         assert abs((to_utc(refreshed.last_seen) - recent).total_seconds()) < 1
 
-    def test_noop_on_missing_device(self):
+    def test_noop_on_missing_device(self) -> None:
         # Should not raise
         db_device_handler.update_last_seen_debounced(device_id="does-not-exist")
 
     def test_does_not_read_the_device_before_updating_it(
         self, admin_user: User, executed_statements: list[str]
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="debounce-no-read", user_id=admin_user.id, last_seen=None)
         )
@@ -149,7 +153,7 @@ class TestUpdateLastSeenDebounced:
 
     def test_survives_a_concurrent_request_committing_the_same_update(
         self, admin_user: User
-    ):
+    ) -> None:
         """Guards against MariaDB error 1020, "Record has changed since last read"."""
         device = db_device_handler.add_device(
             Device(id="debounce-race", user_id=admin_user.id, last_seen=None)

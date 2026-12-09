@@ -41,7 +41,9 @@ MOCK_MEDIA = {
 }
 
 
-def test_parse_gamelist_xml_includes_folder_entries(tmp_path: Path, platform: Platform):
+def test_parse_gamelist_xml_includes_folder_entries(
+    tmp_path: Path, platform: Platform
+) -> None:
     gamelist_path = tmp_path / "gamelist.xml"
     gamelist_path.write_text(
         """<?xml version="1.0"?>
@@ -78,7 +80,9 @@ def test_parse_gamelist_xml_includes_folder_entries(tmp_path: Path, platform: Pl
     assert folder_entry.get("regions") == ["USA", "Europe"]
 
 
-def test_parse_gamelist_xml_keeps_game_entries(tmp_path: Path, platform: Platform):
+def test_parse_gamelist_xml_keeps_game_entries(
+    tmp_path: Path, platform: Platform
+) -> None:
     gamelist_path = tmp_path / "gamelist.xml"
     gamelist_path.write_text(
         """<?xml version="1.0"?>
@@ -108,7 +112,9 @@ def test_parse_gamelist_xml_keeps_game_entries(tmp_path: Path, platform: Platfor
     assert roms_data["test-rom.zip"].get("name") == "Game Entry"
 
 
-def test_parse_gamelist_xml_keys_entries_by_path(tmp_path: Path, platform: Platform):
+def test_parse_gamelist_xml_keys_entries_by_path(
+    tmp_path: Path, platform: Platform
+) -> None:
     """Nested entries keep their own metadata, and a bare file name is a fallback
     key only while it points at a single entry."""
     gamelist_path = tmp_path / "gamelist.xml"
@@ -153,7 +159,7 @@ def test_parse_gamelist_xml_keys_entries_by_path(tmp_path: Path, platform: Platf
 @pytest.mark.asyncio
 async def test_get_rom_matches_the_folder_the_rom_sits_in(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     gamelist_path = tmp_path / "gamelist.xml"
     gamelist_path.write_text(
         """<?xml version="1.0"?>
@@ -198,7 +204,7 @@ async def test_get_rom_matches_the_folder_the_rom_sits_in(
 
 def test_parse_gamelist_xml_limited_to_file_names_skips_other_entries(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     gamelist_path = _write_gamelist(
         tmp_path,
         platform,
@@ -229,7 +235,7 @@ def test_parse_gamelist_xml_limited_to_file_names_skips_other_entries(
 @pytest.mark.asyncio
 async def test_get_rom_outside_a_limited_cache_widens_it_to_that_rom(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     gamelist_path = _write_gamelist(
         tmp_path,
         platform,
@@ -273,7 +279,7 @@ async def test_get_rom_outside_a_limited_cache_widens_it_to_that_rom(
 
 def test_parse_gamelist_xml_title_screen_not_in_screenshots(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     """The title screen is stored in its dedicated media folder, so it must
     not also land in url_screenshots (issue #3911)."""
     gamelist_path = tmp_path / "gamelist.xml"
@@ -314,7 +320,9 @@ def test_parse_gamelist_xml_title_screen_not_in_screenshots(
     ]
 
 
-def test_extract_metadata_from_gamelist_rom_includes_sort_name(platform: Platform):
+def test_extract_metadata_from_gamelist_rom_includes_sort_name(
+    platform: Platform,
+) -> None:
     game = ET.fromstring("""<game>
   <path>./test-rom.zip</path>
   <sortname>Akumajou Dracula</sortname>
@@ -332,7 +340,7 @@ def test_extract_metadata_from_gamelist_rom_includes_sort_name(platform: Platfor
 @pytest.mark.parametrize(("players", "expected"), [(" 1-4 ", "1-4"), ("  ", None)])
 def test_extract_metadata_from_gamelist_rom_trims_player_count(
     platform: Platform, players: str, expected: str | None
-):
+) -> None:
     game = ET.fromstring(f"""<game>
   <path>./test-rom.zip</path>
   <players>{players}</players>
@@ -375,7 +383,9 @@ def _write_gamelist(tmp_path: Path, platform: Platform, games_xml: str) -> Path:
     return gamelist_path
 
 
-def test_build_media_file_index_maps_stems_to_uris(tmp_path: Path, platform: Platform):
+def test_build_media_file_index_maps_stems_to_uris(
+    tmp_path: Path, platform: Platform
+) -> None:
     _write_media(tmp_path, platform, "covers", "Game.png")
     _write_media(tmp_path, platform, "videos", "Game.mp4")
     platform_dir = _platform_dir(platform)
@@ -391,7 +401,7 @@ def test_build_media_file_index_maps_stems_to_uris(tmp_path: Path, platform: Pla
 
 def test_build_media_file_index_follows_esde_extension_order(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     for name in ("Game.jpg", "Game.png", "Game.webp"):
         _write_media(tmp_path, platform, "covers", name)
     for name in ("Game.avi", "Game.mkv", "Game.mp4"):
@@ -450,7 +460,7 @@ def test_extract_media_matches_the_rom_name(
     media_names: list[str],
     game_xml: str,
     expected: str | None,
-):
+) -> None:
     for name in media_names:
         _write_media(tmp_path, platform, "covers", name)
 
@@ -463,7 +473,7 @@ def test_extract_media_matches_the_rom_name(
 
 def test_extract_media_names_a_game_directory_in_full(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     for name in ("Final Fantasy VII.png", "Final Fantasy VII.m3u.png"):
         _write_media(tmp_path, platform, "covers", name)
     (tmp_path / _platform_dir(platform) / "Final Fantasy VII.m3u").mkdir()
@@ -477,7 +487,9 @@ def test_extract_media_names_a_game_directory_in_full(
     )
 
 
-def test_parse_gamelist_xml_indexes_media_once(tmp_path: Path, platform: Platform):
+def test_parse_gamelist_xml_indexes_media_once(
+    tmp_path: Path, platform: Platform
+) -> None:
     for name in ("One", "Two", "Three"):
         _write_media(tmp_path, platform, "covers", f"{name}.png")
     gamelist_path = _write_gamelist(
@@ -507,7 +519,7 @@ def test_parse_gamelist_xml_indexes_media_once(tmp_path: Path, platform: Platfor
 
 def test_parse_gamelist_xml_skips_media_tags_outside_the_library(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     _write_media(tmp_path, platform, "covers", "One.png")
     gamelist_path = _write_gamelist(
         tmp_path,
@@ -531,7 +543,7 @@ def test_parse_gamelist_xml_skips_media_tags_outside_the_library(
 
 def test_parse_gamelist_xml_follows_media_symlinked_out_of_the_library(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     library = tmp_path / "library"
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -563,7 +575,7 @@ def test_parse_gamelist_xml_follows_media_symlinked_out_of_the_library(
 
 def test_parse_gamelist_xml_validates_each_media_folder_once(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     gamelist_path = _write_gamelist(
         tmp_path,
         platform,
@@ -613,8 +625,8 @@ def test_parse_gamelist_xml_validates_each_media_folder_once(
     ],
 )
 def test_populate_rom_specific_paths_records_discovered_media(
-    url_key, media_type, expected_path_key, expected_filename
-):
+    url_key: str, media_type, expected_path_key: str, expected_filename: str
+) -> None:
     """Media the handler discovers locally must get a path recorded, otherwise
     it is never copied into the resources directory (issue #4128)."""
     rom = cast(Rom, SimpleNamespace(id=7, platform_id=3))
@@ -631,7 +643,7 @@ def test_populate_rom_specific_paths_records_discovered_media(
     )
 
 
-def test_populate_rom_specific_paths_skips_unpreferred_media():
+def test_populate_rom_specific_paths_skips_unpreferred_media() -> None:
     rom = cast(Rom, SimpleNamespace(id=7, platform_id=3))
     metadata = dict(MOCK_METADATA, box2d_back_url="file:///media/back.png")
 
@@ -645,7 +657,9 @@ def test_populate_rom_specific_paths_skips_unpreferred_media():
 
 
 class TestGamelistHandler:
-    def test_parse_gamelist_with_malformed_alternative_emulator_tag(self, tmp_path):
+    def test_parse_gamelist_with_malformed_alternative_emulator_tag(
+        self, tmp_path: Path
+    ) -> None:
         gamelist_path = tmp_path / "gamelist.xml"
         gamelist_path.write_text(
             """<?xml version="1.0" encoding="UTF-8"?>
@@ -690,7 +704,9 @@ class TestGamelistHandler:
         assert roms_data["Test Game.zip"].get("name") == "Test Game"
         assert roms_data["Test Game.zip"].get("summary") == "Test Summary"
 
-    def test_parse_gamelist_with_es_de_alternative_emulator_sibling(self, tmp_path):
+    def test_parse_gamelist_with_es_de_alternative_emulator_sibling(
+        self, tmp_path: Path
+    ) -> None:
         gamelist_path = tmp_path / "gamelist.xml"
         gamelist_path.write_text(
             """<?xml version="1.0"?>
@@ -737,7 +753,9 @@ class TestGamelistHandler:
         assert roms_data["Tetris.gb"].get("name") == "Tetris"
         assert roms_data["Tetris.gb"].get("summary") == "Block stacking"
 
-    def test_parse_gamelist_with_trailing_alternative_emulator_sibling(self, tmp_path):
+    def test_parse_gamelist_with_trailing_alternative_emulator_sibling(
+        self, tmp_path: Path
+    ) -> None:
         """ES-DE may write the sibling after </gameList>.
 
         Games are parsed incrementally, so entries are already consumed by the
@@ -787,8 +805,8 @@ class TestGamelistHandler:
         assert roms_data["Zelda.gb"].get("summary") == "Adventure"
 
     def test_parse_gamelist_truncated_after_valid_entries_returns_nothing(
-        self, tmp_path
-    ):
+        self, tmp_path: Path
+    ) -> None:
         """A corrupt document imports nothing, not the part read before the error.
 
         Entries are streamed, so valid games are consumed before the parser
@@ -832,7 +850,9 @@ class TestGamelistHandler:
         assert roms_data == {}
         assert 4 not in handler._gamelist_cache
 
-    def test_iter_game_elements_yields_only_game_and_folder(self, tmp_path):
+    def test_iter_game_elements_yields_only_game_and_folder(
+        self, tmp_path: Path
+    ) -> None:
         gamelist_path = tmp_path / "gamelist.xml"
         gamelist_path.write_text(
             """<?xml version="1.0"?>
@@ -850,7 +870,9 @@ class TestGamelistHandler:
 
         assert tags == ["game", "folder"]
 
-    def test_iter_game_elements_filters_on_the_fallback_path(self, tmp_path):
+    def test_iter_game_elements_filters_on_the_fallback_path(
+        self, tmp_path: Path
+    ) -> None:
         """The ES-DE sibling forces the fallback, which must filter identically."""
         gamelist_path = tmp_path / "gamelist.xml"
         gamelist_path.write_text(
@@ -875,7 +897,7 @@ class TestGamelistHandler:
 
 def test_parse_gamelist_xml_keeps_a_sort_names_leading_article(
     tmp_path: Path, platform: Platform
-):
+) -> None:
     gamelist_path = tmp_path / "gamelist.xml"
     gamelist_path.write_text(
         """<?xml version="1.0"?>

@@ -45,7 +45,7 @@ def _heartbeat(
 class TestHeartbeat:
     def test_publishes_the_session_for_a_registered_device(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
 
         response = _heartbeat(client, admin_user, "deck", rom.id)
@@ -64,7 +64,7 @@ class TestHeartbeat:
 
     def test_marks_the_device_as_seen(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
 
         _heartbeat(client, admin_user, "deck", rom.id)
@@ -75,7 +75,7 @@ class TestHeartbeat:
 
     def test_a_repeat_heartbeat_keeps_the_start_time(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
 
         first = _heartbeat(client, admin_user, "deck", rom.id).json()
@@ -85,7 +85,7 @@ class TestHeartbeat:
 
     def test_a_device_without_a_client_is_unknown(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck", client=None)
 
         body = _heartbeat(client, admin_user, "deck", rom.id).json()
@@ -99,7 +99,7 @@ class TestHeartbeat:
         viewer_user: User,
         rom: Rom,
         emit: AsyncMock,
-    ):
+    ) -> None:
         _device(viewer_user, "their-deck")
 
         response = _heartbeat(client, admin_user, "their-deck", rom.id)
@@ -112,7 +112,7 @@ class TestHeartbeat:
 
     def test_an_unknown_rom_is_not_found(
         self, client: TestClient, admin_user: User, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
 
         response = _heartbeat(client, admin_user, "deck", 999_999)
@@ -126,7 +126,7 @@ class TestHeartbeat:
 
     def test_a_rom_hidden_from_the_player_is_not_found(
         self, client: TestClient, viewer_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         # Hidden ROMs answer 404 everywhere else, so the heartbeat must not
         # hand back the name and cover of one.
         _device(viewer_user, "deck")
@@ -154,7 +154,7 @@ class TestHeartbeat:
         admin_user: User,
         emit: AsyncMock,
         payload: dict[str, Any],
-    ):
+    ) -> None:
         response = client.post(
             "/api/activity/heartbeat", headers=user_headers(admin_user), json=payload
         )
@@ -164,7 +164,7 @@ class TestHeartbeat:
 
     def test_needs_the_write_scope(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
 
         response = client.post(
@@ -180,7 +180,7 @@ class TestHeartbeat:
 class TestClear:
     def test_ends_the_callers_session(
         self, client: TestClient, admin_user: User, rom: Rom, emit: AsyncMock
-    ):
+    ) -> None:
         _device(admin_user, "deck")
         _heartbeat(client, admin_user, "deck", rom.id)
         emit.reset_mock()
@@ -208,7 +208,7 @@ class TestClear:
         editor_user: User,
         rom: Rom,
         emit: AsyncMock,
-    ):
+    ) -> None:
         _device(admin_user, "deck")
         _heartbeat(client, admin_user, "deck", rom.id)
         emit.reset_mock()
@@ -226,7 +226,7 @@ class TestClear:
 
     def test_clearing_nothing_broadcasts_nothing(
         self, client: TestClient, admin_user: User, emit: AsyncMock
-    ):
+    ) -> None:
         response = client.delete(
             "/api/activity/heartbeat",
             headers=user_headers(admin_user),
@@ -254,7 +254,7 @@ class TestDeviceTokenBinding:
         rom: Rom,
         emit: AsyncMock,
         bound_headers: dict[str, str],
-    ):
+    ) -> None:
         response = client.post(
             "/api/activity/heartbeat",
             headers=bound_headers,
@@ -274,7 +274,7 @@ class TestDeviceTokenBinding:
         rom: Rom,
         emit: AsyncMock,
         bound_headers: dict[str, str],
-    ):
+    ) -> None:
         _heartbeat(client, admin_user, "tv-box", rom.id)
         emit.reset_mock()
 
@@ -313,7 +313,7 @@ class TestListing:
         admin_user: User,
         editor_user: User,
         playing: None,
-    ):
+    ) -> None:
         listed = client.get("/api/activity", headers=user_headers(viewer_user)).json()
 
         assert {(e["user_id"], e["device_id"]) for e in listed} == {
@@ -328,7 +328,7 @@ class TestListing:
         admin_user: User,
         rom: Rom,
         playing: None,
-    ):
+    ) -> None:
         listed = client.get(
             f"/api/activity/rom/{rom.id}", headers=user_headers(viewer_user)
         ).json()
@@ -345,7 +345,7 @@ class TestListing:
         rom: Rom,
         second_rom: Rom,
         playing: None,
-    ):
+    ) -> None:
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
         for_viewer = client.get(
@@ -366,14 +366,14 @@ class TestListing:
         viewer_user: User,
         platform: Platform,
         playing: None,
-    ):
+    ) -> None:
         hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
 
         listed = client.get("/api/activity", headers=user_headers(viewer_user)).json()
 
         assert listed == []
 
-    def test_needs_the_read_scope(self, client: TestClient, viewer_user: User):
+    def test_needs_the_read_scope(self, client: TestClient, viewer_user: User) -> None:
         response = client.get("/api/activity", headers=user_headers(viewer_user, []))
 
         assert response.status_code == status.HTTP_403_FORBIDDEN

@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 from PIL import Image
+from pytest_mock import MockerFixture
 from tests.auth_helpers import bearer
 
 from endpoints import user as user_endpoints
@@ -19,7 +21,7 @@ from models.permission import PermAction, PermEntity
 from models.user import Role, User
 
 
-def test_an_unknown_user_is_not_found(client, access_token: str):
+def test_an_unknown_user_is_not_found(client: TestClient, access_token: str) -> None:
     response = client.put(
         "/api/users/999999", data={"ra_username": "x"}, headers=bearer(access_token)
     )
@@ -28,8 +30,8 @@ def test_an_unknown_user_is_not_found(client, access_token: str):
 
 
 def test_non_admin_cannot_edit_another_user(
-    client, viewer_access_token: str, admin_user: User
-):
+    client: TestClient, viewer_access_token: str, admin_user: User
+) -> None:
     response = client.put(
         f"/api/users/{admin_user.id}",
         data={"password": "hijacked_password"},
@@ -42,8 +44,8 @@ def test_non_admin_cannot_edit_another_user(
 
 
 def test_non_admin_can_edit_themselves(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={
@@ -58,8 +60,8 @@ def test_non_admin_can_edit_themselves(
 
 
 def test_non_admin_cannot_promote_or_disable_themselves(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     client.put(
         f"/api/users/{viewer_user.id}",
         data={"role": "admin", "enabled": "false"},
@@ -71,8 +73,8 @@ def test_non_admin_cannot_promote_or_disable_themselves(
 
 
 def test_admin_cannot_demote_or_disable_themselves(
-    client, access_token: str, admin_user: User
-):
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     client.put(
         f"/api/users/{admin_user.id}",
         data={"role": "user", "enabled": "false"},
@@ -83,7 +85,9 @@ def test_admin_cannot_demote_or_disable_themselves(
     assert updated and (updated.role, updated.enabled) == (Role.ADMIN, True)
 
 
-def test_admin_can_demote_another_admin(client, access_token: str, admin_user: User):
+def test_admin_can_demote_another_admin(
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     other = db_user_handler.add_user(
         User(username="other_admin", hashed_password="x", role=Role.ADMIN)
     )
@@ -97,8 +101,8 @@ def test_admin_can_demote_another_admin(client, access_token: str, admin_user: U
 
 
 def test_a_role_only_edit_keeps_the_account_enabled(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"role": "admin"},
@@ -109,7 +113,9 @@ def test_a_role_only_edit_keeps_the_account_enabled(
     assert response.json()["enabled"] is True
 
 
-def test_rename_is_lowercased(client, access_token: str, viewer_user: User):
+def test_rename_is_lowercased(
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": "Renamed_Viewer"},
@@ -121,8 +127,8 @@ def test_rename_is_lowercased(client, access_token: str, viewer_user: User):
 
 
 def test_rename_to_a_taken_username_is_rejected(
-    client, access_token: str, viewer_user: User, admin_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User, admin_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": admin_user.username},
@@ -135,8 +141,8 @@ def test_rename_to_a_taken_username_is_rejected(
 
 
 def test_rename_to_an_invalid_username_is_rejected(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": "ab"},
@@ -148,8 +154,8 @@ def test_rename_to_an_invalid_username_is_rejected(
 
 @pytest.mark.parametrize("suffix", ["\n", "\r\n", "\t"])
 def test_rename_with_trailing_control_characters_is_rejected(
-    client, access_token: str, viewer_user: User, suffix: str
-):
+    client: TestClient, access_token: str, viewer_user: User, suffix: str
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": f"renamed_viewer{suffix}"},
@@ -162,8 +168,8 @@ def test_rename_with_trailing_control_characters_is_rejected(
 
 
 def test_update_to_a_taken_email_is_rejected(
-    client, access_token: str, viewer_user: User, editor_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User, editor_user: User
+) -> None:
     db_user_handler.update_user(editor_user.id, {"email": "taken@example.com"})
 
     response = client.put(
@@ -177,8 +183,8 @@ def test_update_to_a_taken_email_is_rejected(
 
 @pytest.mark.parametrize("suffix", ["\n", "\r\n", "\t"])
 def test_update_email_with_trailing_control_characters_is_rejected(
-    client, access_token: str, viewer_user: User, suffix: str
-):
+    client: TestClient, access_token: str, viewer_user: User, suffix: str
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"email": f"viewer@example.com{suffix}"},
@@ -192,8 +198,8 @@ def test_update_email_with_trailing_control_characters_is_rejected(
 
 
 def test_update_with_an_empty_email_clears_it(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"email": "viewer@example.com"})
 
     response = client.put(
@@ -207,8 +213,8 @@ def test_update_with_an_empty_email_clears_it(
 
 
 def test_an_empty_ra_username_unlinks_the_profile(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(
         viewer_user.id,
         {"ra_username": "retro_viewer", "ra_progression": {"total": 3}},
@@ -230,8 +236,8 @@ def test_an_empty_ra_username_unlinks_the_profile(
     ("submitted", "kept"), [("other_profile", False), ("retro_viewer", True)]
 )
 def test_only_a_new_ra_username_drops_the_synced_progression(
-    client, access_token: str, viewer_user: User, submitted: str, kept: bool
-):
+    client: TestClient, access_token: str, viewer_user: User, submitted: str, kept: bool
+) -> None:
     stored = {"total": 0, "results": []}
     db_user_handler.update_user(
         viewer_user.id, {"ra_username": "retro_viewer", "ra_progression": stored}
@@ -250,8 +256,12 @@ def test_only_a_new_ra_username_drops_the_synced_progression(
 
 @pytest.mark.parametrize("incremental", [False, True])
 def test_a_refresh_queues_the_sync_in_the_background(
-    client, access_token: str, viewer_user: User, mocker, incremental: bool
-):
+    client: TestClient,
+    access_token: str,
+    viewer_user: User,
+    mocker: MockerFixture,
+    incremental: bool,
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"ra_username": "retro_viewer"})
     queue = mocker.patch.object(user_endpoints, "queue_ra_progress_sync")
     fetch = mocker.patch.object(meta_ra_handler, "get_user_progression")
@@ -268,8 +278,8 @@ def test_a_refresh_queues_the_sync_in_the_background(
 
 
 def test_a_refresh_that_cannot_be_queued_is_unavailable(
-    client, access_token: str, viewer_user: User, mocker
-):
+    client: TestClient, access_token: str, viewer_user: User, mocker: MockerFixture
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"ra_username": "retro_viewer"})
     mocker.patch.object(user_endpoints, "queue_ra_progress_sync", return_value=False)
 
@@ -281,8 +291,8 @@ def test_a_refresh_that_cannot_be_queued_is_unavailable(
 
 
 def test_an_omitted_ra_username_keeps_the_link(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"ra_username": "retro_viewer"})
 
     response = client.put(
@@ -296,8 +306,8 @@ def test_an_omitted_ra_username_keeps_the_link(
 
 
 def test_update_to_a_short_password_is_rejected(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"password": "short"},
@@ -324,8 +334,8 @@ def _delegated_user_manager_token(user: User) -> str:
 
 
 def test_a_delegated_user_manager_cannot_delete_an_admin(
-    client, admin_user: User, viewer_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User
+) -> None:
     other = db_user_handler.add_user(
         User(username="other_admin", hashed_password="x", role=Role.ADMIN)
     )
@@ -339,8 +349,8 @@ def test_a_delegated_user_manager_cannot_delete_an_admin(
 
 
 def test_a_delegated_user_manager_can_delete_a_non_admin(
-    client, admin_user: User, viewer_user: User, editor_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User, editor_user: User
+) -> None:
     token = _delegated_user_manager_token(viewer_user)
 
     response = client.delete(f"/api/users/{editor_user.id}", headers=bearer(token))
@@ -350,8 +360,8 @@ def test_a_delegated_user_manager_can_delete_a_non_admin(
 
 
 def test_a_delegated_user_manager_can_edit_a_non_admin(
-    client, admin_user: User, viewer_user: User, editor_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User, editor_user: User
+) -> None:
     token = _delegated_user_manager_token(viewer_user)
 
     response = client.put(
@@ -365,8 +375,8 @@ def test_a_delegated_user_manager_can_edit_a_non_admin(
 
 
 def test_a_delegated_user_manager_cannot_edit_an_admin(
-    client, admin_user: User, viewer_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User
+) -> None:
     token = _delegated_user_manager_token(viewer_user)
 
     response = client.put(
@@ -381,8 +391,8 @@ def test_a_delegated_user_manager_cannot_edit_an_admin(
 
 
 def test_a_delegated_user_manager_cannot_promote_to_admin(
-    client, admin_user: User, viewer_user: User, editor_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User, editor_user: User
+) -> None:
     token = _delegated_user_manager_token(viewer_user)
 
     response = client.put(
@@ -395,8 +405,8 @@ def test_a_delegated_user_manager_cannot_promote_to_admin(
 
 
 def test_deleting_the_last_admin_is_refused(
-    client, access_token: str, admin_user: User, mocker
-):
+    client: TestClient, access_token: str, admin_user: User, mocker: MockerFixture
+) -> None:
     other = db_user_handler.add_user(
         User(username="other_admin", hashed_password="x", role=Role.ADMIN)
     )
@@ -415,8 +425,8 @@ def test_deleting_the_last_admin_is_refused(
 
 
 def test_an_admin_token_without_users_write_cannot_edit_another_user(
-    client, admin_user: User, viewer_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User
+) -> None:
     token = oauth_handler.create_access_token(
         data={"sub": admin_user.username, "iss": "romm:oauth", "scopes": "me.write"},
         expires_delta=timedelta(minutes=5),
@@ -434,8 +444,8 @@ def test_an_admin_token_without_users_write_cannot_edit_another_user(
 
 
 def test_an_admin_token_without_users_write_cannot_refresh_another_users_ra(
-    client, admin_user: User, viewer_user: User
-):
+    client: TestClient, admin_user: User, viewer_user: User
+) -> None:
     token = oauth_handler.create_access_token(
         data={"sub": admin_user.username, "iss": "romm:oauth", "scopes": "me.write"},
         expires_delta=timedelta(minutes=5),
@@ -449,8 +459,8 @@ def test_an_admin_token_without_users_write_cannot_refresh_another_users_ra(
 
 
 def test_a_demotion_that_would_leave_no_admin_is_refused(
-    client, access_token: str, admin_user: User, mocker
-):
+    client: TestClient, access_token: str, admin_user: User, mocker: MockerFixture
+) -> None:
     other = db_user_handler.add_user(
         User(username="other_admin", hashed_password="x", role=Role.ADMIN)
     )
@@ -472,8 +482,8 @@ def test_a_demotion_that_would_leave_no_admin_is_refused(
 
 
 def test_a_refused_demotion_does_not_log_the_admin_out(
-    client, access_token: str, admin_user: User, mocker
-):
+    client: TestClient, access_token: str, admin_user: User, mocker: MockerFixture
+) -> None:
     other = db_user_handler.add_user(
         User(username="other_admin", hashed_password="x", role=Role.ADMIN)
     )
@@ -505,8 +515,8 @@ def _password_matches(user_id: int, password: str) -> bool:
 
 
 def test_own_password_change_with_the_current_password(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={
@@ -521,8 +531,8 @@ def test_own_password_change_with_the_current_password(
 
 
 def test_own_password_change_with_a_wrong_current_password_is_refused(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"password": "a_new_password", "current_password": "not_my_password"},
@@ -535,8 +545,8 @@ def test_own_password_change_with_a_wrong_current_password_is_refused(
 
 
 def test_own_password_change_without_the_current_password_is_refused(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"password": "a_new_password"},
@@ -548,8 +558,8 @@ def test_own_password_change_without_the_current_password_is_refused(
 
 
 def test_admin_changes_their_own_password_only_with_the_current_one(
-    client, access_token: str, admin_user: User
-):
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     response = client.put(
         f"/api/users/{admin_user.id}",
         data={"password": "a_new_password"},
@@ -561,8 +571,8 @@ def test_admin_changes_their_own_password_only_with_the_current_one(
 
 
 def test_admin_resets_another_users_password_without_theirs(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"password": "reset_by_admin"},
@@ -574,8 +584,8 @@ def test_admin_resets_another_users_password_without_theirs(
 
 
 def test_own_email_change_without_the_current_password_is_refused(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"email": "attacker@example.com"},
@@ -588,8 +598,8 @@ def test_own_email_change_without_the_current_password_is_refused(
 
 
 def test_resending_the_unchanged_email_needs_no_current_password(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"email": "viewer@example.com"})
 
     response = client.put(
@@ -603,8 +613,8 @@ def test_resending_the_unchanged_email_needs_no_current_password(
 
 
 def test_own_username_change_needs_the_current_password(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     refused = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": "renamed_viewer"},
@@ -627,8 +637,8 @@ def test_own_username_change_needs_the_current_password(
 
 
 def test_a_case_only_username_edit_is_no_change(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": viewer_user.username.upper()},
@@ -640,8 +650,8 @@ def test_a_case_only_username_edit_is_no_change(
 
 
 def test_admin_renames_another_user_without_their_password(
-    client, access_token: str, viewer_user: User
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"username": "renamed_by_admin"},
@@ -653,8 +663,8 @@ def test_admin_renames_another_user_without_their_password(
 
 
 def test_a_case_only_email_edit_is_no_change(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"email": "Viewer@Example.com"})
 
     response = client.put(
@@ -668,8 +678,11 @@ def test_a_case_only_email_edit_is_no_change(
 
 
 def test_an_oidc_linked_account_cannot_change_its_own_email(
-    client, viewer_access_token: str, viewer_user: User, mocker
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    mocker: MockerFixture,
+) -> None:
     mocker.patch("models.user.OIDC_ENABLED", True)
     db_user_handler.update_user(
         viewer_user.id, {"oidc_issuer": "https://idp", "oidc_sub": "viewer-sub"}
@@ -693,8 +706,8 @@ def test_an_oidc_linked_account_cannot_change_its_own_email(
 
 
 def test_admin_changes_an_oidc_linked_users_email(
-    client, access_token: str, viewer_user: User, mocker
-):
+    client: TestClient, access_token: str, viewer_user: User, mocker: MockerFixture
+) -> None:
     mocker.patch("models.user.OIDC_ENABLED", True)
     db_user_handler.update_user(
         viewer_user.id, {"oidc_issuer": "https://idp", "oidc_sub": "viewer-sub"}
@@ -711,8 +724,8 @@ def test_admin_changes_an_oidc_linked_users_email(
 
 
 def test_a_password_less_account_cannot_set_a_password_with_a_token(
-    client, viewer_access_token: str, viewer_user: User
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"hashed_password": "placeholder"})
 
     response = client.put(
@@ -726,8 +739,8 @@ def test_a_password_less_account_cannot_set_a_password_with_a_token(
 
 
 async def test_a_password_less_account_sets_a_first_password_from_its_session(
-    client, viewer_user: User
-):
+    client: TestClient, viewer_user: User
+) -> None:
     basic_auth = base64.b64encode(b"test_viewer:test_viewer_password").decode()
     login = client.post("/api/login", headers={"Authorization": f"Basic {basic_auth}"})
     assert login.status_code == status.HTTP_200_OK
@@ -751,12 +764,12 @@ async def test_a_password_less_account_sets_a_first_password_from_its_session(
 
 
 def test_uploading_an_avatar_removes_the_synced_oidc_one(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(fs_asset_handler, "base_path", tmp_path.resolve())
     avatar_dir = fs_asset_handler.build_avatar_path(user=viewer_user)
     synced = tmp_path / avatar_dir / "oidc-avatar.png"

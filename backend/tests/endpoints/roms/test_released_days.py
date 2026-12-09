@@ -7,10 +7,12 @@ day-of-year semantics are pinned in `tests/handler/database/test_roms_released_d
 """
 
 from datetime import date, datetime, timezone
+from typing import Any
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.factories import make_platform, make_rom
 
 from handler.database import db_rom_handler
@@ -43,7 +45,7 @@ def other_platform() -> Platform:
     return make_platform("other_platform_slug", name="other_platform")
 
 
-def _get(client: TestClient, token: str, **params):
+def _get(client: TestClient, token: str, **params: Any) -> Response:
     """The widget's own call shape: one page, no sidecars it never renders."""
     return client.get(
         "/api/roms",

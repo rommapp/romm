@@ -33,13 +33,13 @@ async def _update_scan(**rom_fields: Any) -> AsyncMock:
     return lookup
 
 
-async def test_an_update_asks_playmatch_for_a_source_it_refreshes():
+async def test_an_update_asks_playmatch_for_a_source_it_refreshes() -> None:
     lookup = await _update_scan(igdb_id=1)
 
     lookup.assert_awaited_once()
 
 
-async def test_an_update_skips_playmatch_when_no_source_it_feeds_runs():
+async def test_an_update_skips_playmatch_when_no_source_it_feeds_runs() -> None:
     lookup = await _update_scan()
 
     lookup.assert_not_awaited()

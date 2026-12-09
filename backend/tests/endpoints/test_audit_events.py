@@ -39,8 +39,8 @@ def _ids(response) -> list[int]:
 
 class TestAdminReadsEveryone:
     def test_lists_every_users_events_newest_first(
-        self, client, access_token, admin_user, viewer_user
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, viewer_user: User
+    ) -> None:
         older = _add(viewer_user, minutes_ago=5)
         newer = _add(admin_user, AuditAction.ROM_EDIT, minutes_ago=1)
         system = _add(None, AuditAction.SCAN_START, minutes_ago=3)
@@ -59,7 +59,9 @@ class TestAdminReadsEveryone:
         assert body["items"][1]["actor_kind"] == "system"
         assert body["items"][1]["actor"] is None
 
-    def test_filters_by_actor(self, client, access_token, admin_user, viewer_user):
+    def test_filters_by_actor(
+        self, client: TestClient, access_token: str, admin_user: User, viewer_user: User
+    ) -> None:
         _add(admin_user)
         theirs = _add(viewer_user)
 
@@ -72,8 +74,8 @@ class TestAdminReadsEveryone:
         assert _ids(response) == [theirs.id]
 
     def test_an_admin_token_without_users_read_sees_only_its_own(
-        self, client, admin_user, viewer_user
-    ):
+        self, client: TestClient, admin_user: User, viewer_user: User
+    ) -> None:
         own = _add(admin_user)
         _add(viewer_user)
         token = oauth_handler.create_access_token(
@@ -94,8 +96,12 @@ class TestAdminReadsEveryone:
 
 class TestNonAdminReadsOwn:
     def test_is_held_to_their_own_events_whatever_they_ask_for(
-        self, client, viewer_access_token, admin_user, viewer_user
-    ):
+        self,
+        client: TestClient,
+        viewer_access_token: str,
+        admin_user: User,
+        viewer_user: User,
+    ) -> None:
         _add(admin_user)
         own = _add(viewer_user)
 
@@ -108,14 +114,16 @@ class TestNonAdminReadsOwn:
         assert response.status_code == status.HTTP_200_OK
         assert _ids(response) == [own.id]
 
-    def test_needs_a_login(self, client):
+    def test_needs_a_login(self, client: TestClient) -> None:
         response = client.get("/api/audit-events")
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 class TestFilters:
-    def test_category_narrows_to_its_actions(self, client, access_token, admin_user):
+    def test_category_narrows_to_its_actions(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         play = _add(admin_user, AuditAction.ROM_PLAY)
         _add(admin_user, AuditAction.ROM_EDIT)
         _add(admin_user, AuditAction.AUTH_LOGIN)
@@ -128,7 +136,9 @@ class TestFilters:
 
         assert _ids(response) == [play.id]
 
-    def test_category_and_action_intersect(self, client, access_token, admin_user):
+    def test_category_and_action_intersect(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         _add(admin_user, AuditAction.ROM_PLAY)
         _add(admin_user, AuditAction.ROM_EDIT)
 
@@ -141,8 +151,8 @@ class TestFilters:
         assert _ids(response) == []
 
     def test_date_range_is_inclusive_then_exclusive(
-        self, client, access_token, admin_user
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         now = datetime.now(timezone.utc)
         _add(admin_user, minutes_ago=120)
         inside = _add(admin_user, minutes_ago=60)
@@ -160,8 +170,8 @@ class TestFilters:
         assert _ids(response) == [inside.id]
 
     def test_search_matches_names_and_addresses(
-        self, client, access_token, admin_user, viewer_user
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, viewer_user: User
+    ) -> None:
         by_viewer = _add(viewer_user, target_name="Tetris")
         zelda = _add(admin_user, target_name="The Legend of Zelda")
         from_lan = _add(None, target_name="Doom", ip_address="192.168.1.20")
@@ -189,7 +199,7 @@ class TestFilters:
 
     def test_search_matches_wildcards_literally(
         self, client: TestClient, access_token: str
-    ):
+    ) -> None:
         full_run = _add(None, target_name="100% run")
         _add(None, target_name="1000 coins")
 
@@ -207,7 +217,9 @@ class TestFilters:
         assert _ids(percent) == [full_run.id]
         assert _ids(underscore) == []
 
-    def test_pages_stay_pinned_to_max_id(self, client, access_token, admin_user):
+    def test_pages_stay_pinned_to_max_id(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         newest = _add(admin_user, minutes_ago=1)
         # Recorded after `newest` but happened before it, like a synced play.
         synced = _add(admin_user, AuditAction.ROM_PLAY, minutes_ago=30)
@@ -230,7 +242,9 @@ class TestFilters:
         assert second.json()["total"] == 2
 
 
-def test_an_event_outlives_its_actor(client, access_token, viewer_user):
+def test_an_event_outlives_its_actor(
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     event = _add(viewer_user)
     db_user_handler.delete_user(viewer_user.id)
 

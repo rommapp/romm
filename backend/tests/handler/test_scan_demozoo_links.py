@@ -28,7 +28,7 @@ def _handler_roms(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("source", "id_field"), LINKED_SOURCES)
-async def test_follows_the_linked_id(source: MetadataSource, id_field: str):
+async def test_follows_the_linked_id(source: MetadataSource, id_field: str) -> None:
     handler_roms = _handler_roms(source, id_field, linked="42")
     get_rom_by_id = AsyncMock(return_value={id_field: 42, "name": "Linked"})
 
@@ -42,7 +42,7 @@ async def test_follows_the_linked_id(source: MetadataSource, id_field: str):
 @pytest.mark.parametrize(("source", "id_field"), LINKED_SOURCES)
 async def test_keeps_a_match_the_scan_found_itself(
     source: MetadataSource, id_field: str
-):
+) -> None:
     handler_roms = _handler_roms(source, id_field, own=7, linked="42")
     get_rom_by_id = AsyncMock()
 
@@ -56,7 +56,7 @@ async def test_keeps_a_match_the_scan_found_itself(
 @pytest.mark.parametrize(("source", "id_field"), LINKED_SOURCES)
 async def test_a_failed_or_empty_follow_keeps_the_miss(
     source: MetadataSource, id_field: str
-):
+) -> None:
     for get_rom_by_id in (
         AsyncMock(side_effect=RuntimeError("down")),
         AsyncMock(return_value={id_field: None}),
@@ -68,7 +68,7 @@ async def test_a_failed_or_empty_follow_keeps_the_miss(
         assert handler_roms[source] == {id_field: None}
 
 
-def test_splices_pouet_votes_links_and_the_csdb_page_into_demozoos_summary():
+def test_splices_pouet_votes_links_and_the_csdb_page_into_demozoos_summary() -> None:
     handler_roms: dict[MetadataSource, Any] = {
         MetadataSource.DEMOZOO: {
             "demozoo_id": 1,

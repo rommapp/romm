@@ -46,7 +46,7 @@ def build_library(platform: Platform) -> dict[str, Rom]:
 
 def test_similar_roms_returns_library_games(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     response = client.get(
@@ -65,7 +65,7 @@ def test_similar_roms_returns_library_games(
 
 def test_similar_roms_are_ordered_by_score(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     body = client.get(
@@ -79,7 +79,7 @@ def test_similar_roms_are_ordered_by_score(
 
 def test_similar_roms_include_reasons(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     body = client.get(
@@ -95,7 +95,7 @@ def test_similar_roms_include_reasons(
 
 def test_similar_roms_respects_the_limit(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     body = client.get(
@@ -108,7 +108,7 @@ def test_similar_roms_respects_the_limit(
 
 def test_similar_roms_rejects_an_out_of_range_limit(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.get(
         f"/api/roms/{rom.id}/similar?limit=999",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -116,7 +116,9 @@ def test_similar_roms_rejects_an_out_of_range_limit(
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_similar_roms_404s_for_an_unknown_rom(client: TestClient, access_token: str):
+def test_similar_roms_404s_for_an_unknown_rom(
+    client: TestClient, access_token: str
+) -> None:
     response = client.get(
         "/api/roms/99999999/similar",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -124,7 +126,7 @@ def test_similar_roms_404s_for_an_unknown_rom(client: TestClient, access_token: 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_similar_roms_requires_auth(client: TestClient, rom: Rom):
+def test_similar_roms_requires_auth(client: TestClient, rom: Rom) -> None:
     assert client.get(f"/api/roms/{rom.id}/similar").status_code in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
@@ -133,7 +135,7 @@ def test_similar_roms_requires_auth(client: TestClient, rom: Rom):
 
 def test_similar_roms_is_empty_before_the_index_is_built(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     response = client.get(
         f"/api/roms/{rom.id}/similar",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -144,7 +146,7 @@ def test_similar_roms_is_empty_before_the_index_is_built(
 
 def test_recommendations_are_seeded_by_play_history(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     rom_user = db_rom_handler.get_rom_user(library["metroid"].id, admin_user.id)
@@ -173,7 +175,7 @@ def test_recommendations_are_seeded_by_play_history(
 
 def test_recommendations_attribute_the_seed_game(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     library = build_library(platform)
 
     rom_user = db_rom_handler.get_rom_user(library["metroid"].id, admin_user.id)
@@ -199,7 +201,7 @@ def test_recommendations_attribute_the_seed_game(
 
 def test_rating_a_game_reshapes_the_feed_without_an_explicit_refresh(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """Updating rom_user must drop the cached feed, not wait out its TTL."""
     library = build_library(platform)
     headers = {"Authorization": f"Bearer {access_token}"}
@@ -222,7 +224,7 @@ def test_rating_a_game_reshapes_the_feed_without_an_explicit_refresh(
 
 def test_recommendations_fall_back_when_there_is_no_history(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     make_rom(
         platform,
         "Acclaimed Game",
@@ -248,7 +250,7 @@ def test_recommendations_fall_back_when_there_is_no_history(
 
 def test_recommendations_respect_the_limit(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     build_library(platform)
     invalidate_cached_feed(admin_user.id)
 
@@ -262,7 +264,7 @@ def test_recommendations_respect_the_limit(
 
 def test_recommendations_reject_an_out_of_range_limit(
     client: TestClient, access_token: str
-):
+) -> None:
     response = client.get(
         "/api/recommendations?limit=500",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -270,7 +272,7 @@ def test_recommendations_reject_an_out_of_range_limit(
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_recommendations_require_auth(client: TestClient):
+def test_recommendations_require_auth(client: TestClient) -> None:
     assert client.get("/api/recommendations").status_code in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
@@ -301,7 +303,7 @@ def _metroid_europe(platform: Platform) -> Rom:
 
 def test_cold_start_shows_one_version_per_game(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """Versions share a rating, so they rank side by side."""
     versions = [
         make_rom(platform, f"Acclaimed ({region})", igdb_id=6101, average_rating=95.0)
@@ -323,7 +325,7 @@ def test_cold_start_shows_one_version_per_game(
 
 def test_playing_one_version_excludes_the_others(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     library = build_library(platform)
     metroid_europe = _metroid_europe(platform)
     SimilarityBuilder().build()
@@ -342,7 +344,7 @@ def test_playing_one_version_excludes_the_others(
 
 def test_hiding_one_version_keeps_the_others(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """Like the grouped gallery, hiding a version hides only that version."""
     library = build_library(platform)
     metroid_europe = _metroid_europe(platform)
@@ -364,7 +366,7 @@ def test_hiding_one_version_keeps_the_others(
 
 def test_similar_roms_show_the_users_main_version(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     library = build_library(platform)
     metroid_europe = _metroid_europe(platform)
     SimilarityBuilder().build()
@@ -383,7 +385,7 @@ def test_similar_roms_show_the_users_main_version(
 
 def test_similar_roms_show_a_visible_version_of_a_hidden_one(
     client: TestClient, viewer_user: User, platform: Platform
-):
+) -> None:
     """The edges point at the hidden version; the game must still show."""
     library = build_library(platform)
     metroid_europe = _metroid_europe(platform)
@@ -402,7 +404,7 @@ def test_similar_roms_show_a_visible_version_of_a_hidden_one(
 
 def test_similar_roms_show_an_on_disk_version_of_a_missing_one(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     """The edges point at a version gone from disk; the game must still show."""
     library = build_library(platform)
     metroid_europe = _metroid_europe(platform)
@@ -421,7 +423,7 @@ def test_similar_roms_show_an_on_disk_version_of_a_missing_one(
 
 def test_cold_start_reads_past_a_game_with_many_versions(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """More versions than one overfetched batch must not crowd out the next game."""
     for index in range(12):
         make_rom(platform, f"Clone {index}", igdb_id=6201, average_rating=99.0)

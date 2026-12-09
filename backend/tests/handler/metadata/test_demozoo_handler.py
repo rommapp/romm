@@ -28,13 +28,13 @@ from utils import get_version
 from utils.context import ctx_httpx_client
 
 
-def test_extract_demozoo_id_from_filename():
+def test_extract_demozoo_id_from_filename() -> None:
     assert extract_demozoo_id_from_filename("Second Reality (demozoo-108).zip") == 108
     assert extract_demozoo_id_from_filename("Foo (Demozoo-2)(pouet-99).lha") == 2
     assert extract_demozoo_id_from_filename("untagged.zip") is None
 
 
-def test_http_url_allows_only_http_schemes():
+def test_http_url_allows_only_http_schemes() -> None:
     assert http_url("https://demozoo.org/productions/108/")
     assert http_url("http://files.scene.org/get/foo.zip")
     assert http_url("javascript:alert(1)") is None
@@ -43,7 +43,7 @@ def test_http_url_allows_only_http_schemes():
     assert http_url("") is None
 
 
-def test_demozoo_id_from_url():
+def test_demozoo_id_from_url() -> None:
     assert demozoo_id_from_url("108") == 108
     assert demozoo_id_from_url("https://demozoo.org/productions/108/") == 108
     assert demozoo_id_from_url("https://www.demozoo.org/productions/108") == 108
@@ -52,7 +52,7 @@ def test_demozoo_id_from_url():
     assert demozoo_id_from_url("") is None
 
 
-def test_production_to_rom_maps_title_and_youtube():
+def test_production_to_rom_maps_title_and_youtube() -> None:
     rom = production_to_rom(
         {
             "id": 108,
@@ -103,7 +103,7 @@ def test_production_to_rom_maps_title_and_youtube():
     assert "https://csdb.dk/release/?id=75330" in summary
 
 
-def test_production_to_rom_includes_party_and_placing():
+def test_production_to_rom_includes_party_and_placing() -> None:
     rom = production_to_rom(
         {
             "id": 393719,
@@ -144,7 +144,7 @@ def test_production_to_rom_includes_party_and_placing():
     assert meta["party_line"] == "Shadow Party 2026 / Oldschool Demo #6"
 
 
-def test_production_to_rom_credits_tags_and_wiki():
+def test_production_to_rom_credits_tags_and_wiki() -> None:
     rom = production_to_rom(
         {
             "id": 108,
@@ -181,7 +181,7 @@ def test_production_to_rom_credits_tags_and_wiki():
     assert "https://github.com/mtuomi/SecondReality" in meta["download_urls"]
 
 
-def test_splice_pouet_vote_inserts_before_urls():
+def test_splice_pouet_vote_inserts_before_urls() -> None:
     base = (
         "Demo by Bjorn (2026) · Shadow Party 2026 / Oldschool Demo #6 · "
         "https://demozoo.org/productions/393719/"
@@ -197,7 +197,7 @@ def test_splice_pouet_vote_inserts_before_urls():
     assert "Pouët 0.700" in splice_pouet_vote(splice_pouet_vote(base, 0.7), 0.7)
 
 
-def test_scene_notes_from_tags_no_sound():
+def test_scene_notes_from_tags_no_sound() -> None:
     assert scene_notes_from_tags(["no-sound", "trainer"]) == ["no sound"]
     assert scene_notes_from_tags(["NO-SOUND", "no-sound"]) == ["no sound"]
     assert scene_notes_from_tags(["screenshots-needed"]) == []
@@ -205,7 +205,7 @@ def test_scene_notes_from_tags_no_sound():
     assert scene_notes_from_tags(["hidden-part"]) == ["hidden part"]
 
 
-def test_scene_notes_from_production_json_fields():
+def test_scene_notes_from_production_json_fields() -> None:
     assert scene_notes_from_production({"notes": "  "}, []) == []
     assert scene_notes_from_production({"notes": "Has a hidden scroller"}, []) == [
         "Has a hidden scroller"
@@ -223,7 +223,7 @@ def test_scene_notes_from_production_json_fields():
     ) == ["hidden part"]
 
 
-def test_production_to_rom_includes_no_sound_note():
+def test_production_to_rom_includes_no_sound_note() -> None:
     rom = production_to_rom(
         {
             "id": 393484,
@@ -237,7 +237,7 @@ def test_production_to_rom_includes_no_sound_note():
     assert rom["demozoo_metadata"]["tags"] == ["no-sound"]
 
 
-def test_production_to_rom_includes_hidden_part_and_notes():
+def test_production_to_rom_includes_hidden_part_and_notes() -> None:
     rom = production_to_rom(
         {
             "id": 108,
@@ -267,7 +267,7 @@ def test_production_to_rom_includes_hidden_part_and_notes():
     assert meta["party_line"] == "Assembly 1993 / PC Demo #1"
 
 
-def test_splice_csdb_url_appends_once():
+def test_splice_csdb_url_appends_once() -> None:
     base = "Cracktro by Fairlight (1993) · https://demozoo.org/productions/396054/"
     url = "https://csdb.dk/release/?id=75331"
     assert splice_csdb_url(base, url) == f"{base} · {url}"
@@ -276,7 +276,7 @@ def test_splice_csdb_url_appends_once():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_disabled_does_not_hit_api():
+async def test_get_rom_disabled_does_not_hit_api() -> None:
     """The source ships off, so a disabled handler must stay off the network."""
     handler = DemozooHandler()
     with (
@@ -289,7 +289,7 @@ async def test_get_rom_disabled_does_not_hit_api():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_title_search_applies_high_confidence():
+async def test_get_rom_title_search_applies_high_confidence() -> None:
     handler = DemozooHandler()
     hits = [{"id": 108, "title": "Second Reality"}]
     full = {"id": 108, "title": "Second Reality", "types": [{"name": "Demo"}]}
@@ -314,7 +314,7 @@ async def test_get_rom_title_search_applies_high_confidence():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_uses_filename_tag():
+async def test_get_rom_uses_filename_tag() -> None:
     handler = DemozooHandler()
     payload = {"id": 108, "title": "Second Reality"}
     with (
@@ -334,7 +334,9 @@ async def test_get_rom_uses_filename_tag():
     "raw_url",
     ["javascript:alert(1)", "https://demozoo.org/productions/108/", 108, None],
 )
-def test_production_to_rom_only_keeps_an_http_demozoo_url(raw_url):
+def test_production_to_rom_only_keeps_an_http_demozoo_url(
+    raw_url: int | str | None,
+) -> None:
     """A hostile record must not put a javascript: URL where an href could go."""
     rom = production_to_rom(
         {"id": 108, "title": "Second Reality", "demozoo_url": raw_url}
@@ -344,7 +346,7 @@ def test_production_to_rom_only_keeps_an_http_demozoo_url(raw_url):
     )
 
 
-def test_youtube_id_must_be_ascii():
+def test_youtube_id_must_be_ascii() -> None:
     """isalnum() accepts non-ASCII digits; a video id is ASCII only."""
     rom = production_to_rom(
         {
@@ -362,14 +364,14 @@ def test_youtube_id_must_be_ascii():
 
 
 @pytest.mark.asyncio
-async def test_request_returns_empty_when_over_the_cap():
+async def test_request_returns_empty_when_over_the_cap() -> None:
     handler = DemozooHandler()
     with patch.object(DemozooHandler, "_fetch_capped", AsyncMock(return_value=None)):
         assert await handler._request("https://demozoo.org/api/v1/x") == {}
 
 
 @pytest.mark.asyncio
-async def test_get_rom_by_id_propagates_an_unreachable_demozoo():
+async def test_get_rom_by_id_propagates_an_unreachable_demozoo() -> None:
     """A dead connection has to stay distinguishable from a missing production."""
     handler = DemozooHandler()
     with (
@@ -426,7 +428,7 @@ SECOND_REALITY = {"id": 108, "title": "Second Reality"}
 class TestRequest:
     async def test_asks_for_json_as_romm_with_the_api_key(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json(SECOND_REALITY)]
 
@@ -440,7 +442,7 @@ class TestRequest:
 
     async def test_a_missing_production_is_empty(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({}, status_code=404)]
 
@@ -456,7 +458,7 @@ class TestRequest:
     )
     async def test_an_empty_answer_is_empty(
         self, demozoo: tuple[DemozooHandler, DemozooStub], reply: httpx2.Response
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [reply]
 
@@ -489,7 +491,7 @@ class TestRequest:
         self,
         demozoo: tuple[DemozooHandler, DemozooStub],
         reply: httpx2.Response | Exception,
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [reply]
 
@@ -515,7 +517,7 @@ class TestHeartbeat:
         demozoo: tuple[DemozooHandler, DemozooStub],
         reply: httpx2.Response | Exception,
         healthy: bool,
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [reply]
 
@@ -525,7 +527,7 @@ class TestHeartbeat:
         self,
         demozoo: tuple[DemozooHandler, DemozooStub],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         handler, stub = demozoo
         monkeypatch.setattr(demozoo_handler, "DEMOZOO_API_KEY", None)
 
@@ -536,7 +538,7 @@ class TestHeartbeat:
 class TestGetRomById:
     async def test_fetches_the_production(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json(SECOND_REALITY)]
 
@@ -552,7 +554,7 @@ class TestGetRomById:
     )
     async def test_a_missing_production_is_no_match(
         self, demozoo: tuple[DemozooHandler, DemozooStub], reply: httpx2.Response
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [reply]
 
@@ -560,7 +562,7 @@ class TestGetRomById:
 
     async def test_no_id_asks_nothing(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
 
         assert await handler.get_rom_by_id(0) == {"demozoo_id": None}
@@ -570,7 +572,7 @@ class TestGetRomById:
 class TestGetRom:
     async def test_a_stale_tag_falls_back_to_the_title(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [
             _json({}, status_code=404),
@@ -589,7 +591,7 @@ class TestGetRom:
 
     async def test_searches_the_title_on_the_platform(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({"results": [SECOND_REALITY]}), _json(SECOND_REALITY)]
 
@@ -602,7 +604,7 @@ class TestGetRom:
 
     async def test_an_unknown_platform_searches_every_platform(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({"results": []})]
 
@@ -619,7 +621,7 @@ class TestGetRom:
         self,
         demozoo: tuple[DemozooHandler, DemozooStub],
         results: list[dict[str, Any]],
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({"results": results})]
 
@@ -629,7 +631,7 @@ class TestGetRom:
 
     async def test_a_name_that_is_only_tags_asks_no_search(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({}, status_code=404)]
 
@@ -640,7 +642,7 @@ class TestGetRom:
 class TestSearch:
     async def test_a_search_route_that_is_gone_is_unavailable(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({}, status_code=404)]
 
@@ -651,7 +653,7 @@ class TestSearch:
 
     async def test_keeps_rows_with_an_id_up_to_the_limit(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         rows = [{"id": 1}, {"title": "no id"}, "not an object", {"id": 2}, {"id": 3}]
         stub.replies = [_json({"results": rows})]
@@ -660,7 +662,7 @@ class TestSearch:
 
     async def test_results_that_are_not_a_list_are_none(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({"results": {"id": 1}})]
 
@@ -668,7 +670,7 @@ class TestSearch:
 
     async def test_matched_roms_skip_unreadable_rows(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
-    ):
+    ) -> None:
         handler, stub = demozoo
         stub.replies = [_json({"results": [SECOND_REALITY, {"id": "abc"}]})]
 
@@ -681,7 +683,7 @@ class TestSearch:
         self,
         demozoo: tuple[DemozooHandler, DemozooStub],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         handler, stub = demozoo
         assert await handler.get_matched_roms_by_name("", "dos") == []
         monkeypatch.setattr(demozoo_handler, "DEMOZOO_API_KEY", None)
@@ -690,7 +692,7 @@ class TestSearch:
 
 
 class TestProductionRows:
-    def test_skips_rows_that_are_not_objects_or_have_no_name(self):
+    def test_skips_rows_that_are_not_objects_or_have_no_name(self) -> None:
         rom = production_to_rom(
             {
                 "id": 108,
@@ -714,7 +716,7 @@ class TestProductionRows:
         assert meta.get("download_urls") == []
         assert rom.get("url_screenshots") == []
 
-    def test_keeps_three_placings_and_the_first_party_id(self):
+    def test_keeps_three_placings_and_the_first_party_id(self) -> None:
         placings = [
             {
                 "ranking": n,
@@ -733,7 +735,7 @@ class TestProductionRows:
         assert "Assembly / Comp 3 #3" in summary
         assert "Comp 4" not in summary
 
-    def test_reads_the_invitation_and_csdb_link(self):
+    def test_reads_the_invitation_and_csdb_link(self) -> None:
         rom = production_to_rom(
             {
                 "id": 1,
@@ -766,11 +768,11 @@ class TestProductionRows:
         ("https://www.pouet.net/", None),
     ],
 )
-def test_pouet_id_from_url(url: str, pouet_id: int | None):
+def test_pouet_id_from_url(url: str, pouet_id: int | None) -> None:
     assert _pouet_id_from_url(url) == pouet_id
 
 
-def test_format_credit_line_groups_roles_and_caps_names():
+def test_format_credit_line_groups_roles_and_caps_names() -> None:
     rows: list[Mapping[str, object]] = [
         {"name": "Purple Motion", "role": "Music"},
         {"name": "Skaven", "role": "Music"},
@@ -787,7 +789,7 @@ def test_format_credit_line_groups_roles_and_caps_names():
     assert format_credit_line(rows, limit=1) == "Music: Purple Motion"
 
 
-def test_scene_summary_places_the_pouet_score_before_the_links():
+def test_scene_summary_places_the_pouet_score_before_the_links() -> None:
     summary = build_scene_summary(
         types=["Demo"],
         who="Future Crew",
@@ -806,5 +808,5 @@ def test_scene_summary_places_the_pouet_score_before_the_links():
     )
 
 
-def test_splice_pouet_vote_without_a_score_keeps_the_summary():
+def test_splice_pouet_vote_without_a_score_keeps_the_summary() -> None:
     assert splice_pouet_vote("Demo · https://x", None) == "Demo · https://x"

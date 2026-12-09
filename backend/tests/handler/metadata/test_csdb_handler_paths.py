@@ -62,7 +62,9 @@ def _xml(body: str, status_code: int = 200) -> httpx2.Response:
 
 
 class TestRequest:
-    async def test_asks_for_xml_as_romm(self, csdb: tuple[CsdbHandler, CsdbStub]):
+    async def test_asks_for_xml_as_romm(
+        self, csdb: tuple[CsdbHandler, CsdbStub]
+    ) -> None:
         handler, stub = csdb
         stub.replies = [_xml(_release())]
 
@@ -72,7 +74,9 @@ class TestRequest:
         assert request.headers["User-Agent"] == f"RomM/{get_version()}"
         assert request.headers["Accept"].startswith("application/xml")
 
-    async def test_a_missing_release_is_empty(self, csdb: tuple[CsdbHandler, CsdbStub]):
+    async def test_a_missing_release_is_empty(
+        self, csdb: tuple[CsdbHandler, CsdbStub]
+    ) -> None:
         handler, stub = csdb
         stub.replies = [_xml("", status_code=404)]
 
@@ -93,7 +97,7 @@ class TestRequest:
         self,
         csdb: tuple[CsdbHandler, CsdbStub],
         reply: httpx2.Response | Exception,
-    ):
+    ) -> None:
         handler, stub = csdb
         stub.replies = [reply]
 
@@ -119,7 +123,7 @@ class TestHeartbeat:
         csdb: tuple[CsdbHandler, CsdbStub],
         reply: httpx2.Response | Exception,
         healthy: bool,
-    ):
+    ) -> None:
         handler, stub = csdb
         stub.replies = [reply]
 
@@ -127,7 +131,7 @@ class TestHeartbeat:
 
     async def test_disabled_asks_nothing(
         self, csdb: tuple[CsdbHandler, CsdbStub], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, stub = csdb
         monkeypatch.setattr(csdb_handler, "CSDB_API_ENABLED", False)
 
@@ -137,7 +141,9 @@ class TestHeartbeat:
 
 
 class TestGetRom:
-    async def test_fetches_a_release_by_id(self, csdb: tuple[CsdbHandler, CsdbStub]):
+    async def test_fetches_a_release_by_id(
+        self, csdb: tuple[CsdbHandler, CsdbStub]
+    ) -> None:
         handler, stub = csdb
         stub.replies = [_xml(_release())]
 
@@ -152,20 +158,20 @@ class TestGetRom:
 
     async def test_a_tag_that_names_no_release_is_no_match(
         self, csdb: tuple[CsdbHandler, CsdbStub]
-    ):
+    ) -> None:
         handler, stub = csdb
         stub.replies = [_xml("", status_code=404)]
 
         assert await handler.get_rom("Gone (csdb-1).d64", "c64") == {"csdb_id": None}
 
-    async def test_no_id_asks_nothing(self, csdb: tuple[CsdbHandler, CsdbStub]):
+    async def test_no_id_asks_nothing(self, csdb: tuple[CsdbHandler, CsdbStub]) -> None:
         handler, stub = csdb
 
         assert await handler.get_rom_by_id(0) == {"csdb_id": None}
         assert stub.requests == []
 
 
-def test_reads_a_release_nested_deeper_and_its_credits():
+def test_reads_a_release_nested_deeper_and_its_credits() -> None:
     xml = (
         "<CSDbData><Wrapper>"
         + _release(
@@ -190,11 +196,11 @@ def test_reads_a_release_nested_deeper_and_its_credits():
     ]
 
 
-def test_a_release_without_a_numeric_id_is_no_match():
+def test_a_release_without_a_numeric_id_is_no_match() -> None:
     assert production_from_xml(_release("abc")) == {"csdb_id": None}
 
 
-def test_a_year_that_is_not_a_year_has_no_date():
+def test_a_year_that_is_not_a_year_has_no_date() -> None:
     rom = production_from_xml(_release(year="soon"))
 
     assert rom["csdb_id"] == 75330
@@ -211,5 +217,5 @@ def test_a_year_that_is_not_a_year_has_no_date():
         ("", None),
     ],
 )
-def test_csdb_id_from_more_urls(url: str, csdb_id: int | None):
+def test_csdb_id_from_more_urls(url: str, csdb_id: int | None) -> None:
     assert csdb_id_from_url(url) == csdb_id

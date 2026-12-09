@@ -3,6 +3,7 @@ Test suite for SessionMiddleware using JWT-based session management.
 """
 
 import time
+from typing import Any
 
 from joserfc import jwt
 from joserfc.jwk import OctKey
@@ -16,7 +17,7 @@ from starlette.testclient import TestClient
 from handler.auth.middleware.session_middleware import SessionMiddleware
 
 
-def create_test_app(**middleware_kwargs) -> Starlette:
+def create_test_app(**middleware_kwargs: Any) -> Starlette:
     # Test app routes
     async def homepage(request: Request) -> PlainTextResponse:
         """Basic route that sets default session data."""
@@ -316,7 +317,7 @@ class TestSessionMiddleware:
         assert data["session"]["nested"] == special_data["nested"]
 
 
-def test_full_session_lifecycle():
+def test_full_session_lifecycle() -> None:
     """Test the complete lifecycle of a session."""
     app = create_test_app(max_age=3600)
     client = TestClient(app)

@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -159,13 +160,13 @@ class TestRedisSessionMiddleware:
 
 class TestRevokedSessionsCloseTheirSockets:
     @pytest.fixture
-    def close_login_sessions(self, mocker):
+    def close_login_sessions(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(
             redis_session_middleware, "close_login_session_sockets", AsyncMock()
         )
 
     def test_logging_out_closes_that_sessions_sockets(
-        self, close_login_sessions
+        self, close_login_sessions: MockType
     ) -> None:
         client = TestClient(create_test_app())
         session_id = client.post("/login").cookies[SESSION_COOKIE_NAME]
@@ -175,7 +176,7 @@ class TestRevokedSessionsCloseTheirSockets:
         close_login_sessions.assert_awaited_once_with([session_id])
 
     def test_revoking_a_users_sessions_closes_all_their_sockets(
-        self, close_login_sessions
+        self, close_login_sessions: MockType
     ) -> None:
         phone, laptop = TestClient(create_test_app()), TestClient(create_test_app())
         ids = {
@@ -188,7 +189,7 @@ class TestRevokedSessionsCloseTheirSockets:
         assert ids <= set(close_login_sessions.await_args.args[0])
 
     def test_logging_in_over_another_users_session_closes_its_sockets(
-        self, close_login_sessions
+        self, close_login_sessions: MockType
     ) -> None:
         attacker = TestClient(create_test_app())
         planted_id = attacker.post("/login_other").cookies[SESSION_COOKIE_NAME]
@@ -200,7 +201,7 @@ class TestRevokedSessionsCloseTheirSockets:
         close_login_sessions.assert_awaited_once_with([planted_id])
 
     def test_a_cookie_for_a_gone_session_closes_nothing(
-        self, close_login_sessions
+        self, close_login_sessions: MockType
     ) -> None:
         client = TestClient(create_test_app())
         client.cookies.set(SESSION_COOKIE_NAME, "not-a-real-session")

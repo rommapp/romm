@@ -24,12 +24,12 @@ class TestIGDBServiceUnit:
     """Unit tests with mocked dependencies."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> IGDBService:
         """Create an IGDBService instance for testing."""
         return IGDBService(twitch_auth=MagicMock())
 
     @pytest.mark.asyncio
-    async def test_request_acquires_rate_limiter(self, service):
+    async def test_request_acquires_rate_limiter(self, service: IGDBService) -> None:
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
         mock_response.content = json.dumps([{"id": 1}]).encode()
@@ -40,7 +40,7 @@ class TestIGDBServiceUnit:
         acquire_mock = cast(AsyncMock, igdb._rate_limiter.acquire)
         acquire_mock.side_effect = lambda *a, **k: call_order.append("acquire")
 
-        async def record_post(*args, **kwargs):
+        async def record_post(*args: Any, **kwargs: Any) -> MagicMock:
             call_order.append("post")
             return mock_response
 
@@ -97,7 +97,7 @@ class TestAgainstAServer:
 
     async def test_a_timed_out_request_is_retried_once(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [5.0, (200, GAMES)]
 
@@ -106,7 +106,7 @@ class TestAgainstAServer:
 
     async def test_two_timeouts_are_no_result(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [5.0, 5.0]
 
@@ -114,7 +114,7 @@ class TestAgainstAServer:
 
     async def test_a_rejected_token_is_refreshed_and_retried(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, twitch_auth = igdb_server
         fake.replies["games"] = [(401, {}), (200, GAMES)]
 
@@ -126,7 +126,7 @@ class TestAgainstAServer:
         self,
         igdb_server: tuple[ScriptedServer, IGDBService, MagicMock],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [(429, {}), (200, GAMES)]
 
@@ -139,7 +139,7 @@ class TestAgainstAServer:
         igdb_server: tuple[ScriptedServer, IGDBService, MagicMock],
         no_backoff: AsyncMock,
         first: Any,
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [first, DISCONNECT]
 
@@ -151,8 +151,8 @@ class TestAgainstAServer:
 
 class TestRequestsAgainstAServer:
     async def test_platform_discovery_returns_current_logo_without_dates(
-        self, igdb_server
-    ):
+        self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["platforms"] = [
             (
@@ -174,8 +174,8 @@ class TestRequestsAgainstAServer:
 
     @pytest.mark.parametrize("version", [False, True])
     async def test_platform_launch_uses_earliest_regional_year(
-        self, igdb_server, version
-    ):
+        self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock], version: bool
+    ) -> None:
         fake, service, _ = igdb_server
         endpoint = "platform_versions" if version else "platforms"
         dates = {
@@ -235,14 +235,16 @@ class TestRequestsAgainstAServer:
             ],
         ],
     )
-    async def test_missing_platform_dates_stay_unknown(self, igdb_server, data):
+    async def test_missing_platform_dates_stay_unknown(
+        self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock], data
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["platforms"] = [(200, data)]
         assert await service.platform_discovery(4) == {}
 
     async def test_sends_an_apicalypse_query_with_credentials(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [(200, GAMES)]
 
@@ -265,7 +267,7 @@ class TestRequestsAgainstAServer:
 
     async def test_search_uses_the_search_endpoint(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["search"] = [(200, [{"id": 9, "game": {"id": 1}}])]
 
@@ -276,7 +278,7 @@ class TestRequestsAgainstAServer:
 
     async def test_a_second_unauthorized_reply_gives_up(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [(401, {}), (401, {})]
 
@@ -285,7 +287,7 @@ class TestRequestsAgainstAServer:
 
     async def test_a_server_error_is_no_result_without_a_retry(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [(500, {})]
 
@@ -294,7 +296,7 @@ class TestRequestsAgainstAServer:
 
     async def test_a_reply_that_is_not_json_is_no_result(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, _ = igdb_server
         fake.replies["games"] = [(200, b"<html>maintenance</html>")]
 
@@ -302,7 +304,7 @@ class TestRequestsAgainstAServer:
 
     async def test_missing_credentials_are_unavailable(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         fake, service, twitch_auth = igdb_server
         twitch_auth.get_oauth_token.return_value = ""
 
@@ -315,7 +317,7 @@ class TestRequestsAgainstAServer:
 
     async def test_an_unreachable_igdb_is_unavailable(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]
-    ):
+    ) -> None:
         _, _, twitch_auth = igdb_server
         # A bound socket that never listens holds the port and refuses connections.
         with socket.socket() as closed_port:

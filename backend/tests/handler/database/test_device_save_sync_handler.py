@@ -16,7 +16,7 @@ from utils.datetime import to_utc
 
 
 class TestGetSync:
-    def test_get_existing_sync(self, admin_user: User, rom: Rom, save: Save):
+    def test_get_existing_sync(self, admin_user: User, rom: Rom, save: Save) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-dev-1", user_id=admin_user.id)
         )
@@ -27,13 +27,13 @@ class TestGetSync:
         assert result.device_id == device.id
         assert result.save_id == save.id
 
-    def test_get_nonexistent_sync(self, admin_user: User):
+    def test_get_nonexistent_sync(self, admin_user: User) -> None:
         result = db_device_save_sync_handler.get_sync("no-device", 999)
         assert result is None
 
 
 class TestGetSyncsForDeviceAndSaves:
-    def test_returns_matching_syncs(self, admin_user: User, rom: Rom):
+    def test_returns_matching_syncs(self, admin_user: User, rom: Rom) -> None:
         device = db_device_handler.add_device(
             Device(id="bulk-dev-1", user_id=admin_user.id)
         )
@@ -57,7 +57,7 @@ class TestGetSyncsForDeviceAndSaves:
         assert saves[0].id in ids
         assert saves[2].id in ids
 
-    def test_empty_save_ids_returns_empty(self, admin_user: User):
+    def test_empty_save_ids_returns_empty(self, admin_user: User) -> None:
         result = db_device_save_sync_handler.get_syncs_for_device_and_saves(
             "any-dev", []
         )
@@ -67,7 +67,7 @@ class TestGetSyncsForDeviceAndSaves:
 class TestGetSyncsForSaves:
     def test_returns_syncs_across_devices_with_name(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         dev_a = db_device_handler.add_device(
             Device(id="multi-dev-a", user_id=admin_user.id, name="Device A")
         )
@@ -83,7 +83,7 @@ class TestGetSyncsForSaves:
         by_device = {sync.device_id: name for sync, name in result[save.id]}
         assert by_device == {dev_a.id: "Device A", dev_b.id: "Device B"}
 
-    def test_filters_to_requested_saves(self, admin_user: User, rom: Rom):
+    def test_filters_to_requested_saves(self, admin_user: User, rom: Rom) -> None:
         device = db_device_handler.add_device(
             Device(id="multi-dev-c", user_id=admin_user.id, name="Device C")
         )
@@ -105,13 +105,15 @@ class TestGetSyncsForSaves:
 
         assert set(result.keys()) == {saves[0].id, saves[2].id}
 
-    def test_empty_save_ids_returns_empty(self, admin_user: User):
+    def test_empty_save_ids_returns_empty(self, admin_user: User) -> None:
         result = db_device_save_sync_handler.get_syncs_for_saves([])
         assert result == {}
 
 
 class TestOriginDeviceCascade:
-    def test_origin_device_id_nulled_on_device_delete(self, admin_user: User, rom: Rom):
+    def test_origin_device_id_nulled_on_device_delete(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="origin-dev", user_id=admin_user.id, name="Origin")
         )
@@ -133,7 +135,7 @@ class TestOriginDeviceCascade:
 
 
 class TestUpsertSync:
-    def test_creates_new_sync(self, admin_user: User, rom: Rom, save: Save):
+    def test_creates_new_sync(self, admin_user: User, rom: Rom, save: Save) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-1", user_id=admin_user.id)
         )
@@ -144,7 +146,9 @@ class TestUpsertSync:
         assert result.is_untracked is False
         assert result.last_synced_at is not None
 
-    def test_updates_existing_sync(self, admin_user: User, rom: Rom, save: Save):
+    def test_updates_existing_sync(
+        self, admin_user: User, rom: Rom, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-2", user_id=admin_user.id)
         )
@@ -159,7 +163,9 @@ class TestUpsertSync:
         assert result.last_synced_at == later
         assert result.is_untracked is False
 
-    def test_upsert_clears_untracked(self, admin_user: User, rom: Rom, save: Save):
+    def test_upsert_clears_untracked(
+        self, admin_user: User, rom: Rom, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-3", user_id=admin_user.id)
         )
@@ -173,7 +179,9 @@ class TestUpsertSync:
         assert sync is not None
         assert sync.is_untracked is False
 
-    def test_upsert_with_custom_timestamp(self, admin_user: User, rom: Rom, save: Save):
+    def test_upsert_with_custom_timestamp(
+        self, admin_user: User, rom: Rom, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-4", user_id=admin_user.id)
         )
@@ -185,7 +193,7 @@ class TestUpsertSync:
 
     def test_stores_baselines_on_a_new_row(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-5", user_id=admin_user.id)
         )
@@ -205,7 +213,7 @@ class TestUpsertSync:
 
     def test_overwrites_baselines_on_an_existing_row(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-6", user_id=admin_user.id)
         )
@@ -222,7 +230,7 @@ class TestUpsertSync:
 
     def test_omitting_baselines_clears_them(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-7", user_id=admin_user.id)
         )
@@ -241,7 +249,7 @@ class TestUpsertSync:
 
     def test_blank_and_over_long_hashes_store_as_none(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-8", user_id=admin_user.id)
         )
@@ -257,7 +265,7 @@ class TestUpsertSync:
 
     def test_hash_of_exactly_the_column_width_is_kept(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="upsert-dev-9", user_id=admin_user.id)
         )
@@ -271,7 +279,7 @@ class TestUpsertSync:
 
 
 class TestRecordIdenticalContent:
-    def test_records_both_halves(self, admin_user: User, rom: Rom, save: Save):
+    def test_records_both_halves(self, admin_user: User, rom: Rom, save: Save) -> None:
         device = db_device_handler.add_device(
             Device(id="identical-dev-1", user_id=admin_user.id)
         )
@@ -288,7 +296,7 @@ class TestRecordIdenticalContent:
 
     def test_an_already_recorded_boundary_is_not_rewritten(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="identical-dev-2", user_id=admin_user.id)
         )
@@ -309,7 +317,7 @@ class TestRecordIdenticalContent:
 
     def test_an_untracked_save_stays_untracked(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="identical-dev-4", user_id=admin_user.id)
         )
@@ -325,7 +333,7 @@ class TestRecordIdenticalContent:
     @pytest.mark.parametrize("content_hash", [None, "", "0" * 33])
     def test_an_unusable_hash_records_nothing(
         self, admin_user: User, rom: Rom, save: Save, content_hash: str | None
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="identical-dev-3", user_id=admin_user.id)
         )
@@ -338,7 +346,9 @@ class TestRecordIdenticalContent:
 
 
 class TestSetUntracked:
-    def test_set_untracked_on_existing(self, admin_user: User, rom: Rom, save: Save):
+    def test_set_untracked_on_existing(
+        self, admin_user: User, rom: Rom, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-1", user_id=admin_user.id)
         )
@@ -348,7 +358,9 @@ class TestSetUntracked:
         assert result is not None
         assert result.is_untracked is True
 
-    def test_set_tracked_on_existing(self, admin_user: User, rom: Rom, save: Save):
+    def test_set_tracked_on_existing(
+        self, admin_user: User, rom: Rom, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-2", user_id=admin_user.id)
         )
@@ -361,7 +373,7 @@ class TestSetUntracked:
 
     def test_set_untracked_creates_new_record(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-3", user_id=admin_user.id)
         )
@@ -370,7 +382,7 @@ class TestSetUntracked:
         assert result.is_untracked is True
         assert result.device_id == device.id
 
-    def test_set_tracked_nonexistent_returns_none(self, admin_user: User):
+    def test_set_tracked_nonexistent_returns_none(self, admin_user: User) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-4", user_id=admin_user.id)
         )
@@ -379,7 +391,7 @@ class TestSetUntracked:
 
     def test_untracking_clears_the_baseline(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-5", user_id=admin_user.id)
         )
@@ -395,7 +407,7 @@ class TestSetUntracked:
 
     def test_retracking_leaves_the_baseline_empty(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="untrack-dev-6", user_id=admin_user.id)
         )
@@ -414,7 +426,7 @@ class TestSetUntracked:
 
 
 class TestDeleteSyncsForDevice:
-    def test_deletes_all_syncs(self, admin_user: User, rom: Rom):
+    def test_deletes_all_syncs(self, admin_user: User, rom: Rom) -> None:
         device = db_device_handler.add_device(
             Device(id="del-dev-1", user_id=admin_user.id)
         )
@@ -435,5 +447,5 @@ class TestDeleteSyncsForDevice:
         )
         assert len(result) == 0
 
-    def test_delete_nonexistent_device_no_error(self):
+    def test_delete_nonexistent_device_no_error(self) -> None:
         db_device_save_sync_handler.delete_syncs_for_device("nonexistent-device")

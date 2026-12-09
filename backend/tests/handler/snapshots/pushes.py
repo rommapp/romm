@@ -3,6 +3,7 @@
 import hashlib
 import uuid
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import func, select
 from tests.factories import make_platform, make_rom
@@ -83,7 +84,7 @@ def push(
     label: str | None = DEFAULT_CHANNEL_LABEL,
     parts: dict[str, UploadPart] | None = None,
     device_id: str | None = None,
-    **fields,
+    **fields: Any,
 ) -> SnapshotWrite:
     return SnapshotWrite(
         author=user,
@@ -107,7 +108,9 @@ def count(model) -> int:
         return session.scalar(select(func.count()).select_from(model)) or 0
 
 
-async def first_push(user: User, rom: Rom, rom_file: RomFile, **fields) -> WriteResult:
+async def first_push(
+    user: User, rom: Rom, rom_file: RomFile, **fields: Any
+) -> WriteResult:
     return await write_snapshot(
         push(
             user,

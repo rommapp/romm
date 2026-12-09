@@ -1,8 +1,11 @@
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture, MockType
 from tests.auth_helpers import bearer
 
 from handler.auth.base_handler import oauth_handler
@@ -17,7 +20,7 @@ from models.notification import (
 from models.user import User
 
 
-def _add(user: User, minutes_ago: int = 0, **overrides) -> Notification:
+def _add(user: User, minutes_ago: int = 0, **overrides: Any) -> Notification:
     [stored] = db_notification_handler.add_notifications(
         [
             Notification(
@@ -34,14 +37,14 @@ def _add(user: User, minutes_ago: int = 0, **overrides) -> Notification:
 
 
 @pytest.fixture
-def emit(mocker):
+def emit(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(socket_handler, "emit_to_user", AsyncMock())
 
 
 class TestListNotifications:
     def test_lists_only_the_callers_newest_first(
-        self, client, access_token, admin_user, viewer_user
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, viewer_user: User
+    ) -> None:
         older = _add(admin_user, minutes_ago=5)
         newer = _add(admin_user, minutes_ago=1, actor_id=viewer_user.id)
         _add(viewer_user)
@@ -58,7 +61,9 @@ class TestListNotifications:
 
 
 class TestMarkRead:
-    def test_marks_the_given_ids(self, client, access_token, admin_user, emit):
+    def test_marks_the_given_ids(
+        self, client: TestClient, access_token: str, admin_user: User, emit: MockType
+    ) -> None:
         first = _add(admin_user)
         second = _add(admin_user)
 
@@ -79,7 +84,9 @@ class TestMarkRead:
             admin_user.id, "notifications:read", {"ids": [first.id]}
         )
 
-    def test_null_marks_everything(self, client, access_token, admin_user, emit):
+    def test_null_marks_everything(
+        self, client: TestClient, access_token: str, admin_user: User, emit: MockType
+    ) -> None:
         _add(admin_user)
         _add(admin_user)
 
@@ -92,8 +99,13 @@ class TestMarkRead:
         )
 
     def test_leaves_other_users_alone(
-        self, client, access_token, admin_user, viewer_user, emit
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        viewer_user: User,
+        emit: MockType,
+    ) -> None:
         theirs = _add(viewer_user)
 
         client.post(
@@ -107,7 +119,9 @@ class TestMarkRead:
 
 
 class TestDismiss:
-    def test_dismisses_one_for_good(self, client, access_token, admin_user, emit):
+    def test_dismisses_one_for_good(
+        self, client: TestClient, access_token: str, admin_user: User, emit: MockType
+    ) -> None:
         gone = _add(admin_user)
         kept = _add(admin_user)
 
@@ -122,7 +136,9 @@ class TestDismiss:
             admin_user.id, "notifications:dismissed", {"ids": [gone.id]}
         )
 
-    def test_someone_elses_is_not_found(self, client, access_token, viewer_user, emit):
+    def test_someone_elses_is_not_found(
+        self, client: TestClient, access_token: str, viewer_user: User, emit: MockType
+    ) -> None:
         theirs = _add(viewer_user)
 
         response = client.delete(
@@ -134,8 +150,13 @@ class TestDismiss:
         emit.assert_not_awaited()
 
     def test_dismisses_all_of_the_callers(
-        self, client, access_token, admin_user, viewer_user, emit
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        viewer_user: User,
+        emit: MockType,
+    ) -> None:
         _add(admin_user)
         _add(admin_user)
         _add(viewer_user)
@@ -150,7 +171,7 @@ class TestDismiss:
         )
 
 
-def test_an_inbox_keeps_only_the_newest(admin_user):
+def test_an_inbox_keeps_only_the_newest(admin_user: User) -> None:
     oldest = _add(admin_user, minutes_ago=MAX_NOTIFICATIONS_PER_USER + 1)
     for minutes_ago in range(MAX_NOTIFICATIONS_PER_USER, 0, -1):
         _add(admin_user, minutes_ago=minutes_ago)
@@ -163,8 +184,12 @@ def test_an_inbox_keeps_only_the_newest(admin_user):
 
 class TestCreateNotification:
     def test_a_user_notifies_themselves(
-        self, client, viewer_access_token, viewer_user, emit
-    ):
+        self,
+        client: TestClient,
+        viewer_access_token: str,
+        viewer_user: User,
+        emit: MockType,
+    ) -> None:
         response = client.post(
             "/api/notifications",
             json={
@@ -189,8 +214,12 @@ class TestCreateNotification:
         emit.assert_awaited_once()
 
     def test_only_an_admin_notifies_others(
-        self, client, viewer_access_token, admin_user, emit
-    ):
+        self,
+        client: TestClient,
+        viewer_access_token: str,
+        admin_user: User,
+        emit: MockType,
+    ) -> None:
         response = client.post(
             "/api/notifications",
             json={"title": "Hello", "recipients": [admin_user.id]},
@@ -201,8 +230,14 @@ class TestCreateNotification:
         assert db_notification_handler.get_notifications(admin_user.id) == []
 
     def test_an_admin_notifies_everyone_as_the_sender(
-        self, client, access_token, admin_user, viewer_user, editor_user, emit
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        viewer_user: User,
+        editor_user: User,
+        emit: MockType,
+    ) -> None:
         response = client.post(
             "/api/notifications",
             json={
@@ -221,8 +256,13 @@ class TestCreateNotification:
         assert to_self.actor_id is None
 
     def test_an_admin_notifies_only_the_admins(
-        self, client, access_token, admin_user, viewer_user, emit
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        viewer_user: User,
+        emit: MockType,
+    ) -> None:
         client.post(
             "/api/notifications",
             json={"title": "Disk almost full", "recipients": "admins"},
@@ -233,8 +273,8 @@ class TestCreateNotification:
         assert db_notification_handler.get_notifications(viewer_user.id) == []
 
     def test_an_unknown_recipient_is_not_found(
-        self, client, access_token, viewer_user, emit
-    ):
+        self, client: TestClient, access_token: str, viewer_user: User, emit: MockType
+    ) -> None:
         response = client.post(
             "/api/notifications",
             json={"title": "Hello", "recipients": [viewer_user.id, 999_999]},
@@ -259,8 +299,13 @@ class TestCreateNotification:
         ],
     )
     def test_rejects_what_a_client_may_not_send(
-        self, client, access_token, admin_user, field, emit
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        field,
+        emit: MockType,
+    ) -> None:
         response = client.post(
             "/api/notifications",
             json={"title": "Hello", **field},
@@ -272,8 +317,8 @@ class TestCreateNotification:
 
 
 def test_an_admin_token_without_users_write_notifies_only_itself(
-    client, admin_user, viewer_user, emit
-):
+    client: TestClient, admin_user: User, viewer_user: User, emit: MockType
+) -> None:
     token = oauth_handler.create_access_token(
         data={
             "sub": admin_user.username,

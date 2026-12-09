@@ -48,7 +48,7 @@ def _ms(year: int, month: int, day: int) -> int:
     return int(datetime(year, month, day, tzinfo=timezone.utc).timestamp() * 1000)
 
 
-def test_covers_every_year_below_the_bound():
+def test_covers_every_year_below_the_bound() -> None:
     ranges = day_of_year_ranges(9, 8, before_year=2026)
 
     assert len(ranges) == 2026 - EARLIEST_RELEASE_YEAR
@@ -56,21 +56,21 @@ def test_covers_every_year_below_the_bound():
     assert (_ms(2025, 9, 8), _ms(2025, 9, 9)) in ranges
 
 
-def test_each_range_spans_exactly_one_day():
+def test_each_range_spans_exactly_one_day() -> None:
     assert all(
         end - start == MS_PER_DAY
         for start, end in day_of_year_ranges(9, 8, before_year=2026)
     )
 
 
-def test_ranges_are_sorted_ascending():
+def test_ranges_are_sorted_ascending() -> None:
     """Emitted in key order so the index range scan needs no sort on top of it."""
     ranges = day_of_year_ranges(2, 28, before_year=2026)
 
     assert ranges == sorted(ranges)
 
 
-def test_the_bound_year_is_excluded():
+def test_the_bound_year_is_excluded() -> None:
     """An anniversary is at least a year old, so the current year is never in the union."""
     ranges = day_of_year_ranges(9, 8, before_year=2026)
 
@@ -78,7 +78,7 @@ def test_the_bound_year_is_excluded():
     assert max(end for _, end in ranges) == _ms(2025, 9, 9)
 
 
-def test_releases_before_the_epoch_get_negative_ranges():
+def test_releases_before_the_epoch_get_negative_ranges() -> None:
     """Video games predate 1970, and providers report those releases as negative epochs."""
     start, end = day_of_year_ranges(9, 8, before_year=2026)[0]
 
@@ -86,7 +86,7 @@ def test_releases_before_the_epoch_get_negative_ranges():
     assert end < 0
 
 
-def test_the_year_boundary_does_not_bleed():
+def test_the_year_boundary_does_not_bleed() -> None:
     """31 December's ranges must stop before 1 January, and vice versa."""
     dec = dict(day_of_year_ranges(12, 31, before_year=2026))
     jan = dict(day_of_year_ranges(1, 1, before_year=2026))
@@ -96,7 +96,7 @@ def test_the_year_boundary_does_not_bleed():
     assert not set(dec) & set(jan)
 
 
-def test_29_february_only_matches_leap_years():
+def test_29_february_only_matches_leap_years() -> None:
     starts = {start for start, _ in day_of_year_ranges(2, 29, before_year=2026)}
 
     assert _ms(2024, 2, 29) in starts
@@ -105,29 +105,29 @@ def test_29_february_only_matches_leap_years():
 
 
 @pytest.mark.parametrize(("month", "day"), [(2, 30), (4, 31), (6, 31)])
-def test_a_day_no_year_has_yields_no_ranges(month: int, day: int):
+def test_a_day_no_year_has_yields_no_ranges(month: int, day: int) -> None:
     assert day_of_year_ranges(month, day, before_year=2026) == []
 
 
 class TestReleaseDayRanges:
     """The union the filter hands to the index, over one or more days."""
 
-    def test_covers_the_union_of_the_days(self):
+    def test_covers_the_union_of_the_days(self) -> None:
         ranges = release_day_ranges([(2, 29), (2, 28)], before_year=2026)
 
         assert set(ranges) == set(day_of_year_ranges(2, 28, before_year=2026)) | set(
             day_of_year_ranges(2, 29, before_year=2026)
         )
 
-    def test_a_single_day_matches_the_underlying_ranges(self):
+    def test_a_single_day_matches_the_underlying_ranges(self) -> None:
         assert release_day_ranges([(9, 8)], before_year=2026) == day_of_year_ranges(
             9, 8, before_year=2026
         )
 
-    def test_no_days_yields_no_ranges(self):
+    def test_no_days_yields_no_ranges(self) -> None:
         assert release_day_ranges([], before_year=2026) == []
 
-    def test_an_unbounded_caller_still_gets_a_finite_union(self):
+    def test_an_unbounded_caller_still_gets_a_finite_union(self) -> None:
         """`epoch_ms_in_ranges` cannot express "any year", so the bound is capped."""
         ranges = release_day_ranges([(9, 8)])
 
@@ -139,10 +139,10 @@ class TestYearRangeMs:
     """The half-open range the release year filter compares against."""
 
     @pytest.mark.parametrize("year", [1969, 1970, 2000, 2024])
-    def test_spans_the_utc_year(self, year: int):
+    def test_spans_the_utc_year(self, year: int) -> None:
         assert year_range_ms(year) == (_ms(year, 1, 1), _ms(year + 1, 1, 1))
 
-    def test_the_last_year_date_can_hold_is_a_full_year(self):
+    def test_the_last_year_date_can_hold_is_a_full_year(self) -> None:
         start, end = year_range_ms(9999)
 
         assert start == _ms(9999, 1, 1)
@@ -152,7 +152,7 @@ class TestYearRangeMs:
 class _DriverError(Exception):
     """A driver exception spelling the code in `errno`, as mariadbconnector does."""
 
-    def __init__(self, errno: int):
+    def __init__(self, errno: int) -> None:
         # Not in `args`, so only the attribute can be satisfying the assertions.
         super().__init__("denied")
         self.errno = errno
@@ -168,34 +168,34 @@ def _skip_unless_mysql(conn: sa.Connection) -> None:
 
 
 class TestBinlogTriggerGuard:
-    def test_reads_the_code_through_the_sqlalchemy_wrapper(self):
+    def test_reads_the_code_through_the_sqlalchemy_wrapper(self) -> None:
         assert is_binlog_trigger_privilege_error(
             _denial(_DriverError(BINLOG_TRIGGER_DDL_ERRNO))
         )
 
-    def test_falls_back_to_the_first_exception_argument(self):
+    def test_falls_back_to_the_first_exception_argument(self) -> None:
         """mysqlconnector spells the code in `args` instead."""
         assert is_binlog_trigger_privilege_error(
             _denial(Exception(BINLOG_TRIGGER_DDL_ERRNO, "denied"))
         )
 
-    def test_leaves_every_other_database_error_alone(self):
+    def test_leaves_every_other_database_error_alone(self) -> None:
         assert not is_binlog_trigger_privilege_error(_denial(_DriverError(1045)))
 
-    def test_an_exception_without_a_code_is_not_a_denial(self):
+    def test_an_exception_without_a_code_is_not_a_denial(self) -> None:
         assert not is_binlog_trigger_privilege_error(RuntimeError("boom"))
 
-    def test_the_probe_cannot_name_a_trigger_the_schema_already_holds(self):
+    def test_the_probe_cannot_name_a_trigger_the_schema_already_holds(self) -> None:
         """Trigger names are schema-wide, so a fixed one would be a real drop."""
         assert probe_trigger_name() != probe_trigger_name()
 
-    def test_a_server_that_allows_triggers_is_not_blocked(self):
+    def test_a_server_that_allows_triggers_is_not_blocked(self) -> None:
         with sync_engine.connect() as conn:
             _skip_unless_mysql(conn)
 
             assert not trigger_ddl_is_blocked(conn)
 
-    def test_a_denied_probe_leaves_the_connection_usable(self):
+    def test_a_denied_probe_leaves_the_connection_usable(self) -> None:
         """The probe runs before the migrations, so it must not poison the session."""
         with sync_engine.connect() as conn:
             _skip_unless_mysql(conn)
@@ -211,21 +211,21 @@ class TestRevisionCommandGate:
     """`command` is alembic's per-command `fn` name, not the CLI subcommand."""
 
     @pytest.mark.parametrize("command", ["do_stamp", "display_version"])
-    def test_a_command_that_emits_no_ddl_skips_the_probe(self, command: str):
+    def test_a_command_that_emits_no_ddl_skips_the_probe(self, command: str) -> None:
         """Blocking `stamp` would take away the operator's own way out."""
         assert not alembic_command_runs_revisions(command, pending=True)
 
-    def test_an_upgrade_with_nothing_left_to_apply_skips_the_probe(self):
+    def test_an_upgrade_with_nothing_left_to_apply_skips_the_probe(self) -> None:
         assert not alembic_command_runs_revisions("upgrade", pending=False)
 
-    def test_an_upgrade_with_pending_revisions_probes(self):
+    def test_an_upgrade_with_pending_revisions_probes(self) -> None:
         assert alembic_command_runs_revisions("upgrade", pending=True)
 
-    def test_a_downgrade_probes_even_at_head(self):
+    def test_a_downgrade_probes_even_at_head(self) -> None:
         """`pending` is False at head, yet a downgrade still runs DROP TRIGGER."""
         assert alembic_command_runs_revisions("downgrade", pending=False)
 
-    def test_alembic_still_names_the_closure_this_gate_matches(self):
+    def test_alembic_still_names_the_closure_this_gate_matches(self) -> None:
         """A rename upstream would turn the pre-flight off without a word."""
         assert "def upgrade(rev, context)" in inspect.getsource(alembic.command.upgrade)
 
@@ -242,20 +242,20 @@ class TestUnsupportedServerVersion:
             _dialect(MariaDBDialect(), MIN_MARIADB_VERSION),
             _dialect(MariaDBDialect(), (11, 8, 2)),
             _dialect(mysql.dialect(), MIN_MYSQL_VERSION),
-            _dialect(postgresql.dialect(), (9, 6)),
+            _dialect(postgresql.dialect(), (9, 6)),  # type: ignore[no-untyped-call]
         ],
     )
-    def test_a_supported_server_passes(self, dialect: sa.Dialect):
+    def test_a_supported_server_passes(self, dialect: sa.Dialect) -> None:
         assert unsupported_server_version(dialect) is None
 
-    def test_an_old_mariadb_is_named_with_its_version(self):
+    def test_an_old_mariadb_is_named_with_its_version(self) -> None:
         message = unsupported_server_version(_dialect(MariaDBDialect(), (10, 6, 21)))
 
         assert message is not None
         assert "MariaDB 10.11 or newer" in message
         assert "runs 10.6.21" in message
 
-    def test_mariadb_behind_the_mysql_driver_gets_the_mariadb_minimum(self):
+    def test_mariadb_behind_the_mysql_driver_gets_the_mariadb_minimum(self) -> None:
         dialect = mysql.dialect()
         dialect.is_mariadb = True
 
@@ -264,13 +264,13 @@ class TestUnsupportedServerVersion:
         assert message is not None
         assert "MariaDB 10.11" in message
 
-    def test_mysql_without_json_overlaps_is_refused(self):
+    def test_mysql_without_json_overlaps_is_refused(self) -> None:
         message = unsupported_server_version(_dialect(mysql.dialect(), (8, 0, 16)))
 
         assert message is not None
         assert "MySQL 8.0.17 or newer" in message
 
-    def test_the_running_test_server_is_supported(self):
+    def test_the_running_test_server_is_supported(self) -> None:
         with sync_engine.connect() as conn:
             assert unsupported_server_version(conn.dialect) is None
 
@@ -312,7 +312,7 @@ def test_get_db_url_exits_on_a_bad_environment(name: str, value: str) -> None:
     [
         (mysql.dialect(), True),
         (MariaDBDialect(), False),
-        (postgresql.dialect(), False),
+        (postgresql.dialect(), False),  # type: ignore[no-untyped-call]
     ],
 )
 def test_is_mysql_server(dialect: sa.Dialect, expected: bool) -> None:

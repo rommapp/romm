@@ -10,6 +10,8 @@ from unittest import mock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.factories import make_device_token, make_save
 
 from endpoints.play_sessions import MAX_BATCH_SIZE
@@ -33,8 +35,8 @@ from utils.validation import MAX_ROM_IDS_PER_QUERY
 
 class TestSyncNegotiate:
     def test_negotiate_new_client_save(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         """Client has a save the server doesn't -> upload."""
         device = db_device_handler.add_device(
             Device(id="neg-dev-1", user_id=admin_user.id, sync_enabled=True)
@@ -68,13 +70,13 @@ class TestSyncNegotiate:
     )
     def test_negotiate_a_slot_the_owner_deleted(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         admin_user: User,
         rom: Rom,
         content_hash: str,
         expected_action: str,
-    ):
+    ) -> None:
         """Server emptied the slot: only the bytes it lost are dropped."""
         device = db_device_handler.add_device(
             Device(
@@ -110,8 +112,8 @@ class TestSyncNegotiate:
         assert data["operations"][0]["action"] == expected_action
 
     def test_negotiate_a_deleted_slot_matches_its_exact_name(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         """Slots differing only in case keep their own deletion records."""
         device = db_device_handler.add_device(
             Device(id="neg-dev-deleted-case", user_id=admin_user.id, sync_enabled=True)
@@ -143,8 +145,8 @@ class TestSyncNegotiate:
         assert data["operations"][0]["action"] == "delete"
 
     def test_negotiate_server_has_save_client_doesnt(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         """Server has a save the client doesn't mention -> download."""
         device = db_device_handler.add_device(
             Device(id="neg-dev-2", user_id=admin_user.id, sync_enabled=True)
@@ -164,8 +166,13 @@ class TestSyncNegotiate:
         assert data["total_download"] >= 1
 
     def test_negotiate_identical_hashes(
-        self, client, access_token: str, admin_user: User, rom: Rom, save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        save: Save,
+    ) -> None:
         """Matching hash -> no_op."""
         device = db_device_handler.add_device(
             Device(id="neg-dev-3", user_id=admin_user.id, sync_enabled=True)
@@ -194,7 +201,9 @@ class TestSyncNegotiate:
         # Fixture save has no content_hash; hash-match no_op is covered by test_negotiate_matches_untagged_client_to_tagged_server_saves
         assert "session_id" in data
 
-    def test_negotiate_device_not_found(self, client, access_token: str):
+    def test_negotiate_device_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             "/api/sync/negotiate",
             json={"device_id": "nonexistent", "saves": []},
@@ -202,7 +211,9 @@ class TestSyncNegotiate:
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_negotiate_sync_disabled(self, client, access_token: str, admin_user: User):
+    def test_negotiate_sync_disabled(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-dev-disabled", user_id=admin_user.id, sync_enabled=False)
         )
@@ -215,8 +226,8 @@ class TestSyncNegotiate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_negotiate_creates_session(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-dev-session", user_id=admin_user.id, sync_enabled=True)
         )
@@ -238,13 +249,13 @@ class TestNegotiateRomIdsScope:
 
     def test_scope_omits_downloads_for_uninstalled_roms(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         admin_user: User,
         rom: Rom,
         save: Save,
         second_save: Save,
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-scope-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -262,12 +273,12 @@ class TestNegotiateRomIdsScope:
 
     def test_without_scope_all_saves_are_offered(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         admin_user: User,
         save: Save,
         second_save: Save,
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-noscope-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -283,8 +294,13 @@ class TestNegotiateRomIdsScope:
         assert {save.id, second_save.id} <= set(save_ids)
 
     def test_client_save_outside_scope_is_still_paired(
-        self, client, access_token: str, admin_user: User, rom: Rom, save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        save: Save,
+    ) -> None:
         """A ROM missing from `rom_ids` but present in `saves` must not be
         misread as an upload just because the scope omitted it."""
         device = db_device_handler.add_device(
@@ -315,8 +331,8 @@ class TestNegotiateRomIdsScope:
         assert [op["save_id"] for op in data["operations"]] == [save.id]
 
     def test_empty_scope_offers_no_downloads(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-empty-scope-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -331,8 +347,8 @@ class TestNegotiateRomIdsScope:
         assert response.json()["operations"] == []
 
     def test_scope_does_not_delete_saves_outside_it(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         """The scope is read-only: an omitted ROM keeps its saves."""
         device = db_device_handler.add_device(
             Device(
@@ -349,8 +365,8 @@ class TestNegotiateRomIdsScope:
         assert db_save_handler.get_save(user_id=admin_user.id, id=save.id) is not None
 
     def test_rejects_non_positive_ids(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-badid-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -364,8 +380,8 @@ class TestNegotiateRomIdsScope:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_rejects_scope_over_the_limit(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-toomany-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -386,7 +402,7 @@ class TestNegotiateRomIdsScope:
 class TestConcurrentNegotiations:
     """A session belongs to a launch, and a device can have two games open."""
 
-    def _negotiate(self, client, access_token: str, device_id: str) -> int:
+    def _negotiate(self, client: TestClient, access_token: str, device_id: str) -> int:
         response = client.post(
             "/api/sync/negotiate",
             json={"device_id": device_id, "saves": []},
@@ -396,8 +412,8 @@ class TestConcurrentNegotiations:
         return int(response.json()["session_id"])
 
     def test_a_second_negotiation_leaves_the_first_session_open(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="concurrent-dev-1", user_id=admin_user.id)
         )
@@ -411,8 +427,8 @@ class TestConcurrentNegotiations:
         assert still_open.status == SyncSessionStatus.IN_PROGRESS
 
     def test_the_first_launch_can_still_complete_its_own_session(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         # The push after an exit takes seconds, and pressing Play again inside
         # them used to cancel the session it was about to close.
         device = db_device_handler.add_device(
@@ -434,7 +450,9 @@ class TestConcurrentNegotiations:
 
 
 class TestSyncSessions:
-    def test_complete_session(self, client, access_token: str, admin_user: User):
+    def test_complete_session(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="session-dev-1", user_id=admin_user.id)
         )
@@ -455,7 +473,9 @@ class TestSyncSessions:
         assert data["session"]["operations_failed"] == 1
         assert data["play_session_ingest"] is None
 
-    def test_complete_session_not_found(self, client, access_token: str):
+    def test_complete_session_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             "/api/sync/sessions/99999/complete",
             json={"operations_completed": 0, "operations_failed": 0},
@@ -464,8 +484,8 @@ class TestSyncSessions:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_complete_already_completed_session(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="session-dev-completed", user_id=admin_user.id)
         )
@@ -482,8 +502,8 @@ class TestSyncSessions:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_complete_a_session_the_cleanup_gave_up_on(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         # A game open past the cutoff, or a client asleep and back again: the
         # counts it returns with are the record, not the cleanup's guess.
         device = db_device_handler.add_device(
@@ -506,7 +526,9 @@ class TestSyncSessions:
         assert response.json()["session"]["status"] == "COMPLETED"
         assert response.json()["session"]["operations_completed"] == 2
 
-    def test_list_sessions(self, client, access_token: str, admin_user: User):
+    def test_list_sessions(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="session-dev-list", user_id=admin_user.id)
         )
@@ -527,8 +549,8 @@ class TestSyncSessions:
         assert len(data) == 2
 
     def test_list_sessions_filter_by_device(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         dev_a = db_device_handler.add_device(
             Device(id="session-dev-a", user_id=admin_user.id)
         )
@@ -552,7 +574,9 @@ class TestSyncSessions:
         assert len(data) == 1
         assert data[0]["device_id"] == dev_a.id
 
-    def test_list_sessions_paginates(self, client, access_token: str, admin_user: User):
+    def test_list_sessions_paginates(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="session-dev-page", user_id=admin_user.id)
         )
@@ -576,8 +600,8 @@ class TestSyncSessions:
         "params", [{"limit": 0}, {"limit": 10_001}, {"offset": -1}]
     )
     def test_list_sessions_rejects_invalid_paging(
-        self, client, access_token: str, params: dict[str, int]
-    ):
+        self, client: TestClient, access_token: str, params: dict[str, int]
+    ) -> None:
         response = client.get(
             "/api/sync/sessions",
             params=params,
@@ -585,7 +609,9 @@ class TestSyncSessions:
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_get_session(self, client, access_token: str, admin_user: User):
+    def test_get_session(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="session-dev-get", user_id=admin_user.id)
         )
@@ -603,7 +629,7 @@ class TestSyncSessions:
         assert data["id"] == sync_session.id
         assert data["device_id"] == device.id
 
-    def test_get_session_not_found(self, client, access_token: str):
+    def test_get_session_not_found(self, client: TestClient, access_token: str) -> None:
         response = client.get(
             "/api/sync/sessions/99999",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -613,8 +639,8 @@ class TestSyncSessions:
 
 class TestSyncUserIsolation:
     def test_cannot_negotiate_with_other_users_device(
-        self, client, editor_access_token: str, admin_user: User
-    ):
+        self, client: TestClient, editor_access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="admin-sync-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -627,8 +653,8 @@ class TestSyncUserIsolation:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_cannot_complete_other_users_session(
-        self, client, editor_access_token: str, admin_user: User
-    ):
+        self, client: TestClient, editor_access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="admin-session-dev", user_id=admin_user.id)
         )
@@ -645,12 +671,12 @@ class TestSyncUserIsolation:
 
     def test_sessions_only_return_own(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         admin_user: User,
         editor_user: User,
-    ):
+    ) -> None:
         admin_dev = db_device_handler.add_device(
             Device(id="admin-iso-dev", user_id=admin_user.id)
         )
@@ -703,7 +729,9 @@ class TestSyncDeviceTokenBinding:
         )
         return {"Authorization": f"Bearer {raw_token}"}
 
-    def test_negotiates_for_its_own_device(self, client, bound_headers):
+    def test_negotiates_for_its_own_device(
+        self, client: TestClient, bound_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/sync/negotiate", json={"saves": []}, headers=bound_headers
         )
@@ -711,8 +739,8 @@ class TestSyncDeviceTokenBinding:
         assert response.status_code == status.HTTP_200_OK
 
     def test_cannot_negotiate_as_another_device(
-        self, client, bound_headers, other_device: Device
-    ):
+        self, client: TestClient, bound_headers: dict[str, str], other_device: Device
+    ) -> None:
         response = client.post(
             "/api/sync/negotiate",
             json={"device_id": other_device.id, "saves": []},
@@ -722,8 +750,12 @@ class TestSyncDeviceTokenBinding:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_cannot_complete_another_devices_session(
-        self, client, bound_headers, admin_user: User, other_device: Device
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        admin_user: User,
+        other_device: Device,
+    ) -> None:
         sync_session = db_sync_session_handler.create_session(
             device_id=other_device.id, user_id=admin_user.id
         )
@@ -737,8 +769,12 @@ class TestSyncDeviceTokenBinding:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_cannot_read_another_devices_sessions(
-        self, client, bound_headers, admin_user: User, other_device: Device
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        admin_user: User,
+        other_device: Device,
+    ) -> None:
         sync_session = db_sync_session_handler.create_session(
             device_id=other_device.id, user_id=admin_user.id
         )
@@ -754,8 +790,8 @@ class TestSyncDeviceTokenBinding:
         assert by_device.status_code == status.HTTP_404_NOT_FOUND
 
     def test_cannot_trigger_another_devices_push_pull(
-        self, client, bound_headers, other_device: Device
-    ):
+        self, client: TestClient, bound_headers: dict[str, str], other_device: Device
+    ) -> None:
         with mock.patch("endpoints.sync.high_prio_queue") as mock_queue:
             response = client.post(
                 f"/api/sync/devices/{other_device.id}/push-pull",
@@ -767,7 +803,9 @@ class TestSyncDeviceTokenBinding:
 
 
 class TestPushPullTrigger:
-    def test_trigger_push_pull(self, client, access_token: str, admin_user: User):
+    def test_trigger_push_pull(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-1",
@@ -790,8 +828,8 @@ class TestPushPullTrigger:
         mock_queue.enqueue.assert_called_once()
 
     def test_trigger_push_pull_wrong_mode(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-wrong-mode",
@@ -808,8 +846,8 @@ class TestPushPullTrigger:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_trigger_push_pull_sync_disabled(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-disabled",
@@ -825,7 +863,9 @@ class TestPushPullTrigger:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_trigger_push_pull_device_not_found(self, client, access_token: str):
+    def test_trigger_push_pull_device_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             "/api/sync/devices/nonexistent/push-pull",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -833,8 +873,8 @@ class TestPushPullTrigger:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_trigger_push_pull_passes_session_id(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-sid",
@@ -855,7 +895,7 @@ class TestPushPullTrigger:
         assert "session_id" in call_kwargs.kwargs
 
 
-def _negotiate(client, access_token, device_id, saves):
+def _negotiate(client: TestClient, access_token: str, device_id, saves):
     resp = client.post(
         "/api/sync/negotiate",
         json={"device_id": device_id, "saves": saves},
@@ -897,7 +937,7 @@ class TestNegotiateRemovedVersions:
             "file_size_bytes": 100,
         }
 
-    def _delete(self, client, access_token: str, save: Save) -> None:
+    def _delete(self, client: TestClient, access_token: str, save: Save) -> None:
         response = client.post(
             "/api/saves/delete",
             json={"saves": [save.id]},
@@ -906,8 +946,8 @@ class TestNegotiateRemovedVersions:
         assert response.status_code == status.HTTP_200_OK
 
     def test_a_rolled_back_version_is_replaced_by_the_current_one(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-rollback", user_id=admin_user.id, sync_enabled=True)
         )
@@ -927,8 +967,8 @@ class TestNegotiateRemovedVersions:
         assert op["save_id"] == older.id
 
     def test_a_pruned_version_is_deleted_once_the_slot_is(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-pruned", user_id=admin_user.id, sync_enabled=True)
         )
@@ -946,8 +986,8 @@ class TestNegotiateRemovedVersions:
         assert data["operations"][0]["action"] == "delete"
 
     def test_an_overwritten_version_is_deleted_once_the_slot_is(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-overwritten", user_id=admin_user.id, sync_enabled=True)
         )
@@ -960,8 +1000,8 @@ class TestNegotiateRemovedVersions:
         assert data["operations"][0]["action"] == "delete"
 
     def test_a_copy_written_after_the_removal_is_offered_as_new(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-rewritten", user_id=admin_user.id, sync_enabled=True)
         )
@@ -977,8 +1017,8 @@ class TestNegotiateRemovedVersions:
         assert data["operations"][0]["action"] == "upload"
 
     def test_a_copy_written_after_a_rollback_is_not_replaced(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-progress", user_id=admin_user.id, sync_enabled=True)
         )
@@ -996,8 +1036,8 @@ class TestNegotiateRemovedVersions:
         assert data["operations"][0]["action"] == "upload"
 
     def test_the_current_version_matches_even_after_it_was_once_removed(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="removed-refilled", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1016,8 +1056,8 @@ class TestNegotiateRemovedVersions:
 
 class TestNegotiateAdvanced:
     def test_negotiate_untracked_save_returns_noop(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-untrack-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1049,8 +1089,8 @@ class TestNegotiateAdvanced:
         assert len(noop_ops) >= 1
 
     def test_negotiate_server_save_not_mentioned_by_client(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-miss-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1068,8 +1108,12 @@ class TestNegotiateAdvanced:
         assert any(op["save_id"] == save.id for op in download_ops)
 
     def test_negotiate_excludes_archival_null_slot_saves(
-        self, client, access_token: str, admin_user: User, archival_save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        archival_save: Save,
+    ) -> None:
         """Null-slot saves (web-UI / archival uploads) must not appear in
         negotiate plans.
 
@@ -1098,8 +1142,8 @@ class TestNegotiateAdvanced:
         )
 
     def test_negotiate_deleted_by_client_skipped(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-del-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1121,8 +1165,8 @@ class TestNegotiateAdvanced:
         assert len(ops_for_save) == 0
 
     def test_negotiate_restores_a_synced_save_the_client_lost(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="neg-restore-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1145,8 +1189,13 @@ class TestNegotiateAdvanced:
         assert [op["action"] for op in ops_for_save] == ["download"]
 
     def test_negotiate_scopes_server_saves_to_the_listed_emulators(
-        self, client, access_token: str, admin_user: User, rom: Rom, platform
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        platform: Platform,
+    ) -> None:
         db_device_handler.add_device(
             Device(id="neg-emu-dev", user_id=admin_user.id, sync_enabled=True)
         )
@@ -1201,8 +1250,13 @@ class TestNegotiateAdvanced:
         assert browser.id in {op.get("save_id") for op in operations}
 
     def test_negotiate_matches_untagged_client_to_tagged_server_saves(
-        self, client, access_token: str, admin_user: User, rom: Rom, platform
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        platform: Platform,
+    ) -> None:
         """Spec datetime-tags every slot upload, so a slot accrues many tagged rows and the client reports the untagged canonical name. Pairing must be by (rom_id, slot) on the newest row, else every negotiate yields upload+download forever."""
         device = db_device_handler.add_device(
             Device(id="neg-tagged-dev", user_id=admin_user.id, sync_enabled=True)
@@ -1246,11 +1300,20 @@ class TestNegotiateAdvanced:
         assert rom_ops[0]["action"] == "no_op"
 
     def _upload_autosave(
-        self, client, access_token, rom, *, filename, content_hash, device_id
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        *,
+        filename,
+        content_hash,
+        device_id,
+    ) -> Response:
         """Upload through the real add_save so apply_datetime_tag runs; scan_save is mocked to echo the server-computed (tagged) file_name, never a hand-authored one."""
 
-        def make_scanned(*, file_name, user, platform_fs_slug, rom_id, emulator):
+        def make_scanned(
+            *, file_name, user, platform_fs_slug, rom_id, emulator
+        ) -> Save:
             return Save(
                 file_name=file_name,
                 file_name_no_tags=file_name.split(" [")[0],
@@ -1289,7 +1352,7 @@ class TestNegotiateAdvanced:
             )
 
     @staticmethod
-    def _autosave_entry(rom, content_hash):
+    def _autosave_entry(rom: Rom, content_hash) -> dict[str, Any]:
         return {
             "rom_id": rom.id,
             "file_name": "pokemon_violet.zip",
@@ -1300,8 +1363,13 @@ class TestNegotiateAdvanced:
         }
 
     def test_save_upload_then_negotiate_converges(
-        self, client, access_token: str, admin_user: User, rom: Rom, platform
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        platform: Platform,
+    ) -> None:
         """Full round-trip: upload tags the filename (real add_save), then the client reports its untagged canonical name. Must converge to no_op, not re-upload. This is the regression that hand-fed-filename mocks missed."""
         device = db_device_handler.add_device(
             Device(id="conv-rt-dev", user_id=admin_user.id, sync_enabled=True)
@@ -1329,8 +1397,13 @@ class TestNegotiateAdvanced:
         assert rom_ops[0]["action"] == "no_op"
 
     def test_three_device_sync_converges(
-        self, client, access_token: str, admin_user: User, rom: Rom, platform
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        platform: Platform,
+    ) -> None:
         """A uploads; B and C each download exactly once then converge to no_op. The pre-fix tagged-filename keying made every device upload+download forever -- this is the 3-device scenario done with faithful (untagged client / tagged server) names."""
         device_a = db_device_handler.add_device(
             Device(id="conv-a", user_id=admin_user.id, sync_enabled=True)
@@ -1373,8 +1446,8 @@ class TestNegotiateAdvanced:
             assert second["total_download"] == 0
 
     def test_complete_failed_session_rejected(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sess-failed-dev", user_id=admin_user.id)
         )
@@ -1391,8 +1464,8 @@ class TestNegotiateAdvanced:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_complete_cancelled_session_rejected(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sess-cancel-dev", user_id=admin_user.id)
         )
@@ -1413,7 +1486,9 @@ class TestNegotiateAdvanced:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def _play_session(rom_id=None, start_offset_hours=-1, duration_minutes=30):
+def _play_session(
+    rom_id=None, start_offset_hours=-1, duration_minutes=30
+) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     start = now + timedelta(hours=start_offset_hours)
     end = start + timedelta(minutes=duration_minutes)
@@ -1427,8 +1502,8 @@ def _play_session(rom_id=None, start_offset_hours=-1, duration_minutes=30):
 
 class TestSyncCompleteWithPlaySessions:
     def test_complete_with_play_sessions(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-ps-dev-1", user_id=admin_user.id)
         )
@@ -1457,8 +1532,8 @@ class TestSyncCompleteWithPlaySessions:
         assert data["play_session_ingest"]["skipped_count"] == 0
 
     def test_play_sessions_use_device_from_sync_session(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-ps-dev-3", user_id=admin_user.id)
         )
@@ -1485,8 +1560,8 @@ class TestSyncCompleteWithPlaySessions:
         assert sessions[0].device_id == device.id
 
     def test_play_sessions_need_roms_user_write(
-        self, client, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-ps-dev-scope", user_id=admin_user.id)
         )
@@ -1514,8 +1589,8 @@ class TestSyncCompleteWithPlaySessions:
         assert unchanged.status == SyncSessionStatus.PENDING
 
     def test_play_sessions_batch_size_is_capped(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-ps-dev-cap", user_id=admin_user.id)
         )
@@ -1540,8 +1615,8 @@ class TestSyncCompleteWithPlaySessions:
         assert db_play_session_handler.get_sessions(user_id=admin_user.id) == []
 
     def test_complete_without_play_sessions_backward_compatible(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="sync-ps-dev-4", user_id=admin_user.id)
         )
@@ -1610,8 +1685,8 @@ class TestNegotiateConflictEvents:
         )
 
     def test_conflict_emits_socket_event(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = self._device_with_history("neg-conflict-dev", admin_user, [save])
 
         with self._patch_emit() as emit:
@@ -1633,8 +1708,8 @@ class TestNegotiateConflictEvents:
         }
 
     def test_no_conflict_negotiation_emits_nothing(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         """A negotiated no_op is not a conflict, so it must stay silent."""
         device = db_device_handler.add_device(
             Device(id="neg-calm-dev", user_id=admin_user.id, sync_enabled=True)
@@ -1653,8 +1728,8 @@ class TestNegotiateConflictEvents:
         emit.assert_not_awaited()
 
     def test_emit_failure_leaves_the_negotiation_intact(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         """An unreachable Redis must not stop a client from syncing."""
         device = self._device_with_history("neg-conflict-down", admin_user, [save])
 
@@ -1666,8 +1741,8 @@ class TestNegotiateConflictEvents:
         assert data["total_conflict"] == 1
 
     def test_hung_broker_is_abandoned_at_the_deadline(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         device = self._device_with_history("neg-conflict-slow", admin_user, [save])
 
         async def hang(**_kwargs: Any) -> None:
@@ -1688,12 +1763,12 @@ class TestNegotiateConflictEvents:
 
     def test_one_failed_emit_does_not_drop_the_rest(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         saves = [
             make_save(
                 rom,
@@ -1758,8 +1833,8 @@ class TestNegotiateBaseline:
         return device
 
     def test_rewritten_client_save_downloads_instead_of_conflicting(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         """The emulator-rewrote-on-exit case, end to end through negotiate."""
         db_save_handler.update_save(save.id, {"content_hash": "server_new"})
         device = self._device_with_baseline(
@@ -1788,8 +1863,8 @@ class TestNegotiateBaseline:
         emit.assert_not_awaited()
 
     def test_identical_content_records_a_boundary(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         db_save_handler.update_save(save.id, {"content_hash": "same_hash"})
         device = self._device_with_baseline(
             "neg-baseline-identical", admin_user, save, "old_client", "old_server"
@@ -1807,8 +1882,8 @@ class TestNegotiateBaseline:
         assert sync.last_sync_server_hash == "same_hash"
 
     def test_matching_baselines_negotiate_a_no_op(
-        self, client, access_token: str, admin_user: User, save: Save
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, save: Save
+    ) -> None:
         db_save_handler.update_save(save.id, {"content_hash": "server_hash"})
         device = self._device_with_baseline(
             "neg-baseline-noop", admin_user, save, "client_hash", "server_hash"
@@ -1837,14 +1912,14 @@ class TestNegotiateBaseline:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_an_uploaded_baseline_is_what_the_next_negotiation_uses(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         """The write site and the negotiate call must agree on the boundary."""
         device = db_device_handler.add_device(
             Device(id="neg-baseline-chain", user_id=admin_user.id, sync_enabled=True)

@@ -60,13 +60,15 @@ async def _identity(content: bytes, platform_slug: str | None = None) -> str:
 
 
 @pytest.mark.parametrize("members", UNITS.values(), ids=UNITS.keys())
-async def test_the_hash_is_the_one_sigil_gives(members: dict[str, bytes], tmp_path):
+async def test_the_hash_is_the_one_sigil_gives(
+    members: dict[str, bytes], tmp_path: Path
+) -> None:
     sigil = pytest.importorskip("sigil")
 
     assert await _identity(_zip(members)) == _by_sigil(sigil, members, tmp_path)
 
 
-async def test_sigil_answers_for_a_platform_it_has_a_rule_for():
+async def test_sigil_answers_for_a_platform_it_has_a_rule_for() -> None:
     sigil = pytest.importorskip("sigil")
     feature = sigil.FEATURE_GB_SCRATCH_GEN1
     scratch_written = red_ram({0x0100: 0x5A})
@@ -79,7 +81,7 @@ async def test_sigil_answers_for_a_platform_it_has_a_rule_for():
 
 async def test_without_sigil_a_platform_with_a_rule_hashes_its_content(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(hashing, "sigil_binding", lambda: None)
 
     assert await _identity(red_ram(), "gb") == md5(red_ram())
@@ -87,13 +89,13 @@ async def test_without_sigil_a_platform_with_a_rule_hashes_its_content(
 
 async def test_a_binding_without_unit_identities_hashes_its_content(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(hashing, "sigil_binding", lambda: object())
 
     assert await _identity(red_ram(), "gb") == md5(red_ram())
 
 
-async def test_a_unit_sigil_has_no_rule_for_hashes_its_content():
+async def test_a_unit_sigil_has_no_rule_for_hashes_its_content() -> None:
     pytest.importorskip("sigil")
 
     assert await _identity(b"only", "psx") == md5(b"only")
@@ -110,23 +112,23 @@ class _RefusingBinding:
 
 async def test_a_unit_sigil_refuses_hashes_its_content(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(hashing, "sigil_binding", lambda: _RefusingBinding)
 
     assert await _identity(red_ram(), "gb") == md5(red_ram())
 
 
-async def test_a_raw_file_hashes_as_itself():
+async def test_a_raw_file_hashes_as_itself() -> None:
     assert await _identity(b"only") == md5(b"only")
 
 
-async def test_the_clock_is_left_out():
+async def test_the_clock_is_left_out() -> None:
     identity = await _identity(_zip(UNITS["neutral clock"]))
 
     assert identity == md5(b"sram")
 
 
-async def test_an_unreadable_archive_hashes_as_one_file():
+async def test_an_unreadable_archive_hashes_as_one_file() -> None:
     content = _zip(UNITS["chips"])
     broken = content[:10] + b"\x00" * 40 + content[50:]
 
@@ -134,7 +136,7 @@ async def test_an_unreadable_archive_hashes_as_one_file():
 
 
 @pytest.mark.parametrize("embedding", EMBEDDINGS)
-async def test_bytes_that_only_end_like_a_zip_hash_as_one_file(embedding: str):
+async def test_bytes_that_only_end_like_a_zip_hash_as_one_file(embedding: str) -> None:
     content = embedded_archive(embedding)
 
     assert await _identity(content) == md5(content)
@@ -142,14 +144,14 @@ async def test_bytes_that_only_end_like_a_zip_hash_as_one_file(embedding: str):
 
 async def test_an_archive_past_the_limits_hashes_as_one_file(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     content = _zip(UNITS["chips"])
     monkeypatch.setattr(assets_handler, "MAX_DECOMPRESSED_ARCHIVE_BYTES", 1)
 
     assert await _identity(content) == md5(content)
 
 
-async def test_a_file_on_disk_hashes_like_its_bytes(tmp_path):
+async def test_a_file_on_disk_hashes_like_its_bytes(tmp_path: Path) -> None:
     content = _zip(UNITS["native clock"])
     path = tmp_path / "save.zip"
     path.write_bytes(content)

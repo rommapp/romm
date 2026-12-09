@@ -30,7 +30,9 @@ def playlist_id(
     return cast(int, r.json()["id"])
 
 
-def _add_tracks(client: TestClient, token: str, playlist: int, titles: list[str]):
+def _add_tracks(
+    client: TestClient, token: str, playlist: int, titles: list[str]
+) -> list[int]:
     ids = [_track_id(client, token, t) for t in titles]
     r = client.post(
         f"/api/music/playlists/{playlist}/tracks",
@@ -51,7 +53,7 @@ def _playlist_titles(client: TestClient, token: str, playlist: int) -> list[str]
 # ---------- CRUD ----------
 
 
-def test_playlist_crud(client: TestClient, access_token: str, playlist_id: int):
+def test_playlist_crud(client: TestClient, access_token: str, playlist_id: int) -> None:
     body = client.get("/api/music/playlists", headers=bearer(access_token)).json()
     assert [p["name"] for p in body] == ["Chill"]
     assert body[0]["track_count"] == 0 and body[0]["is_public"] is False
@@ -75,7 +77,7 @@ def test_playlist_crud(client: TestClient, access_token: str, playlist_id: int):
 
 def test_playlist_duplicate_name_400(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     r = client.post(
         "/api/music/playlists",
         json={"name": "Chill"},
@@ -91,7 +93,7 @@ def test_playlist_unknown_id_404(
     client: TestClient,
     access_token: str,
     music_library,  # noqa: F811
-):
+) -> None:
     assert (
         client.get(
             "/api/music/playlists/999999", headers=bearer(access_token)
@@ -108,7 +110,7 @@ def test_private_playlist_hidden_from_other_users(
     access_token: str,
     editor_access_token: str,
     playlist_id: int,
-):
+) -> None:
     assert (
         client.get("/api/music/playlists", headers=bearer(editor_access_token)).json()
         == []
@@ -126,7 +128,7 @@ def test_public_playlist_readable_not_writable_by_others(
     access_token: str,
     editor_access_token: str,
     playlist_id: int,
-):
+) -> None:
     client.put(
         f"/api/music/playlists/{playlist_id}",
         json={"is_public": True},
@@ -177,7 +179,7 @@ def test_public_playlist_readable_not_writable_by_others(
 
 def test_playlist_tracks_ordered_and_deduped(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     ids = _add_tracks(
         client, access_token, playlist_id, ["Jingle", "Green Hill", "Overworld"]
     )
@@ -201,7 +203,7 @@ def test_playlist_tracks_ordered_and_deduped(
 
 def test_playlist_tracks_apply_limit_and_offset(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     _add_tracks(
         client, access_token, playlist_id, ["Jingle", "Green Hill", "Overworld"]
     )
@@ -215,7 +217,9 @@ def test_playlist_tracks_apply_limit_and_offset(
     assert [i["title"] for i in body["items"]] == ["Green Hill"]
 
 
-def test_playlist_reorder(client: TestClient, access_token: str, playlist_id: int):
+def test_playlist_reorder(
+    client: TestClient, access_token: str, playlist_id: int
+) -> None:
     ids = _add_tracks(
         client, access_token, playlist_id, ["Jingle", "Green Hill", "Overworld"]
     )
@@ -234,7 +238,7 @@ def test_playlist_reorder(client: TestClient, access_token: str, playlist_id: in
 
 def test_playlist_partial_reorder_keeps_rest_after(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     ids = _add_tracks(
         client, access_token, playlist_id, ["Jingle", "Green Hill", "Overworld"]
     )
@@ -252,7 +256,7 @@ def test_playlist_partial_reorder_keeps_rest_after(
 
 def test_playlist_reorder_foreign_track_400(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     _add_tracks(client, access_token, playlist_id, ["Jingle"])
     outsider = _track_id(client, access_token, "Overworld")
     r = client.put(
@@ -265,7 +269,7 @@ def test_playlist_reorder_foreign_track_400(
 
 def test_playlist_remove_tracks(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     ids = _add_tracks(
         client, access_token, playlist_id, ["Jingle", "Green Hill", "Overworld"]
     )
@@ -287,7 +291,7 @@ def test_playlist_remove_tracks(
 
 def test_playlist_survives_a_rescan(
     client: TestClient, access_token: str, playlist_id: int, music_library  # noqa: F811
-):
+) -> None:
     """Rescans reconcile rom_files in place, so entries keep resolving."""
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill", "Jingle"])
 
@@ -317,7 +321,7 @@ def test_playlist_survives_a_rescan(
 
 def test_playlist_entry_dropped_when_file_leaves_library(
     client: TestClient, access_token: str, playlist_id: int  # noqa: F811
-):
+) -> None:
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill", "Jingle"])
     db_rom_handler.delete_rom_file(ids[0])
 
@@ -334,7 +338,7 @@ def test_playlist_tracks_respect_viewer_hidden_platforms(
     access_token: str,
     playlist_id: int,
     music_library,  # noqa: F811
-):
+) -> None:
     _add_tracks(client, access_token, playlist_id, ["Green Hill", "Overworld"])
     entries = db_music_playlist_handler.get_playlist_entries(playlist_id)
     assert len(entries) == 2
@@ -353,7 +357,7 @@ def test_playlist_tracks_respect_viewer_hidden_platforms(
 
 def test_playlist_rows_carry_is_favorite(
     client: TestClient, access_token: str, playlist_id: int
-):
+) -> None:
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill", "Jingle"])
     client.post(
         "/api/music/favorites",
@@ -372,7 +376,7 @@ def test_playlist_rows_carry_is_favorite(
 
 def test_identical_copies_are_separate_entries(
     client: TestClient, access_token: str, playlist_id: int, music_library  # noqa: F811
-):
+) -> None:
     """Two files with the same content are two tracks, each addressable."""
     ids = _add_tracks(client, access_token, playlist_id, ["Green Hill"])
     rom = music_library["sonic"]
@@ -403,7 +407,7 @@ def test_identical_copies_are_separate_entries(
 
 def test_playlists_require_scopes(
     client: TestClient, admin_user: User, music_library  # noqa: F811
-):
+) -> None:
     from datetime import timedelta
 
     from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS

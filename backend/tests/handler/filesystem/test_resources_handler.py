@@ -51,61 +51,61 @@ from utils.rate_limiter import ConcurrencyLimiter, RateLimiter
 class TestContentTypeEssence:
     """Tests for the _content_type_essence helper."""
 
-    def test_simple_mime_type(self):
+    def test_simple_mime_type(self) -> None:
         assert _content_type_essence("image/png") == "image/png"
 
-    def test_with_charset_parameter(self):
+    def test_with_charset_parameter(self) -> None:
         assert _content_type_essence("text/html; charset=utf-8") == "text/html"
 
-    def test_with_multiple_parameters(self):
+    def test_with_multiple_parameters(self) -> None:
         assert (
             _content_type_essence("text/html; charset=utf-8; boundary=something")
             == "text/html"
         )
 
-    def test_leading_whitespace(self):
+    def test_leading_whitespace(self) -> None:
         assert _content_type_essence("  image/jpeg") == "image/jpeg"
 
-    def test_trailing_whitespace(self):
+    def test_trailing_whitespace(self) -> None:
         assert _content_type_essence("image/jpeg  ") == "image/jpeg"
 
-    def test_whitespace_around_semicolon(self):
+    def test_whitespace_around_semicolon(self) -> None:
         assert _content_type_essence("image/jpeg ; charset=utf-8") == "image/jpeg"
 
-    def test_uppercase_normalized_to_lower(self):
+    def test_uppercase_normalized_to_lower(self) -> None:
         assert _content_type_essence("Image/PNG") == "image/png"
 
-    def test_mixed_case_with_params(self):
+    def test_mixed_case_with_params(self) -> None:
         assert (
             _content_type_essence("Application/PDF; charset=utf-8") == "application/pdf"
         )
 
-    def test_utf8_bom_prefix(self):
+    def test_utf8_bom_prefix(self) -> None:
         assert _content_type_essence("\ufeffimage/png") == "image/png"
 
-    def test_utf8_bom_with_params(self):
+    def test_utf8_bom_with_params(self) -> None:
         assert (
             _content_type_essence("\ufeffapplication/pdf; charset=utf-8")
             == "application/pdf"
         )
 
-    def test_empty_string(self):
+    def test_empty_string(self) -> None:
         assert _content_type_essence("") == ""
 
-    def test_none_like_empty(self):
+    def test_none_like_empty(self) -> None:
         """Falsy input returns empty string."""
         assert _content_type_essence("") == ""
 
-    def test_only_whitespace(self):
+    def test_only_whitespace(self) -> None:
         assert _content_type_essence("   ") == ""
 
-    def test_octet_stream(self):
+    def test_octet_stream(self) -> None:
         assert (
             _content_type_essence("application/octet-stream")
             == "application/octet-stream"
         )
 
-    def test_force_download(self):
+    def test_force_download(self) -> None:
         assert (
             _content_type_essence("application/force-download")
             == "application/force-download"
@@ -122,15 +122,15 @@ class TestCheckContentType:
             headers["content-type"] = content_type
         return httpx2.Response(200, headers=headers)
 
-    def test_valid_image_prefix(self):
+    def test_valid_image_prefix(self) -> None:
         resp = self._make_response("image/png")
         assert _check_content_type(resp, ("image/",), "cover") is True
 
-    def test_valid_image_with_charset(self):
+    def test_valid_image_with_charset(self) -> None:
         resp = self._make_response("image/jpeg; charset=utf-8")
         assert _check_content_type(resp, ("image/",), "cover") is True
 
-    def test_valid_pdf(self):
+    def test_valid_pdf(self) -> None:
         resp = self._make_response("application/pdf")
         assert (
             _check_content_type(
@@ -141,7 +141,7 @@ class TestCheckContentType:
             is True
         )
 
-    def test_valid_octet_stream(self):
+    def test_valid_octet_stream(self) -> None:
         resp = self._make_response("application/octet-stream")
         assert (
             _check_content_type(
@@ -152,29 +152,29 @@ class TestCheckContentType:
             is True
         )
 
-    def test_wrong_content_type(self):
+    def test_wrong_content_type(self) -> None:
         resp = self._make_response("text/html")
         assert _check_content_type(resp, ("image/",), "cover") is False
 
-    def test_missing_header(self):
+    def test_missing_header(self) -> None:
         resp = self._make_response(None)
         assert _check_content_type(resp, ("image/",), "cover") is False
 
-    def test_empty_header(self):
+    def test_empty_header(self) -> None:
         resp = self._make_response("")
         assert _check_content_type(resp, ("image/",), "cover") is False
 
-    def test_leading_whitespace_still_matches(self):
+    def test_leading_whitespace_still_matches(self) -> None:
         resp = self._make_response("  image/png")
         assert _check_content_type(resp, ("image/",), "cover") is True
 
-    def test_bom_still_matches(self):
+    def test_bom_still_matches(self) -> None:
         # httpx rejects non-ASCII header values, so mock the response
         resp = Mock(spec=httpx2.Response)
         resp.headers = {"content-type": "\ufeffimage/png"}
         assert _check_content_type(resp, ("image/",), "cover") is True
 
-    def test_case_insensitive(self):
+    def test_case_insensitive(self) -> None:
         resp = self._make_response("Image/PNG")
         assert _check_content_type(resp, ("image/",), "cover") is True
 
@@ -187,11 +187,11 @@ class TestFSResourcesHandler:
     """Test suite for FSResourcesHandler class"""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         """Create a mock ROM object for testing"""
         rom = Mock(spec=Rom)
         rom.id = 1
@@ -199,11 +199,11 @@ class TestFSResourcesHandler:
         rom.fs_resources_path = "roms/1/1"
         return rom
 
-    def test_init_uses_resources_base_path(self, handler: FSResourcesHandler):
+    def test_init_uses_resources_base_path(self, handler: FSResourcesHandler) -> None:
         """Test that FSResourcesHandler initializes with RESOURCES_BASE_PATH"""
         assert handler.base_path == Path(RESOURCES_BASE_PATH).resolve()
 
-    def test_get_platform_resources_path(self, handler: FSResourcesHandler):
+    def test_get_platform_resources_path(self, handler: FSResourcesHandler) -> None:
         """Test get_platform_resources_path method"""
         platform_id = 1
         result = handler.get_platform_resources_path(platform_id)
@@ -212,7 +212,7 @@ class TestFSResourcesHandler:
 
     def test_get_platform_resources_path_different_ids(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         """Test get_platform_resources_path with different platform IDs"""
         test_ids = [1, 42, 123, 999]
         for platform_id in test_ids:
@@ -221,8 +221,8 @@ class TestFSResourcesHandler:
             assert result == expected
 
     def test_cover_exists_no_cover(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         """Test cover_exists when no cover exists"""
         # Point at an isolated empty tree so a cover leaked by another test
         # (shared RESOURCES_BASE_PATH) can't make this assertion flaky.
@@ -230,7 +230,9 @@ class TestFSResourcesHandler:
         assert not handler.cover_exists(rom, CoverSize.SMALL)
         assert not handler.cover_exists(rom, CoverSize.BIG)
 
-    def test_cover_exists_with_existing_covers(self, handler: FSResourcesHandler):
+    def test_cover_exists_with_existing_covers(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test cover_exists with existing covers from the test data"""
         # Use existing test data structure - check directories that might exist
         # Check platform 35, rom 35 (from the find output we saw earlier)
@@ -247,7 +249,9 @@ class TestFSResourcesHandler:
         assert isinstance(small_exists, bool)
         assert isinstance(big_exists, bool)
 
-    def test_resize_cover_to_small_high_resolution(self, handler: FSResourcesHandler):
+    def test_resize_cover_to_small_high_resolution(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test resize_cover_to_small with high resolution image"""
         # Create a mock image with high resolution
         mock_image = Mock()
@@ -265,7 +269,9 @@ class TestFSResourcesHandler:
         mock_image.resize.assert_called_once_with((expected_width, expected_height))
         mock_image.save.assert_called_once_with(save_path)
 
-    def test_resize_cover_to_small_low_resolution(self, handler: FSResourcesHandler):
+    def test_resize_cover_to_small_low_resolution(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test resize_cover_to_small with low resolution image"""
         # Create a mock image with low resolution
         mock_image = Mock()
@@ -286,7 +292,7 @@ class TestFSResourcesHandler:
     @pytest.mark.parametrize("fmt", ["GIF", "PNG", "WEBP", "AVIF"])
     def test_resize_cover_to_small_keeps_animation(
         self, handler: FSResourcesHandler, tmp_path: Path, fmt: str
-    ):
+    ) -> None:
         # Downloaded covers are stored as .png whatever the provider served
         save_path = tmp_path / "small.png"
 
@@ -300,7 +306,7 @@ class TestFSResourcesHandler:
 
     def test_resize_cover_to_small_encodes_animation_at_the_webp_quality(
         self, handler: FSResourcesHandler, tmp_path: Path
-    ):
+    ) -> None:
         with (
             Image.open(BytesIO(animated_image_bytes("GIF"))) as img,
             patch.object(Image.Image, "save", autospec=True) as save,
@@ -323,7 +329,7 @@ class TestFSResourcesHandler:
         tmp_path: Path,
         fmt: str,
         source_params: dict[str, Any],
-    ):
+    ) -> None:
         # A sprite moving over a transparent background must not leave a trail
         frames = []
         for i in range(3):
@@ -346,7 +352,7 @@ class TestFSResourcesHandler:
 
     def test_resize_cover_to_small_damaged_animation(
         self, handler: FSResourcesHandler, tmp_path: Path
-    ):
+    ) -> None:
         save_path = tmp_path / "small.gif"
 
         with Image.open(BytesIO(truncated_animation_bytes("GIF"))) as img:
@@ -358,7 +364,7 @@ class TestFSResourcesHandler:
 
     async def test_store_artwork_keeps_animation(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         data = animated_image_bytes("GIF")
 
@@ -378,7 +384,7 @@ class TestFSResourcesHandler:
 
     async def test_store_artwork_reencodes_jpeg_xl_as_png(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
 
         with patch(
@@ -398,7 +404,7 @@ class TestFSResourcesHandler:
 
     async def test_store_artwork_rejects_a_corrupt_jpeg_xl(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         data = jxl_image_bytes()
 
@@ -407,8 +413,8 @@ class TestFSResourcesHandler:
         assert paths == (None, None)
 
     def test_get_cover_path_no_cover(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         """Test _get_cover_path when no cover exists"""
         handler.base_path = tmp_path
         result_small = handler._get_cover_path(rom, CoverSize.SMALL)
@@ -417,7 +423,9 @@ class TestFSResourcesHandler:
         assert result_small is None
         assert result_big is None
 
-    def test_get_cover_path_with_existing_cover(self, handler: FSResourcesHandler):
+    def test_get_cover_path_with_existing_cover(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test _get_cover_path with existing cover files"""
         # Use test data that might exist
         rom = Mock(spec=Rom)
@@ -438,29 +446,29 @@ class TestFSResourcesHandler:
             assert "big" in big_path
 
     @pytest.mark.asyncio
-    async def test_get_cover_no_entity(self, handler: FSResourcesHandler):
+    async def test_get_cover_no_entity(self, handler: FSResourcesHandler) -> None:
         """Test get_cover with no entity"""
         result = await handler.get_cover(None, False, "http://example.com/cover.png")
         assert result == (None, None)
 
     @pytest.mark.asyncio
     async def test_get_cover_no_url(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         """Test get_cover with no URL"""
         handler.base_path = tmp_path
         result = await handler.get_cover(rom, False, None)
         # Should return empty strings since no covers exist and no URL provided
         assert result == (None, None)
 
-    async def test_remove_cover_no_entity(self, handler: FSResourcesHandler):
+    async def test_remove_cover_no_entity(self, handler: FSResourcesHandler) -> None:
         """Test remove_cover with no entity"""
         result = await handler.remove_cover(None)
         assert result == {"path_cover_s": "", "path_cover_l": ""}
 
     async def test_remove_cover_with_entity(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         """Test remove_cover with entity"""
         with patch.object(handler, "remove_directory") as mock_remove:
             result = await handler.remove_cover(rom)
@@ -468,7 +476,9 @@ class TestFSResourcesHandler:
             mock_remove.assert_called_once_with(f"{rom.fs_resources_path}/cover")
             assert result == {"path_cover_s": "", "path_cover_l": ""}
 
-    async def test_build_artwork_path(self, handler: FSResourcesHandler, rom: Rom):
+    async def test_build_artwork_path(
+        self, handler: FSResourcesHandler, rom: Rom
+    ) -> None:
         """Test build_artwork_path method"""
         file_ext = "png"
 
@@ -489,8 +499,8 @@ class TestFSResourcesHandler:
                 assert str(path_cover_s) == expected_small_path
 
     async def test_build_artwork_path_different_extensions(
-        self, handler: FSResourcesHandler, rom
-    ):
+        self, handler: FSResourcesHandler, rom: Mock
+    ) -> None:
         """Test build_artwork_path with different file extensions"""
         extensions = ["png", "jpg", "jpeg", "gif", "webp"]
 
@@ -507,7 +517,7 @@ class TestFSResourcesHandler:
                     assert str(path_cover_l).endswith(f"big.{ext}")
                     assert str(path_cover_s).endswith(f"small.{ext}")
 
-    def test_get_screenshot_path(self, handler: FSResourcesHandler, rom: Rom):
+    def test_get_screenshot_path(self, handler: FSResourcesHandler, rom: Rom) -> None:
         """Test _get_screenshot_path method"""
         idx = "0"
         result = handler._get_screenshot_path(rom, idx)
@@ -515,8 +525,8 @@ class TestFSResourcesHandler:
         assert result == expected
 
     def test_get_screenshot_path_different_indices(
-        self, handler: FSResourcesHandler, rom
-    ):
+        self, handler: FSResourcesHandler, rom: Mock
+    ) -> None:
         """Test _get_screenshot_path with different indices"""
         indices = ["0", "1", "2", "10", "99"]
 
@@ -528,7 +538,7 @@ class TestFSResourcesHandler:
     @pytest.mark.asyncio
     async def test_get_rom_screenshots_no_urls(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         """Test get_rom_screenshots with no URLs"""
         result = await handler.get_rom_screenshots(rom, True, None)
         assert result == rom.path_screenshots
@@ -538,8 +548,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_screenshots_with_urls(
-        self, handler: FSResourcesHandler, rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Mock, tmp_path: Path
+    ) -> None:
         """Test get_rom_screenshots with URLs"""
         handler.base_path = tmp_path
         urls = [
@@ -549,7 +559,7 @@ class TestFSResourcesHandler:
 
         # Only screenshots that reached the disk get a recorded path, so the
         # stand-in has to write them.
-        async def store(_rom, _url, idx):
+        async def store(_rom, _url, idx) -> bool:
             directory = tmp_path / f"{rom.fs_resources_path}/screenshots"
             directory.mkdir(parents=True, exist_ok=True)
             (directory / f"{idx}.jpg").write_bytes(b"jpeg")
@@ -574,8 +584,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_screenshots_leaves_indexes_past_a_shorter_list(
-        self, handler: FSResourcesHandler, rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Mock, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         directory = tmp_path / f"{rom.fs_resources_path}/screenshots"
         directory.mkdir(parents=True)
@@ -592,8 +602,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_remove_screenshots_past_removes_only_numbered_leftovers(
-        self, handler: FSResourcesHandler, rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Mock, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         directory = tmp_path / f"{rom.fs_resources_path}/screenshots"
         directory.mkdir(parents=True)
@@ -609,8 +619,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_remove_screenshots_past_survives_a_leftover_it_cannot_remove(
-        self, handler: FSResourcesHandler, rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Mock, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         directory = tmp_path / f"{rom.fs_resources_path}/screenshots"
         directory.mkdir(parents=True)
@@ -621,19 +631,23 @@ class TestFSResourcesHandler:
 
         assert (directory / "1.jpg").exists()
 
-    def test_manual_exists_no_manual(self, handler: FSResourcesHandler, rom: Rom):
+    def test_manual_exists_no_manual(
+        self, handler: FSResourcesHandler, rom: Rom
+    ) -> None:
         """Test manual_exists when no manual exists"""
         assert not handler.manual_exists(rom)
 
-    def test_get_manual_path_no_manual(self, handler: FSResourcesHandler, rom: Rom):
+    def test_get_manual_path_no_manual(
+        self, handler: FSResourcesHandler, rom: Rom
+    ) -> None:
         """Test _get_manual_path when no manual exists"""
         result = handler._get_manual_path(rom)
         assert result is None
 
     @pytest.mark.parametrize("ext", [".pdf", ".md", ".txt"])
     def test_manual_exists_finds_extension(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path, ext: str
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path, ext: str
+    ) -> None:
         """manual_exists locates both PDF and Markdown manuals."""
         handler.base_path = tmp_path
         manual_dir = tmp_path / rom.fs_resources_path / "manual"
@@ -644,8 +658,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.parametrize("ext", [".pdf", ".md", ".txt"])
     def test_get_manual_path_finds_extension(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path, ext: str
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path, ext: str
+    ) -> None:
         """_get_manual_path returns the relative path for PDF and Markdown."""
         handler.base_path = tmp_path
         manual_dir = tmp_path / rom.fs_resources_path / "manual"
@@ -657,8 +671,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.parametrize("ext", [".part", ".bak", ".tmp", ".exe"])
     def test_manual_exists_ignores_disallowed_extensions(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path, ext: str
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path, ext: str
+    ) -> None:
         """Files that aren't an allowed manual document must not count as manuals."""
         handler.base_path = tmp_path
         manual_dir = tmp_path / rom.fs_resources_path / "manual"
@@ -669,8 +683,8 @@ class TestFSResourcesHandler:
         assert handler._get_manual_path(rom) is None
 
     def test_get_manual_path_prefers_newest_when_multiple_exist(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         """When several allowed manuals coexist, the newest one wins."""
         handler.base_path = tmp_path
         manual_dir = tmp_path / rom.fs_resources_path / "manual"
@@ -687,15 +701,17 @@ class TestFSResourcesHandler:
         assert result == f"{rom.fs_resources_path}/manual/{rom.id}.pdf"
 
     @pytest.mark.asyncio
-    async def test_get_manual_no_url(self, handler: FSResourcesHandler, rom: Rom):
+    async def test_get_manual_no_url(
+        self, handler: FSResourcesHandler, rom: Rom
+    ) -> None:
         """Test get_manual with no URL"""
         result = await handler.get_manual(rom, False, None)
         assert result is rom.path_manual
 
     @pytest.mark.asyncio
     async def test_get_manual_with_url_no_overwrite(
-        self, handler: FSResourcesHandler, rom
-    ):
+        self, handler: FSResourcesHandler, rom: Mock
+    ) -> None:
         """Test get_manual with URL but no overwrite when manual doesn't exist"""
         url = "http://example.com/manual.pdf"
 
@@ -711,7 +727,7 @@ class TestFSResourcesHandler:
     @pytest.mark.asyncio
     async def test_get_manual_with_overwrite(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         """Test get_manual with overwrite enabled"""
         url = "http://example.com/manual.pdf"
 
@@ -721,7 +737,7 @@ class TestFSResourcesHandler:
             # Should call _store_manual regardless of existence
             mock_store.assert_called_once_with(rom, url)
 
-    def test_get_ra_resources_path(self, handler: FSResourcesHandler):
+    def test_get_ra_resources_path(self, handler: FSResourcesHandler) -> None:
         """Test get_ra_resources_path method"""
         platform_id = 1
         rom_id = 42
@@ -730,7 +746,9 @@ class TestFSResourcesHandler:
         expected = os.path.join("roms", "1", "42", "retroachievements")
         assert result == expected
 
-    def test_get_ra_resources_path_different_ids(self, handler: FSResourcesHandler):
+    def test_get_ra_resources_path_different_ids(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test get_ra_resources_path with different IDs"""
         test_cases = [(1, 1), (42, 123), (999, 456), (10, 999)]
 
@@ -741,7 +759,7 @@ class TestFSResourcesHandler:
             )
             assert result == expected
 
-    def test_get_ra_badges_path(self, handler: FSResourcesHandler):
+    def test_get_ra_badges_path(self, handler: FSResourcesHandler) -> None:
         """Test get_ra_badges_path method"""
         platform_id = 1
         rom_id = 42
@@ -750,7 +768,9 @@ class TestFSResourcesHandler:
         expected = os.path.join("roms", "1", "42", "retroachievements", "badges")
         assert result == expected
 
-    def test_get_ra_badges_path_different_ids(self, handler: FSResourcesHandler):
+    def test_get_ra_badges_path_different_ids(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test get_ra_badges_path with different IDs"""
         test_cases = [(1, 1), (42, 123), (999, 456), (10, 999)]
 
@@ -761,7 +781,9 @@ class TestFSResourcesHandler:
             )
             assert result == expected
 
-    def test_integration_with_base_handler_methods(self, handler: FSResourcesHandler):
+    def test_integration_with_base_handler_methods(
+        self, handler: FSResourcesHandler
+    ) -> None:
         """Test that FSResourcesHandler properly inherits from FSHandler"""
         # Test that handler has base methods
         assert hasattr(handler, "validate_path")
@@ -771,7 +793,9 @@ class TestFSResourcesHandler:
         assert hasattr(handler, "file_exists")
         assert hasattr(handler, "stream_file")
 
-    def test_cover_size_enum_values(self, handler: FSResourcesHandler, rom: Rom):
+    def test_cover_size_enum_values(
+        self, handler: FSResourcesHandler, rom: Rom
+    ) -> None:
         """Test that cover size enum values are handled correctly"""
         # Test that the enum values are used correctly in path construction
         with patch.object(handler, "validate_path") as mock_validate:
@@ -788,7 +812,7 @@ class TestFSResourcesHandler:
             call_args = mock_validate.call_args[0][0]
             assert "cover" in call_args
 
-    def test_path_construction_consistency(self, handler: FSResourcesHandler):
+    def test_path_construction_consistency(self, handler: FSResourcesHandler) -> None:
         """Test that path construction is consistent across methods"""
         platform_id = 1
         rom_id = 42
@@ -806,7 +830,9 @@ class TestFSResourcesHandler:
         assert ra_badges.startswith(f"roms/{platform_id}/{rom_id}")
         assert ra_badges.endswith("badges")
 
-    def test_entity_types_handling(self, rom, handler: FSResourcesHandler):
+    def test_entity_types_handling(
+        self, rom: Mock, handler: FSResourcesHandler
+    ) -> None:
         """Test that both Rom and Collection entities are handled correctly"""
         collection = Mock(spec=Collection)
         collection.id = 1
@@ -819,7 +845,7 @@ class TestFSResourcesHandler:
         assert isinstance(rom_result, bool)
         assert isinstance(collection_result, bool)
 
-    def test_error_handling_edge_cases(self, handler: FSResourcesHandler):
+    def test_error_handling_edge_cases(self, handler: FSResourcesHandler) -> None:
         """Test error handling for edge cases"""
         # Test with invalid path
         invalid_entity = Mock()
@@ -829,7 +855,7 @@ class TestFSResourcesHandler:
         with pytest.raises(ValueError):
             handler.cover_exists(invalid_entity, CoverSize.SMALL)
 
-    def test_existing_resources_structure(self, handler: FSResourcesHandler):
+    def test_existing_resources_structure(self, handler: FSResourcesHandler) -> None:
         """Test with the existing resources structure in romm_test"""
         # Test that the handler can work with the existing directory structure
         # without creating new files
@@ -851,13 +877,13 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_failed_screenshot_is_not_recorded(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # Recording a path for a screenshot that never landed points the
         # database at a missing file, and the gallery at a broken image.
         handler.base_path = tmp_path
 
-        async def store_only_the_first(_rom, _url, idx):
+        async def store_only_the_first(_rom, _url, idx) -> bool:
             if idx != 0:
                 return False
             path = tmp_path / "roms/1/1/screenshots"
@@ -878,15 +904,15 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_failed_overwrite_removes_the_old_screenshot(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         screenshots = tmp_path / "roms/1/1/screenshots"
         screenshots.mkdir(parents=True)
         (screenshots / "0.jpg").write_bytes(b"old")
         (screenshots / "1.jpg").write_bytes(b"old")
 
-        async def fail_the_second(_rom, _url, idx):
+        async def fail_the_second(_rom, _url, idx) -> bool:
             if idx == 1:
                 return False
             (screenshots / "0.jpg").write_bytes(b"new")
@@ -905,8 +931,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_only_the_missing_screenshot_is_fetched(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # The url set is unchanged after a partial failure, so the gap is only
         # visible on disk.
         handler.base_path = tmp_path
@@ -917,7 +943,7 @@ class TestFSResourcesHandler:
 
         attempted: list[int] = []
 
-        async def record(_rom, _url, idx):
+        async def record(_rom, _url, idx) -> bool:
             attempted.append(idx)
             (screenshots / f"{idx}.jpg").write_bytes(b"jpeg")
             return True
@@ -937,8 +963,8 @@ class TestFSResourcesHandler:
 
     @pytest.mark.asyncio
     async def test_cover_with_no_source_url_is_rederived_from_disk(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # Second half of what keeps a locked cover alive through an unmatch,
         # which clears the stored paths but never deletes the files.
         handler.base_path = tmp_path
@@ -960,44 +986,44 @@ class TestChromaKeyDetection:
     """Tests for ScreenScraper chroma-key green placeholder handling."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     def _write_image(self, path: Path, color: tuple[int, int, int]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", (64, 64), color).save(path)
 
-    def test_detects_solid_chroma_key_green(self, tmp_path):
+    def test_detects_solid_chroma_key_green(self, tmp_path: Path) -> None:
         image = tmp_path / "green.png"
         self._write_image(image, (0, 255, 0))
         assert _is_chroma_key_placeholder(image) is True
 
-    def test_detects_near_chroma_key_green(self, tmp_path):
+    def test_detects_near_chroma_key_green(self, tmp_path: Path) -> None:
         # Within tolerance of pure #00FF00.
         image = tmp_path / "near_green.png"
         self._write_image(image, (10, 250, 8))
         assert _is_chroma_key_placeholder(image) is True
 
-    def test_ignores_normal_artwork(self, tmp_path):
+    def test_ignores_normal_artwork(self, tmp_path: Path) -> None:
         image = tmp_path / "cover.png"
         self._write_image(image, (85, 62, 152))  # the placeholder purple
         assert _is_chroma_key_placeholder(image) is False
 
-    def test_ignores_forest_green_artwork(self, tmp_path):
+    def test_ignores_forest_green_artwork(self, tmp_path: Path) -> None:
         # A dark/natural green cover must not be mistaken for the chroma key.
         image = tmp_path / "forest.png"
         self._write_image(image, (34, 139, 34))
         assert _is_chroma_key_placeholder(image) is False
 
-    def test_ignores_non_image_file(self, tmp_path):
+    def test_ignores_non_image_file(self, tmp_path: Path) -> None:
         not_an_image = tmp_path / "data.bin"
         not_an_image.write_bytes(b"not an image")
         assert _is_chroma_key_placeholder(not_an_image) is False
 
     @pytest.mark.asyncio
     async def test_discard_removes_chroma_key_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         self._write_image(tmp_path / rel, (0, 255, 0))
@@ -1009,8 +1035,8 @@ class TestChromaKeyDetection:
 
     @pytest.mark.asyncio
     async def test_discard_keeps_real_artwork(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         self._write_image(tmp_path / rel, (85, 62, 152))
@@ -1022,8 +1048,8 @@ class TestChromaKeyDetection:
 
     @pytest.mark.asyncio
     async def test_discard_checks_the_image_off_the_event_loop(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         self._write_image(tmp_path / rel, (85, 62, 152))
@@ -1043,8 +1069,8 @@ class TestChromaKeyDetection:
 
     @pytest.mark.asyncio
     async def test_discard_keeps_a_file_replaced_during_the_check(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         folder, name = "roms/1/1/box2d_back", "box2d_back.png"
         self._write_image(tmp_path / folder / name, (0, 255, 0))
@@ -1083,15 +1109,15 @@ class TestChromaKeyDetection:
 
     @pytest.mark.asyncio
     async def test_discard_missing_file_is_noop(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         assert await handler._discard_if_chroma_key("roms/1/1/nope.png") is False
 
     @pytest.mark.asyncio
     async def test_store_media_file_discards_existing_chroma_key(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # A green placeholder already on disk is dropped on rescan, so the box
         # face falls back to the dark placeholder instead of rendering green.
         handler.base_path = tmp_path
@@ -1104,8 +1130,8 @@ class TestChromaKeyDetection:
 
     @pytest.mark.asyncio
     async def test_store_media_file_keeps_existing_real_art(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         self._write_image(tmp_path / rel, (85, 62, 152))
@@ -1119,7 +1145,7 @@ class TestTrimTransparentBorder:
     """Tests for cropping logos down to their visible pixels."""
 
     @pytest.fixture
-    def handler(self, tmp_path):
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
         handler = FSResourcesHandler()
         handler.base_path = tmp_path
         return handler
@@ -1134,7 +1160,7 @@ class TestTrimTransparentBorder:
         crc = zlib.crc32(kind + data) & 0xFFFFFFFF
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
 
-    def test_crops_to_the_visible_pixels(self, tmp_path):
+    def test_crops_to_the_visible_pixels(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         self._write_padded_logo(logo)
 
@@ -1144,7 +1170,7 @@ class TestTrimTransparentBorder:
         assert trimmed.size == (60, 30)
         assert trimmed.getpixel((0, 0)) == (255, 0, 0, 255)
 
-    def test_keeps_a_palette_logo_in_palette_mode(self, tmp_path):
+    def test_keeps_a_palette_logo_in_palette_mode(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         img = Image.new("P", (100, 50), 0)
         img.putpalette([0, 0, 0, 255, 0, 0])
@@ -1157,25 +1183,25 @@ class TestTrimTransparentBorder:
         assert trimmed.mode == "P"
         assert trimmed.size == (60, 30)
 
-    def test_leaves_an_unpadded_logo_untouched(self, tmp_path):
+    def test_leaves_an_unpadded_logo_untouched(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         Image.new("RGBA", (40, 20), (255, 0, 0, 255)).save(logo)
 
         assert _trim_transparent_border(logo) is None
 
-    def test_leaves_an_opaque_image_untouched(self, tmp_path):
+    def test_leaves_an_opaque_image_untouched(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         Image.new("RGB", (40, 20), (255, 0, 0)).save(logo)
 
         assert _trim_transparent_border(logo) is None
 
-    def test_leaves_a_fully_transparent_image_untouched(self, tmp_path):
+    def test_leaves_a_fully_transparent_image_untouched(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         Image.new("RGBA", (40, 20), (0, 0, 0, 0)).save(logo)
 
         assert _trim_transparent_border(logo) is None
 
-    def test_skips_an_oversized_image_without_decoding_it(self, tmp_path):
+    def test_skips_an_oversized_image_without_decoding_it(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         self._write_padded_logo(logo)
 
@@ -1187,7 +1213,7 @@ class TestTrimTransparentBorder:
         ):
             assert _trim_transparent_border(logo) is None
 
-    def test_leaves_an_animated_logo_untouched(self, tmp_path):
+    def test_leaves_an_animated_logo_untouched(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         frames = []
         for color in ("red", "blue"):
@@ -1198,13 +1224,13 @@ class TestTrimTransparentBorder:
 
         assert _trim_transparent_border(logo) is None
 
-    def test_ignores_non_image_file(self, tmp_path):
+    def test_ignores_non_image_file(self, tmp_path: Path) -> None:
         not_an_image = tmp_path / "logo.png"
         not_an_image.write_bytes(b"not an image")
 
         assert _trim_transparent_border(not_an_image) is None
 
-    def test_ignores_a_decompression_bomb(self, tmp_path):
+    def test_ignores_a_decompression_bomb(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         header = struct.pack(">IIBBBBB", 20000, 20000, 8, 6, 0, 0, 0)
         logo.write_bytes(
@@ -1215,7 +1241,7 @@ class TestTrimTransparentBorder:
 
         assert _trim_transparent_border(logo) is None
 
-    def test_ignores_a_broken_png_chunk(self, tmp_path):
+    def test_ignores_a_broken_png_chunk(self, tmp_path: Path) -> None:
         logo = tmp_path / "logo.png"
         self._write_padded_logo(logo)
         data = logo.read_bytes()
@@ -1234,7 +1260,9 @@ class TestTrimTransparentBorder:
         assert _trim_transparent_border(logo) is None
 
     @pytest.mark.asyncio
-    async def test_store_metadata_media_trims_only_logos(self, handler, tmp_path):
+    async def test_store_metadata_media_trims_only_logos(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         logo = "roms/1/1/logo/logo.png"
         fanart = "roms/1/1/fanart/fanart.png"
         self._write_padded_logo(tmp_path / logo)
@@ -1251,7 +1279,9 @@ class TestTrimTransparentBorder:
             assert img.size == (100, 50)
 
     @pytest.mark.asyncio
-    async def test_trim_leaves_a_hardlinked_source_intact(self, handler, tmp_path):
+    async def test_trim_leaves_a_hardlinked_source_intact(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path / "resources"
         source = tmp_path / "library" / "logo.png"
         self._write_padded_logo(source)
@@ -1269,7 +1299,9 @@ class TestTrimTransparentBorder:
         assert source.read_bytes() == before
 
     @pytest.mark.asyncio
-    async def test_failed_trim_keeps_the_original_logo(self, handler, tmp_path):
+    async def test_failed_trim_keeps_the_original_logo(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         logo = "roms/1/1/logo/logo.png"
         self._write_padded_logo(tmp_path / logo)
         before = (tmp_path / logo).read_bytes()
@@ -1292,13 +1324,13 @@ class TestStoreMediaFileResult:
     callers can drop the recorded path instead of pointing at a missing file."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.mark.asyncio
     async def test_returns_true_for_downloaded_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
 
@@ -1310,8 +1342,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_true_for_pre_existing_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         (tmp_path / rel).parent.mkdir(parents=True)
@@ -1321,8 +1353,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_false_on_error_response(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         response = _FakeResponse()
         response.status_code = 404
@@ -1337,8 +1369,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_false_on_unexpected_content_type(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         response = _FakeResponse()
         response.headers = {"content-type": "text/html"}
@@ -1353,8 +1385,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_false_on_transport_error(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
 
         with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
@@ -1369,8 +1401,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_false_for_discarded_chroma_key(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         (tmp_path / rel).parent.mkdir(parents=True)
@@ -1380,8 +1412,8 @@ class TestStoreMediaFileResult:
 
     @pytest.mark.asyncio
     async def test_returns_false_for_unresolvable_local_uri(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         stored = await handler.store_media_file(
             "launchbox-file://Videos/NES/missing.mp4", "roms/1/1/video/video.mp4"
@@ -1395,13 +1427,13 @@ class TestStoreMetadataMedia:
     file, or exports and artwork URLs would point at nothing."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.mark.asyncio
     async def test_clears_paths_for_media_that_did_not_land(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         metadata = {
             "box2d_back_url": "http://example.com/back.png",
             "box2d_back_path": "roms/1/1/box2d_back/box2d_back.png",
@@ -1427,7 +1459,7 @@ class TestStoreMetadataMedia:
     @pytest.mark.asyncio
     async def test_leaves_metadata_untouched_when_all_media_lands(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         metadata = {
             "fanart_url": "http://example.com/fanart.png",
             "fanart_path": "roms/1/1/fanart/fanart.png",
@@ -1442,7 +1474,9 @@ class TestStoreMetadataMedia:
         assert metadata["fanart_path"] == "roms/1/1/fanart/fanart.png"
 
     @pytest.mark.asyncio
-    async def test_skips_media_types_without_a_path(self, handler: FSResourcesHandler):
+    async def test_skips_media_types_without_a_path(
+        self, handler: FSResourcesHandler
+    ) -> None:
         metadata = {"fanart_url": "http://example.com/fanart.png"}
 
         with patch.object(handler, "store_media_file") as store_mock:
@@ -1456,8 +1490,8 @@ class TestStoreMetadataMedia:
 
     @pytest.mark.asyncio
     async def test_clears_a_urlless_path_when_the_file_is_missing(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # A path with no URL can never be fetched, so it must not survive when
         # the file it names isn't there.
         handler.base_path = tmp_path
@@ -1472,8 +1506,8 @@ class TestStoreMetadataMedia:
 
     @pytest.mark.asyncio
     async def test_keeps_a_urlless_path_when_the_file_exists(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/fanart/fanart.png"
         (tmp_path / rel).parent.mkdir(parents=True)
@@ -1488,7 +1522,7 @@ class TestStoreMetadataMedia:
         assert metadata["fanart_path"] == rel
 
     @pytest.mark.asyncio
-    async def test_applies_the_url_transform(self, handler: FSResourcesHandler):
+    async def test_applies_the_url_transform(self, handler: FSResourcesHandler) -> None:
         metadata = {
             "fanart_url": "http://example.com/fanart.png",
             "fanart_path": "roms/1/1/fanart/fanart.png",
@@ -1506,7 +1540,7 @@ class TestStoreMetadataMedia:
         )
 
     @pytest.mark.asyncio
-    async def test_stores_every_extra_disc(self, handler: FSResourcesHandler):
+    async def test_stores_every_extra_disc(self, handler: FSResourcesHandler) -> None:
         metadata: dict[str, Any] = {
             "physical_url": "http://example.com/disc1.png",
             "physical_path": "roms/1/1/physical/physical.png",
@@ -1551,7 +1585,7 @@ class TestStoreMetadataMedia:
     @pytest.mark.asyncio
     async def test_skips_extra_discs_when_physical_is_not_preferred(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         metadata = {
             "physical_extra_discs": [
                 {
@@ -1578,13 +1612,13 @@ class TestRemoveStaleMedia:
     disc2 = "roms/1/1/physical/physical_disc2.png"
 
     @pytest.fixture
-    def handler(self, tmp_path):
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
         handler = FSResourcesHandler()
         handler.base_path = tmp_path
         return handler
 
     @staticmethod
-    def _write(tmp_path, rel: str) -> None:
+    def _write(tmp_path: Path, rel: str) -> None:
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_bytes(b"art")
 
@@ -1607,8 +1641,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_removes_a_file_whose_url_changed(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         self._write(tmp_path, self.shared)
 
         await self._remove(
@@ -1621,8 +1655,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_keeps_a_file_whose_url_is_unchanged_or_unknown(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         self._write(tmp_path, self.shared)
 
         await self._remove(
@@ -1632,7 +1666,9 @@ class TestRemoveStaleMedia:
         assert (tmp_path / self.shared).exists()
 
     @pytest.mark.asyncio
-    async def test_removes_a_dropped_disc(self, handler: FSResourcesHandler, tmp_path):
+    async def test_removes_a_dropped_disc(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         self._write(tmp_path, self.disc2)
         previous = {
             "physical_extra_discs": [
@@ -1646,8 +1682,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_a_lower_priority_change_keeps_a_higher_ones_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         self._write(tmp_path, self.shared)
         screenscraper = self._physical("http://ss/disc1.png")
 
@@ -1661,8 +1697,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_removes_a_file_a_higher_priority_provider_takes_over(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # The file on disk is gamelist's, so ScreenScraper's new claim refetches it.
         self._write(tmp_path, self.shared)
         gamelist = self._physical("file://gamelist.png")
@@ -1677,8 +1713,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_removes_a_file_a_lower_priority_provider_takes_over(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         self._write(tmp_path, self.shared)
         gamelist = self._physical("file://gamelist.png")
 
@@ -1692,8 +1728,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_removes_a_type_that_left_the_preferences(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # A provider records no path for a type that is no longer preferred.
         fanart = "roms/1/1/fanart/fanart.png"
         self._write(tmp_path, fanart)
@@ -1708,8 +1744,8 @@ class TestRemoveStaleMedia:
 
     @pytest.mark.asyncio
     async def test_keeps_a_file_whose_new_owner_wont_refetch_it(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # Gamelist still records the path but isn't stored this pass.
         self._write(tmp_path, self.shared)
         gamelist = self._physical("file://gamelist.png")
@@ -1726,13 +1762,13 @@ class TestRemoveStaleMedia:
 
 class TestRemoveRecordedMedia:
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.mark.asyncio
     async def test_removes_the_folder_of_a_top_level_path(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         with (
             patch.object(
                 handler, "remove_media_resources_path", new_callable=AsyncMock
@@ -1752,7 +1788,7 @@ class TestRemoveRecordedMedia:
     @pytest.mark.asyncio
     async def test_removes_only_the_file_of_a_later_disc(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         disc2 = "roms/1/7/physical/physical_disc2.png"
         with (
             patch.object(
@@ -1784,53 +1820,53 @@ class TestRemoveRecordedMedia:
 class _FakeResponse:
     """Minimal stand-in for an httpx streaming response."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.status_code = 200
         self.headers = {"content-type": "image/png"}
 
-    async def aiter_raw(self):
+    async def aiter_raw(self) -> AsyncIterator[bytes]:
         yield b"partial"
 
 
 class _DroppedResponse:
     """Streams one chunk, then drops the connection mid-transfer."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.status_code = 200
         self.headers = {"content-type": "image/png"}
 
-    async def aiter_raw(self):
+    async def aiter_raw(self) -> AsyncIterator[bytes]:
         yield b"partial"
         raise httpx2.ReadError("connection reset")
 
 
 class _FakeStreamContext:
-    def __init__(self, response):
+    def __init__(self, response) -> None:
         self._response = response
 
     async def __aenter__(self):
         return self._response
 
-    async def __aexit__(self, *_args):
+    async def __aexit__(self, *_args: Any) -> bool:
         return False
 
 
 class _FakeHttpxClient:
-    def __init__(self, response):
+    def __init__(self, response) -> None:
         self._response = response
 
-    def stream(self, *_args, **_kwargs):
+    def stream(self, *_args: Any, **_kwargs: Any):
         return _FakeStreamContext(self._response)
 
 
 class _EnospcResponse:
     """Streams one chunk, then fails the way a full disk does."""
 
-    def __init__(self, content_type: str = "image/png"):
+    def __init__(self, content_type: str = "image/png") -> None:
         self.status_code = 200
         self.headers = {"content-type": content_type}
 
-    async def aiter_raw(self):
+    async def aiter_raw(self) -> AsyncIterator[bytes]:
         yield b"partial"
         raise OSError(errno.ENOSPC, "No space left on device")
 
@@ -1839,11 +1875,11 @@ class TestDiskFullHandling:
     """Resource writes must not leave truncated files when the disk fills up."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         rom = Mock(spec=Rom)
         rom.id = 1
         rom.platform_id = 1
@@ -1852,8 +1888,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_discard_file_removes_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/cover/big.png"
         (tmp_path / rel).parent.mkdir(parents=True)
@@ -1865,15 +1901,15 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_discard_file_missing_is_noop(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         await handler._discard_file("roms/1/1/cover/big.png")
 
     @pytest.mark.asyncio
     async def test_discard_file_survives_removal_failure(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # Cleanup runs inside an error path, so it must never mask the
         # original failure with one of its own.
         handler.base_path = tmp_path
@@ -1886,8 +1922,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_store_cover_discards_partial_download(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         target = tmp_path / "roms/1/1/cover/big.png"
 
@@ -1900,8 +1936,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_store_cover_discards_partial_on_dropped_connection(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # A stream that dies mid-transfer leaves the same truncated file a
         # full disk does, and must be cleaned up the same way.
         handler.base_path = tmp_path
@@ -1916,8 +1952,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_store_cover_keeps_existing_file_when_refresh_dies(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # Refreshing a cover that is already on disk must not cost the good copy
         # when the transfer dies: the stream lands in a temp file, so the
         # existing bytes survive untouched.
@@ -1936,8 +1972,8 @@ class TestDiskFullHandling:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("webp", [False, True])
     async def test_store_cover_replaces_a_cover_in_another_format(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path, webp: bool
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path, webp: bool
+    ) -> None:
         handler.base_path = tmp_path
         cover_dir = tmp_path / "roms/1/1/cover"
         cover_dir.mkdir(parents=True)
@@ -1968,8 +2004,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_cancelled_download_leaves_no_temp_file(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # Stopping a scan raises CancelledError, which derives from
         # BaseException. Cleanup has to catch it or every cancel strands a
         # temp file in the resource directory.
@@ -1988,8 +2024,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_interrupted_download_leaves_no_temp_file(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         # A temp file left in the cover directory would be served as a resource
         # and would accumulate one per failed scan.
         handler.base_path = tmp_path
@@ -2004,8 +2040,8 @@ class TestDiskFullHandling:
 
     @pytest.mark.asyncio
     async def test_store_ra_badge_discards_partial_download(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         # Badges are skipped when already present, so a truncated one would
         # never be refetched.
         handler.base_path = tmp_path
@@ -2050,11 +2086,11 @@ class TestDownloadLimits:
     """Downloads and decodes stay bounded whatever a remote server sends."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         rom = Mock(spec=Rom)
         rom.id = 1
         rom.platform_id = 1
@@ -2077,7 +2113,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_cover_past_the_byte_cap_is_dropped(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         cover_dir = tmp_path / "roms/1/1/cover"
 
@@ -2091,7 +2127,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_cover_past_the_byte_cap_keeps_the_existing_cover(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         target = tmp_path / "roms/1/1/cover/big.png"
         target.parent.mkdir(parents=True)
@@ -2107,7 +2143,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_gzip_bomb_is_dropped(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         cover_dir = tmp_path / "roms/1/1/cover"
         # A few KiB that inflate to 10 MiB
@@ -2126,7 +2162,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_gzipped_cover_is_inflated(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         png = _png_bytes()
 
@@ -2141,7 +2177,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_truncated_gzip_keeps_the_existing_cover(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         target = tmp_path / "roms/1/1/cover/big.png"
         target.parent.mkdir(parents=True)
@@ -2159,7 +2195,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_multi_member_gzip_is_inflated_whole(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         png = _png_bytes()
         half = len(png) // 2
@@ -2181,7 +2217,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_plain_cover_labelled_gzip_is_kept_as_sent(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         png = _png_bytes()
 
@@ -2194,7 +2230,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_cover_with_oversized_dimensions_is_dropped(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         cover_dir = tmp_path / "roms/1/1/cover"
 
@@ -2207,7 +2243,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_decompression_bomb_cover_is_dropped(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         cover_dir = tmp_path / "roms/1/1/cover"
 
@@ -2223,7 +2259,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_media_file_past_the_byte_cap_is_dropped(
         self, handler: FSResourcesHandler, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/video/video.mp4"
 
@@ -2244,7 +2280,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_gzipped_media_file_is_inflated(
         self, handler: FSResourcesHandler, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
         rel = "roms/1/1/box2d_back/box2d_back.png"
         png = _png_bytes()
@@ -2261,7 +2297,7 @@ class TestDownloadLimits:
     @pytest.mark.asyncio
     async def test_artwork_with_oversized_dimensions_is_refused(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
-    ):
+    ) -> None:
         handler.base_path = tmp_path
 
         with pytest.raises(HTTPException) as exc_info:
@@ -2276,11 +2312,11 @@ class TestDownloadLimits:
 class _SlotAwareClient:
     """Records the limiter state and timeout seen at the moment of the request."""
 
-    def __init__(self, response):
+    def __init__(self, response) -> None:
         self._response = response
         self.calls: list[dict[str, Any]] = []
 
-    def stream(self, *_args, **kwargs):
+    def stream(self, *_args: Any, **kwargs: Any):
         self.calls.append(
             {
                 "timeout": kwargs.get("timeout"),
@@ -2296,7 +2332,7 @@ class TestScreenScraperMediaThrottling:
     it (which is what let a multi-worker scan overrun the account)."""
 
     @pytest.fixture(autouse=True)
-    def _isolate_limiters(self, monkeypatch):
+    def _isolate_limiters(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Swap in fresh limiters so these tests neither sleep on the real
         per-minute pacing nor leave reserved slots behind for later tests."""
         monkeypatch.setattr(ss_module, "_rate_limiter", RateLimiter(1_000))
@@ -2307,11 +2343,11 @@ class TestScreenScraperMediaThrottling:
         )
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSResourcesHandler:
         return FSResourcesHandler()
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         rom = Mock(spec=Rom)
         rom.id = 1
         rom.platform_id = 1
@@ -2320,8 +2356,8 @@ class TestScreenScraperMediaThrottling:
 
     @pytest.mark.asyncio
     async def test_media_file_download_holds_a_screenscraper_slot(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         client = _SlotAwareClient(_FakeResponse())
 
@@ -2339,8 +2375,8 @@ class TestScreenScraperMediaThrottling:
 
     @pytest.mark.asyncio
     async def test_cover_download_holds_a_screenscraper_slot(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         client = _SlotAwareClient(_FakeResponse())
 
@@ -2355,8 +2391,8 @@ class TestScreenScraperMediaThrottling:
 
     @pytest.mark.asyncio
     async def test_manual_download_holds_a_screenscraper_slot(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         response = _FakeResponse()
         response.headers = {"content-type": "application/pdf"}
@@ -2372,8 +2408,8 @@ class TestScreenScraperMediaThrottling:
 
     @pytest.mark.asyncio
     async def test_screenshot_download_holds_a_screenscraper_slot(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         client = _SlotAwareClient(_FakeResponse())
 
@@ -2387,8 +2423,8 @@ class TestScreenScraperMediaThrottling:
 
     @pytest.mark.asyncio
     async def test_other_providers_are_not_throttled(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         handler.base_path = tmp_path
         client = _SlotAwareClient(_FakeResponse())
 
@@ -2415,23 +2451,23 @@ def _png_bytes(
 
 
 class _CountingResponse:
-    def __init__(self, payload: bytes):
+    def __init__(self, payload: bytes) -> None:
         self.status_code = 200
         self.headers = {"content-type": "image/png"}
         self._payload = payload
 
-    async def aiter_raw(self):
+    async def aiter_raw(self) -> AsyncIterator[bytes]:
         yield self._payload
 
 
 class _CountingClient:
     """Records every request, so a redundant refetch of a cover is visible."""
 
-    def __init__(self, payload: bytes):
+    def __init__(self, payload: bytes) -> None:
         self._payload = payload
         self.requests: list[str] = []
 
-    def stream(self, _method: str, url: str, **_kwargs):
+    def stream(self, _method: str, url: str, **_kwargs: Any):
         self.requests.append(url)
         return _FakeStreamContext(_CountingResponse(self._payload))
 
@@ -2445,13 +2481,13 @@ class TestCoverSingleFetch:
     """
 
     @pytest.fixture
-    def handler(self, tmp_path):
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
         handler = FSResourcesHandler()
         handler.base_path = tmp_path
         return handler
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         rom = Mock(spec=Rom)
         rom.id = 1
         rom.platform_id = 1
@@ -2490,7 +2526,7 @@ class TestCoverSingleFetch:
 
     async def test_fetches_the_cover_once_when_no_covers_exist(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         client = _CountingClient(_png_bytes())
 
         path_small, path_big = await self._get_cover(handler, rom, False, client)
@@ -2504,7 +2540,7 @@ class TestCoverSingleFetch:
 
     async def test_fetches_the_cover_once_when_overwriting(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "big.png")
         self._write_cover(cover_dir / "small.png")
@@ -2518,7 +2554,7 @@ class TestCoverSingleFetch:
 
     async def test_does_not_fetch_when_both_covers_exist(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "big.png")
         self._write_cover(cover_dir / "small.png")
@@ -2532,7 +2568,7 @@ class TestCoverSingleFetch:
 
     async def test_fetches_once_when_only_the_small_cover_exists(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "small.png")
         client = _CountingClient(_png_bytes())
@@ -2545,7 +2581,7 @@ class TestCoverSingleFetch:
 
     async def test_rebuilds_a_missing_small_cover_without_fetching(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "big.png", size=(900, 1200))
         before = (cover_dir / "big.png").read_bytes()
@@ -2561,7 +2597,7 @@ class TestCoverSingleFetch:
 
     async def test_a_broken_provider_cannot_destroy_an_existing_large_cover(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         # Fetching into big.png to recover a missing small.png would put a good
         # large cover at the mercy of the download.
         cover_dir = self._cover_dir(handler, rom)
@@ -2578,7 +2614,7 @@ class TestCoverSingleFetch:
 
     async def test_rebuilds_the_small_cover_with_the_large_covers_extension(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "big.jpg", size=(900, 1200))
         client = _CountingClient(_png_bytes())
@@ -2591,7 +2627,7 @@ class TestCoverSingleFetch:
 
     async def test_leaves_an_unreadable_large_cover_in_place(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         cover_dir.mkdir(parents=True)
         (cover_dir / "big.png").write_bytes(b"not an image")
@@ -2607,7 +2643,7 @@ class TestCoverSingleFetch:
 
     async def test_does_not_fetch_without_a_url(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "big.png")
         self._write_cover(cover_dir / "small.png")
@@ -2620,8 +2656,8 @@ class TestCoverSingleFetch:
         assert path_big == "roms/1/1/cover/big.png"
 
     async def test_copies_a_local_cover_once(
-        self, handler: FSResourcesHandler, rom: Rom, tmp_path
-    ):
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ) -> None:
         source = tmp_path / "library" / "art.png"
         source.parent.mkdir(parents=True)
         Image.new("RGB", (900, 1200), (85, 62, 152)).save(source)
@@ -2629,7 +2665,7 @@ class TestCoverSingleFetch:
         copied_to: list[str] = []
         original_copy = handler.copy_file
 
-        async def counting_copy(src, dest, allow_link=False):
+        async def counting_copy(src, dest, allow_link=False) -> None:
             copied_to.append(dest)
             await original_copy(src, dest, allow_link=allow_link)
 
@@ -2655,7 +2691,7 @@ class TestCoverSingleFetch:
 
     async def test_discards_both_sizes_for_a_chroma_key_placeholder(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         cover_dir = self._cover_dir(handler, rom)
         self._write_cover(cover_dir / "small.png")
         client = _CountingClient(_png_bytes(color=(0, 255, 0)))
@@ -2669,7 +2705,7 @@ class TestCoverSingleFetch:
 
     async def test_leaves_no_cover_behind_on_a_dropped_connection(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         result = await self._get_cover(
             handler, rom, True, _FakeHttpxClient(_DroppedResponse())
         )
@@ -2681,7 +2717,7 @@ class TestCoverSingleFetch:
 
     async def test_leaves_no_cover_behind_for_undecodable_bytes(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         # A file PIL can't open satisfies cover_exists(), so leaving it would
         # stop every later scan from refetching a working cover.
         client = _CountingClient(b"not an image")
@@ -2696,7 +2732,7 @@ class TestCoverSingleFetch:
 
     async def test_converts_both_sizes_to_webp(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         client = _CountingClient(_png_bytes())
 
         with patch(
@@ -2711,7 +2747,7 @@ class TestCoverSingleFetch:
 
     async def test_low_resolution_cover_uses_the_larger_ratio(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         client = _CountingClient(_png_bytes(size=(600, 800)))
 
         await self._get_cover(handler, rom, False, client)
@@ -2720,7 +2756,9 @@ class TestCoverSingleFetch:
         assert self._image_size(cover_dir / "big.png") == (600, 800)
         assert self._image_size(cover_dir / "small.png") == (240, 320)
 
-    async def test_fetches_a_collection_cover_once(self, handler: FSResourcesHandler):
+    async def test_fetches_a_collection_cover_once(
+        self, handler: FSResourcesHandler
+    ) -> None:
         collection = Mock(spec=Collection)
         collection.id = 3
         collection.fs_resources_path = "collections/3"
@@ -2734,7 +2772,7 @@ class TestCoverSingleFetch:
 
 
 class _InFlightStreamContext(_FakeStreamContext):
-    def __init__(self, tracker: InFlight):
+    def __init__(self, tracker: InFlight) -> None:
         super().__init__(_FakeResponse())
         self._tracker = tracker
 
@@ -2749,7 +2787,7 @@ class _InFlightStreamContext(_FakeStreamContext):
 
 
 class _InFlightClient:
-    def __init__(self, tracker: InFlight):
+    def __init__(self, tracker: InFlight) -> None:
         self._tracker = tracker
 
     def stream(self, *_args: Any, **_kwargs: Any) -> _InFlightStreamContext:
@@ -2760,13 +2798,13 @@ class TestConcurrentDownloads:
     """A rom's media files are fetched together rather than one at a time."""
 
     @pytest.fixture
-    def handler(self, tmp_path):
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
         handler = FSResourcesHandler()
         handler.base_path = tmp_path
         return handler
 
     @pytest.fixture
-    def rom(self):
+    def rom(self) -> Mock:
         rom = Mock(spec=Rom)
         rom.id = 1
         rom.platform_id = 1
@@ -2775,8 +2813,8 @@ class TestConcurrentDownloads:
 
     @pytest.mark.asyncio
     async def test_badges_download_together_up_to_the_cap(
-        self, handler: FSResourcesHandler, tmp_path
-    ):
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ) -> None:
         tracker = InFlight()
         paths = [
             f"roms/1/1/badges/{i}.png"
@@ -2798,7 +2836,7 @@ class TestConcurrentDownloads:
     @pytest.mark.asyncio
     async def test_screenshots_download_together_and_keep_their_order(
         self, handler: FSResourcesHandler, rom: Rom
-    ):
+    ) -> None:
         tracker = InFlight()
 
         async def store(_rom, _url, idx):
@@ -2817,7 +2855,9 @@ class TestConcurrentDownloads:
         assert paths == ["roms/1/1/screenshots/0.jpg", "roms/1/1/screenshots/2.jpg"]
 
     @pytest.mark.asyncio
-    async def test_provider_media_downloads_together(self, handler: FSResourcesHandler):
+    async def test_provider_media_downloads_together(
+        self, handler: FSResourcesHandler
+    ) -> None:
         tracker = InFlight()
         metadata = {
             "box2d_back_url": "http://x/back.png",
@@ -2850,7 +2890,7 @@ class TestConcurrentDownloads:
     @pytest.mark.asyncio
     async def test_media_type_listed_twice_is_fetched_once(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         metadata = {
             "fanart_url": "http://x/fanart.png",
             "fanart_path": "roms/1/1/fanart/fanart.png",
@@ -2869,7 +2909,7 @@ class TestConcurrentDownloads:
     @pytest.mark.asyncio
     async def test_badges_shared_by_achievements_are_fetched_once(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         badge = {
             "badge_url": "http://x/1.png",
             "badge_path": "roms/1/1/badges/1.png",
@@ -2889,7 +2929,7 @@ class TestConcurrentDownloads:
     @pytest.mark.asyncio
     async def test_steam_icons_shared_by_achievements_are_fetched_once(
         self, handler: FSResourcesHandler
-    ):
+    ) -> None:
         icons = {
             "icon_url": "https://cdn.example/apps/400/a.jpg",
             "icon_gray_url": "https://cdn.example/apps/400/a_gray.jpg",

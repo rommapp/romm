@@ -83,7 +83,9 @@ def _game(game_id: int, name: str) -> dict[str, Any]:
 
 
 class TestSearch:
-    async def test_reads_each_game_with_an_id(self, hltb: tuple[HLTBHandler, HLTBStub]):
+    async def test_reads_each_game_with_an_id(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ) -> None:
         handler, stub = hltb
         stub.replies = [
             _json({"data": [_game(1, "Zelda"), {"game_name": "no id"}, "junk"]})
@@ -101,7 +103,7 @@ class TestSearch:
     )
     async def test_an_unusable_answer_has_no_games(
         self, hltb: tuple[HLTBHandler, HLTBStub], body: dict[str, Any]
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [_json(body)]
 
@@ -109,7 +111,7 @@ class TestSearch:
 
     async def test_a_reply_that_is_not_json_has_no_games(
         self, hltb: tuple[HLTBHandler, HLTBStub]
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [httpx2.Response(200, content=b"<html>")]
 
@@ -129,7 +131,7 @@ class TestSearch:
     )
     async def test_a_transport_failure_is_unavailable(
         self, hltb: tuple[HLTBHandler, HLTBStub], error: Exception
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [error]
 
@@ -141,7 +143,7 @@ class TestSearch:
 
 
 class TestMatchedByName:
-    async def test_lists_every_result(self, hltb: tuple[HLTBHandler, HLTBStub]):
+    async def test_lists_every_result(self, hltb: tuple[HLTBHandler, HLTBStub]) -> None:
         handler, stub = hltb
         stub.replies = [_json({"data": [_game(1, "Zelda"), _game(2, "Zelda II")]})]
 
@@ -154,7 +156,7 @@ class TestMatchedByName:
 
     async def test_disabled_asks_nothing(
         self, hltb: tuple[HLTBHandler, HLTBStub], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, stub = hltb
         monkeypatch.setattr(hltb_handler, "HLTB_API_ENABLED", False)
 
@@ -165,7 +167,7 @@ class TestMatchedByName:
         await handler._fetch_security_token()
         assert stub.requests == []
 
-    def test_an_unknown_platform_has_no_hltb_slug(self):
+    def test_an_unknown_platform_has_no_hltb_slug(self) -> None:
         assert HLTBHandler().get_platform("not-a-platform") == {
             "slug": "not-a-platform",
             "hltb_slug": None,
@@ -187,7 +189,7 @@ class TestHeartbeat:
         hltb: tuple[HLTBHandler, HLTBStub],
         reply: httpx2.Response | Exception,
         healthy: bool,
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [reply]
 
@@ -197,7 +199,7 @@ class TestHeartbeat:
 class TestSessionMint:
     async def test_a_failed_mint_leaves_no_session(
         self, hltb: tuple[HLTBHandler, HLTBStub]
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [httpx2.ConnectError("down")]
 
@@ -223,7 +225,7 @@ class TestGamePageRewrites:
     )
     async def test_a_payload_that_no_longer_parses_is_reported(
         self, hltb: tuple[HLTBHandler, HLTBStub], script: str
-    ):
+    ) -> None:
         handler, stub = hltb
         stub.replies = [_page(script)]
 
@@ -238,9 +240,9 @@ class TestGamePageRewrites:
     ("value", "year"),
     [(1998, 1998), ("1998-11-21", 1998), ("TBA", 0), (None, 0)],
 )
-def test_release_year(value: object, year: int):
+def test_release_year(value: object, year: int) -> None:
     assert _release_year(value) == year
 
 
-def test_an_unexpected_status_is_named():
+def test_an_unexpected_status_is_named() -> None:
     assert _unavailable_detail(502) == "HowLongToBeat API returned HTTP 502"

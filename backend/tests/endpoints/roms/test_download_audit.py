@@ -1,5 +1,6 @@
 from fastapi import status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer
 
@@ -19,7 +20,7 @@ from models.user import User
 class TestRomContent:
     def test_a_download_is_recorded_once(
         self, client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
-    ):
+    ) -> None:
         for _ in range(2):
             response = client.get(
                 f"/api/roms/{rom.id}/content/test_rom.zip",
@@ -36,7 +37,7 @@ class TestRomContent:
 
     def test_a_players_fetch_is_a_player_load(
         self, client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
-    ):
+    ) -> None:
         for purpose in ("play", "download"):
             response = client.get(
                 f"/api/roms/{rom.id}/content/test_rom.zip",
@@ -57,8 +58,8 @@ class TestRomContent:
         access_token: str,
         rom: Rom,
         rom_file: RomFile,
-        mocker,
-    ):
+        mocker: MockerFixture,
+    ) -> None:
         mocker.patch.object(rom_endpoints, "DEV_MODE", True)
 
         response = client.get(
@@ -72,7 +73,7 @@ class TestRomContent:
 
     def test_a_resumed_transfer_is_not_a_new_download(
         self, client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
-    ):
+    ) -> None:
         client.get(
             f"/api/roms/{rom.id}/content/test_rom.zip",
             headers={**bearer(access_token), "Range": "bytes=1024-"},
@@ -83,7 +84,7 @@ class TestRomContent:
 
     def test_a_head_request_is_not_a_download(
         self, client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
-    ):
+    ) -> None:
         client.head(
             f"/api/roms/{rom.id}/content/test_rom.zip",
             headers=bearer(access_token),
@@ -98,8 +99,8 @@ class TestRomContent:
         access_token: str,
         rom: Rom,
         rom_file: RomFile,
-        mocker,
-    ):
+        mocker: MockerFixture,
+    ) -> None:
         mocker.patch.object(
             db_audit_event_handler, "add_events", side_effect=RuntimeError("down")
         )
@@ -127,7 +128,7 @@ class TestRomFileContent:
 
     def test_a_game_file_is_a_download(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         file = self._add_file(rom, "game.bin", RomFileCategory.GAME)
 
         client.get(
@@ -141,7 +142,7 @@ class TestRomFileContent:
 
     def test_a_manual_read_in_the_viewer_is_not(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         file = self._add_file(rom, "manual.pdf", RomFileCategory.MANUAL)
 
         client.get(
@@ -154,7 +155,7 @@ class TestRomFileContent:
 
 def test_a_bulk_download_is_one_event_on_its_platform(
     client: TestClient, access_token: str, platform: Platform, rom_file: RomFile
-):
+) -> None:
     response = client.get(
         "/api/roms/download",
         params={"platform_id": platform.id},
@@ -174,7 +175,7 @@ def test_someone_elses_private_collection_is_not_downloaded(
     editor_user: User,
     rom: Rom,
     rom_file: RomFile,
-):
+) -> None:
     private = db_collection_handler.add_collection(
         Collection(
             name="Secret shelf",

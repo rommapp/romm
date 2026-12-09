@@ -75,7 +75,7 @@ class TestIsForbiddenIp:
             "64:ff9b:1::8d5f:accd",
         ],
     )
-    def test_forbidden(self, ip):
+    def test_forbidden(self, ip: str) -> None:
         assert is_forbidden_ip(ipaddress.ip_address(ip)) is True
 
     @pytest.mark.parametrize(
@@ -90,33 +90,37 @@ class TestIsForbiddenIp:
             "64:ff9b::808:808",  # 8.8.8.8
         ],
     )
-    def test_allowed(self, ip):
+    def test_allowed(self, ip: str) -> None:
         assert is_forbidden_ip(ipaddress.ip_address(ip)) is False
 
 
 class TestParseIpLiteral:
-    def test_standard(self):
+    def test_standard(self) -> None:
         assert str(parse_ip_literal("127.0.0.1")) == "127.0.0.1"
         assert str(parse_ip_literal("::1")) == "::1"
 
-    def test_non_standard_ipv4(self):
+    def test_non_standard_ipv4(self) -> None:
         # Hex, decimal, shorthand - all map to 127.0.0.1
         assert str(parse_ip_literal("0x7f000001")) == "127.0.0.1"
         assert str(parse_ip_literal("2130706433")) == "127.0.0.1"
         assert str(parse_ip_literal("127.1")) == "127.0.0.1"
 
-    def test_hostname_returns_none(self):
+    def test_hostname_returns_none(self) -> None:
         assert parse_ip_literal("example.com") is None
 
 
 class TestSSRFProtectedAsyncBackend:
-    async def test_safe_hostname_connects_to_pinned_ip(self, monkeypatch):
+    async def test_safe_hostname_connects_to_pinned_ip(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Backend resolves once, validates, and passes the pinned IP to inner."""
         calls: list[ConnectCall] = []
         inner = _stub_async_inner(calls)
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(host, port, *args, **kwargs):
+        async def fake_getaddrinfo(
+            host: str, port: int, *args: Any, **kwargs: Any
+        ) -> list[tuple[Any, ...]]:
             return _addr_info("93.184.216.34", port)
 
         loop = asyncio.get_running_loop()
@@ -129,13 +133,17 @@ class TestSSRFProtectedAsyncBackend:
         assert calls[0][0][0] == "93.184.216.34"
         assert calls[0][0][1] == 443
 
-    async def test_nat64_wrapped_public_ip_connects(self, monkeypatch):
+    async def test_nat64_wrapped_public_ip_connects(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """DNS64 case (issue #3668): a NAT64-wrapped public IPv4 must be reachable."""
         calls: list[ConnectCall] = []
         inner = _stub_async_inner(calls)
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(host, port, *args, **kwargs):
+        async def fake_getaddrinfo(
+            host: str, port: int, *args: Any, **kwargs: Any
+        ) -> list[tuple[Any, ...]]:
             return _addr_info("64:ff9b::8d5f:accd", port)  # wraps 141.95.172.205
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
@@ -145,12 +153,16 @@ class TestSSRFProtectedAsyncBackend:
         assert calls[0][0][0] == "64:ff9b::8d5f:accd"
         assert calls[0][0][1] == 443
 
-    async def test_nat64_wrapped_private_ip_is_rejected(self, monkeypatch):
+    async def test_nat64_wrapped_private_ip_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A NAT64-wrapped private/loopback IPv4 must still be blocked."""
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(host, port, *args, **kwargs):
+        async def fake_getaddrinfo(
+            host: str, port: int, *args: Any, **kwargs: Any
+        ) -> list[tuple[Any, ...]]:
             return _addr_info("64:ff9b::7f00:1", port)  # wraps 127.0.0.1
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
@@ -159,12 +171,16 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("nat64.rebind.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
-    async def test_hostname_resolving_to_private_ip_is_rejected(self, monkeypatch):
+    async def test_hostname_resolving_to_private_ip_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """DNS rebinding case: hostname resolves to 127.0.0.1 must fail."""
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(host, port, *args, **kwargs):
+        async def fake_getaddrinfo(
+            host: str, port: int, *args: Any, **kwargs: Any
+        ) -> list[tuple[Any, ...]]:
             return _addr_info("127.0.0.1", port)
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
@@ -173,12 +189,16 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 
-    async def test_mixed_resolution_rejected(self, monkeypatch):
+    async def test_mixed_resolution_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """If any returned address is forbidden, reject - don't trust round-robin."""
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(host, port, *args, **kwargs):
+        async def fake_getaddrinfo(
+            host: str, port: int, *args: Any, **kwargs: Any
+        ) -> list[Any]:
             return _addr_info("93.184.216.34", port) + _addr_info("10.0.0.1", port)
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
@@ -187,14 +207,14 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("mixed.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
-    async def test_literal_forbidden_ip_rejected(self):
+    async def test_literal_forbidden_ip_rejected(self) -> None:
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
         with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
             await backend.connect_tcp("169.254.169.254", 80)
         inner.connect_tcp.assert_not_called()
 
-    async def test_literal_public_ip_passes_through(self):
+    async def test_literal_public_ip_passes_through(self) -> None:
         calls: list[ConnectCall] = []
         inner = _stub_async_inner(calls)
         backend = SSRFProtectedAsyncBackend(inner=inner)
@@ -202,7 +222,7 @@ class TestSSRFProtectedAsyncBackend:
         # Literal public IPs are passed through unchanged.
         assert calls[0][0][0] == "8.8.8.8"
 
-    async def test_non_standard_ipv4_literal_blocked(self):
+    async def test_non_standard_ipv4_literal_blocked(self) -> None:
         """Hex/decimal IPv4 forms must be blocked, matching httpx's parsing."""
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
@@ -210,7 +230,9 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("2130706433", 80)  # 127.0.0.1
         inner.connect_tcp.assert_not_called()
 
-    async def test_dns_timeout_raises_connect_timeout(self, monkeypatch):
+    async def test_dns_timeout_raises_connect_timeout(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A resolver that hangs past the caller's timeout must not block forever.
 
         Regression: an earlier version applied the caller's timeout only to
@@ -221,7 +243,7 @@ class TestSSRFProtectedAsyncBackend:
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def hang_forever(*args, **kwargs):
+        async def hang_forever(*args: Any, **kwargs: Any) -> None:
             await asyncio.sleep(3600)
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", hang_forever)
@@ -230,11 +252,13 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("slow.example.com", 80, timeout=0.05)
         inner.connect_tcp.assert_not_called()
 
-    async def test_dns_failure_propagates_as_connect_error(self, monkeypatch):
+    async def test_dns_failure_propagates_as_connect_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        async def fake_getaddrinfo(*args, **kwargs):
+        async def fake_getaddrinfo(*args: Any, **kwargs: Any) -> None:
             raise socket.gaierror("Name or service not known")
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
@@ -243,7 +267,7 @@ class TestSSRFProtectedAsyncBackend:
             await backend.connect_tcp("nonexistent.invalid", 80)
         inner.connect_tcp.assert_not_called()
 
-    async def test_overlong_label_propagates_as_connect_error(self):
+    async def test_overlong_label_propagates_as_connect_error(self) -> None:
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
@@ -253,7 +277,7 @@ class TestSSRFProtectedAsyncBackend:
 
 
 class TestSSRFProtectedSyncBackend:
-    def test_overlong_label_propagates_as_connect_error(self):
+    def test_overlong_label_propagates_as_connect_error(self) -> None:
         inner = _stub_sync_inner([])
         backend = SSRFProtectedSyncBackend(inner=inner)
 
@@ -261,7 +285,9 @@ class TestSSRFProtectedSyncBackend:
             backend.connect_tcp(f"{'a' * 64}.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
-    def test_safe_hostname_connects_to_pinned_ip(self, monkeypatch):
+    def test_safe_hostname_connects_to_pinned_ip(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         calls: list[ConnectCall] = []
         inner = _stub_sync_inner(calls)
         backend = SSRFProtectedSyncBackend(inner=inner)
@@ -275,7 +301,9 @@ class TestSSRFProtectedSyncBackend:
         backend.connect_tcp("example.com", 443)
         assert calls[0][0][0] == "93.184.216.34"
 
-    def test_hostname_resolving_to_private_ip_is_rejected(self, monkeypatch):
+    def test_hostname_resolving_to_private_ip_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         inner = _stub_sync_inner([])
         backend = SSRFProtectedSyncBackend(inner=inner)
         monkeypatch.setattr(
@@ -287,7 +315,7 @@ class TestSSRFProtectedSyncBackend:
             backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 
-    def test_literal_forbidden_ip_rejected(self):
+    def test_literal_forbidden_ip_rejected(self) -> None:
         inner = _stub_sync_inner([])
         backend = SSRFProtectedSyncBackend(inner=inner)
         with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
@@ -299,16 +327,16 @@ class TestInternalOriginAllowlist:
     """Admin-configured origins (e.g. self-hosted Playmatch) bypass SSRF checks,
     but only for the exact host:port that was trusted."""
 
-    def test_parse_origin_normalizes(self):
+    def test_parse_origin_normalizes(self) -> None:
         assert parse_origin("http://playmatch:8000/api/v2") == ("playmatch", 8000)
         assert parse_origin("https://pm.example.com/api") == ("pm.example.com", 443)
         assert parse_origin("http://LAN-HOST/") == ("lan-host", 80)
 
-    def test_parse_origin_rejects_invalid(self):
+    def test_parse_origin_rejects_invalid(self) -> None:
         assert parse_origin("") is None  # empty is skipped
         assert parse_origin("ftp://nope") is None  # non-http scheme is skipped
 
-    async def test_async_allowlisted_ip_connects_without_validation(self):
+    async def test_async_allowlisted_ip_connects_without_validation(self) -> None:
         """A trusted private LAN IP:port connects directly, no rebinding check."""
         calls: list[ConnectCall] = []
         inner = _stub_async_inner(calls)
@@ -322,8 +350,8 @@ class TestInternalOriginAllowlist:
         assert calls[0][0][1] == 8000
 
     async def test_async_allowlisted_hostname_connects_without_resolution(
-        self, monkeypatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A trusted Docker service name connects via the inner backend directly."""
         calls: list[ConnectCall] = []
         inner = _stub_async_inner(calls)
@@ -331,7 +359,7 @@ class TestInternalOriginAllowlist:
             inner=inner, allowlist=frozenset({("playmatch", 8000)})
         )
 
-        def _boom(*args, **kwargs):
+        def _boom(*args: Any, **kwargs: Any) -> None:
             raise AssertionError("allowlisted host must not be resolved")
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", _boom)
@@ -340,7 +368,9 @@ class TestInternalOriginAllowlist:
 
         assert calls[0][0][0] == "playmatch"
 
-    async def test_async_allowlist_is_port_scoped(self, monkeypatch):
+    async def test_async_allowlist_is_port_scoped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Same host on a non-trusted port still gets the full SSRF check."""
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(
@@ -351,7 +381,7 @@ class TestInternalOriginAllowlist:
             await backend.connect_tcp("192.168.1.50", 9999)
         inner.connect_tcp.assert_not_called()
 
-    def test_sync_allowlisted_ip_connects_without_validation(self):
+    def test_sync_allowlisted_ip_connects_without_validation(self) -> None:
         calls: list[ConnectCall] = []
         inner = _stub_sync_inner(calls)
         backend = SSRFProtectedSyncBackend(
@@ -362,7 +392,7 @@ class TestInternalOriginAllowlist:
 
         assert calls[0][0][0] == "192.168.1.50"
 
-    def test_validator_allows_trusted_lan_ip(self):
+    def test_validator_allows_trusted_lan_ip(self) -> None:
         """The static gate lets a trusted literal LAN IP:port through."""
         allow = frozenset({("192.168.1.50", 8000)})
         # Would raise without the allowlist (private IP literal).
@@ -374,7 +404,7 @@ class TestInternalOriginAllowlist:
                 "http://192.168.1.50:8000/health", allowlist=frozenset()
             )
 
-    def test_validator_allows_trusted_localhost(self):
+    def test_validator_allows_trusted_localhost(self) -> None:
         """The static gate lets a trusted localhost:port through despite the deny list."""
         allow = frozenset({("localhost", 8000)})
         validate_url_for_http_request("http://localhost:8000/health", allowlist=allow)
@@ -392,7 +422,7 @@ class TestRequestEventHook:
     `validate_url_for_http_request` itself.
     """
 
-    async def test_async_hook_rejects_bad_scheme(self):
+    async def test_async_hook_rejects_bad_scheme(self) -> None:
         from utils.context import create_httpx_async_client
         from utils.validation import ValidationError
 
@@ -403,7 +433,7 @@ class TestRequestEventHook:
         finally:
             await client.aclose()
 
-    async def test_async_hook_rejects_internal_tld(self):
+    async def test_async_hook_rejects_internal_tld(self) -> None:
         from utils.context import create_httpx_async_client
         from utils.validation import ValidationError
 
@@ -414,7 +444,7 @@ class TestRequestEventHook:
         finally:
             await client.aclose()
 
-    def test_sync_hook_rejects_literal_private_ip(self):
+    def test_sync_hook_rejects_literal_private_ip(self) -> None:
         from utils.context import create_httpx_client
         from utils.validation import ValidationError
 
@@ -426,7 +456,7 @@ class TestRequestEventHook:
 class TestInstallation:
     """Verify the backend is actually wired onto httpx clients we create."""
 
-    def test_create_httpx_async_client_installs_backend(self):
+    def test_create_httpx_async_client_installs_backend(self) -> None:
         from utils.context import create_httpx_async_client
         from utils.ssrf import SSRFProtectedAsyncBackend as Async
 
@@ -437,7 +467,7 @@ class TestInstallation:
         finally:
             asyncio.run(client.aclose())
 
-    def test_create_httpx_client_installs_backend(self):
+    def test_create_httpx_client_installs_backend(self) -> None:
         from utils.context import create_httpx_client
         from utils.ssrf import SSRFProtectedSyncBackend as Sync
 
@@ -445,7 +475,7 @@ class TestInstallation:
             transport: Any = client._transport
             assert isinstance(transport._pool._network_backend, Sync)
 
-    def test_proxy_transports_are_not_wrapped(self):
+    def test_proxy_transports_are_not_wrapped(self) -> None:
         """Proxy mounts must keep their stock backend.
 
         A common deployment pattern is `HTTPS_PROXY=http://sidecar:9050`,
@@ -478,7 +508,7 @@ class TestInstallation:
 class TestValidateUrlForHttpRequest:
     """Test URL validation for HTTP requests to prevent SSRF attacks."""
 
-    def test_valid_http_urls(self):
+    def test_valid_http_urls(self) -> None:
         """Valid HTTP/HTTPS URLs pass syntactic validation without DNS lookups.
 
         DNS-based SSRF checks live in the HTTP client's connect path, so
@@ -490,7 +520,9 @@ class TestValidateUrlForHttpRequest:
         validate_url_for_http_request("https://example.com/path?query=1", "test_url")
         validate_url_for_http_request("http://subdomain.example.com", "test_url")
 
-    def test_validator_does_not_perform_dns_lookup(self, monkeypatch):
+    def test_validator_does_not_perform_dns_lookup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Regression: validator must not block the event loop on DNS.
 
         Earlier implementations called `socket.getaddrinfo`, which both
@@ -500,7 +532,7 @@ class TestValidateUrlForHttpRequest:
         function so any accidental reintroduction fails this test.
         """
 
-        def _explode(*_args, **_kwargs):
+        def _explode(*_args: Any, **_kwargs: Any) -> None:
             raise AssertionError(
                 "validate_url_for_http_request must not call DNS; "
                 "SSRF DNS protection lives in the HTTP client backend"
@@ -509,12 +541,12 @@ class TestValidateUrlForHttpRequest:
         monkeypatch.setattr(socket, "getaddrinfo", _explode)
         validate_url_for_http_request("http://example.com", "test_url")
 
-    def test_invalid_empty_url(self):
+    def test_invalid_empty_url(self) -> None:
         with pytest.raises(ValidationError) as exc_info:
             validate_url_for_http_request("", "test_url")
         assert "cannot be empty" in exc_info.value.message
 
-    def test_invalid_scheme(self):
+    def test_invalid_scheme(self) -> None:
         for url in (
             "ftp://example.com",
             "file:///etc/passwd",
@@ -525,7 +557,7 @@ class TestValidateUrlForHttpRequest:
                 validate_url_for_http_request(url, "test_url")
             assert "only http and https schemes are allowed" in exc_info.value.message
 
-    def test_invalid_localhost(self):
+    def test_invalid_localhost(self) -> None:
         for url in (
             "http://localhost",
             "http://127.0.0.1",
@@ -539,7 +571,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_private_ipv4_addresses(self):
+    def test_invalid_private_ipv4_addresses(self) -> None:
         for url in (
             "http://10.0.0.1",
             "http://192.168.1.1",
@@ -553,7 +585,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_loopback_addresses(self):
+    def test_invalid_loopback_addresses(self) -> None:
         # 127.0.0.1 itself is in RESERVED_HOSTNAMES; these cover the rest of 127/8.
         for url in ("http://127.0.0.2", "http://127.255.255.255"):
             with pytest.raises(ValidationError) as exc_info:
@@ -563,7 +595,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_private_ipv6_addresses(self):
+    def test_invalid_private_ipv6_addresses(self) -> None:
         for url in (
             "http://[fe80::1]",  # link-local
             "http://[fc00::1]",  # unique local
@@ -576,7 +608,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_multicast_addresses(self):
+    def test_invalid_multicast_addresses(self) -> None:
         for url in ("http://224.0.0.1", "http://[ff02::1]"):
             with pytest.raises(ValidationError) as exc_info:
                 validate_url_for_http_request(url, "test_url")
@@ -585,7 +617,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_internal_tlds(self):
+    def test_invalid_internal_tlds(self) -> None:
         for url in (
             "http://server.local",
             "http://server.internal",
@@ -595,7 +627,7 @@ class TestValidateUrlForHttpRequest:
                 validate_url_for_http_request(url, "test_url")
             assert "internal domain names are not allowed" in exc_info.value.message
 
-    def test_invalid_non_standard_ip_representations(self):
+    def test_invalid_non_standard_ip_representations(self) -> None:
         """Non-standard IPv4 forms (hex, decimal, shorthand) are SSRF bypass vectors."""
         cases = [
             "http://0x7f000001",  # hex 127.0.0.1
@@ -613,7 +645,7 @@ class TestValidateUrlForHttpRequest:
                 in exc_info.value.message
             )
 
-    def test_invalid_missing_hostname(self):
+    def test_invalid_missing_hostname(self) -> None:
         with pytest.raises(ValidationError) as exc_info:
             validate_url_for_http_request("http://", "test_url")
         assert "missing hostname" in exc_info.value.message
@@ -627,26 +659,26 @@ class TestValidateUrlProperties:
     """Property-based tests for the SSRF-prevention URL validator."""
 
     @given(st.ip_addresses(v=4))
-    def test_globally_routable_ipv4_is_allowed(self, ip):
+    def test_globally_routable_ipv4_is_allowed(self, ip: ipaddress.IPv4Address) -> None:
         # is_global already excludes private/loopback/link-local/reserved.
         assume(ip.is_global and not ip.is_multicast)
         # Should not raise.
         validate_url_for_http_request(f"http://{ip}/path")
 
     @given(st.ip_addresses(v=4))
-    def test_internal_ipv4_is_always_blocked(self, ip):
+    def test_internal_ipv4_is_always_blocked(self, ip: ipaddress.IPv4Address) -> None:
         assume(ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast)
         with pytest.raises(ValidationError):
             validate_url_for_http_request(f"http://{ip}/")
 
     @given(st.ip_addresses(v=6))
-    def test_internal_ipv6_is_always_blocked(self, ip):
+    def test_internal_ipv6_is_always_blocked(self, ip: ipaddress.IPv6Address) -> None:
         assume(ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast)
         with pytest.raises(ValidationError):
             validate_url_for_http_request(f"http://[{ip}]/")
 
     @given(st.text(alphabet=_LOWER, min_size=1, max_size=10))
-    def test_non_http_scheme_is_always_blocked(self, scheme):
+    def test_non_http_scheme_is_always_blocked(self, scheme: str) -> None:
         assume(scheme not in ("http", "https"))
         with pytest.raises(ValidationError):
             validate_url_for_http_request(f"{scheme}://example.com/")
@@ -655,12 +687,12 @@ class TestValidateUrlProperties:
         st.text(alphabet=_LOWER_ALNUM, min_size=1, max_size=20),
         st.sampled_from([".local", ".internal", ".localhost"]),
     )
-    def test_internal_tld_is_always_blocked(self, label, tld):
+    def test_internal_tld_is_always_blocked(self, label: str, tld: str) -> None:
         with pytest.raises(ValidationError):
             validate_url_for_http_request(f"http://{label}{tld}/")
 
     @given(st.text())
-    def test_never_raises_unexpected_exception(self, url):
+    def test_never_raises_unexpected_exception(self, url: str) -> None:
         # The validator must only ever signal failure via ValidationError,
         # never leak a parsing/socket error to the caller.
         try:

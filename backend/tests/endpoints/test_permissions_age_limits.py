@@ -1,5 +1,6 @@
 """Age limits end to end: the admin API that sets them and the routes they hide ROMs from."""
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -17,7 +18,7 @@ from models.user import User
 
 
 @pytest.fixture(autouse=True)
-def _cleanup_non_system_groups():
+def _cleanup_non_system_groups() -> Iterator[None]:
     yield
     with sync_session.begin() as s:
         s.query(PermissionGroup).filter(PermissionGroup.system_key.is_(None)).delete(
@@ -64,13 +65,17 @@ def _listed_ids(client: TestClient, user: User) -> list[int]:
 
 
 class TestAdminApi:
-    def test_a_group_carries_its_age_settings(self, client, headers):
+    def test_a_group_carries_its_age_settings(
+        self, client: TestClient, headers: dict[str, str]
+    ) -> None:
         group = _make_kids_group(client, headers, age_limit=12, hide_unrated_roms=True)
 
         assert group["age_limit"] == 12
         assert group["hide_unrated_roms"] is True
 
-    def test_a_group_update_sets_clears_and_leaves_the_limit(self, client, headers):
+    def test_a_group_update_sets_clears_and_leaves_the_limit(
+        self, client: TestClient, headers: dict[str, str]
+    ) -> None:
         gid = _make_kids_group(client, headers, age_limit=12)["id"]
         url = f"/api/permissions/groups/{gid}"
 
@@ -91,7 +96,9 @@ class TestAdminApi:
         )
         assert cleared.json()["age_limit"] is None
 
-    def test_an_age_limit_outside_the_range_is_rejected(self, client, headers):
+    def test_an_age_limit_outside_the_range_is_rejected(
+        self, client: TestClient, headers: dict[str, str]
+    ) -> None:
         resp = client.post(
             "/api/permissions/groups",
             headers=headers,
@@ -101,8 +108,8 @@ class TestAdminApi:
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_a_user_carries_its_own_age_settings(
-        self, client, headers, viewer_user: User
-    ):
+        self, client: TestClient, headers: dict[str, str], viewer_user: User
+    ) -> None:
         url = f"/api/permissions/users/{viewer_user.id}"
         updated = client.put(
             url,
@@ -126,8 +133,8 @@ class TestAdminApi:
 
 class TestResolution:
     def test_a_user_setting_replaces_the_groups(
-        self, client, headers, viewer_user: User
-    ):
+        self, client: TestClient, headers: dict[str, str], viewer_user: User
+    ) -> None:
         gid = _make_kids_group(client, headers, age_limit=12, hide_unrated_roms=True)[
             "id"
         ]
@@ -146,7 +153,7 @@ class TestResolution:
         # Not overridden, so inherited from the group.
         assert perms.hide_unrated_roms is True
 
-    def test_admins_ignore_age_limits(self, admin_user: User):
+    def test_admins_ignore_age_limits(self, admin_user: User) -> None:
         db_user_handler.update_user(admin_user.id, {"age_limit": 3})
         user = db_user_handler.get_user(admin_user.id)
         assert user is not None
@@ -156,8 +163,12 @@ class TestResolution:
 
 class TestEnforcement:
     def test_a_limited_user_cannot_list_or_open_roms_above_it(
-        self, client, headers, viewer_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         mature = make_esrb_rated_rom(platform, "Mature", "M")
         everyone = make_esrb_rated_rom(platform, "Everyone", "E")
         gid = _make_kids_group(client, headers, age_limit=12)["id"]
@@ -171,8 +182,12 @@ class TestEnforcement:
         assert detail.status_code == status.HTTP_404_NOT_FOUND
 
     def test_a_limited_user_does_not_count_roms_above_it_on_the_platform(
-        self, client, headers, viewer_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         make_esrb_rated_rom(platform, "Mature", "M")
         make_esrb_rated_rom(platform, "Everyone", "E")
         gid = _make_kids_group(client, headers, age_limit=12)["id"]
@@ -185,8 +200,12 @@ class TestEnforcement:
         assert body.json()["rom_count"] == 1
 
     def test_a_limit_change_reaches_the_cached_gallery(
-        self, client, headers, viewer_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         mature = make_esrb_rated_rom(platform, "Mature", "M")
         gid = _make_kids_group(client, headers)["id"]
         _join(client, headers, viewer_user, gid)
@@ -202,8 +221,12 @@ class TestEnforcement:
         assert mature.id not in _listed_ids(client, viewer_user)
 
     def test_a_new_default_group_reaches_the_cached_gallery(
-        self, client, headers, viewer_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         mature = make_esrb_rated_rom(platform, "Mature", "M")
         previous_default = db_permission_handler.get_default_group_id()
         assert previous_default is not None
@@ -222,8 +245,12 @@ class TestEnforcement:
             db_permission_handler.update_group(previous_default, is_default=True)
 
     def test_hide_unrated_hides_roms_without_a_rating(
-        self, client, headers, viewer_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        platform: Platform,
+    ) -> None:
         unrated = make_rom(platform, "Unrated")
         rated = make_esrb_rated_rom(platform, "Rated", "E")
         gid = _make_kids_group(client, headers, hide_unrated_roms=True)["id"]
@@ -236,8 +263,12 @@ class TestEnforcement:
 
 class TestGroupFollowers:
     def test_users_without_a_group_follow_only_the_default(
-        self, client, headers, viewer_user: User, editor_user: User
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        viewer_user: User,
+        editor_user: User,
+    ) -> None:
         client.put(
             f"/api/permissions/users/{viewer_user.id}",
             headers=headers,

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests._zipfile_shim import reload_zipfile
 from tests.factories import make_physical_rom
 from tests.handler.snapshots.pushes import (
@@ -118,8 +119,8 @@ def upload(
     rom: Rom,
     device: Device,
     data: bytes,
-    **params,
-):
+    **params: Any,
+) -> Response:
     return client.post(
         "/api/saves",
         params={
@@ -141,7 +142,7 @@ async def test_an_adopted_upload_shows_its_screenshot_in_the_snapshot(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
 
@@ -175,7 +176,7 @@ async def test_an_upload_named_like_a_held_save_leaves_its_bytes_alone(
     admin_user: User,
     rom: Rom,
     game_file: RomFile,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     held = held_save(pushed)
 
@@ -196,7 +197,7 @@ async def test_a_state_upload_named_like_a_held_state_leaves_its_bytes_alone(
     admin_user: User,
     rom: Rom,
     game_file: RomFile,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     [state] = (
         db_snapshot_handler.get_stored_content(pushed.snapshot)
@@ -269,7 +270,7 @@ async def test_a_legacy_device_downloads_what_a_snapshot_device_pushed(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     first = upload(client, access_token, rom, legacy_device, LEGACY)
     assert first.status_code == status.HTTP_200_OK
     channel_id = uuid.UUID(first.json()["channel_id"])
@@ -290,7 +291,7 @@ async def test_a_fresh_legacy_device_matches_a_channel_only_snapshots_wrote(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
 
     [op] = negotiate(client, access_token, legacy_device, [client_save(rom, KEPT)])
@@ -328,7 +329,9 @@ async def push_on(
     )
 
 
-def download(client: TestClient, access_token: str, device: Device, save_id: int):
+def download(
+    client: TestClient, access_token: str, device: Device, save_id: int
+) -> None:
     response = client.get(
         f"/api/saves/{save_id}/content",
         params={"device_id": device.id},
@@ -344,7 +347,7 @@ async def test_a_restore_reaches_a_legacy_device_that_moved_on(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     first = await snapshot_push(admin_user, rom, game_file)
     # Written long before the restore, so its age and the restore's can't coincide.
     db_save_handler.update_save(
@@ -381,7 +384,7 @@ async def test_a_device_that_changed_a_version_the_channel_moved_past_conflicts(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     first = await snapshot_push(admin_user, rom, game_file)
     negotiate(client, access_token, legacy_device, [client_save(rom, KEPT)])
     await push_on(admin_user, rom, game_file, first, LATER)
@@ -400,7 +403,7 @@ async def test_a_device_that_downloaded_the_current_can_upload_onto_it(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     first = await snapshot_push(admin_user, rom, game_file)
     negotiate(client, access_token, legacy_device, [client_save(rom, KEPT)])
     later = await push_on(admin_user, rom, game_file, first, LATER)
@@ -420,7 +423,7 @@ async def test_a_fresh_legacy_device_finds_a_channel_only_snapshots_wrote(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     db_save_handler.update_save(
         held_save(pushed).id, {"updated_at": datetime(2026, 1, 1)}
@@ -445,7 +448,7 @@ async def test_a_channel_outside_the_rom_scope_is_not_offered(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     await snapshot_push(admin_user, rom, game_file)
 
     response = client.post(
@@ -466,7 +469,7 @@ async def test_a_channel_on_a_hidden_rom_is_not_offered(
     rom: Rom,
     game_file: RomFile,
     listed: bool,
-):
+) -> None:
     from handler.database.base_handler import sync_session
     from models.permission import HiddenEntity, PermEntity
 
@@ -497,7 +500,7 @@ async def test_a_current_the_device_held_and_dropped_stays_deleted(
     legacy_device: Device,
     restore_unlisted: bool,
     offered: bool,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     negotiate(client, access_token, legacy_device, [client_save(rom, KEPT)])
 
@@ -524,7 +527,7 @@ async def test_a_neutral_current_is_never_offered_to_a_legacy_device(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     await snapshot_push(admin_user, rom, game_file, fmt=SaveFormat.NEUTRAL)
 
     [op] = negotiate(client, access_token, legacy_device, [client_save(rom, LEGACY)])
@@ -540,7 +543,7 @@ async def test_a_legacy_upload_becomes_the_current_and_keeps_the_states(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
 
@@ -568,7 +571,7 @@ async def test_a_legacy_upload_for_a_physical_game_becomes_its_channels_current(
     admin_user: User,
     platform: Platform,
     legacy_device: Device,
-):
+) -> None:
     physical = make_physical_rom(platform, admin_user)
     pushed = await snapshot_push(admin_user, physical, None)
     synced_to(legacy_device, held_save(pushed))
@@ -589,7 +592,7 @@ async def test_an_adopted_upload_takes_its_identity_from_sigil(
     access_token: str,
     admin_user: User,
     legacy_device: Device,
-):
+) -> None:
     sigil = pytest.importorskip("sigil")
     rom, rom_file = pokemon_red(sigil.FEATURE_GB_SCRATCH_GEN1)
     db_rom_handler.add_rom_user(rom_id=rom.id, user_id=admin_user.id)
@@ -611,7 +614,7 @@ async def test_a_deduplicated_legacy_upload_becomes_the_current(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
     first = upload(client, access_token, rom, legacy_device, LEGACY).json()
@@ -635,7 +638,7 @@ async def test_an_adopted_public_upload_follows_its_private_channel(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
     first = upload(client, access_token, rom, legacy_device, LEGACY).json()
@@ -658,7 +661,7 @@ async def test_a_legacy_device_behind_the_snapshots_is_sent_back_to_negotiate(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
 
     response = upload(client, access_token, rom, legacy_device, LEGACY)
@@ -674,7 +677,7 @@ async def test_a_legacy_upload_leaves_a_hardcore_current_alone(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file, is_hardcore=True)
     synced_to(legacy_device, held_save(pushed))
 
@@ -693,7 +696,7 @@ async def test_slot_cleanup_leaves_a_version_a_snapshot_holds(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
     first = upload(client, access_token, rom, legacy_device, LEGACY).json()
@@ -722,7 +725,7 @@ async def test_a_legacy_device_without_the_save_downloads_it_under_its_slot(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     first = upload(client, access_token, rom, legacy_device, LEGACY)
     channel_id = uuid.UUID(first.json()["channel_id"])
     pushed = await snapshot_push(admin_user, rom, game_file, channel_id=channel_id)
@@ -742,7 +745,7 @@ async def test_a_legacy_upload_that_loses_a_race_is_kept_as_a_branch(
     game_file: RomFile,
     legacy_device: Device,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
     racer = b"pushed-mid-upload"
@@ -788,7 +791,7 @@ async def test_a_zipped_legacy_upload_is_held_as_a_multi_file_save(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
     reload_zipfile()
@@ -818,7 +821,7 @@ async def test_a_current_from_another_named_emulator_is_not_offered(
     legacy_device: Device,
     emulators: list[str] | None,
     offered: bool,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     response = client.post(
         "/api/sync/negotiate",
@@ -841,7 +844,7 @@ async def test_a_legacy_upload_from_another_emulator_stays_off_the_snapshot_line
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(admin_user, rom, game_file)
     synced_to(legacy_device, held_save(pushed))
 
@@ -861,7 +864,7 @@ async def test_a_named_core_decides_over_the_emulator_in_negotiate(
     legacy_device: Device,
     cores: list[str],
     offered: bool,
-):
+) -> None:
     pushed = await snapshot_push(
         admin_user, rom, game_file, emulator="argosy", core="snes9x"
     )
@@ -887,7 +890,7 @@ async def test_a_legacy_upload_on_the_same_core_joins_another_emulators_line(
     rom: Rom,
     game_file: RomFile,
     legacy_device: Device,
-):
+) -> None:
     pushed = await snapshot_push(
         admin_user, rom, game_file, emulator="argosy", core="snes9x"
     )
@@ -917,7 +920,7 @@ async def test_a_legacy_upload_on_the_same_core_joins_another_emulators_line(
 
 async def test_a_legacy_reupload_keeps_the_versions_it_does_not_resend(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     def backup(data: bytes, **params: str):
         return client.post(
             "/api/saves",
@@ -941,7 +944,7 @@ async def test_a_legacy_reupload_keeps_the_versions_it_does_not_resend(
 
 async def test_a_legacy_state_upload_records_its_core(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     response = client.post(
         "/api/states",
         params={

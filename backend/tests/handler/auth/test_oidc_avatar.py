@@ -56,7 +56,7 @@ def _reload(user: User) -> User:
 
 async def test_stores_the_picture_as_the_avatar(
     monkeypatch: pytest.MonkeyPatch, assets_dir: Path, viewer_user: User
-):
+) -> None:
     png = _png()
     _serve(monkeypatch, lambda _: httpx2.Response(200, content=png))
 
@@ -69,7 +69,7 @@ async def test_stores_the_picture_as_the_avatar(
 
 async def test_keeps_an_uploaded_avatar(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User
-):
+) -> None:
     db_user_handler.update_user(
         viewer_user.id, {"avatar_path": "users/x/profile/avatar.png"}
     )
@@ -83,7 +83,7 @@ async def test_keeps_an_uploaded_avatar(
 
 async def test_replaces_a_previous_oidc_avatar(
     monkeypatch: pytest.MonkeyPatch, assets_dir: Path, viewer_user: User
-):
+) -> None:
     avatar_dir = fs_asset_handler.build_avatar_path(user=viewer_user)
     old_path = f"{avatar_dir}/oidc-avatar.gif"
     (assets_dir / avatar_dir).mkdir(parents=True)
@@ -108,7 +108,7 @@ async def test_replaces_a_previous_oidc_avatar(
 )
 async def test_leaves_the_avatar_unset_on_a_bad_picture(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User, response: httpx2.Response
-):
+) -> None:
     _serve(monkeypatch, lambda _: response)
 
     await sync_oidc_avatar(viewer_user, {"picture": PICTURE_URL})
@@ -127,7 +127,7 @@ async def test_leaves_the_avatar_unset_on_a_bad_picture(
 )
 async def test_refuses_unsafe_urls_without_a_request(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User, picture: str
-):
+) -> None:
     monkeypatch.setattr(
         oidc_avatar, "OIDC_AVATAR_ORIGIN_ALLOWLIST", frozenset({("192.168.1.5", 9000)})
     )
@@ -141,7 +141,7 @@ async def test_refuses_unsafe_urls_without_a_request(
 
 async def test_reaches_the_provider_on_a_private_address(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User
-):
+) -> None:
     monkeypatch.setattr(
         oidc_avatar, "OIDC_AVATAR_ORIGIN_ALLOWLIST", frozenset({("192.168.1.5", 9000)})
     )
@@ -165,7 +165,7 @@ async def test_a_failed_request_does_not_raise(
     monkeypatch: pytest.MonkeyPatch,
     viewer_user: User,
     error: Callable[[httpx2.Request], Exception],
-):
+) -> None:
     def fail(request: httpx2.Request) -> httpx2.Response:
         raise error(request)
 
@@ -178,7 +178,7 @@ async def test_a_failed_request_does_not_raise(
 
 async def test_a_stalled_download_gives_up(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User
-):
+) -> None:
     async def stall(_: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(5)
         return httpx2.Response(200, content=_png())
@@ -198,7 +198,7 @@ async def test_a_stalled_download_gives_up(
 
 async def test_trusts_the_oidc_ca_bundle(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User
-):
+) -> None:
     ca_context = ssl.create_default_context()
     factory_kwargs: dict[str, object] = {}
 
@@ -220,7 +220,7 @@ async def test_trusts_the_oidc_ca_bundle(
 
 async def test_without_a_picture_claim_does_nothing(
     monkeypatch: pytest.MonkeyPatch, viewer_user: User
-):
+) -> None:
     requests = _serve(monkeypatch, lambda _: httpx2.Response(200, content=_png()))
 
     await sync_oidc_avatar(viewer_user, {})
@@ -231,7 +231,7 @@ async def test_without_a_picture_claim_does_nothing(
 
 async def test_an_upload_during_the_download_wins(
     monkeypatch: pytest.MonkeyPatch, assets_dir: Path, viewer_user: User
-):
+) -> None:
     uploaded = "users/x/profile/avatar.png"
 
     def upload_then_serve(_: httpx2.Request) -> httpx2.Response:
@@ -252,7 +252,7 @@ async def test_an_upload_during_the_download_wins(
 )
 async def test_discard_removes_only_a_synced_avatar(
     assets_dir: Path, viewer_user: User, file_name: str, removed: bool
-):
+) -> None:
     avatar_dir = fs_asset_handler.build_avatar_path(user=viewer_user)
     (assets_dir / avatar_dir).mkdir(parents=True)
     (assets_dir / avatar_dir / file_name).write_bytes(_png())

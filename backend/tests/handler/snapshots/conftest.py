@@ -10,7 +10,7 @@ from models.user import User
 
 
 @pytest.fixture(autouse=True)
-def _assets_dir(tmp_path, monkeypatch) -> Path:
+def _assets_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     base = Path(tmp_path).resolve()
     monkeypatch.setattr(fs_asset_handler, "base_path", base)
     return base

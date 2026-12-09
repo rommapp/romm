@@ -1,10 +1,15 @@
 import asyncio
+from collections.abc import Iterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from adapters.services.steam_types import SteamAppDetails, SteamSchemaAchievement
+from adapters.services.steam_types import (
+    SteamAppDetails,
+    SteamSchemaAchievement,
+    SteamStoreSearchItem,
+)
 from handler.metadata.steam_handler import (
     STEAM_SEARCH_RESULT_LIMIT,
     SteamHandler,
@@ -43,7 +48,10 @@ CYBERPUNK: SteamAppDetails = {
 }
 
 
-def _handler(search_result=None, details=None) -> tuple[SteamHandler, MagicMock]:
+def _handler(
+    search_result: list[SteamStoreSearchItem] | None = None,
+    details: SteamAppDetails | None = None,
+) -> tuple[SteamHandler, MagicMock]:
     handler = SteamHandler()
     service = MagicMock()
     service.search_apps = AsyncMock(return_value=search_result or [])
@@ -59,7 +67,7 @@ def _handler(search_result=None, details=None) -> tuple[SteamHandler, MagicMock]
 
 
 @pytest.fixture(autouse=True)
-def steam_enabled():
+def steam_enabled() -> Iterator[None]:
     """Enabled is the default; the disabled-path tests override it."""
     with patch("handler.metadata.steam_handler.STEAM_API_ENABLED", True):
         yield
@@ -75,11 +83,11 @@ def steam_enabled():
         ("", None),
     ],
 )
-def test_parse_release_date(raw, expected):
+def test_parse_release_date(raw: str, expected: int | None) -> None:
     assert _parse_release_date(raw) == expected
 
 
-def test_extract_metadata_shapes_shared_keys():
+def test_extract_metadata_shapes_shared_keys() -> None:
     metadata = extract_steam_metadata(CYBERPUNK)
 
     # Keys shared with the other providers keep their names and shapes.
@@ -96,7 +104,7 @@ def test_extract_metadata_shapes_shared_keys():
     assert metadata["is_free"] is False
 
 
-def test_extract_metadata_skips_unreleased_dates():
+def test_extract_metadata_skips_unreleased_dates() -> None:
     details = cast(
         SteamAppDetails,
         {**CYBERPUNK, "release_date": {"coming_soon": True, "date": "Q1 2027"}},
@@ -104,7 +112,7 @@ def test_extract_metadata_skips_unreleased_dates():
     assert "first_release_date" not in extract_steam_metadata(details)
 
 
-def test_extract_metadata_dedupes_companies():
+def test_extract_metadata_dedupes_companies() -> None:
     details = cast(
         SteamAppDetails,
         {**CYBERPUNK, "developers": ["Valve"], "publishers": ["Valve", "Sierra"]},
@@ -113,7 +121,7 @@ def test_extract_metadata_dedupes_companies():
 
 
 @patch("handler.metadata.steam_handler.STEAM_API_ENABLED", False)
-async def test_get_rom_returns_empty_when_disabled():
+async def test_get_rom_returns_empty_when_disabled() -> None:
     handler, service = _handler()
     rom = await handler.get_rom("Cyberpunk 2077.zip", "win")
 
@@ -121,7 +129,7 @@ async def test_get_rom_returns_empty_when_disabled():
     service.search_apps.assert_not_awaited()
 
 
-async def test_get_rom_skips_non_pc_platforms():
+async def test_get_rom_skips_non_pc_platforms() -> None:
     """A retro platform can have no Steam counterpart, so spend no requests."""
     handler, service = _handler()
     rom = await handler.get_rom("Super Mario World.sfc", "snes")
@@ -131,7 +139,7 @@ async def test_get_rom_skips_non_pc_platforms():
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_rom_matches_by_name():
+async def test_get_rom_matches_by_name() -> None:
     handler, service = _handler(
         search_result=[
             {"type": "app", "name": "Cyberpunk 2077", "id": 1091500},
@@ -150,7 +158,7 @@ async def test_get_rom_matches_by_name():
     service.get_app_details.assert_awaited_once_with(1091500)
 
 
-async def test_get_rom_ignores_non_app_search_hits():
+async def test_get_rom_ignores_non_app_search_hits() -> None:
     """Soundtracks and DLC share the search index with games."""
     handler, service = _handler(
         search_result=[
@@ -164,7 +172,7 @@ async def test_get_rom_ignores_non_app_search_hits():
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_rom_rejects_apps_that_are_not_games():
+async def test_get_rom_rejects_apps_that_are_not_games() -> None:
     """The search hit's coarse type does not distinguish a demo or a video."""
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Cyberpunk 2077", "id": 1091500}],
@@ -176,7 +184,7 @@ async def test_get_rom_rejects_apps_that_are_not_games():
     assert rom == {"steam_id": None}
 
 
-async def test_get_rom_rejects_weak_name_matches():
+async def test_get_rom_rejects_weak_name_matches() -> None:
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Totally Unrelated Game", "id": 42}]
     )
@@ -187,7 +195,7 @@ async def test_get_rom_rejects_weak_name_matches():
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_rom_honours_filename_tag():
+async def test_get_rom_honours_filename_tag() -> None:
     """A pinned id skips search entirely, which is the point of the tag."""
     handler, service = _handler(details=CYBERPUNK)
 
@@ -198,13 +206,13 @@ async def test_get_rom_honours_filename_tag():
     service.get_app_details.assert_awaited_once_with(1091500)
 
 
-async def test_get_rom_by_id_missing_app():
+async def test_get_rom_by_id_missing_app() -> None:
     handler, service = _handler(details=None)
 
     assert await handler.get_rom_by_id(999999999) == {"steam_id": None}
 
 
-async def test_cover_falls_back_to_the_header_image():
+async def test_cover_falls_back_to_the_header_image() -> None:
     handler, service = _handler(details=CYBERPUNK)
     service.get_library_capsule_url = AsyncMock(return_value=None)
 
@@ -213,7 +221,7 @@ async def test_cover_falls_back_to_the_header_image():
     assert rom["url_cover"] == "https://cdn.example/header.jpg"
 
 
-async def test_heartbeat_reports_reachability():
+async def test_heartbeat_reports_reachability() -> None:
     handler, service = _handler(details=CYBERPUNK)
     assert await handler.heartbeat() is True
     # Reachability only, so don't pull the whole store page.
@@ -225,11 +233,11 @@ async def test_heartbeat_reports_reachability():
 
 
 @patch("handler.metadata.steam_handler.STEAM_API_ENABLED", False)
-async def test_heartbeat_false_when_disabled():
+async def test_heartbeat_false_when_disabled() -> None:
     assert await _handler(details=CYBERPUNK)[0].heartbeat() is False
 
 
-async def test_get_matched_roms_by_name_lists_candidates():
+async def test_get_matched_roms_by_name_lists_candidates() -> None:
     """The picker offers the store hits, not just the best-scoring one."""
     handler, service = _handler(
         search_result=[
@@ -248,7 +256,7 @@ async def test_get_matched_roms_by_name_lists_candidates():
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_matched_roms_by_name_filters_by_operating_system():
+async def test_get_matched_roms_by_name_filters_by_operating_system() -> None:
     handler, _ = _handler(
         search_result=[
             {
@@ -271,7 +279,7 @@ async def test_get_matched_roms_by_name_filters_by_operating_system():
     assert [rom["steam_id"] for rom in roms] == [2]
 
 
-async def test_get_matched_roms_by_name_caps_the_candidate_list():
+async def test_get_matched_roms_by_name_caps_the_candidate_list() -> None:
     handler, _ = _handler(
         search_result=[
             {"type": "app", "name": f"Game {index}", "id": index}
@@ -284,7 +292,7 @@ async def test_get_matched_roms_by_name_caps_the_candidate_list():
     assert len(roms) == STEAM_SEARCH_RESULT_LIMIT
 
 
-async def test_get_matched_roms_by_name_keeps_covers_optional():
+async def test_get_matched_roms_by_name_keeps_covers_optional() -> None:
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
     )
@@ -296,7 +304,9 @@ async def test_get_matched_roms_by_name_keeps_covers_optional():
 
 
 @pytest.mark.parametrize("platform_slug", ["snes", "n64"])
-async def test_get_matched_roms_by_name_skips_non_pc_platforms(platform_slug: str):
+async def test_get_matched_roms_by_name_skips_non_pc_platforms(
+    platform_slug: str,
+) -> None:
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
     )
@@ -306,7 +316,7 @@ async def test_get_matched_roms_by_name_skips_non_pc_platforms(platform_slug: st
 
 
 @patch("handler.metadata.steam_handler.STEAM_API_ENABLED", False)
-async def test_get_matched_roms_by_name_returns_empty_when_disabled():
+async def test_get_matched_roms_by_name_returns_empty_when_disabled() -> None:
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
     )
@@ -315,14 +325,14 @@ async def test_get_matched_roms_by_name_returns_empty_when_disabled():
     service.search_apps.assert_not_awaited()
 
 
-async def test_get_matched_rom_by_id_skips_non_pc_platforms():
+async def test_get_matched_rom_by_id_skips_non_pc_platforms() -> None:
     handler, service = _handler(details=CYBERPUNK)
 
     assert await handler.get_matched_rom_by_id(1091500, "snes") == {"steam_id": None}
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_matched_rom_by_id_returns_the_app():
+async def test_get_matched_rom_by_id_returns_the_app() -> None:
     handler, _ = _handler(details=CYBERPUNK)
 
     rom = await handler.get_matched_rom_by_id(1091500, "win")
@@ -331,7 +341,7 @@ async def test_get_matched_rom_by_id_returns_the_app():
     assert rom["name"] == "Cyberpunk 2077"
 
 
-async def test_get_matched_roms_by_name_gives_up_on_slow_covers():
+async def test_get_matched_roms_by_name_gives_up_on_slow_covers() -> None:
     """A CDN that never answers must not hold the picker open."""
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
@@ -350,7 +360,7 @@ async def test_get_matched_roms_by_name_gives_up_on_slow_covers():
     assert roms[0]["url_cover"] == ""
 
 
-async def test_get_details_offers_the_capsule_and_the_header_per_hit():
+async def test_get_details_offers_the_capsule_and_the_header_per_hit() -> None:
     """The cover picker gets both store assets, portrait first."""
     handler, service = _handler(
         search_result=[
@@ -371,7 +381,7 @@ async def test_get_details_offers_the_capsule_and_the_header_per_hit():
     service.get_app_details.assert_not_awaited()
 
 
-async def test_get_details_drops_hits_with_no_artwork():
+async def test_get_details_drops_hits_with_no_artwork() -> None:
     handler, service = _handler(
         search_result=[
             {"type": "app", "name": "Blur", "id": 1},
@@ -389,7 +399,7 @@ async def test_get_details_drops_hits_with_no_artwork():
     assert [r["url"] for r in covers[0]["resources"]] == ["https://cdn.example/1.jpg"]
 
 
-async def test_get_details_returns_empty_when_disabled():
+async def test_get_details_returns_empty_when_disabled() -> None:
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
     )
@@ -400,7 +410,7 @@ async def test_get_details_returns_empty_when_disabled():
     service.search_apps.assert_not_awaited()
 
 
-async def test_get_details_gives_up_on_slow_covers():
+async def test_get_details_gives_up_on_slow_covers() -> None:
     """A CDN that never answers costs the Steam covers, not the dialog."""
     handler, service = _handler(
         search_result=[{"type": "app", "name": "Blur", "id": 1}]
@@ -440,7 +450,7 @@ CYBERPUNK_WITH_ACHIEVEMENTS: SteamAppDetails = {
 }
 
 
-def test_extract_steam_achievements_joins_the_global_rates_in_schema_order():
+def test_extract_steam_achievements_joins_the_global_rates_in_schema_order() -> None:
     achievements = extract_steam_achievements(
         PORTAL_SCHEMA,
         [
@@ -475,7 +485,7 @@ def test_extract_steam_achievements_joins_the_global_rates_in_schema_order():
     ]
 
 
-def test_extract_steam_achievements_has_no_file_for_a_malformed_icon_url():
+def test_extract_steam_achievements_has_no_file_for_a_malformed_icon_url() -> None:
     schema: list[SteamSchemaAchievement] = [
         {"name": "X", "displayName": "X", "hidden": 0, "icon": "https://["}
     ]
@@ -496,7 +506,9 @@ def test_extract_steam_achievements_has_no_file_for_a_malformed_icon_url():
     ],
     ids=["not-a-number", "nan", "infinite", "no-percent"],
 )
-def test_extract_steam_achievements_tolerates_missing_or_bad_rates(rate):
+def test_extract_steam_achievements_tolerates_missing_or_bad_rates(
+    rate: dict[str, str],
+) -> None:
     achievements = extract_steam_achievements(
         PORTAL_SCHEMA, cast(Any, [{"name": "PORTAL_BEAT_GAME", **rate}])
     )
@@ -512,7 +524,7 @@ def _web_api(handler: SteamHandler) -> MagicMock:
     return web_api
 
 
-async def test_rom_gains_achievements_when_a_key_is_set():
+async def test_rom_gains_achievements_when_a_key_is_set() -> None:
     handler, _ = _handler(details=CYBERPUNK_WITH_ACHIEVEMENTS)
     web_api = _web_api(handler)
 
@@ -537,7 +549,9 @@ async def test_rom_gains_achievements_when_a_key_is_set():
     ],
     ids=["no-key", "store-lists-none", "store-omits-count"],
 )
-async def test_rom_skips_the_web_api_without_a_key_or_achievements(key, details):
+async def test_rom_skips_the_web_api_without_a_key_or_achievements(
+    key: str | None, details: SteamAppDetails
+) -> None:
     handler, _ = _handler(details=details)
     web_api = _web_api(handler)
 
@@ -548,7 +562,7 @@ async def test_rom_skips_the_web_api_without_a_key_or_achievements(key, details)
     web_api.get_schema_achievements.assert_not_awaited()
 
 
-async def test_a_search_by_id_skips_the_achievements():
+async def test_a_search_by_id_skips_the_achievements() -> None:
     """Applying the picked match refetches the app, achievements included."""
     handler, _ = _handler(details=CYBERPUNK_WITH_ACHIEVEMENTS)
     web_api = _web_api(handler)
@@ -560,7 +574,7 @@ async def test_a_search_by_id_skips_the_achievements():
     web_api.get_schema_achievements.assert_not_awaited()
 
 
-async def test_rom_keeps_the_schema_without_unlock_rates():
+async def test_rom_keeps_the_schema_without_unlock_rates() -> None:
     handler, _ = _handler(details=CYBERPUNK_WITH_ACHIEVEMENTS)
     _web_api(handler)
 

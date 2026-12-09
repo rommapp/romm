@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from apprise import Apprise, NotifyFormat, NotifyType
+from pytest_mock import MockerFixture
 
 from handler.notification_channels import apprise_channel
 from handler.notification_channels.apprise_channel import (
@@ -44,7 +45,7 @@ def _keys(service_id: str, advanced: bool = False) -> list[str]:
 
 
 class TestCatalog:
-    def test_lists_what_apprise_reaches_but_nothing_local(self):
+    def test_lists_what_apprise_reaches_but_nothing_local(self) -> None:
         ids = [service.id for service in services()]
 
         assert {"discord", "ntfy", "tgram", "json"} <= set(ids)
@@ -53,7 +54,7 @@ class TestCatalog:
         names = [service.name.lower() for service in services()]
         assert names == sorted(names)
 
-    def test_requires_only_what_every_template_needs(self):
+    def test_requires_only_what_every_template_needs(self) -> None:
         discord = find_service("discord")
         slack = find_service("slack")
 
@@ -64,7 +65,7 @@ class TestCatalog:
         # A bot token or three webhook tokens: neither is needed by both.
         assert not any(f.required for f in slack.fields)
 
-    def test_a_list_stands_in_for_its_singular_tokens(self):
+    def test_a_list_stands_in_for_its_singular_tokens(self) -> None:
         targets = find_service("ntfy").field("targets")
 
         assert "topic" not in _keys("ntfy")
@@ -75,26 +76,26 @@ class TestCatalog:
         "service,key",
         [("sendgrid", "from_email"), ("ses", "from_email"), ("resend", "from_addr")],
     )
-    def test_offers_an_email_address(self, service, key):
+    def test_offers_an_email_address(self, service: str, key: str) -> None:
         field = find_service(service).field(key)
 
         assert field is not None
         assert (field.type, field.required) == ("email", True)
 
-    def test_offers_the_schema_only_when_there_is_a_choice(self):
+    def test_offers_the_schema_only_when_there_is_a_choice(self) -> None:
         schema = find_service("ntfy").field("schema")
 
         assert schema is not None
         assert (schema.values, schema.default) == (("ntfy", "ntfys"), "ntfys")
         assert find_service("discord").field("schema") is None
 
-    def test_leaves_out_options_romm_sets_or_that_read_files(self):
+    def test_leaves_out_options_romm_sets_or_that_read_files(self) -> None:
         options = _keys("discord", advanced=True)
 
         assert "ping" in options
         assert not {"template", "cto", "rto", "retry", "redirect", "url"} & set(options)
 
-    def test_json_takes_a_path_after_its_host(self):
+    def test_json_takes_a_path_after_its_host(self) -> None:
         assert "path" in _keys("json")
 
     @pytest.mark.parametrize(
@@ -109,10 +110,12 @@ class TestCatalog:
             ("matrix", ()),
         ],
     )
-    def test_knows_what_a_services_own_url_fills_in(self, service, url_fields):
+    def test_knows_what_a_services_own_url_fills_in(
+        self, service: str, url_fields
+    ) -> None:
         assert find_service(service).url_fields == url_fields
 
-    def test_points_at_the_setup_guide_on_apprises_wiki(self):
+    def test_points_at_the_setup_guide_on_apprises_wiki(self) -> None:
         assert find_service("discord").setup_url == (
             "https://github.com/caronc/apprise/wiki/Notify_discord"
         )
@@ -120,7 +123,9 @@ class TestCatalog:
     @pytest.mark.parametrize(
         "service,key", [("mastodon", "token"), ("rocket", "webhook"), ("json", "path")]
     )
-    def test_treats_credentials_as_secrets_even_unflagged(self, service, key):
+    def test_treats_credentials_as_secrets_even_unflagged(
+        self, service: str, key: str
+    ) -> None:
         field = find_service(service).field(key)
 
         assert field is not None
@@ -182,15 +187,17 @@ class TestBuildUrl:
             ),
         ],
     )
-    def test_fills_in_the_template_the_fields_make_up(self, service, fields, url):
+    def test_fills_in_the_template_the_fields_make_up(
+        self, service: str, fields, url: str
+    ) -> None:
         assert build_url(find_service(service), fields) == url
         checked_fields(service, fields)
 
-    def test_says_what_is_missing(self):
+    def test_says_what_is_missing(self) -> None:
         with pytest.raises(ValueError, match="^Discord needs Webhook Token$"):
             build_url(find_service("discord"), {"webhook_id": "1234567890"})
 
-    def test_refuses_fields_no_template_takes_together(self):
+    def test_refuses_fields_no_template_takes_together(self) -> None:
         fields: dict[str, FieldValue] = {
             "host": "h.example.com",
             "targets": ["a"],
@@ -204,17 +211,17 @@ class TestBuildUrl:
     @pytest.mark.parametrize(
         "host", ["example.com/hook?x=1", "{port}.example.com", "example.com:8080"]
     )
-    def test_a_host_is_only_a_host(self, host):
+    def test_a_host_is_only_a_host(self, host: str) -> None:
         with pytest.raises(ValueError, match="isn't a hostname"):
             build_url(find_service("json"), {"host": host, "port": 80})
 
     @pytest.mark.parametrize("host", ["ntfy.example.com", "192.168.1.5", "[::1]"])
-    def test_takes_names_and_addresses_as_hosts(self, host):
+    def test_takes_names_and_addresses_as_hosts(self, host: str) -> None:
         assert build_url(
             find_service("ntfy"), {"host": host, "targets": ["romm"]}
         ).startswith(f"ntfys://{host}/")
 
-    def test_ignores_fields_the_form_never_offered(self):
+    def test_ignores_fields_the_form_never_offered(self) -> None:
         url = build_url(
             find_service("discord"), {**_DISCORD, "template": "/etc/passwd"}
         )
@@ -222,36 +229,36 @@ class TestBuildUrl:
         assert "template" not in url
 
     @pytest.mark.parametrize("service", ["syslog", "fcm", "nowhere"])
-    def test_knows_only_the_services_it_lists(self, service):
+    def test_knows_only_the_services_it_lists(self, service: str) -> None:
         with pytest.raises(ValueError, match="no such service"):
             find_service(service)
 
 
 class TestFields:
-    def test_describes_the_service_and_hides_its_token(self):
+    def test_describes_the_service_and_hides_its_token(self) -> None:
         assert describe("discord", _DISCORD) == ("Discord", "discord://1...0/a...p/")
 
-    def test_describes_fields_it_can_no_longer_use_as_nothing(self):
+    def test_describes_fields_it_can_no_longer_use_as_nothing(self) -> None:
         assert describe("discord", {}) == (None, "")
 
-    def test_hides_secrets_apprise_would_show(self):
+    def test_hides_secrets_apprise_would_show(self) -> None:
         _, target = describe("json", {"host": "hooks.example.com", "path": "t0ken"})
 
         assert target == "jsons://hooks.example.com/****"
 
-    def test_hands_the_form_what_isnt_secret_and_names_the_secrets(self):
+    def test_hands_the_form_what_isnt_secret_and_names_the_secrets(self) -> None:
         assert split_fields("discord", {**_DISCORD, "botname": "RomM"}) == (
             {"botname": "RomM"},
             ["webhook_id", "webhook_token"],
         )
 
-    def test_check_keeps_only_the_fields_the_service_takes(self):
+    def test_check_keeps_only_the_fields_the_service_takes(self) -> None:
         assert (
             checked_fields("discord", {**_DISCORD, "junk": "x", "botname": ""})
             == _DISCORD
         )
 
-    def test_a_refusal_hides_the_secret_it_quotes(self):
+    def test_a_refusal_hides_the_secret_it_quotes(self) -> None:
         with pytest.raises(ValueError, match=r"Token \(\*\*\*\*\)"):
             checked_fields("slack", {"access_token": "nope-abc"})
 
@@ -294,7 +301,9 @@ class TestFieldsFromUrl:
             ),
         ],
     )
-    def test_reads_a_url_back_into_its_service_and_fields(self, url, service, fields):
+    def test_reads_a_url_back_into_its_service_and_fields(
+        self, url: str, service: str, fields
+    ) -> None:
         found, read = fields_from_url(url)
 
         assert (found.id, read) == (service, fields)
@@ -340,7 +349,9 @@ class TestFieldsFromUrl:
             ),
         ],
     )
-    def test_reads_back_the_url_an_email_field_makes(self, service, fields):
+    def test_reads_back_the_url_an_email_field_makes(
+        self, service: str, fields
+    ) -> None:
         found, read = fields_from_url(build_url(find_service(service), fields))
 
         assert (found.id, read) == (service, checked_fields(service, fields))
@@ -359,7 +370,7 @@ class TestFieldsFromUrl:
             ("https://discord.com/api/webhooks/1 2", "without spaces"),
         ],
     )
-    def test_says_why_it_cant_read_a_url(self, url, reason):
+    def test_says_why_it_cant_read_a_url(self, url: str, reason: str) -> None:
         with pytest.raises(ValueError, match=reason):
             fields_from_url(url)
 
@@ -371,12 +382,12 @@ class TestMergeFields:
         "token": "tk_1",
     }
 
-    def test_a_secret_left_out_stays(self):
+    def test_a_secret_left_out_stays(self) -> None:
         merged = merge_fields("discord", _DISCORD, {"webhook_id": "1234567890"})
 
         assert merged == _DISCORD
 
-    def test_an_empty_secret_goes(self):
+    def test_an_empty_secret_goes(self) -> None:
         given: dict[str, FieldValue] = {
             **self._NTFY,
             "token": "",
@@ -395,7 +406,9 @@ class TestMergeFields:
         "change",
         [{"host": "elsewhere.example.com"}, {"port": 8443}, {"schema": "ntfy"}],
     )
-    def test_a_kept_secret_does_not_follow_the_channel_elsewhere(self, change):
+    def test_a_kept_secret_does_not_follow_the_channel_elsewhere(
+        self, change: dict[str, int] | dict[str, str]
+    ) -> None:
         given: dict[str, FieldValue] = {
             "host": "ntfy.example.com",
             "targets": ["romm"],
@@ -405,7 +418,7 @@ class TestMergeFields:
         with pytest.raises(ValueError, match="Enter Token again"):
             merge_fields("ntfy", self._NTFY, given)
 
-    def test_a_secret_given_again_goes_to_the_new_address(self):
+    def test_a_secret_given_again_goes_to_the_new_address(self) -> None:
         given: dict[str, FieldValue] = {
             "host": "elsewhere.example.com",
             "targets": ["romm"],
@@ -417,11 +430,13 @@ class TestMergeFields:
 
 class TestSend:
     @pytest.fixture
-    def notify(self, mocker):
+    def notify(self, mocker: MockerFixture):
         """Stands in for Apprise's notify; keeps what it got and returns `result`."""
         calls: list[tuple[Apprise, dict[str, Any]]] = []
 
-        def install(result: bool = True, log: Any = None):
+        def install(
+            result: bool = True, log: Any = None
+        ) -> list[tuple[Apprise, dict[str, Any]]]:
             def fake(self: Apprise, **kwargs: Any) -> bool:
                 calls.append((self, kwargs))
                 if log:
@@ -433,7 +448,7 @@ class TestSend:
 
         return install
 
-    def test_sends_the_title_body_and_link(self, notify):
+    def test_sends_the_title_body_and_link(self, notify) -> None:
         calls = notify()
 
         send("json", _JSON, _message())
@@ -446,7 +461,7 @@ class TestSend:
             "body_format": NotifyFormat.TEXT,
         }
 
-    def test_mentions_ping_nobody(self, notify):
+    def test_mentions_ping_nobody(self, notify) -> None:
         calls = notify()
 
         send("json", _JSON, _message(title="@everyone look", body="<@123> and @here"))
@@ -455,7 +470,7 @@ class TestSend:
         assert kwargs["title"] == "@\u200beveryone look"
         assert kwargs["body"].startswith("<\u200b@123> and @\u200bhere")
 
-    def test_a_title_alone_is_also_the_body(self, notify):
+    def test_a_title_alone_is_also_the_body(self, notify) -> None:
         calls = notify()
 
         send("json", _JSON, _message(body=None, url=None))
@@ -472,7 +487,7 @@ class TestSend:
             (NotificationLevel.ERROR, NotifyType.FAILURE),
         ],
     )
-    def test_carries_the_level(self, notify, level, notify_type):
+    def test_carries_the_level(self, notify, level, notify_type) -> None:
         calls = notify()
 
         send("json", _JSON, _message(notification=make_notification(level=level)))
@@ -480,7 +495,7 @@ class TestSend:
         [(_, kwargs)] = calls
         assert kwargs["notify_type"] == notify_type
 
-    def test_sends_as_romm_with_its_icon(self, notify):
+    def test_sends_as_romm_with_its_icon(self, notify) -> None:
         calls = notify()
 
         send("discord", _DISCORD, _message())
@@ -490,7 +505,7 @@ class TestSend:
         assert plugin.app_id == "RomM"
         assert plugin.image_url(NotifyType.INFO) == apprise_channel.ROMM_ICON_URL
 
-    def test_holds_a_service_to_its_own_limits(self, notify):
+    def test_holds_a_service_to_its_own_limits(self, notify) -> None:
         calls = notify()
 
         # Apprise gives email 15 seconds to connect.
@@ -503,10 +518,10 @@ class TestSend:
 
     def test_a_refusal_says_what_apprise_warned_and_the_start_of_the_reply(
         self, notify
-    ):
+    ) -> None:
         reply = b'{"message": "Invalid Form Body", "code": 50035}' + b"x" * 500
 
-        def log():
+        def log() -> None:
             logger = logging.getLogger("apprise")
             logger.warning("Failed to send Discord notification: error=400.")
             logger.debug("Response Details:\r\n%r", reply)
@@ -522,8 +537,8 @@ class TestSend:
         assert answered.startswith('{"message": "Invalid Form Body", "code": 50035}')
         assert len(answered) == ERROR_DETAIL_CHARS
 
-    def test_an_empty_reply_adds_nothing(self, notify):
-        def log():
+    def test_an_empty_reply_adds_nothing(self, notify) -> None:
+        def log() -> None:
             logger = logging.getLogger("apprise")
             logger.warning("Failed to send JSON POST notification: error=500.")
             logger.debug("Response Details:\r\n%r", b"")
@@ -533,14 +548,18 @@ class TestSend:
         with pytest.raises(AppriseError, match=r"error=500\.$"):
             send("json", _JSON, _message())
 
-    def test_a_warning_outside_a_send_goes_to_the_server_log(self, mocker):
+    def test_a_warning_outside_a_send_goes_to_the_server_log(
+        self, mocker: MockerFixture
+    ) -> None:
         server_log = mocker.patch.object(apprise_channel, "log")
 
         logging.getLogger("apprise").warning("A plugin failed to load")
 
         server_log.warning.assert_called_once_with("Apprise: A plugin failed to load")
 
-    def test_keeps_no_warning_logged_outside_a_send(self, notify, mocker):
+    def test_keeps_no_warning_logged_outside_a_send(
+        self, notify, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(apprise_channel, "log")
         logging.getLogger("apprise").warning("Something from another send")
         notify(result=False)
@@ -548,7 +567,7 @@ class TestSend:
         with pytest.raises(AppriseError, match="^JSON did not take the notification$"):
             send("json", _JSON, _message())
 
-    def test_an_unreachable_service_is_an_apprise_error(self):
+    def test_an_unreachable_service_is_an_apprise_error(self) -> None:
         with pytest.raises(AppriseError, match="Connection error"):
             send(
                 "json",

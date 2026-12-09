@@ -18,7 +18,9 @@ from models.user import User
 class TestDBStatesHandlerPlatformFiltering:
     """Test suite for platform filtering in DBStatesHandler."""
 
-    def test_get_states_without_platform_filter(self, admin_user: User, state: State):
+    def test_get_states_without_platform_filter(
+        self, admin_user: User, state: State
+    ) -> None:
         """Test that get_states returns all states when no platform filter is applied."""
         states = db_state_handler.get_states(
             user_id=admin_user.id, visibility=UNRESTRICTED
@@ -30,7 +32,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_get_states_with_platform_filter(
         self, admin_user: User, platform: Platform, state: State
-    ):
+    ) -> None:
         """Test that get_states filters correctly by platform_id."""
         states = db_state_handler.get_states(
             user_id=admin_user.id, platform_id=platform.id, visibility=UNRESTRICTED
@@ -42,7 +44,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_get_states_with_rom_ids_and_platform_filter(
         self, admin_user: User, platform: Platform, rom: Rom, state: State
-    ):
+    ) -> None:
         """Test that get_states works with both rom_ids and platform_id filters."""
         states = db_state_handler.get_states(
             user_id=admin_user.id,
@@ -54,7 +56,9 @@ class TestDBStatesHandlerPlatformFiltering:
         assert len(states) == 1
         assert states[0].id == state.id
 
-    def test_get_states_with_nonexistent_platform(self, admin_user: User, state: State):
+    def test_get_states_with_nonexistent_platform(
+        self, admin_user: User, state: State
+    ) -> None:
         """Test that get_states returns empty list for nonexistent platform."""
         states = db_state_handler.get_states(
             user_id=admin_user.id, platform_id=-1, visibility=UNRESTRICTED
@@ -64,7 +68,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_platform_filtering_relationship_integrity(
         self, admin_user: User, platform: Platform, rom: Rom, state: State
-    ):
+    ) -> None:
         """Test that platform filtering correctly uses the Rom relationship."""
         assert rom.platform_id == platform.id
 
@@ -76,7 +80,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_multiple_states_same_platform(
         self, admin_user: User, platform: Platform, rom: Rom
-    ):
+    ) -> None:
         """Test filtering with multiple states on the same platform."""
         make_state(
             rom,
@@ -107,7 +111,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_get_state_by_filename_with_platform_filter(
         self, admin_user: User, rom: Rom, state: State
-    ):
+    ) -> None:
         """Test that get_state_by_filename works correctly with platform filtering."""
         retrieved_state = db_state_handler.get_state_by_filename(
             user_id=admin_user.id, rom_id=rom.id, file_name=state.file_name
@@ -119,7 +123,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_platform_filtering_with_different_emulators(
         self, admin_user: User, platform: Platform, rom: Rom
-    ):
+    ) -> None:
         """Test platform filtering with states from different emulators."""
         make_state(
             rom,
@@ -150,7 +154,7 @@ class TestDBStatesHandlerPlatformFiltering:
 
     def test_get_state_by_id_with_platform_context(
         self, admin_user: User, platform: Platform, state: State
-    ):
+    ) -> None:
         """Test that get_state works correctly and maintains platform context."""
         retrieved_state = db_state_handler.get_state_by_id(state.id)
 
@@ -167,7 +171,7 @@ class TestGetStatesRomIdsScope:
 
     def test_scopes_to_listed_roms(
         self, admin_user: User, rom: Rom, state: State, second_state: State
-    ):
+    ) -> None:
         states = db_state_handler.get_states(
             user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
         )
@@ -181,7 +185,7 @@ class TestGetStatesRomIdsScope:
         second_rom: Rom,
         state: State,
         second_state: State,
-    ):
+    ) -> None:
         states = db_state_handler.get_states(
             user_id=admin_user.id,
             rom_ids=[rom.id, second_rom.id],
@@ -190,7 +194,7 @@ class TestGetStatesRomIdsScope:
 
         assert {s.id for s in states} == {state.id, second_state.id}
 
-    def test_empty_scope_returns_nothing(self, admin_user: User, state: State):
+    def test_empty_scope_returns_nothing(self, admin_user: User, state: State) -> None:
         assert (
             db_state_handler.get_states(
                 user_id=admin_user.id, rom_ids=[], visibility=UNRESTRICTED
@@ -198,7 +202,9 @@ class TestGetStatesRomIdsScope:
             == []
         )
 
-    def test_omitted_scope_returns_everything(self, admin_user: User, state: State):
+    def test_omitted_scope_returns_everything(
+        self, admin_user: User, state: State
+    ) -> None:
         states = db_state_handler.get_states(
             user_id=admin_user.id, rom_ids=None, visibility=UNRESTRICTED
         )
@@ -207,7 +213,7 @@ class TestGetStatesRomIdsScope:
 
     def test_combines_with_platform_filter(
         self, admin_user: User, platform: Platform, rom: Rom, state: State
-    ):
+    ) -> None:
         states = db_state_handler.get_states(
             user_id=admin_user.id,
             rom_ids=[rom.id],

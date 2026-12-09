@@ -89,7 +89,7 @@ def roms(platform: Platform, other_platform: Platform) -> list[Rom]:
 
 def test_matches_the_resolver_for_every_user_and_rom(
     admin_user: User, platform: Platform, roms: list[Rom], default_age_limit: None
-):
+) -> None:
     rated, unrated, _mature, elsewhere = roms
     hides_rom = _group("No rated")
     teen = _group("Teen", age_limit=12)
@@ -122,7 +122,7 @@ def test_matches_the_resolver_for_every_user_and_rom(
 
 def test_user_visibilities_match_the_resolver(
     admin_user: User, platform: Platform, roms: list[Rom], default_age_limit: None
-):
+) -> None:
     rated, unrated, _mature, elsewhere = roms
     strict = _group("Strict", hide_unrated=True)
     hide(PermEntity.ROMS, rated.id, group_id=strict)
@@ -144,7 +144,7 @@ def test_user_visibilities_match_the_resolver(
 
 def test_a_group_less_user_follows_an_unrestricted_default(
     admin_user: User, roms: list[Rom]
-):
+) -> None:
     plain = _user("plain")
 
     for rom in roms:
@@ -156,7 +156,7 @@ def test_a_group_less_user_follows_an_unrestricted_default(
 
 def test_the_query_count_does_not_grow_with_the_users(
     admin_user: User, roms: list[Rom], executed_statements: list[str]
-):
+) -> None:
     visibility = _visibility(roms[0])
     _user("first")
     executed_statements.clear()

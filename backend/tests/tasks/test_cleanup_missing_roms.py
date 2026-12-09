@@ -34,12 +34,12 @@ class TestCleanupMissingRomsTask:
             new=AsyncMock(),
         )
 
-    def test_module_singleton_exists(self):
+    def test_module_singleton_exists(self) -> None:
         assert isinstance(cleanup_missing_roms_task, CleanupMissingRomsTask)
 
     async def test_deletes_only_missing_roms(
         self, task: CleanupMissingRomsTask, platform: Platform
-    ):
+    ) -> None:
         present = _add_rom(platform, "present", missing=False)
         gone = _add_rom(platform, "gone", missing=True)
 
@@ -53,7 +53,7 @@ class TestCleanupMissingRomsTask:
 
     async def test_drops_cached_filter_values(
         self, task: CleanupMissingRomsTask, platform: Platform, mocker: MockerFixture
-    ):
+    ) -> None:
         _add_rom(platform, "gone", missing=True)
         invalidate = mocker.spy(DBRomsHandler, "invalidate_filter_values_cache")
 
@@ -66,7 +66,7 @@ class TestCleanupMissingRomsTask:
         task: CleanupMissingRomsTask,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         present = _add_rom(platform, "present", missing=False)
         _add_rom(platform, "gone", missing=True)
         collection = db_collection_handler.add_smart_collection(
@@ -89,7 +89,7 @@ class TestCleanupMissingRomsTask:
 
     async def test_nothing_deleted_leaves_the_caches_alone(
         self, task: CleanupMissingRomsTask, platform: Platform, mocker: MockerFixture
-    ):
+    ) -> None:
         _add_rom(platform, "present", missing=False)
         invalidate = mocker.spy(DBRomsHandler, "invalidate_filter_values_cache")
         refresh = mocker.spy(
@@ -103,7 +103,7 @@ class TestCleanupMissingRomsTask:
 
     async def test_a_failed_delete_is_counted_and_not_refreshed(
         self, task: CleanupMissingRomsTask, platform: Platform, mocker: MockerFixture
-    ):
+    ) -> None:
         _add_rom(platform, "gone", missing=True)
         mocker.patch(
             "tasks.manual.cleanup_missing_roms.db_rom_handler.delete_rom",
@@ -125,7 +125,7 @@ class TestCleanupMissingRomsTask:
         platform: Platform,
         resources: AsyncMock,
         mocker: MockerFixture,
-    ):
+    ) -> None:
         gone = _add_rom(platform, "gone", missing=True)
         resources.side_effect = PermissionError("read-only")
         invalidate = mocker.spy(DBRomsHandler, "invalidate_filter_values_cache")
@@ -142,7 +142,7 @@ class TestCleanupMissingRomsTask:
 
     async def test_a_refresh_failure_does_not_fail_the_run(
         self, task: CleanupMissingRomsTask, platform: Platform, mocker: MockerFixture
-    ):
+    ) -> None:
         _add_rom(platform, "gone", missing=True)
         mocker.patch.object(
             db_collection_handler,
@@ -157,7 +157,7 @@ class TestCleanupMissingRomsTask:
 
     async def test_a_cache_failure_still_refreshes_smart_collections(
         self, task: CleanupMissingRomsTask, platform: Platform, mocker: MockerFixture
-    ):
+    ) -> None:
         rom = _add_rom(platform, "gone", missing=True)
         mocker.patch.object(
             DBRomsHandler,

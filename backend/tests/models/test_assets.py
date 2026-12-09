@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from handler.database import db_rom_handler, db_state_handler
-from models.assets import MemoryCardVersion, Save, Screenshot, State
+from models.assets import BaseAsset, MemoryCardVersion, Save, Screenshot, State
 from models.rom import Rom
 
 UPDATED_AT = datetime(2026, 11, 19, 18, 30, 59, 331000, tzinfo=timezone.utc)
@@ -20,7 +20,7 @@ UPDATED_AT = datetime(2026, 11, 19, 18, 30, 59, 331000, tzinfo=timezone.utc)
     ],
     ids=lambda asset: type(asset).__name__,
 )
-def test_download_path_query_round_trips_the_timestamp(asset):
+def test_download_path_query_round_trips_the_timestamp(asset: BaseAsset) -> None:
     url = asset.download_path
 
     assert " " not in url
@@ -28,7 +28,7 @@ def test_download_path_query_round_trips_the_timestamp(asset):
     assert parse_qs(urlsplit(url).query)["timestamp"] == [str(UPDATED_AT)]
 
 
-def test_download_path_round_trips_the_file_name():
+def test_download_path_round_trips_the_file_name() -> None:
     save = Save(id=1, file_name="Game (USA) [2026-11-19].srm", updated_at=UPDATED_AT)
 
     query = parse_qs(urlsplit(save.download_path).query)
@@ -36,31 +36,31 @@ def test_download_path_round_trips_the_file_name():
     assert query["name"] == ["Game (USA) [2026-11-19].srm"]
 
 
-def test_save(save: Save):
+def test_save(save: Save) -> None:
     assert "test_platform_slug/saves/test_emulator/test_save.sav" in save.full_path
     assert save.download_path.startswith(f"/api/saves/{save.id}/content")
 
 
-def test_state(state: State):
+def test_state(state: State) -> None:
     assert "test_platform_slug/states/test_emulator/test_state.state" in state.full_path
     assert state.download_path.startswith(f"/api/states/{state.id}/content")
 
 
-def test_screenshot(screenshot: Screenshot):
+def test_screenshot(screenshot: Screenshot) -> None:
     assert "test_platform_slug/screenshots/test_screenshot.png" in screenshot.full_path
     assert screenshot.download_path.startswith(
         f"/api/screenshots/{screenshot.id}/content"
     )
 
 
-def test_a_state_defaults_to_no_disc(state: State):
+def test_a_state_defaults_to_no_disc(state: State) -> None:
     """A single-disc game records nothing, so the column stays empty."""
     assert state.disc_file_id is None
 
 
 def test_losing_the_disc_file_does_not_take_the_state_with_it(
     state: State, multi_file_rom: Rom
-):
+) -> None:
     """A rescan that drops a file row must cost the state its disc hint, not the
     save itself, so the column is SET NULL rather than CASCADE."""
     disc = multi_file_rom.files[1]

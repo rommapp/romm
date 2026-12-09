@@ -13,7 +13,9 @@ CHROME_MAC_UA = (
 )
 
 
-def _make_request(user_agent: str = CHROME_MAC_UA, forwarded_for: str = "1.2.3.4"):
+def _make_request(
+    user_agent: str = CHROME_MAC_UA, forwarded_for: str = "1.2.3.4"
+) -> MagicMock:
     request = MagicMock()
     request.headers = {"user-agent": user_agent, "x-forwarded-for": forwarded_for}
     request.client.host = "127.0.0.1"
@@ -21,25 +23,25 @@ def _make_request(user_agent: str = CHROME_MAC_UA, forwarded_for: str = "1.2.3.4
 
 
 class TestGetDeviceName:
-    def test_browser_and_os(self):
+    def test_browser_and_os(self) -> None:
         result = parse_ua(CHROME_MAC_UA)
         assert _get_device_name(result) == "Chrome on Mac OS X"
 
-    def test_browser_only(self):
+    def test_browser_only(self) -> None:
         result = replace(parse_ua(CHROME_MAC_UA), os=None)
         assert _get_device_name(result) == "Chrome"
 
-    def test_os_only(self):
+    def test_os_only(self) -> None:
         result = replace(parse_ua(CHROME_MAC_UA), user_agent=None)
         assert _get_device_name(result) == "Mac OS X"
 
-    def test_neither(self):
+    def test_neither(self) -> None:
         result = replace(parse_ua(CHROME_MAC_UA), user_agent=None, os=None)
         assert _get_device_name(result) == "Web Browser"
 
 
 class TestCreateOrFindWebDevice:
-    def test_creates_new_device(self, admin_user: User):
+    def test_creates_new_device(self, admin_user: User) -> None:
         request = _make_request()
         device = create_or_find_web_device(request, admin_user)
 
@@ -52,14 +54,16 @@ class TestCreateOrFindWebDevice:
         assert device.ip_address == "127.0.0.1"
         assert device.last_seen is not None
 
-    def test_returns_existing_device_on_matching_fingerprint(self, admin_user: User):
+    def test_returns_existing_device_on_matching_fingerprint(
+        self, admin_user: User
+    ) -> None:
         request = _make_request()
         first = create_or_find_web_device(request, admin_user)
         second = create_or_find_web_device(request, admin_user)
 
         assert second.id == first.id
 
-    def test_updates_last_seen_on_existing_device(self, admin_user: User):
+    def test_updates_last_seen_on_existing_device(self, admin_user: User) -> None:
         request = _make_request()
         first = create_or_find_web_device(request, admin_user)
 

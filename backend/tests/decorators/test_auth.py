@@ -16,15 +16,15 @@ def _s256(verifier: str) -> str:
     return urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def test_oidc_client_is_configured_for_pkce():
+def test_oidc_client_is_configured_for_pkce() -> None:
     """Authlib only derives a code_verifier when this kwarg is set."""
     assert oauth.openid.client_kwargs["code_challenge_method"] == "S256"
 
 
 @pytest.mark.asyncio
 async def test_authorize_redirect_sends_a_challenge_matching_the_stored_verifier(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The callback can only redeem the code if these two halves agree."""
     monkeypatch.setitem(
         oauth.openid.server_metadata,
@@ -51,7 +51,7 @@ def _route(router: APIRouter, path: str) -> APIRoute:
     return next(r for r in router.routes if isinstance(r, APIRoute) and r.path == path)
 
 
-def test_protected_route_documents_the_scope_errors():
+def test_protected_route_documents_the_scope_errors() -> None:
     # Arrange
     router = APIRouter()
 
@@ -70,7 +70,7 @@ def test_protected_route_documents_the_scope_errors():
     assert open_responses == {}
 
 
-def test_protected_route_keeps_a_route_specific_description():
+def test_protected_route_keeps_a_route_specific_description() -> None:
     # Arrange
     router = APIRouter()
     own = {403: {"description": "The caller does not own the rom."}}

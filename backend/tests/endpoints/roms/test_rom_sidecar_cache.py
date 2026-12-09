@@ -139,7 +139,7 @@ def _get_filter_values(
 
 def test_row_filter_reads_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, missing_rom: Rom
-):
+) -> None:
     """`missing=true` reuses the whole-library entry the unfiltered scan wrote."""
     _seed_filter_values(admin_user.id)
 
@@ -150,7 +150,7 @@ def test_row_filter_reads_unscoped_filter_values_cache(
 
 def test_row_filter_writes_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, missing_rom: Rom
-):
+) -> None:
     """A row-filtered request also warms the shared entry for everyone else."""
     version = _filter_values_cache_version()
     redis_key = _filter_values_redis_key(_filter_values_key(admin_user.id), version)
@@ -163,7 +163,7 @@ def test_row_filter_writes_unscoped_filter_values_cache(
 
 def test_row_filtered_and_unfiltered_filter_values_match(
     client: TestClient, access_token: str, missing_rom: Rom
-):
+) -> None:
     """The two are the same list, which is what makes sharing the key correct."""
     filtered = _get_filter_values(client, access_token, missing=True)
     unfiltered = _get_filter_values(client, access_token)
@@ -173,7 +173,7 @@ def test_row_filtered_and_unfiltered_filter_values_match(
 
 def test_platform_scope_does_not_read_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """A platform narrows the filter-value list, so it must be computed live."""
     _seed_filter_values(admin_user.id)
 
@@ -184,7 +184,7 @@ def test_platform_scope_does_not_read_unscoped_filter_values_cache(
 
 def test_platform_scope_does_not_write_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """A scoped list must never leak into the shared whole-library entry."""
     redis_key = _seed_filter_values(admin_user.id)
 
@@ -199,7 +199,7 @@ def test_platform_scope_does_not_write_unscoped_filter_values_cache(
 
 def test_search_scope_does_not_read_unscoped_filter_values_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """A search term narrows the filter-value list the same way a platform does."""
     _seed_filter_values(admin_user.id)
 
@@ -210,7 +210,7 @@ def test_search_scope_does_not_read_unscoped_filter_values_cache(
 
 def test_row_filter_does_not_read_unscoped_char_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """The char index covers filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
@@ -226,7 +226,7 @@ def test_row_filter_does_not_read_unscoped_char_index_cache(
 
 def test_row_filter_does_not_read_unscoped_rom_id_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """Same for the id index: it is the filtered result set, not the library."""
     _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
 
@@ -237,7 +237,7 @@ def test_row_filter_does_not_read_unscoped_rom_id_index_cache(
 
 def test_length_filter_does_not_read_unscoped_rom_id_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """A HowLongToBeat range narrows the result set like any other row filter."""
     _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
 
@@ -248,7 +248,7 @@ def test_length_filter_does_not_read_unscoped_rom_id_index_cache(
 
 def test_unfiltered_request_still_reads_unscoped_char_index_cache(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """The unscoped scan keeps its memoisation (the case the key was built for)."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
@@ -264,7 +264,7 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
 
 def test_unfiltered_index_request_reads_unscoped_letters_beside_ids(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """An index request serves the first-tile letters cached beside its ids."""
     cache_key = _unscoped_key(admin_user.id, group=True)
     _seed_rom_id_index(cache_key, [rom.id])
@@ -297,7 +297,7 @@ def test_char_index_follows_whether_relevance_leads(
     platform: Platform,
     params: dict[str, str],
     expected: dict[str, int],
-):
+) -> None:
     make_rom(platform, "Final Fantasy")
     make_rom(platform, "Final Fantasy VII")
 
@@ -359,7 +359,7 @@ def test_last_played_write_refreshes_the_sorted_index(
     played_rom: Rom,
     second_rom: Rom,
     trigger: str,
-):
+) -> None:
     """Both `last_played` writers reorder the next sorted index."""
     first = _get_roms(client, access_token, order_by="last_played", order_dir="desc")
     assert first["rom_id_index"] == [played_rom.id, second_rom.id]
@@ -375,7 +375,7 @@ def test_last_played_write_refreshes_the_sorted_index(
 
 def test_main_sibling_write_refreshes_grouped_entry(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """Grouped sets pick the user's main sibling, so that write refreshes
     the grouped index even under the default name sort."""
     _seed_rom_id_index(_unscoped_key(admin_user.id, group=True), [424242])
@@ -391,7 +391,7 @@ def test_main_sibling_write_refreshes_grouped_entry(
 
 def test_non_sibling_write_keeps_the_grouped_entry(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """A play must not rotate the default grouped gallery's whole-library
     index; only main-sibling picks move a name-sorted grouped set."""
     _seed_rom_id_index(_unscoped_key(admin_user.id, group=True), [424242])
@@ -404,7 +404,7 @@ def test_non_sibling_write_keeps_the_grouped_entry(
 
 def test_rom_user_write_keeps_filter_values_entry(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """Filter values read no sortable RomUser column, so a play must not rotate them."""
     _seed_filter_values(admin_user.id)
 
@@ -416,7 +416,7 @@ def test_rom_user_write_keeps_filter_values_entry(
 
 def test_rom_user_write_keeps_name_sorted_entry(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """A rating write must not rotate or delete the user's name-sorted entry."""
     redis_key = _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
 
@@ -429,7 +429,7 @@ def test_rom_user_write_keeps_name_sorted_entry(
 
 def test_rom_user_write_leaves_other_users_sorted_entries_alone(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """One user's play rotates only their own key; another user's entry stays."""
     other_user_id = admin_user.id + 1
     writer_key = _unscoped_key(admin_user.id, "last_played", "desc")
@@ -445,7 +445,7 @@ def test_rom_user_write_leaves_other_users_sorted_entries_alone(
 
 def test_hidden_write_still_bumps_the_global_version(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """`hidden` keeps its global invalidation on top of the per-user bump."""
     old_version = _filter_values_cache_version()
     redis_key = _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
@@ -465,7 +465,7 @@ GROUPED_PAGE = {"group_by_meta_id": True, "with_rom_id_index": False}
 
 def test_grouped_page_slices_the_cached_unscoped_index(
     client: TestClient, access_token: str, admin_user: User, rom: Rom, second_rom: Rom
-):
+) -> None:
     """A grouped page without the index follows the cached id list."""
     _seed_rom_id_index(
         _unscoped_key(admin_user.id, group=True), [second_rom.id, rom.id]
@@ -483,7 +483,7 @@ def test_grouped_page_slices_the_cached_unscoped_index(
 
 def test_grouped_page_miss_stays_live_and_writes_nothing(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """Only the index request builds the cached list; a page miss runs live."""
     version = _filter_values_cache_version()
     redis_key = _rom_id_index_redis_key(
@@ -507,7 +507,7 @@ def test_grouped_platform_index_shares_the_page_key(
     platform: Platform,
     rom: Rom,
     second_rom: Rom,
-):
+) -> None:
     """The index request, its char index and the pages read one cached key."""
     page_key = _platform_key(admin_user.id, platform.id)
     _seed_rom_id_index(page_key, [second_rom.id, rom.id])
@@ -534,7 +534,7 @@ def test_grouped_platform_page_with_another_scope_stays_live(
     admin_user: User,
     platform: Platform,
     rom: Rom,
-):
+) -> None:
     """A search on top of the platforms narrows the set past the cached list."""
     page_key = _platform_key(admin_user.id, platform.id)
     _seed_rom_id_index(page_key, [424242])
@@ -557,7 +557,7 @@ def test_grouped_excluded_platform_page_skips_its_platform_key(
     platform: Platform,
     other_platform: Platform,
     rom: Rom,
-):
+) -> None:
     """Excluding one platform must not read that platform's cached list."""
     _seed_rom_id_index(_platform_key(admin_user.id, other_platform.id), [424242])
 
@@ -580,7 +580,7 @@ def test_grouped_index_skips_unbounded_platform_keys(
     other_platform: Platform,
     rom: Rom,
     platform_count: int,
-):
+) -> None:
     """Multi-platform sets and empty lists (e.g. an unknown id) are not cached."""
     platform_ids = [platform.id, other_platform.id] if platform_count else [999999]
     version = _filter_values_cache_version()
@@ -593,7 +593,7 @@ def test_grouped_index_skips_unbounded_platform_keys(
 
 def test_platform_delete_bumps_the_global_version(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     """Grouped pages slice the cached list, so deleting a platform's roms drops it."""
     redis_key = _seed_rom_id_index(_unscoped_key(admin_user.id, group=True), [424242])
     old_version = _filter_values_cache_version()
@@ -610,7 +610,7 @@ def test_platform_delete_bumps_the_global_version(
 
 def test_grouped_page_with_a_row_filter_stays_live(
     client: TestClient, access_token: str, admin_user: User, missing_rom: Rom
-):
+) -> None:
     """A row filter narrows the set, so neither cached list may answer it."""
     _seed_rom_id_index(_unscoped_key(admin_user.id, group=True), [424242])
     platform_key = _platform_key(admin_user.id, missing_rom.platform_id)
@@ -631,7 +631,7 @@ def test_grouped_page_with_a_row_filter_stays_live(
 
 def test_ungrouped_page_does_not_read_the_cached_index(
     client: TestClient, access_token: str, admin_user: User, rom: Rom
-):
+) -> None:
     """Without grouping a page is a plain indexed query and stays live."""
     _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
 

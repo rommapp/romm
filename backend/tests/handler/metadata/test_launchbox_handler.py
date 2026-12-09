@@ -10,7 +10,7 @@ Covers:
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -164,126 +164,126 @@ def n64_xml(platforms_dir: Path) -> Path:
 
 
 class TestSanitizeFilename:
-    def test_basic_string(self):
+    def test_basic_string(self) -> None:
         assert sanitize_filename("Super Mario Bros") == "Super Mario Bros"
 
-    def test_strips_whitespace(self):
+    def test_strips_whitespace(self) -> None:
         assert sanitize_filename("  Game  ") == "Game"
 
-    def test_replaces_curly_apostrophe(self):
+    def test_replaces_curly_apostrophe(self) -> None:
         assert sanitize_filename("Mario\u2019s Game") == "Mario_s Game"
 
-    def test_replaces_colon(self):
+    def test_replaces_colon(self) -> None:
         assert sanitize_filename("Game: The Sequel") == "Game_ The Sequel"
 
-    def test_replaces_backslash_and_pipe(self):
+    def test_replaces_backslash_and_pipe(self) -> None:
         assert sanitize_filename("A|B\\C") == "A_B_C"
 
-    def test_collapses_multiple_spaces(self):
+    def test_collapses_multiple_spaces(self) -> None:
         assert sanitize_filename("A   B") == "A B"
 
-    def test_collapses_multiple_underscores(self):
+    def test_collapses_multiple_underscores(self) -> None:
         assert sanitize_filename("A__B") == "A_B"
 
-    def test_strips_trailing_dot(self):
+    def test_strips_trailing_dot(self) -> None:
         assert sanitize_filename("Game.") == "Game"
 
-    def test_empty_string(self):
+    def test_empty_string(self) -> None:
         assert sanitize_filename("") == ""
 
 
 class TestCoalesce:
-    def test_returns_first_non_empty(self):
+    def test_returns_first_non_empty(self) -> None:
         assert coalesce("hello", "world") == "hello"
 
-    def test_skips_none(self):
+    def test_skips_none(self) -> None:
         assert coalesce(None, "second") == "second"
 
-    def test_skips_blank_string(self):
+    def test_skips_blank_string(self) -> None:
         assert coalesce("  ", "fallback") == "fallback"
 
-    def test_all_none_returns_none(self):
+    def test_all_none_returns_none(self) -> None:
         assert coalesce(None, None) is None
 
-    def test_strips_result(self):
+    def test_strips_result(self) -> None:
         assert coalesce("  hello  ") == "hello"
 
 
 class TestDeinvertArticle:
     """Dump filenames invert leading articles; LaunchBox titles don't."""
 
-    def test_article_before_subtitle(self):
+    def test_article_before_subtitle(self) -> None:
         assert (
             deinvert_article("legend of zelda, the: ocarina of time")
             == "the legend of zelda: ocarina of time"
         )
 
-    def test_article_at_end(self):
+    def test_article_at_end(self) -> None:
         assert deinvert_article("new tetris, the") == "the new tetris"
 
-    def test_indefinite_article(self):
+    def test_indefinite_article(self) -> None:
         assert deinvert_article("bug's life, a") == "a bug's life"
 
-    def test_non_english_article(self):
+    def test_non_english_article(self) -> None:
         assert deinvert_article("stadt, die") == "die stadt"
 
-    def test_later_comma_is_not_confused(self):
+    def test_later_comma_is_not_confused(self) -> None:
         assert (
             deinvert_article("adventures of batman, robin, the")
             == "the adventures of batman, robin"
         )
 
-    def test_word_starting_with_an_article_is_not_moved(self):
+    def test_word_starting_with_an_article_is_not_moved(self) -> None:
         assert deinvert_article("grand theft auto, they") is None
 
-    def test_plain_title_returns_none(self):
+    def test_plain_title_returns_none(self) -> None:
         assert deinvert_article("super mario 64") is None
 
-    def test_comma_without_article_returns_none(self):
+    def test_comma_without_article_returns_none(self) -> None:
         assert deinvert_article("banjo-kazooie, gruntilda") is None
 
 
 class TestParseReleaseDate:
-    def test_iso_with_timezone_suffix(self):
+    def test_iso_with_timezone_suffix(self) -> None:
         ts = parse_release_date("1985-09-13T00:00:00Z")
         assert isinstance(ts, int)
         assert ts > 0
 
-    def test_iso_without_timezone(self):
+    def test_iso_without_timezone(self) -> None:
         ts = parse_release_date("1985-09-13T00:00:00")
         assert isinstance(ts, int)
 
-    def test_plain_date(self):
+    def test_plain_date(self) -> None:
         ts = parse_release_date("1985-09-13")
         assert isinstance(ts, int)
 
-    def test_none_input(self):
+    def test_none_input(self) -> None:
         assert parse_release_date(None) is None
 
-    def test_empty_string(self):
+    def test_empty_string(self) -> None:
         assert parse_release_date("") is None
 
-    def test_invalid_format(self):
+    def test_invalid_format(self) -> None:
         assert parse_release_date("not-a-date") is None
 
 
 class TestParsePlaymode:
-    def test_cooperative(self):
+    def test_cooperative(self) -> None:
         assert parse_playmode("Cooperative") is True
 
-    def test_coop(self):
+    def test_coop(self) -> None:
         assert parse_playmode("Coop") is True
 
-    def test_co_op(self):
+    def test_co_op(self) -> None:
         assert parse_playmode("Co-op") is True
 
-    def test_single_player(self):
+    def test_single_player(self) -> None:
         assert parse_playmode("Single Player") is False
 
-    def test_none(self):
+    def test_none(self) -> None:
         assert parse_playmode(None) is False
 
-    def test_empty(self):
+    def test_empty(self) -> None:
         assert parse_playmode("") is False
 
 
@@ -293,27 +293,27 @@ class TestParsePlaymode:
 
 
 class TestGetPlatform:
-    def test_known_slug(self):
+    def test_known_slug(self) -> None:
         p = get_platform("nes")
         assert p.get("launchbox_id", None) == 27
         assert p.get("name", None) == "Nintendo Entertainment System"
         assert p.get("slug", None) == "nes"
 
-    def test_case_insensitive(self):
+    def test_case_insensitive(self) -> None:
         p = get_platform("NES")
         assert p.get("launchbox_id", None) == 27
 
-    def test_unknown_slug_returns_none_id(self):
+    def test_unknown_slug_returns_none_id(self) -> None:
         p = get_platform("unknown-platform-xyz")
         assert p["launchbox_id"] is None
         assert p.get("slug", None) == "unknown-platform-xyz"
 
-    def test_slug_with_dashes_normalized(self):
+    def test_slug_with_dashes_normalized(self) -> None:
         # n64 is registered as UPS.N64 = "n64"
         p = get_platform("n64")
         assert p.get("launchbox_id", None) == 25
 
-    def test_slug_strips_whitespace(self):
+    def test_slug_strips_whitespace(self) -> None:
         p = get_platform("  nes  ")
         assert p.get("launchbox_id", None) == 27
 
@@ -328,7 +328,9 @@ class TestLocalSource:
     def source(self) -> LocalSource:
         return LocalSource()
 
-    async def test_platforms_dir_missing_returns_none(self, source: LocalSource):
+    async def test_platforms_dir_missing_returns_none(
+        self, source: LocalSource
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
             Path("/nonexistent/path/that/does/not/exist"),
@@ -338,7 +340,7 @@ class TestLocalSource:
 
     async def test_unknown_platform_returns_none(
         self, source: LocalSource, platforms_dir: Path
-    ):
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
             platforms_dir,
@@ -349,7 +351,7 @@ class TestLocalSource:
 
     async def test_xml_file_missing_returns_none(
         self, source: LocalSource, platforms_dir: Path
-    ):
+    ) -> None:
         # platforms_dir exists but "Nintendo Entertainment System.xml" is not created
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -360,7 +362,7 @@ class TestLocalSource:
 
     async def test_match_by_application_path(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
             platforms_dir,
@@ -373,7 +375,7 @@ class TestLocalSource:
 
     async def test_match_by_title_stem(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         """Filename stem should match the Title key in the index."""
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -387,7 +389,7 @@ class TestLocalSource:
 
     async def test_zipped_rom_matches_unzipped_application_path(
         self, source: LocalSource, n64_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         """A `.zip` library must still match a LaunchBox install pointing at `.z64`."""
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -400,7 +402,7 @@ class TestLocalSource:
 
     async def test_other_region_falls_back_to_untagged_stem(
         self, source: LocalSource, n64_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         """A region the install doesn't carry still resolves to the same game."""
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -413,7 +415,7 @@ class TestLocalSource:
 
     async def test_tagged_filename_matches_clean_title(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         """No-Intro tags must not keep a filename from reaching the Title key."""
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -426,7 +428,7 @@ class TestLocalSource:
 
     async def test_cache_hit_uses_cached_index(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         cached_index = {
             "super mario bros..nes": {"Title": "Cached Entry", "DatabaseID": "9999"}
         }
@@ -448,7 +450,7 @@ class TestLocalSource:
 
     async def test_xml_parsed_once_across_calls(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         """XML should only be parsed once per platform per LocalSource lifetime."""
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
@@ -464,7 +466,7 @@ class TestLocalSource:
 
     async def test_parse_error_returns_none(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         await AnyioPath(str(nes_xml)).write_text("<<<not valid xml>>>")
 
         with patch(
@@ -477,7 +479,7 @@ class TestLocalSource:
 
     async def test_empty_fs_name_returns_none(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
             platforms_dir,
@@ -488,7 +490,7 @@ class TestLocalSource:
 
     async def test_no_match_returns_none(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
-    ):
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
             platforms_dir,
@@ -508,12 +510,12 @@ class TestRemoteSourceGetById:
     def source(self) -> RemoteSource:
         return RemoteSource()
 
-    async def test_cache_miss_returns_none(self, source: RemoteSource):
+    async def test_cache_miss_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.get_by_id(1234)
         assert result is None
 
-    async def test_cache_hit_returns_dict(self, source: RemoteSource):
+    async def test_cache_hit_returns_dict(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE,
             "get",
@@ -523,7 +525,7 @@ class TestRemoteSourceGetById:
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
-    async def test_accepts_string_id(self, source: RemoteSource):
+    async def test_accepts_string_id(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE,
             "get",
@@ -538,16 +540,16 @@ class TestRemoteSourceGetRom:
     def source(self) -> RemoteSource:
         return RemoteSource()
 
-    async def test_no_cache_returns_none(self, source: RemoteSource):
+    async def test_no_cache_returns_none(self, source: RemoteSource) -> None:
         result = await source.get_rom("super mario bros.", "nes")
         assert result is None
 
-    async def test_unknown_platform_returns_none(self, source: RemoteSource):
+    async def test_unknown_platform_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.get_rom("game", "unknown-xyz")
         assert result is None
 
-    async def test_name_match_returns_entry(self, source: RemoteSource):
+    async def test_name_match_returns_entry(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE,
             "get",
@@ -566,10 +568,10 @@ class TestRemoteSourceGetRom:
     )
     async def test_title_index_follows_database_id(
         self, source: RemoteSource, index_key: str, file_name: str
-    ):
+    ) -> None:
         """A title index hit holds the id of the record, not the record."""
 
-        def side_effect(table, _key):
+        def side_effect(table: str, _key: str) -> str | dict[str, str] | None:
             if table == index_key:
                 return "1234"
             if table == LAUNCHBOX_METADATA_TABLE:
@@ -581,10 +583,12 @@ class TestRemoteSourceGetRom:
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
-    async def test_title_index_pointing_at_missing_record(self, source: RemoteSource):
+    async def test_title_index_pointing_at_missing_record(
+        self, source: RemoteSource
+    ) -> None:
         """A refresh that dropped the record leaves the index pointing nowhere."""
 
-        def side_effect(table, _key):
+        def side_effect(table: str, _key: str) -> str | None:
             if table == LAUNCHBOX_NAME_TABLE:
                 return "1234"
             return None
@@ -593,7 +597,7 @@ class TestRemoteSourceGetRom:
             result = await source.get_rom("super mario bros.", "nes")
         assert result is None
 
-    async def test_reads_a_built_store(self, source: RemoteSource):
+    async def test_reads_a_built_store(self, source: RemoteSource) -> None:
         """The records the import compresses are read back through the codec."""
         assert encode(REMOTE_ENTRY).startswith(_ZSTD_MAGIC), "fixture is not compressed"
 
@@ -609,10 +613,10 @@ class TestRemoteSourceGetRom:
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
-    async def test_alternate_name_match(self, source: RemoteSource):
+    async def test_alternate_name_match(self, source: RemoteSource) -> None:
         alt_entry = {"DatabaseID": "1234"}
 
-        def side_effect(table, _key):
+        def side_effect(table: str, _key: str) -> dict[str, str] | None:
             if table == LAUNCHBOX_NAME_TABLE:
                 return None
             if table == LAUNCHBOX_ALTERNATE_NAME_TABLE:
@@ -628,12 +632,12 @@ class TestRemoteSourceGetRom:
 
     async def test_alternate_name_on_other_platform_is_rejected(
         self, source: RemoteSource
-    ):
+    ) -> None:
         """The alternate name index is not keyed by platform, so a hit pointing
         at a same-titled game on another system must not be returned."""
         alt_entry = {"DatabaseID": "1234"}
 
-        def side_effect(table, _key):
+        def side_effect(table: str, _key: str) -> dict[str, str] | None:
             if table == LAUNCHBOX_NAME_TABLE:
                 return None
             if table == LAUNCHBOX_ALTERNATE_NAME_TABLE:
@@ -646,12 +650,12 @@ class TestRemoteSourceGetRom:
             result = await source.get_rom("super mario bros.", "psx")
         assert result is None
 
-    async def test_inverted_article_match(self, source: RemoteSource):
+    async def test_inverted_article_match(self, source: RemoteSource) -> None:
         """Dump names invert the article, so the de-inverted form is tried too."""
         entry = {"DatabaseID": "161", "Name": "The Legend of Zelda: Ocarina of Time"}
         queried: list[str] = []
 
-        def side_effect(table, key):
+        def side_effect(table: str, key: str) -> str | dict[str, str] | None:
             queried.append(key)
             if (
                 table == LAUNCHBOX_NAME_TABLE
@@ -688,12 +692,12 @@ class TestRemoteSourceGetRom:
     )
     async def test_folded_title_match(
         self, source: RemoteSource, search_term: str, dump_title: str
-    ):
+    ) -> None:
         """Punctuation-only differences resolve through the folded index."""
         entry = {"DatabaseID": "77", "Name": dump_title}
         folded_field = f"{fold_title(dump_title)}:Sony Playstation 2"
 
-        def side_effect(table, key):
+        def side_effect(table: str, key: str) -> str | dict[str, str] | None:
             if table == LAUNCHBOX_FOLDED_NAME_TABLE and key == folded_field:
                 return "77"
             if table == LAUNCHBOX_METADATA_TABLE:
@@ -725,20 +729,20 @@ class TestRemoteSourceGetRom:
             (":: -- ::", ""),
         ],
     )
-    def test_fold_title(self, title: str, expected: str):
+    def test_fold_title(self, title: str, expected: str) -> None:
         assert fold_title(title) == expected
 
-    def test_fold_title_separates_titles_sharing_only_their_digits(self):
+    def test_fold_title_separates_titles_sharing_only_their_digits(self) -> None:
         assert fold_title("三國立志傳2") != fold_title("忍者村大战2")
 
     async def test_folded_match_is_only_tried_after_exact_forms(
         self, source: RemoteSource
-    ):
+    ) -> None:
         """Folding discards information, so an exact hit must always win."""
         exact = {"DatabaseID": "1", "Name": "Burnout Revenge"}
         folded = {"DatabaseID": "2", "Name": "Burnout: Revenge"}
 
-        def side_effect(table, key):
+        def side_effect(table: str, key: str) -> str | dict[str, str] | None:
             if table == LAUNCHBOX_NAME_TABLE:
                 return "1"
             if table == LAUNCHBOX_FOLDED_NAME_TABLE:
@@ -753,12 +757,12 @@ class TestRemoteSourceGetRom:
         assert result is not None
         assert result.get("DatabaseID", None) == "1"
 
-    async def test_no_match_returns_none(self, source: RemoteSource):
+    async def test_no_match_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.get_rom("nonexistent game", "nes")
         assert result is None
 
-    async def test_empty_filename_returns_none(self, source: RemoteSource):
+    async def test_empty_filename_returns_none(self, source: RemoteSource) -> None:
         result = await source.get_rom("", "nes")
         assert result is None
 
@@ -770,10 +774,12 @@ class TestRemoteSourceGetRomByFileName:
     def source(self) -> RemoteSource:
         return RemoteSource()
 
-    async def test_file_name_resolves_to_title(self, source: RemoteSource):
+    async def test_file_name_resolves_to_title(self, source: RemoteSource) -> None:
         game_entry = {"DatabaseID": "999", "Name": "1943: The Battle of Midway"}
 
-        def side_effect(table, key):
+        def side_effect(
+            table: str, key: str
+        ) -> dict[str, Any] | str | dict[str, str] | None:
             if table == LAUNCHBOX_FILES_TABLE and key == "1943_v1.3:Commodore Amiga":
                 return {"GameName": "1943: The Battle of Midway"}
             if (
@@ -791,7 +797,7 @@ class TestRemoteSourceGetRomByFileName:
         assert result is not None
         assert result.get("DatabaseID", None) == "999"
 
-    async def test_unknown_platform_returns_none(self, source: RemoteSource):
+    async def test_unknown_platform_returns_none(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE, "get", return_value=None
         ) as mock_get:
@@ -800,15 +806,15 @@ class TestRemoteSourceGetRomByFileName:
         assert result is None
         mock_get.assert_not_called()
 
-    async def test_no_file_entry_returns_none(self, source: RemoteSource):
+    async def test_no_file_entry_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.get_rom_by_file_name("game.zip", "nes")
         assert result is None
 
     async def test_file_entry_without_game_name_returns_none(
         self, source: RemoteSource
-    ):
-        def side_effect(table, _key):
+    ) -> None:
+        def side_effect(table: str, _key: str) -> dict[str, Any] | None:
             if table == LAUNCHBOX_FILES_TABLE:
                 return {"FileName": "game"}
             return None
@@ -823,12 +829,12 @@ class TestRemoteSourceGetMameEntry:
     def source(self) -> RemoteSource:
         return RemoteSource()
 
-    async def test_cache_miss_returns_none(self, source: RemoteSource):
+    async def test_cache_miss_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.get_mame_entry("pacman.zip")
         assert result is None
 
-    async def test_cache_hit_returns_dict(self, source: RemoteSource):
+    async def test_cache_hit_returns_dict(self, source: RemoteSource) -> None:
         # Real LaunchBox Mame.xml indexes by stem (e.g. `wrlok_l3`, no ext)
         # and carries `<Name>` as the full title.
         mame_entry = {
@@ -847,10 +853,10 @@ class TestRemoteSourceGetMameEntry:
 
     async def test_falls_back_to_stem_when_given_filename_with_ext(
         self, source: RemoteSource
-    ):
+    ) -> None:
         mame_entry = {"FileName": "wrlok_l3", "Name": "Warlok"}
 
-        def fake_hget(_table, key):
+        def fake_hget(_table: str, key: str) -> dict[str, str] | None:
             return mame_entry if key == "wrlok_l3" else None
 
         with patch.object(
@@ -863,11 +869,11 @@ class TestRemoteSourceGetMameEntry:
         assert mock_get.call_args_list[1].args == (LAUNCHBOX_MAME_TABLE, "wrlok_l3")
         assert result == mame_entry
 
-    async def test_empty_input_returns_none(self, source: RemoteSource):
+    async def test_empty_input_returns_none(self, source: RemoteSource) -> None:
         result = await source.get_mame_entry("")
         assert result is None
 
-    async def test_whitespace_stripped(self, source: RemoteSource):
+    async def test_whitespace_stripped(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE, "get", return_value=None
         ) as mock_get:
@@ -881,15 +887,15 @@ class TestRemoteSourceFetchImages:
     def source(self) -> RemoteSource:
         return RemoteSource()
 
-    async def test_remote_disabled_returns_none(self, source: RemoteSource):
+    async def test_remote_disabled_returns_none(self, source: RemoteSource) -> None:
         result = await source.fetch_images(remote_enabled=False)
         assert result is None
 
-    async def test_no_id_returns_none(self, source: RemoteSource):
+    async def test_no_id_returns_none(self, source: RemoteSource) -> None:
         result = await source.fetch_images(remote=None, database_id=None)
         assert result is None
 
-    async def test_id_from_database_id_arg(self, source: RemoteSource):
+    async def test_id_from_database_id_arg(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE,
             "get",
@@ -899,7 +905,7 @@ class TestRemoteSourceFetchImages:
         mock_get.assert_called_once_with(LAUNCHBOX_IMAGE_TABLE, "1234")
         assert result == REMOTE_IMAGES
 
-    async def test_id_from_remote_dict(self, source: RemoteSource):
+    async def test_id_from_remote_dict(self, source: RemoteSource) -> None:
         with patch.object(
             LAUNCHBOX_METADATA_STORE,
             "get",
@@ -909,7 +915,7 @@ class TestRemoteSourceFetchImages:
         mock_get.assert_called_once_with(LAUNCHBOX_IMAGE_TABLE, "1234")
         assert result == REMOTE_IMAGES
 
-    async def test_cache_miss_returns_none(self, source: RemoteSource):
+    async def test_cache_miss_returns_none(self, source: RemoteSource) -> None:
         with patch.object(LAUNCHBOX_METADATA_STORE, "get", return_value=None):
             result = await source.fetch_images(database_id=9999)
         assert result is None
@@ -921,7 +927,7 @@ class TestRemoteSourceFetchImages:
 
 
 class TestBuildLaunchboxMetadata:
-    def test_local_only(self):
+    def test_local_only(self) -> None:
         local = {
             "ReleaseDate": "1985-09-13",
             "MaxPlayers": "2",
@@ -938,47 +944,47 @@ class TestBuildLaunchboxMetadata:
         assert "Nintendo" in meta.get("companies", [])
         assert meta.get("cooperative", None) is False
 
-    def test_remote_only(self):
+    def test_remote_only(self) -> None:
         meta = build_launchbox_metadata(local=None, remote=REMOTE_ENTRY, images=[])
         assert meta.get("max_players", None) == 2
         assert meta.get("genres", []) == ["Platformer"]
         assert meta.get("community_rating", None) == 4.5
         assert meta.get("community_rating_count", None) == 1000
 
-    def test_local_takes_precedence_over_remote(self):
+    def test_local_takes_precedence_over_remote(self) -> None:
         local = {"MaxPlayers": "4", "Genre": "RPG"}
         remote = {"MaxPlayers": "1", "Genres": "Platformer"}
         meta = build_launchbox_metadata(local=local, remote=remote, images=[])
         assert meta.get("max_players", None) == 4
         assert meta.get("genres", []) == ["RPG"]
 
-    def test_release_date_parsed(self):
+    def test_release_date_parsed(self) -> None:
         local = {"ReleaseDate": "1985-09-13T00:00:00"}
         meta = build_launchbox_metadata(local=local, remote=None, images=[])
         assert isinstance(meta["first_release_date"], int)
         assert meta["first_release_date"] > 0
 
-    def test_esrb_stripped(self):
+    def test_esrb_stripped(self) -> None:
         remote = {**REMOTE_ENTRY, "ESRB": "E - Everyone"}
         meta = build_launchbox_metadata(local=None, remote=remote, images=[])
         assert meta.get("esrb", None) == "E"
 
-    def test_cooperative_from_playmode(self):
+    def test_cooperative_from_playmode(self) -> None:
         local = {"PlayMode": "Cooperative"}
         meta = build_launchbox_metadata(local=local, remote=None, images=[])
         assert meta.get("cooperative", None) is True
 
-    def test_youtube_video_id_extracted(self):
+    def test_youtube_video_id_extracted(self) -> None:
         local = {"VideoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
         meta = build_launchbox_metadata(local=local, remote=None, images=[])
         assert meta.get("youtube_video_id", None) == "dQw4w9WgXcQ"
 
-    def test_companies_deduplicated(self):
+    def test_companies_deduplicated(self) -> None:
         local = {"Developer": "Nintendo", "Publisher": "Nintendo"}
         meta = build_launchbox_metadata(local=local, remote=None, images=[])
         assert meta.get("companies", []) == ["Nintendo"]
 
-    def test_images_passed_through(self):
+    def test_images_passed_through(self) -> None:
         images = [
             LaunchboxImage(
                 url="https://images.launchbox-app.com/cover.png", type="Box - Front"
@@ -990,7 +996,7 @@ class TestBuildLaunchboxMetadata:
 
 class TestGetVideo:
     @pytest.fixture
-    def videos_dir(self, tmp_path: Path, monkeypatch) -> Path:
+    def videos_dir(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         videos_root = tmp_path / "Videos"
         videos_root.mkdir()
         monkeypatch.setattr(
@@ -1017,7 +1023,7 @@ class TestGetVideo:
             remote_enabled=False,
         )
 
-    def test_no_platform_returns_none(self, videos_dir: Path):
+    def test_no_platform_returns_none(self, videos_dir: Path) -> None:
         req = MediaRequest(
             platform_name=None,
             fs_name="game.nes",
@@ -1028,11 +1034,11 @@ class TestGetVideo:
         )
         assert _get_video(req) is None
 
-    def test_missing_platform_dir_returns_none(self, videos_dir: Path):
+    def test_missing_platform_dir_returns_none(self, videos_dir: Path) -> None:
         # videos_dir has no "NES" subdirectory
         assert _get_video(self._req("mario.nes")) is None
 
-    def test_finds_mp4_by_fs_stem(self, videos_dir: Path):
+    def test_finds_mp4_by_fs_stem(self, videos_dir: Path) -> None:
         platform_dir = videos_dir / "NES"
         platform_dir.mkdir()
         (platform_dir / "Mario.mp4").write_bytes(b"")
@@ -1040,7 +1046,7 @@ class TestGetVideo:
         url = _get_video(self._req("Mario.nes"))
         assert url == "launchbox-file://Videos/NES/Mario.mp4"
 
-    def test_falls_back_to_title_stem(self, videos_dir: Path):
+    def test_falls_back_to_title_stem(self, videos_dir: Path) -> None:
         platform_dir = videos_dir / "NES"
         platform_dir.mkdir()
         (platform_dir / "Super Mario Bros.webm").write_bytes(b"")
@@ -1048,7 +1054,7 @@ class TestGetVideo:
         url = _get_video(self._req("roms-mario-1.nes", title="Super Mario Bros"))
         assert url == "launchbox-file://Videos/NES/Super Mario Bros.webm"
 
-    def test_multiple_extensions_tried(self, videos_dir: Path):
+    def test_multiple_extensions_tried(self, videos_dir: Path) -> None:
         platform_dir = videos_dir / "NES"
         platform_dir.mkdir()
         (platform_dir / "Mario.mkv").write_bytes(b"")
@@ -1057,7 +1063,7 @@ class TestGetVideo:
         assert url is not None
         assert url.endswith(".mkv")
 
-    def test_no_match_returns_none(self, videos_dir: Path):
+    def test_no_match_returns_none(self, videos_dir: Path) -> None:
         platform_dir = videos_dir / "NES"
         platform_dir.mkdir()
         (platform_dir / "Zelda.mp4").write_bytes(b"")
@@ -1072,7 +1078,7 @@ class TestPopulateRomSpecificPaths:
         rom.id = 42
         return rom
 
-    def test_no_video_url_is_noop(self):
+    def test_no_video_url_is_noop(self) -> None:
         metadata: LaunchboxMetadata = {"first_release_date": None, "images": []}
         with patch(
             "handler.metadata.launchbox_handler.media.get_preferred_media_types"
@@ -1083,7 +1089,7 @@ class TestPopulateRomSpecificPaths:
             populate_rom_specific_paths(metadata, self._rom())
         assert "video_path" not in metadata
 
-    def test_video_url_populates_path(self):
+    def test_video_url_populates_path(self) -> None:
         metadata: LaunchboxMetadata = {
             "first_release_date": None,
             "images": [],
@@ -1100,7 +1106,7 @@ class TestPopulateRomSpecificPaths:
         assert path.endswith("/video.mp4")
         assert "7" in path and "42" in path
 
-    def test_video_path_preserves_source_extension(self):
+    def test_video_path_preserves_source_extension(self) -> None:
         from config.config_manager import MetadataMediaType
 
         for src_ext, expected in (
@@ -1120,7 +1126,7 @@ class TestPopulateRomSpecificPaths:
                 populate_rom_specific_paths(metadata, self._rom())
             assert (metadata.get("video_path") or "").endswith(expected)
 
-    def test_video_not_in_preferred_media_skips(self):
+    def test_video_not_in_preferred_media_skips(self) -> None:
         metadata: LaunchboxMetadata = {
             "first_release_date": None,
             "images": [],
@@ -1133,7 +1139,7 @@ class TestPopulateRomSpecificPaths:
             populate_rom_specific_paths(metadata, self._rom())
         assert "video_path" not in metadata
 
-    def test_box_art_urls_populate_paths(self):
+    def test_box_art_urls_populate_paths(self) -> None:
         from config.config_manager import MetadataMediaType
 
         metadata: LaunchboxMetadata = {
@@ -1187,7 +1193,7 @@ class TestBoxArt:
             region_shortcodes=shortcodes,
         )
 
-    def test_remote_faces_follow_rom_region(self):
+    def test_remote_faces_follow_rom_region(self) -> None:
         images = [
             self._image("front-eu.png", "Box - Front", "Europe"),
             self._image("front-us.png", "Box - Front", "North America"),
@@ -1211,7 +1217,7 @@ class TestBoxArt:
         assert metadata.get("box2d_side_url") == f"{base}/spine.png"
         assert metadata.get("box3d_url") == f"{base}/3d.png"
 
-    def test_faces_follow_the_front_region(self):
+    def test_faces_follow_the_front_region(self) -> None:
         images = [
             self._image("front-eu.png", "Box - Front", "Europe"),
             self._image("back-us.png", "Box - Back", "North America"),
@@ -1232,7 +1238,7 @@ class TestBoxArt:
         }
 
     def test_faces_follow_a_local_front_region(
-        self, tmp_path: Path, monkeypatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         lb_root = tmp_path / "launchbox"
         platform_root = lb_root / "Images" / "NES"
@@ -1273,7 +1279,7 @@ class TestBoxArt:
             "box2d_side_url": "https://images.launchbox-app.com/spine-us.png",
         }
 
-    def test_reconstructed_back_is_a_fallback(self):
+    def test_reconstructed_back_is_a_fallback(self) -> None:
         images = [self._image("back-rec.png", "Box - Back - Reconstructed")]
         urls = {
             art.url_key: url for art, url in _get_box_art(self._req(images)).items()
@@ -1282,7 +1288,7 @@ class TestBoxArt:
             "box2d_back_url": "https://images.launchbox-app.com/back-rec.png"
         }
 
-    def test_remote_disabled_yields_nothing(self):
+    def test_remote_disabled_yields_nothing(self) -> None:
         req = MediaRequest(
             platform_name=None,
             fs_name="",
@@ -1293,7 +1299,9 @@ class TestBoxArt:
         )
         assert _get_box_art(req) == {}
 
-    def test_local_image_overrides_remote(self, tmp_path: Path, monkeypatch) -> None:
+    def test_local_image_overrides_remote(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         lb_root = tmp_path / "launchbox"
         images_root = lb_root / "Images"
         back_dir = images_root / "NES" / "Box - Back" / "North America"
@@ -1326,7 +1334,7 @@ class TestBoxArt:
 
 
 class TestRemoteMediaReq:
-    def test_explicit_platform_name_wins(self):
+    def test_explicit_platform_name_wins(self) -> None:
         req = remote_media_req(
             remote={"Name": "Super Mario Bros.", "Platform": "Wii"},
             remote_images=None,
@@ -1338,7 +1346,7 @@ class TestRemoteMediaReq:
         assert req.fs_name == "mario.nes"
         assert req.title == "Super Mario Bros."
 
-    def test_falls_back_to_remote_platform(self):
+    def test_falls_back_to_remote_platform(self) -> None:
         req = remote_media_req(
             remote={"Name": "H.E.R.O.", "Platform": "Atari 2600"},
             remote_images=None,
@@ -1348,7 +1356,7 @@ class TestRemoteMediaReq:
         assert req.fs_name == ""
         assert req.title == "H.E.R.O."
 
-    def test_no_platform_available_is_none(self):
+    def test_no_platform_available_is_none(self) -> None:
         req = remote_media_req(
             remote={"Name": "Some Game"},
             remote_images=None,
@@ -1378,7 +1386,7 @@ class TestRegionAwareCover:
             region_shortcodes=shortcodes,
         )
 
-    def test_launchbox_region_to_shortcode(self):
+    def test_launchbox_region_to_shortcode(self) -> None:
         assert launchbox_region_to_shortcode("North America") == "us"
         assert launchbox_region_to_shortcode("Europe") == "eu"
         assert launchbox_region_to_shortcode("Japan") == "jp"
@@ -1387,7 +1395,7 @@ class TestRegionAwareCover:
         assert launchbox_region_to_shortcode("") is None
         assert launchbox_region_to_shortcode(None) is None
 
-    def test_select_prefers_region_match_within_type(self):
+    def test_select_prefers_region_match_within_type(self) -> None:
         images = [
             self._image("eu.png", "Europe"),
             self._image("us.png", "North America"),
@@ -1396,7 +1404,7 @@ class TestRegionAwareCover:
         best = _select_remote_cover(images, ("us", "eu"))
         assert best is not None and best["FileName"] == "us.png"
 
-    def test_select_falls_back_to_first_without_region_info(self):
+    def test_select_falls_back_to_first_without_region_info(self) -> None:
         images = [
             self._image("first.png", ""),
             self._image("second.png", ""),
@@ -1406,7 +1414,7 @@ class TestRegionAwareCover:
         best = _select_remote_cover(images, ("us",))
         assert best is not None and best["FileName"] == "first.png"
 
-    def test_select_type_priority_beats_region(self):
+    def test_select_type_priority_beats_region(self) -> None:
         images = [
             self._image("us-3d.png", "North America", type_="Box - 3D"),
             self._image("eu-front.png", "Europe", type_="Box - Front"),
@@ -1415,7 +1423,7 @@ class TestRegionAwareCover:
         best = _select_remote_cover(images, ("us", "eu"))
         assert best is not None and best["FileName"] == "eu-front.png"
 
-    def test_get_cover_uses_region_shortcodes(self):
+    def test_get_cover_uses_region_shortcodes(self) -> None:
         # The 007: Nightfire (USA) scenario: two Box - Front covers, EU listed first.
         images = [
             self._image("nightfire-eu.png", "Europe"),
@@ -1424,11 +1432,11 @@ class TestRegionAwareCover:
         cover = _get_cover(self._req(images, ("us", "wor", "eu")))
         assert cover == "https://images.launchbox-app.com/nightfire-us.png"
 
-    def test_rom_region_shortcodes_from_filename(self):
+    def test_rom_region_shortcodes_from_filename(self) -> None:
         codes = rom_region_shortcodes("007 - Nightfire (USA).chd")
         assert codes[0] == "us"
 
-    def test_rom_region_shortcodes_follow_prefer_config(self):
+    def test_rom_region_shortcodes_follow_prefer_config(self) -> None:
         config = MagicMock(
             SCAN_REGION_PRIORITY=["eu", "us"], SCAN_REGION_MODE="prefer_config"
         )
@@ -1439,7 +1447,7 @@ class TestRegionAwareCover:
             assert rom_region_shortcodes("007 - Nightfire (USA).chd") == ("eu", "us")
             assert rom_region_shortcodes("007 - Nightfire.chd") == ("eu", "us")
 
-    def test_untagged_rom_has_no_region_shortcodes_under_prefer_rom_tags(self):
+    def test_untagged_rom_has_no_region_shortcodes_under_prefer_rom_tags(self) -> None:
         config = MagicMock(
             SCAN_REGION_PRIORITY=["eu", "us"], SCAN_REGION_MODE="prefer_rom_tags"
         )
@@ -1459,7 +1467,7 @@ class TestRemoteMatchLocalImages:
     """
 
     async def test_remote_match_finds_local_images(
-        self, tmp_path: Path, monkeypatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange: images on disk, no local XML match, remote returns a hit.
         # Use "Clear Logo" + "Box - Front" to exercise both _get_images and
@@ -1523,25 +1531,25 @@ class TestRemoteMatchLocalImages:
 
 
 class TestBuildRom:
-    def test_name_from_local_title(self):
+    def test_name_from_local_title(self) -> None:
         local = {"Title": "Super Mario Bros.", "Notes": "Classic platformer"}
         rom = build_rom(local=local, remote=None, launchbox_id=1234)
         assert rom.get("name", None) == "Super Mario Bros."
         assert rom.get("summary", None) == "Classic platformer"
         assert rom.get("launchbox_id", None) == 1234
 
-    def test_name_falls_back_to_remote(self):
+    def test_name_falls_back_to_remote(self) -> None:
         rom = build_rom(local=None, remote=REMOTE_ENTRY, launchbox_id=1234)
         assert rom.get("name", None) == "Super Mario Bros."
         assert rom.get("summary", None) == "Jump and run platformer by Nintendo."
 
-    def test_local_name_overrides_remote(self):
+    def test_local_name_overrides_remote(self) -> None:
         local = {"Title": "Local Title", "Notes": "Local Notes"}
         rom = build_rom(local=local, remote=REMOTE_ENTRY, launchbox_id=1234)
         assert rom.get("name", None) == "Local Title"
         assert rom.get("summary", None) == "Local Notes"
 
-    def test_no_media_req_yields_empty_media(self):
+    def test_no_media_req_yields_empty_media(self) -> None:
         rom = build_rom(
             local=None, remote=REMOTE_ENTRY, launchbox_id=1234, media_req=None
         )
@@ -1549,7 +1557,7 @@ class TestBuildRom:
         assert rom.get("url_screenshots", None) == []
         assert rom.get("url_manual", None) == ""
 
-    def test_launchbox_id_set(self):
+    def test_launchbox_id_set(self) -> None:
         rom = build_rom(local=None, remote=REMOTE_ENTRY, launchbox_id=42)
         assert rom.get("launchbox_id", None) == 42
 
@@ -1560,19 +1568,19 @@ class TestBuildRom:
 
 
 class TestLaunchboxHandlerEnabled:
-    def test_is_cloud_enabled_true(self):
+    def test_is_cloud_enabled_true(self) -> None:
         with patch(
             "handler.metadata.launchbox_handler.handler.LAUNCHBOX_API_ENABLED", True
         ):
             assert LaunchboxHandler.is_cloud_enabled() is True
 
-    def test_is_cloud_enabled_false(self):
+    def test_is_cloud_enabled_false(self) -> None:
         with patch(
             "handler.metadata.launchbox_handler.handler.LAUNCHBOX_API_ENABLED", False
         ):
             assert LaunchboxHandler.is_cloud_enabled() is False
 
-    def test_is_local_enabled_true(self, tmp_path: Path):
+    def test_is_local_enabled_true(self, tmp_path: Path) -> None:
         platforms = tmp_path / "Data" / "Platforms"
         platforms.mkdir(parents=True)
         with patch(
@@ -1581,31 +1589,31 @@ class TestLaunchboxHandlerEnabled:
         ):
             assert LaunchboxHandler.is_local_enabled() is True
 
-    def test_is_local_enabled_false(self):
+    def test_is_local_enabled_false(self) -> None:
         with patch(
             "handler.metadata.launchbox_handler.handler.LAUNCHBOX_PLATFORMS_DIR",
             Path("/does/not/exist"),
         ):
             assert LaunchboxHandler.is_local_enabled() is False
 
-    def test_is_enabled_true_when_cloud(self):
+    def test_is_enabled_true_when_cloud(self) -> None:
         with patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=True):
             with patch.object(LaunchboxHandler, "is_local_enabled", return_value=False):
                 assert LaunchboxHandler.is_enabled() is True
 
-    def test_is_enabled_true_when_local(self):
+    def test_is_enabled_true_when_local(self) -> None:
         with patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=False):
             with patch.object(LaunchboxHandler, "is_local_enabled", return_value=True):
                 assert LaunchboxHandler.is_enabled() is True
 
-    def test_is_enabled_false_when_both_off(self):
+    def test_is_enabled_false_when_both_off(self) -> None:
         with patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=False):
             with patch.object(LaunchboxHandler, "is_local_enabled", return_value=False):
                 assert LaunchboxHandler.is_enabled() is False
 
 
 class TestLaunchboxHandlerHeartbeat:
-    async def test_unhealthy_when_cloud_store_is_missing(self):
+    async def test_unhealthy_when_cloud_store_is_missing(self) -> None:
         handler = LaunchboxHandler()
         with (
             patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=True),
@@ -1613,7 +1621,7 @@ class TestLaunchboxHandlerHeartbeat:
         ):
             assert await handler.heartbeat() is False
 
-    async def test_healthy_when_cloud_store_is_built(self):
+    async def test_healthy_when_cloud_store_is_built(self) -> None:
         handler = LaunchboxHandler()
         with LAUNCHBOX_METADATA_STORE.build() as writer:
             writer.put(LAUNCHBOX_METADATA_TABLE, "1", {"Name": "Game"})
@@ -1624,7 +1632,7 @@ class TestLaunchboxHandlerHeartbeat:
         ):
             assert await handler.heartbeat() is True
 
-    async def test_unhealthy_while_the_first_import_is_still_running(self):
+    async def test_unhealthy_while_the_first_import_is_still_running(self) -> None:
         handler = LaunchboxHandler()
         with (
             patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=True),
@@ -1635,7 +1643,7 @@ class TestLaunchboxHandlerHeartbeat:
             writer.flush()
             assert await handler.heartbeat() is False
 
-    async def test_healthy_from_local_install_without_cloud_store(self):
+    async def test_healthy_from_local_install_without_cloud_store(self) -> None:
         handler = LaunchboxHandler()
         with (
             patch.object(LaunchboxHandler, "is_cloud_enabled", return_value=False),
@@ -1645,12 +1653,12 @@ class TestLaunchboxHandlerHeartbeat:
 
 
 class TestLaunchboxHandlerGetPlatform:
-    def test_delegates_to_get_platform(self):
+    def test_delegates_to_get_platform(self) -> None:
         handler = LaunchboxHandler()
         p = handler.get_platform("nes")
         assert p.get("launchbox_id", None) == 27
 
-    def test_unknown_platform(self):
+    def test_unknown_platform(self) -> None:
         handler = LaunchboxHandler()
         p = handler.get_platform("totally-unknown")
         assert p["launchbox_id"] is None
@@ -1658,7 +1666,7 @@ class TestLaunchboxHandlerGetPlatform:
 
 class TestLaunchboxHandlerGetRom:
     @pytest.fixture
-    def handler(self, monkeypatch) -> LaunchboxHandler:
+    def handler(self, monkeypatch: pytest.MonkeyPatch) -> LaunchboxHandler:
         h = LaunchboxHandler()
         h._local = MagicMock(spec=LocalSource)
         h._remote = MagicMock(spec=RemoteSource)
@@ -1673,15 +1681,15 @@ class TestLaunchboxHandlerGetRom:
         return h
 
     async def test_disabled_returns_fallback(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(LaunchboxHandler, "is_enabled", lambda *_: False)
         result = await handler.get_rom("game.nes", "nes")
         assert result["launchbox_id"] is None
 
     async def test_local_found_remote_unavailable(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         local_data = {"Title": "Mario", "DatabaseID": "1234"}
         monkeypatch.setattr(LAUNCHBOX_METADATA_STORE, "exists", lambda: False)
         with patch.object(
@@ -1694,7 +1702,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_local_found_supplements_remote_by_id(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         local_data = {"Title": "Mario", "DatabaseID": "1234"}
         mock_get_by_id = AsyncMock(return_value=REMOTE_ENTRY)
         with (
@@ -1710,7 +1718,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_local_found_supplements_remote_by_title_fallback(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         local_data = {"Title": "Mario"}  # no DatabaseID
         mock_get_rom = AsyncMock(return_value=REMOTE_ENTRY)
         with (
@@ -1725,13 +1733,15 @@ class TestLaunchboxHandlerGetRom:
         assert result.get("name", None) == "Mario"
 
     async def test_no_local_no_remote_returns_fallback(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(LAUNCHBOX_METADATA_STORE, "exists", lambda: False)
         result = await handler.get_rom("game.nes", "nes")
         assert result["launchbox_id"] is None
 
-    async def test_tag_in_filename_matches_by_id(self, handler: LaunchboxHandler):
+    async def test_tag_in_filename_matches_by_id(
+        self, handler: LaunchboxHandler
+    ) -> None:
         with patch.object(
             handler._remote, "get_by_id", new=AsyncMock(return_value=REMOTE_ENTRY)
         ):
@@ -1743,7 +1753,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_tag_in_filename_not_found_falls_through_to_name_search(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         with (
             patch.object(
                 handler._remote,
@@ -1765,7 +1775,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_file_name_index_short_circuits_name_search(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         """A filename LaunchBox indexes needs no name rewriting at all."""
         mock_get_rom = AsyncMock(return_value=None)
         with (
@@ -1781,7 +1791,7 @@ class TestLaunchboxHandlerGetRom:
         assert result.get("launchbox_id", None) == 1234
         mock_get_rom.assert_not_called()
 
-    async def test_name_search_succeeds(self, handler: LaunchboxHandler):
+    async def test_name_search_succeeds(self, handler: LaunchboxHandler) -> None:
         with (
             patch.object(
                 handler._remote,
@@ -1807,7 +1817,7 @@ class TestLaunchboxHandlerGetRom:
     )
     async def test_underscore_separator_rewrites_like_spaced_form(
         self, handler: LaunchboxHandler, no_tags_name: str
-    ):
+    ) -> None:
         mock_get_rom = AsyncMock(return_value=None)
         with (
             patch.object(handler._remote, "get_rom", new=mock_get_rom),
@@ -1824,7 +1834,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_underscore_separated_inverted_article_hits_name_index(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         """Both the dash and the article rewrite must fire to reach the key."""
         entry = {
             "DatabaseID": "5678",
@@ -1840,7 +1850,7 @@ class TestLaunchboxHandlerGetRom:
             (LAUNCHBOX_METADATA_TABLE, "5678"): entry,
         }
 
-        def hget(table, key):
+        def hget(table: str, key: str) -> Collection[str] | None:
             return index.get((table, key))
 
         with (
@@ -1859,7 +1869,9 @@ class TestLaunchboxHandlerGetRom:
 
         assert result.get("launchbox_id", None) == 5678
 
-    async def test_name_search_fails_returns_fallback(self, handler: LaunchboxHandler):
+    async def test_name_search_fails_returns_fallback(
+        self, handler: LaunchboxHandler
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.handler.fs_rom_handler"
         ) as mock_fs:
@@ -1867,7 +1879,9 @@ class TestLaunchboxHandlerGetRom:
             result = await handler.get_rom("Unknown Game.nes", "nes")
         assert result["launchbox_id"] is None
 
-    async def test_keep_tags_true_skips_tag_stripping(self, handler: LaunchboxHandler):
+    async def test_keep_tags_true_skips_tag_stripping(
+        self, handler: LaunchboxHandler
+    ) -> None:
         with patch(
             "handler.metadata.launchbox_handler.handler.fs_rom_handler"
         ) as mock_fs:
@@ -1878,7 +1892,7 @@ class TestLaunchboxHandlerGetRom:
     @pytest.mark.parametrize("platform_slug", ["arcade", "mame", "naomi"])
     async def test_arcade_mame_resolves_shortname_to_full_title(
         self, handler: LaunchboxHandler, platform_slug: str
-    ):
+    ) -> None:
         mame_entry = {"FileName": "wrlok_l3", "Name": "Warlok"}
         remote_entry = {"DatabaseID": "999", "Name": "Warlok"}
         with (
@@ -1907,7 +1921,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_arcade_mame_miss_falls_back_to_filename_search(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         with (
             patch.object(
                 handler._remote,
@@ -1926,7 +1940,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_arcade_mame_only_match_sets_fallback_name(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         # MAME entry exists but Metadata.xml has no matching game: still surface
         # the MAME name as the rom name.
         mame_entry = {"FileName": "wrlok_l3", "Name": "Warlok"}
@@ -1948,7 +1962,7 @@ class TestLaunchboxHandlerGetRom:
 
     async def test_non_arcade_platform_skips_mame_lookup(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         with (
             patch.object(
                 handler._remote, "get_mame_entry", new=AsyncMock()
@@ -1965,7 +1979,7 @@ class TestLaunchboxHandlerGetRom:
 
 class TestLaunchboxHandlerGetRomById:
     @pytest.fixture
-    def handler(self, monkeypatch) -> LaunchboxHandler:
+    def handler(self, monkeypatch: pytest.MonkeyPatch) -> LaunchboxHandler:
         h = LaunchboxHandler()
         h._remote = MagicMock(spec=RemoteSource)
         h._remote.get_by_id = AsyncMock(return_value=None)
@@ -1974,21 +1988,25 @@ class TestLaunchboxHandlerGetRomById:
         return h
 
     async def test_disabled_returns_fallback(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(LaunchboxHandler, "is_enabled", lambda *_: False)
         result = await handler.get_rom_by_id(1234)
         assert result["launchbox_id"] is None
 
-    async def test_remote_disabled_returns_fallback(self, handler: LaunchboxHandler):
+    async def test_remote_disabled_returns_fallback(
+        self, handler: LaunchboxHandler
+    ) -> None:
         result = await handler.get_rom_by_id(1234, remote_enabled=False)
         assert result["launchbox_id"] is None
 
-    async def test_not_in_cache_returns_fallback(self, handler: LaunchboxHandler):
+    async def test_not_in_cache_returns_fallback(
+        self, handler: LaunchboxHandler
+    ) -> None:
         result = await handler.get_rom_by_id(9999)
         assert result["launchbox_id"] is None
 
-    async def test_found_returns_launchbox_rom(self, handler: LaunchboxHandler):
+    async def test_found_returns_launchbox_rom(self, handler: LaunchboxHandler) -> None:
         with (
             patch.object(
                 handler._remote,
@@ -2010,7 +2028,7 @@ class TestLaunchboxHandlerGetRomById:
 
 class TestLaunchboxHandlerSearch:
     @pytest.fixture
-    def handler(self, monkeypatch) -> LaunchboxHandler:
+    def handler(self, monkeypatch: pytest.MonkeyPatch) -> LaunchboxHandler:
         h = LaunchboxHandler()
         h._local = MagicMock(spec=LocalSource)
         h._remote = MagicMock(spec=RemoteSource)
@@ -2025,13 +2043,15 @@ class TestLaunchboxHandlerSearch:
         return h
 
     async def test_get_matched_roms_by_name_disabled_returns_empty(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(LaunchboxHandler, "is_enabled", lambda *_: False)
         result = await handler.get_matched_roms_by_name("Mario", "nes")
         assert result == []
 
-    async def test_get_matched_roms_by_name_found(self, handler: LaunchboxHandler):
+    async def test_get_matched_roms_by_name_found(
+        self, handler: LaunchboxHandler
+    ) -> None:
         with patch.object(
             handler._remote, "get_rom", new=AsyncMock(return_value=REMOTE_ENTRY)
         ):
@@ -2041,13 +2061,13 @@ class TestLaunchboxHandlerSearch:
         assert result[0].get("launchbox_id", 0) == 1234
 
     async def test_get_matched_rom_by_id_disabled_returns_none(
-        self, handler: LaunchboxHandler, monkeypatch
-    ):
+        self, handler: LaunchboxHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(LaunchboxHandler, "is_enabled", lambda *_: False)
         result = await handler.get_matched_rom_by_id(1234)
         assert result is None
 
-    async def test_get_matched_rom_by_id_found(self, handler: LaunchboxHandler):
+    async def test_get_matched_rom_by_id_found(self, handler: LaunchboxHandler) -> None:
         with patch.object(
             handler._remote, "get_by_id", new=AsyncMock(return_value=REMOTE_ENTRY)
         ):
@@ -2057,6 +2077,6 @@ class TestLaunchboxHandlerSearch:
 
     async def test_get_matched_rom_by_id_not_found_returns_none(
         self, handler: LaunchboxHandler
-    ):
+    ) -> None:
         result = await handler.get_matched_rom_by_id(9999)
         assert result is None

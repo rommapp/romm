@@ -32,7 +32,7 @@ def test_upload_soundtrack_success(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={**bearer(access_token), "x-upload-filename": "track1.mp3"},
@@ -60,7 +60,7 @@ def test_upload_soundtrack_upserts_on_reupload(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     for _ in range(2):
         response = client.post(
             f"/api/roms/{game_folder_rom.id}/soundtracks",
@@ -82,7 +82,7 @@ def test_upload_soundtrack_creates_missing_folder(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     soundtrack_fs.rmdir()
 
     response = client.post(
@@ -103,7 +103,7 @@ def test_upload_soundtrack_keeps_the_other_files(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     before = {f.file_name for f in game_folder_rom.files}
 
     response = client.post(
@@ -124,7 +124,7 @@ def test_upload_soundtrack_without_matching_part_returns_400(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={**bearer(access_token), "x-upload-filename": "track1.mp3"},
@@ -144,7 +144,7 @@ def test_upload_soundtrack_rejects_invalid_extension(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={**bearer(access_token), "x-upload-filename": "notes.txt"},
@@ -160,7 +160,7 @@ def test_upload_chiptune_soundtrack_lists_an_untagged_track(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     spc = b"SNES-SPC700 Sound File Data v0.30"
 
     response = client.post(
@@ -183,7 +183,7 @@ def test_upload_soundtrack_rejects_a_multi_song_chiptune(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={**bearer(access_token), "x-upload-filename": "game.nsf"},
@@ -202,7 +202,7 @@ def test_delete_soundtrack_success(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     (soundtrack_fs / "track1.mp3").write_bytes(MP3_BYTES)
     track = db_rom_handler.add_rom_file(
         RomFile(
@@ -230,7 +230,7 @@ def test_delete_soundtrack_wrong_rom_returns_404(
     game_folder_rom: Rom,
     rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     track = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -254,7 +254,7 @@ def test_delete_soundtrack_wrong_category_returns_404(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     not_soundtrack = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -282,7 +282,7 @@ def test_upload_soundtrack_extracts_audio_meta(
     game_folder_rom: Rom,
     soundtrack_fs: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     fake_meta = {
         "title": "The Theme",
         "artist": "Composer X",
@@ -341,7 +341,7 @@ def test_upload_soundtrack_no_cover_leaves_cover_path_unset(
     game_folder_rom: Rom,
     soundtrack_fs: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(
         audio_tags, "extract_audio_meta", lambda _path: {"has_embedded_cover": False}
     )
@@ -375,7 +375,7 @@ def test_get_soundtrack_metadata_returns_tracks_sorted(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     meta_b: AudioTags = {
         "title": "B side",
         "artist": "A",
@@ -430,7 +430,7 @@ def test_get_soundtrack_metadata_empty_for_rom_without_tracks(
     client: TestClient,
     access_token: str,
     game_folder_rom: Rom,
-):
+) -> None:
     response = client.get(
         f"/api/roms/{game_folder_rom.id}/soundtracks/metadata",
         headers=bearer(access_token),
@@ -450,7 +450,7 @@ def test_upload_soundtrack_forbidden_viewer(
     viewer_access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={
@@ -467,7 +467,7 @@ def test_delete_soundtrack_forbidden_viewer(
     viewer_access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     track = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -493,7 +493,7 @@ def test_upload_soundtrack_rejects_traversal_filename(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     """x-upload-filename containing path components must be rejected with 400,
     exercising the real sanitizer — not the mocked validate_path."""
     response = client.post(
@@ -516,7 +516,7 @@ def test_upload_soundtrack_rejects_slash_filename(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={
@@ -533,7 +533,7 @@ def test_upload_soundtrack_rejects_dotdot_only_filename(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
         headers={**bearer(access_token), "x-upload-filename": ".."},
@@ -548,7 +548,7 @@ def test_upload_soundtrack_rejects_dotdot_only_filename(
 def test_get_soundtrack_metadata_unknown_rom_returns_404(
     client: TestClient,
     access_token: str,
-):
+) -> None:
     response = client.get(
         "/api/roms/999999/soundtracks/metadata",
         headers=bearer(access_token),
@@ -564,7 +564,7 @@ def test_upload_soundtrack_with_malformed_audio_still_succeeds(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     """The real extract_audio_meta must never raise — garbage bytes produce
     audio_meta=None, not a 500."""
     response = client.post(
@@ -593,7 +593,7 @@ def test_delete_soundtrack_tolerates_missing_disk_file(
     access_token: str,
     game_folder_rom: Rom,
     soundtrack_fs: Path,
-):
+) -> None:
     """DB row should still be dropped if the on-disk file is already gone."""
     track = db_rom_handler.add_rom_file(
         RomFile(
@@ -619,7 +619,7 @@ def test_delete_soundtrack_removes_persisted_cover(
     game_folder_rom: Rom,
     soundtrack_fs: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     (soundtrack_fs / "track1.mp3").write_bytes(MP3_BYTES)
     track = db_rom_handler.add_rom_file(
         RomFile(

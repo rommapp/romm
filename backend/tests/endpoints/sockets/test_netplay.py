@@ -4,6 +4,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pytest_mock import MockerFixture
 
 from endpoints.netplay import DEFAULT_MAX_PLAYERS
 from endpoints.sockets import netplay as netplay_module
@@ -34,7 +35,9 @@ ROOM_1 = netplay_module._socket_room("room-1")
 def _grant(rooms: Mock, *actions: PermAction, own_only: bool = False) -> None:
     """Hold only these emulation grants, as library-wide or own-only ones."""
 
-    def allows(entity: PermEntity, action: PermAction, *, owned: bool | None = None):
+    def allows(
+        entity: PermEntity, action: PermAction, *, owned: bool | None = None
+    ) -> bool:
         held = entity == PermEntity.EMULATION and action in actions
         return held and (not own_only or owned is True)
 
@@ -80,7 +83,7 @@ def _room(
 
 
 @pytest.fixture
-def server(mocker) -> Mock:
+def server(mocker: MockerFixture) -> Mock:
     """The netplay socket server, with the session store stubbed per socket."""
     sessions: dict[str, dict[str, Any]] = {}
 
@@ -111,7 +114,7 @@ def server(mocker) -> Mock:
 
 
 @pytest.fixture
-def rooms(mocker) -> Mock:
+def rooms(mocker: MockerFixture) -> Mock:
     """The room store, plus the ROM and permission lookups the gate uses."""
     store: dict[str, NetplayRoom] = {}
     handler = mocker.patch.object(netplay_module, "netplay_handler")
@@ -157,7 +160,7 @@ def _join(*, password: str | None = None, player_id: str = "guest") -> RoomData:
 
 
 @pytest.fixture
-def authorized(mocker) -> None:
+def authorized(mocker: MockerFixture) -> None:
     mocker.patch.object(
         netplay_module,
         "_authenticated_user",
@@ -166,7 +169,9 @@ def authorized(mocker) -> None:
 
 
 class TestOpenRoomAuthorization:
-    async def test_rejects_unauthenticated(self, mocker, server, rooms):
+    async def test_rejects_unauthenticated(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module, "_authenticated_user", AsyncMock(return_value=None)
         )
@@ -177,7 +182,9 @@ class TestOpenRoomAuthorization:
         rooms.handler.set.assert_not_awaited()
         server.enter_room.assert_not_awaited()
 
-    async def test_rejects_missing_roms_read(self, mocker, server, rooms):
+    async def test_rejects_missing_roms_read(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module,
             "_authenticated_user",
@@ -190,8 +197,8 @@ class TestOpenRoomAuthorization:
         rooms.handler.set.assert_not_awaited()
 
     async def test_rejects_a_user_disabled_after_connecting(
-        self, mocker, server, rooms
-    ):
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         """The identity is reloaded per call, so a disable lands without a reconnect."""
         disabled = _user(Scope.ROMS_READ)
         disabled.enabled = False
@@ -203,7 +210,9 @@ class TestOpenRoomAuthorization:
         assert result is not None and "Not authorized" in result
         rooms.handler.set.assert_not_awaited()
 
-    async def test_rejects_hidden_rom(self, mocker, server, rooms):
+    async def test_rejects_hidden_rom(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module,
             "_authenticated_user",
@@ -216,7 +225,9 @@ class TestOpenRoomAuthorization:
         assert result is not None and "Not authorized" in result
         rooms.handler.set.assert_not_awaited()
 
-    async def test_rejects_unknown_rom(self, mocker, server, rooms):
+    async def test_rejects_unknown_rom(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module,
             "_authenticated_user",
@@ -229,7 +240,9 @@ class TestOpenRoomAuthorization:
         assert result is not None and "Not authorized" in result
         rooms.handler.set.assert_not_awaited()
 
-    async def test_rejects_missing_game_id(self, mocker, server, rooms):
+    async def test_rejects_missing_game_id(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module,
             "_authenticated_user",
@@ -241,7 +254,9 @@ class TestOpenRoomAuthorization:
         assert result is not None and "Not authorized" in result
         rooms.handler.set.assert_not_awaited()
 
-    async def test_allows_visible_rom(self, mocker, server, rooms):
+    async def test_allows_visible_rom(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         mocker.patch.object(
             netplay_module,
             "_authenticated_user",
@@ -255,8 +270,8 @@ class TestOpenRoomAuthorization:
         server.emit.assert_awaited_once()
 
     async def test_keeps_the_connect_identity_in_the_room_session(
-        self, mocker, server, rooms
-    ):
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         """The room keys and the connect-time identity share one session dict."""
         mocker.patch.object(
             netplay_module,
@@ -276,8 +291,8 @@ class TestOpenRoomAuthorization:
         ids=["none", "read", "write"],
     )
     async def test_rejects_without_emulation_read_and_write(
-        self, server, rooms, authorized, held
-    ):
+        self, server: Mock, rooms: Mock, authorized: None, held
+    ) -> None:
         _grant(rooms, *held)
 
         result = await open_room("sid", _open())
@@ -285,7 +300,9 @@ class TestOpenRoomAuthorization:
         assert result is not None and "Not authorized" in result
         rooms.handler.set.assert_not_awaited()
 
-    async def test_an_own_only_grant_hosts(self, server, rooms, authorized):
+    async def test_an_own_only_grant_hosts(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         """The room is the host's own, so an "own items only" grant counts."""
         _grant(rooms, PermAction.READ, PermAction.WRITE, own_only=True)
 
@@ -295,7 +312,9 @@ class TestOpenRoomAuthorization:
 
 
 class TestJoinRoomAuthorization:
-    async def test_rejects_guest_without_a_password(self, mocker, server, rooms):
+    async def test_rejects_guest_without_a_password(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         mocker.patch.object(
             netplay_module, "_authenticated_user", AsyncMock(return_value=None)
@@ -306,7 +325,9 @@ class TestJoinRoomAuthorization:
         assert "Not authorized" in result
         server.enter_room.assert_not_awaited()
 
-    async def test_rejects_guest_with_the_wrong_password(self, mocker, server, rooms):
+    async def test_rejects_guest_with_the_wrong_password(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
             netplay_module, "_authenticated_user", AsyncMock(return_value=None)
@@ -317,7 +338,9 @@ class TestJoinRoomAuthorization:
         assert result == "Incorrect password"
         server.enter_room.assert_not_awaited()
 
-    async def test_allows_guest_with_the_correct_password(self, mocker, server, rooms):
+    async def test_allows_guest_with_the_correct_password(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
             netplay_module, "_authenticated_user", AsyncMock(return_value=None)
@@ -327,7 +350,9 @@ class TestJoinRoomAuthorization:
 
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
-    async def test_rejects_user_who_cannot_see_the_rom(self, mocker, server, rooms):
+    async def test_rejects_user_who_cannot_see_the_rom(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
         mocker.patch.object(
@@ -342,8 +367,8 @@ class TestJoinRoomAuthorization:
         server.enter_room.assert_not_awaited()
 
     async def test_allows_a_password_invite_for_a_hidden_rom(
-        self, mocker, server, rooms
-    ):
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         """The room password is the owner's invite and stands in for the ROM gate."""
         rooms.store["room-1"] = _room(password="s3cret")
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
@@ -357,7 +382,9 @@ class TestJoinRoomAuthorization:
 
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
-    async def test_allows_user_who_can_see_the_rom(self, mocker, server, rooms):
+    async def test_allows_user_who_can_see_the_rom(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         mocker.patch.object(
             netplay_module,
@@ -370,7 +397,9 @@ class TestJoinRoomAuthorization:
         assert joined is not None
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
-    async def test_rejects_user_without_emulation_read(self, server, rooms, authorized):
+    async def test_rejects_user_without_emulation_read(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-1"] = _room()
         _grant(rooms, PermAction.WRITE)
 
@@ -379,7 +408,9 @@ class TestJoinRoomAuthorization:
         assert "Not authorized" in result
         server.enter_room.assert_not_awaited()
 
-    async def test_rejects_an_own_only_read(self, server, rooms, authorized):
+    async def test_rejects_an_own_only_read(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         """The room is someone else's, so an "own items only" grant does not reach it."""
         rooms.store["room-1"] = _room()
         _grant(rooms, PermAction.READ, own_only=True)
@@ -389,7 +420,9 @@ class TestJoinRoomAuthorization:
         assert "Not authorized" in result
         server.enter_room.assert_not_awaited()
 
-    async def test_joins_with_emulation_read_alone(self, server, rooms, authorized):
+    async def test_joins_with_emulation_read_alone(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-1"] = _room()
         _grant(rooms, PermAction.READ)
 
@@ -398,8 +431,8 @@ class TestJoinRoomAuthorization:
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
     async def test_a_password_invite_needs_no_emulation_grant(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-1"] = _room(password="s3cret")
         _grant(rooms)
 
@@ -409,7 +442,9 @@ class TestJoinRoomAuthorization:
 
 
 class TestWebRtcSignalRelay:
-    async def test_drops_a_signal_to_a_non_peer(self, mocker, server, rooms):
+    async def test_drops_a_signal_to_a_non_peer(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         server.sessions["sid"] = {"session_id": "room-1"}
 
@@ -417,7 +452,9 @@ class TestWebRtcSignalRelay:
 
         server.emit.assert_not_awaited()
 
-    async def test_relays_a_signal_to_a_peer(self, mocker, server, rooms):
+    async def test_relays_a_signal_to_a_peer(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         rooms.store["room-1"]["players"]["guest"] = NetplayPlayerInfo(
             socketId="sid-peer",
@@ -435,8 +472,8 @@ class TestWebRtcSignalRelay:
         assert await_args.kwargs["to"] == "sid-peer"
 
     async def test_drops_a_signal_from_a_socket_with_no_room(
-        self, mocker, server, rooms
-    ):
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
 
         await webrtc_signal("sid", {"target": "sid-owner", "offer": {"sdp": "x"}})
@@ -444,8 +481,8 @@ class TestWebRtcSignalRelay:
         server.emit.assert_not_awaited()
 
     async def test_drops_a_signal_from_a_socket_that_is_not_a_player(
-        self, mocker, server, rooms
-    ):
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         """A room id in the session is not enough; the sender must still be a player."""
         rooms.store["room-1"] = _room(
             players={"owner": _player("sid-owner", "Owner", "owner")}
@@ -458,7 +495,9 @@ class TestWebRtcSignalRelay:
 
 
 class TestLeaveRoom:
-    async def test_clears_the_room_session_keys(self, server, rooms):
+    async def test_clears_the_room_session_keys(
+        self, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         server.sessions["sid"] = {"session_id": "room-1", "player_id": "me"}
 
@@ -467,7 +506,9 @@ class TestLeaveRoom:
         assert "session_id" not in server.sessions["sid"]
         assert "player_id" not in server.sessions["sid"]
 
-    async def test_stops_broadcasting_after_leaving(self, server, rooms):
+    async def test_stops_broadcasting_after_leaving(
+        self, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room()
         server.sessions["sid"] = {"session_id": "room-1", "player_id": "me"}
 
@@ -482,12 +523,16 @@ class TestLeaveRoom:
 class TestRoomPassword:
     """EmulatorJS sends the password beside ``extra``, not inside it."""
 
-    async def test_open_room_stores_the_password(self, server, rooms, authorized):
+    async def test_open_room_stores_the_password(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         await open_room("sid", _open(password="s3cret"))
 
         assert rooms.store["room-1"]["password"] == "s3cret"
 
-    async def test_join_accepts_the_password(self, mocker, server, rooms):
+    async def test_join_accepts_the_password(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
             netplay_module, "_authenticated_user", AsyncMock(return_value=None)
@@ -498,8 +543,8 @@ class TestRoomPassword:
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
     async def test_join_without_the_password_is_refused_even_with_rom_access(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-1"] = _room(password="s3cret")
 
         assert await join_room("sid", _join()) == "Incorrect password"
@@ -509,8 +554,8 @@ class TestRoomPassword:
 
 class TestRoomIsolation:
     async def test_a_room_id_cannot_name_another_sockets_own_room(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         await open_room("sid", _open(session_id="sid-victim"))
 
         server.enter_room.assert_awaited_once_with(
@@ -518,8 +563,8 @@ class TestRoomIsolation:
         )
 
     async def test_join_refuses_a_player_id_already_seated(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-1"] = _room()
 
         assert await join_room("sid-2", _join(player_id="owner")) == (
@@ -530,8 +575,8 @@ class TestRoomIsolation:
         server.enter_room.assert_not_awaited()
 
     async def test_joining_another_room_leaves_the_current_one(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         rooms.store["room-0"] = _room()
         rooms.store["room-1"] = _room(
             players={"owner": _player("sid-owner", "Owner", "owner")}
@@ -546,8 +591,8 @@ class TestRoomIsolation:
         )
 
     async def test_a_malformed_max_players_falls_back_to_the_default(
-        self, server, rooms, authorized
-    ):
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         data: Any = _open()
         data["maxPlayers"] = "lots"
 
@@ -555,7 +600,9 @@ class TestRoomIsolation:
 
         assert rooms.store["room-1"]["max_players"] == DEFAULT_MAX_PLAYERS
 
-    async def test_stores_the_rom_id_the_gate_resolved(self, server, rooms, authorized):
+    async def test_stores_the_rom_id_the_gate_resolved(
+        self, server: Mock, rooms: Mock, authorized: None
+    ) -> None:
         await open_room("sid", _open(game_id=f" {ROM_ID}"))
 
         assert rooms.store["room-1"]["game_id"] == str(ROM_ID)
@@ -564,7 +611,9 @@ class TestRoomIsolation:
 class TestLoginSessionBinding:
     """Revoking a login session must close the netplay sockets it opened."""
 
-    async def test_disconnect_forgets_the_binding(self, mocker, server, rooms):
+    async def test_disconnect_forgets_the_binding(
+        self, mocker: MockerFixture, server: Mock, rooms: Mock
+    ) -> None:
         unbind = mocker.patch.object(
             netplay_socket_handler,
             "unbind_from_login_session",
@@ -579,7 +628,7 @@ class TestLoginSessionBinding:
 class TestEventWiring:
     """The gates only hold if they are attached to the netplay server, not `/ws`."""
 
-    def test_handlers_are_registered_on_the_netplay_server(self):
+    def test_handlers_are_registered_on_the_netplay_server(self) -> None:
         handlers = netplay_socket_handler.socket_server.handlers["/"]
 
         assert handlers["connect"] is connect
@@ -590,15 +639,15 @@ class TestEventWiring:
 
 class TestConnectIdentity:
     @pytest.fixture
-    def authenticate(self, mocker) -> AsyncMock:
+    def authenticate(self, mocker: MockerFixture) -> AsyncMock:
         return cast(
             AsyncMock,
             mocker.patch.object(netplay_socket_handler, "authenticate", AsyncMock()),
         )
 
     async def test_stores_identity_for_an_authenticated_session(
-        self, server, authenticate
-    ):
+        self, server: Mock, authenticate: AsyncMock
+    ) -> None:
         user = _user(Scope.ROMS_READ)
         authenticate.return_value = user
 
@@ -607,14 +656,18 @@ class TestConnectIdentity:
         authenticate.assert_awaited_once_with("sid", {"HTTP_COOKIE": "c"})
         assert server.sessions["sid"][AUTH_USER_SESSION_KEY] == user.id
 
-    async def test_leaves_an_anonymous_socket_unidentified(self, server, authenticate):
+    async def test_leaves_an_anonymous_socket_unidentified(
+        self, server: Mock, authenticate: AsyncMock
+    ) -> None:
         authenticate.return_value = None
 
         await connect("sid", {})
 
         assert AUTH_USER_SESSION_KEY not in server.sessions.get("sid", {})
 
-    async def test_never_refuses_the_connection(self, server, authenticate):
+    async def test_never_refuses_the_connection(
+        self, server: Mock, authenticate: AsyncMock
+    ) -> None:
         authenticate.side_effect = RuntimeError("redis down")
 
         # socketio refuses the connection when the handler returns False.

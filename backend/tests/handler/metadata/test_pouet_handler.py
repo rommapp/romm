@@ -20,13 +20,13 @@ from utils import get_version
 from utils.context import ctx_httpx_client
 
 
-def test_extract_pouet_id_from_filename():
+def test_extract_pouet_id_from_filename() -> None:
     assert extract_pouet_id_from_filename("State of the Art (pouet-99).lha") == 99
     assert extract_pouet_id_from_filename("Foo (demozoo-2)(Pouet-99).lha") == 99
     assert extract_pouet_id_from_filename("untagged.lha") is None
 
 
-def test_pouet_id_from_location():
+def test_pouet_id_from_location() -> None:
     assert (
         pouet_id_from_location("https://www.pouet.net/prod.php?which=106640") == 106640
     )
@@ -34,7 +34,7 @@ def test_pouet_id_from_location():
     assert pouet_id_from_location("https://www.pouet.net/search.php?what=x") is None
 
 
-def test_production_to_rom_maps_votes():
+def test_production_to_rom_maps_votes() -> None:
     rom = production_to_rom(
         {
             "id": 99,
@@ -63,7 +63,7 @@ def test_production_to_rom_maps_votes():
     assert rom["pouet_metadata"]["genres"] == ["Demo"]
 
 
-def test_production_to_rom_extra_links_and_invitation():
+def test_production_to_rom_extra_links_and_invitation() -> None:
     rom = production_to_rom(
         {
             "id": 55146,
@@ -96,7 +96,7 @@ def test_production_to_rom_extra_links_and_invitation():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_without_tag_tries_exact_title():
+async def test_get_rom_without_tag_tries_exact_title() -> None:
     handler = PouetHandler()
     with (
         patch.object(PouetHandler, "is_enabled", return_value=True),
@@ -115,7 +115,7 @@ async def test_get_rom_without_tag_tries_exact_title():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_exact_title_302_fetches_by_id():
+async def test_get_rom_exact_title_302_fetches_by_id() -> None:
     handler = PouetHandler()
     payload = {"success": True, "prod": {"id": 106640, "name": "Gomikun Densetsu"}}
     with (
@@ -137,7 +137,7 @@ async def test_get_rom_exact_title_302_fetches_by_id():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_uses_filename_tag():
+async def test_get_rom_uses_filename_tag() -> None:
     handler = PouetHandler()
     payload = {"success": True, "prod": {"id": 99, "name": "State of the Art"}}
     with (
@@ -154,7 +154,7 @@ async def test_get_rom_uses_filename_tag():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_by_id_propagates_an_unreachable_pouet():
+async def test_get_rom_by_id_propagates_an_unreachable_pouet() -> None:
     """A dead connection has to stay distinguishable from a missing production."""
     handler = PouetHandler()
     with (
@@ -210,7 +210,7 @@ def _prod(**fields: object) -> httpx2.Response:
 class TestRequest:
     async def test_asks_for_json_with_a_romm_user_agent(
         self, pouet: tuple[PouetHandler, PouetStub]
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [httpx2.Response(200, json={"success": True})]
 
@@ -233,7 +233,7 @@ class TestRequest:
     )
     async def test_a_failed_request_is_unavailable(
         self, pouet: tuple[PouetHandler, PouetStub], reply: httpx2.Response | Exception
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [reply]
 
@@ -252,7 +252,7 @@ class TestRequest:
         pouet: tuple[PouetHandler, PouetStub],
         monkeypatch: pytest.MonkeyPatch,
         body: bytes,
-    ):
+    ) -> None:
         handler, stub = pouet
         monkeypatch.setattr(base_handler, "MAX_RESPONSE_BYTES", 64)
         stub.replies = [httpx2.Response(200, content=body)]
@@ -275,7 +275,7 @@ class TestHeartbeat:
         pouet: tuple[PouetHandler, PouetStub],
         reply: httpx2.Response | Exception,
         healthy: bool,
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [reply]
 
@@ -283,7 +283,7 @@ class TestHeartbeat:
 
     async def test_disabled_asks_nothing(
         self, pouet: tuple[PouetHandler, PouetStub], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, stub = pouet
         monkeypatch.setattr(pouet_handler, "POUET_API_ENABLED", False)
 
@@ -296,7 +296,9 @@ class TestHeartbeat:
 
 
 class TestGetRomById:
-    async def test_maps_the_production(self, pouet: tuple[PouetHandler, PouetStub]):
+    async def test_maps_the_production(
+        self, pouet: tuple[PouetHandler, PouetStub]
+    ) -> None:
         handler, stub = pouet
         stub.replies = [_prod()]
 
@@ -317,13 +319,15 @@ class TestGetRomById:
     )
     async def test_an_unknown_production_is_no_match(
         self, pouet: tuple[PouetHandler, PouetStub], body: dict[str, object]
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [httpx2.Response(200, json=body)]
 
         assert await handler.get_rom_by_id(99) == {"pouet_id": None}
 
-    async def test_no_id_asks_nothing(self, pouet: tuple[PouetHandler, PouetStub]):
+    async def test_no_id_asks_nothing(
+        self, pouet: tuple[PouetHandler, PouetStub]
+    ) -> None:
         handler, stub = pouet
 
         assert await handler.get_rom_by_id(0) == {"pouet_id": None}
@@ -334,7 +338,7 @@ class TestResolveExactTitle:
     @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
     async def test_a_redirect_names_the_production(
         self, pouet: tuple[PouetHandler, PouetStub], code: int
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [
             httpx2.Response(code, headers={"Location": "prod.php?which=1221"})
@@ -356,7 +360,7 @@ class TestResolveExactTitle:
     )
     async def test_no_unique_production_is_none(
         self, pouet: tuple[PouetHandler, PouetStub], reply: httpx2.Response
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [reply]
 
@@ -365,7 +369,7 @@ class TestResolveExactTitle:
     @pytest.mark.parametrize("title", ["", "ab", "  a  "])
     async def test_a_short_title_asks_nothing(
         self, pouet: tuple[PouetHandler, PouetStub], title: str
-    ):
+    ) -> None:
         handler, stub = pouet
 
         assert await handler.resolve_exact_title(title) is None
@@ -378,7 +382,7 @@ class TestResolveExactTitle:
     )
     async def test_a_failed_search_is_unavailable(
         self, pouet: tuple[PouetHandler, PouetStub], error: Exception
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [error]
 
@@ -391,7 +395,7 @@ class TestResolveExactTitle:
 class TestGetRom:
     async def test_an_unknown_tag_falls_back_to_the_title(
         self, pouet: tuple[PouetHandler, PouetStub]
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [
             httpx2.Response(200, json={"success": False}),
@@ -406,7 +410,7 @@ class TestGetRom:
 
     async def test_an_unmatched_title_is_no_match(
         self, pouet: tuple[PouetHandler, PouetStub]
-    ):
+    ) -> None:
         handler, stub = pouet
         stub.replies = [httpx2.Response(200, text="<html>")]
 
@@ -415,7 +419,7 @@ class TestGetRom:
 
 
 class TestProductionToRom:
-    def test_lists_party_placings_credits_and_platforms(self):
+    def test_lists_party_placings_credits_and_platforms(self) -> None:
         rom = production_to_rom(
             {
                 "id": 7,
@@ -480,7 +484,7 @@ class TestProductionToRom:
         assert "#4" not in (rom.get("summary") or "")
         assert "The Party" not in (rom.get("summary") or "")
 
-    def test_party_fields_without_placings_make_one_line(self):
+    def test_party_fields_without_placings_make_one_line(self) -> None:
         rom = production_to_rom(
             {
                 "id": 7,
@@ -494,14 +498,14 @@ class TestProductionToRom:
 
         assert rom["pouet_metadata"]["party"] == "Revision 2024 / PC 4K #2"
 
-    def test_a_placing_supplies_the_missing_party(self):
+    def test_a_placing_supplies_the_missing_party(self) -> None:
         rom = production_to_rom(
             {"id": 7, "name": "Intro", "placings": [{"party": {"name": "Evoke"}}]}
         )
 
         assert rom["pouet_metadata"]["party"] == "Evoke"
 
-    def test_bare_party_fields_still_make_a_line(self):
+    def test_bare_party_fields_still_make_a_line(self) -> None:
         rom = production_to_rom(
             {"id": 7, "name": "Intro", "party_compo_name": "Wild", "party_place": "3"}
         )
@@ -516,12 +520,12 @@ class TestProductionToRom:
             ("music video", ["Music Video"]),
         ],
     )
-    def test_types_are_labelled_once(self, type_field: str, types: list[str]):
+    def test_types_are_labelled_once(self, type_field: str, types: list[str]) -> None:
         rom = production_to_rom({"id": 7, "name": "X", "type": type_field})
 
         assert rom["pouet_metadata"]["types"] == types
 
-    def test_the_screenshot_is_the_cover_and_bad_links_are_dropped(self):
+    def test_the_screenshot_is_the_cover_and_bad_links_are_dropped(self) -> None:
         rom = production_to_rom(
             {
                 "id": 7,
@@ -541,7 +545,7 @@ class TestProductionToRom:
         assert meta["vote_avg"] is None
 
     @pytest.mark.parametrize("demozoo", [None, "", "0", 0, "abc"])
-    def test_no_demozoo_id_is_none(self, demozoo: object):
+    def test_no_demozoo_id_is_none(self, demozoo: object) -> None:
         rom = production_to_rom({"id": 7, "name": "X", "demozoo": demozoo})
 
         assert rom["pouet_metadata"]["demozoo_id"] is None
@@ -556,5 +560,7 @@ class TestProductionToRom:
         ("prod.php?id=3&which=abc", None),
     ],
 )
-def test_reads_the_production_from_a_redirect(location: str, pouet_id: int | None):
+def test_reads_the_production_from_a_redirect(
+    location: str, pouet_id: int | None
+) -> None:
     assert pouet_id_from_location(location) == pouet_id

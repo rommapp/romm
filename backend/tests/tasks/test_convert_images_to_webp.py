@@ -23,7 +23,9 @@ class TestImageConverter:
     def converter(self) -> ImageConverter:
         return ImageConverter()
 
-    def test_converts_static_image(self, converter: ImageConverter, tmp_path: Path):
+    def test_converts_static_image(
+        self, converter: ImageConverter, tmp_path: Path
+    ) -> None:
         source = tmp_path / "big.png"
         Image.new("RGB", (8, 8), "red").save(source)
 
@@ -33,7 +35,9 @@ class TestImageConverter:
             assert img.format == "WEBP"
 
     @pytest.mark.parametrize("fmt", ["GIF", "PNG", "AVIF"])
-    def test_keeps_animation(self, converter: ImageConverter, tmp_path: Path, fmt: str):
+    def test_keeps_animation(
+        self, converter: ImageConverter, tmp_path: Path, fmt: str
+    ) -> None:
         source = tmp_path / f"big.{fmt.lower()}"
         source.write_bytes(animated_image_bytes(fmt))
 
@@ -50,7 +54,7 @@ class TestImageConverter:
         tmp_path: Path,
         mocker: MockerFixture,
         animated: bool,
-    ):
+    ) -> None:
         source = tmp_path / "big.png"
         if animated:
             source.write_bytes(animated_image_bytes("PNG"))
@@ -64,7 +68,7 @@ class TestImageConverter:
 
     def test_play_once_gif_stays_play_once(
         self, converter: ImageConverter, tmp_path: Path
-    ):
+    ) -> None:
         source = tmp_path / "big.gif"
         source.write_bytes(animated_image_bytes("GIF", [100, 100], loop=None))
 
@@ -75,7 +79,7 @@ class TestImageConverter:
 
     def test_damaged_animation_keeps_first_frame(
         self, converter: ImageConverter, tmp_path: Path
-    ):
+    ) -> None:
         source = tmp_path / "big.gif"
         source.write_bytes(truncated_animation_bytes("GIF"))
 
@@ -88,7 +92,7 @@ class TestImageConverter:
     @pytest.mark.parametrize("name", ["big.png", "big.webp"])
     def test_keeps_webp_source_bytes(
         self, converter: ImageConverter, tmp_path: Path, name: str
-    ):
+    ) -> None:
         data = animated_image_bytes("WEBP")
         (tmp_path / name).write_bytes(data)
 
@@ -111,7 +115,7 @@ class TestImageConverter:
         mode: str,
         color: int | tuple[int, ...],
         expected_mode: str,
-    ):
+    ) -> None:
         source = tmp_path / "big.tiff"
         Image.new(mode, (4, 4), color).save(source)
 
@@ -122,7 +126,7 @@ class TestImageConverter:
 
     def test_keeps_a_palette_image_transparent(
         self, converter: ImageConverter, tmp_path: Path
-    ):
+    ) -> None:
         source = tmp_path / "big.png"
         palette = Image.new("P", (4, 4), 0)
         palette.putpalette([255, 0, 0, 0, 0, 255])
@@ -138,7 +142,7 @@ class TestImageConverter:
 
     def test_leaves_an_existing_webp_alone(
         self, converter: ImageConverter, tmp_path: Path
-    ):
+    ) -> None:
         source = tmp_path / "big.png"
         Image.new("RGB", (4, 4), "red").save(source)
         (tmp_path / "big.webp").write_bytes(b"already converted")
@@ -147,7 +151,9 @@ class TestImageConverter:
 
         assert (tmp_path / "big.webp").read_bytes() == b"already converted"
 
-    def test_keeps_the_original(self, converter: ImageConverter, tmp_path: Path):
+    def test_keeps_the_original(
+        self, converter: ImageConverter, tmp_path: Path
+    ) -> None:
         source = tmp_path / "big.png"
         Image.new("RGB", (4, 4), "red").save(source)
         original = source.read_bytes()
@@ -158,7 +164,7 @@ class TestImageConverter:
 
     def test_reports_an_unreadable_image(
         self, converter: ImageConverter, tmp_path: Path
-    ):
+    ) -> None:
         source = tmp_path / "big.png"
         source.write_bytes(b"not an image")
 
@@ -189,7 +195,7 @@ class TestConvertImagesToWebPTask:
 
     def test_finds_unconverted_cover_images_only(
         self, task: ConvertImagesToWebPTask, tmp_path: Path
-    ):
+    ) -> None:
         wanted = [_cover(tmp_path, "zelda"), _cover(tmp_path, "metroid", "small.jpg")]
         _cover(tmp_path, "mario")
         (tmp_path / "roms" / "gba" / "mario" / "cover" / "big.webp").write_bytes(b"")
@@ -206,7 +212,7 @@ class TestConvertImagesToWebPTask:
 
     def test_a_missing_resources_folder_has_nothing_to_convert(
         self, task: ConvertImagesToWebPTask, tmp_path: Path
-    ):
+    ) -> None:
         task.resources_path = tmp_path / "missing"
 
         assert task._find_convertible_images() == []
@@ -216,7 +222,7 @@ class TestConvertImagesToWebPTask:
         task: ConvertImagesToWebPTask,
         tmp_path: Path,
         job_meta: list[dict[str, Any]],
-    ):
+    ) -> None:
         covers = [_cover(tmp_path, f"rom{i}") for i in range(12)]
 
         result = await task.run()
@@ -234,7 +240,7 @@ class TestConvertImagesToWebPTask:
         task: ConvertImagesToWebPTask,
         tmp_path: Path,
         job_meta: list[dict[str, Any]],
-    ):
+    ) -> None:
         good = _cover(tmp_path, "good")
         broken = _cover(tmp_path, "broken")
         broken.write_bytes(b"not an image")
@@ -257,7 +263,7 @@ class TestConvertImagesToWebPTask:
         tmp_path: Path,
         job_meta: list[dict[str, Any]],
         mocker: MockerFixture,
-    ):
+    ) -> None:
         cover = _cover(tmp_path, "zelda")
         mocker.patch.object(task.converter, "convert_to_webp", return_value=False)
 
@@ -273,7 +279,7 @@ class TestConvertImagesToWebPTask:
         tmp_path: Path,
         job_meta: list[dict[str, Any]],
         mocker: MockerFixture,
-    ):
+    ) -> None:
         cover = _cover(tmp_path, "zelda")
         mocker.patch.object(
             task.converter, "convert_to_webp", side_effect=RuntimeError("boom")
@@ -287,7 +293,7 @@ class TestConvertImagesToWebPTask:
 
     async def test_run_with_nothing_to_convert(
         self, task: ConvertImagesToWebPTask, job_meta: list[dict[str, Any]]
-    ):
+    ) -> None:
         result = await task.run()
 
         assert result == {"processed": 0, "errors": 0, "total": 0}
@@ -298,7 +304,7 @@ class TestConvertImagesToWebPTask:
         task: ConvertImagesToWebPTask,
         tmp_path: Path,
         job_meta: list[dict[str, Any]],
-    ):
+    ) -> None:
         _cover(tmp_path, "zelda")
         await task.run()
         _cover(tmp_path, "metroid")

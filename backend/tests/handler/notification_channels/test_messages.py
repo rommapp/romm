@@ -1,4 +1,5 @@
 import pytest
+from pytest_mock import MockerFixture, MockType
 
 from handler.notification_channels import messages
 from handler.notification_channels.messages import render
@@ -8,7 +9,7 @@ from .fixtures import make_notification
 
 
 @pytest.fixture(autouse=True)
-def base_url(mocker):
+def base_url(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(
         messages, "get_public_base_url", return_value="https://romm.example.com"
     )
@@ -120,13 +121,15 @@ def base_url(mocker):
         ),
     ],
 )
-def test_words_romms_own_kinds_in_english(kind, data, title, body, url):
+def test_words_romms_own_kinds_in_english(
+    kind, data, title: str, body: str | None, url: str | None
+) -> None:
     message = render(make_notification(kind=kind, data=data, title=None, body=None))
 
     assert (message.title, message.body, message.url) == (title, body, url)
 
 
-def test_a_custom_kind_carries_its_own_text():
+def test_a_custom_kind_carries_its_own_text() -> None:
     message = render(make_notification(kind="argosy.sync_done"))
 
     assert message.title == "Maintenance tonight"
@@ -134,13 +137,13 @@ def test_a_custom_kind_carries_its_own_text():
     assert message.url == "https://romm.example.com/platforms"
 
 
-def test_links_nowhere_without_a_shareable_base_url(base_url):
+def test_links_nowhere_without_a_shareable_base_url(base_url: MockType) -> None:
     base_url.return_value = None
 
     assert render(make_notification()).url is None
 
 
-def test_ignores_data_of_the_wrong_type():
+def test_ignores_data_of_the_wrong_type() -> None:
     message = render(
         make_notification(kind=NotificationKind.SCAN_COMPLETED, data={"new_roms": True})
     )

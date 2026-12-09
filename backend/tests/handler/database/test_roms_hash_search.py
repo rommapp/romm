@@ -87,19 +87,21 @@ class TestRomHashSearch:
         [AERO_CRC, AERO_MD5, AERO_SHA1, AERO_RA],
         ids=["crc", "md5", "sha1", "ra"],
     )
-    def test_each_rom_hash_finds_the_rom(self, aero: Rom, term: str):
+    def test_each_rom_hash_finds_the_rom(self, aero: Rom, term: str) -> None:
         assert _search_ids(term) == [aero.id]
 
-    def test_hash_search_is_case_insensitive(self, aero: Rom):
+    def test_hash_search_is_case_insensitive(self, aero: Rom) -> None:
         assert _search_ids(AERO_MD5.upper()) == [aero.id]
 
-    def test_hash_of_another_rom_is_not_matched(self, aero: Rom, platform: Platform):
+    def test_hash_of_another_rom_is_not_matched(
+        self, aero: Rom, platform: Platform
+    ) -> None:
         other = _add_rom(platform, "Gunstar Heroes", md5_hash=DISC_ONE_MD5)
 
         assert _search_ids(AERO_MD5) == [aero.id]
         assert _search_ids(DISC_ONE_MD5) == [other.id]
 
-    def test_partial_hash_prefix_finds_nothing(self, aero: Rom):
+    def test_partial_hash_prefix_finds_nothing(self, aero: Rom) -> None:
         assert _search_ids(AERO_MD5[:16]) == []
         assert _search_ids(AERO_CRC[:7]) == []
 
@@ -108,16 +110,18 @@ class TestRomFileHashSearch:
     """For multi-file games the hash a user has in hand is a file's, not the
     game's, so the file rows have to be searched too."""
 
-    def test_file_md5_returns_the_owning_rom(self, multi_disc: Rom):
+    def test_file_md5_returns_the_owning_rom(self, multi_disc: Rom) -> None:
         assert _search_ids(DISC_ONE_MD5) == [multi_disc.id]
 
-    def test_file_crc_returns_the_owning_rom(self, multi_disc: Rom):
+    def test_file_crc_returns_the_owning_rom(self, multi_disc: Rom) -> None:
         assert _search_ids(DISC_TWO_CRC) == [multi_disc.id]
 
-    def test_chd_data_sha1_returns_the_owning_rom(self, multi_disc: Rom):
+    def test_chd_data_sha1_returns_the_owning_rom(self, multi_disc: Rom) -> None:
         assert _search_ids(DISC_CHD_SHA1) == [multi_disc.id]
 
-    def test_rom_matching_on_several_files_is_returned_once(self, platform: Platform):
+    def test_rom_matching_on_several_files_is_returned_once(
+        self, platform: Platform
+    ) -> None:
         """Identical tracks share a hash; the ROM must not come back twice."""
         rom = _add_rom(platform, "Policenauts")
         _add_files(
@@ -130,7 +134,7 @@ class TestRomFileHashSearch:
 
         assert _search_ids(SHARED_TRACK_CRC) == [rom.id]
 
-    def test_rom_and_file_hash_match_returns_it_once(self, platform: Platform):
+    def test_rom_and_file_hash_match_returns_it_once(self, platform: Platform) -> None:
         rom = _add_rom(platform, "Einhander", md5_hash=DISC_ONE_MD5)
         _add_files(rom, [_file(rom, "einhander.bin", md5_hash=DISC_ONE_MD5)])
 
@@ -141,27 +145,33 @@ class TestNameSearchIsNotDegraded:
     """Hash conditions are added to the name conditions, never swapped in for
     them, so a term that happens to look like a digest still searches names."""
 
-    def test_hash_shaped_term_still_matches_names(self, platform: Platform):
+    def test_hash_shaped_term_still_matches_names(self, platform: Platform) -> None:
         named = _add_rom(platform, "deadbeef")
         hashed = _add_rom(platform, "Some Other Game", crc_hash="deadbeef")
 
         assert set(_search_ids("deadbeef")) == {named.id, hashed.id}
 
-    def test_plain_name_search_is_unchanged(self, aero: Rom, platform: Platform):
+    def test_plain_name_search_is_unchanged(
+        self, aero: Rom, platform: Platform
+    ) -> None:
         _add_rom(platform, "Super Mario World")
 
         assert _search_ids("Aero Fighters") == [aero.id]
         assert _search_ids("aerofgt") == []
 
-    def test_filename_search_is_unchanged(self, aero: Rom):
+    def test_filename_search_is_unchanged(self, aero: Rom) -> None:
         assert _search_ids("Aero_Fighters.zip") == [aero.id]
 
-    def test_hash_term_combines_with_name_terms(self, aero: Rom, platform: Platform):
+    def test_hash_term_combines_with_name_terms(
+        self, aero: Rom, platform: Platform
+    ) -> None:
         mario = _add_rom(platform, "Super Mario World")
 
         assert set(_search_ids(f"Super Mario|{AERO_MD5}")) == {mario.id, aero.id}
 
-    def test_non_digest_length_hex_term_is_a_name_search_only(self, platform: Platform):
+    def test_non_digest_length_hex_term_is_a_name_search_only(
+        self, platform: Platform
+    ) -> None:
         """16 hex chars is not a digest length, so it must not reach the hash
         columns, and a name containing it still matches."""
         named = _add_rom(platform, "abcdef0123456789 Edition")
@@ -184,7 +194,7 @@ class TestSmartCollectionSearchTerm:
             )
         )
 
-    def test_hash_criterion_resolves_members(self, aero: Rom, admin_user: User):
+    def test_hash_criterion_resolves_members(self, aero: Rom, admin_user: User) -> None:
         collection = self._smart_collection(admin_user, AERO_MD5)
 
         roms = db_rom_handler.get_roms_scalar(
@@ -195,7 +205,7 @@ class TestSmartCollectionSearchTerm:
 
     def test_file_hash_criterion_resolves_members(
         self, multi_disc: Rom, admin_user: User
-    ):
+    ) -> None:
         collection = self._smart_collection(admin_user, DISC_ONE_MD5)
 
         roms = db_rom_handler.get_roms_scalar(
@@ -210,13 +220,13 @@ class TestSearchQueryShape:
     name side its index (no engine merges a full-text index with a B-tree
     one), turning every hash search into a full scan of `roms`."""
 
-    def test_name_search_builds_no_hash_sql(self):
+    def test_name_search_builds_no_hash_sql(self) -> None:
         sql = _search_sql("Aero Fighters")
 
         assert "hash" not in sql
         assert "UNION" not in sql.upper()
 
-    def test_hash_search_unions_the_two_sides(self):
+    def test_hash_search_unions_the_two_sides(self) -> None:
         sql = _search_sql(AERO_MD5)
 
         assert "UNION" in sql.upper()
@@ -225,7 +235,7 @@ class TestSearchQueryShape:
         # The name side must reach the union on its own, never OR'd onto a hash.
         assert "MATCH" not in sql.split("UNION")[1].upper()
 
-    def test_hash_search_queries_only_the_matching_digest_length(self):
+    def test_hash_search_queries_only_the_matching_digest_length(self) -> None:
         sql = _search_sql(AERO_CRC)
 
         assert "crc_hash" in sql

@@ -1,6 +1,8 @@
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 
 from handler.database import db_notification_channel_handler
 from handler.notification_channels import apprise_channel, delivery, webhook
@@ -22,7 +24,7 @@ from models.user import Role
 from .fixtures import make_notification
 
 
-def _channel(**overrides) -> MagicMock:
+def _channel(**overrides: Any) -> MagicMock:
     fields = {
         "id": 3,
         "user_id": 5,
@@ -44,7 +46,7 @@ class TestForwards:
             (NotificationLevel.ERROR, NotificationLevel.WARNING, False),
         ],
     )
-    def test_by_level(self, min_level, level, expected):
+    def test_by_level(self, min_level, level, expected: bool) -> None:
         assert (
             forwards(_channel(min_level=min_level), make_notification(level=level))
             is expected
@@ -58,14 +60,14 @@ class TestForwards:
             ("argosy.sync_done", True),
         ],
     )
-    def test_by_topic(self, kind, expected):
+    def test_by_topic(self, kind, expected: bool) -> None:
         channel = _channel(topics=[NotificationTopic.SCANS, NotificationTopic.CUSTOM])
 
         assert forwards(channel, make_notification(kind=kind)) is expected
 
 
 class TestEnqueue:
-    def test_queues_each_channel_that_wants_it(self, mocker):
+    def test_queues_each_channel_that_wants_it(self, mocker: MockerFixture) -> None:
         mocker.patch.object(
             db_notification_channel_handler,
             "get_deliverable_channels",
@@ -85,7 +87,7 @@ class TestEnqueue:
         assert call.kwargs["kwargs"]["notification"]["id"] == 7
         assert call.kwargs["result_ttl"] == 0
 
-    def test_never_raises_into_the_inbox(self, mocker):
+    def test_never_raises_into_the_inbox(self, mocker: MockerFixture) -> None:
         mocker.patch.object(
             db_notification_channel_handler,
             "get_deliverable_channels",
@@ -96,7 +98,9 @@ class TestEnqueue:
 
 
 class TestSendToChannel:
-    async def test_an_apprise_channel_goes_out_through_apprise(self, mocker):
+    async def test_an_apprise_channel_goes_out_through_apprise(
+        self, mocker: MockerFixture
+    ) -> None:
         send = mocker.patch.object(apprise_channel, "send")
         channel = _channel(
             type=NotificationChannelType.APPRISE,
@@ -108,7 +112,9 @@ class TestSendToChannel:
 
         send.assert_called_once_with("ntfy", {"targets": ["romm"]}, message)
 
-    async def test_only_an_admins_apprise_channel_goes_out(self, mocker):
+    async def test_only_an_admins_apprise_channel_goes_out(
+        self, mocker: MockerFixture
+    ) -> None:
         send = mocker.patch.object(apprise_channel, "send")
         channel = _channel(
             type=NotificationChannelType.APPRISE,
@@ -120,7 +126,9 @@ class TestSendToChannel:
 
         send.assert_not_called()
 
-    async def test_a_webhook_gets_its_url_and_secret(self, mocker):
+    async def test_a_webhook_gets_its_url_and_secret(
+        self, mocker: MockerFixture
+    ) -> None:
         send = mocker.patch.object(webhook, "send", AsyncMock())
         channel = _channel(
             type=NotificationChannelType.WEBHOOK,
@@ -135,40 +143,46 @@ class TestSendToChannel:
 
 class TestDeliverToChannel:
     @pytest.fixture
-    def db(self, mocker):
+    def db(self, mocker: MockerFixture) -> MockType:
         handler = mocker.patch.object(delivery, "db_notification_channel_handler")
         handler.get_channel_for_delivery.return_value = (_channel(), Role.USER)
         handler.turn_off_if_failing.return_value = False
         return handler
 
     @pytest.fixture
-    def send(self, mocker):
+    def send(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(delivery, "send_to_channel")
 
-    def _run(self):
+    def _run(self) -> None:
         deliver_to_channel(3, make_notification().model_dump(mode="json"))
 
-    def test_records_a_delivery(self, db, send):
+    def test_records_a_delivery(self, db: MockType, send: MockType) -> None:
         self._run()
 
         assert send.await_args.kwargs == {"allow_private": False}
         db.record_delivery.assert_called_once_with(3)
 
-    def test_an_admins_channel_may_reach_the_local_network(self, db, send):
+    def test_an_admins_channel_may_reach_the_local_network(
+        self, db: MockType, send: MockType
+    ) -> None:
         db.get_channel_for_delivery.return_value = (_channel(), Role.ADMIN)
 
         self._run()
 
         assert send.await_args.kwargs == {"allow_private": True}
 
-    def test_skips_a_channel_turned_off_meanwhile(self, db, send):
+    def test_skips_a_channel_turned_off_meanwhile(
+        self, db: MockType, send: MockType
+    ) -> None:
         db.get_channel_for_delivery.return_value = (_channel(enabled=False), Role.ADMIN)
 
         self._run()
 
         send.assert_not_called()
 
-    def test_skips_an_address_changed_since_it_was_queued(self, db, send):
+    def test_skips_an_address_changed_since_it_was_queued(
+        self, db: MockType, send: MockType
+    ) -> None:
         db.get_channel_for_delivery.return_value = (
             _channel(confirmed_at=None),
             Role.USER,
@@ -178,7 +192,9 @@ class TestDeliverToChannel:
 
         send.assert_not_called()
 
-    def test_a_failure_with_retries_left_is_raised_for_rq(self, mocker, db, send):
+    def test_a_failure_with_retries_left_is_raised_for_rq(
+        self, mocker: MockerFixture, db: MockType, send: MockType
+    ) -> None:
         send.side_effect = WebhookError("discord.com answered 502")
         mocker.patch.object(
             delivery, "get_current_job", return_value=MagicMock(retries_left=2)
@@ -192,8 +208,8 @@ class TestDeliverToChannel:
         )
 
     def test_the_last_failure_counts_and_can_turn_the_channel_off(
-        self, mocker, db, send
-    ):
+        self, mocker: MockerFixture, db: MockType, send: MockType
+    ) -> None:
         send.side_effect = WebhookError("discord.com answered 404")
         mocker.patch.object(
             delivery, "get_current_job", return_value=MagicMock(retries_left=0)

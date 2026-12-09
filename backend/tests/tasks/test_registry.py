@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 from rq.utils import import_attribute
 
 from config import TASK_RESULT_TTL
@@ -25,20 +26,20 @@ class TestRegistry:
     """A job payload carries only a name, so the catalog has to resolve it."""
 
     @pytest.mark.parametrize("name", sorted(SCHEDULED_TASKS | MANUAL_TASKS))
-    def test_every_name_resolves_to_a_task_built_from_its_spec(self, name: str):
+    def test_every_name_resolves_to_a_task_built_from_its_spec(self, name: str) -> None:
         task = get_task(name)
 
         assert isinstance(task, Task)
         assert task.spec is get_task_spec(name)
 
-    def test_a_name_is_never_registered_twice(self):
+    def test_a_name_is_never_registered_twice(self) -> None:
         assert not SCHEDULED_TASKS.keys() & MANUAL_TASKS.keys()
 
-    def test_scheduled_tasks_can_be_scheduled(self):
+    def test_scheduled_tasks_can_be_scheduled(self) -> None:
         for name in SCHEDULED_TASKS:
             assert isinstance(get_task(name), PeriodicTask), name
 
-    def test_an_unknown_name_resolves_to_nothing(self):
+    def test_an_unknown_name_resolves_to_nothing(self) -> None:
         assert get_task("no_such_task") is None
         assert get_task_spec("no_such_task") is None
 
@@ -47,10 +48,10 @@ class TestEnqueueTask:
     """Every enqueue goes through here, so the payload is built in one place."""
 
     @pytest.fixture
-    def queue(self, mocker):
+    def queue(self, mocker: MockerFixture):
         return mocker.MagicMock()
 
-    def test_the_payload_carries_the_name_and_the_task_metadata(self, queue):
+    def test_the_payload_carries_the_name_and_the_task_metadata(self, queue) -> None:
         enqueue_task("cleanup_zip_cache", queue=queue)
 
         args, kwargs = queue.enqueue.call_args
@@ -66,7 +67,7 @@ class TestEnqueueTask:
         assert kwargs["meta"] == task.job_meta("cleanup_zip_cache")
         assert kwargs["meta"]["task_key"] == "cleanup_zip_cache"
 
-    def test_caller_arguments_are_nested_under_the_name(self, queue):
+    def test_caller_arguments_are_nested_under_the_name(self, queue) -> None:
         enqueue_task("cleanup_missing_roms", queue=queue, task_kwargs={"dry_run": True})
 
         kwargs = queue.enqueue.call_args.kwargs["kwargs"]
@@ -76,7 +77,7 @@ class TestEnqueueTask:
             "run_by_user_id": None,
         }
 
-    def test_job_options_reach_rq(self, queue):
+    def test_job_options_reach_rq(self, queue) -> None:
         enqueue_task("cleanup_zip_cache", queue=queue, job_id="fixed", unique=True)
 
         kwargs = queue.enqueue.call_args.kwargs
@@ -87,7 +88,9 @@ class TestEnqueueTask:
         "name,queue_name",
         [("cleanup_zip_cache", "low"), ("reap_streaming_sessions", "streaming")],
     )
-    def test_defaults_to_the_queue_the_spec_names(self, mocker, name, queue_name):
+    def test_defaults_to_the_queue_the_spec_names(
+        self, mocker: MockerFixture, name: str, queue_name: str
+    ) -> None:
         queue = mocker.MagicMock()
         mocker.patch.dict("tasks.registry.QUEUES_BY_NAME", {queue_name: queue})
 
@@ -95,7 +98,7 @@ class TestEnqueueTask:
 
         queue.enqueue.assert_called_once()
 
-    def test_an_unknown_name_is_refused_before_it_reaches_redis(self, queue):
+    def test_an_unknown_name_is_refused_before_it_reaches_redis(self, queue) -> None:
         with pytest.raises(TaskNotFoundException):
             enqueue_task("no_such_task", queue=queue)
 
@@ -106,34 +109,40 @@ class TestGetActiveTaskJob:
     """A run is refused while one of these is found, so both places count."""
 
     @staticmethod
-    def _job(mocker, task_key: str):
+    def _job(mocker: MockerFixture, task_key: str):
         return mocker.MagicMock(meta={"task_key": task_key})
 
     @pytest.fixture
-    def workers(self, mocker):
+    def workers(self, mocker: MockerFixture) -> MockType:
         return mocker.patch("tasks.registry.Worker.all", return_value=[])
 
     @pytest.fixture
-    def queue(self, mocker):
+    def queue(self, mocker: MockerFixture):
         queue = mocker.MagicMock()
         queue.get_jobs.return_value = []
         mocker.patch("tasks.registry.ALL_QUEUES", (queue,))
         return queue
 
-    def test_finds_the_job_a_worker_holds(self, mocker, workers, queue):
+    def test_finds_the_job_a_worker_holds(
+        self, mocker: MockerFixture, workers: MockType, queue
+    ) -> None:
         running = self._job(mocker, "convert_library")
         workers.return_value = [mocker.MagicMock()]
         mocker.patch("tasks.registry.get_worker_current_job", return_value=running)
 
         assert get_active_task_job("convert_library") is running
 
-    def test_finds_a_queued_job(self, mocker, workers, queue):
+    def test_finds_a_queued_job(
+        self, mocker: MockerFixture, workers: MockType, queue
+    ) -> None:
         queued = self._job(mocker, "convert_library")
         queue.get_jobs.return_value = [self._job(mocker, "scan_library"), queued]
 
         assert get_active_task_job("convert_library") is queued
 
-    def test_ignores_other_tasks(self, mocker, workers, queue):
+    def test_ignores_other_tasks(
+        self, mocker: MockerFixture, workers: MockType, queue
+    ) -> None:
         queue.get_jobs.return_value = [self._job(mocker, "scan_library")]
 
         assert get_active_task_job("convert_library") is None
@@ -143,12 +152,14 @@ class TestEnqueueScheduledScan:
     """Cron cannot attach a failure callback, so a dispatch job does it."""
 
     @pytest.fixture
-    def scan_queue(self, mocker):
+    def scan_queue(self, mocker: MockerFixture) -> MockType:
         queue = mocker.patch("tasks.registry.scan_queue")
         queue.enqueue.return_value = mocker.MagicMock(id="job-1")
         return queue
 
-    def test_enqueues_the_scan_with_the_abandoned_job_callback(self, scan_queue):
+    def test_enqueues_the_scan_with_the_abandoned_job_callback(
+        self, scan_queue: MockType
+    ) -> None:
         assert enqueue_scheduled_scan("scan_library") == "job-1"
 
         args, kwargs = scan_queue.enqueue.call_args
@@ -156,7 +167,7 @@ class TestEnqueueScheduledScan:
         assert kwargs["kwargs"]["name"] == "scan_library"
         assert import_attribute(kwargs["on_failure"].func) is report_scan_failure
 
-    def test_the_scan_carries_its_own_timeout(self, scan_queue):
+    def test_the_scan_carries_its_own_timeout(self, scan_queue: MockType) -> None:
         # The dispatch itself runs on the ordinary task timeout, so the scan
         # timeout has to reach the scan it creates.
         enqueue_scheduled_scan("scan_library")
@@ -208,7 +219,9 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
         ),
     ],
 )
-def test_specs_follow_the_config_they_start_with(env, name, field, expected):
+def test_specs_follow_the_config_they_start_with(
+    env: dict[str, str], name: str, field: str, expected
+) -> None:
     """Specs read config once at import, so each case needs a fresh interpreter."""
     result = subprocess.run(
         [

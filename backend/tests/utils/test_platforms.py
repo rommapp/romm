@@ -1,10 +1,11 @@
+import pytest
 from tests.factories import make_platform
 
 from handler.filesystem import fs_platform_handler
 from utils.platforms import get_filesystem_platforms, get_supported_platforms
 
 
-def test_supported_platform_not_shadowed_by_variant():
+def test_supported_platform_not_shadowed_by_variant() -> None:
     """A variant/alias folder bound to a parent slug must not shadow the parent.
 
     Regression for the bug where adding an "fbneo" folder as a variant of
@@ -22,7 +23,7 @@ def test_supported_platform_not_shadowed_by_variant():
     assert arcade.fs_slug == "arcade"
 
 
-def test_supported_platform_keeps_tgdb_id_from_tgdb():
+def test_supported_platform_keeps_tgdb_id_from_tgdb() -> None:
     """The TGDB platform ID must survive the metadata merge.
 
     Regression for the tgdb_id fallback chain missing the TGDB handler
@@ -37,7 +38,9 @@ def test_supported_platform_keeps_tgdb_id_from_tgdb():
     assert threedo.tgdb_id == 25
 
 
-async def test_filesystem_platform_resolves_frontend_folder_name(monkeypatch):
+async def test_filesystem_platform_resolves_frontend_folder_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A Batocera or ES-DE folder name is listed under the RomM platform it maps to."""
 
     async def fake_get_platforms() -> list[str]:
@@ -50,7 +53,7 @@ async def test_filesystem_platform_resolves_frontend_folder_name(monkeypatch):
     assert [(p.fs_slug, p.slug) for p in platforms] == [("gamecube", "ngc")]
 
 
-def test_supported_platform_sharing_ss_id_keeps_its_own_name():
+def test_supported_platform_sharing_ss_id_keeps_its_own_name() -> None:
     """A platform sharing a ScreenScraper system ID must not take its sibling's name."""
     supported = {p.slug: p for p in get_supported_platforms()}
 
@@ -58,7 +61,7 @@ def test_supported_platform_sharing_ss_id_keeps_its_own_name():
     assert supported["videopac-g7400"].name == "Videopac+ G7400"
 
 
-def test_scanned_platform_carries_other_providers_names():
+def test_scanned_platform_carries_other_providers_names() -> None:
     make_platform("genesis", name="Sega Mega Drive/Genesis")
 
     genesis = next(p for p in get_supported_platforms() if p.slug == "genesis")

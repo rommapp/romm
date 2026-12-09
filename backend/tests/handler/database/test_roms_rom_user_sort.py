@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from sqlalchemy import Select
 from tests.factories import make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
@@ -56,7 +57,7 @@ def _ordered_names(
 
 
 class TestRomUserSortQueryShape:
-    def test_sort_keeps_the_outer_join(self):
+    def test_sort_keeps_the_outer_join(self) -> None:
         query, sort_key = db_rom_handler.get_roms_query(
             order_by="last_played", user_id=1
         )
@@ -70,7 +71,7 @@ class TestRomUserSortQueryShape:
 
     # The dialect matrix for the shared NULL-placement block lives in
     # test_roms_metadata_sort.py; this pins the rom_user branch's shape.
-    def test_zero_default_columns_fold_zero_into_the_null_bucket(self):
+    def test_zero_default_columns_fold_zero_into_the_null_bucket(self) -> None:
         query, sort_key = db_rom_handler.get_roms_query(order_by="rating", user_id=1)
 
         # NULLIF turns the 0 default into a NULL sort key, so a touched but
@@ -87,7 +88,7 @@ class TestRomUserSortQueryShape:
     @pytest.mark.parametrize("user_id", [None, 1])
     def test_non_column_order_by_falls_back_to_the_name_sort(
         self, order_by: str, user_id: int | None
-    ):
+    ) -> None:
         # A relationship or dunder name is not a sortable column; it must
         # resolve to the name sort instead of raising while ordering builds.
         query, sort_key = db_rom_handler.get_roms_query(
@@ -164,12 +165,12 @@ class TestRomUserSortResults:
         order_by: str,
         order_dir: str,
         expected: list[str],
-    ):
+    ) -> None:
         assert _ordered_names(admin_user, order_by, order_dir) == expected
 
     def test_count_includes_roms_without_a_rom_user_row(
         self, admin_user: User, library: None
-    ):
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query(
             order_by="rating", user_id=admin_user.id
         )
@@ -177,7 +178,9 @@ class TestRomUserSortResults:
         assert db_rom_handler.get_rom_count(query=query) == 4
 
     @pytest.mark.parametrize("order_by", ["last_played", "status"])
-    def test_char_index_skips_non_lexical_sorts(self, admin_user: User, order_by: str):
+    def test_char_index_skips_non_lexical_sorts(
+        self, admin_user: User, order_by: str
+    ) -> None:
         query, sort_key = db_rom_handler.get_roms_query(
             order_by=order_by, user_id=admin_user.id
         )
@@ -249,12 +252,12 @@ class TestGroupedRomUserSortResults:
         grouped_library: None,
         order_dir: str,
         expected: list[str],
-    ):
+    ) -> None:
         assert _grouped_names(admin_user, platform, order_dir) == expected
 
     def test_hidden_sibling_does_not_drive_the_group(
         self, admin_user: User, platform: Platform, grouped_library: None
-    ):
+    ) -> None:
         # The newest play in the library belongs to a hidden Knuckles sibling,
         # so its group must stay in the NULL tail.
         _set_rom_user_fields(
@@ -271,7 +274,7 @@ class TestGroupedRomUserSortResults:
 
     def test_permission_hidden_sibling_does_not_drive_the_group(
         self, admin_user: User, platform: Platform, grouped_library: None
-    ):
+    ) -> None:
         # The newest play belongs to a sibling an admin hid from this user, so
         # it can neither represent its group nor drive the group's key.
         admin_hidden = _make_rom(platform, "Knuckles", region="Europe", igdb_id=300)
@@ -307,7 +310,7 @@ class TestGroupedRomUserSortResults:
 
     def test_grouped_id_index_follows_the_group_order(
         self, admin_user: User, platform: Platform, grouped_library: None
-    ):
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query(
             order_by="last_played", order_dir="desc", user_id=admin_user.id
         )
@@ -333,7 +336,7 @@ class TestGroupedRomUserSortResults:
 
     def test_ungrouped_sort_still_ranks_each_rom_by_its_own_key(
         self, admin_user: User, platform: Platform, grouped_library: None
-    ):
+    ) -> None:
         names = _ordered_names(
             admin_user,
             "last_played",
@@ -352,7 +355,7 @@ class TestGroupedRomUserSortResults:
 
     def test_grouped_count_spans_all_groups(
         self, admin_user: User, platform: Platform, grouped_library: None
-    ):
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query(
             order_by="last_played", order_dir="desc", user_id=admin_user.id
         )
@@ -368,7 +371,7 @@ class TestGroupedRomUserSortResults:
 
 
 class TestGroupedRomUserSortQueryShape:
-    def _grouped_query(self, order_by: str, order_dir: str = "desc"):
+    def _grouped_query(self, order_by: str, order_dir: str = "desc") -> Select[Rom]:
         query, _ = db_rom_handler.get_roms_query(
             order_by=order_by, order_dir=order_dir, user_id=1
         )
@@ -388,7 +391,7 @@ class TestGroupedRomUserSortQueryShape:
     )
     def test_group_key_aggregates_with_the_sort_direction(
         self, order_dir: str, aggregate: str
-    ):
+    ) -> None:
         sql = self._grouped_sql("last_played", order_dir)
         direction = order_dir.upper()
 
@@ -407,7 +410,7 @@ class TestGroupedRomUserSortQueryShape:
         assert ("group_sort_value END IS NULL" in sql) == (order_dir == "asc")
         assert f"group_sort_value END {direction}, roms.id {direction}" in sql
 
-    def test_group_key_join_stays_outer(self):
+    def test_group_key_join_stays_outer(self) -> None:
         sql = self._grouped_sql("last_played")
 
         assert "LEFT OUTER JOIN (SELECT" in sql
@@ -415,14 +418,14 @@ class TestGroupedRomUserSortQueryShape:
         assert re.search(r"\.id IS NULL OR \w+\.row_num = :row_num_\d+", sql)
 
     @pytest.mark.parametrize("order_by", ["name", "last_played"])
-    def test_window_numbers_only_grouped_roms(self, order_by: str):
+    def test_window_numbers_only_grouped_roms(self, order_by: str) -> None:
         sql = self._grouped_sql(order_by)
 
         assert "JOIN rom_sibling_groups ON" in sql
         assert "LEFT OUTER JOIN rom_sibling_groups" not in sql
 
     @pytest.mark.parametrize("order_by", ["name", "last_played"])
-    def test_mariadb_window_drives_from_the_covering_index(self, order_by: str):
+    def test_mariadb_window_drives_from_the_covering_index(self, order_by: str) -> None:
         sql = self._grouped_sql(order_by)
 
         # roms leads the window's FROM, so it is read first, off the index.
@@ -433,7 +436,7 @@ class TestGroupedRomUserSortQueryShape:
         )
 
     @pytest.mark.parametrize("order_by", ["name", "last_played"])
-    def test_postgresql_window_has_no_mysql_hints(self, order_by: str):
+    def test_postgresql_window_has_no_mysql_hints(self, order_by: str) -> None:
         sql = compile_sql(self._grouped_query(order_by), POSTGRESQL_DIALECT)
 
         assert "STRAIGHT_JOIN" not in sql
@@ -448,7 +451,7 @@ class TestGroupedRomUserSortQueryShape:
     )
     def test_lexical_and_enum_sorts_keep_the_representative_key(
         self, order_by: str, order_clause: str
-    ):
+    ) -> None:
         sql = self._grouped_sql(order_by)
 
         # MIN/MAX diverge from ORDER BY semantics for enums, and a lexical
@@ -480,7 +483,7 @@ class TestGroupedRepresentativeVisibility:
 
     def test_hidden_representative_promotes_a_visible_sibling(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         _set_rom_user_fields(
             _make_rom(platform, "Sonic", region="USA", igdb_id=100),
             admin_user,
@@ -490,7 +493,9 @@ class TestGroupedRepresentativeVisibility:
 
         assert self._names(admin_user, platform) == ["Sonic (Japan)"]
 
-    def test_fully_hidden_group_stays_out(self, admin_user: User, platform: Platform):
+    def test_fully_hidden_group_stays_out(
+        self, admin_user: User, platform: Platform
+    ) -> None:
         for region in ("USA", "Japan"):
             _set_rom_user_fields(
                 _make_rom(platform, "Sonic", region=region, igdb_id=100),
@@ -502,7 +507,7 @@ class TestGroupedRepresentativeVisibility:
 
     def test_hidden_status_view_shows_the_hidden_sibling(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         _make_rom(platform, "Sonic", region="USA", igdb_id=100)
         _set_rom_user_fields(
             _make_rom(platform, "Sonic", region="Japan", igdb_id=100),
@@ -516,7 +521,7 @@ class TestGroupedRepresentativeVisibility:
 
     def test_status_match_on_a_non_primary_sibling_keeps_the_group(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         _make_rom(platform, "Sonic", region="USA", igdb_id=100)
         _set_rom_user_fields(
             _make_rom(platform, "Sonic", region="Japan", igdb_id=100),
@@ -530,7 +535,7 @@ class TestGroupedRepresentativeVisibility:
 
     def test_non_matching_sibling_does_not_drive_the_group_sort(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         # Sonic's newest play belongs to the Japan sibling, which the status
         # filter drops, so its group sorts by the matching USA play.
         _set_rom_user_fields(

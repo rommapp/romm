@@ -63,20 +63,20 @@ def _fake_patcher(
 )
 def test_max_patch_output_size(
     monkeypatch: pytest.MonkeyPatch, rom_size: int, cap: int, expected: int
-):
+) -> None:
     monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", cap)
 
     assert max_patch_output_size(rom_size) == expected
 
 
-def test_supported_patch_extensions_include_xdelta():
+def test_supported_patch_extensions_include_xdelta() -> None:
     assert ".xdelta" in SUPPORTED_PATCH_EXTENSIONS
 
 
 @pytest.mark.asyncio
 async def test_apply_patch_keeps_raw_rom_behavior(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.sfc"
     patch = tmp_path / "translation.bps"
     output = tmp_path / "patched.sfc"
@@ -97,7 +97,7 @@ async def test_apply_patch_keeps_raw_rom_behavior(
 @pytest.mark.asyncio
 async def test_apply_patch_rebuilds_single_member_snes_zip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     patch = tmp_path / "translation.bps"
     output = tmp_path / "patched.zip"
@@ -132,7 +132,7 @@ async def test_apply_patch_rebuilds_single_member_snes_zip(
 @pytest.mark.asyncio
 async def test_apply_patch_uses_archive_fallback_for_unsupported_zip_method(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     output = tmp_path / "patched.zip"
     member_name = "game.sfc"
@@ -164,7 +164,7 @@ async def test_apply_patch_uses_archive_fallback_for_unsupported_zip_method(
 @pytest.mark.asyncio
 async def test_apply_patch_replaces_selected_member_and_preserves_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     patch = tmp_path / "translation.ips"
     output = tmp_path / "patched.zip"
@@ -191,7 +191,7 @@ async def test_apply_patch_replaces_selected_member_and_preserves_others(
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_requires_member_for_multi_file_zip(tmp_path: Path):
+async def test_apply_patch_requires_member_for_multi_file_zip(tmp_path: Path) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"source", "readme.txt": b"readme"})
 
@@ -200,7 +200,7 @@ async def test_apply_patch_requires_member_for_multi_file_zip(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_missing_archive_member(tmp_path: Path):
+async def test_apply_patch_rejects_missing_archive_member(tmp_path: Path) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"source", "readme.txt": b"readme"})
 
@@ -216,7 +216,7 @@ async def test_apply_patch_rejects_missing_archive_member(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_apply_patch_does_not_extract_member_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     output = tmp_path / "patched.zip"
     _write_zip(source, {"../../game.sfc": b"source", "readme.txt": b"readme"})
@@ -234,7 +234,7 @@ async def test_apply_patch_does_not_extract_member_paths(
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_corrupt_zip(tmp_path: Path):
+async def test_apply_patch_rejects_corrupt_zip(tmp_path: Path) -> None:
     source = tmp_path / "game.zip"
     source.write_bytes(b"not a zip")
 
@@ -245,7 +245,7 @@ async def test_apply_patch_rejects_corrupt_zip(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_apply_patch_reports_zip_input_oserror_as_input_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     source.write_bytes(b"input")
 
@@ -261,7 +261,7 @@ async def test_apply_patch_reports_zip_input_oserror_as_input_error(
 @pytest.mark.asyncio
 async def test_apply_patch_does_not_report_extraction_output_oserror_as_input_error(
     tmp_path: Path,
-):
+) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"source"})
     output = tmp_path / "missing" / "patched.zip"
@@ -273,7 +273,7 @@ async def test_apply_patch_does_not_report_extraction_output_oserror_as_input_er
 @pytest.mark.asyncio
 async def test_apply_patch_does_not_report_rebuild_output_oserror_as_input_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     output = tmp_path / "patched.zip"
     _write_zip(source, {"game.sfc": b"source"})
@@ -291,7 +291,7 @@ async def test_apply_patch_does_not_report_rebuild_output_oserror_as_input_error
 @pytest.mark.asyncio
 async def test_apply_patch_rejects_oversized_uncompressed_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"large"})
     monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 4)
@@ -303,7 +303,7 @@ async def test_apply_patch_rejects_oversized_uncompressed_member(
 @pytest.mark.asyncio
 async def test_apply_patch_stops_a_member_that_outgrows_its_declared_size(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     # An archive zipfile cannot decode is read through 7zz, which decompresses
     # it itself, so the entry's declared size is only the uploader's word.
     source = tmp_path / "game.zip"
@@ -335,7 +335,7 @@ async def test_apply_patch_stops_a_member_that_outgrows_its_declared_size(
 @pytest.mark.asyncio
 async def test_apply_patch_rejects_oversized_patched_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"rom"})
     monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 4)
@@ -350,7 +350,7 @@ async def test_apply_patch_rejects_oversized_patched_member(
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_encrypted_zip(tmp_path: Path):
+async def test_apply_patch_rejects_encrypted_zip(tmp_path: Path) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"rom"})
     data = bytearray(source.read_bytes())
@@ -369,7 +369,7 @@ async def test_apply_patch_rejects_encrypted_zip(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_unsupported_archive_format(tmp_path: Path):
+async def test_apply_patch_rejects_unsupported_archive_format(tmp_path: Path) -> None:
     with pytest.raises(PatcherInputError, match="not supported"):
         await apply_patch(
             tmp_path / "game.7z",
@@ -379,7 +379,7 @@ async def test_apply_patch_rejects_unsupported_archive_format(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_a_member_name_for_a_raw_rom(tmp_path: Path):
+async def test_apply_patch_rejects_a_member_name_for_a_raw_rom(tmp_path: Path) -> None:
     with pytest.raises(PatcherInputError, match="requires a ZIP"):
         await apply_patch(
             tmp_path / "game.sfc",
@@ -405,7 +405,7 @@ class TestPatcherProcess:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
-    ):
+    ) -> None:
         rom, patch, output = files
         output.parent.mkdir()
         install_fake_node(
@@ -432,7 +432,7 @@ class TestPatcherProcess:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
-    ):
+    ) -> None:
         rom, patch, output = files
         install_fake_node(
             tmp_path,
@@ -461,7 +461,7 @@ class TestPatcherProcess:
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
         stdout: str,
-    ):
+    ) -> None:
         rom, patch, output = files
         output.parent.mkdir()
         install_fake_node(
@@ -486,7 +486,7 @@ class TestPatcherProcess:
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
         stdout: str,
-    ):
+    ) -> None:
         rom, patch, output = files
         output.parent.mkdir()
         install_fake_node(
@@ -521,7 +521,7 @@ class TestPatcherProcess:
         files: tuple[Path, Path, Path],
         stderr: str,
         message: str,
-    ):
+    ) -> None:
         rom, patch, output = files
         install_fake_node(
             tmp_path,
@@ -543,7 +543,7 @@ class TestPatcherProcess:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
-    ):
+    ) -> None:
         rom, patch, output = files
         install_fake_node(tmp_path, monkeypatch, 'print(json.dumps({"success": True}))')
 
@@ -555,7 +555,7 @@ class TestPatcherProcess:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         files: tuple[Path, Path, Path],
-    ):
+    ) -> None:
         rom, patch, output = files
         pid_file = tmp_path / "pid"
         install_fake_node(
@@ -576,7 +576,7 @@ class TestPatcherProcess:
 
     async def test_a_zip_member_is_patched_through_the_process(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         source = tmp_path / "game.zip"
         patch = tmp_path / "translation.bps"
         output = tmp_path / "patched.zip"
@@ -627,7 +627,9 @@ def _ups_patch(source: bytes, target_size: int, target: bytes) -> bytes:
 class TestRealPatcher:
     """patcher.js with the real RomPatcher.js, as the size guard lives there."""
 
-    async def test_a_patch_declaring_a_huge_output_is_rejected(self, tmp_path: Path):
+    async def test_a_patch_declaring_a_huge_output_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
         rom = tmp_path / "game.bin"
         patch = tmp_path / "bomb.ups"
         output = tmp_path / "patched.bin"
@@ -639,7 +641,9 @@ class TestRealPatcher:
 
         assert not output.exists()
 
-    async def test_a_patch_growing_the_rom_within_the_cap_applies(self, tmp_path: Path):
+    async def test_a_patch_growing_the_rom_within_the_cap_applies(
+        self, tmp_path: Path
+    ) -> None:
         rom = tmp_path / "game.bin"
         patch = tmp_path / "expand.ups"
         output = tmp_path / "patched.bin"
@@ -652,7 +656,7 @@ class TestRealPatcher:
 
 
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_an_empty_zip(tmp_path: Path):
+async def test_apply_patch_rejects_an_empty_zip(tmp_path: Path) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"saves/": b""})
 
@@ -663,7 +667,7 @@ async def test_apply_patch_rejects_an_empty_zip(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_apply_patch_rejects_a_zip_too_large_in_total(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"game.sfc": b"rom", "extra.bin": b"x" * 8})
     monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 8)
@@ -677,7 +681,7 @@ async def test_apply_patch_rejects_a_zip_too_large_in_total(
 @pytest.mark.asyncio
 async def test_apply_patch_keeps_the_archives_folders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     source = tmp_path / "game.zip"
     _write_zip(source, {"docs/": b"", "game.sfc": b"source"})
     monkeypatch.setattr(

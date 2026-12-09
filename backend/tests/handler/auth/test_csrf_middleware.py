@@ -26,7 +26,7 @@ class BasicAuthBackend(AuthenticationBackend):
 
 
 # Test app factory
-def create_test_app(**csrf_kwargs) -> Starlette:
+def create_test_app(**csrf_kwargs: Any) -> Starlette:
     """Return a Starlette app wired with CSRFMiddleware."""
 
     async def get_handler(request: Request) -> PlainTextResponse:
@@ -250,13 +250,13 @@ class TestCSRFMiddleware:
         # Manual ASGI call; TestClient doesn't expose WebSocket easily
         scope = {"type": "websocket", "path": "/ws", "headers": []}
 
-        async def receive():
+        async def receive() -> dict[str, Any]:
             return {}
 
-        async def send(msg):
+        async def send(msg) -> None:
             pass
 
-        async def dummy_app(scope, receive, send):
+        async def dummy_app(scope, receive, send) -> None:
             await send({"type": "websocket.accept"})
 
         middleware = CSRFMiddleware(dummy_app, secret="test")
@@ -286,7 +286,7 @@ class TestCSRFMiddleware:
         """Tokens issued for one user must not validate for another."""
 
         # We simulate two users by calling _generate_csrf_token with different IDs
-        async def noop_app(scope, receive, send):
+        async def noop_app(scope, receive, send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -307,7 +307,7 @@ class TestCSRFMiddleware:
         the cookie to forge the matching header.
         """
 
-        async def noop_app(scope, receive, send):
+        async def noop_app(scope, receive, send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -318,7 +318,7 @@ class TestCSRFMiddleware:
     def test_anonymous_still_requires_cookie_and_header_to_match(self) -> None:
         """Relaxing the user binding must not relax double-submit itself."""
 
-        async def noop_app(scope, receive, send):
+        async def noop_app(scope, receive, send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -331,7 +331,7 @@ class TestCSRFMiddleware:
         """The security property: a signed-in caller can't use another user's
         token, even though the anonymous case is now lenient."""
 
-        async def noop_app(scope, receive, send):
+        async def noop_app(scope, receive, send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")
@@ -387,7 +387,7 @@ class TestCSRFMiddleware:
     def test_bad_signature_returns_false(self) -> None:
         """_csrf_tokens_match should return False on BadSignature."""
 
-        async def noop_app(scope, receive, send):
+        async def noop_app(scope, receive, send) -> None:
             pass
 
         mw = CSRFMiddleware(app=noop_app, secret="test")

@@ -7,11 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qsl
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.factories import make_platform, make_rom, make_save
 
 from adapters.services.sigil import SigilGame
@@ -127,7 +129,9 @@ def _awaited_args(patched: mock.AsyncMock) -> tuple[Any, ...]:
     return tuple(awaited.args)
 
 
-def _get(client: TestClient, save: Save, headers: dict[str, str], query: str = ""):
+def _get(
+    client: TestClient, save: Save, headers: dict[str, str], query: str = ""
+) -> Response:
     return client.get(f"/api/saves/{save.id}/content?{query}", headers=headers)
 
 
@@ -138,7 +142,7 @@ def _post(
     request: dict[str, Any] | None = None,
     container: bytes | None = b"card bytes",
     query: str = "",
-):
+) -> Response:
     if request is None:
         request = {"core": "pcsx_rearmed", "container_path": "pcsx-card1.mcd"}
     params: list[tuple[str, str | int | float | bool | None]] = [
@@ -164,14 +168,14 @@ def _post(
 class TestGetWithCore:
     def test_options_split_on_the_first_colon_and_companions_repeat(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         psx_rom: Rom,
         psx_save: Save,
         admin_user: User,
-        stored_game,
-        restore,
-    ):
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         prequel = _stored(make_save(psx_rom, admin_user, "Prequel.srm"), b"prequel")
         sequel = _stored(make_save(psx_rom, admin_user, "Sequel.srm"), b"sequel")
 
@@ -195,8 +199,14 @@ class TestGetWithCore:
 
     @pytest.mark.parametrize("option", ["Card1Type", ":PerGame"])
     def test_an_option_without_a_key_and_value_is_refused(
-        self, client, headers, psx_save: Save, stored_game, restore, option: str
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+        option: str,
+    ) -> None:
         response = _get(client, psx_save, headers, f"core=duckstation&option={option}")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -206,8 +216,14 @@ class TestGetWithCore:
         "query", ["profile=..", "profile=a/b", "profile=a%5Cb", "option=path:../x"]
     )
     def test_a_profile_or_option_value_that_is_not_one_segment_is_refused(
-        self, client, headers, psx_save: Save, stored_game, restore, query: str
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+        query: str,
+    ) -> None:
         response = _get(client, psx_save, headers, f"core=duckstation&{query}")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -215,14 +231,14 @@ class TestGetWithCore:
 
     def test_companions_are_read_once_each_and_capped(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         psx_rom: Rom,
         psx_save: Save,
         admin_user: User,
-        stored_game,
-        restore,
-    ):
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         prequel = _stored(make_save(psx_rom, admin_user, "Prequel.srm"), b"prequel")
         repeated = "&".join([f"companion={prequel.id}"] * (MAX_COMPANIONS + 1))
 
@@ -232,8 +248,13 @@ class TestGetWithCore:
         assert [c.unit for c in _awaited_args(restore)[3]] == [b"prequel"]
 
     def test_more_companions_than_the_cap_are_refused(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         ids = "&".join(f"companion={i}" for i in range(1, MAX_COMPANIONS + 2))
 
         response = _get(client, psx_save, headers, f"core=duckstation&{ids}")
@@ -242,8 +263,12 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_without_core_the_stored_file_is_served(
-        self, client, headers, psx_save: Save, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        restore: AsyncMock,
+    ) -> None:
         response = _get(client, psx_save, headers, "option=Card1Type:PerGame")
 
         assert response.status_code == status.HTTP_200_OK
@@ -252,22 +277,27 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_the_content_path_is_the_roms_loader_file(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         _get(client, psx_save, headers, "core=duckstation")
 
         assert _awaited_args(restore)[2].content_path == "Chrono Cross (USA).cue"
 
     def test_the_content_path_is_the_saves_channel_file(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         psx_rom: Rom,
         psx_save: Save,
         admin_user: User,
-        stored_game,
-        restore,
-    ):
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         disc = next(
             f
             for f in db_rom_handler.rom_files_for_rom_id(psx_rom.id)
@@ -286,8 +316,13 @@ class TestGetWithCore:
 
     @pytest.mark.parametrize("slug", ["nes", "snes"])
     def test_a_platform_without_a_converter_serves_the_stored_file(
-        self, client, headers, admin_user: User, restore, slug: str
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        restore: AsyncMock,
+        slug: str,
+    ) -> None:
         save = _stored(
             make_save(_rom_on(slug, "Game", admin_user), admin_user, "g.srm")
         )
@@ -299,8 +334,12 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_a_neutral_single_unit_without_a_converter_serves_the_stored_file(
-        self, client, headers, admin_user: User, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        restore: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(
                 _rom_on("snes", "Game", admin_user),
@@ -319,8 +358,13 @@ class TestGetWithCore:
 
     @pytest.mark.parametrize("shape", [SaveShape.MULTI, SaveShape.FOLDER])
     def test_a_unit_archive_without_a_converter_is_refused(
-        self, client, headers, admin_user: User, restore, shape: SaveShape
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        restore: AsyncMock,
+        shape: SaveShape,
+    ) -> None:
         save = _stored(
             make_save(
                 _rom_on("snes", "Game", admin_user),
@@ -339,8 +383,13 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_a_wii_save_converts_for_dolphin(
-        self, client, headers, admin_user: User, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(_rom_on("wii", "Game", admin_user), admin_user, "g.zip")
         )
@@ -351,8 +400,13 @@ class TestGetWithCore:
         assert _awaited_args(restore)[2].core == "dolphin"
 
     def test_a_ds_save_converts_for_desmume(
-        self, client, headers, admin_user: User, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(_rom_on("nds", "Game", admin_user), admin_user, "Game.sav")
         )
@@ -373,14 +427,14 @@ class TestGetWithCore:
     )
     def test_a_sega_cart_save_converts_for_the_core(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         admin_user: User,
-        stored_game,
-        restore,
+        stored_game: Mock,
+        restore: AsyncMock,
         slug: str,
         core: str,
-    ):
+    ) -> None:
         save = _stored(
             make_save(_rom_on(slug, "Game", admin_user), admin_user, "Game.srm")
         )
@@ -391,8 +445,13 @@ class TestGetWithCore:
         assert _awaited_args(restore)[2].core == core
 
     def test_a_gba_save_converts_for_gpsp(
-        self, client, headers, admin_user: User, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(_rom_on("gba", "Game", admin_user), admin_user, "Game.srm")
         )
@@ -404,8 +463,13 @@ class TestGetWithCore:
 
     @pytest.mark.parametrize("slug", ["neogeoaes", "turbografx-cd", "unknown"])
     def test_a_platform_sigil_does_not_sync_is_refused(
-        self, client, headers, admin_user: User, restore, slug: str
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        restore: AsyncMock,
+        slug: str,
+    ) -> None:
         save = _stored(
             make_save(_rom_on(slug, "Game", admin_user), admin_user, "g.sav")
         )
@@ -417,8 +481,12 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_without_the_binding_conversion_is_unavailable(
-        self, client, headers, psx_save: Save, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        restore: AsyncMock,
+    ) -> None:
         with mock.patch(
             "handler.snapshots.restore.SigilService.stored_game", return_value=None
         ):
@@ -428,8 +496,13 @@ class TestGetWithCore:
         restore.assert_not_awaited()
 
     def test_a_shared_target_names_the_container_to_post(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         restore.side_effect = SharedContainerRequired("pcsx-card1.mcd")
 
         response = _get(client, psx_save, headers, "core=pcsx_rearmed")
@@ -459,15 +532,15 @@ class TestGetWithCore:
     )
     def test_each_refusal_maps_to_its_status(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         psx_save: Save,
         device: Device,
-        stored_game,
-        restore,
+        stored_game: Mock,
+        restore: AsyncMock,
         code: RefusalCode,
         expected: int,
-    ):
+    ) -> None:
         restore.side_effect = SigilRefusal(code, "refused", "the problem")
 
         response = _get(
@@ -485,8 +558,13 @@ class TestGetWithCore:
         )
 
     def test_an_ambiguous_profile_lists_the_profiles(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         restore.side_effect = SigilRefusal(
             RefusalCode.AMBIGUOUS,
             "ambiguous",
@@ -502,8 +580,13 @@ class TestGetWithCore:
         ]
 
     def test_one_file_comes_back_raw_with_its_save_path(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         response = _get(client, psx_save, headers, "core=duckstation")
 
         assert response.status_code == status.HTTP_200_OK
@@ -517,8 +600,13 @@ class TestGetWithCore:
         )
 
     def test_several_files_come_back_as_a_zip_of_save_paths(
-        self, client, headers, psx_save: Save, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         restore.return_value = {"game.srm": b"ram", "game.rtc": b"clock"}
 
         response = _get(client, psx_save, headers, "core=gambatte")
@@ -532,8 +620,14 @@ class TestGetWithCore:
             }
 
     def test_a_converted_download_records_the_device_sync(
-        self, client, headers, psx_save: Save, device: Device, stored_game, restore
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        device: Device,
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         response = _get(
             client, psx_save, headers, f"core=duckstation&device_id={device.id}"
         )
@@ -570,7 +664,9 @@ class TestLayouts:
         ) as patched:
             yield patched
 
-    def test_the_rows_come_back_for_sigils_platform(self, client, headers, layouts):
+    def test_the_rows_come_back_for_sigils_platform(
+        self, client: TestClient, headers: dict[str, str], layouts: Mock
+    ) -> None:
         with mock.patch("endpoints.saves.SigilService.is_enabled", return_value=True):
             response = client.get("/api/saves/layouts?platform=segacd", headers=headers)
 
@@ -593,7 +689,9 @@ class TestLayouts:
             }
         ]
 
-    def test_a_romm_slug_maps_to_sigils(self, client, headers, layouts):
+    def test_a_romm_slug_maps_to_sigils(
+        self, client: TestClient, headers: dict[str, str], layouts: Mock
+    ) -> None:
         with mock.patch("endpoints.saves.SigilService.is_enabled", return_value=True):
             client.get("/api/saves/layouts?platform=ngc", headers=headers)
 
@@ -601,28 +699,32 @@ class TestLayouts:
 
     @pytest.mark.parametrize("slug", ["snes", "neogeoaes", "unknown"])
     def test_a_platform_sigil_does_not_restore_is_refused(
-        self, client, headers, layouts, slug: str
-    ):
+        self, client: TestClient, headers: dict[str, str], layouts: Mock, slug: str
+    ) -> None:
         response = client.get(f"/api/saves/layouts?platform={slug}", headers=headers)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         layouts.assert_not_called()
 
     def test_without_the_binding_the_catalog_is_unavailable(
-        self, client, headers, layouts
-    ):
+        self, client: TestClient, headers: dict[str, str], layouts: Mock
+    ) -> None:
         with mock.patch("endpoints.saves.SigilService.is_enabled", return_value=False):
             response = client.get("/api/saves/layouts?platform=psx", headers=headers)
 
         assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         layouts.assert_not_called()
 
-    def test_without_the_platform_it_is_unprocessable(self, client, headers, layouts):
+    def test_without_the_platform_it_is_unprocessable(
+        self, client: TestClient, headers: dict[str, str], layouts: Mock
+    ) -> None:
         response = client.get("/api/saves/layouts", headers=headers)
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_the_binding_reports_wiis_dolphin_rows(self, client, headers):
+    def test_the_binding_reports_wiis_dolphin_rows(
+        self, client: TestClient, headers: dict[str, str]
+    ) -> None:
         pytest.importorskip("sigil")
 
         response = client.get("/api/saves/layouts?platform=wii", headers=headers)
@@ -637,14 +739,14 @@ class TestLayouts:
 class TestCompanionVisibility:
     def test_another_users_private_companion_is_not_found(
         self,
-        client,
-        headers,
+        client: TestClient,
+        headers: dict[str, str],
         psx_rom: Rom,
         psx_save: Save,
         viewer_user: User,
-        stored_game,
-        restore,
-    ):
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         hidden = _stored(make_save(psx_rom, viewer_user, "Theirs.srm"))
 
         response = _get(
@@ -656,13 +758,13 @@ class TestCompanionVisibility:
 
     def test_a_public_companion_on_a_hidden_rom_is_not_found(
         self,
-        client,
+        client: TestClient,
         viewer_access_token: str,
         viewer_user: User,
         admin_user: User,
-        stored_game,
-        restore,
-    ):
+        stored_game: Mock,
+        restore: AsyncMock,
+    ) -> None:
         own = _stored(
             make_save(_rom_on("psx", "Sequel", viewer_user), viewer_user, "Mine.srm")
         )
@@ -692,8 +794,14 @@ class TestCompanionVisibility:
 
 class TestPostContainer:
     def test_the_container_merges_and_comes_back_at_its_path(
-        self, client, headers, psx_save: Save, device: Device, stored_game, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        device: Device,
+        stored_game: Mock,
+        merge: AsyncMock,
+    ) -> None:
         response = _post(
             client,
             psx_save,
@@ -736,8 +844,14 @@ class TestPostContainer:
         ],
     )
     def test_a_container_path_leaving_the_save_root_is_refused(
-        self, client, headers, psx_save: Save, stored_game, merge, container_path: str
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        merge: AsyncMock,
+        container_path: str,
+    ) -> None:
         response = _post(
             client,
             psx_save,
@@ -749,8 +863,13 @@ class TestPostContainer:
         merge.assert_not_awaited()
 
     def test_a_container_over_the_card_limit_is_too_large(
-        self, client, headers, psx_save: Save, stored_game, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        merge: AsyncMock,
+    ) -> None:
         with mock.patch("endpoints.saves.MEMORY_CARD_MAX_BYTES", 4):
             response = _post(client, psx_save, headers, container=b"12345")
 
@@ -758,8 +877,13 @@ class TestPostContainer:
         merge.assert_not_awaited()
 
     def test_a_missing_container_part_is_unprocessable(
-        self, client, headers, psx_save: Save, stored_game, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        merge: AsyncMock,
+    ) -> None:
         response = _post(client, psx_save, headers, container=None)
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -769,16 +893,28 @@ class TestPostContainer:
         "named", [{"core": "pcsx_rearmed"}, {"container_path": "pcsx-card1.mcd"}]
     )
     def test_a_merge_without_its_core_or_container_path_is_unprocessable(
-        self, client, headers, psx_save: Save, stored_game, merge, named: dict[str, str]
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        stored_game: Mock,
+        merge: AsyncMock,
+        named: dict[str, str],
+    ) -> None:
         response = _post(client, psx_save, headers, named)
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         merge.assert_not_awaited()
 
     def test_a_restore_into_another_container_is_refused(
-        self, client, headers, psx_save: Save, device: Device, stored_game, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        psx_save: Save,
+        device: Device,
+        stored_game: Mock,
+        merge: AsyncMock,
+    ) -> None:
         merge.side_effect = ContainerMismatch(
             "scd_E.brm", ("scd_U.brm",), {"genesis_plus_gx_region_detect": None}
         )
@@ -806,8 +942,12 @@ class TestPostContainer:
         )
 
     def test_a_platform_without_a_converter_serves_the_stored_file(
-        self, client, headers, admin_user: User, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        merge: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(_rom_on("snes", "Game", admin_user), admin_user, "g.srm")
         )
@@ -819,8 +959,12 @@ class TestPostContainer:
         merge.assert_not_awaited()
 
     def test_a_unit_archive_without_a_converter_is_refused(
-        self, client, headers, admin_user: User, merge
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        merge: AsyncMock,
+    ) -> None:
         save = _stored(
             make_save(
                 _rom_on("snes", "Game", admin_user),
@@ -839,12 +983,12 @@ class TestPostContainer:
 
     def test_another_users_private_save_is_not_found(
         self,
-        client,
+        client: TestClient,
         viewer_access_token: str,
         psx_save: Save,
-        stored_game,
-        merge,
-    ):
+        stored_game: Mock,
+        merge: AsyncMock,
+    ) -> None:
         response = _post(
             client, psx_save, {"Authorization": f"Bearer {viewer_access_token}"}
         )

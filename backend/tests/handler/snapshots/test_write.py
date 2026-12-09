@@ -3,6 +3,7 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import UploadFile as StarletteUploadFile
@@ -60,7 +61,7 @@ from utils.datetime import to_utc
 
 async def test_the_first_push_creates_the_channel_and_points_it_at_the_snapshot(
     admin_user: User, rom: Rom, hashed_file: RomFile, device: Device
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file, device_id=device.id)
 
     assert result.outcome == Outcome.CREATED
@@ -86,7 +87,7 @@ async def test_the_first_push_creates_the_channel_and_points_it_at_the_snapshot(
 
 async def test_the_pushed_save_and_states_carry_the_device_that_wrote_them(
     admin_user: User, rom: Rom, hashed_file: RomFile, device: Device
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file, device_id=device.id)
 
     with sync_session() as session:
@@ -99,7 +100,7 @@ async def test_the_pushed_save_and_states_carry_the_device_that_wrote_them(
 
 async def test_a_client_supplied_channel_id_creates_that_channel(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     client_id = uuid.uuid4()
 
     result = await first_push(admin_user, rom, hashed_file)
@@ -123,7 +124,7 @@ async def test_a_client_supplied_channel_id_creates_that_channel(
 
 async def test_a_new_channel_needs_a_label(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     with pytest.raises(LabelRequired):
         await write_snapshot(
             push(admin_user, rom, hashed_file, Manifest(save=None), None, label=None)
@@ -132,7 +133,7 @@ async def test_a_new_channel_needs_a_label(
 
 async def test_an_omitted_core_carries_and_a_listed_core_replaces(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await write_snapshot(
         push(
             admin_user,
@@ -186,7 +187,7 @@ async def test_an_omitted_core_carries_and_a_listed_core_replaces(
 
 async def test_a_stale_push_is_kept_as_a_branch(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     channel_id = first.snapshot.channel_id
     newer = b"newer"
@@ -225,7 +226,7 @@ async def test_a_stale_push_is_kept_as_a_branch(
 
 async def test_pushing_the_current_content_again_writes_nothing(
     admin_user: User, rom: Rom, hashed_file: RomFile, _assets_dir: Path
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     files_before = stored_files(_assets_dir)
 
@@ -248,7 +249,7 @@ async def test_pushing_the_current_content_again_writes_nothing(
 
 async def test_hashing_a_parents_unhashed_save_keeps_its_updated_at(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     save_id = first.snapshot.save_id
     stamp = datetime(2020, 1, 1, tzinfo=timezone.utc)
@@ -282,7 +283,7 @@ async def test_hashing_a_parents_unhashed_save_keeps_its_updated_at(
 @pytest.mark.parametrize("embedding", EMBEDDINGS)
 async def test_a_state_that_only_ends_like_a_zip_is_stored_by_its_bytes(
     admin_user: User, rom: Rom, hashed_file: RomFile, embedding: str
-):
+) -> None:
     # A Flycast Naomi state can hold the end of the game's TorrentZip archive.
     state = embedded_archive(embedding)
 
@@ -310,7 +311,7 @@ async def test_a_state_that_only_ends_like_a_zip_is_stored_by_its_bytes(
 @pytest.mark.parametrize("embedding", EMBEDDINGS)
 async def test_a_save_that_only_ends_like_a_zip_is_a_single_unit(
     admin_user: User, rom: Rom, hashed_file: RomFile, embedding: str
-):
+) -> None:
     data = embedded_archive(embedding)
 
     result = await write_snapshot(
@@ -333,7 +334,7 @@ async def test_a_save_that_only_ends_like_a_zip_is_a_single_unit(
 
 async def test_unknown_content_without_a_part_is_reported_and_nothing_is_stored(
     admin_user: User, rom: Rom, hashed_file: RomFile, _assets_dir: Path
-):
+) -> None:
     with pytest.raises(ContentMissing) as missing:
         await write_snapshot(
             push(
@@ -352,7 +353,7 @@ async def test_unknown_content_without_a_part_is_reported_and_nothing_is_stored(
 
 async def test_a_part_that_does_not_match_its_hash_is_refused_and_removed(
     admin_user: User, rom: Rom, hashed_file: RomFile, _assets_dir: Path
-):
+) -> None:
     with pytest.raises(ContentMismatch):
         await write_snapshot(
             push(
@@ -376,7 +377,7 @@ async def test_a_part_that_does_not_match_its_hash_is_refused_and_removed(
 )
 async def test_a_softcore_save_over_a_hardcore_current_needs_approval(
     admin_user: User, rom: Rom, hashed_file: RomFile, approve: bool, outcome
-):
+) -> None:
     first = await write_snapshot(
         push(
             admin_user,
@@ -431,7 +432,7 @@ async def test_unchanged_content_still_moves_the_hardcore_flag(
     was_hardcore: bool,
     is_hardcore: bool,
     outcome: Outcome,
-):
+) -> None:
     first = await write_snapshot(
         push(
             admin_user,
@@ -467,7 +468,7 @@ async def test_unchanged_content_still_moves_the_hardcore_flag(
 
 async def test_a_stale_softcore_push_over_a_hardcore_current_lands_as_a_branch(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await write_snapshot(
         push(
             admin_user,
@@ -502,7 +503,7 @@ async def test_a_stale_softcore_push_over_a_hardcore_current_lands_as_a_branch(
 
 async def test_a_hardcore_snapshot_holds_no_states(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     hardcore = await write_snapshot(
@@ -521,7 +522,7 @@ async def test_a_hardcore_snapshot_holds_no_states(
 
 async def test_a_private_channel_is_hidden_from_other_users(
     admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     with pytest.raises(NotVisible):
@@ -539,7 +540,7 @@ async def test_a_private_channel_is_hidden_from_other_users(
 
 async def test_another_user_pushes_into_a_public_channel_as_its_author(
     admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     with sync_session.begin() as session:
         session.get_one(Channel, first.snapshot.channel_id).is_public = True
@@ -566,7 +567,7 @@ async def test_another_user_pushes_into_a_public_channel_as_its_author(
 
 async def test_a_push_from_another_file_is_refused(
     admin_user: User, rom: Rom, hashed_file: RomFile, rom_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     with pytest.raises(FileMismatch):
@@ -584,7 +585,7 @@ async def test_a_push_from_another_file_is_refused(
 
 async def test_the_same_bytes_in_another_channel_reuse_one_row(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     second = await write_snapshot(
@@ -605,8 +606,8 @@ async def test_the_same_bytes_in_another_channel_reuse_one_row(
 
 
 async def test_same_named_parts_tagged_on_one_millisecond_keep_their_own_bytes(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = iter(range(100))
 
     def one_tick_per_two_calls(file_name: str, at: datetime | None = None) -> str:
@@ -635,8 +636,8 @@ async def test_same_named_parts_tagged_on_one_millisecond_keep_their_own_bytes(
 
 
 async def test_concurrent_pushes_tagged_on_one_millisecond_keep_their_own_files(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = iter(range(100))
 
     def one_tick_per_two_calls(file_name: str, at: datetime | None = None) -> str:
@@ -648,7 +649,7 @@ async def test_concurrent_pushes_tagged_on_one_millisecond_keep_their_own_files(
     raced: list[bool] = []
     rivals: list[WriteResult] = []
 
-    async def rival_writes_first(**kwargs):
+    async def rival_writes_first(**kwargs: Any) -> None:
         if not raced:
             raced.append(True)
             rivals.append(
@@ -679,7 +680,7 @@ async def test_concurrent_pushes_tagged_on_one_millisecond_keep_their_own_files(
     assert stored_bytes(rival_save.full_path) == b"rival"
 
 
-def _race_store_parts(monkeypatch, rival) -> None:
+def _race_store_parts(monkeypatch: pytest.MonkeyPatch, rival) -> None:
     """Run `rival` while the push writes its files, before the commit's lock."""
     store_parts = write_module._store_parts
     raced: list[bool] = []
@@ -696,13 +697,13 @@ def _race_store_parts(monkeypatch, rival) -> None:
 
 
 async def test_a_parent_pruned_while_the_push_writes_is_not_visible(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     channel_id = first.snapshot.channel_id
     assert channel_id is not None
 
-    async def move_on_and_prune():
+    async def move_on_and_prune() -> None:
         await push_save(admin_user, rom, hashed_file, first, b"race")
         db_snapshot_handler.prune_channel(channel_id, keep=0)
 
@@ -716,13 +717,13 @@ async def test_a_parent_pruned_while_the_push_writes_is_not_visible(
 
 
 async def test_content_pruned_while_the_push_writes_is_missing(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     channel_id = first.snapshot.channel_id
     assert channel_id is not None
 
-    async def move_on_and_prune():
+    async def move_on_and_prune() -> None:
         await push_save(admin_user, rom, hashed_file, first, b"race")
         db_snapshot_handler.prune_channel(channel_id, keep=0)
 
@@ -744,13 +745,17 @@ async def test_content_pruned_while_the_push_writes_is_missing(
 
 
 async def test_a_channel_unshared_while_the_push_writes_is_not_visible(
-    admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User,
+    editor_user: User,
+    rom: Rom,
+    hashed_file: RomFile,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     with sync_session.begin() as session:
         session.get_one(Channel, first.snapshot.channel_id).is_public = True
 
-    async def unshare():
+    async def unshare() -> None:
         with sync_session.begin() as session:
             session.get_one(Channel, first.snapshot.channel_id).is_public = False
 
@@ -765,7 +770,7 @@ async def test_a_channel_unshared_while_the_push_writes_is_not_visible(
 
 async def test_a_pushed_row_is_filed_under_its_channel(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     result = await first_push(admin_user, rom, hashed_file)
 
     with sync_session() as session:
@@ -777,7 +782,7 @@ async def test_a_pushed_row_is_filed_under_its_channel(
 
 async def test_a_legacy_row_with_the_same_bytes_is_never_adopted(
     admin_user: User, rom: Rom, hashed_file: RomFile, save: Save
-):
+) -> None:
     with sync_session.begin() as session:
         session.get_one(Save, save.id).content_hash = md5(SRAM)
 
@@ -803,7 +808,7 @@ async def test_a_legacy_row_with_the_same_bytes_is_never_adopted(
 
 async def test_a_neutral_identity_hash_leaves_out_the_clock(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     reload_zipfile()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
@@ -836,7 +841,7 @@ async def test_a_neutral_identity_hash_leaves_out_the_clock(
 
 async def test_a_screenshot_for_stored_content_attaches_only_where_none_exists(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     def repeat(shot: bytes) -> SnapshotWrite:
@@ -897,7 +902,7 @@ def neutral_unit(
 
 async def test_a_native_clock_only_change_is_no_new_snapshot(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     names = ("game.srm", "game.rtc")
     archive, entry = neutral_unit(SRAM, b"tick", names, SaveFormat.NATIVE)
     first = await push_unit(admin_user, rom, hashed_file, archive, entry, None)
@@ -958,7 +963,7 @@ async def test_a_clock_only_change_is_no_new_snapshot(
     sram: bytes,
     states: dict[str, dict[str, str]] | None,
     outcome: Outcome,
-):
+) -> None:
     first_archive, first_entry = neutral_unit(SRAM, b"tick")
     first = await push_unit(
         admin_user, rom, hashed_file, first_archive, first_entry, None
@@ -990,7 +995,7 @@ async def test_a_clock_only_change_is_no_new_snapshot(
 )
 async def test_a_pokemon_save_is_new_only_when_more_than_scratch_ram_changed(
     admin_user: User, offset: int, outcome: Outcome
-):
+) -> None:
     sigil = pytest.importorskip("sigil")
     rom, rom_file = pokemon_red(sigil.FEATURE_GB_SCRATCH_GEN1)
     saved, changed = red_ram(), red_ram({offset: 0x5A})
@@ -1022,7 +1027,7 @@ async def test_a_pokemon_save_is_new_only_when_more_than_scratch_ram_changed(
 
 async def test_the_same_save_in_another_form_makes_a_new_current(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first_archive, first_entry = neutral_unit(SRAM, b"tick")
     first = await push_unit(
         admin_user, rom, hashed_file, first_archive, first_entry, None
@@ -1048,7 +1053,7 @@ async def test_the_same_save_in_another_form_makes_a_new_current(
 
 async def test_checking_for_a_clock_only_change_leaves_an_upload_readable(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first_archive, first_entry = neutral_unit(SRAM, b"tick")
     first = await push_unit(
         admin_user, rom, hashed_file, first_archive, first_entry, None
@@ -1075,7 +1080,7 @@ async def test_checking_for_a_clock_only_change_leaves_an_upload_readable(
 
 async def test_a_native_save_whose_bytes_change_is_a_new_snapshot(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
 
     result = await write_snapshot(
@@ -1094,8 +1099,8 @@ async def test_a_native_save_whose_bytes_change_is_a_new_snapshot(
 
 
 async def test_a_repeat_whose_current_moves_before_commit_is_planned_again(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     planned = write_module._plan
     moved: list[WriteResult] = []
@@ -1129,7 +1134,7 @@ async def test_a_repeat_whose_current_moves_before_commit_is_planned_again(
 
 async def test_a_screenshot_part_is_linked_to_its_row(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     result = await write_snapshot(
         push(
             admin_user,

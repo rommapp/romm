@@ -47,33 +47,33 @@ NARROWING_FIELDS = [
 
 
 class TestHasFilters:
-    def test_nothing_selected_is_not_filtered(self):
+    def test_nothing_selected_is_not_filtered(self) -> None:
         assert RomFilterParams().has_filters() is False
 
     @pytest.mark.parametrize("field", NARROWING_FIELDS)
-    def test_every_narrowing_field_is_counted(self, field: str):
+    def test_every_narrowing_field_is_counted(self, field: str) -> None:
         params = RomFilterParams(
             **{field: _sample_for(RomFilterParams.model_fields[field].annotation)}
         )
 
         assert params.has_filters() is True
 
-    def test_a_false_flag_is_still_a_filter(self):
+    def test_a_false_flag_is_still_a_filter(self) -> None:
         # `matched=False` selects the unmatched roms; it is not "unset".
         assert RomFilterParams(matched=False).has_filters() is True
 
-    def test_an_empty_list_is_not_a_filter(self):
+    def test_an_empty_list_is_not_a_filter(self) -> None:
         assert RomFilterParams(genres=[]).has_filters() is False
 
-    def test_a_logic_operator_alone_is_not_a_filter(self):
+    def test_a_logic_operator_alone_is_not_a_filter(self) -> None:
         assert RomFilterParams(genres_logic="all").has_filters() is False
         assert RomFilterParams(platforms_logic="none").has_filters() is False
 
-    def test_grouping_is_not_a_filter(self):
+    def test_grouping_is_not_a_filter(self) -> None:
         # Grouping collapses matching rows; it does not change which ones match.
         assert RomFilterParams(group_by_meta_id=True).has_filters() is False
 
-    def test_scope_does_not_count_as_a_filter(self):
+    def test_scope_does_not_count_as_a_filter(self) -> None:
         params = RomFilterParams(platform_ids=[1])
 
         assert params.has_scope() is True
@@ -81,7 +81,7 @@ class TestHasFilters:
 
 
 class TestScopeOnly:
-    def test_it_keeps_the_scope_and_drops_the_filters(self):
+    def test_it_keeps_the_scope_and_drops_the_filters(self) -> None:
         params = RomFilterParams(
             platform_ids=[1],
             search_term="mario",
@@ -96,7 +96,7 @@ class TestScopeOnly:
         assert scoped.genres is None
         assert scoped.matched is None
 
-    def test_it_keeps_platform_exclusion(self):
+    def test_it_keeps_platform_exclusion(self) -> None:
         params = RomFilterParams(platform_ids=[1], platforms_logic="none")
 
         assert params.scope_only().platforms_logic == "none"
@@ -116,7 +116,9 @@ class TestHasOnlyPlatformScope:
             (RomFilterParams(platform_ids=[1], platforms_logic="none"), False),
         ],
     )
-    def test_only_platforms_count(self, params: RomFilterParams, expected: bool):
+    def test_only_platforms_count(
+        self, params: RomFilterParams, expected: bool
+    ) -> None:
         assert params.has_only_platform_scope() is expected
 
 
@@ -128,23 +130,23 @@ def _criteria(stored: dict[str, Any]) -> RomFilterParams:
 
 
 class TestFromStoredCriteria:
-    def test_it_reads_the_legacy_single_value_keys(self):
+    def test_it_reads_the_legacy_single_value_keys(self) -> None:
         criteria = _criteria({"selected_genre": "Shooter", "platform_id": 7})
 
         assert criteria.genres == ["Shooter"]
         assert criteria.platform_ids == [7]
 
-    def test_current_keys_win_over_the_legacy_ones(self):
+    def test_current_keys_win_over_the_legacy_ones(self) -> None:
         criteria = _criteria({"genres": ["RPG"], "selected_genre": "Shooter"})
 
         assert criteria.genres == ["RPG"]
 
-    def test_it_ignores_keys_that_are_not_filters(self):
+    def test_it_ignores_keys_that_are_not_filters(self) -> None:
         criteria = _criteria({"order_by": "name", "matched": True})
 
         assert criteria.matched is True
 
-    def test_it_drops_a_nested_smart_collection(self):
+    def test_it_drops_a_nested_smart_collection(self) -> None:
         criteria = _criteria({"smart_collection_id": 42, "matched": True})
 
         assert criteria.smart_collection_id is None
@@ -172,7 +174,7 @@ class TestFromStoredCriteria:
     )
     def test_an_unusable_value_is_rejected_rather_than_raised(
         self, unusable: dict[str, Any]
-    ):
+    ) -> None:
         assert (
             RomFilterParams.from_stored_criteria({"genres": ["RPG"], **unusable})
             is None
@@ -181,12 +183,12 @@ class TestFromStoredCriteria:
     @pytest.mark.parametrize("not_an_object", [[1], "genres", 5, None])
     def test_criteria_that_are_not_an_object_are_rejected_rather_than_raised(
         self, not_an_object: object
-    ):
+    ) -> None:
         assert RomFilterParams.from_stored_criteria(not_an_object) is None
 
 
 class TestRegistryColumns:
-    def test_every_filter_matches_against_the_facets_mirror(self):
+    def test_every_filter_matches_against_the_facets_mirror(self) -> None:
         """Filters must not read `roms` or the `roms_metadata` view over it.
 
         Both carry the raw provider-metadata blobs inline, so matching against

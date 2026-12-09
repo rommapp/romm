@@ -11,6 +11,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import asyncssh
 import pytest
 from anyio import Path as AnyioPath
+from pytest_mock import MockerFixture, MockType
 from tests._zipfile_shim import reload_zipfile
 
 from handler.filesystem.assets_handler import hash_save_file
@@ -19,13 +20,13 @@ from handler.sync.ssh_handler import SSHSyncHandler, get_ssh_sync_handler
 
 
 class _FakeSFTP:
-    def __init__(self, source: Path):
+    def __init__(self, source: Path) -> None:
         self._source = source
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> "_FakeSFTP":
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: Any) -> bool:
         return False
 
     async def get(self, remote_path: str, local_path: str) -> None:
@@ -44,7 +45,7 @@ class TestDownloadSave:
     @pytest.mark.asyncio
     async def test_a_zipped_save_is_hashed_like_the_server_save(
         self, tmp_path: Path, remote_zip: Path
-    ):
+    ) -> None:
         remote_bytes = await AnyioPath(remote_zip).read_bytes()
         conn = MagicMock()
         conn.start_sftp_client.return_value = _FakeSFTP(remote_zip)
@@ -90,7 +91,7 @@ def handler(keys_dir: Path) -> SSHSyncHandler:
 
 
 @pytest.fixture
-def ssh_connect(mocker):
+def ssh_connect(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(asyncssh, "connect", AsyncMock(return_value=MagicMock()))
 
 
@@ -101,14 +102,14 @@ def _connect_kwargs(ssh_connect: AsyncMock) -> Mapping[str, Any]:
 
 
 class TestInit:
-    def test_creates_the_keys_directory(self, keys_dir: Path):
+    def test_creates_the_keys_directory(self, keys_dir: Path) -> None:
         SSHSyncHandler()
 
         assert keys_dir.is_dir()
 
     def test_an_unwritable_keys_directory_is_a_clear_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         blocker = tmp_path / "not_a_dir"
         blocker.write_text("")
         monkeypatch.setattr(ssh_handler, "SYNC_SSH_KEYS_PATH", str(blocker / "keys"))
@@ -119,8 +120,12 @@ class TestInit:
 
 class TestConnect:
     async def test_uses_the_key_named_after_the_device(
-        self, handler: SSHSyncHandler, keys_dir: Path, known_hosts: Path, ssh_connect
-    ):
+        self,
+        handler: SSHSyncHandler,
+        keys_dir: Path,
+        known_hosts: Path,
+        ssh_connect: MockType,
+    ) -> None:
         (keys_dir / "deck-1.pem").write_text("key")
 
         await handler.connect(
@@ -140,8 +145,12 @@ class TestConnect:
         assert isinstance(call.kwargs["known_hosts"], asyncssh.SSHKnownHosts)
 
     async def test_a_key_path_in_the_config_is_ignored(
-        self, handler: SSHSyncHandler, keys_dir: Path, known_hosts: Path, ssh_connect
-    ):
+        self,
+        handler: SSHSyncHandler,
+        keys_dir: Path,
+        known_hosts: Path,
+        ssh_connect: MockType,
+    ) -> None:
         (keys_dir / "deck-1.pem").write_text("key")
         (keys_dir / "someone-elses-deck.pem").write_text("key")
 
@@ -160,8 +169,12 @@ class TestConnect:
         assert kwargs["client_keys"] == [str(keys_dir / "deck-1.pem")]
 
     async def test_a_key_path_in_the_config_is_not_a_way_in(
-        self, handler: SSHSyncHandler, keys_dir: Path, known_hosts: Path, ssh_connect
-    ):
+        self,
+        handler: SSHSyncHandler,
+        keys_dir: Path,
+        known_hosts: Path,
+        ssh_connect: MockType,
+    ) -> None:
         (keys_dir / "someone-elses-deck.pem").write_text("key")
 
         with pytest.raises(ValueError, match="No SSH authentication method"):
@@ -181,9 +194,9 @@ class TestConnect:
         handler: SSHSyncHandler,
         keys_dir: Path,
         known_hosts: Path,
-        ssh_connect,
+        ssh_connect: MockType,
         device_id: str,
-    ):
+    ) -> None:
         (keys_dir / "deck-1.pem").write_text("key")
         (keys_dir / "sub").mkdir()
         (keys_dir / "sub" / "deck-1.pem").write_text("key")
@@ -193,8 +206,8 @@ class TestConnect:
             await handler.connect({"ssh_host": "deck.local"}, device_id=device_id)
 
     async def test_falls_back_to_a_password_without_a_key(
-        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect
-    ):
+        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect: MockType
+    ) -> None:
         await handler.connect(
             {"ssh_host": "deck.local", "ssh_password": "hunter2"}, device_id="deck-1"
         )
@@ -204,8 +217,8 @@ class TestConnect:
         assert "client_keys" not in kwargs
 
     async def test_refuses_without_any_credentials(
-        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect
-    ):
+        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect: MockType
+    ) -> None:
         with pytest.raises(ValueError, match="No SSH authentication method"):
             await handler.connect({"ssh_host": "deck.local"}, device_id="deck-1")
 
@@ -216,8 +229,8 @@ class TestConnect:
         handler: SSHSyncHandler,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        ssh_connect,
-    ):
+        ssh_connect: MockType,
+    ) -> None:
         monkeypatch.setattr(
             ssh_handler, "SYNC_SSH_KNOWN_HOSTS_PATH", str(tmp_path / "missing")
         )
@@ -235,8 +248,13 @@ class TestConnect:
         [("192.168.1.20", 22), ("odin.local", 2222)],
     )
     async def test_connects_to_a_host_in_known_hosts(
-        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect, host, port
-    ):
+        self,
+        handler: SSHSyncHandler,
+        known_hosts: Path,
+        ssh_connect: MockType,
+        host: str,
+        port: int,
+    ) -> None:
         await handler.connect(
             {"ssh_host": host, "ssh_port": port, "ssh_password": "hunter2"},
             device_id="deck-1",
@@ -256,8 +274,13 @@ class TestConnect:
         ],
     )
     async def test_refuses_a_host_missing_from_known_hosts(
-        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect, host, port
-    ):
+        self,
+        handler: SSHSyncHandler,
+        known_hosts: Path,
+        ssh_connect: MockType,
+        host: str,
+        port: int,
+    ) -> None:
         with pytest.raises(ValueError, match="not in"):
             await handler.connect(
                 {"ssh_host": host, "ssh_port": port, "ssh_password": "hunter2"},
@@ -272,8 +295,8 @@ class TestConnect:
         return known_hosts
 
     async def test_a_revoked_key_does_not_admit_the_host(
-        self, handler: SSHSyncHandler, revoked_known_hosts: Path, ssh_connect
-    ):
+        self, handler: SSHSyncHandler, revoked_known_hosts: Path, ssh_connect: MockType
+    ) -> None:
         with pytest.raises(ValueError, match="not in"):
             await handler.connect(
                 {"ssh_host": "deck.local", "ssh_password": "hunter2"},
@@ -358,7 +381,7 @@ def _file(size: int, mtime: int) -> asyncssh.SFTPAttrs:
 class TestListRemoteSaves:
     async def test_lists_regular_files_with_their_platform(
         self, handler: SSHSyncHandler
-    ):
+    ) -> None:
         sftp = _ListingSFTP(
             {
                 "/saves/gba": {
@@ -380,7 +403,7 @@ class TestListRemoteSaves:
         assert save.file_size == 512
         assert save.mtime == datetime.fromtimestamp(1_700_000_000, tz=timezone.utc)
 
-    async def test_filters_by_extension(self, handler: SSHSyncHandler):
+    async def test_filters_by_extension(self, handler: SSHSyncHandler) -> None:
         sftp = _ListingSFTP(
             {"/saves/snes": {"mario.srm": _file(1, 1), "mario.png": _file(1, 1)}}
         )
@@ -394,7 +417,7 @@ class TestListRemoteSaves:
 
     async def test_a_missing_directory_skips_only_that_platform(
         self, handler: SSHSyncHandler
-    ):
+    ) -> None:
         sftp = _ListingSFTP({"/saves/gba": {"zelda.srm": _file(1, 1)}})
 
         saves = await handler.list_remote_saves(
@@ -407,7 +430,9 @@ class TestListRemoteSaves:
 
         assert [save.platform_slug for save in saves] == ["gba"]
 
-    async def test_a_file_that_cannot_be_read_is_skipped(self, handler: SSHSyncHandler):
+    async def test_a_file_that_cannot_be_read_is_skipped(
+        self, handler: SSHSyncHandler
+    ) -> None:
         sftp = _ListingSFTP(
             {
                 "/saves/gba": {
@@ -425,7 +450,9 @@ class TestListRemoteSaves:
 
 
 class TestUploadSave:
-    async def test_creates_the_directory_and_uploads(self, handler: SSHSyncHandler):
+    async def test_creates_the_directory_and_uploads(
+        self, handler: SSHSyncHandler
+    ) -> None:
         sftp = _ListingSFTP({})
 
         await handler.upload_save(_conn(sftp), "/tmp/local.srm", "/saves/gba/a.srm")
@@ -435,7 +462,7 @@ class TestUploadSave:
 
     async def test_an_existing_directory_does_not_stop_the_upload(
         self, handler: SSHSyncHandler
-    ):
+    ) -> None:
         sftp = _ListingSFTP({})
         sftp.mkdir_error = asyncssh.SFTPFailure("already exists")
 
@@ -444,7 +471,7 @@ class TestUploadSave:
         assert sftp.puts == [("/tmp/local.srm", "/saves/gba/a.srm")]
 
 
-def test_the_handler_is_created_once(keys_dir: Path):
+def test_the_handler_is_created_once(keys_dir: Path) -> None:
     get_ssh_sync_handler.cache_clear()
     try:
         assert get_ssh_sync_handler() is get_ssh_sync_handler()

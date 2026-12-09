@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pytest_mock import MockerFixture
 
 from adapters.services.rom_converto import RomConvertoInfo, rom_converto_service
 from adapters.services.sigil import SigilExtractionResult
@@ -18,7 +19,7 @@ from models.rom import Rom, RomFile, RomIdentity, SaveTargetLayout
 from utils import switch
 
 
-def _info(**overrides) -> RomConvertoInfo:
+def _info(**overrides: Any) -> RomConvertoInfo:
     defaults: dict[str, Any] = {
         "title_id": "SCUS-94163",
         "title_version": None,
@@ -43,7 +44,9 @@ def psx_rom() -> Rom:
     )
 
 
-def _patch_service(mocker, read_infos=None, enabled: bool = True, scan_metadata=True):
+def _patch_service(
+    mocker: MockerFixture, read_infos=None, enabled: bool = True, scan_metadata=True
+) -> None:
     mocker.patch.object(
         rom_converto_service, "is_enabled", mocker.AsyncMock(return_value=enabled)
     )
@@ -57,7 +60,9 @@ def _patch_service(mocker, read_infos=None, enabled: bool = True, scan_metadata=
 
 class TestReadConvertoInfos:
     @pytest.mark.asyncio
-    async def test_fills_title_id_and_version(self, handler, mocker):
+    async def test_fills_title_id_and_version(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         rom_file = RomFile(file_name="game.chd", file_path="psx/roms")
         path = Path("/romm/library/psx/roms/game.chd")
         read_infos = mocker.AsyncMock(return_value={path: _info(title_version=65536)})
@@ -69,7 +74,9 @@ class TestReadConvertoInfos:
         assert rom_file.title_version == 65536
 
     @pytest.mark.asyncio
-    async def test_unrecognized_stored_row_is_marked_read(self, handler, mocker):
+    async def test_unrecognized_stored_row_is_marked_read(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         rom_file = RomFile(id=7, file_name="game.chd", file_path="psx/roms")
         path = Path("/romm/library/psx/roms/game.chd")
         _patch_service(mocker, mocker.AsyncMock(return_value={path: None}))
@@ -80,7 +87,9 @@ class TestReadConvertoInfos:
         assert rom_file.title_id is None
 
     @pytest.mark.asyncio
-    async def test_unrecognized_new_row_is_left_unmarked(self, handler, mocker):
+    async def test_unrecognized_new_row_is_left_unmarked(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         rom_file = RomFile(file_name="game.chd", file_path="psx/roms")
         path = Path("/romm/library/psx/roms/game.chd")
         _patch_service(mocker, mocker.AsyncMock(return_value={path: None}))
@@ -90,7 +99,9 @@ class TestReadConvertoInfos:
         assert rom_file.converto_read_at is None
 
     @pytest.mark.asyncio
-    async def test_no_sources_skip_the_subprocess(self, handler, mocker):
+    async def test_no_sources_skip_the_subprocess(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         read_infos = mocker.AsyncMock()
         _patch_service(mocker, read_infos)
 
@@ -99,7 +110,9 @@ class TestReadConvertoInfos:
         read_infos.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_reads_from_the_firmware_dir(self, handler, mocker, tmp_path):
+    async def test_reads_from_the_firmware_dir(
+        self, handler: FSRomsHandler, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         rom_file = RomFile(file_name="game.chd", file_path="psx/roms")
         path = Path("/romm/library/psx/roms/game.chd")
         read_infos = mocker.AsyncMock(return_value={})
@@ -110,7 +123,9 @@ class TestReadConvertoInfos:
         read_infos.assert_awaited_once_with([path], firmware_dir=tmp_path)
 
     @pytest.mark.asyncio
-    async def test_idless_info_still_sets_version(self, handler, mocker):
+    async def test_idless_info_still_sets_version(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         unknown = RomFile(
             file_name="a.chd",
             file_path="psx/roms",
@@ -136,7 +151,9 @@ class TestReadConvertoInfos:
         assert (idless.title_id, idless.title_version) == (None, 3)
 
     @pytest.mark.asyncio
-    async def test_marks_only_recognized_files(self, handler, mocker):
+    async def test_marks_only_recognized_files(
+        self, handler: FSRomsHandler, mocker: MockerFixture
+    ) -> None:
         recognized = RomFile(file_name="game.chd", file_path="psx/roms")
         unrecognized = RomFile(file_name="missing.chd", file_path="psx/roms")
         recognized_path = Path("/lib/game.chd")
@@ -158,7 +175,7 @@ class TestGetRomFilesWithConverto:
     """rom-converto reads each rom's ids in one batch; sigil fills what it left unset."""
 
     @pytest.fixture
-    def scan_env(self, tmp_path, mocker):
+    def scan_env(self, tmp_path: Path, mocker: MockerFixture) -> SimpleNamespace:
         config = Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=[],
@@ -199,7 +216,7 @@ class TestGetRomFilesWithConverto:
         return SimpleNamespace(handler=handler, rom=rom, rom_dir=rom_dir)
 
     @pytest.fixture
-    def sigil_reads(self, mocker):
+    def sigil_reads(self, mocker: MockerFixture):
         """Sigil identifies every file as SLUS-00001 with its own save target."""
         return mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
@@ -214,8 +231,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_converto_id_wins_and_sigil_keeps_the_save_target(
-        self, scan_env, sigil_reads, mocker
-    ):
+        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+    ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         disc2 = scan_env.rom_dir / "Game (Disc 2).iso"
         read_infos = mocker.AsyncMock(
@@ -244,8 +261,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_reads_from_the_rom_platform_firmware_dir(
-        self, scan_env, sigil_reads, mocker
-    ):
+        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+    ) -> None:
         read_infos = mocker.AsyncMock(return_value={})
         mocker.patch.object(rom_converto_service, "read_infos", read_infos)
         scan_env.rom.platform = Platform(
@@ -260,8 +277,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_sigil_reads_every_disc_converto_does_not_recognize(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             rom_converto_service, "read_infos", mocker.AsyncMock(return_value={})
         )
@@ -312,8 +329,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_converto_id_wins_and_sigil_still_stores_the_serial(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         mocker.patch.object(
             rom_converto_service,
@@ -346,8 +363,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_a_stored_sigil_id_yields_to_a_fresh_extraction(
-        self, scan_env, sigil_reads, mocker
-    ):
+        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             rom_converto_service, "read_infos", mocker.AsyncMock(return_value={})
         )
@@ -366,7 +383,9 @@ class TestGetRomFilesWithConverto:
         assert rescan.identity.title_id == "SLUS-00001"
 
     @pytest.mark.asyncio
-    async def test_converto_identity_when_sigil_reads_nothing(self, scan_env, mocker):
+    async def test_converto_identity_when_sigil_reads_nothing(
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(return_value=None),
@@ -387,8 +406,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_stored_identity_survives_matching_converto_id(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         stored = RomIdentity(
             title_id="SLUS-00001",
             save_target="stored-target",
@@ -415,7 +434,9 @@ class TestGetRomFilesWithConverto:
         assert parsed.identity == stored
 
     @pytest.mark.asyncio
-    async def test_title_ids_land_on_new_file_rows(self, scan_env, mocker):
+    async def test_title_ids_land_on_new_file_rows(
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         mocker.patch.object(
             rom_converto_service,
@@ -437,8 +458,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_converto_identity_is_the_first_disc_whatever_the_listing(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(return_value=None),
@@ -470,8 +491,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_stored_ids_give_no_identity_when_extraction_is_skipped(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(return_value=None),
@@ -498,8 +519,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_title_ids_still_land_when_extraction_is_skipped(
-        self, scan_env, mocker
-    ):
+        self, scan_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         mocker.patch.object(
             rom_converto_service,
@@ -518,7 +539,9 @@ class TestGetRomFilesWithConverto:
         assert parsed.identity == RomIdentity()
 
     @pytest.mark.asyncio
-    async def test_unchanged_rows_are_not_reread(self, scan_env, sigil_reads, mocker):
+    async def test_unchanged_rows_are_not_reread(
+        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+    ) -> None:
         discs = [scan_env.rom_dir / f"Game (Disc {n}).iso" for n in (1, 2)]
         read_infos = mocker.AsyncMock(return_value={disc: _info() for disc in discs})
         mocker.patch.object(rom_converto_service, "read_infos", read_infos)
@@ -540,8 +563,8 @@ class TestGetRomFilesWithConverto:
 
     @pytest.mark.asyncio
     async def test_unchanged_rows_rom_converto_never_read_are_backfilled(
-        self, scan_env, sigil_reads, mocker
-    ):
+        self, scan_env: SimpleNamespace, sigil_reads, mocker: MockerFixture
+    ) -> None:
         disc1 = scan_env.rom_dir / "Game (Disc 1).iso"
         read_infos = mocker.AsyncMock(return_value={})
         mocker.patch.object(rom_converto_service, "read_infos", read_infos)
@@ -572,7 +595,7 @@ class TestSigilIdentityOfAFlatFile:
     """What sigil reads off a lone file: N64's whole-ROM identity, a playlist's discs."""
 
     @pytest.fixture
-    def flat_env(self, tmp_path, mocker):
+    def flat_env(self, tmp_path: Path, mocker: MockerFixture) -> SimpleNamespace:
         config = Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=[],
@@ -609,7 +632,9 @@ class TestSigilIdentityOfAFlatFile:
         return SimpleNamespace(handler=handler, flat_rom=flat_rom)
 
     @pytest.mark.asyncio
-    async def test_an_n64_rom_is_read_once_while_unchanged(self, flat_env, mocker):
+    async def test_an_n64_rom_is_read_once_while_unchanged(
+        self, flat_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         extract_title_id = mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(
@@ -642,7 +667,9 @@ class TestSigilIdentityOfAFlatFile:
         assert rescan.identity.title_id is None
 
     @pytest.mark.asyncio
-    async def test_a_playlist_stores_every_discs_title_id(self, flat_env, mocker):
+    async def test_a_playlist_stores_every_discs_title_id(
+        self, flat_env: SimpleNamespace, mocker: MockerFixture
+    ) -> None:
         mocker.patch(
             "adapters.services.sigil.SigilService.extract_title_id",
             mocker.AsyncMock(
@@ -671,14 +698,20 @@ class TestSigilIdentityOfAFlatFile:
     ],
 )
 async def test_converto_active_for_supported_platform(
-    handler, psx_rom, mocker, service_state: dict[str, bool], expected: bool
-):
+    handler: FSRomsHandler,
+    psx_rom: Rom,
+    mocker: MockerFixture,
+    service_state: dict[str, bool],
+    expected: bool,
+) -> None:
     _patch_service(mocker, **service_state)
 
     assert await handler.converto_active(psx_rom.platform_slug) is expected
 
 
-async def test_converto_active_false_for_unsupported_platform(handler, mocker):
+async def test_converto_active_false_for_unsupported_platform(
+    handler: FSRomsHandler, mocker: MockerFixture
+) -> None:
     _patch_service(mocker)
 
     assert await handler.converto_active("n64") is False
@@ -702,12 +735,12 @@ def _fs_rom(
     return fs_rom
 
 
-def _rom_file(name: str, **kwargs) -> RomFile:
+def _rom_file(name: str, **kwargs: Any) -> RomFile:
     return RomFile(file_name=name, file_path="psx/roms", file_size_bytes=1, **kwargs)
 
 
 @pytest.fixture
-def patched_scan_env(mocker):
+def patched_scan_env(mocker: MockerFixture) -> None:
     mocker.patch(
         "handler.scan_handler.db_rom_handler.add_rom", side_effect=lambda rom: rom
     )
@@ -723,7 +756,9 @@ def patched_scan_env(mocker):
 
 class TestScanRomTitleId:
     @pytest.mark.asyncio
-    async def test_title_id_flows_from_identity(self, patched_scan_env, psx_rom):
+    async def test_title_id_flows_from_identity(
+        self, patched_scan_env: None, psx_rom: Rom
+    ) -> None:
         # get_rom_files resolves the rom-level identity from converto/sigil;
         # scan_rom trusts what fs_rom carries.
         scanned = await scan_rom(
@@ -743,8 +778,8 @@ class TestScanRomTitleId:
 
     @pytest.mark.asyncio
     async def test_title_id_carried_forward_without_files(
-        self, patched_scan_env, psx_rom
-    ):
+        self, patched_scan_env: None, psx_rom: Rom
+    ) -> None:
         psx_rom.title_id = "SCUS-94163"
         scanned = await scan_rom(
             scan_type=ScanType.QUICK,
@@ -759,8 +794,8 @@ class TestScanRomTitleId:
 
     @pytest.mark.asyncio
     async def test_title_id_preserved_when_files_yield_none(
-        self, patched_scan_env, psx_rom
-    ):
+        self, patched_scan_env: None, psx_rom: Rom
+    ) -> None:
         # Files are present but extraction finds no title id on any of them;
         # the re-scan must keep the value already stored on the rom.
         psx_rom.title_id = "SCUS-94163"
@@ -778,7 +813,9 @@ class TestScanRomTitleId:
         assert scanned.title_id == "SCUS-94163"
 
     @pytest.mark.asyncio
-    async def test_title_id_updated_with_new_value(self, patched_scan_env, psx_rom):
+    async def test_title_id_updated_with_new_value(
+        self, patched_scan_env: None, psx_rom: Rom
+    ) -> None:
         # A new truthy title id from the re-scan must overwrite the stored one.
         psx_rom.title_id = "OLD-ID"
         scanned = await scan_rom(
@@ -800,10 +837,10 @@ class TestScanRomTitleId:
 class TestRomLevelIdentity:
     """A sigil extraction (already holding rom-converto's id) wins; else a file's bare id."""
 
-    def test_no_files_returns_empty_identity(self):
+    def test_no_files_returns_empty_identity(self) -> None:
         assert _rom_level_identity("psx", [], [], RomIdentity()) == RomIdentity()
 
-    def test_converto_only_ids_use_first_found(self):
+    def test_converto_only_ids_use_first_found(self) -> None:
         files = [
             _rom_file("disc1.chd", title_id=None),
             _rom_file("disc2.chd", title_id="SCUS-94163"),
@@ -813,7 +850,9 @@ class TestRomLevelIdentity:
         assert identity.title_id == "SCUS-94163"
         assert identity.save_target is None
 
-    def test_non_switch_first_file_id_wins_even_if_later_looks_like_base_id(self):
+    def test_non_switch_first_file_id_wins_even_if_later_looks_like_base_id(
+        self,
+    ) -> None:
         # These ids are shaped like Switch update/base ids, but the platform
         # is not Switch, so the base-id preference must not kick in.
         files = [
@@ -825,7 +864,7 @@ class TestRomLevelIdentity:
 
     def test_non_switch_first_extraction_wins_even_if_later_looks_like_base_id(
         self,
-    ):
+    ) -> None:
         extractions = [
             SigilExtractionResult("SLUS-21000", "BASLUS-21000", "folder-prefix"),
             SigilExtractionResult("SLUS-20000", "BASLUS-20000", "folder-prefix"),
@@ -836,7 +875,7 @@ class TestRomLevelIdentity:
 
         assert identity.title_id == "SLUS-21000"
 
-    def test_switch_picks_base_id_when_present_among_converto_ids(self):
+    def test_switch_picks_base_id_when_present_among_converto_ids(self) -> None:
         files = [
             _rom_file("update.nsp", title_id="0100ABCD12340800"),
             _rom_file("base.nsp", title_id="0100ABCD12340000"),
@@ -847,7 +886,7 @@ class TestRomLevelIdentity:
         assert identity.save_target == "0100ABCD12340000"
         assert identity.save_target_layout == SaveTargetLayout.FOLDER_EXACT
 
-    def test_switch_base_id_keeps_the_stored_save_target(self):
+    def test_switch_base_id_keeps_the_stored_save_target(self) -> None:
         stored = RomIdentity(
             title_id="0100ABCD12340000",
             save_target="stored-target",
@@ -856,7 +895,7 @@ class TestRomLevelIdentity:
         files = [_rom_file("base.nsp", title_id="0100ABCD12340000")]
         assert _rom_level_identity("switch", [], files, stored) == stored
 
-    def test_switch_derives_base_id_when_only_update_id_present(self):
+    def test_switch_derives_base_id_when_only_update_id_present(self) -> None:
         files = [_rom_file("update.nsp", title_id="0100ABCD12340800")]
         identity = _rom_level_identity("switch", [], files, RomIdentity())
 
@@ -893,13 +932,13 @@ class TestRomLevelIdentity:
     )
     def test_converto_fallback_against_the_stored_identity(
         self, stored: RomIdentity, expected: RomIdentity
-    ):
+    ) -> None:
         # sigil read nothing this pass, e.g. a transient read error.
         files = [_rom_file("game.chd", title_id="SCUS-94163")]
 
         assert _rom_level_identity("psx", [], files, stored) == expected
 
-    def test_extraction_wins_over_file_ids(self):
+    def test_extraction_wins_over_file_ids(self) -> None:
         files = [_rom_file("game.chd", title_id="CONVERTO-ID")]
         extraction = SigilExtractionResult(
             title_id="SIGIL-ID", save_target="SIGIL-TARGET", usage="file-prefix"

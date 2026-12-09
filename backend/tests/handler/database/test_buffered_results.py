@@ -120,7 +120,7 @@ def _iterated_results(tree: ast.AST) -> list[int]:
     return lines
 
 
-def test_query_results_are_not_left_for_the_gc():
+def test_query_results_are_not_left_for_the_gc() -> None:
     # An iterated Result sits in a cycle the GC frees on another thread, segfaulting
     # mariadb. Closing it only helps ORM results; `.all()`/`.partitions()` make none.
     offenders = []

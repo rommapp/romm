@@ -17,7 +17,7 @@ MD_BYTES = b"# Manual\n\nSome **markdown** content.\n"
 
 
 @pytest.fixture
-def manual_fs_resources(tmp_path: Path, mocker: MockerFixture):
+def manual_fs_resources(tmp_path: Path, mocker: MockerFixture) -> Path:
     """Mock fs_resource_handler so /manuals (resources path) writes to tmp_path."""
     resources_dir = tmp_path / "resources"
     resources_dir.mkdir()
@@ -51,7 +51,7 @@ def test_upload_manual_to_resources_success(
     access_token: str,
     rom: Rom,
     manual_fs_resources: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals",
         headers={**bearer(access_token), "x-upload-filename": "manual.pdf"},
@@ -73,7 +73,7 @@ def test_upload_markdown_manual_to_resources_preserves_extension(
     access_token: str,
     rom: Rom,
     manual_fs_resources: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals",
         headers={**bearer(access_token), "x-upload-filename": "README.md"},
@@ -94,7 +94,7 @@ def test_upload_manual_to_resources_rejects_unsupported_extension(
     access_token: str,
     rom: Rom,
     manual_fs_resources: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals",
         headers={**bearer(access_token), "x-upload-filename": "manual.exe"},
@@ -112,7 +112,7 @@ def test_upload_manual_to_resources_drops_stale_other_extension(
     access_token: str,
     rom: Rom,
     manual_fs_resources: Path,
-):
+) -> None:
     # A prior PDF manual exists; uploading a Markdown one should remove it so
     # the single primary manual stays unambiguous.
     (manual_fs_resources / f"{rom.id}.pdf").write_bytes(PDF_BYTES)
@@ -134,7 +134,7 @@ def test_upload_manual_to_resources_failure_keeps_other_extension(
     rom: Rom,
     manual_fs_resources: Path,
     mocker: MockerFixture,
-):
+) -> None:
     (manual_fs_resources / f"{rom.id}.pdf").write_bytes(PDF_BYTES)
     mocker.patch.object(
         StreamingFormDataParser,
@@ -157,7 +157,7 @@ def test_upload_manual_to_resources_rom_not_found(
     client: TestClient,
     access_token: str,
     manual_fs_resources: Path,
-):
+) -> None:
     response = client.post(
         "/api/roms/999999/manuals",
         headers={**bearer(access_token), "x-upload-filename": "manual.pdf"},
@@ -175,7 +175,7 @@ def test_upload_manual_to_folder_success(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/manuals/files",
         headers={**bearer(access_token), "x-upload-filename": "english.pdf"},
@@ -201,7 +201,7 @@ def test_upload_manual_to_folder_upserts_on_reupload(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     for _ in range(2):
         response = client.post(
             f"/api/roms/{game_folder_rom.id}/manuals/files",
@@ -224,7 +224,7 @@ def test_upload_manual_to_folder_rejects_non_pdf(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/manuals/files",
         headers={**bearer(access_token), "x-upload-filename": "manual.exe"},
@@ -242,7 +242,7 @@ def test_redownload_manual_no_url(
     client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals/redownload",
         headers=bearer(access_token),
@@ -257,7 +257,7 @@ def test_redownload_manual_success(
     access_token: str,
     rom: Rom,
     mocker: MockerFixture,
-):
+) -> None:
     db_rom_handler.update_rom(
         rom.id,
         {
@@ -292,7 +292,7 @@ def test_delete_manual_no_manual_returns_404(
     access_token: str,
     rom: Rom,
     mocker: MockerFixture,
-):
+) -> None:
     mocker.patch.object(
         fs_resource_handler,
         "manual_exists",
@@ -312,7 +312,7 @@ def test_delete_manual_success(
     access_token: str,
     rom: Rom,
     mocker: MockerFixture,
-):
+) -> None:
     db_rom_handler.update_rom(
         rom.id,
         {
@@ -347,7 +347,7 @@ def test_delete_manual_file_success(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     file_path = f"{game_folder_rom.full_path}/manual"
     (manual_fs_folder / "english.pdf").write_bytes(PDF_BYTES)
     manual_file = db_rom_handler.add_rom_file(
@@ -376,7 +376,7 @@ def test_delete_manual_file_wrong_rom_returns_404(
     game_folder_rom: Rom,
     rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     manual_file = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -400,7 +400,7 @@ def test_delete_manual_file_wrong_category_returns_404(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     not_manual = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -427,7 +427,7 @@ def test_upload_manual_to_resources_forbidden_viewer(
     viewer_access_token: str,
     rom: Rom,
     manual_fs_resources: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals",
         headers={
@@ -444,7 +444,7 @@ def test_upload_manual_to_folder_forbidden_viewer(
     viewer_access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/manuals/files",
         headers={
@@ -460,7 +460,7 @@ def test_redownload_manual_forbidden_viewer(
     client: TestClient,
     viewer_access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{rom.id}/manuals/redownload",
         headers=bearer(viewer_access_token),
@@ -473,7 +473,7 @@ def test_delete_manual_file_forbidden_viewer(
     viewer_access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     manual_file = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -499,7 +499,7 @@ def test_upload_manual_file_rejects_dotdot_filename(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/manuals/files",
         headers={**bearer(access_token), "x-upload-filename": ".."},
@@ -513,7 +513,7 @@ def test_upload_manual_file_rejects_path_components(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     """Path components in the upload filename must be rejected with 400."""
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/manuals/files",
@@ -533,7 +533,7 @@ def test_delete_manual_file_tolerates_missing_disk_file(
     access_token: str,
     game_folder_rom: Rom,
     manual_fs_folder: Path,
-):
+) -> None:
     # Don't create the file on disk; DELETE should still drop the row.
     manual_file = db_rom_handler.add_rom_file(
         RomFile(

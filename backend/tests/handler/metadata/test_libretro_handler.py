@@ -43,15 +43,15 @@ def handler() -> LibretroHandler:
 # ---------------------------------------------------------------------------
 
 
-def test_strip_paren_tags_removes_single_tag():
+def test_strip_paren_tags_removes_single_tag() -> None:
     assert _strip_paren_tags("Foo (USA)") == "Foo"
 
 
-def test_strip_paren_tags_removes_multiple_tags():
+def test_strip_paren_tags_removes_multiple_tags() -> None:
     assert _strip_paren_tags("Foo (USA) (Rev 1)") == "Foo"
 
 
-def test_strip_paren_tags_preserves_when_no_tags():
+def test_strip_paren_tags_preserves_when_no_tags() -> None:
     assert _strip_paren_tags("Foo") == "Foo"
 
 
@@ -60,20 +60,20 @@ def test_strip_paren_tags_preserves_when_no_tags():
 # ---------------------------------------------------------------------------
 
 
-def test_get_platform_supported_platform(handler: LibretroHandler):
+def test_get_platform_supported_platform(handler: LibretroHandler) -> None:
     # PSX is explicitly mapped to "Sony - PlayStation"
     assert handler.get_platform("psx")["libretro_slug"] == "Sony - PlayStation"
 
 
-def test_get_platform_unsupported_platform(handler: LibretroHandler):
+def test_get_platform_unsupported_platform(handler: LibretroHandler) -> None:
     assert handler.get_platform("not-a-real-platform")["libretro_slug"] is None
 
 
-def test_get_platform_rpg_maker(handler: LibretroHandler):
+def test_get_platform_rpg_maker(handler: LibretroHandler) -> None:
     assert handler.get_platform("rpg-maker")["libretro_slug"] == "RPG Maker"
 
 
-def test_platform_list_uses_ups_keys():
+def test_platform_list_uses_ups_keys() -> None:
     """Every entry in LIBRETRO_PLATFORM_LIST should be a UniversalPlatformSlug."""
     from utils.platform_slugs import UniversalPlatformSlug
 
@@ -86,7 +86,7 @@ def test_platform_list_uses_ups_keys():
 # ---------------------------------------------------------------------------
 
 
-def test_match_art_name_exact_case_insensitive(handler: LibretroHandler):
+def test_match_art_name_exact_case_insensitive(handler: LibretroHandler) -> None:
     # The match should prefer the exact case-insensitive filename (region tag
     # included), so a PAL ROM lands on the (Europe) artwork.
     result = handler._match_art_name(
@@ -95,20 +95,20 @@ def test_match_art_name_exact_case_insensitive(handler: LibretroHandler):
     assert result == "Castlevania - Symphony of the Night (Europe).png"
 
 
-def test_match_art_name_different_case(handler: LibretroHandler):
+def test_match_art_name_different_case(handler: LibretroHandler) -> None:
     result = handler._match_art_name(
         "CASTLEVANIA - SYMPHONY OF THE NIGHT (USA)", PSX_LISTING
     )
     assert result == "Castlevania - Symphony of the Night (USA).png"
 
 
-def test_match_art_name_ampersand_normalized(handler: LibretroHandler):
+def test_match_art_name_ampersand_normalized(handler: LibretroHandler) -> None:
     # Libretro filenames replace `&` with `_`; ROM filename uses `&`.
     result = handler._match_art_name("Sonic & Knuckles Collection (USA)", PSX_LISTING)
     assert result == "Sonic _ Knuckles Collection (USA).png"
 
 
-def test_match_art_name_fuzzy_fallback(handler: LibretroHandler):
+def test_match_art_name_fuzzy_fallback(handler: LibretroHandler) -> None:
     # No exact match, since the ROM has an extra `(Rev 1)` tag that libretro doesn't
     # index. Fuzzy fallback strips tags from both sides; the Europe variant
     # is the first tag-stripped candidate and wins.
@@ -119,7 +119,7 @@ def test_match_art_name_fuzzy_fallback(handler: LibretroHandler):
     assert result.startswith("Castlevania - Symphony of the Night")
 
 
-def test_match_art_name_no_match(handler: LibretroHandler):
+def test_match_art_name_no_match(handler: LibretroHandler) -> None:
     result = handler._match_art_name("Completely Made Up Game Title XYZ", PSX_LISTING)
     assert result is None
 
@@ -130,13 +130,15 @@ def test_match_art_name_no_match(handler: LibretroHandler):
 
 
 @pytest.mark.asyncio
-async def test_get_rom_unsupported_platform_returns_empty(handler: LibretroHandler):
+async def test_get_rom_unsupported_platform_returns_empty(
+    handler: LibretroHandler,
+) -> None:
     result = await handler.get_rom("whatever.iso", "not-a-real-platform")
     assert result == {"libretro_id": None}
 
 
 @pytest.mark.asyncio
-async def test_get_rom_matched_returns_cover_url(handler: LibretroHandler):
+async def test_get_rom_matched_returns_cover_url(handler: LibretroHandler) -> None:
     # Isolate from SCAN_MEDIA defaults so this test only exercises box art.
     with (
         patch.object(
@@ -171,7 +173,9 @@ async def test_get_rom_matched_returns_cover_url(handler: LibretroHandler):
 
 
 @pytest.mark.asyncio
-async def test_get_rom_fetches_extra_art_when_preferred(handler: LibretroHandler):
+async def test_get_rom_fetches_extra_art_when_preferred(
+    handler: LibretroHandler,
+) -> None:
     """SCREENSHOT/TITLE_SCREEN/LOGO in SCAN_MEDIA trigger the corresponding
     Named_Snaps/Named_Titles/Named_Logos fetches; matches land in
     url_screenshots so the scan's artwork merge can pick them up."""
@@ -206,7 +210,9 @@ async def test_get_rom_fetches_extra_art_when_preferred(handler: LibretroHandler
 
 
 @pytest.mark.asyncio
-async def test_get_rom_skips_extra_art_when_not_preferred(handler: LibretroHandler):
+async def test_get_rom_skips_extra_art_when_not_preferred(
+    handler: LibretroHandler,
+) -> None:
     """Only Named_Boxarts is fetched when no extra media types are in SCAN_MEDIA."""
     with (
         patch.object(
@@ -227,14 +233,14 @@ async def test_get_rom_skips_extra_art_when_not_preferred(handler: LibretroHandl
     assert "url_screenshots" not in result
 
 
-def test_libretro_id_for_is_deterministic():
+def test_libretro_id_for_is_deterministic() -> None:
     f = "Castlevania - Symphony of the Night (Europe).png"
     assert libretro_id_for(f) == libretro_id_for(f)
     # Sanity-check the algorithm so the ID is stable across releases.
     assert libretro_id_for(f) == hashlib.sha1(f.encode("utf-8")).hexdigest()
 
 
-def test_libretro_id_for_distinguishes_regions():
+def test_libretro_id_for_distinguishes_regions() -> None:
     assert libretro_id_for(
         "Castlevania - Symphony of the Night (USA).png"
     ) != libretro_id_for("Castlevania - Symphony of the Night (Europe).png")
@@ -243,7 +249,7 @@ def test_libretro_id_for_distinguishes_regions():
 @pytest.mark.asyncio
 async def test_get_rom_matches_a_mame_shortname_by_its_full_title(
     handler: LibretroHandler,
-):
+) -> None:
     entry = {
         "description": "Marvel Vs. Capcom 2: New Age of Heroes (Export, Korea, Rev A)"
     }
@@ -266,7 +272,9 @@ async def test_get_rom_matches_a_mame_shortname_by_its_full_title(
 
 
 @pytest.mark.asyncio
-async def test_get_rom_skips_the_mame_lookup_off_arcade(handler: LibretroHandler):
+async def test_get_rom_skips_the_mame_lookup_off_arcade(
+    handler: LibretroHandler,
+) -> None:
     with (
         patch.object(
             handler.service, "fetch_listing", AsyncMock(return_value=PSX_LISTING)
@@ -283,7 +291,7 @@ async def test_get_rom_skips_the_mame_lookup_off_arcade(handler: LibretroHandler
 
 
 @pytest.mark.asyncio
-async def test_get_rom_no_match_returns_empty(handler: LibretroHandler):
+async def test_get_rom_no_match_returns_empty(handler: LibretroHandler) -> None:
     with patch.object(
         handler.service,
         "fetch_listing",
@@ -295,7 +303,7 @@ async def test_get_rom_no_match_returns_empty(handler: LibretroHandler):
 
 
 @pytest.mark.asyncio
-async def test_get_rom_empty_listing_returns_empty(handler: LibretroHandler):
+async def test_get_rom_empty_listing_returns_empty(handler: LibretroHandler) -> None:
     with patch.object(
         handler.service,
         "fetch_listing",
@@ -311,7 +319,7 @@ async def test_get_rom_empty_listing_returns_empty(handler: LibretroHandler):
 # ---------------------------------------------------------------------------
 
 
-def test_build_art_url_encodes_spaces_and_special_chars():
+def test_build_art_url_encodes_spaces_and_special_chars() -> None:
     url = LibretroThumbnailsService.build_art_url(
         "Sony - PlayStation",
         LibretroArtType.BOX_ART,
@@ -324,7 +332,7 @@ def test_build_art_url_encodes_spaces_and_special_chars():
     assert "Castlevania%20-%20Symphony%20of%20the%20Night" in url
 
 
-def test_art_type_values():
+def test_art_type_values() -> None:
     assert LibretroArtType.BOX_ART.value == "Named_Boxarts"
     assert LibretroArtType.TITLE_SCREEN.value == "Named_Titles"
     assert LibretroArtType.LOGO.value == "Named_Logos"
@@ -336,13 +344,15 @@ def test_art_type_values():
 # ---------------------------------------------------------------------------
 
 
-def test_is_enabled_always_true():
+def test_is_enabled_always_true() -> None:
     # No API key required; this is a public server.
     assert LibretroHandler.is_enabled() is True
 
 
 @pytest.mark.asyncio
-async def test_an_empty_extra_listing_adds_no_screenshot(handler: LibretroHandler):
+async def test_an_empty_extra_listing_adds_no_screenshot(
+    handler: LibretroHandler,
+) -> None:
     async def listing(_system: str, art_type: LibretroArtType) -> list[str]:
         return PSX_LISTING if art_type == LibretroArtType.BOX_ART else []
 
@@ -373,10 +383,10 @@ async def test_an_empty_extra_listing_adds_no_screenshot(handler: LibretroHandle
 )
 async def test_heartbeat_follows_the_server(
     handler: LibretroHandler, head: AsyncMock, healthy: bool
-):
+) -> None:
     with patch.object(handler.service, "head", head):
         assert await handler.heartbeat() is healthy
 
 
-def test_no_listing_has_no_fuzzy_match(handler: LibretroHandler):
+def test_no_listing_has_no_fuzzy_match(handler: LibretroHandler) -> None:
     assert handler._find_fuzzy_match("Castlevania", []) is None

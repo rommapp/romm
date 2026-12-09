@@ -33,7 +33,7 @@ def _role(user: User) -> Role:
 
 
 class TestKeepAnAdmin:
-    def test_the_last_admin_cannot_be_demoted(self, admin_user: User):
+    def test_the_last_admin_cannot_be_demoted(self, admin_user: User) -> None:
         with pytest.raises(LastAdminError):
             db_user_handler.update_user(
                 admin_user.id, {"role": Role.USER}, keep_an_admin=True
@@ -41,7 +41,7 @@ class TestKeepAnAdmin:
 
         assert _role(admin_user) == Role.ADMIN
 
-    def test_the_last_admin_cannot_be_deleted(self, admin_user: User):
+    def test_the_last_admin_cannot_be_deleted(self, admin_user: User) -> None:
         with pytest.raises(LastAdminError):
             db_user_handler.delete_user(admin_user.id, keep_an_admin=True)
 
@@ -49,7 +49,7 @@ class TestKeepAnAdmin:
 
     def test_one_of_two_admins_can_be_demoted(
         self, admin_user: User, other_admin: User
-    ):
+    ) -> None:
         db_user_handler.update_user(
             other_admin.id, {"role": Role.USER}, keep_an_admin=True
         )
@@ -58,24 +58,26 @@ class TestKeepAnAdmin:
 
     def test_one_of_two_admins_can_be_deleted(
         self, admin_user: User, other_admin: User
-    ):
+    ) -> None:
         db_user_handler.delete_user(other_admin.id, keep_an_admin=True)
 
         assert db_user_handler.get_user(other_admin.id) is None
 
-    def test_other_edits_of_the_last_admin_go_through(self, admin_user: User):
+    def test_other_edits_of_the_last_admin_go_through(self, admin_user: User) -> None:
         db_user_handler.update_user(
             admin_user.id, {"ra_username": "player"}, keep_an_admin=True
         )
 
     def test_a_user_can_be_deleted_with_one_admin_left(
         self, admin_user: User, viewer_user: User
-    ):
+    ) -> None:
         db_user_handler.delete_user(viewer_user.id, keep_an_admin=True)
 
         assert db_user_handler.get_user(viewer_user.id) is None
 
-    def test_without_the_flag_the_last_admin_can_be_demoted(self, admin_user: User):
+    def test_without_the_flag_the_last_admin_can_be_demoted(
+        self, admin_user: User
+    ) -> None:
         # The OIDC role sync relies on this: the provider's claims win.
         db_user_handler.update_user(admin_user.id, {"role": Role.USER})
 
@@ -83,7 +85,7 @@ class TestKeepAnAdmin:
 
     def test_two_admins_demoting_each_other_leave_one(
         self, admin_user: User, other_admin: User
-    ):
+    ) -> None:
         errors: list[Exception] = []
 
         def demote_admin_user() -> None:
@@ -116,7 +118,7 @@ class TestKeepAnAdmin:
 class TestDeleteUser:
     def test_only_their_devices_and_play_sessions_go(
         self, admin_user: User, editor_user: User, rom: Rom
-    ):
+    ) -> None:
         # A restored dump puts the unique key first, so InnoDB checks the user with it.
         with sync_engine.connect() as conn:
             if not is_postgresql(conn):
@@ -153,7 +155,7 @@ class TestDeleteUser:
 
 
 class TestUpdateLastActive:
-    def test_bumps_a_user_never_active(self, admin_user: User):
+    def test_bumps_a_user_never_active(self, admin_user: User) -> None:
         db_user_handler.update_user(admin_user.id, {"last_active": None})
 
         db_user_handler.update_last_active(admin_user.id)
@@ -162,7 +164,9 @@ class TestUpdateLastActive:
         assert current is not None
         assert current.last_active is not None
 
-    def test_skips_a_user_active_within_the_debounce_window(self, admin_user: User):
+    def test_skips_a_user_active_within_the_debounce_window(
+        self, admin_user: User
+    ) -> None:
         recent = datetime.now(timezone.utc) - timedelta(minutes=1)
         db_user_handler.update_user(admin_user.id, {"last_active": recent})
 
@@ -175,7 +179,7 @@ class TestUpdateLastActive:
 
     def test_set_last_active_writes_nothing_inside_the_window(
         self, admin_user: User, executed_statements: list[str]
-    ):
+    ) -> None:
         user = db_user_handler.update_user(
             admin_user.id, {"last_active": datetime.now(timezone.utc)}
         )
@@ -187,7 +191,9 @@ class TestUpdateLastActive:
 
 
 class TestReplaceAvatarPath:
-    def test_sets_the_path_while_it_is_still_the_expected_one(self, admin_user: User):
+    def test_sets_the_path_while_it_is_still_the_expected_one(
+        self, admin_user: User
+    ) -> None:
         db_user_handler.update_user(admin_user.id, {"avatar_path": "old.png"})
 
         replaced = db_user_handler.replace_avatar_path(
@@ -199,7 +205,7 @@ class TestReplaceAvatarPath:
         assert current is not None
         assert current.avatar_path == "new.png"
 
-    def test_leaves_a_path_that_changed_meanwhile(self, admin_user: User):
+    def test_leaves_a_path_that_changed_meanwhile(self, admin_user: User) -> None:
         db_user_handler.update_user(admin_user.id, {"avatar_path": "uploaded.png"})
 
         replaced = db_user_handler.replace_avatar_path(

@@ -1,5 +1,6 @@
 """Paths that delete save and state rows leave the ones snapshots hold intact."""
 
+import pytest
 from sqlalchemy import func, select
 from tests.handler.snapshots.pushes import first_push
 
@@ -13,7 +14,7 @@ from models.user import User
 
 async def test_deleting_a_user_takes_their_snapshots_and_content(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     await first_push(admin_user, rom, hashed_file)
 
     db_user_handler.delete_user(admin_user.id)
@@ -23,8 +24,8 @@ async def test_deleting_a_user_takes_their_snapshots_and_content(
 
 
 async def test_the_streaming_prune_leaves_a_state_a_snapshot_holds(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pushed = await first_push(admin_user, rom, hashed_file)
     [held] = (
         db_snapshot_handler.get_stored_content(pushed.snapshot)

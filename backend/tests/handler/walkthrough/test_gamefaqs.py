@@ -1,3 +1,5 @@
+from typing import Any
+
 import httpx2
 import pytest
 
@@ -14,7 +16,7 @@ from handler.walkthrough.gamefaqs import (
 from utils.context import ctx_httpx_client
 
 
-def test_parse_extracts_title_author_and_pre_text():
+def test_parse_extracts_title_author_and_pre_text() -> None:
     html = (
         "<html><head>"
         "<title>Chrono Trigger - FAQ/Walkthrough - GameFAQs</title>"
@@ -30,7 +32,7 @@ def test_parse_extracts_title_author_and_pre_text():
     assert guide["text"] == "Line 1\nLine 2 & more"
 
 
-def test_parse_falls_back_to_title_tag_and_strips_suffix():
+def test_parse_falls_back_to_title_tag_and_strips_suffix() -> None:
     html = (
         "<html><head><title>Some Guide - GameFAQs</title></head>"
         "<body><pre>body</pre></body></html>"
@@ -40,7 +42,7 @@ def test_parse_falls_back_to_title_tag_and_strips_suffix():
     assert guide["text"] == "body"
 
 
-def test_parse_no_guide_text_returns_empty():
+def test_parse_no_guide_text_returns_empty() -> None:
     guide = parse_gamefaqs_guide("<html><body><p>nothing here</p></body></html>")
     assert guide["text"] == ""
 
@@ -54,7 +56,7 @@ def test_parse_no_guide_text_returns_empty():
         "https://notgamefaqs.com/x",  # lookalike host
     ],
 )
-def test_validate_rejects_bad_urls(url):
+def test_validate_rejects_bad_urls(url: str) -> None:
     with pytest.raises(ValueError):
         validate_gamefaqs_url(url)
 
@@ -67,7 +69,7 @@ def test_validate_rejects_bad_urls(url):
         "https://gamefaqs.com/snes/563538/faqs/1",
     ],
 )
-def test_validate_accepts_gamefaqs_urls(url):
+def test_validate_accepts_gamefaqs_urls(url: str) -> None:
     assert validate_gamefaqs_url(url) == url
 
 
@@ -89,21 +91,21 @@ class _StreamingClient:
     def __init__(self, response: httpx2.Response) -> None:
         self._response = response
 
-    def build_request(self, *_args, **_kwargs):
+    def build_request(self, *_args: Any, **_kwargs: Any) -> None:
         return None
 
-    async def send(self, *_args, **_kwargs):
+    async def send(self, *_args: Any, **_kwargs: Any) -> httpx2.Response:
         return self._response
 
 
-def test_detects_cloudflare_managed_challenge():
+def test_detects_cloudflare_managed_challenge() -> None:
     # Headers as served by GameFAQs behind Cloudflare bot protection.
     response = _response(403, {"cf-mitigated": "challenge", "server": "cloudflare"})
     assert is_bot_challenge(response)
 
 
 @pytest.mark.parametrize("status", [403, 503])
-def test_detects_cloudflare_refusal_without_mitigation_header(status):
+def test_detects_cloudflare_refusal_without_mitigation_header(status: int) -> None:
     assert is_bot_challenge(_response(status, {"server": "cloudflare"}))
 
 
@@ -116,11 +118,11 @@ def test_detects_cloudflare_refusal_without_mitigation_header(status):
         (500, {}),  # upstream fault
     ],
 )
-def test_other_responses_are_not_treated_as_challenges(status, headers):
+def test_other_responses_are_not_treated_as_challenges(status: int, headers) -> None:
     assert not is_bot_challenge(_response(status, headers))
 
 
-async def test_fetch_stops_reading_at_the_size_cap():
+async def test_fetch_stops_reading_at_the_size_cap() -> None:
     """The cap must bound what is read, not truncate an already-buffered body."""
     oversized = b"<pre>" + b"x" * (MAX_GUIDE_BYTES * 2)
     served = _response(200, {"content-type": "text/html"}, content=oversized)
@@ -137,7 +139,7 @@ async def test_fetch_stops_reading_at_the_size_cap():
     assert 0 < len(guide["text"]) <= MAX_GUIDE_BYTES
 
 
-async def test_fetch_explains_how_to_recover_from_a_bot_challenge():
+async def test_fetch_explains_how_to_recover_from_a_bot_challenge() -> None:
     """A challenge must surface as actionable advice, not an opaque 403."""
     challenge = _response(403, {"cf-mitigated": "challenge", "server": "cloudflare"})
 

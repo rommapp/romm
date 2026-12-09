@@ -7,7 +7,12 @@ from tests.factories import make_platform, make_rom
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.rom_filters import RomFilterParams
-from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
+from models.collection import (
+    MAX_COLLECTION_COVERS,
+    Collection,
+    SmartCollection,
+    VirtualCollection,
+)
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
@@ -35,7 +40,7 @@ def _criteria(smart_collection: SmartCollection) -> RomFilterParams:
     return criteria
 
 
-def _virtual_collection(type: str, name: str):
+def _virtual_collection(type: str, name: str) -> VirtualCollection | None:
     return next(
         (
             c
@@ -48,7 +53,7 @@ def _virtual_collection(type: str, name: str):
 
 def test_get_virtual_collections_includes_manual_franchises(
     platform: Platform, admin_user: User
-):
+) -> None:
     # The virtual_collections view sources from the generated metadata columns,
     # so manually-set franchises (with no IGDB match) must generate a franchise
     # collection once shared by more than 2 ROMs.
@@ -65,7 +70,7 @@ def test_get_virtual_collections_includes_manual_franchises(
 
 def test_get_virtual_collections_respects_min_rom_threshold(
     platform: Platform, admin_user: User
-):
+) -> None:
     # Fewer than 3 ROMs sharing a value must not surface as a collection.
     for index in range(2):
         _add_rom(platform, index, {"franchises": ["Sparse"]})
@@ -77,7 +82,7 @@ def test_get_virtual_collections_respects_min_rom_threshold(
 
 def test_virtual_collection_membership_follows_metadata_edits(
     platform: Platform, admin_user: User
-):
+) -> None:
     # Membership is maintained by triggers on roms, so editing metadata must
     # move the rom between collections with no rebuild step in between.
     roms = [_add_rom(platform, index, {"genres": ["Shmup"]}) for index in range(3)]
@@ -96,7 +101,7 @@ def test_virtual_collection_membership_follows_metadata_edits(
 
 def test_virtual_collection_membership_drops_deleted_roms(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [_add_rom(platform, index, {"genres": ["Pinball"]}) for index in range(4)]
 
     db_rom_handler.delete_rom(roms[0].id)
@@ -108,7 +113,7 @@ def test_virtual_collection_membership_drops_deleted_roms(
 
 def test_get_virtual_collection_by_id_returns_covers(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {"genres": ["Racing"]}, cover=f"cover_{index}.png")
         for index in range(3)
@@ -123,7 +128,9 @@ def test_get_virtual_collection_by_id_returns_covers(
     assert sorted(by_id.path_covers_s) == [f"cover_{index}.png" for index in range(3)]
 
 
-def test_virtual_collection_covers_are_capped(platform: Platform, admin_user: User):
+def test_virtual_collection_covers_are_capped(
+    platform: Platform, admin_user: User
+) -> None:
     for index in range(MAX_COLLECTION_COVERS + 3):
         _add_rom(platform, index, {"genres": ["Rhythm"]}, cover=f"cover_{index}.png")
 
@@ -134,7 +141,9 @@ def test_virtual_collection_covers_are_capped(platform: Platform, admin_user: Us
     assert len(collection.path_covers_l) == MAX_COLLECTION_COVERS
 
 
-def test_filter_roms_by_virtual_collection(platform: Platform, admin_user: User):
+def test_filter_roms_by_virtual_collection(
+    platform: Platform, admin_user: User
+) -> None:
     in_collection = [
         _add_rom(platform, index, {"genres": ["Metroidvania"]}) for index in range(3)
     ]
@@ -148,7 +157,7 @@ def test_filter_roms_by_virtual_collection(platform: Platform, admin_user: User)
     assert {rom.id for rom in roms} == {rom.id for rom in in_collection}
 
 
-def test_filter_roms_by_collection(platform: Platform, admin_user: User):
+def test_filter_roms_by_collection(platform: Platform, admin_user: User) -> None:
     in_collection = [_add_rom(platform, index, {}) for index in range(3)]
     outside = _add_rom(platform, 99, {})
 
@@ -170,7 +179,7 @@ def test_filter_roms_by_collection(platform: Platform, admin_user: User):
 
 def test_filter_roms_by_another_users_private_collection_returns_nothing(
     platform: Platform, admin_user: User, editor_user: User
-):
+) -> None:
     rom = _add_rom(platform, 0, {})
     collection = db_collection_handler.add_collection(
         Collection(name="Shelf", description="", user_id=admin_user.id),
@@ -191,7 +200,7 @@ def test_filter_roms_by_another_users_private_collection_returns_nothing(
 
 def test_filter_roms_by_unknown_collection_returns_nothing(
     platform: Platform, admin_user: User
-):
+) -> None:
     # A stale bookmark must not fall through to the whole library.
     _add_rom(platform, 0, {})
 
@@ -202,7 +211,7 @@ def test_filter_roms_by_unknown_collection_returns_nothing(
 
 def test_filter_roms_by_favorite_follows_the_users_own_collection(
     platform: Platform, admin_user: User, editor_user: User
-):
+) -> None:
     admin_pick = _add_rom(platform, 0, {})
     editor_pick = _add_rom(platform, 1, {})
 
@@ -229,7 +238,7 @@ def test_filter_roms_by_favorite_follows_the_users_own_collection(
 
 def test_filter_roms_by_non_favorite_without_a_collection(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [_add_rom(platform, index, {}) for index in range(2)]
 
     not_favorites = db_rom_handler.get_roms_scalar(
@@ -241,7 +250,7 @@ def test_filter_roms_by_non_favorite_without_a_collection(
 
 def test_stored_criteria_normalizes_legacy_selected_status_lists(
     admin_user: User,
-):
+) -> None:
     smart_collection = SmartCollection(
         name="Finished games",
         description="",
@@ -254,7 +263,7 @@ def test_stored_criteria_normalizes_legacy_selected_status_lists(
     assert criteria.statuses == ["finished", "completed_100"]
 
 
-def test_stored_criteria_wraps_legacy_scalar_values(admin_user: User):
+def test_stored_criteria_wraps_legacy_scalar_values(admin_user: User) -> None:
     smart_collection = SmartCollection(
         name="Legacy shooter",
         description="",
@@ -268,7 +277,7 @@ def test_stored_criteria_wraps_legacy_scalar_values(admin_user: User):
     assert criteria.platform_ids == [7]
 
 
-def test_stored_criteria_passes_metadata_providers(admin_user: User):
+def test_stored_criteria_passes_metadata_providers(admin_user: User) -> None:
     smart_collection = SmartCollection(
         name="IGDB and Moby matches",
         description="",
@@ -287,7 +296,7 @@ def test_stored_criteria_passes_metadata_providers(admin_user: User):
 
 def test_stored_criteria_passes_asset_and_soundtrack_filters(
     admin_user: User,
-):
+) -> None:
     smart_collection = SmartCollection(
         name="Games with saves and music",
         description="",
@@ -308,7 +317,7 @@ def test_stored_criteria_passes_asset_and_soundtrack_filters(
 
 def test_stored_criteria_passes_negative_boolean_filters(
     admin_user: User,
-):
+) -> None:
     smart_collection = SmartCollection(
         name="Unmatched games",
         description="",
@@ -321,7 +330,7 @@ def test_stored_criteria_passes_negative_boolean_filters(
     assert criteria.matched is False
 
 
-def test_stored_criteria_passes_player_counts(admin_user: User):
+def test_stored_criteria_passes_player_counts(admin_user: User) -> None:
     smart_collection = SmartCollection(
         name="Multiplayer games",
         description="",
@@ -338,7 +347,7 @@ def test_stored_criteria_passes_player_counts(admin_user: User):
     assert criteria.player_counts_logic == "any"
 
 
-def test_stored_criteria_passes_tags(admin_user: User):
+def test_stored_criteria_passes_tags(admin_user: User) -> None:
     smart_collection = SmartCollection(
         name="Prototypes and betas",
         description="",
@@ -357,7 +366,7 @@ def test_stored_criteria_passes_tags(admin_user: User):
 
 def test_stored_criteria_drops_nested_smart_collection_id(
     admin_user: User,
-):
+) -> None:
     # The v2 dialog stores the route it was created from, so a smart collection
     # built while viewing another one carries its id. Membership never nests.
     smart_collection = SmartCollection(
@@ -404,7 +413,7 @@ def _cover_names(urls: list[str]) -> list[str]:
 
 def test_the_collections_list_keeps_every_member_id_and_caps_the_covers(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png")
         for index in range(MAX_COLLECTION_COVERS + 3)
@@ -420,7 +429,7 @@ def test_the_collections_list_keeps_every_member_id_and_caps_the_covers(
 
 def test_the_collections_list_covers_skip_members_without_one(
     platform: Platform, admin_user: User
-):
+) -> None:
     bare = [_add_rom(platform, index, {}) for index in range(3)]
     covered = [
         _add_rom(platform, 10 + index, {}, cover=f"cover_{index}.png")
@@ -435,7 +444,7 @@ def test_the_collections_list_covers_skip_members_without_one(
 
 def test_the_collections_list_fills_each_cover_size_from_its_own_members(
     platform: Platform, admin_user: User
-):
+) -> None:
     large_only = [
         make_rom(
             platform,
@@ -458,7 +467,7 @@ def test_the_collections_list_fills_each_cover_size_from_its_own_members(
 
 def test_the_collections_list_takes_covers_only_from_visible_roms(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(3)
     ]
@@ -476,7 +485,7 @@ def test_the_collections_list_takes_covers_only_from_visible_roms(
 
 def test_the_collections_list_covers_skip_most_members_hidden(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(9)
     ]
@@ -495,7 +504,7 @@ def test_the_collections_list_covers_skip_most_members_hidden(
 
 def test_the_collections_list_leaves_out_members_on_a_hidden_platform(
     platform: Platform, admin_user: User
-):
+) -> None:
     other = make_platform("other_platform")
     shown = _add_rom(platform, 0, {}, cover="shown.png")
     hidden = make_rom(other, "on_hidden", path_cover_s="hidden.png")
@@ -512,7 +521,7 @@ def test_the_collections_list_leaves_out_members_on_a_hidden_platform(
 
 def test_the_collections_list_fills_the_cover_cap_from_the_visible_roms(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png")
         for index in range(2 * MAX_COLLECTION_COVERS)
@@ -532,7 +541,7 @@ def test_the_collections_list_fills_the_cover_cap_from_the_visible_roms(
 
 def test_the_collections_list_for_a_user_leaves_out_private_collections_of_others(
     platform: Platform, admin_user: User, editor_user: User
-):
+) -> None:
     rom = _add_rom(platform, 0, {}, cover="cover_0.png")
     mine = _add_collection(admin_user, [rom], name="Mine")
     public = _add_collection(editor_user, [rom], name="Public", is_public=True)
@@ -551,7 +560,7 @@ def test_the_collections_list_for_a_user_leaves_out_private_collections_of_other
 
 def test_a_loaded_collection_never_loads_the_member_rows(
     platform: Platform, admin_user: User
-):
+) -> None:
     collection = _add_collection(admin_user, [_add_rom(platform, 0, {}, cover="c.png")])
     single = db_collection_handler.get_collection(
         collection.id, visibility=UNRESTRICTED
@@ -565,7 +574,7 @@ def test_a_loaded_collection_never_loads_the_member_rows(
 
 def test_a_single_collection_caps_its_covers_like_the_collections_list(
     platform: Platform, admin_user: User
-):
+) -> None:
     roms = [
         _add_rom(platform, index, {}, cover=f"cover_{index}.png") for index in range(8)
     ]
@@ -585,7 +594,7 @@ def test_a_single_collection_caps_its_covers_like_the_collections_list(
 
 def test_a_collection_mutation_returns_the_visible_members(
     platform: Platform, admin_user: User
-):
+) -> None:
     shown = _add_rom(platform, 0, {}, cover="shown.png")
     hidden = _add_rom(platform, 1, {}, cover="hidden.png")
     visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({hidden.id}))

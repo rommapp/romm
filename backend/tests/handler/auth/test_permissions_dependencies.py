@@ -20,7 +20,7 @@ from models.platform import Platform
 from models.rom import Rom
 
 
-def _perms(*, is_admin=False, user_id=1, grants=()):
+def _perms(*, is_admin=False, user_id=1, grants=()) -> ResolvedPermissions:
     return ResolvedPermissions(
         is_admin=is_admin,
         user_id=user_id,
@@ -30,30 +30,30 @@ def _perms(*, is_admin=False, user_id=1, grants=()):
     )
 
 
-def test_admin_can_do_anything():
+def test_admin_can_do_anything() -> None:
     perms = _perms(is_admin=True)
     assert can_access(perms, PermEntity.USERS, PermAction.DELETE)
     assert can_access(perms, PermEntity.ROMS, PermAction.WRITE, owner_id=999)
 
 
-def test_library_wide_grant_allows_any_resource():
+def test_library_wide_grant_allows_any_resource() -> None:
     perms = _perms(grants=[ResolvedGrant(PermEntity.ROMS, PermAction.DELETE, False)])
     assert can_access(perms, PermEntity.ROMS, PermAction.DELETE)
     assert can_access(perms, PermEntity.ROMS, PermAction.DELETE, owner_id=999)
 
 
-def test_missing_grant_is_denied():
+def test_missing_grant_is_denied() -> None:
     perms = _perms(grants=[ResolvedGrant(PermEntity.ROMS, PermAction.READ, False)])
     assert not can_access(perms, PermEntity.ROMS, PermAction.DELETE)
 
 
-def test_owner_always_allowed_even_without_grant():
+def test_owner_always_allowed_even_without_grant() -> None:
     perms = _perms(user_id=7, grants=())
     assert can_access(perms, PermEntity.COLLECTIONS, PermAction.WRITE, owner_id=7)
     assert not can_access(perms, PermEntity.COLLECTIONS, PermAction.WRITE, owner_id=8)
 
 
-def test_own_only_grant_does_not_allow_others_resources():
+def test_own_only_grant_does_not_allow_others_resources() -> None:
     # own_only collections.write: may act on own (owner_id match) but not others'.
     perms = _perms(
         user_id=7,
@@ -65,7 +65,7 @@ def test_own_only_grant_does_not_allow_others_resources():
     assert not can_access(perms, PermEntity.COLLECTIONS, PermAction.WRITE)
 
 
-def test_assert_can_raises_403():
+def test_assert_can_raises_403() -> None:
     perms = _perms(grants=())
     with pytest.raises(HTTPException) as exc:
         assert_can(perms, PermEntity.PLATFORMS, PermAction.DELETE)
@@ -99,7 +99,7 @@ def _not_found(call) -> tuple[int, object]:
 
 
 @pytest.mark.parametrize("not_found", [5, "No ROM here"])
-def test_visible_rom_or_404_answers_hidden_like_missing(not_found):
+def test_visible_rom_or_404_answers_hidden_like_missing(not_found: int | str) -> None:
     rom = Rom(id=5, platform_id=2)
     request = _request(_hiding(rom_ids={5}))
 
@@ -112,7 +112,9 @@ def test_visible_rom_or_404_answers_hidden_like_missing(not_found):
 
 
 @pytest.mark.parametrize("not_found", [2, "No platform here"])
-def test_visible_platform_or_404_answers_hidden_like_missing(not_found):
+def test_visible_platform_or_404_answers_hidden_like_missing(
+    not_found: int | str,
+) -> None:
     platform = Platform(id=2)
     request = _request(_hiding(platform_ids={2}))
 
@@ -124,7 +126,7 @@ def test_visible_platform_or_404_answers_hidden_like_missing(not_found):
     assert visible_platform_or_404(_request(_hiding()), platform, not_found) is platform
 
 
-def test_visible_firmware_or_404_answers_hidden_like_missing():
+def test_visible_firmware_or_404_answers_hidden_like_missing() -> None:
     firmware = Firmware(id=3, platform_id=2)
     request = _request(_hiding(platform_ids={2}))
 

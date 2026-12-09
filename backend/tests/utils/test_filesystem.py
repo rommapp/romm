@@ -2,6 +2,7 @@
 
 import errno
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -25,7 +26,7 @@ INVALID_AFTER_SANITIZE = set('\\/:|*?"<>') | {chr(c) for c in (*range(0x20), 0x7
 class TestLinkOrCopyFile:
     """Test the hardlink-with-copy-fallback helper used by importers and exporters."""
 
-    def test_same_filesystem_creates_hardlink(self, tmp_path):
+    def test_same_filesystem_creates_hardlink(self, tmp_path: Path) -> None:
         """When source and dest are on the same filesystem, the helper creates a
         hardlink — source and dest share an inode and st_nlink reflects both."""
         source = tmp_path / "source.bin"
@@ -39,7 +40,7 @@ class TestLinkOrCopyFile:
         assert source.stat().st_ino == dest.stat().st_ino
         assert source.stat().st_nlink >= 2
 
-    def test_falls_back_to_copy_on_exdev(self, tmp_path):
+    def test_falls_back_to_copy_on_exdev(self, tmp_path: Path) -> None:
         """When os.link raises EXDEV (cross-device), the helper falls back to
         shutil.copy2 — content matches but inodes differ."""
         source = tmp_path / "source.bin"
@@ -55,7 +56,7 @@ class TestLinkOrCopyFile:
         # Real copy: separate inodes
         assert source.stat().st_ino != dest.stat().st_ino
 
-    def test_falls_back_to_copy_on_eperm(self, tmp_path):
+    def test_falls_back_to_copy_on_eperm(self, tmp_path: Path) -> None:
         """EPERM (filesystem doesn't permit hardlinks, e.g. FAT32) must also
         trigger the copy fallback."""
         source = tmp_path / "source.bin"
@@ -70,7 +71,7 @@ class TestLinkOrCopyFile:
         assert dest.read_bytes() == b"payload"
         assert source.stat().st_ino != dest.stat().st_ino
 
-    def test_reraises_non_fallback_oserror(self, tmp_path):
+    def test_reraises_non_fallback_oserror(self, tmp_path: Path) -> None:
         """An OSError that isn't in the fallback set (e.g. ENOSPC — disk full)
         must propagate; we don't want to mask real disk errors."""
         source = tmp_path / "source.bin"
@@ -86,7 +87,7 @@ class TestLinkOrCopyFile:
         assert excinfo.value.errno == errno.ENOSPC
         assert not dest.exists()
 
-    def test_mutation_after_link_affects_source(self, tmp_path):
+    def test_mutation_after_link_affects_source(self, tmp_path: Path) -> None:
         """Document hardlink semantics: writing through the dest path with
         O_TRUNC truncates the shared inode and therefore mutates the source.
         This is why callers that mutate dest in place (e.g. PIL resize) must
@@ -104,7 +105,7 @@ class TestLinkOrCopyFile:
 
         assert source.read_bytes() == b"mutated"
 
-    def test_mutation_after_copy_does_not_affect_source(self, tmp_path):
+    def test_mutation_after_copy_does_not_affect_source(self, tmp_path: Path) -> None:
         """When the helper falls back to copy, the inodes are independent —
         mutation through dest leaves the source untouched."""
         source = tmp_path / "source.bin"
@@ -122,7 +123,7 @@ class TestLinkOrCopyFile:
 
         assert source.read_bytes() == b"original"
 
-    def test_dest_already_exists_is_overwritten(self, tmp_path):
+    def test_dest_already_exists_is_overwritten(self, tmp_path: Path) -> None:
         """When dest already exists, link_or_copy_file atomically replaces it.
         This mirrors shutil.copy2's overwrite-on-exists semantics so callers
         re-fetching a resource don't have to pre-unlink to avoid EEXIST."""
@@ -137,7 +138,9 @@ class TestLinkOrCopyFile:
         # Same-fs: dest is now a hardlink to source.
         assert source.stat().st_ino == dest.stat().st_ino
 
-    def test_dest_already_exists_is_overwritten_on_copy_fallback(self, tmp_path):
+    def test_dest_already_exists_is_overwritten_on_copy_fallback(
+        self, tmp_path: Path
+    ) -> None:
         """Overwrite semantics also hold when the link fails and we fall back
         to copy — replace happens after the tempfile is populated either way."""
         source = tmp_path / "source.bin"
@@ -155,7 +158,7 @@ class TestLinkOrCopyFile:
         # Fell back to copy: separate inodes.
         assert source.stat().st_ino != dest.stat().st_ino
 
-    def test_tempfile_cleaned_up_on_failure(self, tmp_path):
+    def test_tempfile_cleaned_up_on_failure(self, tmp_path: Path) -> None:
         """If linking and the copy fallback both fail (e.g. ENOSPC), the helper
         must not leave a stray tempfile behind in dest's directory."""
         source = tmp_path / "source.bin"
@@ -176,7 +179,7 @@ class TestLinkOrCopyFile:
         ]
         assert leftovers == []
 
-    def test_helper_uses_os_link_first(self, tmp_path):
+    def test_helper_uses_os_link_first(self, tmp_path: Path) -> None:
         """Sanity-check that the helper calls os.link before any copy logic —
         guards against a future refactor regressing to copy-only. The second
         arg is a tempfile in dest's parent (not dest itself), since we
@@ -196,7 +199,7 @@ class TestLinkOrCopyFile:
 
 
 class TestPlaceExportAsset:
-    def test_places_asset_in_new_directory(self, tmp_path):
+    def test_places_asset_in_new_directory(self, tmp_path: Path) -> None:
         source = tmp_path / "source.png"
         source.write_bytes(b"data")
         dest = tmp_path / "out" / "dest.png"
@@ -204,7 +207,7 @@ class TestPlaceExportAsset:
         assert place_export_asset(source, dest)
         assert dest.read_bytes() == b"data"
 
-    def test_keeps_existing_dest(self, tmp_path):
+    def test_keeps_existing_dest(self, tmp_path: Path) -> None:
         source = tmp_path / "source.png"
         source.write_bytes(b"new")
         dest = tmp_path / "dest.png"
@@ -213,13 +216,13 @@ class TestPlaceExportAsset:
         assert place_export_asset(source, dest)
         assert dest.read_bytes() == b"old"
 
-    def test_missing_source_leaves_no_directory(self, tmp_path):
+    def test_missing_source_leaves_no_directory(self, tmp_path: Path) -> None:
         dest = tmp_path / "out" / "dest.png"
 
         assert not place_export_asset(tmp_path / "missing.png", dest)
         assert not dest.parent.exists()
 
-    def test_copy_failure_returns_false(self, tmp_path):
+    def test_copy_failure_returns_false(self, tmp_path: Path) -> None:
         source = tmp_path / "source.png"
         source.write_bytes(b"data")
         dest = tmp_path / "dest.png"
@@ -238,14 +241,14 @@ class TestSanitizeFilename:
             return None
 
     @given(st.text())
-    def test_output_contains_no_invalid_characters(self, name: str):
+    def test_output_contains_no_invalid_characters(self, name: str) -> None:
         result = self._sanitize_or_none(name)
         assume(result is not None)
         assert result is not None
         assert not (set(result) & INVALID_AFTER_SANITIZE)
 
     @given(st.text())
-    def test_output_is_stripped(self, name: str):
+    def test_output_is_stripped(self, name: str) -> None:
         result = self._sanitize_or_none(name)
         assume(result is not None)
         assert result is not None
@@ -253,7 +256,7 @@ class TestSanitizeFilename:
         assert result != ""
 
     @given(st.text())
-    def test_is_idempotent(self, name: str):
+    def test_is_idempotent(self, name: str) -> None:
         once = self._sanitize_or_none(name)
         assume(once is not None)
         assert once is not None
@@ -270,11 +273,11 @@ class TestSanitizeFilename:
             (r"..\..\windows\system32", "..-..-windows-system32"),
         ],
     )
-    def test_strips_directory_components(self, name: str, expected: str):
+    def test_strips_directory_components(self, name: str, expected: str) -> None:
         assert sanitize_filename(name) == expected
 
     @pytest.mark.parametrize("name", ["", ".", "..", "../", "some/dir/"])
-    def test_rejects_names_without_a_basename(self, name: str):
+    def test_rejects_names_without_a_basename(self, name: str) -> None:
         with pytest.raises(ValueError):
             sanitize_filename(name)
 
@@ -292,11 +295,11 @@ class TestSanitizeFilename:
             ("game\n- 3 decode pwned", "game- 3 decode pwned"),
         ],
     )
-    def test_drops_control_characters(self, name: str, expected: str):
+    def test_drops_control_characters(self, name: str, expected: str) -> None:
         assert sanitize_filename(name) == expected
 
     @pytest.mark.parametrize("name", ["\n", "\0", "\r\n\t"])
-    def test_rejects_names_made_only_of_control_characters(self, name: str):
+    def test_rejects_names_made_only_of_control_characters(self, name: str) -> None:
         with pytest.raises(ValueError):
             sanitize_filename(name)
 
@@ -313,12 +316,12 @@ class TestRelPlatformFolder:
             ("snes/roms", ""),
         ],
     )
-    def test_folder_below_the_platform(self, fs_path: str, expected: str):
+    def test_folder_below_the_platform(self, fs_path: str, expected: str) -> None:
         assert rel_platform_folder(fs_path, "roms/snes") == expected
 
 
 class TestIterFiles:
-    def test_files_of_one_folder_share_its_path(self, tmp_path):
+    def test_files_of_one_folder_share_its_path(self, tmp_path: Path) -> None:
         (tmp_path / "sub").mkdir()
         for name in ("a.bin", "b.bin", "sub/c.bin", "sub/d.bin"):
             (tmp_path / name).write_bytes(b"x")
@@ -331,22 +334,22 @@ class TestIterFiles:
 
 
 class TestJoinRelPath:
-    def test_skips_the_empty_parts(self):
+    def test_skips_the_empty_parts(self) -> None:
         assert join_rel_path("covers", "", "game.jpg") == "covers/game.jpg"
         assert join_rel_path("covers", "USA", "game.jpg") == "covers/USA/game.jpg"
         assert join_rel_path("", "") == ""
 
 
 class TestFitFilename:
-    def test_a_short_name_is_kept_whole(self):
+    def test_a_short_name_is_kept_whole(self) -> None:
         assert fit_filename("Game", " [tag].zip") == "Game [tag].zip"
 
-    def test_cuts_between_characters_to_fit_the_byte_limit(self):
+    def test_cuts_between_characters_to_fit_the_byte_limit(self) -> None:
         fitted = fit_filename("あ" * 100, " [tag].zip")
         assert len(fitted.encode()) <= FILE_NAME_MAX_BYTES
         assert fitted.endswith(" [tag].zip")
         assert set(fitted.removesuffix(" [tag].zip")) == {"あ"}
 
-    def test_a_tail_over_the_limit_leaves_no_name(self):
+    def test_a_tail_over_the_limit_leaves_no_name(self) -> None:
         tail = "t" * (FILE_NAME_MAX_BYTES + 1)
         assert fit_filename("Game", tail) == tail

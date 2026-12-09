@@ -8,6 +8,7 @@ import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException, status
+from pytest_mock import MockerFixture
 from tests.adapters.services.scripted_server import (
     DISCONNECT,
     Reply,
@@ -74,7 +75,7 @@ def _session_returning(body: dict[str, object]) -> MagicMock:
 
 class TestRetroAchievementsAuth:
     @patch("adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY", "test_key")
-    def test_adds_the_api_key_to_the_query(self):
+    def test_adds_the_api_key_to_the_query(self) -> None:
         request = httpx2.Request("GET", "https://retroachievements.org/API?i=1")
 
         sent = next(RetroAchievementsAuth().auth_flow(request))
@@ -82,7 +83,7 @@ class TestRetroAchievementsAuth:
         assert sent.url.params == httpx2.QueryParams({"i": "1", "y": "test_key"})
 
     @patch("adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY", None)
-    def test_sends_an_empty_key_when_unset(self):
+    def test_sends_an_empty_key_when_unset(self) -> None:
         request = httpx2.Request("GET", "https://retroachievements.org/API")
 
         sent = next(RetroAchievementsAuth().auth_flow(request))
@@ -94,25 +95,29 @@ class TestRetroAchievementsServiceUnit:
     """Unit tests with mocked dependencies."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> RetroAchievementsService:
         """Create a RetroAchievementsService instance for testing."""
         return RetroAchievementsService()
 
     @pytest.fixture
-    def service_custom_url(self):
+    def service_custom_url(self) -> RetroAchievementsService:
         """Create a RetroAchievementsService instance with custom URL."""
         return RetroAchievementsService("https://custom.api.com")
 
-    def test_init_default_url(self, service):
+    def test_init_default_url(self, service: RetroAchievementsService) -> None:
         """Test service initialization with default URL."""
         assert str(service.url) == "https://retroachievements.org/API"
 
-    def test_init_custom_url(self, service_custom_url):
+    def test_init_custom_url(
+        self, service_custom_url: RetroAchievementsService
+    ) -> None:
         """Test service initialization with custom URL."""
         assert str(service_custom_url.url) == "https://custom.api.com"
 
     @pytest.mark.asyncio
-    async def test_request_connection_error(self, service):
+    async def test_request_connection_error(
+        self, service: RetroAchievementsService
+    ) -> None:
         """Test request with connection error."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
@@ -127,7 +132,9 @@ class TestRetroAchievementsServiceUnit:
         assert "Can't connect to RetroAchievements" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_raises_when_ra_refuses(self, service):
+    async def test_request_raises_when_ra_refuses(
+        self, service: RetroAchievementsService
+    ) -> None:
         mock_response = MagicMock()
         mock_response.raise_for_status.side_effect = status_error(500)
         mock_session = AsyncMock()
@@ -142,7 +149,9 @@ class TestRetroAchievementsServiceUnit:
         assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
     @pytest.mark.asyncio
-    async def test_request_reads_an_unknown_id_as_none(self, service):
+    async def test_request_reads_an_unknown_id_as_none(
+        self, service: RetroAchievementsService
+    ) -> None:
         mock_response = MagicMock()
         mock_response.content = b"[]"
         mock_response.raise_for_status.return_value = None
@@ -155,7 +164,9 @@ class TestRetroAchievementsServiceUnit:
             assert await service.get_game_extended_details(999999) is None
 
     @pytest.mark.asyncio
-    async def test_game_extended_details_accept_missing_credits(self, service):
+    async def test_game_extended_details_accept_missing_credits(
+        self, service: RetroAchievementsService
+    ) -> None:
         body = {
             **UNCREDITED_GAME,
             "Updated": "2025-07-06T16:20:59.000000Z",
@@ -170,7 +181,9 @@ class TestRetroAchievementsServiceUnit:
             assert await service.get_game_extended_details(1) == body
 
     @pytest.mark.asyncio
-    async def test_user_game_progress_accepts_missing_credits(self, service):
+    async def test_user_game_progress_accepts_missing_credits(
+        self, service: RetroAchievementsService
+    ) -> None:
         body = {
             **UNCREDITED_GAME,
             "NumAwardedToUser": 0,
@@ -188,7 +201,9 @@ class TestRetroAchievementsServiceUnit:
             assert await service.get_user_game_progress("user", 1) == body
 
     @pytest.mark.asyncio
-    async def test_a_failed_progress_page_aborts_the_iteration(self, service):
+    async def test_a_failed_progress_page_aborts_the_iteration(
+        self, service: RetroAchievementsService
+    ) -> None:
         first_page = {"Count": 500, "Total": 1000, "Results": [{}] * 500}
         unavailable = HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
         with patch.object(
@@ -201,7 +216,9 @@ class TestRetroAchievementsServiceUnit:
                     pass
 
     @pytest.mark.asyncio
-    async def test_request_acquires_rate_limiter(self, service):
+    async def test_request_acquires_rate_limiter(
+        self, service: RetroAchievementsService
+    ) -> None:
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
         mock_response.content = json.dumps({}).encode()
@@ -212,7 +229,7 @@ class TestRetroAchievementsServiceUnit:
         acquire_mock = cast(AsyncMock, retroachievements._rate_limiter.acquire)
         acquire_mock.side_effect = lambda *a, **k: call_order.append("acquire")
 
-        async def record_get(*args, **kwargs):
+        async def record_get(*args: Any, **kwargs: Any) -> MagicMock:
             call_order.append("get")
             return mock_response
 
@@ -236,13 +253,15 @@ class TestRetroAchievementsServiceUnit:
 
 class TestRetroAchievementsServiceIntegration:
     @pytest.fixture
-    def service(self):
+    def service(self) -> RetroAchievementsService:
         """Create a RetroAchievementsService instance for integration testing."""
         return RetroAchievementsService()
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_extended_details_real_api(self, service, real_httpx_client):
+    async def test_get_game_extended_details_real_api(
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_extended_details with real API call."""
         result = await service.get_game_extended_details(1)
 
@@ -254,7 +273,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_list_real_api(self, service, real_httpx_client):
+    async def test_get_game_list_real_api(
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_list with real API call."""
         result = await service.get_game_list(1, limit=5)
 
@@ -268,8 +289,8 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_game_list_with_options_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_list with all options using real API call."""
         result = await service.get_game_list(
             1,
@@ -286,8 +307,8 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_completion_progress_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_user_completion_progress with real API call."""
         # The recording caught RA rejecting the key, which is a failed request.
         with pytest.raises(HTTPException) as exc_info:
@@ -298,8 +319,8 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_completion_progress_with_pagination_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_user_completion_progress with pagination using real API call."""
         result = await service.get_user_completion_progress("Scott", limit=3, offset=0)
 
@@ -312,8 +333,8 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_iter_user_completion_progress_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test iter_user_completion_progress with real API call."""
         results = []
         count = 0
@@ -333,7 +354,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_user_game_progress_real_api(self, service, real_httpx_client):
+    async def test_get_user_game_progress_real_api(
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_user_game_progress with real API call."""
         result = await service.get_user_game_progress("Scott", 1)
 
@@ -345,8 +368,8 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_game_progress_with_award_metadata_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_user_game_progress with award metadata using real API call."""
         result = await service.get_user_game_progress(
             "Scott", 1, include_award_metadata=True
@@ -358,7 +381,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, real_httpx_client):
+    async def test_error_handling_real_api(
+        self, service: RetroAchievementsService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test error handling with real API calls."""
         with patch(
             "adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY",
@@ -407,7 +432,7 @@ class TestAgainstAServer:
         self,
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         fake, service = ra_server
         monkeypatch.setattr(retroachievements, "RETROACHIEVEMENTS_API_KEY", "key")
         fake.replies["API_GetGameList.php"] = [(200, [])]
@@ -420,7 +445,7 @@ class TestAgainstAServer:
 
     async def test_a_timed_out_request_is_retried_once(
         self, ra_server: tuple[ScriptedServer, RetroAchievementsService]
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [5.0, (200, {"ok": 1})]
 
@@ -435,7 +460,7 @@ class TestAgainstAServer:
 
     async def test_two_timeouts_are_unavailable(
         self, ra_server: tuple[ScriptedServer, RetroAchievementsService]
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [5.0, 5.0]
 
@@ -452,7 +477,7 @@ class TestAgainstAServer:
         self,
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [
             (429, {}),
@@ -466,7 +491,7 @@ class TestAgainstAServer:
         self,
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetUserCompletionProgress.php"] = [
             *[(429, {})] * (retroachievements.RA_SYNC_RATE_LIMIT_ATTEMPTS - 1),
@@ -482,7 +507,7 @@ class TestAgainstAServer:
         self,
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [
             (429, {}),
@@ -512,7 +537,7 @@ class TestAgainstAServer:
         no_backoff: AsyncMock,
         reply: Reply,
         rejected: bool,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [reply, reply]
 
@@ -527,8 +552,8 @@ class TestAgainstAServer:
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
         fresh_rate_limiter: RateLimiter,
-        mocker,
-    ):
+        mocker: MockerFixture,
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [
             (429, {}),
@@ -549,7 +574,7 @@ class TestAgainstAServer:
         self,
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = [(429, {}), (500, {})]
 
@@ -564,7 +589,7 @@ class TestAgainstAServer:
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
         first: Reply,
-    ):
+    ) -> None:
         fake, service = ra_server
         # send_request resends a GET once on a dropped connection.
         fake.replies["API_GetAchievementOfTheWeek.php"] = [
@@ -590,7 +615,7 @@ class TestAgainstAServer:
         ra_server: tuple[ScriptedServer, RetroAchievementsService],
         no_backoff: AsyncMock,
         retried: bool,
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetAchievementOfTheWeek.php"] = (
             [(429, {}), (200, b"<html>")] if retried else [(200, b"<html>")]
@@ -603,7 +628,7 @@ class TestAgainstAServer:
 
     async def test_completion_progress_is_read_page_by_page(
         self, ra_server: tuple[ScriptedServer, RetroAchievementsService]
-    ):
+    ) -> None:
         fake, service = ra_server
         first = [_progress(i) for i in range(500)]
         fake.replies["API_GetUserCompletionProgress.php"] = [
@@ -620,7 +645,7 @@ class TestAgainstAServer:
 
     async def test_an_unknown_user_ends_the_progress(
         self, ra_server: tuple[ScriptedServer, RetroAchievementsService]
-    ):
+    ) -> None:
         fake, service = ra_server
         fake.replies["API_GetUserCompletionProgress.php"] = [(200, b"[]")]
 
@@ -628,7 +653,9 @@ class TestAgainstAServer:
 
 
 class TestThrottlePace:
-    async def test_throttling_stops_at_the_floor(self, fresh_rate_limiter: RateLimiter):
+    async def test_throttling_stops_at_the_floor(
+        self, fresh_rate_limiter: RateLimiter
+    ) -> None:
         for _ in range(10):
             retroachievements._throttle(0)
 
@@ -637,7 +664,9 @@ class TestThrottlePace:
             == retroachievements.RA_MIN_REQUESTS_PER_SECOND
         )
 
-    async def test_recovery_stops_at_the_cap(self, fresh_rate_limiter: RateLimiter):
+    async def test_recovery_stops_at_the_cap(
+        self, fresh_rate_limiter: RateLimiter
+    ) -> None:
         retroachievements._throttle(0)
         for _ in range(100):
             retroachievements._recover()

@@ -1,4 +1,5 @@
 import importlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 def test_webrcade_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "Nintendo Entertainment System", "slug": UPS.NES, "fs_slug": UPS.NES},
@@ -54,7 +55,7 @@ def test_webrcade_feed(
 
 def test_webrcade_feed_skips_roms_without_a_file(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "Nintendo Entertainment System", "slug": UPS.NES, "fs_slug": UPS.NES},
@@ -114,7 +115,7 @@ def _make_switch_rom(platform: Platform, rom: Rom, file_name: str) -> None:
 @pytest.mark.parametrize("file_name", ["Test Switch.nsp", "Test Switch.NSP"])
 def test_tinfoil_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom, file_name: str
-):
+) -> None:
     _make_switch_rom(platform, rom, file_name)
 
     response = client.get(
@@ -130,7 +131,7 @@ def test_tinfoil_feed(
 
 def test_tinfoil_feed_accepts_basic_auth(
     client: TestClient, viewer_user: User, platform: Platform, rom: Rom
-):
+) -> None:
     _make_switch_rom(platform, rom, "Test Switch.nsp")
 
     # Tinfoil sends the shop's username and password as HTTP Basic credentials.
@@ -142,7 +143,9 @@ def test_tinfoil_feed_accepts_basic_auth(
     assert len(response.json()["files"]) == 1
 
 
-def test_tinfoil_feed_requires_auth(client: TestClient, platform: Platform, rom: Rom):
+def test_tinfoil_feed_requires_auth(
+    client: TestClient, platform: Platform, rom: Rom
+) -> None:
     _make_switch_rom(platform, rom, "Test Switch.nsp")
 
     response = client.get("/api/feeds/tinfoil?slug=switch")
@@ -150,7 +153,9 @@ def test_tinfoil_feed_requires_auth(client: TestClient, platform: Platform, rom:
 
 
 @pytest.fixture
-def feeds_without_download_auth(monkeypatch: pytest.MonkeyPatch):
+def feeds_without_download_auth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[TestClient]:
     """A client on a copy of the app whose feeds were registered with download auth disabled."""
     from main import app, lifespan
 
@@ -175,7 +180,7 @@ def feeds_without_download_auth(monkeypatch: pytest.MonkeyPatch):
 
 def test_tinfoil_feed_is_open_when_download_auth_is_disabled(
     feeds_without_download_auth: TestClient, platform: Platform, rom: Rom
-):
+) -> None:
     _make_switch_rom(platform, rom, "Test Switch.nsp")
 
     response = feeds_without_download_auth.get("/api/feeds/tinfoil?slug=switch")
@@ -185,7 +190,7 @@ def test_tinfoil_feed_is_open_when_download_auth_is_disabled(
 
 def test_pkgi_ps3_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "PlayStation 3", "slug": UPS.PS3, "fs_slug": UPS.PS3}
     )
@@ -230,7 +235,7 @@ def test_pkgi_ps3_feed_reads_content_id_and_rap_key(
     platform: Platform,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     content_id = "UP9000-NPUA80001_00-FLOWPLAYSTATION3"
     monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path)
     platform = db_platform_handler.update_platform(
@@ -270,7 +275,7 @@ def test_pkgi_ps3_feed_reads_content_id_and_rap_key(
 
 def test_pkgi_psvita_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Vita", "slug": UPS.PSVITA, "fs_slug": UPS.PSVITA},
@@ -312,7 +317,7 @@ def test_pkgi_psvita_feed(
 
 def test_pkgi_psp_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Portable", "slug": UPS.PSP, "fs_slug": UPS.PSP},
@@ -354,7 +359,7 @@ def test_pkgi_psp_feed(
 
 def test_fpkgi_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "PlayStation 4", "slug": UPS.PS4, "fs_slug": UPS.PS4}
     )
@@ -401,7 +406,7 @@ def test_fpkgi_feed(
 
 def test_fpkgi_feed_multi_file_rom(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "PlayStation 4", "slug": UPS.PS4, "fs_slug": UPS.PS4}
     )
@@ -475,7 +480,7 @@ def test_fpkgi_feed_multi_file_rom(
 
 def test_fpkgi_feed_names_are_unique_within_a_rom(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "PlayStation 4", "slug": UPS.PS4, "fs_slug": UPS.PS4}
     )
@@ -548,7 +553,7 @@ def test_fpkgi_feed_names_are_unique_within_a_rom(
 
 def test_kekatsu_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "Nintendo DS", "slug": UPS.NDS, "fs_slug": UPS.NDS}
     )
@@ -579,7 +584,7 @@ def test_kekatsu_feed(
 
 def test_pkgj_psp_games_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Portable", "slug": UPS.PSP, "fs_slug": UPS.PSP},
@@ -622,7 +627,7 @@ def test_pkgj_psp_games_feed(
 
 def test_pkgj_psp_dlc_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Portable", "slug": UPS.PSP, "fs_slug": UPS.PSP},
@@ -665,7 +670,7 @@ def test_pkgj_psp_dlc_feed(
 
 def test_pkgj_psvita_games_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Vita", "slug": UPS.PSVITA, "fs_slug": UPS.PSVITA},
@@ -708,7 +713,7 @@ def test_pkgj_psvita_games_feed(
 
 def test_pkgj_psvita_dlc_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id,
         {"name": "PlayStation Vita", "slug": UPS.PSVITA, "fs_slug": UPS.PSVITA},
@@ -751,7 +756,7 @@ def test_pkgj_psvita_dlc_feed(
 
 def test_pkgj_psx_games_feed(
     client: TestClient, access_token: str, platform: Platform, rom: Rom
-):
+) -> None:
     platform = db_platform_handler.update_platform(
         platform.id, {"name": "PlayStation", "slug": UPS.PSX, "fs_slug": UPS.PSX}
     )
@@ -791,7 +796,7 @@ def test_pkgj_psx_games_feed(
     assert "Test PSX Game" in response.text
 
 
-def test_a_release_date_is_formatted_in_utc():
+def test_a_release_date_is_formatted_in_utc() -> None:
     # Release dates are stored as UTC midnight; west of UTC that is the day before.
     with local_timezone("America/Los_Angeles"):
         assert format_release_date(1110758400000) == "03-14-2005"

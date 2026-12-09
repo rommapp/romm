@@ -8,7 +8,7 @@ from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 
 def test_a_push_over_the_upload_cap_is_refused_before_it_is_spooled(
     client: TestClient, access_token: str
-):
+) -> None:
     app = client.app
     layer = app.middleware_stack or app.build_middleware_stack()  # type: ignore[attr-defined]
     app.middleware_stack = layer  # type: ignore[attr-defined]

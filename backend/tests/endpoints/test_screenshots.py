@@ -1,7 +1,9 @@
 from io import BytesIO
+from pathlib import Path
 from unittest import mock
 
 from fastapi import status
+from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_screenshot
 
@@ -20,14 +22,14 @@ from models.user import User
 )
 @mock.patch("endpoints.screenshots.scan_screenshot", new_callable=mock.AsyncMock)
 def test_upload_gallery_screenshot_sets_flags(
-    mock_scan,
-    _mock_write,
-    client,
+    mock_scan: mock.AsyncMock,
+    _mock_write: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
     platform: Platform,
     admin_user: User,
-):
+) -> None:
     mock_scan.return_value = Screenshot(
         file_name="shot1.png",
         file_name_no_tags="shot1",
@@ -54,12 +56,12 @@ def test_upload_gallery_screenshot_sets_flags(
 )
 @mock.patch("endpoints.screenshots.scan_screenshot", new_callable=mock.AsyncMock)
 def test_upload_rejects_a_jpeg_xl_screenshot(
-    _mock_scan,
-    mock_write,
-    client,
+    _mock_scan: mock.AsyncMock,
+    mock_write: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.post(
         f"/api/screenshots?rom_id={rom.id}",
         files={"screenshotFile": ("shot.jxl", BytesIO(b"\xff\x0a"), "image/jxl")},
@@ -76,12 +78,12 @@ def test_upload_rejects_a_jpeg_xl_screenshot(
 )
 @mock.patch("endpoints.screenshots.scan_screenshot", new_callable=mock.AsyncMock)
 def test_upload_rejects_invalid_extension(
-    _mock_scan,
-    _mock_write,
-    client,
+    _mock_scan: mock.AsyncMock,
+    _mock_write: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.post(
         f"/api/screenshots?rom_id={rom.id}",
         files={"screenshotFile": ("notes.txt", BytesIO(b"nope"), "text/plain")},
@@ -96,11 +98,11 @@ def test_upload_rejects_invalid_extension(
     "endpoints.screenshots.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_upload_rejects_a_name_over_255_bytes(
-    mock_write,
-    client,
+    mock_write: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
-):
+) -> None:
     response = client.post(
         f"/api/screenshots?rom_id={rom.id}",
         files={"screenshotFile": ("あ" * 86 + ".png", BytesIO(b"png"), "image/png")},
@@ -115,7 +117,9 @@ def test_upload_rejects_a_name_over_255_bytes(
 # ---------- PUT /api/screenshots/{id} (visibility) ----------
 
 
-def test_update_visibility_owner(client, access_token: str, screenshot: Screenshot):
+def test_update_visibility_owner(
+    client: TestClient, access_token: str, screenshot: Screenshot
+) -> None:
     response = client.put(
         f"/api/screenshots/{screenshot.id}",
         json={"is_public": True},
@@ -130,11 +134,11 @@ def test_update_visibility_owner(client, access_token: str, screenshot: Screensh
 
 
 def test_update_visibility_other_user_returns_404(
-    client,
+    client: TestClient,
     access_token: str,
     rom: Rom,
     editor_user: User,
-):
+) -> None:
     others = make_screenshot(rom, editor_user, "other.png", file_size_bytes=10)
 
     response = client.put(
@@ -153,11 +157,11 @@ def test_update_visibility_other_user_returns_404(
     "endpoints.screenshots.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
 )
 def test_delete_screenshot_owner(
-    _mock_remove,
-    client,
+    _mock_remove: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     screenshot: Screenshot,
-):
+) -> None:
     response = client.delete(
         f"/api/screenshots/{screenshot.id}",
         headers=bearer(access_token),
@@ -171,12 +175,12 @@ def test_delete_screenshot_owner(
     "endpoints.screenshots.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
 )
 def test_delete_screenshot_other_user_returns_404(
-    _mock_remove,
-    client,
+    _mock_remove: mock.AsyncMock,
+    client: TestClient,
     access_token: str,
     rom: Rom,
     editor_user: User,
-):
+) -> None:
     others = make_screenshot(rom, editor_user, "other.png", file_size_bytes=10)
 
     response = client.delete(
@@ -191,7 +195,7 @@ def test_delete_screenshot_other_user_returns_404(
 # ---------- Gallery visibility query ----------
 
 
-def _add_screenshot(rom, user, name, *, is_gallery, is_public):
+def _add_screenshot(rom: Rom, user, name, *, is_gallery, is_public) -> Screenshot:
     return make_screenshot(
         rom,
         user,
@@ -206,7 +210,7 @@ def test_gallery_query_excludes_thumbnails_and_others_private(
     rom: Rom,
     admin_user: User,
     editor_user: User,
-):
+) -> None:
     # Own save/state thumbnail, not a gallery upload.
     _add_screenshot(rom, admin_user, "thumb", is_gallery=False, is_public=False)
     # Own private gallery screenshot, visible to self.
@@ -235,13 +239,13 @@ def test_gallery_query_excludes_thumbnails_and_others_private(
 
 @mock.patch("endpoints.screenshots.fs_asset_handler.validate_path")
 def test_owner_downloads_own_screenshot(
-    mock_validate_path,
-    client,
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
     access_token: str,
     admin_user: User,
     rom: Rom,
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     screenshot = _add_screenshot(
         rom, admin_user, "shot", is_gallery=True, is_public=False
     )
@@ -257,11 +261,11 @@ def test_owner_downloads_own_screenshot(
 
 
 def test_other_user_cannot_download_private_screenshot(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     admin_user: User,
     rom: Rom,
-):
+) -> None:
     screenshot = _add_screenshot(
         rom, admin_user, "shot", is_gallery=True, is_public=False
     )
@@ -274,13 +278,13 @@ def test_other_user_cannot_download_private_screenshot(
 
 @mock.patch("endpoints.screenshots.fs_asset_handler.validate_path")
 def test_other_user_downloads_public_screenshot(
-    mock_validate_path,
-    client,
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
     viewer_access_token: str,
     admin_user: User,
     rom: Rom,
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     screenshot = _add_screenshot(
         rom, admin_user, "shot", is_gallery=True, is_public=True
     )
@@ -297,12 +301,12 @@ def test_other_user_downloads_public_screenshot(
 
 
 def test_hidden_rom_masks_public_screenshot_download(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     admin_user: User,
     rom: Rom,
-):
+) -> None:
     # A public screenshot on a ROM hidden from the caller must stay 404-masked;
     # sharing cannot override the hidden-resource boundary.
     screenshot = _add_screenshot(
@@ -318,13 +322,13 @@ def test_hidden_rom_masks_public_screenshot_download(
 
 
 def test_hidden_platform_masks_public_screenshot_download(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     viewer_user: User,
     admin_user: User,
     rom: Rom,
     platform: Platform,
-):
+) -> None:
     # Hiding the parent platform cascades to its screenshots as well.
     screenshot = _add_screenshot(
         rom, admin_user, "shot", is_gallery=True, is_public=True
@@ -338,7 +342,7 @@ def test_hidden_platform_masks_public_screenshot_download(
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_download_screenshot_not_found(client, access_token: str):
+def test_download_screenshot_not_found(client: TestClient, access_token: str) -> None:
     response = client.get(
         "/api/screenshots/99999/content", headers=bearer(access_token)
     )
@@ -349,8 +353,12 @@ def test_download_screenshot_not_found(client, access_token: str):
     "endpoints.screenshots.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_hidden_rom_masks_screenshot_upload(
-    mock_write, client, viewer_access_token: str, viewer_user: User, rom: Rom
-):
+    mock_write: mock.AsyncMock,
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
     response = client.post(

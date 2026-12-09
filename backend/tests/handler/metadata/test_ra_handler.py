@@ -25,19 +25,19 @@ def handler() -> RAHandler:
     return RAHandler()
 
 
-def test_get_platform_unsupported_returns_none(handler: RAHandler):
+def test_get_platform_unsupported_returns_none(handler: RAHandler) -> None:
     platform = handler.get_platform("not-a-real-platform")
     assert platform["ra_id"] is None
     assert platform["slug"] == "not-a-real-platform"
 
 
-def test_platform_list_uses_ups_keys():
+def test_platform_list_uses_ups_keys() -> None:
     """Every entry in RA_PLATFORM_LIST should be a UniversalPlatformSlug."""
     for key in RA_PLATFORM_LIST.keys():
         assert isinstance(key, UPS)
 
 
-def test_release_date_is_utc_midnight_whatever_the_host_timezone():
+def test_release_date_is_utc_midnight_whatever_the_host_timezone() -> None:
     # CI runs in UTC, so a naive timestamp only shows its drift under another zone.
     details = cast(RAGameExtendedDetails, {"Released": "1991-08-23 00:00:00"})
     with local_timezone("Asia/Tokyo"):
@@ -53,7 +53,7 @@ class TestSearchRom:
     """The hash index must only map hashes of games that actually have a set."""
 
     @pytest.fixture(autouse=True)
-    def _pin_cache_ttl(self, monkeypatch: pytest.MonkeyPatch):
+    def _pin_cache_ttl(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A local .env may set this to 0, which would force a refresh every time."""
         monkeypatch.setattr(ra_handler, "REFRESH_RETROACHIEVEMENTS_CACHE_DAYS", 30)
 
@@ -98,7 +98,7 @@ class TestSearchRom:
 
     async def test_skips_games_without_achievements(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, resources_dir: Path
-    ):
+    ) -> None:
         get_game_list = AsyncMock(
             return_value=[{"ID": 10210, "Hashes": ["ABCDEF", "123456"]}]
         )
@@ -118,7 +118,7 @@ class TestSearchRom:
 
     async def test_reads_the_cached_index_without_refetching(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, resources_dir: Path
-    ):
+    ) -> None:
         cache_file = resources_dir / handler.HASHES_FILE_NAME
         cache_file.write_bytes(json.dumps({"abcdef": 10210}).encode("utf-8"))
 
@@ -132,7 +132,7 @@ class TestSearchRom:
 
     async def test_parses_the_cached_index_once_until_it_changes(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, resources_dir: Path
-    ):
+    ) -> None:
         cache_file = resources_dir / handler.HASHES_FILE_NAME
         cache_file.write_bytes(json.dumps({"abcdef": 10210}).encode("utf-8"))
         read_file = fs_resource_handler.read_file
@@ -150,7 +150,7 @@ class TestSearchRom:
 
     async def test_ignores_an_unfiltered_index_from_an_older_version(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, resources_dir: Path
-    ):
+    ) -> None:
         """Freshness is an mtime test, so a filter change has to come with a new filename."""
         legacy_cache = resources_dir / "ra_hashes_v2.json"
         legacy_cache.write_bytes(json.dumps({"abcdef": 10138}).encode("utf-8"))
@@ -165,7 +165,7 @@ class TestSearchRom:
 
     async def test_does_not_cache_a_failed_download(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, resources_dir: Path
-    ):
+    ) -> None:
         """The service answers a failed request with {}, not a game list."""
         monkeypatch.setattr(
             handler.ra_service, "get_game_list", AsyncMock(return_value={})
@@ -175,7 +175,9 @@ class TestSearchRom:
             await handler._search_rom(self._make_rom(), "abcdef")
         assert not (resources_dir / handler.HASHES_FILE_NAME).exists()
 
-    async def test_returns_none_without_a_platform_ra_id(self, handler: RAHandler):
+    async def test_returns_none_without_a_platform_ra_id(
+        self, handler: RAHandler
+    ) -> None:
         rom = self._make_rom()
         rom.platform.ra_id = None
 
@@ -196,7 +198,9 @@ class TestHashMatch:
         return rom
 
     @pytest.fixture(autouse=True)
-    def _stub_service(self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch):
+    def _stub_service(
+        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             handler.ra_service,
             "get_game_extended_details",
@@ -210,7 +214,7 @@ class TestHashMatch:
 
     async def test_a_hash_lookup_match_is_a_hash_match(
         self, handler: RAHandler, rom: MagicMock
-    ):
+    ) -> None:
         result = await handler.get_rom(rom, ra_hash="abcdef")
 
         assert result["ra_id"] == 17353
@@ -218,7 +222,7 @@ class TestHashMatch:
 
     async def test_a_failed_details_request_stays_a_failure(
         self, handler: RAHandler, rom: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         unavailable = HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
         monkeypatch.setattr(
             handler.ra_service,
@@ -233,7 +237,7 @@ class TestHashMatch:
 
     async def test_a_game_ra_retired_since_the_index_is_a_miss(
         self, handler: RAHandler, rom: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(
             handler.ra_service,
             "get_game_extended_details",
@@ -244,7 +248,7 @@ class TestHashMatch:
 
     async def test_an_id_match_whose_hash_ra_lists_is_a_hash_match(
         self, handler: RAHandler, rom: MagicMock
-    ):
+    ) -> None:
         """A Hasheous-supplied RA id still counts when RA lists the ROM's hash."""
         result = await handler.get_rom_by_id(rom, ra_id=17353, ra_hash="abcdef")
 
@@ -253,7 +257,7 @@ class TestHashMatch:
     @pytest.mark.parametrize("ra_hash", [None, "", "ffffff"])
     async def test_an_id_match_without_a_listed_hash_is_not(
         self, handler: RAHandler, rom: MagicMock, ra_hash: str | None
-    ):
+    ) -> None:
         result = await handler.get_rom_by_id(rom, ra_id=17353, ra_hash=ra_hash)
 
         assert result["ra_id"] == 17353
@@ -261,14 +265,14 @@ class TestHashMatch:
 
     async def test_a_hash_listed_for_another_game_is_not(
         self, handler: RAHandler, rom: MagicMock
-    ):
+    ) -> None:
         result = await handler.get_rom_by_id(rom, ra_id=1, ra_hash="abcdef")
 
         assert result["ra_metadata"]["hash_match"] is False
 
     async def test_a_failed_hash_check_still_returns_the_game(
         self, handler: RAHandler, rom: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(
             handler, "_search_rom", AsyncMock(side_effect=HTTPException(503))
         )
@@ -281,7 +285,7 @@ class TestHashMatch:
 
     async def test_a_failed_hash_check_keeps_the_recorded_match(
         self, handler: RAHandler, rom: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(
             handler, "_search_rom", AsyncMock(side_effect=HTTPException(503))
         )
@@ -295,7 +299,7 @@ class TestHashMatch:
 
     async def test_a_failed_hash_check_drops_the_match_for_a_new_hash(
         self, handler: RAHandler, rom: MagicMock, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(
             handler, "_search_rom", AsyncMock(side_effect=HTTPException(503))
         )
@@ -345,7 +349,7 @@ DETAILS = {
 class TestHeartbeat:
     async def test_a_reply_is_healthy(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         call = AsyncMock(return_value={"Achievement": {}})
         monkeypatch.setattr(handler.ra_service, "get_achievement_of_the_week", call)
 
@@ -356,7 +360,7 @@ class TestHeartbeat:
     )
     async def test_no_reply_is_unhealthy(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch, reply: object
-    ):
+    ) -> None:
         call = AsyncMock(
             side_effect=reply if isinstance(reply, Exception) else None,
             return_value=reply,
@@ -367,7 +371,7 @@ class TestHeartbeat:
 
     async def test_without_a_key_nothing_is_asked(
         self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "")
         call = AsyncMock()
         monkeypatch.setattr(handler.ra_service, "get_achievement_of_the_week", call)
@@ -381,10 +385,10 @@ class TestHelpers:
         ("fs_name", "ra_id"),
         [("Game (ra-123).gba", 123), ("Game (RA-9).gba", 9), ("Game.gba", None)],
     )
-    def test_reads_the_ra_id_tag(self, fs_name: str, ra_id: int | None):
+    def test_reads_the_ra_id_tag(self, fs_name: str, ra_id: int | None) -> None:
         assert RAHandler.extract_ra_id_from_filename(fs_name) == ra_id
 
-    def test_a_supported_platform_has_its_ra_id(self, handler: RAHandler):
+    def test_a_supported_platform_has_its_ra_id(self, handler: RAHandler) -> None:
         assert handler.get_platform("gba") == {
             "ra_id": 5,
             "slug": "gba",
@@ -392,7 +396,7 @@ class TestHelpers:
         }
 
     @pytest.mark.parametrize("released", [None, "", "   "])
-    def test_a_missing_release_date_is_none(self, released: str | None):
+    def test_a_missing_release_date_is_none(self, released: str | None) -> None:
         details = cast(RAGameExtendedDetails, {"Released": released})
 
         metadata = ra_handler.extract_metadata_from_rom_details(
@@ -401,7 +405,7 @@ class TestHelpers:
 
         assert metadata["first_release_date"] is None
 
-    def test_metadata_carries_credits_and_achievement_badges(self):
+    def test_metadata_carries_credits_and_achievement_badges(self) -> None:
         metadata = ra_handler.extract_metadata_from_rom_details(
             _rom(), cast(RAGameExtendedDetails, DETAILS), hash_match=True
         )
@@ -444,7 +448,7 @@ class TestGetRom:
 
     async def test_a_hash_match_returns_the_game_with_its_images(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         result = await handler.get_rom(_rom(), "abcdef")
 
         assert result["ra_id"] == 42
@@ -457,13 +461,13 @@ class TestGetRom:
 
     async def test_a_platform_ra_does_not_know_is_skipped(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         assert await handler.get_rom(_rom(ra_id=None), "abcdef") == {"ra_id": None}
         search.assert_not_awaited()
 
     async def test_a_filename_tag_is_looked_up_by_id(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         result = await handler.get_rom(_rom("Game (ra-42).gba"), "abcdef")
 
         assert result["ra_id"] == 42
@@ -474,7 +478,7 @@ class TestGetRom:
 
     async def test_an_unknown_filename_tag_falls_back_to_the_hash(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         details.side_effect = [None, DETAILS]
 
         result = await handler.get_rom(_rom("Game (ra-999).gba"), "abcdef")
@@ -484,13 +488,13 @@ class TestGetRom:
 
     async def test_without_a_hash_there_is_no_match(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         assert await handler.get_rom(_rom(), "") == {"ra_id": None}
         search.assert_not_awaited()
 
     async def test_a_hash_ra_does_not_list_is_no_match(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         search.return_value = None
 
         assert await handler.get_rom(_rom(), "abcdef") == {"ra_id": None}
@@ -498,7 +502,7 @@ class TestGetRom:
 
     async def test_details_without_an_id_are_no_match(
         self, handler: RAHandler, details: AsyncMock, search: AsyncMock
-    ):
+    ) -> None:
         details.return_value = {"Title": "Game"}
 
         assert await handler.get_rom(_rom(), "abcdef") == {"ra_id": None}
@@ -508,12 +512,14 @@ class TestGetRom:
     )
     async def test_an_id_ra_cannot_resolve_is_no_match(
         self, handler: RAHandler, details: AsyncMock, reply: object
-    ):
+    ) -> None:
         details.return_value = reply
 
         assert await handler.get_rom_by_id(_rom(), 42) == {"ra_id": None}
 
-    async def test_no_id_asks_nothing(self, handler: RAHandler, details: AsyncMock):
+    async def test_no_id_asks_nothing(
+        self, handler: RAHandler, details: AsyncMock
+    ) -> None:
         assert await handler.get_rom_by_id(_rom(), 0) == {"ra_id": None}
         details.assert_not_awaited()
 
@@ -581,7 +587,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.append(_completion(42, HighestAwardKind="beaten-softcore"))
 
         progression = await handler.get_user_progression("me")
@@ -615,7 +621,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.append(_completion(42, HighestAwardKind="mastered"))
         previous = await handler.get_user_progression("me")
         previous["results"][0]["highest_award_kind"] = "beaten-hardcore"
@@ -633,7 +639,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.append(_completion(42))
         game_progress.return_value = {
             "Achievements": {
@@ -656,7 +662,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.append(_completion(42))
         previous = await handler.get_user_progression("me")
         for entry in previous["results"][0]["earned_achievements"]:
@@ -684,7 +690,7 @@ class TestUserProgression:
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
         change: dict[str, object],
-    ):
+    ) -> None:
         completion.append(_completion(42))
         previous = await handler.get_user_progression("me")
         completion[0] = _completion(42, **change)
@@ -701,7 +707,7 @@ class TestUserProgression:
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
         reply: object,
-    ):
+    ) -> None:
         completion.append(_completion(42))
         game_progress.return_value = reply
 
@@ -714,7 +720,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.extend([_completion(1), _completion(2), _completion(3)])
         previous = await handler.get_user_progression("me")
         completion[:] = [_completion(i, NumAwarded=3) for i in (1, 2, 3)] + [
@@ -736,7 +742,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.extend([_completion(1), _completion(2)])
         previous = await handler.get_user_progression("me")
         completion[:] = [_completion(i, NumAwarded=3) for i in (1, 2)]
@@ -759,7 +765,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.append(_completion(1))
         previous = await handler.get_user_progression("me")
         completion[:] = [
@@ -778,7 +784,7 @@ class TestUserProgression:
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         completion.extend([_completion(1), _completion(2)])
         previous = await handler.get_user_progression("me")
         _refuse_after_one(game_progress)
@@ -795,7 +801,7 @@ class TestUserProgression:
         handler: RAHandler,
         monkeypatch: pytest.MonkeyPatch,
         game_progress: AsyncMock,
-    ):
+    ) -> None:
         async def iterate(_username: str) -> AsyncIterator[dict[str, object]]:
             yield _completion(1)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)

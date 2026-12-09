@@ -56,7 +56,7 @@ def _subqueries(clause, found: list[Subquery] | None = None) -> list[Subquery]:
     return found
 
 
-def _grouped_query(order_by: str = "", user_id: int | None = None):
+def _grouped_query(order_by: str = "", user_id: int | None = None) -> Select[Rom]:
     query, _ = db_rom_handler.get_roms_query(order_by=order_by, user_id=user_id)
     return db_rom_handler.filter_roms(
         query=query,
@@ -127,7 +127,7 @@ def _dedup_window_referenced_columns(
 
 
 class TestSiblingCoverIndex:
-    def test_migrations_create_covering_index(self):
+    def test_migrations_create_covering_index(self) -> None:
         indexes = [
             index["column_names"] for index in inspect(engine).get_indexes("roms")
         ]
@@ -136,18 +136,18 @@ class TestSiblingCoverIndex:
 
 
 class TestGroupByMetaIdCoverage:
-    def test_dedup_window_reads_only_covered_columns(self):
+    def test_dedup_window_reads_only_covered_columns(self) -> None:
         assert _dedup_window_columns() <= set(INDEX_COLUMNS)
 
-    def test_dedup_window_expressions_read_only_covered_columns(self):
+    def test_dedup_window_expressions_read_only_covered_columns(self) -> None:
         assert _dedup_window_referenced_columns() <= set(INDEX_COLUMNS)
 
-    def test_dedup_window_excludes_the_wide_metadata_columns(self):
+    def test_dedup_window_excludes_the_wide_metadata_columns(self) -> None:
         assert not {
             column for column in _dedup_window_columns() if column.endswith("_metadata")
         }
 
-    def test_rom_user_sorted_window_reads_only_covered_columns(self):
+    def test_rom_user_sorted_window_reads_only_covered_columns(self) -> None:
         # The grouped sort aggregate reads its key off the window's rom_user
         # join; a roms-side key would break out of the covering index here.
         referenced = _dedup_window_referenced_columns(order_by="last_played", user_id=1)

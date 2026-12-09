@@ -1,6 +1,7 @@
 import os
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -11,20 +12,30 @@ from tasks.scheduled.cleanup_upload_tmp import CleanupUploadTmpTask
 
 class TestCleanupUploadTmpTask:
     @pytest.fixture
-    def task(self):
+    def task(self) -> CleanupUploadTmpTask:
         return CleanupUploadTmpTask()
 
-    def test_default_schedule(self):
+    def test_default_schedule(self) -> None:
         assert CLEANUP_UPLOAD_TMP_SPEC.enabled is True
         assert CLEANUP_UPLOAD_TMP_SPEC.cron_string == "0 * * * *"
 
-    async def test_run_no_tmp_dir(self, task, monkeypatch, tmp_path):
+    async def test_run_no_tmp_dir(
+        self,
+        task: CleanupUploadTmpTask,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
         """Task is a no-op when the uploads tmp directory does not exist."""
         monkeypatch.setattr(mod, "ROM_UPLOAD_TMP_BASE", tmp_path / "nonexistent")
         # Should complete without error
         await task.run()
 
-    async def test_run_removes_expired_dirs(self, task, monkeypatch, tmp_path):
+    async def test_run_removes_expired_dirs(
+        self,
+        task: CleanupUploadTmpTask,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
         """Directories whose mtime is older than ROM_UPLOAD_TTL should be removed."""
         uploads = tmp_path / "uploads"
         uploads.mkdir()
@@ -41,7 +52,12 @@ class TestCleanupUploadTmpTask:
 
         assert not old_dir.exists()
 
-    async def test_run_keeps_recent_dirs(self, task, monkeypatch, tmp_path):
+    async def test_run_keeps_recent_dirs(
+        self,
+        task: CleanupUploadTmpTask,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
         """Directories whose mtime is within ROM_UPLOAD_TTL should be kept."""
         uploads = tmp_path / "uploads"
         uploads.mkdir()
@@ -56,7 +72,12 @@ class TestCleanupUploadTmpTask:
 
         assert recent_dir.exists()
 
-    async def test_run_skips_files(self, task, monkeypatch, tmp_path):
+    async def test_run_skips_files(
+        self,
+        task: CleanupUploadTmpTask,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
         """Files (not directories) in the uploads root are left untouched."""
         uploads = tmp_path / "uploads"
         uploads.mkdir()
@@ -72,7 +93,9 @@ class TestCleanupUploadTmpTask:
 
         assert stale_file.exists()
 
-    async def test_disabled_cleanup_keeps_expired_upload(self, monkeypatch, tmp_path):
+    async def test_disabled_cleanup_keeps_expired_upload(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         uploads = tmp_path / "uploads"
         uploads.mkdir()
         expired = uploads / "expired"

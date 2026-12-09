@@ -5,7 +5,7 @@ from unittest.mock import patch
 from utils import background_tasks
 
 
-async def test_waiting_skips_another_loops_tasks():
+async def test_waiting_skips_another_loops_tasks() -> None:
     """A task left on a loop that is not running can never finish."""
     other_loop = asyncio.new_event_loop()
     stranded = other_loop.create_task(asyncio.sleep(60))
@@ -20,7 +20,7 @@ async def test_waiting_skips_another_loops_tasks():
         other_loop.close()
 
 
-async def test_waiting_covers_tasks_spawned_while_waiting():
+async def test_waiting_covers_tasks_spawned_while_waiting() -> None:
     finished = asyncio.Event()
 
     async def second() -> None:
@@ -37,7 +37,7 @@ async def test_waiting_covers_tasks_spawned_while_waiting():
     assert finished.is_set()
 
 
-async def test_waiting_logs_what_a_task_raised():
+async def test_waiting_logs_what_a_task_raised() -> None:
     async def failing() -> None:
         raise ConnectionError("redis went away")
 

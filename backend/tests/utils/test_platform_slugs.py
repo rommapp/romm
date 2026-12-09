@@ -15,7 +15,7 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
 
-def test_fills_either_slug_from_the_other():
+def test_fills_either_slug_from_the_other() -> None:
     platforms = {UPS.VC_4000: 1, UPS.PIPPIN: 2}
 
     fill_duplicate_slugs(platforms)
@@ -26,7 +26,7 @@ def test_fills_either_slug_from_the_other():
     assert UPS.TANDY_VIS not in platforms
 
 
-def test_keeps_both_entries_when_both_are_listed():
+def test_keeps_both_entries_when_both_are_listed() -> None:
     platforms = {UPS.VC_4000: 1, UPS.INTERTON_VC_4000: 2}
 
     fill_duplicate_slugs(platforms)
@@ -48,19 +48,21 @@ def test_keeps_both_entries_when_both_are_listed():
     ],
     ids=["igdb", "ss", "launchbox", "ra", "rahasher", "tgdb", "moby", "hasheous"],
 )
-def test_provider_lists_cover_both_slugs_or_neither(platforms: dict[UPS, object]):
+def test_provider_lists_cover_both_slugs_or_neither(
+    platforms: dict[UPS, object],
+) -> None:
     for slug, duplicate in DUPLICATE_PLATFORM_SLUGS:
         assert (slug in platforms) == (duplicate in platforms)
 
 
-def test_abc_800_is_its_own_platform_apart_from_the_abc_80():
+def test_abc_800_is_its_own_platform_apart_from_the_abc_80() -> None:
     assert UPS.ABC_800.value == "abc-800"
     assert HASHEOUS_PLATFORM_LIST[UPS.ABC_800]["id"] == 278114
     assert resolve_platform_name(UPS.ABC_800.value) == "Luxor ABC 800"
     assert resolve_platform_name(UPS.ABC_80.value) == "ABC 80"
 
 
-def test_playstation_mobile_is_named_and_mapped_where_providers_list_it():
+def test_playstation_mobile_is_named_and_mapped_where_providers_list_it() -> None:
     assert UPS.PLAYSTATION_MOBILE.value == "playstation-mobile"
     assert HASHEOUS_PLATFORM_LIST[UPS.PLAYSTATION_MOBILE]["id"] == 314213
     assert HLTB_PLATFORM_LIST[UPS.PLAYSTATION_MOBILE]["name"] == "PlayStation Mobile"

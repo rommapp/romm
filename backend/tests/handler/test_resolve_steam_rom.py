@@ -1,5 +1,6 @@
 """How a scan picks a ROM's Steam match."""
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -14,7 +15,9 @@ MATCH = SteamRom(steam_id=1091500, name="Cyberpunk 2077")
 NO_MATCH = SteamRom(steam_id=None)
 
 
-def _rom(steam_id: int | None = None, steam_metadata: dict[str, Any] | None = None):
+def _rom(
+    steam_id: int | None = None, steam_metadata: dict[str, Any] | None = None
+) -> SimpleNamespace:
     return SimpleNamespace(
         steam_id=steam_id,
         steam_metadata=steam_metadata or {},
@@ -22,7 +25,7 @@ def _rom(steam_id: int | None = None, steam_metadata: dict[str, Any] | None = No
 
 
 @pytest.fixture
-def lookups():
+def lookups() -> Iterator[SimpleNamespace]:
     """Patch both Steam lookups, defaulting each to a miss."""
     with (
         patch(
@@ -37,7 +40,7 @@ def lookups():
         yield SimpleNamespace(by_id=by_id, by_name=by_name)
 
 
-async def test_rom_with_no_id_is_matched_by_file_name(lookups):
+async def test_rom_with_no_id_is_matched_by_file_name(lookups: SimpleNamespace) -> None:
     lookups.by_name.return_value = MATCH
 
     result = await resolve_steam_rom(
@@ -52,7 +55,7 @@ async def test_rom_with_no_id_is_matched_by_file_name(lookups):
     assert result["steam_id"] == 1091500
 
 
-async def test_update_scan_refetches_the_stored_id(lookups):
+async def test_update_scan_refetches_the_stored_id(lookups: SimpleNamespace) -> None:
     lookups.by_id.return_value = MATCH
 
     result = await resolve_steam_rom(
@@ -67,7 +70,9 @@ async def test_update_scan_refetches_the_stored_id(lookups):
     assert result["steam_id"] == 1091500
 
 
-async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
+async def test_stored_id_is_not_replaced_by_a_file_name_guess(
+    lookups: SimpleNamespace,
+) -> None:
     """An app ID the storefront can't resolve stays put rather than being re-guessed."""
     result = await resolve_steam_rom(
         rom=_rom(steam_id=999999),
@@ -80,7 +85,9 @@ async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
     assert result["steam_id"] is None
 
 
-async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
+async def test_unmatched_scan_refetches_metadata_for_a_stored_id(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_id.return_value = MATCH
 
     result = await resolve_steam_rom(
@@ -95,7 +102,9 @@ async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
     assert result["steam_id"] == 1091500
 
 
-async def test_unmatched_scan_searches_when_the_stored_id_already_has_metadata(lookups):
+async def test_unmatched_scan_searches_when_the_stored_id_already_has_metadata(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_name.return_value = MATCH
 
     await resolve_steam_rom(

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -28,7 +28,7 @@ class ParsedPegasus(TypedDict):
     games: list[dict[str, str | list[str]]]
 
 
-def _mock_rom(**overrides) -> Rom:
+def _mock_rom(**overrides: Any) -> Rom:
     defaults = {
         "id": 1,
         "name": None,
@@ -114,7 +114,7 @@ def _parse_pegasus(content: str) -> ParsedPegasus:
 
 
 class TestExportMetadata:
-    def test_full_metadata(self, admin_user: User):
+    def test_full_metadata(self, admin_user: User) -> None:
         platform = make_platform("snes", name="Super Nintendo", custom_name="SNES")
 
         rom = make_rom(
@@ -168,7 +168,7 @@ class TestExportMetadata:
         assert "x-romm-id" in game
         assert "sort-by" not in game
 
-    def test_prefers_explicit_publisher_developer(self, admin_user: User):
+    def test_prefers_explicit_publisher_developer(self, admin_user: User) -> None:
         platform = make_platform("nes", name="NES")
 
         rom = make_rom(platform, "Test Game", fs_stem="test", fs_extension="nes")
@@ -196,7 +196,7 @@ class TestExportMetadata:
         assert game["developer"] == "Artech Studios"
         assert game["publisher"] == "Atari"
 
-    def test_minimal_rom(self, admin_user: User):
+    def test_minimal_rom(self, admin_user: User) -> None:
         platform = make_platform("gb", name="Game Boy")
 
         make_rom(platform, "unknown", fs_extension="gb", name=None)
@@ -212,7 +212,7 @@ class TestExportMetadata:
         for key in ("developer", "genre", "description", "rating", "release"):
             assert key not in game
 
-    def test_skips_missing_roms(self, admin_user: User):
+    def test_skips_missing_roms(self, admin_user: User) -> None:
         platform = make_platform("nes", name="NES")
 
         make_rom(
@@ -230,7 +230,7 @@ class TestExportMetadata:
         )
         assert len(parsed["games"]) == 0
 
-    def test_skips_physical_roms(self, admin_user: User):
+    def test_skips_physical_roms(self, admin_user: User) -> None:
         platform = make_platform("nes", name="NES")
 
         make_rom(
@@ -248,13 +248,13 @@ class TestExportMetadata:
         )
         assert len(parsed["games"]) == 0
 
-    def test_invalid_platform(self):
+    def test_invalid_platform(self) -> None:
         with pytest.raises(ValueError, match="not found"):
             PegasusExporter(local_export=True).export_platform_to_pegasus(
                 99999, request=None
             )
 
-    def test_collection_name_mapped_slug(self, admin_user: User):
+    def test_collection_name_mapped_slug(self, admin_user: User) -> None:
         """Known slug → canonical Pegasus name overrides RomM custom_name."""
         platform = make_platform("gba", name="Game Boy Advance", custom_name="GBA")
 
@@ -268,7 +268,9 @@ class TestExportMetadata:
             "shortname": "gba",
         }
 
-    def test_collection_name_unmapped_slug_uses_custom_name(self, admin_user: User):
+    def test_collection_name_unmapped_slug_uses_custom_name(
+        self, admin_user: User
+    ) -> None:
         """Unknown slug → falls back to custom_name (or name) and raw slug."""
         platform = make_platform(
             "my-homebrew", name="My Homebrew Console", custom_name="Homebrew"
@@ -284,7 +286,9 @@ class TestExportMetadata:
             "shortname": "my-homebrew",
         }
 
-    def test_collection_name_unmapped_slug_no_custom_name(self, admin_user: User):
+    def test_collection_name_unmapped_slug_no_custom_name(
+        self, admin_user: User
+    ) -> None:
         """Unknown slug, no custom_name → falls back to platform.name and raw slug."""
         platform = make_platform("obscure-plat", name="Obscure Platform")
 
@@ -298,7 +302,7 @@ class TestExportMetadata:
             "shortname": "obscure-plat",
         }
 
-    def test_multiline_description(self, admin_user: User):
+    def test_multiline_description(self, admin_user: User) -> None:
         platform = make_platform("gba", name="GBA")
 
         make_rom(
@@ -316,7 +320,7 @@ class TestExportMetadata:
         assert "  ." in content
         assert "  Third line." in content
 
-    def test_line_breaks_cannot_add_fields(self, admin_user: User):
+    def test_line_breaks_cannot_add_fields(self, admin_user: User) -> None:
         platform = make_platform(
             "my-homebrew", name="Homebrew", custom_name="Homebrew\nlaunch: evil"
         )
@@ -350,13 +354,13 @@ class TestExportMetadata:
 
 
 class TestFormatHelpers:
-    def test_format_rating(self):
+    def test_format_rating(self) -> None:
         exporter = PegasusExporter()
         assert exporter._format_rating(100.0) == "100%"
         assert exporter._format_rating(0.0) == "0%"
         assert exporter._format_rating(75.0) == "75%"
 
-    def test_escape_multiline(self):
+    def test_escape_multiline(self) -> None:
         exporter = PegasusExporter()
         assert exporter._escape_multiline("single line") == "single line"
         assert exporter._escape_multiline("line1\nline2") == "line1\n  line2"
@@ -364,11 +368,11 @@ class TestFormatHelpers:
 
 
 class TestCollectAssets:
-    def test_empty_when_no_paths(self):
+    def test_empty_when_no_paths(self) -> None:
         rom = _mock_rom(ss_metadata=None, gamelist_metadata=None)
         assert PegasusExporter(local_export=True)._collect_assets(rom) == {}
 
-    def test_core_media(self, tmp_path, monkeypatch):
+    def test_core_media(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
 
         for rel in ["cover/big.png", "screenshots/0.jpg", "video/video.mp4"]:
@@ -402,8 +406,13 @@ class TestCollectAssets:
         ],
     )
     def test_ss_metadata(
-        self, tmp_path, monkeypatch, ss_key, ss_value, expected_pegasus_key
-    ):
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        ss_key: str,
+        ss_value: str,
+        expected_pegasus_key: str,
+    ) -> None:
         monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
         f = tmp_path / ss_value
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -422,8 +431,13 @@ class TestCollectAssets:
         ],
     )
     def test_gamelist_metadata(
-        self, tmp_path, monkeypatch, gl_key, gl_value, expected_pegasus_key
-    ):
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gl_key: str,
+        gl_value: str,
+        expected_pegasus_key: str,
+    ) -> None:
         monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
         f = tmp_path / gl_value
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -441,8 +455,13 @@ class TestCollectAssets:
         ],
     )
     def test_launchbox_metadata(
-        self, tmp_path, monkeypatch, lb_key, lb_value, expected_pegasus_key
-    ):
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        lb_key: str,
+        lb_value: str,
+        expected_pegasus_key: str,
+    ) -> None:
         monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
         f = tmp_path / lb_value
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -454,7 +473,7 @@ class TestCollectAssets:
 
 
 class TestGameEntry:
-    def test_game_entry_with_assets(self):
+    def test_game_entry_with_assets(self) -> None:
         metadatum = MagicMock()
         metadatum.companies = metadatum.genres = metadatum.player_count = None
         metadatum.publishers = metadatum.developers = None
@@ -475,7 +494,7 @@ class TestGameEntry:
         for key, path in exported_assets.items():
             assert f"assets.{key}: {path}" in entry
 
-    def test_game_entry_with_hltb_and_retroachievements(self):
+    def test_game_entry_with_hltb_and_retroachievements(self) -> None:
         rom = _mock_rom(
             id=42,
             hltb_metadata={
@@ -502,7 +521,7 @@ class TestGameEntry:
         assert "x-ra-count: 3" in entry
         assert "x-ra-points: 15" in entry
 
-    def test_game_entry_skips_malformed_hltb_and_ra_values(self):
+    def test_game_entry_skips_malformed_hltb_and_ra_values(self) -> None:
         rom = _mock_rom(
             id=42,
             hltb_metadata={
@@ -522,7 +541,7 @@ class TestGameEntry:
         assert "x-ra-count: 2" in entry
         assert "x-ra-points: 7" in entry
 
-    def test_game_entry_ra_id_without_achievements(self):
+    def test_game_entry_ra_id_without_achievements(self) -> None:
         rom = _mock_rom(id=42, ra_id=123, ra_metadata={"achievements": []})
 
         entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
@@ -551,7 +570,9 @@ def snes_platform(admin_user: User) -> Platform:
 
 
 @pytest.fixture
-def metadata_file(tmp_path, monkeypatch, snes_platform: Platform) -> Path:
+def metadata_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snes_platform: Platform
+) -> Path:
     """Path of the platform's metadata.pegasus.txt inside a temp library."""
     library_base = tmp_path / "library"
     monkeypatch.setattr(fs_platform_handler, "base_path", library_base)
@@ -580,7 +601,7 @@ def _read_metadata_bytes(metadata_file: Path) -> bytes:
 class TestExportToFile:
     async def test_keeps_collection_and_game_extras(
         self, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """Launch commands and custom fields survive; RomM's own keys replace
         the old values; unknown games are carried over untouched."""
         _write_metadata(
@@ -638,7 +659,7 @@ description: kept as is
 
     async def test_matches_files_list_and_keeps_later_collections(
         self, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """A ROM listed under `files:` is recognised, and any collection after
         the first is written back verbatim after RomM's entries."""
         _write_metadata(
@@ -687,7 +708,7 @@ file: hack.sfc
 
     async def test_drops_stale_hltb_and_retroachievements_keys(
         self, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """A ROM with no HLTB or RA match loses the values an earlier export wrote."""
         _write_metadata(
             metadata_file,
@@ -710,7 +731,7 @@ file: hack.sfc
 
     async def test_refuses_to_overwrite_undecodable_file(
         self, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         _write_metadata(metadata_file, b"\xff\xfe not utf-8")
 
         exporter = PegasusExporter(local_export=True)
@@ -722,7 +743,7 @@ file: hack.sfc
 
     async def test_reads_bom_prefixed_file(
         self, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """A UTF-8 BOM does not hide the collection header or the game keys."""
         _write_metadata(
             metadata_file,
@@ -744,7 +765,7 @@ file: hack.sfc
 
     async def test_matches_multi_file_rom_by_folder(
         self, admin_user: User, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """A block listing the discs of a game folder merges into RomM's entry
         for that folder instead of being duplicated."""
         rom = make_rom(
@@ -798,7 +819,7 @@ x-note: discs
     )
     async def test_sort_aliases_are_replaced(
         self, alias: str, snes_platform: Platform, metadata_file: Path
-    ):
+    ) -> None:
         """Every spelling Pegasus accepts for the sort title is replaced by
         RomM's `sort-by`, since Pegasus would otherwise apply the stale one."""
         rom = db_rom_handler.get_roms_scalar(platform_ids=[snes_platform.id])[0]
@@ -822,8 +843,12 @@ x-note: discs
         assert parse_pegasus(content)[-1].keys() >= {"game", "file", "sort-by"}
 
     async def test_asset_aliases_are_replaced(
-        self, tmp_path, monkeypatch, snes_platform: Platform, metadata_file: Path
-    ):
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        snes_platform: Platform,
+        metadata_file: Path,
+    ) -> None:
         """`asset.` and `assets.` prefixes and Pegasus's asset-name spellings
         all count as the same key, so RomM's cover replaces the old one while
         assets RomM does not emit are kept verbatim."""
@@ -859,14 +884,14 @@ asset.wheel: keep-logo.png
         assert "asset.wheel: keep-logo.png" in content
         assert content.count("box_front") == 1
 
-    def test_media_keys_resolve_to_esde_dirs(self):
+    def test_media_keys_resolve_to_esde_dirs(self) -> None:
         assert set(PEGASUS_MEDIA_KEYS.values()).issubset(PLATFORM_MEDIA_DIRS.keys())
 
     @staticmethod
     async def _export(
         admin_user: User,
         tmp_path: Path,
-        monkeypatch,
+        monkeypatch: pytest.MonkeyPatch,
         rom_fields: dict[str, object],
         sources: dict[str, bytes],
         fs_stem: str = "Super Mario World (USA)",
@@ -903,8 +928,8 @@ asset.wheel: keep-logo.png
         return platform_dir, (platform_dir / "metadata.pegasus.txt").read_text()
 
     async def test_media_shares_esde_dirs(
-        self, admin_user: User, tmp_path, monkeypatch
-    ):
+        self, admin_user: User, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Media lands in the same per-type folders the gamelist export uses, so
         exporting for both frontends yields one copy and no assets/ tree."""
         platform_dir, content = await self._export(
@@ -951,8 +976,8 @@ asset.wheel: keep-logo.png
         assert fs_rom_handler.exclude_multi_roms(written_dirs) == []
 
     async def test_line_breaks_in_file_names_cannot_add_fields(
-        self, admin_user: User, tmp_path, monkeypatch
-    ):
+        self, admin_user: User, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         platform_dir, content = await self._export(
             admin_user,
             tmp_path,
@@ -968,8 +993,8 @@ asset.wheel: keep-logo.png
         assert "file: Game launch: evil end.sfc" in content
 
     async def test_logo_and_marquee_both_survive(
-        self, admin_user: User, tmp_path, monkeypatch
-    ):
+        self, admin_user: User, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Both map to marquees/; the second gets its own filename instead of
         being dropped or pointed at the first."""
         platform_dir, content = await self._export(
@@ -1011,12 +1036,14 @@ asset.wheel: keep-logo.png
         ("x-favorite", "x-favorite"),
     ],
 )
-def test_canonical_pegasus_key(key: str, expected: str):
+def test_canonical_pegasus_key(key: str, expected: str) -> None:
     assert canonical_pegasus_key(key) == expected
 
 
 @pytest.fixture
-def structured_platform(tmp_path, monkeypatch, admin_user: User) -> Platform:
+def structured_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, admin_user: User
+) -> Platform:
     """A platform whose roms sit in nested folders, as a custom library structure
     leaves them, with two of them sharing a file name."""
     monkeypatch.setattr(fs_platform_handler, "base_path", tmp_path / "library")
@@ -1048,7 +1075,7 @@ def _structured_metadata_file(platform: Platform) -> Path:
 class TestLibraryStructure:
     def test_file_paths_follow_the_library_structure(
         self, structured_platform: Platform
-    ):
+    ) -> None:
         content = PegasusExporter(local_export=True).export_platform_to_pegasus(
             structured_platform.id, request=None
         )
@@ -1057,8 +1084,11 @@ class TestLibraryStructure:
         assert files == {"USA/Zany Golf (USA).2mg", "Disks/Set A/Zany Golf (USA).2mg"}
 
     async def test_media_follows_the_library_structure(
-        self, structured_platform: Platform, tmp_path, monkeypatch
-    ):
+        self,
+        structured_platform: Platform,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         """Two roms sharing a file name keep their own media, under their own folder."""
         monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path / "resources")
         roms = db_rom_handler.get_roms_scalar(platform_ids=[structured_platform.id])
@@ -1095,7 +1125,7 @@ class TestLibraryStructure:
 
     async def test_existing_entries_are_matched_by_path(
         self, structured_platform: Platform
-    ):
+    ) -> None:
         """Identically named roms in different folders keep their own block rather
         than both merging into the first one."""
         metadata_file = _structured_metadata_file(structured_platform)
@@ -1131,7 +1161,7 @@ x-playcount: 9
             "Disks/Set A/Zany Golf (USA).2mg": (None, "9"),
         }
 
-    def test_block_file_paths_include_the_folders_holding_them(self):
+    def test_block_file_paths_include_the_folders_holding_them(self) -> None:
         """A multi-file rom is matched by the folder its files sit in."""
         (block,) = parse_pegasus("""game: Cosmic Osmo
 file: Disks/Set A/Cosmic Osmo/disk1.2mg

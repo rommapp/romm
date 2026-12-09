@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+from pytest_mock import MockerFixture
+
 import handler.scan_handler as scan_handler
 from handler.filesystem import fs_rom_handler
 from handler.scan_handler import persist_soundtrack_cover
@@ -31,7 +33,7 @@ class TestPersistSoundtrackCoverRemoval:
     since the last scan must be cleared instead of being served forever from a
     now-orphaned resource."""
 
-    def test_lost_cover_is_removed_and_cleared(self, mocker):
+    def test_lost_cover_is_removed_and_cleared(self, mocker: MockerFixture) -> None:
         remove = mocker.patch.object(
             scan_handler, "remove_persisted_cover", Mock(return_value=True)
         )
@@ -44,7 +46,9 @@ class TestPersistSoundtrackCoverRemoval:
         remove.assert_called_once_with("covers/track01.png")
         db.upsert_track_meta.assert_called_once_with(21, 7, {"cover_path": None})
 
-    def test_failed_unlink_keeps_the_path_for_a_retry(self, mocker):
+    def test_failed_unlink_keeps_the_path_for_a_retry(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             scan_handler, "remove_persisted_cover", Mock(return_value=False)
         )
@@ -57,7 +61,7 @@ class TestPersistSoundtrackCoverRemoval:
         # Clearing the path here would strand the file with nothing pointing at it.
         db.upsert_track_meta.assert_not_called()
 
-    def test_no_cover_and_no_path_is_a_noop(self, mocker):
+    def test_no_cover_and_no_path_is_a_noop(self, mocker: MockerFixture) -> None:
         remove = mocker.patch.object(scan_handler, "remove_persisted_cover")
         db = mocker.patch.object(scan_handler, "db_rom_handler")
 
@@ -68,7 +72,7 @@ class TestPersistSoundtrackCoverRemoval:
         remove.assert_not_called()
         db.upsert_track_meta.assert_not_called()
 
-    def test_existing_cover_is_repersisted(self, mocker):
+    def test_existing_cover_is_repersisted(self, mocker: MockerFixture) -> None:
         remove = mocker.patch.object(scan_handler, "remove_persisted_cover")
         db = mocker.patch.object(scan_handler, "db_rom_handler")
         mocker.patch.object(

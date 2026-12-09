@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -30,7 +31,7 @@ from models.rom import Rom
 from models.user import Role, User
 
 
-def test_platforms():
+def test_platforms() -> None:
     platform = make_platform("test_platform_slug", name="test_platform")
 
     platforms = db_platform_handler.get_platforms()
@@ -56,7 +57,7 @@ def _add_physical_rom(platform: Platform, name: str = "Physical Game") -> Rom:
     )
 
 
-def test_mark_missing_roms_skips_physical(rom: Rom, platform: Platform):
+def test_mark_missing_roms_skips_physical(rom: Rom, platform: Platform) -> None:
     physical = _add_physical_rom(platform)
 
     # An empty keep-list would normally flag every rom on the platform as missing.
@@ -71,7 +72,7 @@ def test_mark_missing_roms_skips_physical(rom: Rom, platform: Platform):
     assert refreshed.missing_from_fs is False
 
 
-def test_get_roms_scalar_missing_excludes_physical(platform: Platform):
+def test_get_roms_scalar_missing_excludes_physical(platform: Platform) -> None:
     physical = _add_physical_rom(platform)
     # Even if a physical rom is erroneously flagged, it must not be returned as
     # missing (the cleanup task hard-deletes whatever this query returns).
@@ -81,7 +82,7 @@ def test_get_roms_scalar_missing_excludes_physical(platform: Platform):
     assert physical.id not in {r.id for r in missing}
 
 
-def test_get_roms_scalar_physical_filter(rom: Rom, platform: Platform):
+def test_get_roms_scalar_physical_filter(rom: Rom, platform: Platform) -> None:
     physical = _add_physical_rom(platform)
 
     only_physical = db_rom_handler.get_roms_scalar(
@@ -95,7 +96,7 @@ def test_get_roms_scalar_physical_filter(rom: Rom, platform: Platform):
     assert {r.id for r in no_physical} == {rom.id}
 
 
-def test_roms(rom: Rom, platform: Platform):
+def test_roms(rom: Rom, platform: Platform) -> None:
     make_rom(platform, "test_rom_2")
 
     roms = db_rom_handler.get_roms_scalar(platform_ids=[platform.id])
@@ -121,7 +122,7 @@ def test_roms(rom: Rom, platform: Platform):
     assert len(roms) == 1
 
 
-def test_multi_file_rom_backref_survives_session_close(multi_file_rom: Rom):
+def test_multi_file_rom_backref_survives_session_close(multi_file_rom: Rom) -> None:
     """Multi-file ROM downloads read `file.rom.full_path` after the handler
     session closes. The detail loaders eager-load `Rom.files` but not the
     reverse `RomFile.rom` relationship, so without the backref being populated
@@ -144,7 +145,7 @@ def test_multi_file_rom_backref_survives_session_close(multi_file_rom: Rom):
         assert file.rom.full_path == folder_path
 
 
-def test_rom_files_for_rom_id_loads_backref(multi_file_rom: Rom):
+def test_rom_files_for_rom_id_loads_backref(multi_file_rom: Rom) -> None:
     """The scan/metadata-matching fallback fetches a ROM's files on demand and
     reads `RomFile.is_top_level` -> `RomFile.rom.full_path`. The backref must be
     eager-loaded so it survives the handler session closing.
@@ -159,7 +160,7 @@ def test_rom_files_for_rom_id_loads_backref(multi_file_rom: Rom):
         assert file.is_top_level
 
 
-def test_filter_last_played(rom: Rom, platform: Platform, admin_user: User):
+def test_filter_last_played(rom: Rom, platform: Platform, admin_user: User) -> None:
     second_rom = make_rom(platform, "test_rom_unplayed")
     db_rom_handler.add_rom_user(rom_id=second_rom.id, user_id=admin_user.id)
 
@@ -181,7 +182,7 @@ def test_filter_last_played(rom: Rom, platform: Platform, admin_user: User):
     assert {r.id for r in unplayed_roms} == {second_rom.id}
 
 
-def test_filter_by_search_term_with_multiple_terms(platform: Platform):
+def test_filter_by_search_term_with_multiple_terms(platform: Platform) -> None:
     rom_wwe = make_rom(
         platform,
         "WWE SmackDown! Here Comes the Pain",
@@ -218,7 +219,7 @@ def test_filter_by_search_term_with_multiple_terms(platform: Platform):
     assert actual_rom_ids_single == expected_rom_ids_single
 
 
-def test_filter_by_search_term_multi_word_and_ranking(platform: Platform):
+def test_filter_by_search_term_multi_word_and_ranking(platform: Platform) -> None:
     def _add(name: str) -> Rom:
         return make_rom(platform, name, fs_stem=name.replace(" ", "_"))
 
@@ -265,7 +266,7 @@ def _ranked(search_term: str, order_by: str = "", order_dir: str = "asc") -> lis
     return [rom.id for rom in roms]
 
 
-def test_search_ranks_exact_titles_then_name_prefixes(platform: Platform):
+def test_search_ranks_exact_titles_then_name_prefixes(platform: Platform) -> None:
     def _add(name: str, aliases: list[str]) -> Rom:
         return make_rom(platform, name, igdb_metadata={"alternative_names": aliases})
 
@@ -307,7 +308,7 @@ def test_search_ranks_exact_titles_then_name_prefixes(platform: Platform):
     assert _ranked("ff7") == [ff7.id, fan_mod.id]
 
 
-def test_search_ranks_a_name_prefix_only_where_a_word_ends(platform: Platform):
+def test_search_ranks_a_name_prefix_only_where_a_word_ends(platform: Platform) -> None:
     ff7 = make_rom(platform, "Final Fantasy VII")
     ff8 = make_rom(platform, "Final Fantasy VIII")
     advent_children = make_rom(platform, "Final Fantasy VII: Advent Children")
@@ -330,7 +331,7 @@ def test_search_ranks_a_name_prefix_only_where_a_word_ends(platform: Platform):
 )
 def test_search_ranks_a_name_prefix_holding_regex_characters(
     platform: Platform, name: str, search_term: str
-):
+) -> None:
     prefixed = make_rom(platform, name)
     # Ahead by name, so only the prefix rank puts the other first.
     holder = make_rom(platform, f"A {name} Fan Game")
@@ -338,7 +339,7 @@ def test_search_ranks_a_name_prefix_holding_regex_characters(
     assert _ranked(search_term) == [prefixed.id, holder.id]
 
 
-def test_search_relevance_ignores_the_sort_direction(platform: Platform):
+def test_search_relevance_ignores_the_sort_direction(platform: Platform) -> None:
     make_rom(platform, "Final Fantasy VII")
     make_rom(platform, "Crisis Core: Final Fantasy VII")
     make_rom(platform, "Dirge of Cerberus: Final Fantasy VII")
@@ -348,7 +349,7 @@ def test_search_relevance_ignores_the_sort_direction(platform: Platform):
     )
 
 
-def test_search_ranks_a_name_prefix_ending_in_punctuation(platform: Platform):
+def test_search_ranks_a_name_prefix_ending_in_punctuation(platform: Platform) -> None:
     prefixed = make_rom(platform, "Mr.Driller")
     holder = make_rom(platform, "Adventures of Mr. Driller")
 
@@ -360,7 +361,7 @@ def test_search_ranks_a_name_prefix_ending_in_punctuation(platform: Platform):
 )
 def test_search_ranks_exact_aliases_with_escaped_characters(
     platform: Platform, alias: str
-):
+) -> None:
     titled = make_rom(
         platform, f"{alias} Edition", igdb_metadata={"alternative_names": [alias]}
     )
@@ -378,7 +379,7 @@ def test_search_ranks_exact_aliases_with_escaped_characters(
 @pytest.mark.parametrize("stored", ["Final  Fantasy  VII", "Final\tFantasy\nVII"])
 def test_search_ranks_exact_titles_stored_with_uneven_spacing(
     platform: Platform, stored: str
-):
+) -> None:
     spaced = make_rom(platform, stored)
     longer = make_rom(platform, "Final Fantasy VII Remake")
     contains = make_rom(platform, "Crisis Core: Final Fantasy VII")
@@ -406,7 +407,7 @@ def test_search_ranks_exact_titles_stored_with_uneven_spacing(
 )
 def test_filter_by_search_term_words_fulltext_cannot_index(
     platform: Platform, search_term: str, expected: set[str]
-):
+) -> None:
     for name in (
         "Final Fantasy 7",
         "Final Fantasy X-2",
@@ -423,7 +424,7 @@ def test_filter_by_search_term_words_fulltext_cannot_index(
     assert {r.name for r in results} == expected
 
 
-def test_sibling_roms_empty_fs_name_no_tags_not_matched(platform: Platform):
+def test_sibling_roms_empty_fs_name_no_tags_not_matched(platform: Platform) -> None:
     """ROMs with empty fs_name_no_tags should NOT be matched as siblings.
 
     Japanese ROMs often have names starting with region tags (e.g., "(Japan) Sonic Jam.iso"),
@@ -455,7 +456,7 @@ def test_sibling_roms_empty_fs_name_no_tags_not_matched(platform: Platform):
     assert rom1.id not in sibling_ids2
 
 
-def test_sibling_roms_fs_name_no_tags_not_matched(platform: Platform):
+def test_sibling_roms_fs_name_no_tags_not_matched(platform: Platform) -> None:
     """ROMs with matching fs_name_no_tags but no shared metadata ID should NOT
     be matched as siblings. Sibling matching is based only on metadata IDs.
     """
@@ -478,7 +479,7 @@ def test_sibling_roms_fs_name_no_tags_not_matched(platform: Platform):
     assert rom1.id not in sibling_ids2
 
 
-def test_group_by_meta_id_with_empty_fs_name_no_tags(platform: Platform):
+def test_group_by_meta_id_with_empty_fs_name_no_tags(platform: Platform) -> None:
     """ROMs with no metadata IDs should each get their own group when using
     group_by_meta_id, not be grouped into a single catch-all group.
     """
@@ -501,7 +502,9 @@ def test_group_by_meta_id_with_empty_fs_name_no_tags(platform: Platform):
     assert len(roms) == len(rom_names)
 
 
-def test_group_by_meta_id_prefers_full_release_over_prerelease(platform: Platform):
+def test_group_by_meta_id_prefers_full_release_over_prerelease(
+    platform: Platform,
+) -> None:
     """A pre-release must not represent its group just by sorting first.
 
     "(Demo)" sorts ahead of "(USA)", so the filename tiebreaker alone hands the
@@ -521,7 +524,7 @@ def test_group_by_meta_id_prefers_full_release_over_prerelease(platform: Platfor
     assert [r.fs_name_no_ext for r in roms] == ["Sonic (USA)"]
 
 
-def _add_sibling(platform: Platform, tag: str, igdb_id: int, regions: list[str]):
+def _add_sibling(platform: Platform, tag: str, igdb_id: int, regions: list[str]) -> Rom:
     name = f"Sonic {tag}"
     return make_rom(
         platform, name, fs_name_no_tags="Sonic", igdb_id=igdb_id, regions=regions
@@ -540,7 +543,7 @@ def _grouped_names(platform: Platform) -> list[str]:
     ]
 
 
-def test_primary_region_mirrors_the_first_parsed_region(platform: Platform):
+def test_primary_region_mirrors_the_first_parsed_region(platform: Platform) -> None:
     """The generated column tracks regions[0] without the scan writing it."""
     rom = _add_sibling(platform, "(USA, Europe)", 4321, ["USA", "Europe"])
 
@@ -549,7 +552,7 @@ def test_primary_region_mirrors_the_first_parsed_region(platform: Platform):
     assert refreshed.generated_primary_region == "USA"
 
 
-def test_primary_region_is_null_without_region_tags(platform: Platform):
+def test_primary_region_is_null_without_region_tags(platform: Platform) -> None:
     rom = _add_sibling(platform, "(Unknown)", 4322, [])
 
     refreshed = db_rom_handler.get_rom(rom.id)
@@ -557,7 +560,9 @@ def test_primary_region_is_null_without_region_tags(platform: Platform):
     assert refreshed.generated_primary_region is None
 
 
-def test_group_by_meta_id_prefers_the_higher_priority_region(platform: Platform):
+def test_group_by_meta_id_prefers_the_higher_priority_region(
+    platform: Platform,
+) -> None:
     """The default priority puts USA ahead of Japan.
 
     "(Japan)" sorts before "(USA)", so the filename tiebreaker alone hands the
@@ -569,14 +574,16 @@ def test_group_by_meta_id_prefers_the_higher_priority_region(platform: Platform)
     assert _grouped_names(platform) == ["Sonic (USA)"]
 
 
-def test_group_by_meta_id_keeps_an_unprioritized_region_group(platform: Platform):
+def test_group_by_meta_id_keeps_an_unprioritized_region_group(
+    platform: Platform,
+) -> None:
     """A region absent from the priority list still represents a group of one."""
     _add_sibling(platform, "(Korea)", 3456, ["Korea"])
 
     assert _grouped_names(platform) == ["Sonic (Korea)"]
 
 
-def test_group_by_meta_id_ranks_region_below_release_status(platform: Platform):
+def test_group_by_meta_id_ranks_region_below_release_status(platform: Platform) -> None:
     """A demo of the preferred region loses to a full release of any region.
 
     A pre-release is not a substitute for the game, so release status outranks
@@ -590,7 +597,7 @@ def test_group_by_meta_id_ranks_region_below_release_status(platform: Platform):
 
 def test_group_by_meta_id_ties_names_sharing_a_region_shortcode(
     platform: Platform,
-):
+) -> None:
     """Holland and Netherlands both configure as "nl", so neither outranks the
     other and the filename tiebreak decides.
 
@@ -608,7 +615,7 @@ def test_group_by_meta_id_ties_names_sharing_a_region_shortcode(
         assert _grouped_names(platform) == ["Sonic (NL-a)"]
 
 
-def test_group_by_meta_id_keeps_a_prerelease_only_group(platform: Platform):
+def test_group_by_meta_id_keeps_a_prerelease_only_group(platform: Platform) -> None:
     """A game that exists only as a pre-release still gets a gallery entry."""
     name = "Unreleased Game (Proto)"
     make_rom(platform, name, fs_name_no_tags="Unreleased Game", igdb_id=5678)
@@ -623,7 +630,7 @@ def test_group_by_meta_id_keeps_a_prerelease_only_group(platform: Platform):
     assert [r.fs_name_no_ext for r in roms] == [name]
 
 
-def test_natural_sort_order(platform: Platform):
+def test_natural_sort_order(platform: Platform) -> None:
     """Numbers in names should sort numerically, not lexicographically."""
     for name in ["Game 10", "Game 2", "Game 1"]:
         make_rom(platform, name)
@@ -634,7 +641,7 @@ def test_natural_sort_order(platform: Platform):
     assert [r.name for r in roms] == ["Game 1", "Game 2", "Game 10"]
 
 
-def test_article_stripping_sort(platform: Platform):
+def test_article_stripping_sort(platform: Platform) -> None:
     """Leading articles (the, a, an) are stripped when sorting, case-insensitively."""
     for name in ["Zelda", "The Legend", "A Quest"]:
         make_rom(platform, name)
@@ -646,7 +653,7 @@ def test_article_stripping_sort(platform: Platform):
     assert [r.name for r in roms] == ["The Legend", "A Quest", "Zelda"]
 
 
-def test_custom_name_sort_key_overrides_name_sort_order(platform: Platform):
+def test_custom_name_sort_key_overrides_name_sort_order(platform: Platform) -> None:
     for name, sort_override in [
         ("Display Z", "Alpha"),
         ("Display M", None),
@@ -661,7 +668,7 @@ def test_custom_name_sort_key_overrides_name_sort_order(platform: Platform):
     assert [r.name for r in roms] == ["Display Z", "Display M", "Display A"]
 
 
-def test_get_missing_rom_ids(platform: Platform):
+def test_get_missing_rom_ids(platform: Platform) -> None:
     """get_missing_rom_ids returns only the platform's flagged ROMs."""
     roms = []
     for i in range(4):
@@ -674,7 +681,7 @@ def test_get_missing_rom_ids(platform: Platform):
     }
 
 
-def test_bulk_mark_present(platform: Platform):
+def test_bulk_mark_present(platform: Platform) -> None:
     """bulk_mark_present sets missing_from_fs=False for the given ROM IDs."""
     roms = []
     for i in range(5):
@@ -695,7 +702,7 @@ def test_bulk_mark_present(platform: Platform):
         assert updated.missing_from_fs is True
 
 
-def test_bulk_mark_present_skips_already_present(platform: Platform):
+def test_bulk_mark_present_skips_already_present(platform: Platform) -> None:
     """bulk_mark_present leaves updated_at untouched for already-present ROMs.
 
     Regression: an unchanged (already present) ROM must not be re-stamped on
@@ -722,7 +729,7 @@ def test_bulk_mark_present_skips_already_present(platform: Platform):
     assert missing_after.missing_from_fs is False
 
 
-def test_bulk_mark_present_empty_list(platform: Platform):
+def test_bulk_mark_present_empty_list(platform: Platform) -> None:
     """bulk_mark_present with an empty list is a no-op."""
     rom = make_rom(platform, "rom_lonely", missing_from_fs=True)
 
@@ -733,7 +740,7 @@ def test_bulk_mark_present_empty_list(platform: Platform):
     assert updated.missing_from_fs is True
 
 
-def test_bulk_mark_present_chunking(platform: Platform):
+def test_bulk_mark_present_chunking(platform: Platform) -> None:
     """bulk_mark_present handles >1000 IDs via internal chunking."""
     # One transaction rather than a thousand round trips through add_rom: the
     # chunking is what's under test, not the insert path.
@@ -765,7 +772,7 @@ def test_bulk_mark_present_chunking(platform: Platform):
         assert updated.missing_from_fs is False
 
 
-def test_get_roms_by_fs_name_keys_on_full_path(platform: Platform):
+def test_get_roms_by_fs_name_keys_on_full_path(platform: Platform) -> None:
     """Identically-named files in different folders must stay distinct: the
     result is keyed on full path (fs_path/fs_name), not just the file name."""
     root = make_rom(platform, "dup_root", fs_stem="Game")
@@ -783,7 +790,7 @@ def test_get_roms_by_fs_name_keys_on_full_path(platform: Platform):
     assert result[f"{platform.slug}/roms/Hacks/Game.zip"].id == nested.id
 
 
-def test_mark_missing_roms_small_platform(platform: Platform):
+def test_mark_missing_roms_small_platform(platform: Platform) -> None:
     """mark_missing_roms correctly identifies missing ROMs with a small keep list."""
     rom_a = make_rom(platform, "rom_a")
     rom_b = make_rom(platform, "rom_b")
@@ -814,7 +821,7 @@ def test_mark_missing_roms_small_platform(platform: Platform):
     assert updated_a.missing_from_fs is False
 
 
-def test_mark_missing_roms_large_platform(platform: Platform):
+def test_mark_missing_roms_large_platform(platform: Platform) -> None:
     """mark_missing_roms correctly identifies missing ROMs with a large keep list."""
     rom_present = make_rom(platform, "rom_present")
     rom_missing = make_rom(platform, "rom_missing")
@@ -839,7 +846,7 @@ def test_mark_missing_roms_large_platform(platform: Platform):
     assert updated_missing.missing_from_fs is True
 
 
-def test_mark_missing_roms_large_platform_all_present(platform: Platform):
+def test_mark_missing_roms_large_platform_all_present(platform: Platform) -> None:
     """When all ROMs are in the keep list, none should be marked missing."""
     roms = []
     for i in range(3):
@@ -860,7 +867,7 @@ def test_mark_missing_roms_large_platform_all_present(platform: Platform):
         assert updated.missing_from_fs is False
 
 
-def test_mark_missing_roms_large_platform_all_missing(platform: Platform):
+def test_mark_missing_roms_large_platform_all_missing(platform: Platform) -> None:
     """When no ROMs are in the keep list, all should be marked missing."""
     roms = []
     for i in range(3):
@@ -877,7 +884,7 @@ def test_mark_missing_roms_large_platform_all_missing(platform: Platform):
     assert missing_names == {"rom_0.zip", "rom_1.zip", "rom_2.zip"}
 
 
-def test_mark_missing_roms_does_not_affect_other_platforms(platform: Platform):
+def test_mark_missing_roms_does_not_affect_other_platforms(platform: Platform) -> None:
     """mark_missing_roms should only affect ROMs on the target platform."""
     other_platform = make_platform("other_platform_slug", name="other_platform")
 
@@ -897,11 +904,11 @@ def test_mark_missing_roms_does_not_affect_other_platforms(platform: Platform):
     assert updated_other.missing_from_fs is False
 
 
-def _add_missing_rom(platform: Platform, name: str, **hashes) -> Rom:
+def _add_missing_rom(platform: Platform, name: str, **hashes: Any) -> Rom:
     return make_rom(platform, name, missing_from_fs=True, **hashes)
 
 
-def test_get_matching_missing_rom_all_hashes_match(platform: Platform):
+def test_get_matching_missing_rom_all_hashes_match(platform: Platform) -> None:
     """A missing ROM is matched when CRC, MD5, and SHA1 all match."""
     missing = _add_missing_rom(
         platform, "renamed", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
@@ -917,7 +924,9 @@ def test_get_matching_missing_rom_all_hashes_match(platform: Platform):
     assert match.id == missing.id
 
 
-def test_get_matching_missing_rom_partial_hash_does_not_match(platform: Platform):
+def test_get_matching_missing_rom_partial_hash_does_not_match(
+    platform: Platform,
+) -> None:
     """A shared CRC32 must not match when MD5/SHA1 differ (collision guard)."""
     _add_missing_rom(
         platform, "other", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
@@ -932,7 +941,9 @@ def test_get_matching_missing_rom_partial_hash_does_not_match(platform: Platform
     assert match is None
 
 
-def test_get_matching_missing_rom_ambiguous_match_returns_none(platform: Platform):
+def test_get_matching_missing_rom_ambiguous_match_returns_none(
+    platform: Platform,
+) -> None:
     """When several missing entries share the same hashes, none is chosen.
 
     Reassociation must not move user data onto an arbitrary row, so an
@@ -954,7 +965,7 @@ def test_get_matching_missing_rom_ambiguous_match_returns_none(platform: Platfor
     assert match is None
 
 
-def test_get_matching_missing_rom_requires_all_three_hashes(platform: Platform):
+def test_get_matching_missing_rom_requires_all_three_hashes(platform: Platform) -> None:
     """A partial hash set yields no match when there is no title id either."""
     _add_missing_rom(
         platform, "renamed", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
@@ -966,7 +977,9 @@ def test_get_matching_missing_rom_requires_all_three_hashes(platform: Platform):
     assert match is None
 
 
-def test_get_matching_missing_rom_matches_title_id_without_hashes(platform: Platform):
+def test_get_matching_missing_rom_matches_title_id_without_hashes(
+    platform: Platform,
+) -> None:
     """A non-hashable platform reassociates on the binary title id.
 
     Switch ROMs are never hashed, so a renamed file would otherwise be
@@ -983,7 +996,7 @@ def test_get_matching_missing_rom_matches_title_id_without_hashes(platform: Plat
 
 def test_get_matching_missing_rom_hashes_take_precedence_over_title_id(
     platform: Platform,
-):
+) -> None:
     """A hash match wins over another missing entry sharing the title id."""
     by_hash = _add_missing_rom(
         platform,
@@ -1007,7 +1020,7 @@ def test_get_matching_missing_rom_hashes_take_precedence_over_title_id(
 
 def test_get_matching_missing_rom_falls_back_to_title_id_when_hashes_differ(
     platform: Platform,
-):
+) -> None:
     """A file moved into a folder with extra files keeps its title id."""
     missing = _add_missing_rom(
         platform,
@@ -1031,7 +1044,7 @@ def test_get_matching_missing_rom_falls_back_to_title_id_when_hashes_differ(
 
 def test_get_matching_missing_rom_ambiguous_hashes_skip_title_id(
     platform: Platform,
-):
+) -> None:
     """Ambiguous hashes return None rather than letting the title id pick."""
     _add_missing_rom(
         platform, "dup_a", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
@@ -1051,7 +1064,9 @@ def test_get_matching_missing_rom_ambiguous_hashes_skip_title_id(
     assert match is None
 
 
-def test_get_matching_missing_rom_ambiguous_title_id_returns_none(platform: Platform):
+def test_get_matching_missing_rom_ambiguous_title_id_returns_none(
+    platform: Platform,
+) -> None:
     """Two missing entries sharing a title id leave the choice to a new entry."""
     _add_missing_rom(platform, "dup_a", title_id="0100ABCD12340000")
     _add_missing_rom(platform, "dup_b", title_id="0100ABCD12340000")
@@ -1062,7 +1077,7 @@ def test_get_matching_missing_rom_ambiguous_title_id_returns_none(platform: Plat
     assert match is None
 
 
-def test_get_matching_missing_rom_ignores_present_roms(platform: Platform):
+def test_get_matching_missing_rom_ignores_present_roms(platform: Platform) -> None:
     """Only ROMs marked missing are eligible for reassociation."""
     make_rom(
         platform,
@@ -1083,7 +1098,7 @@ def test_get_matching_missing_rom_ignores_present_roms(platform: Platform):
     assert match is None
 
 
-def test_get_matching_missing_rom_scoped_to_platform(platform: Platform):
+def test_get_matching_missing_rom_scoped_to_platform(platform: Platform) -> None:
     """A missing ROM on another platform must not be matched."""
     other_platform = make_platform("other_platform_slug", name="other_platform")
     _add_missing_rom(
@@ -1103,7 +1118,7 @@ def test_get_matching_missing_rom_scoped_to_platform(platform: Platform):
     assert match is None
 
 
-def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform):
+def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform) -> None:
     """Empty hashes must not match, so non-hashable platforms never reassociate."""
     _add_missing_rom(platform, "no_hash", crc_hash="", md5_hash="", sha1_hash="")
 
@@ -1113,7 +1128,7 @@ def test_get_matching_missing_rom_ignores_empty_hashes(platform: Platform):
     assert match is None
 
 
-def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
+def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform) -> None:
     """A moved file can be recovered when its exact filename is unchanged."""
     missing = _add_missing_rom(platform, "Moved")
 
@@ -1127,7 +1142,7 @@ def test_get_matching_missing_rom_falls_back_to_fs_name(platform: Platform):
 
 def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
     platform: Platform,
-):
+) -> None:
     """A ROM that is still on disk must not be reassociated by filename."""
     make_rom(platform, "Present", missing_from_fs=False)
 
@@ -1139,7 +1154,9 @@ def test_get_matching_missing_rom_by_fs_name_ignores_present_rom(
     )
 
 
-def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platform):
+def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(
+    platform: Platform,
+) -> None:
     """A case-insensitive collation must not let `game.zip` claim `Game.zip`."""
     _add_missing_rom(platform, "Game")
 
@@ -1153,7 +1170,7 @@ def test_get_matching_missing_rom_by_fs_name_is_case_sensitive(platform: Platfor
 
 def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
     platform: Platform,
-):
+) -> None:
     """When two missing ROMs share a filename, neither one is picked."""
     for folder in ("one", "two"):
         make_rom(
@@ -1173,7 +1190,7 @@ def test_get_matching_missing_rom_by_fs_name_rejects_ambiguous_match(
 
 def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
     platform: Platform,
-):
+) -> None:
     """When the hashes match two entries, the filename must not pick a third."""
     hashes = {"crc_hash": "aabbccdd", "md5_hash": "md5val", "sha1_hash": "sha1val"}
     _add_missing_rom(platform, "copy_one", **hashes)
@@ -1194,7 +1211,7 @@ def test_get_matching_missing_rom_fs_name_does_not_break_hash_tie(
 
 def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_hashes(
     platform: Platform,
-):
+) -> None:
     """Stored hashes that differ prove the namesake held another file."""
     _add_missing_rom(
         platform, "Game", crc_hash="aabbccdd", md5_hash="md5val", sha1_hash="sha1val"
@@ -1214,7 +1231,7 @@ def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_hashes(
 
 def test_get_matching_missing_rom_by_fs_name_matches_unhashed_entry(
     platform: Platform,
-):
+) -> None:
     """An entry stored without hashes can still be claimed by its filename."""
     missing = _add_missing_rom(platform, "Game")
 
@@ -1232,7 +1249,7 @@ def test_get_matching_missing_rom_by_fs_name_matches_unhashed_entry(
 
 def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_title_id(
     platform: Platform,
-):
+) -> None:
     """A different stored title id proves the namesake held another game."""
     _add_missing_rom(platform, "Game", title_id="0100AAAA00000000")
 
@@ -1244,7 +1261,7 @@ def test_get_matching_missing_rom_by_fs_name_skips_entry_with_other_title_id(
     )
 
 
-def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
+def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform) -> None:
     """A physical game flagged missing must not be moved onto a file."""
     make_rom(
         platform, "Physical", fs_extension="", is_physical=True, missing_from_fs=True
@@ -1258,7 +1275,7 @@ def test_get_matching_missing_rom_ignores_physical_rom(platform: Platform):
     )
 
 
-def test_claim_missing_rom_succeeds_once(platform: Platform):
+def test_claim_missing_rom_succeeds_once(platform: Platform) -> None:
     """Two files matching one entry must not both move it."""
     missing = _add_missing_rom(platform, "Contested")
 
@@ -1269,13 +1286,13 @@ def test_claim_missing_rom_succeeds_once(platform: Platform):
     assert claimed.missing_from_fs is False
 
 
-def test_claim_missing_rom_rejects_present_rom(platform: Platform):
+def test_claim_missing_rom_rejects_present_rom(platform: Platform) -> None:
     present = make_rom(platform, "Present", missing_from_fs=False)
 
     assert db_rom_handler.claim_missing_rom(present.id) is False
 
 
-def test_users(admin_user):
+def test_users(admin_user: User) -> None:
     db_user_handler.add_user(
         User(
             username="new_user",
@@ -1313,7 +1330,7 @@ def test_users(admin_user):
         )
 
 
-def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
+def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User) -> None:
     make_save(
         rom,
         admin_user,
@@ -1343,7 +1360,7 @@ def test_saves(save: Save, rom: Rom, platform: Platform, admin_user: User):
     assert len(refreshed.saves) == 1
 
 
-def test_states(state: State, rom: Rom, admin_user: User):
+def test_states(state: State, rom: Rom, admin_user: User) -> None:
     make_state(rom, admin_user, "test_state_2.state", file_size_bytes=1.0)
 
     refreshed = db_rom_handler.get_rom(id=state.attached_rom_id)
@@ -1366,7 +1383,7 @@ def test_states(state: State, rom: Rom, admin_user: User):
     assert len(refreshed.states) == 1
 
 
-def test_screenshots(screenshot: Screenshot, rom: Rom, admin_user: User):
+def test_screenshots(screenshot: Screenshot, rom: Rom, admin_user: User) -> None:
     make_screenshot(rom, admin_user, "test_screenshot_2.png", file_size_bytes=1.0)
 
     refreshed = db_rom_handler.get_rom(screenshot.rom_id)
@@ -1393,7 +1410,7 @@ def test_screenshots(screenshot: Screenshot, rom: Rom, admin_user: User):
     assert len(refreshed.screenshots) == 1
 
 
-def test_filter_by_metadata_providers(rom: Rom, platform: Platform):
+def test_filter_by_metadata_providers(rom: Rom, platform: Platform) -> None:
     # `rom` fixture has no provider ids (unmatched).
     rom_igdb = make_rom(platform, "rom_igdb", igdb_id=1)
     rom_moby = make_rom(platform, "rom_moby", moby_id=2)
@@ -1423,7 +1440,7 @@ def test_filter_by_metadata_providers(rom: Rom, platform: Platform):
 
 def test_filter_by_metadata_providers_unknown_value_is_ignored(
     rom: Rom, platform: Platform
-):
+) -> None:
     """Unknown provider slugs are dropped so the filter is a no-op rather than
     raising, keeping a stale bookmark or hand-edited URL from 500-ing."""
     rom_igdb = make_rom(platform, "rom_igdb", igdb_id=1)
@@ -1437,7 +1454,7 @@ def test_filter_by_metadata_providers_unknown_value_is_ignored(
     assert {r.id for r in known_and_unknown} == {rom_igdb.id}
 
 
-def test_filter_by_tags(rom: Rom, platform: Platform):
+def test_filter_by_tags(rom: Rom, platform: Platform) -> None:
     # `rom` fixture has no tags (untagged).
     rom_proto = make_rom(platform, "rom_proto", tags=["Proto"])
     rom_beta = make_rom(platform, "rom_beta", tags=["Beta"])
@@ -1461,7 +1478,9 @@ def test_filter_by_tags(rom: Rom, platform: Platform):
     assert {r.id for r in none_proto} == {rom.id, rom_beta.id}
 
 
-def test_filter_by_tags_unknown_value_returns_no_matches(rom: Rom, platform: Platform):
+def test_filter_by_tags_unknown_value_returns_no_matches(
+    rom: Rom, platform: Platform
+) -> None:
     """A tag that no ROM carries simply matches nothing under "any" logic
     (free-form text match), rather than erroring."""
     make_rom(platform, "rom_proto", tags=["Proto"])
@@ -1470,7 +1489,7 @@ def test_filter_by_tags_unknown_value_returns_no_matches(rom: Rom, platform: Pla
     assert list(only_unknown) == []
 
 
-def test_get_rom_filters_includes_tags(rom: Rom, platform: Platform):
+def test_get_rom_filters_includes_tags(rom: Rom, platform: Platform) -> None:
     make_rom(platform, "rom_proto", tags=["Proto"])
     make_rom(platform, "rom_beta", tags=["Beta", "Demo"])
 

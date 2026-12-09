@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer
 
@@ -36,7 +37,7 @@ def _collection(user: User, *, favorite: bool = False) -> Collection:
 class TestRomUpdate:
     def test_an_edit_records_what_changed(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         response = client.put(
             f"/api/roms/{rom.id}",
             headers=bearer(access_token),
@@ -52,7 +53,7 @@ class TestRomUpdate:
 
     def test_a_new_provider_id_is_a_manual_match(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         client.put(
             f"/api/roms/{rom.id}",
             headers=bearer(access_token),
@@ -65,7 +66,7 @@ class TestRomUpdate:
 
     def test_saving_without_changes_records_nothing(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         client.put(
             f"/api/roms/{rom.id}",
             headers=bearer(access_token),
@@ -76,7 +77,7 @@ class TestRomUpdate:
 
     def test_an_unmatch_records_the_ids_it_dropped(
         self, client: TestClient, access_token: str, rom: Rom
-    ):
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"sgdb_id": 4242})
 
         client.put(
@@ -90,7 +91,9 @@ class TestRomUpdate:
         assert event.data["providers"] == {"sgdb_id": 4242}
 
 
-def test_a_deleted_rom_keeps_its_name(client: TestClient, access_token: str, rom: Rom):
+def test_a_deleted_rom_keeps_its_name(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     response = client.post(
         "/api/roms/delete",
         headers=bearer(access_token),
@@ -105,8 +108,8 @@ def test_a_deleted_rom_keeps_its_name(client: TestClient, access_token: str, rom
 
 
 def test_a_rom_whose_resources_stay_behind_is_still_deleted(
-    client: TestClient, access_token: str, rom: Rom, mocker
-):
+    client: TestClient, access_token: str, rom: Rom, mocker: MockerFixture
+) -> None:
     mocker.patch.object(
         fs_resource_handler, "remove_directory", side_effect=PermissionError("busy")
     )
@@ -123,8 +126,8 @@ def test_a_rom_whose_resources_stay_behind_is_still_deleted(
 
 
 def test_a_firmware_file_left_on_disk_is_not_deleted_from_it(
-    client: TestClient, access_token: str, firmware: Firmware, mocker
-):
+    client: TestClient, access_token: str, firmware: Firmware, mocker: MockerFixture
+) -> None:
     mocker.patch.object(
         fs_firmware_handler, "remove_file", side_effect=PermissionError("read-only")
     )
@@ -142,7 +145,7 @@ def test_a_firmware_file_left_on_disk_is_not_deleted_from_it(
 
 def test_a_platform_rename_is_an_edit(
     client: TestClient, access_token: str, platform: Platform
-):
+) -> None:
     client.put(
         f"/api/platforms/{platform.id}",
         headers=bearer(access_token),
@@ -155,7 +158,9 @@ def test_a_platform_rename_is_an_edit(
     assert event.data["changed"] == ["custom_name"]
 
 
-def test_a_config_change_names_its_setting(client: TestClient, access_token: str):
+def test_a_config_change_names_its_setting(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "add_exclusion"):
         client.post(
             "/api/config/exclude",
@@ -177,7 +182,9 @@ def test_a_config_change_names_its_setting(client: TestClient, access_token: str
 
 
 class TestCollections:
-    def test_creating_one_is_recorded(self, client: TestClient, access_token: str):
+    def test_creating_one_is_recorded(
+        self, client: TestClient, access_token: str
+    ) -> None:
         client.post(
             "/api/collections",
             data={"name": "Shelf"},
@@ -190,7 +197,7 @@ class TestCollections:
 
     def test_adding_roms_counts_them(
         self, client: TestClient, access_token: str, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         collection = _collection(admin_user)
 
         client.post(
@@ -211,7 +218,7 @@ class TestCollections:
         admin_user: User,
         rom: Rom,
         method: str,
-    ):
+    ) -> None:
         collection = _collection(admin_user)
         if method == "post":
             db_collection_handler.add_roms_to_collection(
@@ -235,7 +242,7 @@ class TestCollections:
         admin_user: User,
         rom: Rom,
         method: str,
-    ):
+    ) -> None:
         favorites = _collection(admin_user, favorite=True)
 
         client.request(

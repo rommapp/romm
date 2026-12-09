@@ -12,6 +12,8 @@ The ascending sort reads that placement off the materialized `_unset` flag,
 since no index can serve the `ORDER BY <column> IS NULL` that emulated it.
 """
 
+from typing import Any
+
 import pytest
 import sqlalchemy as sa
 from tests.factories import make_rom
@@ -36,14 +38,14 @@ from utils.database import (
 )
 
 
-def _make_rom(platform: Platform, fs_name: str, **metadata) -> Rom:
+def _make_rom(platform: Platform, fs_name: str, **metadata: Any) -> Rom:
     rom = make_rom(platform, fs_name)
     if metadata:
         rom = db_rom_handler.update_rom(rom.id, metadata)
     return rom
 
 
-def _ordered_names(**kwargs) -> list[str]:
+def _ordered_names(**kwargs: Any) -> list[str]:
     return [rom.name or "" for rom in db_rom_handler.get_roms_scalar(**kwargs)]
 
 
@@ -60,7 +62,7 @@ class TestMetadataSortQueryShape:
     )
     def test_orders_by_the_indexed_unset_flag_then_the_value(
         self, order_by: str, expected_column: str
-    ):
+    ) -> None:
         query, sort_key = db_rom_handler.get_roms_query(order_by=order_by)
         sql = str(query)
 
@@ -98,7 +100,7 @@ class TestMetadataSortQueryShape:
     )
     def test_player_count_sorts_unset_last(
         self, dialect: sa.Dialect, order_dir: str, expected: str
-    ):
+    ) -> None:
         """A game with no player count sorts after every game that has one."""
         query, sort_key = db_rom_handler.get_roms_query(
             order_by="player_count", order_dir=order_dir
@@ -137,7 +139,7 @@ class TestMetadataSortQueryShape:
     )
     def test_null_placement_per_dialect(
         self, dialect: sa.Dialect, order_dir: str, expected: str
-    ):
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query(
             order_by="first_release_date", order_dir=order_dir
         )
@@ -173,7 +175,7 @@ class TestMetadataSortQueryShape:
     )
     def test_search_relevance_follows_the_null_placement_terms(
         self, dialect: sa.Dialect, order_dir: str, expected: str
-    ):
+    ) -> None:
         """Relevance ranks after the explicit sort, on every engine."""
         query, _ = db_rom_handler.get_roms_query(
             order_by="player_count", order_dir=order_dir, search_term="final fantasy"
@@ -181,7 +183,7 @@ class TestMetadataSortQueryShape:
 
         assert compile_sql(query, dialect).split("ORDER BY ")[-1].startswith(expected)
 
-    def test_rom_column_sort_is_unchanged(self):
+    def test_rom_column_sort_is_unchanged(self) -> None:
         query, sort_key = db_rom_handler.get_roms_query(order_by="fs_size_bytes")
 
         assert "ORDER BY roms.fs_size_bytes ASC" in str(query)
@@ -189,7 +191,7 @@ class TestMetadataSortQueryShape:
 
     def test_metadata_sort_does_not_join_the_view_for_a_user(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query(
             order_by="first_release_date", user_id=admin_user.id
         )
@@ -199,7 +201,7 @@ class TestMetadataSortQueryShape:
         assert sql.count("JOIN roms_metadata") == 1
         assert "JOIN rom_user" in sql
 
-    def test_grouped_metadata_sort_keeps_the_representative_key(self):
+    def test_grouped_metadata_sort_keeps_the_representative_key(self) -> None:
         query, _ = db_rom_handler.get_roms_query(order_by="first_release_date")
         grouped = db_rom_handler.filter_roms(
             query=query,
@@ -244,7 +246,7 @@ class TestSortIndexes:
     @pytest.mark.parametrize("column", SORTABLE_NULLABLE_ROM_COLUMNS)
     def test_ascending_sort_is_indexed_through_the_tiebreak(
         self, roms_indexes: dict[str, list[str]], column: str
-    ):
+    ) -> None:
         assert roms_indexes.get(rom_sort_index_name(column)) == [
             rom_unset_flag_column(column),
             column,
@@ -254,7 +256,7 @@ class TestSortIndexes:
     @pytest.mark.parametrize("column", SORTABLE_NULLABLE_ROM_COLUMNS)
     def test_descending_index_exists_only_on_postgresql(
         self, roms_indexes: dict[str, list[str]], column: str
-    ):
+    ) -> None:
         """`AUTOGENERATE_EXEMPT_INDEX_NAMES` hides these from the drift check,
         so nothing else would notice them going missing."""
         expected = [column, "id"] if ROMM_DB_DRIVER == "postgresql" else None
@@ -266,7 +268,7 @@ class TestSortIndexes:
     @pytest.mark.parametrize("column", SORTABLE_NULLABLE_ROM_COLUMNS)
     def test_descending_index_spells_out_its_order(
         self, roms_index_sorting: dict[str, dict[str, tuple[str, ...]]], column: str
-    ):
+    ) -> None:
         """A default ascending index reflects the same columns and serves nothing."""
         assert roms_index_sorting[rom_desc_index_name(column)] == {
             column: ("desc", "nulls_last"),
@@ -276,7 +278,7 @@ class TestSortIndexes:
     @pytest.mark.parametrize("column", SORTABLE_NULLABLE_ROM_COLUMNS)
     def test_ascending_index_takes_the_engine_default_order(
         self, roms_index_sorting: dict[str, dict[str, tuple[str, ...]]], column: str
-    ):
+    ) -> None:
         """Ascending is the direction the handler emits, so nothing is spelled out."""
         assert roms_index_sorting[rom_sort_index_name(column)] == {}
 
@@ -294,14 +296,14 @@ class TestMetadataSortResults:
             platform, "newest", igdb_metadata={"first_release_date": "1700000000"}
         )
 
-    def test_first_release_date_ascending(self, dated_roms: None):
+    def test_first_release_date_ascending(self, dated_roms: None) -> None:
         assert _ordered_names(order_by="first_release_date", order_dir="asc") == [
             "oldest",
             "middle",
             "newest",
         ]
 
-    def test_average_rating_descending(self, platform: Platform):
+    def test_average_rating_descending(self, platform: Platform) -> None:
         _make_rom(platform, "mediocre", igdb_metadata={"total_rating": "50"})
         _make_rom(platform, "great", igdb_metadata={"total_rating": "95"})
         _make_rom(platform, "poor", igdb_metadata={"total_rating": "10"})
@@ -318,7 +320,7 @@ class TestMetadataSortResults:
     )
     def test_player_count_sorts_unrated_last(
         self, platform: Platform, order_dir: str, expected: list[str]
-    ):
+    ) -> None:
         _make_rom(platform, "four", igdb_metadata={"player_count": "4"})
         _make_rom(platform, "unrated")
         _make_rom(platform, "two", igdb_metadata={"player_count": "2"})
@@ -334,7 +336,7 @@ class TestMetadataSortResults:
     )
     def test_search_ranks_after_the_sort(
         self, platform: Platform, order_dir: str, expected: list[str]
-    ):
+    ) -> None:
         _make_rom(platform, "final fantasy four", igdb_metadata={"player_count": "4"})
         _make_rom(platform, "final fantasy solo", igdb_metadata={"player_count": "1"})
         _make_rom(platform, "final fantasy two", igdb_metadata={"player_count": "2"})
@@ -349,7 +351,7 @@ class TestMetadataSortResults:
             == expected
         )
 
-    def test_null_bucket_ties_break_on_the_rom_id(self, platform: Platform):
+    def test_null_bucket_ties_break_on_the_rom_id(self, platform: Platform) -> None:
         """Unmatched roms stay in the result, trail the dated ones in both
         directions, and tie inside the bucket on the rom id."""
         _make_rom(platform, "undated_first")
@@ -367,7 +369,7 @@ class TestMetadataSortResults:
             "undated_first",
         ]
 
-    def test_sort_matches_the_values_the_view_exposes(self, platform: Platform):
+    def test_sort_matches_the_values_the_view_exposes(self, platform: Platform) -> None:
         rom = _make_rom(
             platform, "quoted", igdb_metadata={"first_release_date": "1569369600"}
         )
@@ -393,7 +395,7 @@ class TestMetadataSortResults:
     )
     def test_unset_flag_tracks_its_value_column(
         self, platform: Platform, column: str, metadata: dict[str, dict[str, str]]
-    ):
+    ) -> None:
         """The sort's NULL placement rests on the flag, so it has to agree
         with the value it stands for."""
         matched = _make_rom(platform, "matched", **metadata)

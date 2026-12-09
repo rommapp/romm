@@ -75,7 +75,7 @@ def _metadata() -> GamelistMetadata:
     )
 
 
-def test_every_preferred_media_type_gets_its_stored_path():
+def test_every_preferred_media_type_gets_its_stored_path() -> None:
     metadata = _metadata()
     metadata["box2d_back_url"] = "file:///media/box2d_back.png"
     metadata["box3d_url"] = "file:///media/box3d.png"
@@ -107,11 +107,11 @@ def test_every_preferred_media_type_gets_its_stored_path():
     }
 
 
-def test_preferred_media_types_come_from_the_config():
+def test_preferred_media_types_come_from_the_config() -> None:
     assert all(isinstance(m, MetadataMediaType) for m in get_preferred_media_types())
 
 
-def test_a_path_outside_the_library_is_not_a_directory(library: Path):
+def test_a_path_outside_the_library_is_not_a_directory(library: Path) -> None:
     assert (
         _is_directory_entry(
             Element("game"),
@@ -126,7 +126,7 @@ def test_a_path_outside_the_library_is_not_a_directory(library: Path):
 class TestHandler:
     async def test_populate_cache_reads_the_platform_gamelist(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         _gamelist(
             library,
             platform,
@@ -145,7 +145,7 @@ class TestHandler:
 
     async def test_a_platform_without_a_gamelist_has_no_match(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         handler = GamelistHandler()
 
         await handler.populate_cache(platform)
@@ -156,7 +156,7 @@ class TestHandler:
 
     async def test_a_matched_rom_gets_its_manual_and_stored_paths(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         gamelist = _gamelist(
             library,
             platform,
@@ -183,7 +183,7 @@ class TestHandler:
 
     async def test_entries_without_a_path_are_skipped(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         gamelist = _gamelist(
             library,
             platform,
@@ -198,7 +198,7 @@ class TestHandler:
 
     async def test_an_unusable_media_folder_leaves_its_games(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         gamelist = _gamelist(
             library, platform, "<game><path>./zelda.zip</path><name>Zelda</name></game>"
         )
@@ -217,7 +217,7 @@ class TestHandler:
 
     async def test_an_unexpected_error_mid_parse_yields_nothing(
         self, library: Path, platform: Platform
-    ):
+    ) -> None:
         gamelist = _gamelist(library, platform, "<game><path>./zelda.zip</path></game>")
 
         with patch.object(

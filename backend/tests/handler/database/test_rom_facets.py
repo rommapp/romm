@@ -7,6 +7,7 @@ tests write through the normal handlers and assert the mirror follows.
 
 import gc
 
+import pytest
 from sqlalchemy import String, select
 from sqlalchemy.engine import CursorResult, ExecutionContext
 from tests.factories import make_rom
@@ -29,12 +30,12 @@ def _facets(rom_id: int) -> RomFacets | None:
 
 
 class TestRomFacets:
-    def test_insert_mirrors_the_rom(self, rom: Rom):
+    def test_insert_mirrors_the_rom(self, rom: Rom) -> None:
         facets = _facets(rom.id)
         assert facets is not None
         assert facets.platform_id == rom.platform_id
 
-    def test_min_age_mirrors_the_rom(self, rom: Rom):
+    def test_min_age_mirrors_the_rom(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {"igdb_metadata": {"age_ratings": [{"category": "CERO", "rating": "C"}]}},
@@ -44,7 +45,7 @@ class TestRomFacets:
         assert facets is not None
         assert facets.min_age == 15
 
-    def test_update_mirrors_derived_and_raw_values(self, rom: Rom):
+    def test_update_mirrors_derived_and_raw_values(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -61,7 +62,7 @@ class TestRomFacets:
         assert facets.regions == ["USA"]
         assert facets.tags == ["Proto"]
 
-    def test_provider_ids_mirror_the_rom(self, rom: Rom):
+    def test_provider_ids_mirror_the_rom(self, rom: Rom) -> None:
         # Backs the Server Stats metadata-coverage breakdown, which counts these
         # off the mirror instead of scanning `roms`.
         db_rom_handler.update_rom(
@@ -77,7 +78,7 @@ class TestRomFacets:
         # Sources the ROM didn't match stay null.
         assert facets.ss_id is None
 
-    def test_every_provider_id_is_mirrored(self, rom: Rom):
+    def test_every_provider_id_is_mirrored(self, rom: Rom) -> None:
         """Guards the trigger column list: a provider missed there mirrors null."""
         # A string id for the providers whose column is a slug, or else an int.
         values = {
@@ -99,7 +100,7 @@ class TestRomFacets:
             for slug, column in METADATA_SOURCE_FACET_COLUMNS.items()
         } == values
 
-    def test_publishers_developers_mirror(self, rom: Rom):
+    def test_publishers_developers_mirror(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -120,7 +121,7 @@ class TestRomFacets:
         assert "Atari" in filters["publishers"]
         assert "Artech Studios" in filters["developers"]
 
-    def test_steam_only_metadata_mirrors(self, rom: Rom):
+    def test_steam_only_metadata_mirrors(self, rom: Rom) -> None:
         # Steam feeds the same generated columns as every other provider, so a
         # game matched only there is filterable and indexable like any other.
         db_rom_handler.update_rom(
@@ -146,7 +147,7 @@ class TestRomFacets:
 
     def test_unrated_player_count_matches_no_player_count_filter(
         self, rom: Rom, platform: Platform
-    ):
+    ) -> None:
         solo = make_rom(
             platform,
             "solo",
@@ -161,13 +162,13 @@ class TestRomFacets:
         ]
         assert db_rom_handler.get_rom_filters(UNRESTRICTED)["player_counts"] == ["1"]
 
-    def test_delete_cascades(self, rom: Rom):
+    def test_delete_cascades(self, rom: Rom) -> None:
         rom_id = rom.id
         db_rom_handler.delete_rom(rom_id)
 
         assert _facets(rom_id) is None
 
-    def test_filter_values_follow_a_metadata_edit(self, rom: Rom):
+    def test_filter_values_follow_a_metadata_edit(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id, {"igdb_metadata": {"genres": ["Puzzle"]}, "languages": ["En"]}
         )
@@ -177,8 +178,12 @@ class TestRomFacets:
         assert "En" in filters["languages"]
 
     def test_filter_values_merge_repeated_lists(
-        self, rom: Rom, second_rom: Rom, platform: Platform, monkeypatch
-    ):
+        self,
+        rom: Rom,
+        second_rom: Rom,
+        platform: Platform,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         # Three copies of one list can't share a batch of two, so a repeat is
         # always skipped in a later batch, whatever order the rows come back in.
         monkeypatch.setattr(roms_handler, "_FILTER_VALUES_BATCH_SIZE", 2)
@@ -199,7 +204,7 @@ class TestRomFacets:
 
     def test_filter_values_survive_a_scalar_where_a_list_belongs(
         self, rom: Rom, second_rom: Rom
-    ):
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"manual_metadata": {"genres": "RPG"}})
         db_rom_handler.update_rom(
             second_rom.id, {"igdb_metadata": {"genres": ["Action"]}}
@@ -207,7 +212,7 @@ class TestRomFacets:
 
         assert "Action" in db_rom_handler.get_rom_filters(UNRESTRICTED)["genres"]
 
-    def test_filter_values_free_the_cursor_without_the_gc(self, rom: Rom):
+    def test_filter_values_free_the_cursor_without_the_gc(self, rom: Rom) -> None:
         # A cursor left for the cyclic GC is finalized on whichever thread
         # collects next, which segfaults the mariadb connector under load.
         db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Puzzle"]}})

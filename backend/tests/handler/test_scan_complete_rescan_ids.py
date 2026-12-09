@@ -116,27 +116,27 @@ async def _rescan(
     return db_rom_handler.add_rom(scanned)  # noqa: TID251
 
 
-async def test_a_searched_source_that_misses_drops_its_stale_id():
+async def test_a_searched_source_that_misses_drops_its_stale_id() -> None:
     saved = await _rescan([MetadataSource.IGDB])
 
     assert saved.igdb_id is None
     assert saved.igdb_metadata == {}
 
 
-async def test_a_searched_source_that_matches_stores_the_new_id():
+async def test_a_searched_source_that_matches_stores_the_new_id() -> None:
     saved = await _rescan([MetadataSource.IGDB], igdb_result=MATCH)
 
     assert saved.igdb_id == 9999
 
 
-async def test_a_source_the_platform_cannot_use_keeps_its_id():
+async def test_a_source_the_platform_cannot_use_keeps_its_id() -> None:
     """No `platform.igdb_id` means IGDB never ran, so it rules nothing out."""
     saved = await _rescan([MetadataSource.IGDB], platform_igdb_id=None)
 
     assert saved.igdb_id == STALE_IGDB_ID
 
 
-async def test_a_source_that_fails_keeps_its_id():
+async def test_a_source_that_fails_keeps_its_id() -> None:
     saved = await _rescan(
         [MetadataSource.IGDB], igdb_result=RuntimeError("IGDB is down")
     )
@@ -144,7 +144,7 @@ async def test_a_source_that_fails_keeps_its_id():
     assert saved.igdb_id == STALE_IGDB_ID
 
 
-async def test_a_source_that_could_not_be_reached_keeps_its_id():
+async def test_a_source_that_could_not_be_reached_keeps_its_id() -> None:
     """Pouët reports an outage as an empty match, so the handler has to raise."""
     saved = await _rescan(
         [MetadataSource.IGDB, MetadataSource.POUET], pouet_result=UNREACHABLE
@@ -153,7 +153,7 @@ async def test_a_source_that_could_not_be_reached_keeps_its_id():
     assert saved.pouet_id == STALE_POUET_ID
 
 
-async def test_a_screenscraper_breaker_keeps_its_id():
+async def test_a_screenscraper_breaker_keeps_its_id() -> None:
     """A breaker answers every remaining ROM, so it rules nothing out."""
     saved = await _rescan(
         [MetadataSource.IGDB, MetadataSource.SS],
@@ -164,7 +164,7 @@ async def test_a_screenscraper_breaker_keeps_its_id():
     assert saved.ss_id == STALE_SS_ID
 
 
-async def test_a_screenscraper_breaker_that_recovers_mid_rom_keeps_its_id():
+async def test_a_screenscraper_breaker_that_recovers_mid_rom_keeps_its_id() -> None:
     """The breaker can clear between this rom's two lookups, but the hash lookup
     it short-circuited still ruled nothing out."""
     saved = await _rescan(
@@ -176,7 +176,7 @@ async def test_a_screenscraper_breaker_that_recovers_mid_rom_keeps_its_id():
     assert saved.ss_id == STALE_SS_ID
 
 
-async def test_a_hasheous_lookup_that_never_answered_keeps_its_id():
+async def test_a_hasheous_lookup_that_never_answered_keeps_its_id() -> None:
     """Hasheous swallows its own failures, so the conclusive flag is all a rescan
     has to tell an outage from a miss it confirmed."""
     saved = await _rescan(
@@ -188,7 +188,7 @@ async def test_a_hasheous_lookup_that_never_answered_keeps_its_id():
     assert saved.hasheous_id == STALE_HASHEOUS_ID
 
 
-async def test_a_hasheous_miss_it_confirmed_still_drops_its_id():
+async def test_a_hasheous_miss_it_confirmed_still_drops_its_id() -> None:
     saved = await _rescan(
         [MetadataSource.IGDB, MetadataSource.HASHEOUS],
         platform_hasheous_id=64,
@@ -197,26 +197,26 @@ async def test_a_hasheous_miss_it_confirmed_still_drops_its_id():
     assert saved.hasheous_id is None
 
 
-async def test_a_selected_screenscraper_that_misses_still_drops_its_id():
+async def test_a_selected_screenscraper_that_misses_still_drops_its_id() -> None:
     saved = await _rescan([MetadataSource.IGDB, MetadataSource.SS])
 
     assert saved.ss_id is None
 
 
-async def test_a_deselected_source_still_drops_its_id():
+async def test_a_deselected_source_still_drops_its_id() -> None:
     saved = await _rescan([MetadataSource.IGDB])
 
     assert saved.moby_id is None
 
 
-async def test_steamgriddb_drops_its_stale_id_after_a_miss():
+async def test_steamgriddb_drops_its_stale_id_after_a_miss() -> None:
     """SteamGridDB resolves after the reset, so it clears its own ID."""
     saved = await _rescan([MetadataSource.IGDB, MetadataSource.SGDB], igdb_result=MATCH)
 
     assert saved.sgdb_id is None
 
 
-async def test_steamgriddb_keeps_its_stale_id_when_it_could_not_be_reached():
+async def test_steamgriddb_keeps_its_stale_id_when_it_could_not_be_reached() -> None:
     saved = await _rescan(
         [MetadataSource.IGDB, MetadataSource.SGDB],
         igdb_result=MATCH,
@@ -229,14 +229,14 @@ async def test_steamgriddb_keeps_its_stale_id_when_it_could_not_be_reached():
 @pytest.mark.parametrize(
     "scan_type", [ScanType.QUICK, ScanType.UPDATE, ScanType.UNMATCHED]
 )
-async def test_only_a_complete_rescan_drops_ids(scan_type: ScanType):
+async def test_only_a_complete_rescan_drops_ids(scan_type: ScanType) -> None:
     """Every other scan type carries the existing IDs forward untouched."""
     saved = await _rescan([MetadataSource.IGDB], scan_type=scan_type)
 
     assert saved.igdb_id == STALE_IGDB_ID
 
 
-async def test_a_complete_rescan_keeps_artwork_no_source_replaces():
+async def test_a_complete_rescan_keeps_artwork_no_source_replaces() -> None:
     """The files stay on disk, so their paths must too: a provider that is down
     must not leave the ROM without a cover, manual or screenshots."""
     saved = await _rescan(
@@ -262,7 +262,7 @@ async def test_a_complete_rescan_keeps_artwork_no_source_replaces():
 )
 async def test_a_complete_rescan_falls_back_to_the_cartridge_only_without_a_cover(
     path_cover_s: str, url_cover: str
-):
+) -> None:
     with patch(
         "handler.scan_handler.fs_rom_handler.get_pico8_cover_url",
         return_value="file:///cart.p8.png",

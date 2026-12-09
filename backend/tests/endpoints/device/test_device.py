@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.audit_events import recorded_events
 from tests.factories import make_device_token, make_save
 
@@ -11,11 +13,12 @@ from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
 from models.audit_event import AuditAction
 from models.device import Device
+from models.rom import Rom
 from models.user import User
 
 
 class TestDeviceEndpoints:
-    def test_register_device(self, client, access_token: str):
+    def test_register_device(self, client: TestClient, access_token: str) -> None:
         response = client.post(
             "/api/devices",
             json={
@@ -33,7 +36,9 @@ class TestDeviceEndpoints:
         assert "device_id" in data
         assert "created_at" in data
 
-    def test_register_device_minimal(self, client, access_token: str):
+    def test_register_device_minimal(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.post(
             "/api/devices",
             json={},
@@ -45,7 +50,9 @@ class TestDeviceEndpoints:
         assert data["name"] is None
         assert "device_id" in data
 
-    def test_list_devices(self, client, access_token: str, admin_user: User):
+    def test_list_devices(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="test-device-1",
@@ -73,7 +80,9 @@ class TestDeviceEndpoints:
         assert "Device 1" in names
         assert "Device 2" in names
 
-    def test_get_device(self, client, access_token: str, admin_user: User):
+    def test_get_device(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="test-device-get",
@@ -94,7 +103,7 @@ class TestDeviceEndpoints:
         assert data["name"] == "Get Test Device"
         assert data["platform"] == "linux"
 
-    def test_get_device_not_found(self, client, access_token: str):
+    def test_get_device_not_found(self, client: TestClient, access_token: str) -> None:
         response = client.get(
             "/api/devices/nonexistent-device",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -102,7 +111,9 @@ class TestDeviceEndpoints:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_update_device(self, client, access_token: str, admin_user: User):
+    def test_update_device(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="test-device-update",
@@ -137,7 +148,9 @@ class TestDeviceEndpoints:
         assert data["hostname"] == "my-odin3"
         assert data["sync_enabled"] is False
 
-    def test_delete_device(self, client, access_token: str, admin_user: User):
+    def test_delete_device(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="test-device-delete",
@@ -160,8 +173,8 @@ class TestDeviceEndpoints:
         assert get_response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_get_device_exposes_client_device_identifier(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="test-device-cid",
@@ -180,8 +193,12 @@ class TestDeviceEndpoints:
         assert response.json()["client_device_identifier"] == "install-uuid-abc123"
 
     def test_deleting_a_device_closes_its_token_sockets(
-        self, mocker, client, access_token: str, admin_user: User
-    ):
+        self,
+        mocker: MockerFixture,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="test-device-sockets", user_id=admin_user.id, name="Handheld")
         )
@@ -199,8 +216,8 @@ class TestDeviceEndpoints:
         close.assert_awaited_once_with([token.id])
 
     def test_deleting_a_device_drops_its_install_requests(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="test-device-installs", user_id=admin_user.id, name="Handheld")
         )
@@ -222,8 +239,8 @@ class TestDeviceEndpoints:
 
 class TestDeviceCapabilities:
     def test_registering_stores_the_reported_capabilities(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         response = client.post(
             "/api/devices",
             json={"name": "Handheld", "capabilities": {"remote_install": True}},
@@ -238,8 +255,8 @@ class TestDeviceCapabilities:
         assert stored.capabilities == {"remote_install": True}
 
     def test_registering_again_replaces_the_capabilities(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = {"name": "Handheld", "hostname": "thor", "platform": "android"}
         headers = {"Authorization": f"Bearer {access_token}"}
         first = client.post(
@@ -263,8 +280,8 @@ class TestDeviceCapabilities:
         assert stored.capabilities == {"remote_install": True}
 
     def test_updating_replaces_the_capabilities(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="test-device-caps", user_id=admin_user.id, name="Handheld")
         )
@@ -279,8 +296,8 @@ class TestDeviceCapabilities:
         assert response.json()["capabilities"] == {"remote_install": True}
 
     def test_an_update_without_capabilities_keeps_them(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="test-device-keep-caps", user_id=admin_user.id, name="Handheld")
         )
@@ -306,8 +323,8 @@ class TestDeviceCapabilities:
         assert stored.capabilities == {"remote_install": True}
 
     def test_registering_again_without_capabilities_keeps_them(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = {"name": "Handheld", "hostname": "thor", "platform": "android"}
         headers = {"Authorization": f"Bearer {access_token}"}
         first = client.post(
@@ -335,8 +352,8 @@ class TestDeviceCapabilities:
         ],
     )
     def test_rejects_capabilities_that_are_not_named_flags(
-        self, client, access_token: str, capabilities
-    ):
+        self, client: TestClient, access_token: str, capabilities
+    ) -> None:
         response = client.post(
             "/api/devices",
             json={"name": "Handheld", "capabilities": capabilities},
@@ -349,12 +366,12 @@ class TestDeviceCapabilities:
 class TestDeviceUserIsolation:
     def test_list_devices_only_returns_own_devices(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         admin_user: User,
         editor_user: User,
-    ):
+    ) -> None:
         db_device_handler.add_device(
             Device(id="admin-device", user_id=admin_user.id, name="Admin Device")
         )
@@ -382,10 +399,10 @@ class TestDeviceUserIsolation:
 
     def test_cannot_get_other_users_device(
         self,
-        client,
+        client: TestClient,
         editor_access_token: str,
         admin_user: User,
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="admin-only-device", user_id=admin_user.id, name="Admin Only")
         )
@@ -398,10 +415,10 @@ class TestDeviceUserIsolation:
 
     def test_cannot_update_other_users_device(
         self,
-        client,
+        client: TestClient,
         editor_access_token: str,
         admin_user: User,
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="admin-protected-device", user_id=admin_user.id, name="Protected")
         )
@@ -421,10 +438,10 @@ class TestDeviceUserIsolation:
 
     def test_cannot_delete_other_users_device(
         self,
-        client,
+        client: TestClient,
         editor_access_token: str,
         admin_user: User,
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(id="admin-nodelete-device", user_id=admin_user.id, name="No Delete")
         )
@@ -443,8 +460,8 @@ class TestDeviceUserIsolation:
 
 class TestDeviceDuplicateHandling:
     def test_duplicate_mac_address_returns_existing(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="existing-mac-device",
@@ -469,8 +486,8 @@ class TestDeviceDuplicateHandling:
         assert data["name"] == "Existing Device"
 
     def test_duplicate_hostname_platform_returns_existing(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="existing-hostname-device",
@@ -497,8 +514,8 @@ class TestDeviceDuplicateHandling:
         assert data["name"] == "Existing Device"
 
     def test_duplicate_with_allow_existing_false_returns_409(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="reject-duplicate-device",
@@ -524,8 +541,8 @@ class TestDeviceDuplicateHandling:
         assert data["device_id"] == "reject-duplicate-device"
 
     def test_allow_existing_returns_existing_device(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         existing = db_device_handler.add_device(
             Device(
                 id="allow-existing-device",
@@ -551,8 +568,8 @@ class TestDeviceDuplicateHandling:
         assert data["name"] == "Existing Device"
 
     def test_allow_existing_with_reset_syncs(
-        self, client, access_token: str, admin_user: User, rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         from handler.database import db_device_save_sync_handler
 
         existing = db_device_handler.add_device(
@@ -597,8 +614,8 @@ class TestDeviceDuplicateHandling:
         assert sync_after is None
 
     def test_allow_duplicate_creates_new_device(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         existing = db_device_handler.add_device(
             Device(
                 id="original-device",
@@ -623,7 +640,9 @@ class TestDeviceDuplicateHandling:
         assert data["device_id"] != existing.id
         assert data["name"] == "Duplicate Install"
 
-    def test_no_conflict_without_fingerprint(self, client, access_token: str):
+    def test_no_conflict_without_fingerprint(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response1 = client.post(
             "/api/devices",
             json={"name": "Device 1"},
@@ -640,8 +659,8 @@ class TestDeviceDuplicateHandling:
         assert response1.json()["device_id"] != response2.json()["device_id"]
 
     def test_hostname_only_no_conflict_without_platform(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="hostname-only-device",
@@ -665,8 +684,8 @@ class TestDeviceDuplicateHandling:
 
 class TestSyncConfigMasking:
     def test_ssh_credentials_masked_in_response(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="mask-dev-1",
@@ -702,8 +721,8 @@ class TestSyncConfigMasking:
         ]
 
     def test_null_sync_config_passes_through(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="mask-dev-2",
@@ -721,8 +740,8 @@ class TestSyncConfigMasking:
         assert response.json()["sync_config"] is None
 
     def test_sync_config_without_sensitive_fields(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="mask-dev-3",
@@ -760,13 +779,17 @@ class TestDeviceTokenBinding:
         _, raw_token = make_device_token(admin_user, devices[0].id)
         return {"Authorization": f"Bearer {raw_token}"}
 
-    def test_lists_only_its_own_device(self, client, bound_headers):
+    def test_lists_only_its_own_device(
+        self, client: TestClient, bound_headers: dict[str, str]
+    ) -> None:
         response = client.get("/api/devices", headers=bound_headers)
 
         assert response.status_code == status.HTTP_200_OK
         assert [d["id"] for d in response.json()] == ["bound-dev"]
 
-    def test_reads_and_updates_its_own_device(self, client, bound_headers):
+    def test_reads_and_updates_its_own_device(
+        self, client: TestClient, bound_headers: dict[str, str]
+    ) -> None:
         response = client.get("/api/devices/bound-dev", headers=bound_headers)
         assert response.status_code == status.HTTP_200_OK
 
@@ -784,8 +807,12 @@ class TestDeviceTokenBinding:
         ],
     )
     def test_another_device_is_not_found(
-        self, client, bound_headers, method: str, body
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        method: str,
+        body: dict[str, dict[str, str]] | None,
+    ) -> None:
         kwargs = {"json": body} if body else {}
         response = client.request(
             method, "/api/devices/other-dev", headers=bound_headers, **kwargs
@@ -797,8 +824,8 @@ class TestDeviceTokenBinding:
         assert other.sync_config is None
 
     def test_an_unbound_session_still_reaches_every_device(
-        self, client, access_token: str, devices
-    ):
+        self, client: TestClient, access_token: str, devices: tuple[Device, Device]
+    ) -> None:
         response = client.get(
             "/api/devices", headers={"Authorization": f"Bearer {access_token}"}
         )
@@ -806,8 +833,11 @@ class TestDeviceTokenBinding:
         assert {d["id"] for d in response.json()} >= {"bound-dev", "other-dev"}
 
     def test_registering_another_devices_fingerprint_leaves_it_alone(
-        self, client, bound_headers, devices
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        devices: tuple[Device, Device],
+    ) -> None:
         other = devices[1]
         db_device_handler.update_device(
             device_id=other.id,
@@ -831,8 +861,12 @@ class TestDeviceTokenBinding:
         assert stored.capabilities is None
 
     def test_deleting_a_device_revokes_its_tokens(
-        self, client, access_token: str, admin_user: User, devices
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        devices: tuple[Device, Device],
+    ) -> None:
         token, raw_token = make_device_token(admin_user, devices[0].id)
 
         response = client.delete(
@@ -854,8 +888,8 @@ class TestDeviceTokenBinding:
         assert [event.target_id for event in revokes] == [str(token.id)]
 
     def test_the_database_deletes_a_devices_tokens_with_it(
-        self, admin_user: User, devices
-    ):
+        self, admin_user: User, devices: tuple[Device, Device]
+    ) -> None:
         token, _ = make_device_token(admin_user, devices[0].id)
 
         db_device_handler.delete_device(device_id="bound-dev", user_id=admin_user.id)

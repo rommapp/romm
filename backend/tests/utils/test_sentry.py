@@ -10,7 +10,7 @@ from utils import get_version
 from utils.sentry import _redact_breadcrumb, _redact_event, init_sentry
 
 
-def test_init_sentry_skips_the_sdk_without_a_dsn():
+def test_init_sentry_skips_the_sdk_without_a_dsn() -> None:
     with (
         patch("utils.sentry.SENTRY_DSN", None),
         patch("sentry_sdk.init") as mock_init,
@@ -20,7 +20,7 @@ def test_init_sentry_skips_the_sdk_without_a_dsn():
     mock_init.assert_not_called()
 
 
-def test_init_sentry_starts_the_sdk_with_a_dsn():
+def test_init_sentry_starts_the_sdk_with_a_dsn() -> None:
     dsn = "https://key@sentry.example.com/1"
     with (
         patch("utils.sentry.SENTRY_DSN", dsn),
@@ -36,7 +36,7 @@ def test_init_sentry_starts_the_sdk_with_a_dsn():
     )
 
 
-def test_an_event_reaches_sentry_without_provider_credentials():
+def test_an_event_reaches_sentry_without_provider_credentials() -> None:
     url = "https://api.mobygames.com/v1/games?limit=1&api_key=SECRET"
     event: Event = {
         "logentry": {"message": f"Client error '401' for url '{url}'"},
@@ -61,7 +61,7 @@ def test_an_event_reaches_sentry_without_provider_credentials():
     }
 
 
-def test_a_breadcrumb_reaches_sentry_without_provider_credentials():
+def test_a_breadcrumb_reaches_sentry_without_provider_credentials() -> None:
     crumb: Breadcrumb = {
         "message": "HTTP Request: GET https://x.test/?y=SECRET",
         "level": "info",
@@ -73,7 +73,7 @@ def test_a_breadcrumb_reaches_sentry_without_provider_credentials():
     }
 
 
-def test_init_sentry_never_loads_the_sdk_without_a_dsn():
+def test_init_sentry_never_loads_the_sdk_without_a_dsn() -> None:
     backend_root = Path(__file__).resolve().parents[2]
     env = {**os.environ, "PYTHONPATH": str(backend_root)}
     env.pop("SENTRY_DSN", None)

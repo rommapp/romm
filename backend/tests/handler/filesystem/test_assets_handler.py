@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -26,20 +27,24 @@ class TestFSAssetsHandler:
     """Test suite for FSAssetsHandler class"""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSAssetsHandler:
         return FSAssetsHandler()
 
-    def test_init_uses_assets_base_path(self, handler: FSAssetsHandler):
+    def test_init_uses_assets_base_path(self, handler: FSAssetsHandler) -> None:
         """Test that FSAssetsHandler initializes with ASSETS_BASE_PATH"""
         assert handler.base_path == Path(ASSETS_BASE_PATH).resolve()
 
-    def test_user_folder_path(self, handler: FSAssetsHandler, editor_user: User):
+    def test_user_folder_path(
+        self, handler: FSAssetsHandler, editor_user: User
+    ) -> None:
         """Test user_folder_path method"""
         result = handler.user_folder_path(editor_user)
         expected = os.path.join("users", editor_user.fs_safe_folder_name)
         assert result == expected
 
-    def test_build_avatar_path(self, handler: FSAssetsHandler, editor_user: User):
+    def test_build_avatar_path(
+        self, handler: FSAssetsHandler, editor_user: User
+    ) -> None:
         """Test build_avatar_path method"""
         result = handler.build_avatar_path(editor_user)
         expected = os.path.join("users", editor_user.fs_safe_folder_name, "profile")
@@ -47,7 +52,7 @@ class TestFSAssetsHandler:
 
     def test_build_saves_file_path_without_emulator(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test build_saves_file_path method without emulator"""
         platform_fs_slug = "n64"
         rom_id = 456
@@ -67,7 +72,7 @@ class TestFSAssetsHandler:
 
     def test_build_saves_file_path_with_emulator(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test build_saves_file_path method with emulator"""
         platform_fs_slug = "n64"
         rom_id = 456
@@ -92,7 +97,7 @@ class TestFSAssetsHandler:
 
     def test_build_states_file_path_without_emulator(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test build_states_file_path method without emulator"""
         platform_fs_slug = "snes"
         rom_id = 789
@@ -112,7 +117,7 @@ class TestFSAssetsHandler:
 
     def test_build_states_file_path_with_emulator(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test build_states_file_path method with emulator"""
         platform_fs_slug = "snes"
         rom_id = 789
@@ -137,7 +142,7 @@ class TestFSAssetsHandler:
 
     def test_build_screenshots_file_path(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test build_screenshots_file_path method"""
         platform_fs_slug = "psx"
         rom_id = 101
@@ -157,7 +162,7 @@ class TestFSAssetsHandler:
 
     def test_build_asset_file_path_internal_method(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test _build_asset_file_path internal method"""
         folder = "custom_folder"
         platform_fs_slug = "gba"
@@ -184,7 +189,7 @@ class TestFSAssetsHandler:
 
     def test_build_asset_file_path_without_emulator(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test _build_asset_file_path internal method without emulator"""
         folder = "custom_folder"
         platform_fs_slug = "gba"
@@ -208,7 +213,7 @@ class TestFSAssetsHandler:
 
     def test_integration_with_real_user_fixture(
         self, handler: FSAssetsHandler, admin_user: User
-    ):
+    ) -> None:
         """Test integration with real user fixture from the project"""
         platform_fs_slug = "n64"
         rom_id = 123
@@ -256,7 +261,7 @@ class TestFSAssetsHandler:
 
     def test_paths_are_relative_to_base_path(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test that all generated paths are relative to the base path"""
         platform_fs_slug = "ps1"
         rom_id = 555
@@ -285,7 +290,9 @@ class TestFSAssetsHandler:
             full_path = handler.validate_path(path)
             assert full_path.is_relative_to(handler.base_path)
 
-    def test_different_users_have_different_paths(self, handler: FSAssetsHandler):
+    def test_different_users_have_different_paths(
+        self, handler: FSAssetsHandler
+    ) -> None:
         """Test that different users get different folder paths"""
         user1 = Mock(spec=User)
         user1.id = 1
@@ -304,7 +311,7 @@ class TestFSAssetsHandler:
 
     def test_rom_id_conversion_to_string(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test that rom_id is properly converted to string in paths"""
         platform_fs_slug = "dc"
         rom_id = 12345
@@ -318,7 +325,7 @@ class TestFSAssetsHandler:
 
     def test_emulator_parameter_handling(
         self, handler: FSAssetsHandler, editor_user: User
-    ):
+    ) -> None:
         """Test that emulator parameter is handled consistently"""
         platform_fs_slug = "ps2"
         rom_id = 777
@@ -346,13 +353,13 @@ class TestComputeContentHash:
     """Regression coverage for compute_content_hash dispatch."""
 
     @pytest.fixture
-    def temp_base(self):
+    def temp_base(self) -> Iterator[str]:
         path = tempfile.mkdtemp()
         yield path
         shutil.rmtree(path, ignore_errors=True)
 
     @pytest.fixture
-    def handler(self, temp_base: str):
+    def handler(self, temp_base: str) -> FSAssetsHandler:
         handler = FSAssetsHandler()
         handler.base_path = Path(temp_base).resolve()
         return handler
@@ -379,7 +386,7 @@ class TestComputeContentHash:
     @pytest.mark.asyncio
     async def test_zip_dispatches_to_per_entry_hash(
         self, handler: FSAssetsHandler, temp_base: str
-    ):
+    ) -> None:
         """A zip file's content_hash must equal the per-entry zip-hash, not raw MD5.
 
         Regression for the path-resolution bug where compute_content_hash called
@@ -411,7 +418,7 @@ class TestComputeContentHash:
     @pytest.mark.asyncio
     async def test_non_zip_returns_raw_md5(
         self, handler: FSAssetsHandler, temp_base: str
-    ):
+    ) -> None:
         """Non-zip files dispatch to _compute_file_hash (raw MD5)."""
         relative = "users/test/saves/test.srm"
         full = Path(temp_base) / relative
@@ -425,14 +432,14 @@ class TestComputeContentHash:
         assert result == expected
 
     @pytest.mark.asyncio
-    async def test_missing_file_returns_none(self, handler: FSAssetsHandler):
+    async def test_missing_file_returns_none(self, handler: FSAssetsHandler) -> None:
         result = await handler.compute_content_hash("users/missing/file.zip")
         assert result is None
 
     @pytest.mark.asyncio
     async def test_zip_hash_pinned_single_entry(
         self, handler: FSAssetsHandler, temp_base: str
-    ):
+    ) -> None:
         """Smallest possible zip: one file, stored compression. Pins the
         algorithm against a known digest. Any change to the protocol (sort,
         separator, hash, encoding) fails here.
@@ -455,7 +462,7 @@ class TestComputeContentHash:
     @pytest.mark.asyncio
     async def test_zip_hash_pinned_mixed(
         self, handler: FSAssetsHandler, temp_base: str
-    ):
+    ) -> None:
         """Three-entry zip with one subdir; baseline mixed shape."""
         relative = "users/test/saves/pinned.zip"
         full = Path(temp_base) / relative
@@ -477,7 +484,7 @@ class TestComputeContentHash:
     @pytest.mark.asyncio
     async def test_zip_hash_pinned_nested_switch_shape(
         self, handler: FSAssetsHandler, temp_base: str
-    ):
+    ) -> None:
         """Switch-save-shaped zip: deep nesting, mixed sizes, empty file,
         unicode filename. Mirrors what real Switch saves look like (the
         original bug surface) so this test exercises the algorithm against
@@ -515,7 +522,7 @@ class TestHashSaveFile:
     """Sync paths hash device files with hash_save_file, so it must agree with the server."""
 
     @pytest.fixture
-    def temp_base(self):
+    def temp_base(self) -> Iterator[Path]:
         path = tempfile.mkdtemp()
         yield Path(path).resolve()
         shutil.rmtree(path, ignore_errors=True)
@@ -528,7 +535,7 @@ class TestHashSaveFile:
             zf.writestr("card/b.bin", b"\x00\x01\x02\x03" * 64)
 
     @pytest.mark.asyncio
-    async def test_zip_matches_compute_content_hash(self, temp_base: Path):
+    async def test_zip_matches_compute_content_hash(self, temp_base: Path) -> None:
         self._write_zip(temp_base / "save.zip", zipfile.ZIP_DEFLATED)
         handler = FSAssetsHandler()
         handler.base_path = temp_base
@@ -540,7 +547,7 @@ class TestHashSaveFile:
     @pytest.mark.parametrize("is_zip", [False, True], ids=["raw", "zip"])
     def test_in_memory_content_hashes_like_the_file(
         self, temp_base: Path, is_zip: bool
-    ):
+    ) -> None:
         path = temp_base / "save.bin"
         if is_zip:
             self._write_zip(path, zipfile.ZIP_DEFLATED)
@@ -552,7 +559,9 @@ class TestHashSaveFile:
         assert hash_save_content(content) == hash_save_file(path)
         assert content.tell() == 0
 
-    def test_repacked_zip_with_the_same_entries_hashes_the_same(self, temp_base: Path):
+    def test_repacked_zip_with_the_same_entries_hashes_the_same(
+        self, temp_base: Path
+    ) -> None:
         stored = temp_base / "stored.zip"
         deflated = temp_base / "deflated.zip"
         self._write_zip(stored, zipfile.ZIP_STORED)
@@ -561,7 +570,7 @@ class TestHashSaveFile:
 
         assert hash_save_file(stored) == hash_save_file(deflated)
 
-    def test_non_zip_is_the_md5_of_its_bytes(self, temp_base: Path):
+    def test_non_zip_is_the_md5_of_its_bytes(self, temp_base: Path) -> None:
         path = temp_base / "save.srm"
         path.write_bytes(b"raw save data \x00\x01\xff")
 
@@ -574,7 +583,7 @@ class TestHashSaveFile:
     @pytest.mark.parametrize("embedding", EMBEDDINGS)
     async def test_bytes_that_only_end_like_a_zip_hash_as_one_file(
         self, temp_base: Path, embedding: str
-    ):
+    ) -> None:
         """An emulator state can carry the game's own archive, or only its tail."""
         from utils.memory_cards import content_hash_of_bytes
 
@@ -590,7 +599,9 @@ class TestHashSaveFile:
         assert content_hash_of_bytes(path.read_bytes()) == raw
 
     @pytest.mark.asyncio
-    async def test_an_archive_with_a_corrupt_entry_is_unknown(self, temp_base: Path):
+    async def test_an_archive_with_a_corrupt_entry_is_unknown(
+        self, temp_base: Path
+    ) -> None:
         from utils.memory_cards import content_hash_of_bytes
 
         reload_zipfile()
@@ -612,7 +623,7 @@ class TestHashSaveFile:
     @pytest.mark.asyncio
     async def test_an_unreadable_zip_is_unknown_like_compute_content_hash(
         self, temp_base: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         self._write_zip(temp_base / "save.zip", zipfile.ZIP_DEFLATED)
         monkeypatch.setattr(assets_handler, "MAX_DECOMPRESSED_ARCHIVE_BYTES", 8)
         handler = FSAssetsHandler()
@@ -624,7 +635,7 @@ class TestHashSaveFile:
     @pytest.mark.asyncio
     async def test_entries_under_the_budget_alone_but_over_it_together_are_unknown(
         self, temp_base: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         reload_zipfile()
         path = temp_base / "save.zip"
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -644,7 +655,7 @@ class TestHashSaveFile:
 
     def test_too_many_entries_is_unknown(
         self, temp_base: Path, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         path = temp_base / "save.zip"
         self._write_zip(path, zipfile.ZIP_DEFLATED)
 
@@ -657,7 +668,7 @@ class TestHashSaveFile:
     @pytest.mark.parametrize("error", [RuntimeError, NotImplementedError])
     def test_an_entry_that_cannot_be_opened_is_unknown(
         self, temp_base: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
-    ):
+    ) -> None:
         """Encrypted entries and unsupported compression must not stop a sync."""
         path = temp_base / "save.zip"
         self._write_zip(path, zipfile.ZIP_DEFLATED)
@@ -688,11 +699,11 @@ class TestCheckZip:
         "name",
         ["../escape.sav", "/abs.sav", "C:/drive.sav", "dir\\back.sav", "a/../../b.sav"],
     )
-    def test_an_entry_leaving_the_folder_is_refused(self, name: str):
+    def test_an_entry_leaving_the_folder_is_refused(self, name: str) -> None:
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(_zip({name: b"x"}))
 
-    def test_a_symlink_entry_is_refused(self):
+    def test_a_symlink_entry_is_refused(self) -> None:
         reload_zipfile()
         link = zipfile.ZipInfo("SAVE01/link")
         link.external_attr = 0o120777 << 16
@@ -703,30 +714,32 @@ class TestCheckZip:
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(zipfile.ZipFile(io.BytesIO(buffer.getvalue())))
 
-    def test_too_many_entries_is_refused(self, monkeypatch: pytest.MonkeyPatch):
+    def test_too_many_entries_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(assets_handler, "MAX_ARCHIVE_ENTRIES", 2)
 
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(_zip({"a": b"1", "b": b"2", "c": b"3"}))
 
-    def test_expanding_past_the_limit_is_refused(self, monkeypatch: pytest.MonkeyPatch):
+    def test_expanding_past_the_limit_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(assets_handler, "MAX_ARCHIVE_EXPANDED_BYTES", 5)
 
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(_zip({"a": b"123", "b": b"456"}))
 
-    def test_a_safe_archive_lists_its_files(self):
+    def test_a_safe_archive_lists_its_files(self) -> None:
         archive = _zip({"SAVE01/": b"", "SAVE01/data.bin": b"d", "icon.png": b"i"})
 
         assert assets_handler.check_zip(archive) == ["SAVE01/data.bin", "icon.png"]
 
     @pytest.mark.parametrize("embedding", EMBEDDINGS)
-    def test_bytes_that_only_end_like_a_zip_upload_raw(self, embedding: str):
+    def test_bytes_that_only_end_like_a_zip_upload_raw(self, embedding: str) -> None:
         assert (
             assets_handler.check_upload(io.BytesIO(embedded_archive(embedding))) is None
         )
 
-    def test_a_raw_upload_is_no_archive_and_keeps_its_position(self):
+    def test_a_raw_upload_is_no_archive_and_keeps_its_position(self) -> None:
         stream = io.BytesIO(b"raw sram")
         stream.seek(3)
 
@@ -738,7 +751,7 @@ class TestSaveUnitArchive:
     @pytest.mark.parametrize("embedding", EMBEDDINGS)
     def test_bytes_that_only_end_like_a_zip_are_a_single_raw_unit(
         self, tmp_path: Path, embedding: str
-    ):
+    ) -> None:
         unit = embedded_archive(embedding)
         path = tmp_path / "game.srm"
         path.write_bytes(unit)
@@ -750,7 +763,7 @@ class TestSaveUnitArchive:
         )
         assert (tmp_path / assets_handler.RAW_UNIT_NAME).read_bytes() == unit
 
-    def test_an_archive_is_a_multi_unit(self, tmp_path: Path):
+    def test_an_archive_is_a_multi_unit(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         path.write_bytes(game_archive())
 
@@ -767,15 +780,15 @@ class TestZipIdentityHash:
             {"save.sram": b"sram", "clock.rtc": b"tick"},
         ],
     )
-    def test_a_clock_member_is_left_out(self, members: dict[str, bytes]):
+    def test_a_clock_member_is_left_out(self, members: dict[str, bytes]) -> None:
         assert assets_handler.zip_identity_hash(_zip(members)) == _md5(b"sram")
 
-    def test_one_member_hashes_as_itself(self):
+    def test_one_member_hashes_as_itself(self) -> None:
         with_folder = _zip({"SAVE01/data.bin": b"data"})
 
         assert assets_handler.zip_identity_hash(with_folder) == _md5(b"data")
 
-    def test_several_members_hash_as_the_content_does(self):
+    def test_several_members_hash_as_the_content_does(self) -> None:
         archive = _zip({"eeprom": b"e", "pak1": b"p", "game.rtc": b"tick"})
         without_clock = _zip({"eeprom": b"e", "pak1": b"p"})
 

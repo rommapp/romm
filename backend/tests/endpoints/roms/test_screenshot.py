@@ -27,7 +27,7 @@ def test_upload_screenshot_success(
     access_token: str,
     game_folder_rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/screenshots",
         headers={**bearer(access_token), "x-upload-filename": "shot1.png"},
@@ -55,7 +55,7 @@ def test_upload_screenshot_upserts_on_reupload(
     access_token: str,
     game_folder_rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     for _ in range(2):
         response = client.post(
             f"/api/roms/{game_folder_rom.id}/screenshots",
@@ -80,7 +80,7 @@ def test_upload_screenshot_rejects_invalid_extension(
     access_token: str,
     game_folder_rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/screenshots",
         headers={**bearer(access_token), "x-upload-filename": "notes.txt"},
@@ -99,7 +99,7 @@ def test_delete_screenshot_success(
     access_token: str,
     game_folder_rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     (screenshot_fs / "shot1.png").write_bytes(PNG_BYTES)
     shot = db_rom_handler.add_rom_file(
         RomFile(
@@ -127,7 +127,7 @@ def test_delete_screenshot_wrong_rom_returns_404(
     game_folder_rom: Rom,
     rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     shot = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,
@@ -151,7 +151,7 @@ def test_delete_screenshot_wrong_category_returns_404(
     access_token: str,
     game_folder_rom: Rom,
     screenshot_fs: Path,
-):
+) -> None:
     not_screenshot = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=game_folder_rom.id,

@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -61,7 +62,7 @@ def test_convert_single_file_promotes_in_place(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -97,7 +98,7 @@ def test_convert_already_folder_is_clean_noop(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -126,7 +127,7 @@ def test_convert_folder_collision_returns_409(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -153,7 +154,7 @@ def test_convert_extensionless_uses_staging(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -180,7 +181,7 @@ def test_convert_extensionless_dir_collision_returns_409(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -212,7 +213,7 @@ def test_convert_rolls_back_fs_on_db_failure(
     admin_user: User,
     real_library: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -221,7 +222,7 @@ def test_convert_rolls_back_fs_on_db_failure(
         fs_extension="",
     )
 
-    def boom(*args, **kwargs):
+    def boom(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("db down")
 
     monkeypatch.setattr(db_rom_handler, "convert_rom_to_folder", boom)
@@ -250,7 +251,7 @@ def test_soundtrack_upload_auto_converts_single_file_rom(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -281,7 +282,7 @@ def test_manual_upload_auto_converts_single_file_rom(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -308,7 +309,7 @@ def test_screenshot_upload_auto_converts_single_file_rom(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -360,7 +361,7 @@ def test_upload_to_a_disc_a_playlist_lists_returns_400(
     filename: str,
     data: bytes,
     mime: str,
-):
+) -> None:
     rom = _lone_disc(platform, admin_user, real_library)
     roms_dir = real_library / rom.fs_path
     # Windows tools write backslashed paths, often in another case.
@@ -395,7 +396,7 @@ def test_upload_to_a_lone_disc_no_playlist_lists_promotes_it(
     filename: str,
     data: bytes,
     mime: str,
-):
+) -> None:
     rom = _lone_disc(platform, admin_user, real_library)
     roms_dir = real_library / rom.fs_path
     (roms_dir / "Other.m3u").write_text("Other (Disc 1).chd\nOther (Disc 2).chd\n")
@@ -421,7 +422,7 @@ def test_gamefaqs_import_to_a_disc_a_playlist_lists_returns_400(
     admin_user: User,
     real_library: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     rom = _lone_disc(platform, admin_user, real_library)
     roms_dir = real_library / rom.fs_path
     (roms_dir / "Game.m3u").write_text(f"{DISC_1}\nGame (Disc 2).chd\n")
@@ -448,7 +449,7 @@ async def test_second_upload_racing_a_promotion_keeps_the_rom_in_its_folder(
     admin_user: User,
     real_library: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -490,7 +491,7 @@ async def test_promotion_racing_across_workers_does_not_destroy_the_folder(
     admin_user: User,
     real_library: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     rom = _single_file_rom(
         platform,
         admin_user,
@@ -540,7 +541,7 @@ def test_convert_a_disc_a_playlist_lists_returns_409(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _lone_disc(platform, admin_user, real_library)
     roms_dir = real_library / rom.fs_path
     (roms_dir / "Game.m3u").write_text(f"{DISC_1}\nGame (Disc 2).chd\n")
@@ -562,7 +563,7 @@ async def test_promotion_waits_for_a_lock_held_by_another_worker(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     rom = _single_file_rom(
         platform, admin_user, real_library, "sf2ce", fs_extension="zip"
     )
@@ -587,7 +588,7 @@ async def test_promotion_ignores_a_lock_held_for_another_folder(
     platform: Platform,
     admin_user: User,
     real_library: Path,
-):
+) -> None:
     busy = _single_file_rom(
         platform, admin_user, real_library, "sf2ce", fs_extension="zip"
     )

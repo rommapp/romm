@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.factories import make_device_token
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
@@ -22,7 +24,7 @@ from models.user import Role, User
 
 
 @pytest.fixture
-def viewer_access_token(viewer_user):
+def viewer_access_token(viewer_user: User) -> str:
     return oauth_handler.create_access_token(
         data={
             "sub": viewer_user.username,
@@ -34,7 +36,9 @@ def viewer_access_token(viewer_user):
 
 
 class TestClientTokenCRUD:
-    def test_create_token(self, client, access_token, admin_user):
+    def test_create_token(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={
@@ -55,7 +59,9 @@ class TestClientTokenCRUD:
         # Manually-created tokens are unbound until a device-flow binds them
         assert body["device_id"] is None
 
-    def test_create_token_minimal(self, client, access_token, admin_user):
+    def test_create_token_minimal(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={
@@ -69,7 +75,9 @@ class TestClientTokenCRUD:
         assert body["expires_at"] is None
         assert body["raw_token"].startswith("rmm_")
 
-    def test_list_tokens(self, client, access_token, admin_user):
+    def test_list_tokens(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         for name in ["Token A", "Token B"]:
             client.post(
                 "/api/client-tokens",
@@ -90,7 +98,9 @@ class TestClientTokenCRUD:
             assert "raw_token" not in t
             assert t["device_id"] is None
 
-    def test_delete_token(self, client, access_token, admin_user):
+    def test_delete_token(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "To Delete", "scopes": ["roms.read"]},
@@ -110,14 +120,18 @@ class TestClientTokenCRUD:
         )
         assert len(list_resp.json()) == 0
 
-    def test_delete_token_not_found(self, client, access_token, admin_user):
+    def test_delete_token_not_found(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         response = client.delete(
             "/api/client-tokens/99999",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_regenerate_token(self, client, access_token, admin_user):
+    def test_regenerate_token(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={
@@ -151,7 +165,9 @@ class TestClientTokenCRUD:
         new_hash = auth_handler.hash_client_token(new_raw)
         assert db_client_token_handler.get_token_by_hash(new_hash) is not None
 
-    def test_create_token_limit(self, client, access_token, admin_user):
+    def test_create_token_limit(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         for i in range(25):
             resp = client.post(
                 "/api/client-tokens",
@@ -167,7 +183,9 @@ class TestClientTokenCRUD:
         )
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_create_token_invalid_expiry(self, client, access_token, admin_user):
+    def test_create_token_invalid_expiry(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={
@@ -181,7 +199,9 @@ class TestClientTokenCRUD:
 
 
 class TestClientTokenAuth:
-    def test_authenticate_with_client_token(self, client, access_token, admin_user):
+    def test_authenticate_with_client_token(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Auth Test", "scopes": ["roms.read", "platforms.read"]},
@@ -196,7 +216,9 @@ class TestClientTokenAuth:
         )
         assert response.status_code == status.HTTP_200_OK
 
-    def test_expired_token_rejected(self, client, access_token, admin_user):
+    def test_expired_token_rejected(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={
@@ -225,7 +247,9 @@ class TestClientTokenAuth:
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_revoked_token_rejected(self, client, access_token, admin_user):
+    def test_revoked_token_rejected(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Revoked", "scopes": ["roms.read", "platforms.read"]},
@@ -245,7 +269,9 @@ class TestClientTokenAuth:
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_scope_enforcement(self, client, access_token, admin_user):
+    def test_scope_enforcement(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Read Only", "scopes": ["roms.read"]},
@@ -260,7 +286,9 @@ class TestClientTokenAuth:
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_scope_intersection_on_demotion(self, client, access_token, admin_user):
+    def test_scope_intersection_on_demotion(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={
@@ -284,7 +312,9 @@ class TestClientTokenAuth:
         # Restore admin role for other tests
         db_user_handler.update_user(admin_user.id, {"role": Role.ADMIN})
 
-    def test_disabled_user_rejected(self, client, access_token, admin_user):
+    def test_disabled_user_rejected(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Disabled", "scopes": ["roms.read", "platforms.read"]},
@@ -303,14 +333,16 @@ class TestClientTokenAuth:
         # Re-enable for other tests
         db_user_handler.update_user(admin_user.id, {"enabled": True})
 
-    def test_invalid_token_format(self, client, admin_user):
+    def test_invalid_token_format(self, client: TestClient, admin_user: User) -> None:
         response = client.get(
             "/api/platforms",
             headers={"Authorization": "Bearer rmm_invalidgarbage"},
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_scopes_subset_validation(self, client, viewer_access_token, viewer_user):
+    def test_scopes_subset_validation(
+        self, client: TestClient, viewer_access_token: str, viewer_user: User
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={
@@ -324,18 +356,20 @@ class TestClientTokenAuth:
 
 class TestClientTokenScopeCeiling:
     @pytest.fixture
-    def narrow_headers(self, admin_user) -> dict[str, str]:
+    def narrow_headers(self, admin_user: User) -> dict[str, str]:
         _, raw = make_device_token(admin_user, None, scopes="me.read me.write")
         return {"Authorization": f"Bearer {raw}"}
 
     @pytest.fixture
-    def broad_token_id(self, admin_user) -> int:
+    def broad_token_id(self, admin_user: User) -> int:
         token, _ = make_device_token(
             admin_user, None, scopes="me.read me.write users.write roms.read"
         )
         return token.id
 
-    def test_cannot_create_a_broader_token(self, client, narrow_headers):
+    def test_cannot_create_a_broader_token(
+        self, client: TestClient, narrow_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={"name": "Escalated", "scopes": ["users.write", "me.write"]},
@@ -344,7 +378,9 @@ class TestClientTokenScopeCeiling:
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert "users.write" in response.json()["detail"]
 
-    def test_can_create_a_token_within_its_scopes(self, client, narrow_headers):
+    def test_can_create_a_token_within_its_scopes(
+        self, client: TestClient, narrow_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={"name": "Narrower", "scopes": ["me.read"]},
@@ -353,15 +389,17 @@ class TestClientTokenScopeCeiling:
         assert response.status_code == status.HTTP_201_CREATED
 
     def test_cannot_regenerate_a_broader_token(
-        self, client, narrow_headers, broad_token_id
-    ):
+        self, client: TestClient, narrow_headers: dict[str, str], broad_token_id: int
+    ) -> None:
         response = client.put(
             f"/api/client-tokens/{broad_token_id}/regenerate",
             headers=narrow_headers,
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_cannot_pair_a_broader_token(self, client, narrow_headers, broad_token_id):
+    def test_cannot_pair_a_broader_token(
+        self, client: TestClient, narrow_headers: dict[str, str], broad_token_id: int
+    ) -> None:
         response = client.post(
             f"/api/client-tokens/{broad_token_id}/pair",
             headers=narrow_headers,
@@ -369,8 +407,8 @@ class TestClientTokenScopeCeiling:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_full_scope_caller_can_regenerate_a_broad_token(
-        self, client, access_token, broad_token_id
-    ):
+        self, client: TestClient, access_token: str, broad_token_id: int
+    ) -> None:
         response = client.put(
             f"/api/client-tokens/{broad_token_id}/regenerate",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -378,8 +416,8 @@ class TestClientTokenScopeCeiling:
         assert response.status_code == status.HTTP_200_OK
 
     def test_cannot_delete_a_broader_token(
-        self, client, narrow_headers, broad_token_id
-    ):
+        self, client: TestClient, narrow_headers: dict[str, str], broad_token_id: int
+    ) -> None:
         response = client.delete(
             f"/api/client-tokens/{broad_token_id}", headers=narrow_headers
         )
@@ -387,8 +425,8 @@ class TestClientTokenScopeCeiling:
         assert db_client_token_handler.get_token(token_id=broad_token_id)
 
     def test_cannot_reissue_a_token_storing_a_lapsed_scope(
-        self, client, viewer_access_token, viewer_user
-    ):
+        self, client: TestClient, viewer_access_token: str, viewer_user: User
+    ) -> None:
         token, _ = make_device_token(viewer_user, None, scopes="me.read users.write")
         headers = {"Authorization": f"Bearer {viewer_access_token}"}
 
@@ -401,8 +439,8 @@ class TestClientTokenScopeCeiling:
         assert pair.status_code == status.HTTP_403_FORBIDDEN
 
     def test_owner_can_delete_a_token_storing_a_lapsed_scope(
-        self, client, viewer_access_token, viewer_user
-    ):
+        self, client: TestClient, viewer_access_token: str, viewer_user: User
+    ) -> None:
         token, _ = make_device_token(viewer_user, None, scopes="me.read users.write")
 
         response = client.delete(
@@ -413,7 +451,9 @@ class TestClientTokenScopeCeiling:
 
 
 class TestClientTokenSelfRevoke:
-    def test_a_token_revokes_itself_without_me_write(self, client, admin_user):
+    def test_a_token_revokes_itself_without_me_write(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         token, raw = make_device_token(admin_user, None, scopes="roms.read")
 
         response = client.delete(
@@ -425,7 +465,9 @@ class TestClientTokenSelfRevoke:
         after = client.get("/api/platforms", headers={"Authorization": f"Bearer {raw}"})
         assert after.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_a_token_with_me_write_revokes_a_sibling(self, client, admin_user):
+    def test_a_token_with_me_write_revokes_a_sibling(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         _, raw = make_device_token(admin_user, None, scopes="me.write roms.read")
         sibling, _ = make_device_token(admin_user, None, scopes="roms.read")
 
@@ -436,7 +478,9 @@ class TestClientTokenSelfRevoke:
         assert response.status_code == status.HTTP_200_OK
         assert db_client_token_handler.get_token(token_id=sibling.id) is None
 
-    def test_a_token_cannot_revoke_a_sibling_without_me_write(self, client, admin_user):
+    def test_a_token_cannot_revoke_a_sibling_without_me_write(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         _, raw = make_device_token(admin_user, None, scopes="roms.read")
         sibling, _ = make_device_token(admin_user, None, scopes="roms.read")
 
@@ -447,7 +491,9 @@ class TestClientTokenSelfRevoke:
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert db_client_token_handler.get_token(token_id=sibling.id)
 
-    def test_an_anonymous_caller_is_unauthorized(self, client, admin_user):
+    def test_an_anonymous_caller_is_unauthorized(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         token, _ = make_device_token(admin_user, None, scopes="roms.read")
 
         response = client.delete(f"/api/client-tokens/{token.id}")
@@ -458,12 +504,12 @@ class TestClientTokenSelfRevoke:
 class TestClientTokenUserIsolation:
     def test_list_only_own_tokens(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         client.post(
             "/api/client-tokens",
             json={"name": "Admin Token", "scopes": ["roms.read"]},
@@ -491,12 +537,12 @@ class TestClientTokenUserIsolation:
 
     def test_cannot_delete_other_users_token(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Editor's Token", "scopes": ["roms.read"]},
@@ -520,12 +566,12 @@ class TestClientTokenUserIsolation:
 
     def test_cannot_regenerate_other_users_token(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Editor's Token", "scopes": ["roms.read"]},
@@ -541,12 +587,12 @@ class TestClientTokenUserIsolation:
 
     def test_admin_can_list_all_tokens(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         client.post(
             "/api/client-tokens",
             json={"name": "Admin Token", "scopes": ["roms.read"]},
@@ -570,7 +616,9 @@ class TestClientTokenUserIsolation:
 
 
 class TestClientTokenPairing:
-    def test_pair_creates_code(self, client, access_token, admin_user):
+    def test_pair_creates_code(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Pair Test", "scopes": ["roms.read"]},
@@ -587,7 +635,9 @@ class TestClientTokenPairing:
         assert len(body["code"]) == 8
         assert body["expires_in"] == 60
 
-    def test_exchange_returns_token(self, client, access_token, admin_user):
+    def test_exchange_returns_token(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Exchange Test", "scopes": ["roms.read"]},
@@ -619,7 +669,9 @@ class TestClientTokenPairing:
         new_hash = auth_handler.hash_client_token(new_raw)
         assert db_client_token_handler.get_token_by_hash(new_hash) is not None
 
-    def test_exchange_expired_code(self, client, access_token, admin_user):
+    def test_exchange_expired_code(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Expired Code", "scopes": ["roms.read"]},
@@ -642,7 +694,9 @@ class TestClientTokenPairing:
         )
         assert exchange_resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_exchange_replay_rejected(self, client, access_token, admin_user):
+    def test_exchange_replay_rejected(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Replay Test", "scopes": ["roms.read"]},
@@ -670,14 +724,16 @@ class TestClientTokenPairing:
         )
         assert resp2.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_exchange_invalid_code(self, client):
+    def test_exchange_invalid_code(self, client: TestClient) -> None:
         response = client.post(
             "/api/client-tokens/exchange",
             json={"code": "ZZZZZZZZ"},
         )
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_exchange_case_insensitive(self, client, access_token, admin_user):
+    def test_exchange_case_insensitive(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Case Test", "scopes": ["roms.read"]},
@@ -697,7 +753,9 @@ class TestClientTokenPairing:
         )
         assert exchange_resp.status_code == status.HTTP_200_OK
 
-    def test_pair_status_pending(self, client, access_token, admin_user):
+    def test_pair_status_pending(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Status Test", "scopes": ["roms.read"]},
@@ -714,7 +772,9 @@ class TestClientTokenPairing:
         status_resp = client.get(f"/api/client-tokens/pair/{code}/status")
         assert status_resp.status_code == status.HTTP_200_OK
 
-    def test_pair_status_after_exchange(self, client, access_token, admin_user):
+    def test_pair_status_after_exchange(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Status After", "scopes": ["roms.read"]},
@@ -736,7 +796,7 @@ class TestClientTokenPairing:
         status_resp = client.get(f"/api/client-tokens/pair/{code}/status")
         assert status_resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_exchange_rate_limit(self, client):
+    def test_exchange_rate_limit(self, client: TestClient) -> None:
         for _ in range(5):
             client.post(
                 "/api/client-tokens/exchange",
@@ -753,12 +813,12 @@ class TestClientTokenPairing:
 class TestClientTokenAdmin:
     def test_admin_list_all(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         client.post(
             "/api/client-tokens",
             json={"name": "Admin's", "scopes": ["roms.read"]},
@@ -782,12 +842,12 @@ class TestClientTokenAdmin:
 
     def test_admin_revoke_other_user_token(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Editor Token", "scopes": ["roms.read"]},
@@ -806,7 +866,9 @@ class TestClientTokenAdmin:
         hashed = auth_handler.hash_client_token(raw_token)
         assert db_client_token_handler.get_token_by_hash(hashed) is None
 
-    def test_non_admin_cannot_list_all(self, client, editor_access_token, editor_user):
+    def test_non_admin_cannot_list_all(
+        self, client: TestClient, editor_access_token: str, editor_user: User
+    ) -> None:
         response = client.get(
             "/api/client-tokens/all",
             headers={"Authorization": f"Bearer {editor_access_token}"},
@@ -815,12 +877,12 @@ class TestClientTokenAdmin:
 
     def test_non_admin_cannot_admin_revoke(
         self,
-        client,
-        access_token,
-        editor_access_token,
-        admin_user,
-        editor_user,
-    ):
+        client: TestClient,
+        access_token: str,
+        editor_access_token: str,
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         create_resp = client.post(
             "/api/client-tokens",
             json={"name": "Admin's Token", "scopes": ["roms.read"]},
@@ -835,8 +897,8 @@ class TestClientTokenAdmin:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_a_delegated_user_manager_revokes_only_non_admin_tokens(
-        self, client, admin_user, editor_user, viewer_user
-    ):
+        self, client: TestClient, admin_user: User, editor_user: User, viewer_user: User
+    ) -> None:
         db_permission_handler.replace_user_overrides(
             viewer_user.id, [(PermEntity.USERS, PermAction.WRITE, True, False)]
         )
@@ -859,7 +921,7 @@ class TestClientTokenAdmin:
 
 class TestRevocationClosesDeviceSockets:
     @pytest.fixture
-    def close(self, mocker) -> AsyncMock:
+    def close(self, mocker: MockerFixture) -> AsyncMock:
         close = AsyncMock()
         mocker.patch.object(
             client_tokens_endpoints, "close_client_token_sockets", close
@@ -867,11 +929,11 @@ class TestRevocationClosesDeviceSockets:
         return close
 
     @pytest.fixture
-    def headers(self, access_token) -> dict[str, str]:
+    def headers(self, access_token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {access_token}"}
 
     @pytest.fixture
-    def token_id(self, client, headers) -> int:
+    def token_id(self, client: TestClient, headers: dict[str, str]) -> int:
         response = client.post(
             "/api/client-tokens",
             json={"name": "Handheld", "scopes": ["devices.read"]},
@@ -880,13 +942,21 @@ class TestRevocationClosesDeviceSockets:
         assert response.status_code == status.HTTP_201_CREATED
         return int(response.json()["id"])
 
-    def test_deleting_a_token(self, client, headers, token_id, close):
+    def test_deleting_a_token(
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        token_id: int,
+        close: AsyncMock,
+    ) -> None:
         response = client.delete(f"/api/client-tokens/{token_id}", headers=headers)
 
         assert response.status_code == status.HTTP_200_OK
         close.assert_awaited_once_with([token_id])
 
-    def test_a_token_revoking_itself(self, client, admin_user, close):
+    def test_a_token_revoking_itself(
+        self, client: TestClient, admin_user: User, close: AsyncMock
+    ) -> None:
         token, raw = make_device_token(admin_user, None, scopes="devices.read")
 
         response = client.delete(
@@ -897,7 +967,13 @@ class TestRevocationClosesDeviceSockets:
         assert response.status_code == status.HTTP_200_OK
         close.assert_awaited_once_with([token.id])
 
-    def test_regenerating_a_token(self, client, headers, token_id, close):
+    def test_regenerating_a_token(
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        token_id: int,
+        close: AsyncMock,
+    ) -> None:
         response = client.put(
             f"/api/client-tokens/{token_id}/regenerate", headers=headers
         )
@@ -905,7 +981,13 @@ class TestRevocationClosesDeviceSockets:
         assert response.status_code == status.HTTP_200_OK
         close.assert_awaited_once_with([token_id])
 
-    def test_exchanging_a_pair_code(self, client, headers, token_id, close):
+    def test_exchanging_a_pair_code(
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        token_id: int,
+        close: AsyncMock,
+    ) -> None:
         code = client.post(
             f"/api/client-tokens/{token_id}/pair", headers=headers
         ).json()["code"]
@@ -916,8 +998,13 @@ class TestRevocationClosesDeviceSockets:
         close.assert_awaited_once_with([token_id])
 
     def test_an_admin_revoking_a_token(
-        self, client, headers, editor_access_token, editor_user, close
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        editor_access_token: str,
+        editor_user: User,
+        close: AsyncMock,
+    ) -> None:
         token_id = client.post(
             "/api/client-tokens",
             json={"name": "Editor handheld", "scopes": ["devices.read"]},
@@ -931,7 +1018,9 @@ class TestRevocationClosesDeviceSockets:
         assert response.status_code == status.HTTP_200_OK
         close.assert_awaited_once_with([token_id])
 
-    def test_a_missing_token_closes_nothing(self, client, headers, close):
+    def test_a_missing_token_closes_nothing(
+        self, client: TestClient, headers: dict[str, str], close: AsyncMock
+    ) -> None:
         response = client.delete("/api/client-tokens/99999", headers=headers)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -946,7 +1035,9 @@ class TestDeviceBoundTokenManagement:
         _, raw = make_device_token(admin_user, "deck", scopes="me.read me.write")
         return {"Authorization": f"Bearer {raw}"}
 
-    def test_cannot_create_a_token(self, client, bound_headers):
+    def test_cannot_create_a_token(
+        self, client: TestClient, bound_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/client-tokens",
             json={"name": "Unbound", "scopes": ["me.read"]},
@@ -956,8 +1047,8 @@ class TestDeviceBoundTokenManagement:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_lists_only_tokens_of_its_own_device(
-        self, client, admin_user: User, bound_headers: dict[str, str]
-    ):
+        self, client: TestClient, admin_user: User, bound_headers: dict[str, str]
+    ) -> None:
         sibling, _ = make_device_token(admin_user, "deck", scopes="me.read")
         make_device_token(admin_user, "tv-box", scopes="me.read")
         make_device_token(admin_user, None, scopes="me.read")
@@ -980,13 +1071,13 @@ class TestDeviceBoundTokenManagement:
     )
     def test_another_devices_or_an_unbound_token_is_not_found(
         self,
-        client,
+        client: TestClient,
         admin_user: User,
-        bound_headers,
+        bound_headers: dict[str, str],
         device_id: str | None,
         method: str,
         path: str,
-    ):
+    ) -> None:
         target, _ = make_device_token(admin_user, device_id, scopes="me.read")
 
         response = client.request(
@@ -1006,8 +1097,8 @@ class TestDeviceBoundTokenManagement:
         ],
     )
     def test_user_management_scopes_do_not_reach_admin_routes(
-        self, client, admin_user: User, method: str, path: str
-    ):
+        self, client: TestClient, admin_user: User, method: str, path: str
+    ) -> None:
         db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
         _, raw = make_device_token(admin_user, "deck", scopes="users.read users.write")
         target, _ = make_device_token(admin_user, None, scopes="me.read")
@@ -1022,8 +1113,8 @@ class TestDeviceBoundTokenManagement:
         assert db_client_token_handler.get_token(token_id=target.id) is not None
 
     def test_regenerates_a_token_of_its_own_device(
-        self, client, admin_user: User, bound_headers
-    ):
+        self, client: TestClient, admin_user: User, bound_headers: dict[str, str]
+    ) -> None:
         sibling, _ = make_device_token(admin_user, "deck", scopes="me.read")
 
         response = client.put(

@@ -130,14 +130,16 @@ async def _scan(
 
 async def test_hasheous_fills_untagged_regions_and_languages(
     hasheous_lookup: AsyncMock,
-):
+) -> None:
     result = await _scan(MetadataSource.HASHEOUS, regions=[], languages=[])
 
     assert result.regions == ["Japan"]
     assert result.languages == ["Japanese"]
 
 
-async def test_hasheous_leaves_the_filename_tags_alone(hasheous_lookup: AsyncMock):
+async def test_hasheous_leaves_the_filename_tags_alone(
+    hasheous_lookup: AsyncMock,
+) -> None:
     result = await _scan(
         MetadataSource.HASHEOUS,
         fs_name="Mario Kart 64 (USA) (En).z64",
@@ -149,13 +151,15 @@ async def test_hasheous_leaves_the_filename_tags_alone(hasheous_lookup: AsyncMoc
     assert result.languages == ["English"]
 
 
-async def test_screenscraper_fills_untagged_regions(ss_lookup: AsyncMock):
+async def test_screenscraper_fills_untagged_regions(ss_lookup: AsyncMock) -> None:
     result = await _scan(MetadataSource.SS, regions=[])
 
     assert result.regions == ["Europe"]
 
 
-async def test_screenscraper_leaves_the_filename_tags_alone(ss_lookup: AsyncMock):
+async def test_screenscraper_leaves_the_filename_tags_alone(
+    ss_lookup: AsyncMock,
+) -> None:
     result = await _scan(
         MetadataSource.SS, fs_name="Mario Kart 64 (Japan).z64", regions=["Japan"]
     )
@@ -163,7 +167,9 @@ async def test_screenscraper_leaves_the_filename_tags_alone(ss_lookup: AsyncMock
     assert result.regions == ["Japan"]
 
 
-async def test_a_screenscraper_name_match_reports_no_regions(ss_name_search: AsyncMock):
+async def test_a_screenscraper_name_match_reports_no_regions(
+    ss_name_search: AsyncMock,
+) -> None:
     """A title matched by name says nothing about which dump is on disk."""
     result = await _scan(MetadataSource.SS, regions=[])
 
@@ -171,7 +177,9 @@ async def test_a_screenscraper_name_match_reports_no_regions(ss_name_search: Asy
     assert result.regions == []
 
 
-async def test_a_tag_an_earlier_scan_stored_is_refreshed(hasheous_lookup: AsyncMock):
+async def test_a_tag_an_earlier_scan_stored_is_refreshed(
+    hasheous_lookup: AsyncMock,
+) -> None:
     """The filename owns the slot, not whatever a provider left on the row."""
     result = await _scan(
         MetadataSource.HASHEOUS, regions=["Europe"], languages=["French"]
@@ -181,7 +189,7 @@ async def test_a_tag_an_earlier_scan_stored_is_refreshed(hasheous_lookup: AsyncM
     assert result.languages == ["Japanese"]
 
 
-async def test_screenscraper_tags_a_translated_dump(ss_translated: AsyncMock):
+async def test_screenscraper_tags_a_translated_dump(ss_translated: AsyncMock) -> None:
     result = await _scan(MetadataSource.SS, tags=[])
 
     assert result.tags == ["Translation"]
@@ -189,14 +197,16 @@ async def test_screenscraper_tags_a_translated_dump(ss_translated: AsyncMock):
     assert result.ss_metadata["dump_tags"] == ["Translation"]
 
 
-async def test_a_dump_tag_joins_the_filename_tags(ss_translated: AsyncMock):
+async def test_a_dump_tag_joins_the_filename_tags(ss_translated: AsyncMock) -> None:
     """Unlike a region, a tag adds: the dump is a translation and a beta."""
     result = await _scan(MetadataSource.SS, fs_name="Mario Kart 64 (Japan) (Beta).z64")
 
     assert result.tags == ["Beta", "Translation"]
 
 
-async def test_a_tag_both_sources_report_is_not_repeated(ss_translated: AsyncMock):
+async def test_a_tag_both_sources_report_is_not_repeated(
+    ss_translated: AsyncMock,
+) -> None:
     result = await _scan(
         MetadataSource.SS,
         fs_name="Mario Kart 64 (Japan) [T+Eng].z64",
@@ -205,7 +215,9 @@ async def test_a_tag_both_sources_report_is_not_repeated(ss_translated: AsyncMoc
     assert result.tags == ["Translation"]
 
 
-async def test_an_update_rescan_keeps_the_dump_tag(ss_translated_by_id: AsyncMock):
+async def test_an_update_rescan_keeps_the_dump_tag(
+    ss_translated_by_id: AsyncMock,
+) -> None:
     """An UPDATE refetches by id, which still carries the game's dumps."""
     result = await _scan(
         MetadataSource.SS,
@@ -223,7 +235,7 @@ async def test_an_update_rescan_keeps_the_dump_tag(ss_translated_by_id: AsyncMoc
 
 async def test_a_dump_that_is_no_longer_a_translation_loses_the_tag(
     ss_lookup: AsyncMock,
-):
+) -> None:
     """The row cannot say where a tag came from, so it is never the base."""
     result = await _scan(MetadataSource.SS, tags=["Translation"])
 
@@ -232,13 +244,13 @@ async def test_a_dump_that_is_no_longer_a_translation_loses_the_tag(
 
 async def test_a_filename_tag_survives_a_provider_that_reports_none(
     ss_lookup: AsyncMock,
-):
+) -> None:
     result = await _scan(MetadataSource.SS, fs_name="Mario Kart 64 (Beta).z64")
 
     assert result.tags == ["Beta"]
 
 
-async def test_an_update_that_skips_screenscraper_keeps_what_its_dump_said():
+async def test_an_update_that_skips_screenscraper_keeps_what_its_dump_said() -> None:
     """The row's tags are re-read from the filename first, as a selected rescan does."""
     result = await _scan(
         MetadataSource.HASHEOUS,
@@ -253,7 +265,7 @@ async def test_an_update_that_skips_screenscraper_keeps_what_its_dump_said():
     assert result.tags == ["Translation"]
 
 
-async def test_a_hashes_scan_keeps_the_dump_tag_screenscraper_gave():
+async def test_a_hashes_scan_keeps_the_dump_tag_screenscraper_gave() -> None:
     """A hashes scan never asks ScreenScraper again, and tags merge onto the filename's."""
     result = await _scan(
         MetadataSource.SS,
@@ -266,7 +278,9 @@ async def test_a_hashes_scan_keeps_the_dump_tag_screenscraper_gave():
     assert result.tags == ["Translation"]
 
 
-async def test_a_fresh_answer_replaces_what_the_blob_kept(ss_match_by_id: AsyncMock):
+async def test_a_fresh_answer_replaces_what_the_blob_kept(
+    ss_match_by_id: AsyncMock,
+) -> None:
     """ScreenScraper answering without our dump outranks the dump tags it kept."""
     result = await _scan(
         MetadataSource.SS,
@@ -281,7 +295,7 @@ async def test_a_fresh_answer_replaces_what_the_blob_kept(ss_match_by_id: AsyncM
     assert result.ss_metadata["dump_tags"] == []
 
 
-async def test_a_kept_region_only_fills_an_empty_slot():
+async def test_a_kept_region_only_fills_an_empty_slot() -> None:
     """The row's region may be a gamelist's, which this scan didn't ask either."""
     result = await _scan(
         MetadataSource.SS,
@@ -296,7 +310,7 @@ async def test_a_kept_region_only_fills_an_empty_slot():
 
 async def test_a_rehash_that_drops_hasheous_drops_its_tags(
     hasheous_no_match: AsyncMock,
-):
+) -> None:
     result = await _scan(
         MetadataSource.HASHEOUS,
         scan_type=ScanType.HASHES,
@@ -320,7 +334,7 @@ async def test_a_rehash_that_drops_hasheous_drops_its_tags(
 )
 async def test_a_hand_edited_blob_yields_only_listed_tags(
     stored: Any, expected: list[str]
-):
+) -> None:
     """An edit of the raw metadata can store any JSON in the blob."""
     result = await _scan(
         MetadataSource.SS,
@@ -335,7 +349,7 @@ async def test_a_hand_edited_blob_yields_only_listed_tags(
 
 async def test_a_complete_rescan_without_screenscraper_drops_its_tags(
     hasheous_lookup: AsyncMock,
-):
+) -> None:
     result = await _scan(
         MetadataSource.HASHEOUS,
         ss_id=42,

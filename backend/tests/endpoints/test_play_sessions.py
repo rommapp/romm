@@ -1,10 +1,13 @@
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from main import app
+from pytest_mock import MockerFixture
 from rq.exceptions import DuplicateJobError
 from tests.audit_events import recorded_events
 from tests.factories import make_device_token, make_rom
@@ -24,19 +27,19 @@ from models.device import Device
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
 from models.play_session import PlaySession
-from models.rom import Rom, RomUserStatus
+from models.rom import Rom, RomUser, RomUserStatus
 from models.user import User
 from utils.datetime import to_utc
 
 
 @pytest.fixture
-def client():
+def client() -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
 
 
 @pytest.fixture
-def editor_access_token(editor_user: User):
+def editor_access_token(editor_user: User) -> str:
     return oauth_handler.create_access_token(
         data={
             "sub": editor_user.username,
@@ -48,7 +51,7 @@ def editor_access_token(editor_user: User):
 
 
 @pytest.fixture
-def device(admin_user: User):
+def device(admin_user: User) -> Device:
     return db_device_handler.add_device(
         Device(
             id=str(uuid.uuid4()),
@@ -64,7 +67,7 @@ def _session(
     save_slot=None,
     start_offset_hours=-1,
     duration_minutes=30,
-):
+) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     start = now + timedelta(hours=start_offset_hours)
     end = start + timedelta(minutes=duration_minutes)
@@ -77,11 +80,11 @@ def _session(
     }
 
 
-def _ingest(device_id=None, sessions=None):
+def _ingest(device_id=None, sessions=None) -> dict[str, Any]:
     return {"device_id": device_id, "sessions": sessions or []}
 
 
-def _prime_rom_user(rom_id, user_id, **fields):
+def _prime_rom_user(rom_id, user_id, **fields: Any) -> RomUser | None:
     """Fetch (or create) the rom_user and seed it with the given fields."""
     rom_user = db_rom_handler.get_rom_user(rom_id=rom_id, user_id=user_id)
     if rom_user is None:
@@ -90,7 +93,9 @@ def _prime_rom_user(rom_id, user_id, **fields):
 
 
 class TestPlaySessionIngest:
-    def test_single_session(self, client, access_token: str, device: Device, rom: Rom):
+    def test_single_session(
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         payload = _ingest(device_id=device.id, sessions=[_session(rom_id=rom.id)])
         response = client.post(
             "/api/play-sessions",
@@ -108,8 +113,14 @@ class TestPlaySessionIngest:
 
     @pytest.mark.parametrize("ra_id", [1234, None], ids=["ra_matched", "unmatched"])
     def test_playing_an_ra_game_queues_a_progress_sync(
-        self, client, access_token: str, admin_user: User, rom: Rom, mocker, ra_id
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        mocker: MockerFixture,
+        ra_id: int | None,
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"ra_id": ra_id})
         enqueue = mocker.patch.object(low_prio_queue, "enqueue")
 
@@ -131,8 +142,8 @@ class TestPlaySessionIngest:
             assert enqueue.call_args.kwargs["unique"] is True
 
     def test_a_queued_progress_sync_is_not_queued_twice(
-        self, client, access_token: str, rom: Rom, mocker
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, mocker: MockerFixture
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"ra_id": 1234})
         mocker.patch.object(low_prio_queue, "enqueue", side_effect=DuplicateJobError)
 
@@ -144,7 +155,9 @@ class TestPlaySessionIngest:
 
         assert response.status_code == status.HTTP_201_CREATED
 
-    def test_batch_sessions(self, client, access_token: str, device: Device, rom: Rom):
+    def test_batch_sessions(
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         payload = _ingest(
             device_id=device.id,
             sessions=[
@@ -162,7 +175,9 @@ class TestPlaySessionIngest:
         assert data["created_count"] == 5
         assert data["skipped_count"] == 0
 
-    def test_validation_end_before_start(self, client, access_token: str):
+    def test_validation_end_before_start(
+        self, client: TestClient, access_token: str
+    ) -> None:
         now = datetime.now(timezone.utc)
         payload = _ingest(
             sessions=[
@@ -180,7 +195,9 @@ class TestPlaySessionIngest:
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_validation_negative_duration(self, client, access_token: str):
+    def test_validation_negative_duration(
+        self, client: TestClient, access_token: str
+    ) -> None:
         now = datetime.now(timezone.utc)
         payload = _ingest(
             sessions=[
@@ -198,7 +215,9 @@ class TestPlaySessionIngest:
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_future_end_time_rejected(self, client, access_token: str):
+    def test_future_end_time_rejected(
+        self, client: TestClient, access_token: str
+    ) -> None:
         now = datetime.now(timezone.utc)
         payload = _ingest(
             sessions=[
@@ -220,7 +239,7 @@ class TestPlaySessionIngest:
         assert data["results"][0]["status"] == "error"
         assert data["skipped_count"] == 1
 
-    def test_empty_batch(self, client, access_token: str):
+    def test_empty_batch(self, client: TestClient, access_token: str) -> None:
         response = client.post(
             "/api/play-sessions",
             json=_ingest(),
@@ -228,7 +247,7 @@ class TestPlaySessionIngest:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_batch_exceeds_max(self, client, access_token: str):
+    def test_batch_exceeds_max(self, client: TestClient, access_token: str) -> None:
         payload = _ingest(
             sessions=[_session(start_offset_hours=-i) for i in range(1, 102)]
         )
@@ -240,8 +259,8 @@ class TestPlaySessionIngest:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_zero_duration_accepted(
-        self, client, access_token: str, device: Device, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         now = datetime.now(timezone.utc) - timedelta(hours=1)
         payload = _ingest(
             device_id=device.id,
@@ -266,8 +285,8 @@ class TestPlaySessionIngest:
 
 class TestPlaySessionAudit:
     def test_each_new_session_of_a_known_rom_is_a_play(
-        self, client, access_token: str, device: Device, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         played = _session(rom_id=rom.id, duration_minutes=45)
         payload = _ingest(
             device_id=device.id,
@@ -296,8 +315,8 @@ class TestPlaySessionAudit:
         assert abs(to_utc(event.occurred_at) - started) < timedelta(seconds=1)
 
     def test_a_rom_hidden_from_the_player_is_not_theirs_to_log(
-        self, client, editor_user: User, editor_access_token: str, rom: Rom
-    ):
+        self, client: TestClient, editor_user: User, editor_access_token: str, rom: Rom
+    ) -> None:
         with sync_session.begin() as session:
             session.add(
                 HiddenEntity(
@@ -318,7 +337,9 @@ class TestPlaySessionAudit:
 
 
 class TestPlaySessionDedup:
-    def test_duplicate_batch(self, client, access_token: str, device: Device, rom: Rom):
+    def test_duplicate_batch(
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         payload = _ingest(device_id=device.id, sessions=[_session(rom_id=rom.id)])
 
         response1 = client.post(
@@ -341,8 +362,8 @@ class TestPlaySessionDedup:
         assert data["results"][0]["status"] == "duplicate"
 
     def test_mixed_new_and_duplicate(
-        self, client, access_token: str, device: Device, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         first_session = _session(rom_id=rom.id, start_offset_hours=-2)
         client.post(
             "/api/play-sessions",
@@ -367,7 +388,9 @@ class TestPlaySessionDedup:
         assert data["created_count"] == 1
         assert data["skipped_count"] == 1
 
-    def test_dedup_with_null_device_and_rom(self, client, access_token: str):
+    def test_dedup_with_null_device_and_rom(
+        self, client: TestClient, access_token: str
+    ) -> None:
         now = datetime.now(timezone.utc) - timedelta(hours=5)
         payload = _ingest(
             sessions=[
@@ -396,12 +419,12 @@ class TestPlaySessionDedup:
 
     def test_cross_user_same_session_no_collision(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         device: Device,
         rom: Rom,
-    ):
+    ) -> None:
         payload = _ingest(sessions=[_session(rom_id=rom.id, start_offset_hours=-6)])
 
         resp1 = client.post(
@@ -421,8 +444,8 @@ class TestPlaySessionDedup:
 
 class TestPlaySessionLenientIngest:
     def test_unknown_device_id(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         payload = _ingest(
             device_id="nonexistent-device", sessions=[_session(rom_id=rom.id)]
         )
@@ -442,7 +465,9 @@ class TestPlaySessionLenientIngest:
         assert len(sessions) == 1
         assert sessions[0].device_id is None
 
-    def test_unknown_rom_id(self, client, access_token: str, device: Device):
+    def test_unknown_rom_id(
+        self, client: TestClient, access_token: str, device: Device
+    ) -> None:
         payload = _ingest(device_id=device.id, sessions=[_session(rom_id=999999)])
         response = client.post(
             "/api/play-sessions",
@@ -454,7 +479,7 @@ class TestPlaySessionLenientIngest:
         data = response.json()
         assert data["created_count"] == 1
 
-    def test_no_device_no_game(self, client, access_token: str):
+    def test_no_device_no_game(self, client: TestClient, access_token: str) -> None:
         payload = _ingest(sessions=[_session()])
         response = client.post(
             "/api/play-sessions",
@@ -469,11 +494,11 @@ class TestPlaySessionLenientIngest:
 class TestPlaySessionUserIsolation:
     def test_other_users_device_nullified(
         self,
-        client,
+        client: TestClient,
         editor_access_token: str,
         device: Device,
         rom: Rom,
-    ):
+    ) -> None:
         payload = _ingest(device_id=device.id, sessions=[_session(rom_id=rom.id)])
         response = client.post(
             "/api/play-sessions",
@@ -486,13 +511,13 @@ class TestPlaySessionUserIsolation:
 
     def test_get_only_own_sessions(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         admin_user: User,
         editor_user: User,
         rom: Rom,
-    ):
+    ) -> None:
         client.post(
             "/api/play-sessions",
             json=_ingest(sessions=[_session(rom_id=rom.id, start_offset_hours=-1)]),
@@ -515,11 +540,11 @@ class TestPlaySessionUserIsolation:
 
     def test_delete_other_users_session(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         admin_user: User,
-    ):
+    ) -> None:
         resp = client.post(
             "/api/play-sessions",
             json=_ingest(sessions=[_session()]),
@@ -536,8 +561,8 @@ class TestPlaySessionUserIsolation:
 
 class TestPlaySessionRomUserUpdates:
     def test_last_played_updated(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         payload = _ingest(sessions=[_session(rom_id=rom.id)])
         response = client.post(
             "/api/play-sessions",
@@ -551,8 +576,8 @@ class TestPlaySessionRomUserUpdates:
         assert rom_user.last_played is not None
 
     def test_last_played_is_max_end_time(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         now = datetime.now(timezone.utc)
         earlier = now - timedelta(hours=3)
         later = now - timedelta(hours=1)
@@ -587,8 +612,8 @@ class TestPlaySessionRomUserUpdates:
         assert abs((last_played_utc - expected_latest).total_seconds()) < 2
 
     def test_now_playing_set_on_ingest(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         payload = _ingest(sessions=[_session(rom_id=rom.id)])
         client.post(
             "/api/play-sessions",
@@ -601,8 +626,8 @@ class TestPlaySessionRomUserUpdates:
         assert rom_user.now_playing is True
 
     def test_empty_status_rewound_to_incomplete(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         client.post(
             "/api/play-sessions",
             json=_ingest(sessions=[_session(rom_id=rom.id)]),
@@ -614,8 +639,8 @@ class TestPlaySessionRomUserUpdates:
         assert rom_user.status == RomUserStatus.INCOMPLETE
 
     def test_finished_status_rewound_to_incomplete(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         _prime_rom_user(rom.id, admin_user.id, status=RomUserStatus.FINISHED)
 
         client.post(
@@ -637,8 +662,13 @@ class TestPlaySessionRomUserUpdates:
         ],
     )
     def test_deliberate_status_preserved(
-        self, client, access_token, admin_user, rom, protected_status
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        rom: Rom,
+        protected_status,
+    ) -> None:
         _prime_rom_user(rom.id, admin_user.id, status=protected_status)
 
         client.post(
@@ -655,8 +685,8 @@ class TestPlaySessionRomUserUpdates:
         assert rom_user.status == protected_status
 
     def test_older_session_does_not_resurrect_now_playing(
-        self, client, access_token: str, admin_user: User, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, admin_user: User, rom: Rom
+    ) -> None:
         # A recent play sets last_played and now_playing.
         client.post(
             "/api/play-sessions",
@@ -682,8 +712,12 @@ class TestPlaySessionRomUserUpdates:
         assert rom_user.status == RomUserStatus.FINISHED
 
     def test_rom_user_created_if_not_exists(
-        self, client, access_token: str, admin_user: User, platform: Platform
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        platform: Platform,
+    ) -> None:
         new_rom = make_rom(platform, "new_rom")
 
         assert (
@@ -715,15 +749,15 @@ class TestPlaySessionQuery:
     )
     def test_device_token_reads(
         self,
-        client,
-        admin_user,
-        editor_user,
-        device,
-        rom,
+        client: TestClient,
+        admin_user: User,
+        editor_user: User,
+        device: Device,
+        rom: Rom,
         scopes: str,
         target: str | None,
         expected: list[int] | None,
-    ):
+    ) -> None:
         other_device = db_device_handler.add_device(
             Device(id=str(uuid.uuid4()), user_id=admin_user.id, name="Other device")
         )
@@ -767,8 +801,8 @@ class TestPlaySessionQuery:
 
     @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": -1}, {"offset": -1}])
     def test_rejects_invalid_paging(
-        self, client, access_token: str, params: dict[str, int]
-    ):
+        self, client: TestClient, access_token: str, params: dict[str, int]
+    ) -> None:
         response = client.get(
             "/api/play-sessions",
             params=params,
@@ -777,8 +811,8 @@ class TestPlaySessionQuery:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_filter_by_rom_id(
-        self, client, access_token: str, rom: Rom, platform: Platform
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, platform: Platform
+    ) -> None:
         other_rom = make_rom(platform, "other_rom")
 
         client.post(
@@ -802,8 +836,8 @@ class TestPlaySessionQuery:
         assert data[0]["rom_id"] == rom.id
 
     def test_filter_by_device_id(
-        self, client, access_token: str, device: Device, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, device: Device, rom: Rom
+    ) -> None:
         client.post(
             "/api/play-sessions",
             json=_ingest(
@@ -827,7 +861,7 @@ class TestPlaySessionQuery:
         assert len(data) == 1
         assert data[0]["device_id"] == device.id
 
-    def test_pagination(self, client, access_token: str, rom: Rom):
+    def test_pagination(self, client: TestClient, access_token: str, rom: Rom) -> None:
         client.post(
             "/api/play-sessions",
             json=_ingest(
@@ -852,7 +886,9 @@ class TestPlaySessionQuery:
         assert response2.status_code == status.HTTP_200_OK
         assert len(response2.json()) == 2
 
-    def test_filter_by_time_range(self, client, access_token: str, rom: Rom):
+    def test_filter_by_time_range(
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         now = datetime.now(timezone.utc)
         client.post(
             "/api/play-sessions",
@@ -878,7 +914,9 @@ class TestPlaySessionQuery:
         data = response.json()
         assert len(data) == 1
 
-    def test_time_range_ignores_limit(self, client, access_token: str, rom: Rom):
+    def test_time_range_ignores_limit(
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         now = datetime.now(timezone.utc)
         client.post(
             "/api/play-sessions",
@@ -903,7 +941,7 @@ class TestPlaySessionQuery:
 
 
 class TestPlaySessionDelete:
-    def test_delete_own_session(self, client, access_token: str):
+    def test_delete_own_session(self, client: TestClient, access_token: str) -> None:
         resp = client.post(
             "/api/play-sessions",
             json=_ingest(sessions=[_session()]),
@@ -917,7 +955,7 @@ class TestPlaySessionDelete:
         )
         assert response.status_code == status.HTTP_204_NO_CONTENT
 
-    def test_delete_nonexistent(self, client, access_token: str):
+    def test_delete_nonexistent(self, client: TestClient, access_token: str) -> None:
         response = client.delete(
             "/api/play-sessions/999999",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -925,8 +963,8 @@ class TestPlaySessionDelete:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_a_session_on_a_hidden_rom_answers_like_a_missing_one(
-        self, client, editor_user: User, editor_access_token: str, rom: Rom
-    ):
+        self, client: TestClient, editor_user: User, editor_access_token: str, rom: Rom
+    ) -> None:
         # Arrange
         resp = client.post(
             "/api/play-sessions",

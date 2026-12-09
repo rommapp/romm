@@ -21,14 +21,14 @@ from models.user import Role, User
 # --- Pure parity: matrices reproduce legacy scopes ---------------------------
 
 
-def test_viewer_matrix_projects_to_write_scopes():
+def test_viewer_matrix_projects_to_write_scopes() -> None:
     projected = set(grants_to_scopes(LEGACY_VIEWER_GRANTS))
     assert projected == set(WRITE_SCOPES)
     # A group-less user falls back to the default Viewer group.
     assert projected == set(User(role=Role.USER).oauth_scopes)
 
 
-def test_editor_matrix_projects_to_edit_scopes():
+def test_editor_matrix_projects_to_edit_scopes() -> None:
     from handler.database import db_permission_handler
 
     projected = set(grants_to_scopes(LEGACY_EDITOR_GRANTS))
@@ -41,13 +41,13 @@ def test_editor_matrix_projects_to_edit_scopes():
     )
 
 
-def test_admin_projects_to_full_scopes():
+def test_admin_projects_to_full_scopes() -> None:
     projected = set(grants_to_scopes([], is_admin=True))
     assert projected == set(FULL_SCOPES)
     assert projected == set(User(role=Role.ADMIN).oauth_scopes)
 
 
-def test_editor_strictly_extends_viewer():
+def test_editor_strictly_extends_viewer() -> None:
     # The only coarse difference is library-wide write of roms/platforms/firmware.
     extra = set(grants_to_scopes(LEGACY_EDITOR_GRANTS)) - set(
         grants_to_scopes(LEGACY_VIEWER_GRANTS)
@@ -70,7 +70,7 @@ def _expected_tuples(matrix) -> set[tuple[str, str, bool]]:
     return {(e.value, a.value, o) for (e, a, o) in matrix}
 
 
-def test_migration_seeded_system_groups():
+def test_migration_seeded_system_groups() -> None:
     with sync_session.begin() as s:
         groups = {
             g.system_key: g
@@ -95,7 +95,7 @@ def test_migration_seeded_system_groups():
         assert _grant_tuples(editor) == _expected_tuples(LEGACY_EDITOR_GRANTS)
 
 
-def test_exactly_one_default_group():
+def test_exactly_one_default_group() -> None:
     with sync_session.begin() as s:
         defaults = (
             s.query(PermissionGroup)

@@ -49,7 +49,7 @@ def _items(*titles: object) -> httpx2.Response:
 class TestResolve:
     async def test_asks_for_the_trimmed_code_as_romm(
         self, upc: tuple[UPCHandler, UPCStub]
-    ):
+    ) -> None:
         handler, stub = upc
         stub.replies = [_items("Chrono Trigger")]
 
@@ -62,7 +62,7 @@ class TestResolve:
 
     async def test_sends_the_api_key_when_set(
         self, upc: tuple[UPCHandler, UPCStub], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, stub = upc
         monkeypatch.setattr(upc_handler, "UPC_LOOKUP_API_KEY", "secret")
         stub.replies = [_items("Chrono Trigger")]
@@ -73,7 +73,7 @@ class TestResolve:
 
     async def test_takes_the_first_title_long_enough_to_be_a_name(
         self, upc: tuple[UPCHandler, UPCStub]
-    ):
+    ) -> None:
         handler, stub = upc
         stub.replies = [_items(None, "", " X ", "Earthbound")]
 
@@ -81,7 +81,7 @@ class TestResolve:
 
     async def test_strips_retail_noise_from_the_title(
         self, upc: tuple[UPCHandler, UPCStub]
-    ):
+    ) -> None:
         handler, stub = upc
         stub.replies = [_items("Sonic Mania - Nintendo Switch")]
 
@@ -101,7 +101,7 @@ class TestResolve:
     )
     async def test_an_unresolved_code_has_no_title(
         self, upc: tuple[UPCHandler, UPCStub], reply: httpx2.Response | Exception
-    ):
+    ) -> None:
         handler, stub = upc
         stub.replies = [reply]
 
@@ -119,13 +119,15 @@ class TestResolve:
     )
     async def test_a_reply_of_the_wrong_shape_has_no_title(
         self, upc: tuple[UPCHandler, UPCStub], body: object
-    ):
+    ) -> None:
         handler, stub = upc
         stub.replies = [httpx2.Response(200, json=body)]
 
         assert await handler.resolve_upc_to_title("1") is None
 
-    async def test_a_blank_code_asks_nothing(self, upc: tuple[UPCHandler, UPCStub]):
+    async def test_a_blank_code_asks_nothing(
+        self, upc: tuple[UPCHandler, UPCStub]
+    ) -> None:
         handler, stub = upc
 
         assert await handler.resolve_upc_to_title("   ") is None
@@ -133,7 +135,7 @@ class TestResolve:
 
     async def test_disabled_asks_nothing(
         self, upc: tuple[UPCHandler, UPCStub], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, stub = upc
         monkeypatch.setattr(upc_handler, "UPC_LOOKUP_ENABLED", False)
 
@@ -159,5 +161,5 @@ class TestResolve:
         ("PC", "PC"),
     ],
 )
-def test_clean_title(title: str, cleaned: str):
+def test_clean_title(title: str, cleaned: str) -> None:
     assert UPCHandler()._clean_title(title) == cleaned

@@ -1,6 +1,6 @@
 """Tests for the IGDB metadata handler."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -53,7 +53,9 @@ GENESIS_IGDB_ID = 29
 
 
 @pytest.mark.parametrize("slug, version", [("n64", False), ("zx-spectrum", True)])
-async def test_platform_launch_year_targets_platform_or_revision(slug, version):
+async def test_platform_launch_year_targets_platform_or_revision(
+    slug: str, version: bool
+) -> None:
     handler = IGDBHandler()
     with (
         patch.object(handler, "is_enabled", return_value=True),
@@ -71,7 +73,7 @@ async def test_platform_launch_year_targets_platform_or_revision(slug, version):
     assert lookup.await_args.kwargs == {"version": version}
 
 
-async def test_platform_launch_year_disabled_does_not_contact_igdb():
+async def test_platform_launch_year_disabled_does_not_contact_igdb() -> None:
     handler = IGDBHandler()
     with (
         patch.object(handler, "is_enabled", return_value=False),
@@ -83,7 +85,7 @@ async def test_platform_launch_year_disabled_does_not_contact_igdb():
     lookup.assert_not_awaited()
 
 
-async def test_platform_launch_year_failure_does_not_abort_scan():
+async def test_platform_launch_year_failure_does_not_abort_scan() -> None:
     handler = IGDBHandler()
     with (
         patch.object(handler, "is_enabled", return_value=True),
@@ -97,7 +99,7 @@ async def test_platform_launch_year_failure_does_not_abort_scan():
         assert await handler.get_platform_discovery("n64") == {}
 
 
-async def test_platform_discovery_preserves_logo_transparency():
+async def test_platform_discovery_preserves_logo_transparency() -> None:
     handler = IGDBHandler()
     with (
         patch.object(handler, "is_enabled", return_value=True),
@@ -232,37 +234,37 @@ def _locales(regions: list[str], priority: list[str], mode: str) -> list[str]:
 
 
 class TestGetIGDBPreferredLocales:
-    def test_multi_region_rom_respects_user_priority(self):
+    def test_multi_region_rom_respects_user_priority(self) -> None:
         """The configured priority wins over filename tag order."""
         assert _locales(["Japan", "USA"], ["JP", "us"], "prefer_rom_tags") == ["ja-JP"]
 
-    def test_prefer_rom_tags_keeps_the_rom_s_region(self):
+    def test_prefer_rom_tags_keeps_the_rom_s_region(self) -> None:
         assert _locales(["Japan"], ["us", "jp"], "prefer_rom_tags") == ["ja-JP"]
 
-    def test_prefer_config_outranks_the_rom_s_region(self):
+    def test_prefer_config_outranks_the_rom_s_region(self) -> None:
         """A Japan-tagged rom keeps the default title when the config lists USA first."""
         assert _locales(["Japan"], ["us", "jp"], "prefer_config") == []
 
-    def test_prefer_config_falls_back_to_the_rom_s_region(self):
+    def test_prefer_config_falls_back_to_the_rom_s_region(self) -> None:
         """When IGDB has no locale for any config region, the rom's tags decide."""
         assert _locales(["Japan"], ["br"], "prefer_config") == ["ja-JP"]
 
-    def test_prefer_config_keeps_later_config_regions_as_fallbacks(self):
+    def test_prefer_config_keeps_later_config_regions_as_fallbacks(self) -> None:
         assert _locales(["Japan"], ["eu", "jp", "us"], "prefer_config") == [
             "EU",
             "ja-JP",
         ]
 
-    def test_a_european_country_tag_uses_the_eu_locale(self):
+    def test_a_european_country_tag_uses_the_eu_locale(self) -> None:
         assert _locales(["France"], ["jp", "us"], "prefer_rom_tags") == [
             "EU",
             "ja-JP",
         ]
 
-    def test_screenscraper_world_region_uses_the_default(self):
+    def test_screenscraper_world_region_uses_the_default(self) -> None:
         assert _locales(["Japan"], ["ss", "jp"], "prefer_config") == []
 
-    def test_untagged_rom_follows_the_config(self):
+    def test_untagged_rom_follows_the_config(self) -> None:
         assert _locales([], ["kr", "us"], "prefer_rom_tags") == ["ko-KR"]
 
 
@@ -270,7 +272,7 @@ class TestSearchRomGameTypeFilter:
     """Tests for _search_rom game_type filtering."""
 
     @pytest.mark.asyncio
-    async def test_standalone_expansion_included_in_game_type_filter(self):
+    async def test_standalone_expansion_included_in_game_type_filter(self) -> None:
         """Searching with game_type filter must include STANDALONE_EXPANSION
         so that games like 'Ecco: The Tides of Time' are found on the first
         search pass and not confused with their parent game."""
@@ -280,8 +282,11 @@ class TestSearchRomGameTypeFilter:
         ecco_tides = _make_game(5379, "Ecco: The Tides of Time")
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             # First call (with game_type filter): return both games
             if where and "game_type" in where:
                 # Verify STANDALONE_EXPANSION (4) is in the filter
@@ -322,7 +327,7 @@ class TestSearchRomGameTypeFilter:
         ), f"Expected Ecco: The Tides of Time (id=5379), got {result.get('name')} (id={result.get('id')})"
 
     @pytest.mark.asyncio
-    async def test_expanded_search_uses_all_results_not_just_first(self):
+    async def test_expanded_search_uses_all_results_not_just_first(self) -> None:
         """When the primary search fails and the expanded IGDB search endpoint
         is used, all unique game IDs from the results must be fetched and
         the best match selected — not just the first result."""
@@ -333,8 +338,11 @@ class TestSearchRomGameTypeFilter:
 
         # Primary search returns nothing useful
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             if where and "game_type" not in where and not where.startswith("("):
                 # Primary search pass: return no results so we fall through to
                 # the expanded search
@@ -394,7 +402,7 @@ class TestSearchRomLocalizedNames:
     GAME_ID = 158962
 
     @pytest.mark.asyncio
-    async def test_alt_name_match_in_primary_games_search(self):
+    async def test_alt_name_match_in_primary_games_search(self) -> None:
         """A localized filename must match when IGDB returns the game on the
         primary games-endpoint pass and the term only matches an alternative
         name, not the primary English name."""
@@ -407,8 +415,11 @@ class TestSearchRomLocalizedNames:
         )
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             # Primary games-endpoint pass returns the game (IGDB's fuzzy search
             # surfaces it via the alt name), but the term won't match the
             # English primary name on its own.
@@ -442,7 +453,7 @@ class TestSearchRomLocalizedNames:
         )
 
     @pytest.mark.asyncio
-    async def test_alt_name_match_in_expanded_search(self):
+    async def test_alt_name_match_in_expanded_search(self) -> None:
         """A localized filename must match when the game is only discovered via
         the expanded ``/search`` alternative_name query and the term matches an
         alternative name rather than the primary English name."""
@@ -455,8 +466,11 @@ class TestSearchRomLocalizedNames:
         )
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             # Expanded game-details lookup (id filter) returns the full game.
             if where and where.startswith("("):
                 return [game]
@@ -493,7 +507,7 @@ class TestSearchRomLocalizedNames:
         )
 
     @pytest.mark.asyncio
-    async def test_localization_name_match_in_expanded_search(self):
+    async def test_localization_name_match_in_expanded_search(self) -> None:
         """A localized filename must match when the matching title lives in
         ``game_localizations`` rather than ``alternative_names``."""
         handler = IGDBHandler()
@@ -505,8 +519,11 @@ class TestSearchRomLocalizedNames:
         )
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             if where and where.startswith("("):
                 return [game]
             return []
@@ -538,7 +555,7 @@ class TestSearchRomLocalizedNames:
         assert result["id"] == self.GAME_ID
 
     @pytest.mark.asyncio
-    async def test_primary_english_name_still_matches(self):
+    async def test_primary_english_name_still_matches(self) -> None:
         """Indexing alternative titles must not regress matching by the primary
         English name."""
         handler = IGDBHandler()
@@ -550,8 +567,11 @@ class TestSearchRomLocalizedNames:
         )
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             return [game]
 
         with (
@@ -579,7 +599,7 @@ class TestSearchRomLocalizedNames:
         assert result["id"] == self.GAME_ID
 
     @pytest.mark.asyncio
-    async def test_primary_name_wins_over_other_games_alt_name(self):
+    async def test_primary_name_wins_over_other_games_alt_name(self) -> None:
         """When a search term equals one game's primary name and another game's
         alternative name, the primary-name owner must win (alt titles fill in
         only names not already claimed by a primary name)."""
@@ -590,8 +610,11 @@ class TestSearchRomLocalizedNames:
         other = _make_game(200, "Probotector", alternative_names=["Contra"])
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             return [other, primary]
 
         with (
@@ -628,7 +651,7 @@ class TestRegionalTwinPlatformHelpers:
     match region-exclusive titles.
     """
 
-    def test_twin_pairs_are_bidirectional(self):
+    def test_twin_pairs_are_bidirectional(self) -> None:
         """Each console resolves to its regional twin in both directions."""
         assert _platform_igdb_ids_with_twin(SNES_IGDB_ID) == [
             SNES_IGDB_ID,
@@ -647,11 +670,11 @@ class TestRegionalTwinPlatformHelpers:
             NES_IGDB_ID,
         ]
 
-    def test_non_twin_platform_has_no_twin(self):
+    def test_non_twin_platform_has_no_twin(self) -> None:
         """A platform without a regional twin resolves to itself only."""
         assert _platform_igdb_ids_with_twin(GENESIS_IGDB_ID) == [GENESIS_IGDB_ID]
 
-    def test_build_where_single_platform_is_unparenthesized(self):
+    def test_build_where_single_platform_is_unparenthesized(self) -> None:
         """A non-twin platform keeps the original single-clause shape."""
         assert (
             _build_platforms_where(GENESIS_IGDB_ID) == f"platforms=[{GENESIS_IGDB_ID}]"
@@ -661,7 +684,7 @@ class TestRegionalTwinPlatformHelpers:
             == f"game.platforms=[{GENESIS_IGDB_ID}]"
         )
 
-    def test_build_where_twin_platform_is_an_or_group(self):
+    def test_build_where_twin_platform_is_an_or_group(self) -> None:
         """A twin platform produces a parenthesized OR of both platform ids."""
         assert (
             _build_platforms_where(SNES_IGDB_ID)
@@ -682,7 +705,7 @@ class TestSearchRomRegionalTwinPlatforms:
     """
 
     @pytest.mark.asyncio
-    async def test_snes_search_matches_super_famicom_only_game(self):
+    async def test_snes_search_matches_super_famicom_only_game(self) -> None:
         """A Super-Famicom-only game must match when scanned from ``snes``."""
         handler = IGDBHandler()
 
@@ -691,8 +714,11 @@ class TestSearchRomRegionalTwinPlatforms:
         captured_wheres: list[str] = []
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             captured_wheres.append(where or "")
             # IGDB only surfaces the game when the Super Famicom platform is
             # part of the filter.
@@ -734,7 +760,7 @@ class TestSearchRomRegionalTwinPlatforms:
         ), f"Expected SNES + Super Famicom in the platform filter, got: {captured_wheres}"
 
     @pytest.mark.asyncio
-    async def test_nes_search_matches_famicom_only_game(self):
+    async def test_nes_search_matches_famicom_only_game(self) -> None:
         """A Famicom-only game must match when scanned from ``nes``."""
         handler = IGDBHandler()
 
@@ -742,8 +768,11 @@ class TestSearchRomRegionalTwinPlatforms:
         captured_wheres: list[str] = []
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             captured_wheres.append(where or "")
             if where and f"platforms=[{FAMICOM_IGDB_ID}]" in where:
                 return [famicom_only]
@@ -778,7 +807,7 @@ class TestSearchRomRegionalTwinPlatforms:
         ), f"Expected NES + Famicom in the platform filter, got: {captured_wheres}"
 
     @pytest.mark.asyncio
-    async def test_super_famicom_search_matches_snes_only_game(self):
+    async def test_super_famicom_search_matches_snes_only_game(self) -> None:
         """A Western-only SNES game must match when scanned from ``sfam``."""
         handler = IGDBHandler()
 
@@ -786,8 +815,11 @@ class TestSearchRomRegionalTwinPlatforms:
         captured_wheres: list[str] = []
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             captured_wheres.append(where or "")
             if where and f"platforms=[{SNES_IGDB_ID}]" in where:
                 return [snes_only]
@@ -818,7 +850,7 @@ class TestSearchRomRegionalTwinPlatforms:
         assert result["id"] == 4321
 
     @pytest.mark.asyncio
-    async def test_non_twin_platform_filter_is_single_platform(self):
+    async def test_non_twin_platform_filter_is_single_platform(self) -> None:
         """A platform without a twin must keep querying only its own id."""
         handler = IGDBHandler()
 
@@ -826,8 +858,11 @@ class TestSearchRomRegionalTwinPlatforms:
         captured_wheres: list[str] = []
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             captured_wheres.append(where or "")
             return [game]
 
@@ -867,7 +902,7 @@ class TestSonySerialFilenames:
     """Tests for Sony serial resolution in get_rom."""
 
     @pytest.mark.asyncio
-    async def test_serial_at_filename_start_resolves_title(self):
+    async def test_serial_at_filename_start_resolves_title(self) -> None:
         """A serial in the first two characters of the filename must still hit
         the serial index. Regression: re.IGNORECASE was passed as the ``pos``
         argument of ``Pattern.search()``, skipping the first two characters,
@@ -920,7 +955,9 @@ class TestIsPrefixSupersetMatch:
             ("contra", "Probotector", False),
         ],
     )
-    def test_prefix_superset_detection(self, search_term, candidate, expected):
+    def test_prefix_superset_detection(
+        self, search_term: str, candidate: str, expected: bool
+    ) -> None:
         handler = IGDBHandler()
         assert handler._is_prefix_superset_match(search_term, candidate) is expected
 
@@ -941,7 +978,7 @@ class TestSearchRomPrefixSupersetVariant:
     VARIANT_NAME = "Metal Gear Solid: Portable Ops Plus"
 
     @pytest.mark.asyncio
-    async def test_variant_excluded_by_game_type_is_recovered(self):
+    async def test_variant_excluded_by_game_type_is_recovered(self) -> None:
         """When the game_type filter hides the variant (IGDB classifies it as an
         expansion), dropping the filter must surface it so the exact match wins
         over the base near-miss."""
@@ -951,8 +988,11 @@ class TestSearchRomPrefixSupersetVariant:
         variant = _make_game(self.VARIANT_ID, self.VARIANT_NAME)
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             # game_type-filtered pass excludes the variant (an expansion type).
             if where and "game_type" in where:
                 return [base]
@@ -990,7 +1030,7 @@ class TestSearchRomPrefixSupersetVariant:
         )
 
     @pytest.mark.asyncio
-    async def test_base_title_still_matches_when_it_is_the_target(self):
+    async def test_base_title_still_matches_when_it_is_the_target(self) -> None:
         """Scanning the base game itself must return the base on the first pass
         without any widening (exact match short-circuits)."""
         handler = IGDBHandler()
@@ -1001,8 +1041,11 @@ class TestSearchRomPrefixSupersetVariant:
         search_mock = AsyncMock(return_value=[])
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             # First pass includes both; the base is an exact match.
             if where and "game_type" in where:
                 return [base, variant]
@@ -1031,7 +1074,7 @@ class TestSearchRomPrefixSupersetVariant:
         search_mock.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_non_prefix_fuzzy_match_does_not_widen(self):
+    async def test_non_prefix_fuzzy_match_does_not_widen(self) -> None:
         """A benign non-exact match that is not a prefix/superset must be
         returned from the first pass without extra queries."""
         handler = IGDBHandler()
@@ -1040,8 +1083,11 @@ class TestSearchRomPrefixSupersetVariant:
         search_mock = AsyncMock(return_value=[])
 
         async def mock_list_games(
-            search_term=None, fields=None, where=None, limit=None
-        ):
+            search_term: str | None = None,
+            fields: Sequence[str] | None = None,
+            where: str | None = None,
+            limit: int | None = None,
+        ) -> list[Any]:
             if where and "game_type" in where:
                 return [game]
             raise AssertionError("widening should not run for a non-prefix match")
@@ -1082,7 +1128,7 @@ class TestFranchiseDeduplication:
     "Happy Feet, Happy Feet".
     """
 
-    def test_the_main_franchise_is_not_repeated_inside_the_list(self):
+    def test_the_main_franchise_is_not_repeated_inside_the_list(self) -> None:
         metadata = _extract_metadata(
             franchise={"name": "Happy Feet"},
             franchises=[{"name": "Happy Feet"}, {"name": "Mumble"}],
@@ -1090,7 +1136,7 @@ class TestFranchiseDeduplication:
 
         assert metadata["franchises"] == ["Happy Feet", "Mumble"]
 
-    def test_the_main_franchise_stays_first(self):
+    def test_the_main_franchise_stays_first(self) -> None:
         """`gamelist` exports `franchises[0]` as <family>, so order matters."""
         metadata = _extract_metadata(
             franchise={"name": "Metroid"},
@@ -1099,7 +1145,7 @@ class TestFranchiseDeduplication:
 
         assert metadata["franchises"][0] == "Metroid"
 
-    def test_distinct_franchises_are_both_kept(self):
+    def test_distinct_franchises_are_both_kept(self) -> None:
         metadata = _extract_metadata(
             franchise={"name": "Madden"},
             franchises=[{"name": "NFL"}],
@@ -1116,7 +1162,7 @@ class TestCompanyRoleDeduplication:
     and 131 publisher lists repeated a name.
     """
 
-    def test_a_studio_credited_twice_in_one_role_is_listed_once(self):
+    def test_a_studio_credited_twice_in_one_role_is_listed_once(self) -> None:
         involved = [
             {"company": {"name": "Cavia"}, "developer": True, "publisher": False},
             {"company": {"name": "Cavia"}, "developer": True, "publisher": False},
@@ -1124,7 +1170,7 @@ class TestCompanyRoleDeduplication:
 
         assert _extract_metadata(involved_companies=involved)["developers"] == ["Cavia"]
 
-    def test_a_studio_that_both_made_and_shipped_a_game_holds_both_roles(self):
+    def test_a_studio_that_both_made_and_shipped_a_game_holds_both_roles(self) -> None:
         """The two lists legitimately overlap; neither may repeat internally."""
         involved = [
             {"company": {"name": "Nintendo"}, "developer": True, "publisher": True},
@@ -1135,7 +1181,7 @@ class TestCompanyRoleDeduplication:
         assert metadata["developers"] == ["Nintendo"]
         assert metadata["publishers"] == ["Nintendo"]
 
-    def test_distinct_developers_keep_their_order(self):
+    def test_distinct_developers_keep_their_order(self) -> None:
         involved = [
             {"company": {"name": "Crystal Dynamics"}, "developer": True},
             {"company": {"name": "Nixxes Software"}, "developer": True},
@@ -1187,7 +1233,7 @@ async def twitch(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FakeTwitch]:
 
 
 class TestTwitchAuth:
-    async def test_fetches_and_caches_a_token(self, twitch: FakeTwitch):
+    async def test_fetches_and_caches_a_token(self, twitch: FakeTwitch) -> None:
         token = await TwitchAuth()._update_twitch_token()
 
         assert token == "fresh-token"
@@ -1199,7 +1245,7 @@ class TestTwitchAuth:
         ttl = await async_cache.ttl(TOKEN_KEY)
         assert 5_000_000 - 20 < ttl <= 5_000_000 - 10
 
-    async def test_rejected_credentials_give_no_token(self, twitch: FakeTwitch):
+    async def test_rejected_credentials_give_no_token(self, twitch: FakeTwitch) -> None:
         twitch.status = 400
         twitch.body = {"message": "invalid client"}
 
@@ -1227,7 +1273,7 @@ class TestTwitchAuth:
     )
     async def test_an_incomplete_answer_gives_no_token(
         self, twitch: FakeTwitch, body: dict[str, Any]
-    ):
+    ) -> None:
         twitch.body = body
 
         assert await TwitchAuth()._update_twitch_token() == ""
@@ -1240,7 +1286,7 @@ class TestTwitchAuth:
     )
     async def test_a_failed_request_gives_no_token(
         self, twitch: FakeTwitch, error: Exception
-    ):
+    ) -> None:
         twitch.error = error
 
         assert await TwitchAuth()._update_twitch_token() == ""
@@ -1252,30 +1298,32 @@ class TestTwitchAuth:
     )
     async def test_a_reply_that_is_not_a_json_object_gives_no_token(
         self, twitch: FakeTwitch, body: bytes
-    ):
+    ) -> None:
         twitch.body = body
 
         assert await TwitchAuth()._update_twitch_token() == ""
 
-    async def test_a_short_lived_token_is_used_but_not_cached(self, twitch: FakeTwitch):
+    async def test_a_short_lived_token_is_used_but_not_cached(
+        self, twitch: FakeTwitch
+    ) -> None:
         twitch.body = {"access_token": "brief", "expires_in": 5}
 
         assert await TwitchAuth()._update_twitch_token() == "brief"
         assert await async_cache.get(TOKEN_KEY) is None
 
-    async def test_the_cached_token_is_reused(self, twitch: FakeTwitch):
+    async def test_the_cached_token_is_reused(self, twitch: FakeTwitch) -> None:
         await async_cache.set(TOKEN_KEY, "cached-token", ex=60)
 
         assert as_text(await TwitchAuth().get_oauth_token()) == "cached-token"
         assert twitch.requests == []
 
-    async def test_a_missing_token_is_fetched(self, twitch: FakeTwitch):
+    async def test_a_missing_token_is_fetched(self, twitch: FakeTwitch) -> None:
         assert await TwitchAuth().get_oauth_token() == "fresh-token"
         assert len(twitch.requests) == 1
 
     async def test_disabled_sends_nothing(
         self, twitch: FakeTwitch, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(igdb_handler, "IGDB_CLIENT_ID", "")
 
         assert await TwitchAuth().get_oauth_token() == ""
@@ -1324,18 +1372,18 @@ def _rom() -> MagicMock:
 class TestHeartbeat:
     async def test_a_game_back_is_healthy(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.games = [[_make_game(1, "Pong")]]
 
         assert await handler.heartbeat()
         assert service.calls == [("games", {"fields": ["id"], "limit": 1})]
 
-    async def test_no_games_is_down(self, handler: IGDBHandler):
+    async def test_no_games_is_down(self, handler: IGDBHandler) -> None:
         assert not await handler.heartbeat()
 
     async def test_an_error_is_down(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.error = RuntimeError("boom")
 
         assert not await handler.heartbeat()
@@ -1345,7 +1393,7 @@ class TestHeartbeat:
         handler: IGDBHandler,
         service: FakeIGDBService,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         monkeypatch.setattr(IGDBHandler, "is_enabled", classmethod(lambda cls: False))
 
         assert not await handler.heartbeat()
@@ -1353,7 +1401,7 @@ class TestHeartbeat:
 
 
 class TestGetPlatform:
-    def test_a_known_platform(self, handler: IGDBHandler):
+    def test_a_known_platform(self, handler: IGDBHandler) -> None:
         platform = handler.get_platform("snes")
 
         assert (platform["igdb_id"], platform.get("name")) == (
@@ -1361,7 +1409,9 @@ class TestGetPlatform:
             "Super Nintendo Entertainment System",
         )
 
-    def test_a_platform_version_maps_to_its_platform(self, handler: IGDBHandler):
+    def test_a_platform_version_maps_to_its_platform(
+        self, handler: IGDBHandler
+    ) -> None:
         platform = handler.get_platform("10")
 
         assert platform["igdb_id"] == handler.get_platform("android")["igdb_id"]
@@ -1372,7 +1422,7 @@ class TestGetPlatform:
 
     def test_an_unlisted_platform_takes_its_siblings_family_and_category(
         self, handler: IGDBHandler
-    ):
+    ) -> None:
         assert handler.get_platform("win9x") == {
             "igdb_id": None,
             "slug": "win9x",
@@ -1383,7 +1433,7 @@ class TestGetPlatform:
 
     def test_an_unlisted_platform_family_overrides_its_siblings(
         self, handler: IGDBHandler
-    ):
+    ) -> None:
         assert handler.get_platform("taito-x-55") == {
             "igdb_id": None,
             "slug": "taito-x-55",
@@ -1398,7 +1448,7 @@ class TestGetPlatform:
     )
     def test_an_arcade_board_maps_to_its_platform_version(
         self, handler: IGDBHandler, slug: str, name: str
-    ):
+    ) -> None:
         platform = handler.get_platform(slug)
 
         assert (platform["igdb_id"], platform["slug"], platform.get("name")) == (
@@ -1410,7 +1460,7 @@ class TestGetPlatform:
 
     def test_an_arcade_platform_without_a_version_gets_arcade_and_no_name(
         self, handler: IGDBHandler
-    ):
+    ) -> None:
         platform = handler.get_platform("model2")
 
         assert platform["igdb_id"] == IGDB_PLATFORM_LIST[UPS.ARCADE]["id"]
@@ -1421,13 +1471,15 @@ class TestGetPlatform:
     @pytest.mark.parametrize("slug", sorted(ARCADE_PLATFORMS))
     def test_every_arcade_platform_is_looked_up_under_arcade(
         self, handler: IGDBHandler, slug: UPS
-    ):
+    ) -> None:
         assert (
             handler.get_platform(slug)["igdb_id"]
             == IGDB_PLATFORM_LIST[UPS.ARCADE]["id"]
         )
 
-    def test_an_unlisted_platform_with_only_a_family(self, handler: IGDBHandler):
+    def test_an_unlisted_platform_with_only_a_family(
+        self, handler: IGDBHandler
+    ) -> None:
         assert handler.get_platform("ti-994a") == {
             "igdb_id": None,
             "slug": "ti-994a",
@@ -1435,7 +1487,7 @@ class TestGetPlatform:
             "family_slug": "texas-instruments",
         }
 
-    def test_siblings_are_only_for_unlisted_platforms(self):
+    def test_siblings_are_only_for_unlisted_platforms(self) -> None:
         assert not IGDB_SIBLING_PLATFORMS.keys() & IGDB_PLATFORM_LIST.keys()
 
     @pytest.mark.parametrize(
@@ -1447,7 +1499,7 @@ class TestGetPlatform:
     )
     def test_every_platform_with_a_family_entry_gets_a_family(
         self, handler: IGDBHandler, slug: UPS
-    ):
+    ) -> None:
         platform = handler.get_platform(slug)
 
         assert platform["slug"] == slug
@@ -1455,7 +1507,7 @@ class TestGetPlatform:
         assert platform.get("family_name")
         assert platform.get("family_slug")
 
-    def test_an_unknown_platform(self, handler: IGDBHandler):
+    def test_an_unknown_platform(self, handler: IGDBHandler) -> None:
         assert handler.get_platform("not-a-platform") == {
             "igdb_id": None,
             "slug": "not-a-platform",
@@ -1487,18 +1539,18 @@ def _mode(
 
 
 class TestDerivePlayerCount:
-    def test_no_multiplayer_modes_is_one_player(self):
+    def test_no_multiplayer_modes_is_one_player(self) -> None:
         assert derive_player_count([]) == "1"
 
-    def test_any_coop_mode_is_at_least_two_players(self):
+    def test_any_coop_mode_is_at_least_two_players(self) -> None:
         assert derive_player_count([_mode(onlinecoop=True)]) == "1-2"
 
-    def test_the_highest_player_count_wins(self):
+    def test_the_highest_player_count_wins(self) -> None:
         modes = [_mode(offlinemax=4, onlinemax=2), _mode(onlinecoopmax=8)]
 
         assert derive_player_count(modes) == "1-8"
 
-    def test_only_modes_for_the_platform_count(self):
+    def test_only_modes_for_the_platform_count(self) -> None:
         modes = [
             _mode(platform_igdb_id=19, offlinemax=4),
             _mode(platform_igdb_id=4, offlinemax=2),
@@ -1506,7 +1558,7 @@ class TestDerivePlayerCount:
 
         assert derive_player_count(modes, platform_igdb_id=4) == "1-2"
 
-    def test_no_mode_for_the_platform_is_one_player(self):
+    def test_no_mode_for_the_platform_is_one_player(self) -> None:
         modes = [_mode(platform_igdb_id=19, offlinemax=4)]
 
         assert derive_player_count(modes, platform_igdb_id=4) == "1"
@@ -1529,37 +1581,37 @@ def _localized_game() -> Game:
 
 
 class TestExtractLocalizedData:
-    def test_no_locale_keeps_the_default(self):
+    def test_no_locale_keeps_the_default(self) -> None:
         assert extract_localized_data(_localized_game(), []) == (
             "Pocket Monsters",
             "//images.igdb.com/default.jpg",
         )
 
-    def test_a_matching_locale_uses_its_name_and_cover(self):
+    def test_a_matching_locale_uses_its_name_and_cover(self) -> None:
         assert extract_localized_data(_localized_game(), ["ja-JP"]) == (
             "ポケットモンスター",
             "//images.igdb.com/ja.jpg",
         )
 
-    def test_a_locale_without_its_own_cover_keeps_the_default_cover(self):
+    def test_a_locale_without_its_own_cover_keeps_the_default_cover(self) -> None:
         assert extract_localized_data(_localized_game(), ["EU"]) == (
             "Eu Monsters",
             "//images.igdb.com/default.jpg",
         )
 
-    def test_an_unknown_locale_keeps_the_default(self):
+    def test_an_unknown_locale_keeps_the_default(self) -> None:
         assert extract_localized_data(_localized_game(), ["ko-KR"]) == (
             "Pocket Monsters",
             "//images.igdb.com/default.jpg",
         )
 
-    def test_a_missing_locale_falls_through_to_the_next_one(self):
+    def test_a_missing_locale_falls_through_to_the_next_one(self) -> None:
         assert extract_localized_data(_localized_game(), ["ko-KR", "ja-JP"]) == (
             "ポケットモンスター",
             "//images.igdb.com/ja.jpg",
         )
 
-    def test_the_first_available_locale_wins(self):
+    def test_the_first_available_locale_wins(self) -> None:
         assert extract_localized_data(_localized_game(), ["EU", "ja-JP"]) == (
             "Eu Monsters",
             "//images.igdb.com/default.jpg",
@@ -1569,7 +1621,7 @@ class TestExtractLocalizedData:
 class TestGetRom:
     async def test_matches_by_name(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.games = [[_make_game(7, "Super Metroid")]]
 
         rom = await handler.get_rom(_rom(), "Super Metroid (USA).sfc", SNES_IGDB_ID)
@@ -1582,7 +1634,7 @@ class TestGetRom:
 
     async def test_an_igdb_tag_in_the_file_name_is_looked_up_by_id(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.games = [[_make_game(1103, "Super Metroid")]]
 
         rom = await handler.get_rom(_rom(), "Metroid 3 (igdb-1103).sfc", SNES_IGDB_ID)
@@ -1594,7 +1646,7 @@ class TestGetRom:
 
     async def test_an_unknown_igdb_tag_falls_back_to_the_name(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.games = [[], [_make_game(7, "Super Metroid")]]
 
         rom = await handler.get_rom(
@@ -1604,14 +1656,14 @@ class TestGetRom:
         assert rom["igdb_id"] == 7
         assert service.calls[0][1]["where"] == "id=999999"
 
-    async def test_nothing_found_is_no_match(self, handler: IGDBHandler):
+    async def test_nothing_found_is_no_match(self, handler: IGDBHandler) -> None:
         rom = await handler.get_rom(_rom(), "Nothing Like It.sfc", SNES_IGDB_ID)
 
         assert rom == {"igdb_id": None}
 
     async def test_no_platform_sends_nothing(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         assert await handler.get_rom(_rom(), "Super Metroid.sfc", 0) == {
             "igdb_id": None
         }
@@ -1619,21 +1671,23 @@ class TestGetRom:
 
 
 class TestGetMatchedRomById:
-    async def test_a_known_id(self, handler: IGDBHandler, service: FakeIGDBService):
+    async def test_a_known_id(
+        self, handler: IGDBHandler, service: FakeIGDBService
+    ) -> None:
         service.games = [[_make_game(7, "Super Metroid")]]
 
         rom = await handler.get_matched_rom_by_id(_rom(), 7)
 
         assert rom is not None and rom["igdb_id"] == 7
 
-    async def test_an_unknown_id_is_none(self, handler: IGDBHandler):
+    async def test_an_unknown_id_is_none(self, handler: IGDBHandler) -> None:
         assert await handler.get_matched_rom_by_id(_rom(), 7) is None
 
 
 class TestGetMatchedRomsByName:
     async def test_merges_name_and_alternative_name_results_once_each(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         metroid = _make_game(7, "Super Metroid")
         metroid_2 = _make_game(8, "Metroid II")
         service.games = [[metroid], [metroid, metroid_2]]
@@ -1648,7 +1702,7 @@ class TestGetMatchedRomsByName:
 
     async def test_no_alternative_names_skips_the_second_lookup(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         service.games = [[_make_game(7, "Super Metroid")]]
 
         roms = await handler.get_matched_roms_by_name(_rom(), "metroid", SNES_IGDB_ID)
@@ -1658,7 +1712,7 @@ class TestGetMatchedRomsByName:
 
     async def test_no_platform_sends_nothing(
         self, handler: IGDBHandler, service: FakeIGDBService
-    ):
+    ) -> None:
         assert await handler.get_matched_roms_by_name(_rom(), "metroid", None) == []
         assert service.calls == []
 
@@ -1666,7 +1720,7 @@ class TestGetMatchedRomsByName:
 class TestAlternativeNames:
     """Every title IGDB knows lands in `alternative_names`, the canonical name too."""
 
-    def test_localization_titles_join_the_alternative_names(self):
+    def test_localization_titles_join_the_alternative_names(self) -> None:
         game = _make_game(
             1,
             "Bleach: The 3rd Phantom",
@@ -1686,7 +1740,7 @@ class TestAlternativeNames:
             "ブリーチ ザ・サード・ファントム",
         ]
 
-    def test_a_localized_display_name_keeps_every_title(self):
+    def test_a_localized_display_name_keeps_every_title(self) -> None:
         game = _make_game(1, "Bleach: The 3rd Phantom")
         game["game_localizations"] = [
             GameLocalization(

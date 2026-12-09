@@ -1,4 +1,8 @@
+from collections.abc import Iterator
+
 import pytest
+from pytest_mock import MockerFixture
+from redis.asyncio import Redis
 
 from endpoints.responses.device.install import InstallRequestSchema, InstallStatus
 from handler.device_install import (
@@ -16,7 +20,7 @@ OUTCOMES = [
 
 
 @pytest.fixture(autouse=True)
-def clear_cache():
+def clear_cache() -> Iterator[None]:
     sync_cache.flushall()
     yield
     sync_cache.flushall()
@@ -64,7 +68,9 @@ async def _assert_gone(request: InstallRequestSchema) -> None:
 
 
 class TestLifecycle:
-    async def test_a_new_request_is_listed_for_its_device_and_its_rom(self, handler):
+    async def test_a_new_request_is_listed_for_its_device_and_its_rom(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
 
         assert request.status == InstallStatus.PENDING
@@ -73,7 +79,9 @@ class TestLifecycle:
         assert [r.id for r in await handler.list_for_rom(1, 7)] == [request.id]
         assert await handler.get(request.id) == request
 
-    async def test_a_live_request_expires_after_the_configured_days(self, handler):
+    async def test_a_live_request_expires_after_the_configured_days(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
 
         for key in (
@@ -84,14 +92,16 @@ class TestLifecycle:
         ):
             assert 0 < await async_cache.ttl(key) <= TWO_DAYS
 
-    async def test_an_unlimited_ttl_keeps_a_live_request(self):
+    async def test_an_unlimited_ttl_keeps_a_live_request(self) -> None:
         handler = DeviceInstallHandler(ttl_days=0)
         request = await _taken(handler)
 
         assert await async_cache.ttl(f"install:req:{request.id}") == -1
 
     @pytest.mark.parametrize("outcome", OUTCOMES)
-    async def test_a_report_ends_a_taken_request_and_deletes_it(self, handler, outcome):
+    async def test_a_report_ends_a_taken_request_and_deletes_it(
+        self, handler: DeviceInstallHandler, outcome: InstallStatus
+    ) -> None:
         request = await _taken(handler)
 
         ended = await handler.report(request.id, outcome, "no space")
@@ -104,7 +114,9 @@ class TestLifecycle:
         await _assert_gone(request)
         assert await handler.list_for_device("dev-1") == []
 
-    async def test_a_pending_request_cannot_be_reported(self, handler):
+    async def test_a_pending_request_cannot_be_reported(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
 
         with pytest.raises(InstallTransitionError):
@@ -114,7 +126,9 @@ class TestLifecycle:
         assert stored is not None and stored.status == InstallStatus.PENDING
 
     @pytest.mark.parametrize("claim", [False, True])
-    async def test_a_live_request_can_be_cancelled(self, handler, claim):
+    async def test_a_live_request_can_be_cancelled(
+        self, handler: DeviceInstallHandler, claim: bool
+    ) -> None:
         request = await (_taken if claim else _create)(handler)
 
         cancelled = await handler.cancel(request.id)
@@ -122,18 +136,24 @@ class TestLifecycle:
         assert cancelled.status == InstallStatus.CANCELLED
         await _assert_gone(request)
 
-    async def test_a_repeated_report_finds_nothing(self, handler):
+    async def test_a_repeated_report_finds_nothing(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _taken(handler)
         await handler.report(request.id, InstallStatus.DONE, None)
 
         with pytest.raises(KeyError):
             await handler.report(request.id, InstallStatus.DONE, None)
 
-    async def test_a_missing_request_is_a_key_error(self, handler):
+    async def test_a_missing_request_is_a_key_error(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         with pytest.raises(KeyError):
             await handler.cancel("gone")
 
-    async def test_ending_leaves_another_requests_dedupe_key_alone(self, handler):
+    async def test_ending_leaves_another_requests_dedupe_key_alone(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
         await async_cache.set("install:active:1:dev-1:7", "other")
 
@@ -141,7 +161,9 @@ class TestLifecycle:
 
         assert await _active_id(7) == "other"
 
-    async def test_an_expired_request_drops_out_of_every_list(self, handler):
+    async def test_an_expired_request_drops_out_of_every_list(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
         await async_cache.delete(f"install:req:{request.id}")
 
@@ -151,12 +173,16 @@ class TestLifecycle:
 
 
 class TestEndRace:
-    async def test_a_cancel_between_the_read_and_the_commit_wins(self, mocker, handler):
+    async def test_a_cancel_between_the_read_and_the_commit_wins(
+        self, mocker: MockerFixture, handler: DeviceInstallHandler
+    ) -> None:
         request = await _taken(handler)
         real_read = handler._read
         cancelled_once = False
 
-        async def read_then_cancel(client, request_ids):
+        async def read_then_cancel(
+            client: Redis, request_ids: list[str]
+        ) -> list[InstallRequestSchema | None]:
             nonlocal cancelled_once
             current = await real_read(client, request_ids)
             if not cancelled_once:
@@ -171,7 +197,9 @@ class TestEndRace:
 
 
 class TestClaim:
-    async def test_takes_and_returns_every_pending_request(self, handler):
+    async def test_takes_and_returns_every_pending_request(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         first = await _create(handler, rom_id=7)
         second = await _create(handler, rom_id=8)
         other_device = await _create(handler, device_id="dev-2", rom_id=7)
@@ -186,7 +214,9 @@ class TestClaim:
         untouched = await handler.get(other_device.id)
         assert untouched is not None and untouched.status == InstallStatus.PENDING
 
-    async def test_a_second_claim_returns_the_taken_requests_again(self, handler):
+    async def test_a_second_claim_returns_the_taken_requests_again(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
         first = await handler.claim("dev-1")
 
@@ -196,7 +226,9 @@ class TestClaim:
         assert [r.id for r in again.taken] == [request.id]
         assert again.newly_taken == []
 
-    async def test_returns_earlier_and_new_requests_oldest_first(self, handler):
+    async def test_returns_earlier_and_new_requests_oldest_first(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         earlier = await _taken(handler, rom_id=7)
         later = await _create(handler, rom_id=8)
 
@@ -205,13 +237,17 @@ class TestClaim:
         assert [r.id for r in claim.taken] == [earlier.id, later.id]
         assert [r.id for r in claim.newly_taken] == [later.id]
 
-    async def test_a_reported_request_stops_coming_back(self, handler):
+    async def test_a_reported_request_stops_coming_back(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _taken(handler)
         await handler.report(request.id, InstallStatus.DONE, None)
 
         assert await handler.claim("dev-1") == ([], [])
 
-    async def test_renews_only_the_dedupe_keys_its_requests_still_own(self, handler):
+    async def test_renews_only_the_dedupe_keys_its_requests_still_own(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         first = await _create(handler, rom_id=7)
         second = await _create(handler, rom_id=8)
         await async_cache.set("install:active:1:dev-1:7", "other")
@@ -224,7 +260,9 @@ class TestClaim:
         assert 0 < await async_cache.ttl("install:active:1:dev-1:8") <= TWO_DAYS
 
     @pytest.mark.parametrize("with_pending", [False, True])
-    async def test_drops_expired_ids_from_the_device_index(self, handler, with_pending):
+    async def test_drops_expired_ids_from_the_device_index(
+        self, handler: DeviceInstallHandler, with_pending: bool
+    ) -> None:
         expired = await _create(handler, rom_id=7)
         await async_cache.delete(f"install:req:{expired.id}")
         if with_pending:
@@ -234,20 +272,24 @@ class TestClaim:
 
         assert not await async_cache.sismember("install:device:dev-1", expired.id)
 
-    async def test_leaves_cancelled_requests_alone(self, handler):
+    async def test_leaves_cancelled_requests_alone(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
         await handler.cancel(request.id)
 
         assert await handler.claim("dev-1") == ([], [])
 
     async def test_a_cancel_between_the_read_and_the_commit_is_never_returned(
-        self, mocker, handler
-    ):
+        self, mocker: MockerFixture, handler: DeviceInstallHandler
+    ) -> None:
         request = await _create(handler)
         real_read = handler._read
         cancelled_once = False
 
-        async def read_then_cancel(client, request_ids):
+        async def read_then_cancel(
+            client: Redis, request_ids: list[str]
+        ) -> list[InstallRequestSchema | None]:
             nonlocal cancelled_once
             current = await real_read(client, request_ids)
             if not cancelled_once:
@@ -264,7 +306,9 @@ class TestClaim:
 
 
 class TestDiscardForDevice:
-    async def test_drops_every_live_request_of_the_device(self, handler):
+    async def test_drops_every_live_request_of_the_device(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         pending = await _create(handler, rom_id=7)
         taken = await _taken(handler, rom_id=8)
         other_device = await _create(handler, device_id="dev-2", rom_id=7)
@@ -276,14 +320,16 @@ class TestDiscardForDevice:
         assert not await async_cache.exists("install:device:dev-1")
         assert [r.id for r in await handler.list_for_rom(1, 7)] == [other_device.id]
 
-    async def test_a_device_without_requests_is_a_no_op(self, handler):
+    async def test_a_device_without_requests_is_a_no_op(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         await handler.discard_for_device("dev-1")
 
         assert not await async_cache.exists("install:device:dev-1")
 
     async def test_a_request_created_during_the_discard_stays_findable(
-        self, mocker, handler
-    ):
+        self, mocker: MockerFixture, handler: DeviceInstallHandler
+    ) -> None:
         list_for_device = handler.list_for_device
         late: list[InstallRequestSchema] = []
 
@@ -303,8 +349,8 @@ class TestDiscardForDevice:
         await _assert_gone(late[0])
 
     async def test_a_broker_failure_leaves_the_device_deletion_standing(
-        self, mocker, handler
-    ):
+        self, mocker: MockerFixture, handler: DeviceInstallHandler
+    ) -> None:
         mocker.patch.object(
             handler, "list_for_device", side_effect=ConnectionError("redis")
         )
@@ -314,7 +360,9 @@ class TestDiscardForDevice:
 
 class TestDedupe:
     @pytest.mark.parametrize("claim", [False, True])
-    async def test_a_second_create_returns_the_live_request(self, handler, claim):
+    async def test_a_second_create_returns_the_live_request(
+        self, handler: DeviceInstallHandler, claim: bool
+    ) -> None:
         first = await (_taken if claim else _create)(handler)
 
         second, created = await handler.create(
@@ -325,14 +373,18 @@ class TestDedupe:
         assert second.id == first.id
         assert len(await handler.list_for_device("dev-1")) == 1
 
-    async def test_each_device_gets_its_own_request(self, handler):
+    async def test_each_device_gets_its_own_request(
+        self, handler: DeviceInstallHandler
+    ) -> None:
         first = await _create(handler, device_id="dev-1")
         second = await _create(handler, device_id="dev-2")
 
         assert first.id != second.id
 
     @pytest.mark.parametrize("outcome", [*OUTCOMES, InstallStatus.CANCELLED])
-    async def test_an_ended_request_frees_the_rom_for_a_new_one(self, handler, outcome):
+    async def test_an_ended_request_frees_the_rom_for_a_new_one(
+        self, handler: DeviceInstallHandler, outcome: InstallStatus
+    ) -> None:
         first = await _taken(handler)
         if outcome == InstallStatus.CANCELLED:
             await handler.cancel(first.id)

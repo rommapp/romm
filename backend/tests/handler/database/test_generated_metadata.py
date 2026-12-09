@@ -20,7 +20,7 @@ def _reload(rom: Rom) -> Rom:
 
 
 class TestGeneratedMetadata:
-    def test_igdb_derivations(self, rom: Rom):
+    def test_igdb_derivations(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -46,7 +46,7 @@ class TestGeneratedMetadata:
         # Quoted-string epoch seconds -> ms. The old view truncated this to 0.
         assert meta.first_release_date == 1569369600000
 
-    def test_publishers_developers_derivation(self, rom: Rom):
+    def test_publishers_developers_derivation(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -64,7 +64,7 @@ class TestGeneratedMetadata:
         assert meta.publishers == ["Atari"]
         assert meta.developers == ["Artech Studios"]
 
-    def test_publishers_developers_default_empty(self, rom: Rom):
+    def test_publishers_developers_default_empty(self, rom: Rom) -> None:
         # companies present but no split fields -> new fields stay empty.
         db_rom_handler.update_rom(
             rom.id,
@@ -76,7 +76,7 @@ class TestGeneratedMetadata:
         assert meta.publishers == []
         assert meta.developers == []
 
-    def test_steam_derivations(self, rom: Rom):
+    def test_steam_derivations(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -102,7 +102,7 @@ class TestGeneratedMetadata:
         # Steam stores epoch seconds; the column exposes milliseconds.
         assert meta.first_release_date == 1487894400000
 
-    def test_steam_yields_to_every_other_provider(self, rom: Rom):
+    def test_steam_yields_to_every_other_provider(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -117,7 +117,7 @@ class TestGeneratedMetadata:
         # Ratings are averaged rather than ranked, so Steam's still counts.
         assert meta.average_rating == 70.0
 
-    def test_rating_average_across_providers(self, rom: Rom):
+    def test_rating_average_across_providers(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -129,7 +129,7 @@ class TestGeneratedMetadata:
         meta = _reload(rom).metadatum
         assert meta.average_rating == 82.0
 
-    def test_precedence_falls_through_to_gamelist_date(self, rom: Rom):
+    def test_precedence_falls_through_to_gamelist_date(self, rom: Rom) -> None:
         # No earlier provider supplies first_release_date, so the gamelist
         # branch (parsed through the immutable UTC wrapper) wins.
         db_rom_handler.update_rom(
@@ -140,7 +140,7 @@ class TestGeneratedMetadata:
         meta = _reload(rom).metadatum
         assert meta.first_release_date == 1577836800000  # 2020-01-01T00:00:00Z
 
-    def test_gamelist_leap_day_is_accepted(self, rom: Rom):
+    def test_gamelist_leap_day_is_accepted(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {"gamelist_metadata": {"first_release_date": "20240229T000000"}},
@@ -160,7 +160,7 @@ class TestGeneratedMetadata:
     )
     def test_calendar_invalid_gamelist_date_yields_null(
         self, rom: Rom, release_date: str
-    ):
+    ) -> None:
         # These pass the 8+6 digit regex but are not real dates. The write must
         # succeed rather than raise out of the generated-column expression.
         db_rom_handler.update_rom(
@@ -171,7 +171,7 @@ class TestGeneratedMetadata:
         meta = _reload(rom).metadatum
         assert meta.first_release_date is None
 
-    def test_empty_metadata_yields_defaults(self, rom: Rom):
+    def test_empty_metadata_yields_defaults(self, rom: Rom) -> None:
         meta = _reload(rom).metadatum
         assert meta.genres == []
         assert meta.franchises == []
@@ -218,7 +218,7 @@ class TestGeneratedMetadata:
     )
     def test_player_count_is_set_only_by_a_provider(
         self, rom: Rom, metadata: dict[str, dict[str, object]], expected: str | None
-    ):
+    ) -> None:
         if metadata:
             db_rom_handler.update_rom(rom.id, metadata)
 

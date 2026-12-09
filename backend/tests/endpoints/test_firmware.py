@@ -5,19 +5,25 @@ from unittest import mock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 from tests.factories import make_firmware, make_platform
 
 from handler.database import db_firmware_handler
+from models.firmware import Firmware
+from models.platform import Platform
 
 
-def test_get_firmware_requires_auth(client, firmware):
+def test_get_firmware_requires_auth(client: TestClient, firmware: Firmware) -> None:
     response = client.get("/api/firmware")
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_get_firmware_returns_everything_by_default(
-    client, access_token, firmware, missing_firmware
-):
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    missing_firmware: Firmware,
+) -> None:
     response = client.get(
         "/api/firmware", headers={"Authorization": f"Bearer {access_token}"}
     )
@@ -28,8 +34,11 @@ def test_get_firmware_returns_everything_by_default(
 
 
 def test_get_firmware_missing_true_returns_only_missing(
-    client, access_token, firmware, missing_firmware
-):
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    missing_firmware: Firmware,
+) -> None:
     response = client.get(
         "/api/firmware",
         params={"missing": "true"},
@@ -43,8 +52,11 @@ def test_get_firmware_missing_true_returns_only_missing(
 
 
 def test_get_firmware_missing_false_excludes_missing(
-    client, access_token, firmware, missing_firmware
-):
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    missing_firmware: Firmware,
+) -> None:
     response = client.get(
         "/api/firmware",
         params={"missing": "false"},
@@ -57,7 +69,9 @@ def test_get_firmware_missing_false_excludes_missing(
     assert body[0]["missing_from_fs"] is False
 
 
-def test_get_firmware_exposes_its_platform(client, access_token, platform, firmware):
+def test_get_firmware_exposes_its_platform(
+    client: TestClient, access_token: str, platform: Platform, firmware: Firmware
+) -> None:
     """The library-wide missing view groups by platform, so the row has to
     carry one without a second round trip per entry."""
     response = client.get(
@@ -68,8 +82,12 @@ def test_get_firmware_exposes_its_platform(client, access_token, platform, firmw
 
 
 def test_get_firmware_missing_filter_stacks_with_platform_id(
-    client, access_token, platform, firmware, missing_firmware
-):
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    firmware: Firmware,
+    missing_firmware: Firmware,
+) -> None:
     response = client.get(
         "/api/firmware",
         params={"platform_id": platform.id, "missing": "true"},
@@ -81,8 +99,12 @@ def test_get_firmware_missing_filter_stacks_with_platform_id(
 
 @mock.patch("endpoints.firmware.fs_firmware_handler.validate_path")
 def test_get_firmware_content_serves_the_file(
-    mock_validate_path, client, access_token, firmware, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    tmp_path: Path,
+) -> None:
     bios = tmp_path / "present.bin"
     bios.write_bytes(b"BIOS")
     mock_validate_path.return_value = bios
@@ -97,8 +119,12 @@ def test_get_firmware_content_serves_the_file(
 
 @mock.patch("endpoints.firmware.fs_firmware_handler.validate_path")
 def test_get_firmware_content_404s_when_the_file_is_gone(
-    mock_validate_path, client, access_token, firmware, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    tmp_path: Path,
+) -> None:
     """A row outliving its file used to reach FileResponse, which raises."""
     mock_validate_path.return_value = tmp_path / "not-there.bin"
 
@@ -112,8 +138,12 @@ def test_get_firmware_content_404s_when_the_file_is_gone(
 
 @mock.patch("endpoints.firmware.fs_firmware_handler.validate_path")
 def test_get_firmware_content_404s_when_flagged_missing(
-    mock_validate_path, client, access_token, missing_firmware, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    access_token: str,
+    missing_firmware: Firmware,
+    tmp_path: Path,
+) -> None:
     bios = tmp_path / "gone.bin"
     bios.write_bytes(b"BIOS")
     mock_validate_path.return_value = bios
@@ -127,8 +157,12 @@ def test_get_firmware_content_404s_when_flagged_missing(
 
 @mock.patch("endpoints.firmware.fs_firmware_handler.validate_path")
 def test_head_firmware_content_404s_when_the_file_is_gone(
-    mock_validate_path, client, access_token, firmware, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    access_token: str,
+    firmware: Firmware,
+    tmp_path: Path,
+) -> None:
     mock_validate_path.return_value = tmp_path / "not-there.bin"
 
     response = client.head(
@@ -139,7 +173,7 @@ def test_head_firmware_content_404s_when_the_file_is_gone(
 
 
 @pytest.fixture
-def _isolated_firmware_dir(tmp_path, monkeypatch):
+def _isolated_firmware_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the shared fs_firmware_handler at the test's tmp dir."""
     from handler.filesystem import fs_firmware_handler
 
@@ -154,8 +188,12 @@ def _isolated_firmware_dir(tmp_path, monkeypatch):
     ids=["nested", "traversal"],
 )
 def test_add_firmware_records_the_name_it_wrote(
-    client, access_token, platform, _isolated_firmware_dir, file_name
-):
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    _isolated_firmware_dir: Path,
+    file_name: str,
+) -> None:
     """The disk write takes the basename of the upload's filename, so the
     row has to name that same file, not the raw name the client sent."""
     response = client.post(
@@ -172,8 +210,11 @@ def test_add_firmware_records_the_name_it_wrote(
 
 
 def test_add_firmware_moves_an_existing_row_to_the_slug_folder(
-    client, access_token, _isolated_firmware_dir, monkeypatch
-):
+    client: TestClient,
+    access_token: str,
+    _isolated_firmware_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A re-upload into the bound slug's folder repoints the row written for the old folder."""
     from config.config_manager import config_manager as cm
     from handler.filesystem import firmware_handler
@@ -201,8 +242,11 @@ def test_add_firmware_moves_an_existing_row_to_the_slug_folder(
 
 
 def test_add_firmware_rejects_an_overlong_name_before_writing(
-    client, access_token, platform, _isolated_firmware_dir
-):
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    _isolated_firmware_dir: Path,
+) -> None:
     """A bad name anywhere in the batch is a 400, and nothing is written."""
     response = client.post(
         "/api/firmware",

@@ -74,42 +74,42 @@ def _req(
 
 
 class TestLocalCover:
-    def test_a_local_cover_wins_over_the_remote_one(self, root: Path):
+    def test_a_local_cover_wins_over_the_remote_one(self, root: Path) -> None:
         box = _image(root, "Box - Front", "Zelda-01.png")
         remote = [{"Type": "Box - Front", "FileName": "remote.png"}]
 
         assert _get_cover(_req(remote_images=remote)) == _url(box, root)
 
-    def test_follows_the_cover_type_priority(self, root: Path):
+    def test_follows_the_cover_type_priority(self, root: Path) -> None:
         _image(root, "Box - 3D", "Zelda-01.png")
         front = _image(root, "Box - Front", "Zelda-01.png")
 
         assert _get_cover(_req()) == _url(front, root)
 
-    def test_only_the_first_numbered_cover_counts(self, root: Path):
+    def test_only_the_first_numbered_cover_counts(self, root: Path) -> None:
         _image(root, "Box - Front", "Zelda-02.png")
         poster = _image(root, "Steam Poster", "Zelda.png")
 
         assert _get_cover(_req()) == _url(poster, root)
 
-    def test_files_that_are_not_images_are_ignored(self, root: Path):
+    def test_files_that_are_not_images_are_ignored(self, root: Path) -> None:
         _image(root, "Box - Front", "Zelda.txt")
 
         assert _get_cover(_req()) is None
 
-    def test_the_local_region_hint_picks_its_folder(self, root: Path):
+    def test_the_local_region_hint_picks_its_folder(self, root: Path) -> None:
         _image(root, "Box - Front", "Zelda-01.png", region="Europe")
         japan = _image(root, "Box - Front", "Zelda-01.png", region="Japan")
 
         assert _get_cover(_req(region_hint="Japan")) == _url(japan, root)
 
-    def test_each_region_in_a_list_hint_is_tried(self, root: Path):
+    def test_each_region_in_a_list_hint_is_tried(self, root: Path) -> None:
         _image(root, "Box - Front", "Zelda-01.png", region="Europe")
         japan = _image(root, "Box - Front", "Zelda-01.png", region="Japan")
 
         assert _get_cover(_req(region_hint="Asia, Japan")) == _url(japan, root)
 
-    def test_the_rom_region_picks_its_folder_without_a_hint(self, root: Path):
+    def test_the_rom_region_picks_its_folder_without_a_hint(self, root: Path) -> None:
         _image(root, "Box - Front", "Zelda-01.png", region="Europe")
         usa = _image(root, "Box - Front", "Zelda-01.png", region="North America")
 
@@ -119,7 +119,7 @@ class TestLocalCover:
 
         assert cover == _url(usa, root)
 
-    def test_a_hint_still_beats_the_rom_region(self, root: Path):
+    def test_a_hint_still_beats_the_rom_region(self, root: Path) -> None:
         europe = _image(root, "Box - Front", "Zelda-01.png", region="Europe")
         _image(root, "Box - Front", "Zelda-01.png", region="North America")
 
@@ -127,7 +127,9 @@ class TestLocalCover:
 
         assert cover == _url(europe, root)
 
-    def test_a_cover_outside_the_install_is_skipped(self, root: Path, tmp_path: Path):
+    def test_a_cover_outside_the_install_is_skipped(
+        self, root: Path, tmp_path: Path
+    ) -> None:
         outside = tmp_path / "elsewhere.png"
         outside.write_bytes(b"")
         link = root / "Images" / PLATFORM / "Box - Front" / "Zelda.png"
@@ -146,12 +148,16 @@ class TestLocalCover:
         ],
         ids=["no_platform", "no_platform_dir", "no_usable_name"],
     )
-    def test_nothing_to_search_has_no_cover(self, root: Path, req: MediaRequest):
+    def test_nothing_to_search_has_no_cover(
+        self, root: Path, req: MediaRequest
+    ) -> None:
         _image(root, "Box - Front", "Zelda.png")
 
         assert _get_cover(req) is None
 
-    def test_no_install_has_no_cover(self, tmp_path: Path, monkeypatch):
+    def test_no_install_has_no_cover(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             "handler.metadata.launchbox_handler.media.LAUNCHBOX_IMAGES_DIR",
             tmp_path / "missing",
@@ -161,21 +167,21 @@ class TestLocalCover:
 
 
 class TestRemoteCover:
-    def test_falls_through_to_the_best_type_on_offer(self, root: Path):
+    def test_falls_through_to_the_best_type_on_offer(self, root: Path) -> None:
         remote = [{"Type": "Box - 3D", "FileName": "3d.png"}]
 
         assert _get_cover(_req(remote_images=remote)) == (
             "https://images.launchbox-app.com/3d.png"
         )
 
-    def test_no_cover_type_has_no_cover(self, root: Path):
+    def test_no_cover_type_has_no_cover(self, root: Path) -> None:
         remote = [{"Type": "Screenshot - Gameplay", "FileName": "shot.png"}]
 
         assert _get_cover(_req(remote_images=remote)) is None
 
 
 class TestScreenshots:
-    def test_remote_screenshots_are_the_screenshot_types(self, root: Path):
+    def test_remote_screenshots_are_the_screenshot_types(self, root: Path) -> None:
         remote = [
             {"Type": "Screenshot - Gameplay", "FileName": "a.png"},
             {"Type": "Box - Front", "FileName": "b.png"},
@@ -186,7 +192,9 @@ class TestScreenshots:
             "https://images.launchbox-app.com/a.png"
         ]
 
-    def test_local_screenshots_replace_remote_ones_across_categories(self, root: Path):
+    def test_local_screenshots_replace_remote_ones_across_categories(
+        self, root: Path
+    ) -> None:
         title = _image(root, "Screenshot - Game Title", "Zelda-01.png")
         play_1 = _image(root, "Screenshot - Gameplay", "Zelda-01.png")
         play_2 = _image(root, "Screenshot - Gameplay", "Zelda-02.png")
@@ -198,7 +206,7 @@ class TestScreenshots:
             _url(play_2, root),
         ]
 
-    def test_remote_screenshots_stay_without_local_ones(self, root: Path):
+    def test_remote_screenshots_stay_without_local_ones(self, root: Path) -> None:
         remote = [{"Type": "Screenshot - Gameplay", "FileName": "a.png"}]
 
         assert _get_screenshots(_req(remote_images=remote)) == [
@@ -207,7 +215,7 @@ class TestScreenshots:
 
 
 class TestImages:
-    def test_local_images_carry_their_type_and_region(self, root: Path):
+    def test_local_images_carry_their_type_and_region(self, root: Path) -> None:
         logo = _image(root, "Clear Logo", "Zelda-01.png", region="Europe")
         back = _image(root, "Box - Back", "Zelda.png")
 
@@ -216,7 +224,7 @@ class TestImages:
             {"url": _url(logo, root), "type": "Clear Logo", "region": "Europe"},
         ]
 
-    def test_repeated_remote_images_are_listed_once(self, root: Path):
+    def test_repeated_remote_images_are_listed_once(self, root: Path) -> None:
         remote = [
             {"Type": "Clear Logo", "FileName": "logo.png", "Region": "Europe"},
             {"Type": "Clear Logo", "FileName": "logo.png"},
@@ -233,7 +241,7 @@ class TestImages:
 
     def test_a_local_image_outside_the_install_is_skipped(
         self, root: Path, tmp_path: Path
-    ):
+    ) -> None:
         outside = tmp_path / "elsewhere.png"
         outside.write_bytes(b"")
         link = root / "Images" / PLATFORM / "Clear Logo" / "Zelda.png"
@@ -244,25 +252,25 @@ class TestImages:
 
 
 class TestManuals:
-    def test_an_exact_name_beats_a_longer_one(self, root: Path):
+    def test_an_exact_name_beats_a_longer_one(self, root: Path) -> None:
         _file(root, "Manuals", PLATFORM, "Zelda II.pdf")
         exact = _file(root, "Manuals", PLATFORM, "Zelda.pdf")
 
         assert _get_manuals(_req()) == _url(exact, root)
 
-    def test_a_numbered_manual_matches_by_prefix(self, root: Path):
+    def test_a_numbered_manual_matches_by_prefix(self, root: Path) -> None:
         numbered = _file(root, "Manuals", PLATFORM, "Zelda-01.pdf")
 
         assert _get_manuals(_req()) == _url(numbered, root)
 
-    def test_the_title_is_tried_after_the_file_name(self, root: Path):
+    def test_the_title_is_tried_after_the_file_name(self, root: Path) -> None:
         manual = _file(root, "Manuals", PLATFORM, "The Legend of Zelda.pdf")
 
         assert _get_manuals(_req("zelda.nes", title="The Legend of Zelda")) == _url(
             manual, root
         )
 
-    def test_an_exact_title_beats_a_prefix_of_the_file_name(self, root: Path):
+    def test_an_exact_title_beats_a_prefix_of_the_file_name(self, root: Path) -> None:
         _file(root, "Manuals", PLATFORM, "Zelda Strategy.pdf")
         exact = _file(root, "Manuals", PLATFORM, "The Legend of Zelda.pdf")
 
@@ -270,7 +278,7 @@ class TestManuals:
             exact, root
         )
 
-    def test_the_shortest_prefix_match_wins(self, root: Path):
+    def test_the_shortest_prefix_match_wins(self, root: Path) -> None:
         _file(root, "Manuals", PLATFORM, "Zelda Strategy Guide.pdf")
         numbered = _file(root, "Manuals", PLATFORM, "Zelda-01.pdf")
 
@@ -281,19 +289,19 @@ class TestManuals:
         [[], ["Zelda.txt"], ["Metroid.pdf"]],
         ids=["empty", "not_pdf", "other_game"],
     )
-    def test_no_matching_manual(self, root: Path, names: list[str]):
+    def test_no_matching_manual(self, root: Path, names: list[str]) -> None:
         (root / "Manuals" / PLATFORM).mkdir(parents=True)
         for name in names:
             _file(root, "Manuals", PLATFORM, name)
 
         assert _get_manuals(_req()) is None
 
-    def test_no_platform_dir_has_no_manual(self, root: Path):
+    def test_no_platform_dir_has_no_manual(self, root: Path) -> None:
         assert _get_manuals(_req()) is None
 
 
 class TestMetadataNumbers:
-    def test_unreadable_numbers_become_zero(self):
+    def test_unreadable_numbers_become_zero(self) -> None:
         meta = build_launchbox_metadata(
             local={
                 "MaxPlayers": "two",
@@ -311,7 +319,7 @@ class TestMetadataNumbers:
 
 
 class TestRomMedia:
-    def test_build_rom_gathers_local_media(self, root: Path):
+    def test_build_rom_gathers_local_media(self, root: Path) -> None:
         cover = _image(root, "Box - Front", "Zelda.png")
         shot = _image(root, "Screenshot - Gameplay", "Zelda.png")
         manual = _file(root, "Manuals", PLATFORM, "Zelda.pdf")
@@ -326,7 +334,7 @@ class TestRomMedia:
         assert rom["url_manual"] == _url(manual, root)
         assert rom["launchbox_metadata"].get("video_url") == _url(video, root)
 
-    def test_an_unknown_video_extension_is_saved_as_mp4(self):
+    def test_an_unknown_video_extension_is_saved_as_mp4(self) -> None:
         metadata: LaunchboxMetadata = {
             "first_release_date": None,
             "images": [],

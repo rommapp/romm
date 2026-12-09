@@ -21,7 +21,7 @@ def _clear(user: User, device_id: str) -> None:
 
 
 @contextmanager
-def _captured_emits():
+def _captured_emits() -> Iterator[AsyncMock]:
     with patch.object(
         socket_handler.socket_server, "emit", new_callable=AsyncMock
     ) as emit:
@@ -30,7 +30,7 @@ def _captured_emits():
 
 def test_build_entry_names_the_game_the_player_and_the_device(
     admin_user: User, rom: Rom
-):
+) -> None:
     entry = asyncio.run(
         activity_handler.build_entry(
             user_id=admin_user.id,
@@ -49,7 +49,7 @@ def test_build_entry_names_the_game_the_player_and_the_device(
     assert entry["device_type"] == "streaming"
 
 
-def test_build_entry_returns_none_for_a_rom_that_is_gone(admin_user: User):
+def test_build_entry_returns_none_for_a_rom_that_is_gone(admin_user: User) -> None:
     """A stale session must be a no-op for its caller, not an error."""
     assert (
         asyncio.run(
@@ -64,7 +64,9 @@ def test_build_entry_returns_none_for_a_rom_that_is_gone(admin_user: User):
     )
 
 
-def test_refreshing_an_entry_keeps_the_original_start_time(admin_user: User, rom: Rom):
+def test_refreshing_an_entry_keeps_the_original_start_time(
+    admin_user: User, rom: Rom
+) -> None:
     """The board shows how long someone has been playing, so a refresh must not
     restart the clock."""
     try:
@@ -93,7 +95,9 @@ def test_refreshing_an_entry_keeps_the_original_start_time(admin_user: User, rom
         _clear(admin_user, "container-1")
 
 
-def test_publishing_stores_the_entry_and_broadcasts_it(admin_user: User, rom: Rom):
+def test_publishing_stores_the_entry_and_broadcasts_it(
+    admin_user: User, rom: Rom
+) -> None:
     entry = asyncio.run(
         activity_handler.build_entry(
             user_id=admin_user.id,
@@ -118,7 +122,7 @@ def test_publishing_stores_the_entry_and_broadcasts_it(admin_user: User, rom: Ro
 
 def test_clearing_broadcasts_only_when_there_was_something_to_clear(
     admin_user: User, rom: Rom
-):
+) -> None:
     """Clearing runs on every teardown path, including ones where the entry has
     already expired, and those must not tell clients a session just ended."""
     entry = asyncio.run(
@@ -160,7 +164,7 @@ def test_clearing_broadcasts_only_when_there_was_something_to_clear(
 
 
 @pytest.fixture
-def clean_cache():
+def clean_cache() -> Iterator[None]:
     sync_cache.flushall()
     yield
     sync_cache.flushall()
@@ -178,8 +182,8 @@ async def _seed(rom_id: int, sessions: dict[str, object], *members: str) -> None
 
 
 def test_active_for_rom_reads_every_session_at_once_and_drops_stale_members(
-    clean_cache,
-):
+    clean_cache: None,
+) -> None:
     live = _session("live", 7)
     asyncio.run(
         _seed(
@@ -206,12 +210,12 @@ def test_active_for_rom_reads_every_session_at_once_and_drops_stale_members(
     assert asyncio.run(async_cache.smembers("activity:rom:7")) == {b"1:live"}
 
 
-def test_active_for_rom_spares_a_member_a_heartbeat_revived(clean_cache):
+def test_active_for_rom_spares_a_member_a_heartbeat_revived(clean_cache: None) -> None:
     """A device that moves back to the ROM mid-read keeps its index entry."""
     asyncio.run(_seed(7, {"dev": _session("dev", 9)}, "1:dev"))
     real_mget = async_cache.mget
 
-    async def mget_then_heartbeat(keys):
+    async def mget_then_heartbeat(keys) -> list[bytes | str | None]:
         raws = await real_mget(keys)
         await async_cache.set("activity:user:1:dev", json.dumps(_session("dev", 7)))
         return raws
@@ -251,7 +255,7 @@ class TestAudience:
         admin_user: User,
         editor_user: User,
         viewer_user: User,
-    ):
+    ) -> None:
         with _captured_emits() as emit:
             await activity_handler.publish_active(entry)
 
@@ -269,7 +273,7 @@ class TestAudience:
         viewer_user: User,
         rom: Rom,
         hidden: str,
-    ):
+    ) -> None:
         if hidden == "age":
             db_rom_handler.update_rom(rom.id, {"min_age": 18})
             db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
@@ -293,7 +297,7 @@ class TestAudience:
 
     async def test_a_disabled_user_is_left_out(
         self, entry: ActivityEntry, admin_user: User, viewer_user: User
-    ):
+    ) -> None:
         db_user_handler.update_user(viewer_user.id, {"enabled": False})
 
         with _captured_emits() as emit:
@@ -303,7 +307,7 @@ class TestAudience:
 
     async def test_a_clear_goes_to_the_same_users(
         self, entry: ActivityEntry, admin_user: User, viewer_user: User, rom: Rom
-    ):
+    ) -> None:
         await activity_handler.set_active(entry)
         with sync_session.begin() as session:
             session.add(
@@ -319,7 +323,7 @@ class TestAudience:
 
     async def test_nothing_is_sent_when_no_one_can_see_the_rom(
         self, entry: ActivityEntry, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         db_user_handler.update_user(admin_user.id, {"enabled": False})
 
         with _captured_emits() as emit:
@@ -334,7 +338,7 @@ class TestAudience:
         admin_user: User,
         viewer_user: User,
         second_rom: Rom,
-    ):
+    ) -> None:
         await activity_handler.publish_active(entry)
         with sync_session.begin() as session:
             session.add(
@@ -376,7 +380,7 @@ class TestAudience:
         admin_user: User,
         viewer_user: User,
         second_rom: Rom,
-    ):
+    ) -> None:
         await activity_handler.publish_active(entry)
         switched = await activity_handler.build_entry(
             user_id=admin_user.id,
@@ -400,7 +404,7 @@ class TestAudience:
 
     async def test_failed_audience_lookups_share_one_refresh(
         self, entry: ActivityEntry, admin_user: User, held_refresh: None
-    ):
+    ) -> None:
         with (
             patch.object(
                 db_rom_handler, "get_rom_visibility", side_effect=OSError("db down")
@@ -422,7 +426,7 @@ class TestAudience:
 
     async def test_a_failure_after_a_refresh_queues_another(
         self, entry: ActivityEntry, held_refresh: None
-    ):
+    ) -> None:
         with (
             patch.object(
                 db_rom_handler, "get_rom_visibility", side_effect=OSError("db down")
@@ -438,7 +442,7 @@ class TestAudience:
 
     async def test_workers_share_one_refresh(
         self, entry: ActivityEntry, held_refresh: None
-    ):
+    ) -> None:
         other_worker = ActivityHandler()
         with (
             patch.object(
@@ -455,7 +459,7 @@ class TestAudience:
 
     async def test_a_queued_refresh_goes_out_after_the_delay(
         self, entry: ActivityEntry, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(ActivityHandler, "REFRESH_DELAY", 0.01)
         with (
             patch.object(
@@ -472,7 +476,7 @@ class TestAudience:
 
     async def test_a_flush_during_the_send_does_not_send_again(
         self, entry: ActivityEntry, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(ActivityHandler, "REFRESH_DELAY", 0)
         sending, finish = asyncio.Event(), asyncio.Event()
 
@@ -497,7 +501,7 @@ class TestAudience:
 
     async def test_a_late_sender_leaves_another_workers_claim(
         self, entry: ActivityEntry, held_refresh: None
-    ):
+    ) -> None:
         with (
             patch.object(
                 db_rom_handler, "get_rom_visibility", side_effect=OSError("db down")
@@ -518,7 +522,7 @@ class TestAudience:
         admin_user: User,
         second_rom: Rom,
         held_refresh: None,
-    ):
+    ) -> None:
         await activity_handler.publish_active(entry)
         switched = await activity_handler.build_entry(
             user_id=admin_user.id,

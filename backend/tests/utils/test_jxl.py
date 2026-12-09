@@ -52,7 +52,9 @@ def _codestream_header(width: int, height: int) -> bytes:
     ],
 )
 @pytest.mark.parametrize("container", [False, True], ids=["codestream", "container"])
-def test_jxl_size_matches_the_decoded_size(size: tuple[int, int], container: bool):
+def test_jxl_size_matches_the_decoded_size(
+    size: tuple[int, int], container: bool
+) -> None:
     data = _encode(size, container)
 
     assert jxl_size(data) == size
@@ -60,14 +62,14 @@ def test_jxl_size_matches_the_decoded_size(size: tuple[int, int], container: boo
         assert img.size == size
 
 
-def test_jxl_size_ignores_other_formats():
+def test_jxl_size_ignores_other_formats() -> None:
     buf = BytesIO()
     Image.new("RGB", (4, 4)).save(buf, format="PNG")
 
     assert jxl_size(buf.getvalue()) is None
 
 
-def test_an_oversized_header_is_refused_before_decoding():
+def test_an_oversized_header_is_refused_before_decoding() -> None:
     data = _codestream_header(1 << 30, 1 << 30)
 
     assert jxl_size(data) == (1 << 30, 1 << 30)
@@ -77,7 +79,7 @@ def test_an_oversized_header_is_refused_before_decoding():
     decoder.assert_not_called()
 
 
-def test_a_truncated_jxl_is_unidentified_rather_than_a_runtime_error():
+def test_a_truncated_jxl_is_unidentified_rather_than_a_runtime_error() -> None:
     data = jxl_image_bytes()
 
     with pytest.raises(UnidentifiedImageError):

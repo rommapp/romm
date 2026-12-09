@@ -53,7 +53,7 @@ def _engine_connecting(conn: MagicMock) -> MagicMock:
 
 
 @pytest.mark.skipif(not IS_FULLTEXT_ENGINE, reason="InnoDB full-text only")
-def test_reads_the_servers_settings():
+def test_reads_the_servers_settings() -> None:
     with sync_engine.connect() as conn:
         min_token_size: int = conn.execute(
             text("SELECT @@innodb_ft_min_token_size")
@@ -65,11 +65,11 @@ def test_reads_the_servers_settings():
 
 
 @pytest.mark.skipif(IS_FULLTEXT_ENGINE, reason="PostgreSQL has no FULLTEXT index")
-def test_postgresql_uses_the_defaults():
+def test_postgresql_uses_the_defaults() -> None:
     assert fulltext_settings(sync_engine) == DEFAULT_FULLTEXT_SETTINGS
 
 
-def test_skips_fulltext_and_retries_when_the_server_is_unreachable():
+def test_skips_fulltext_and_retries_when_the_server_is_unreachable() -> None:
     engine = _engine_connecting(MagicMock())
     engine.connect.side_effect = OperationalError("SELECT", {}, Exception("2013"))
 
@@ -79,7 +79,7 @@ def test_skips_fulltext_and_retries_when_the_server_is_unreachable():
     assert engine.connect.call_count == 2
 
 
-def test_keeps_the_token_sizes_when_the_stopwords_are_unreadable():
+def test_keeps_the_token_sizes_when_the_stopwords_are_unreadable() -> None:
     conn = _conn_reporting(4)
     conn.scalars.side_effect = OperationalError("SELECT", {}, Exception("1227"))
 
@@ -88,7 +88,7 @@ def test_keeps_the_token_sizes_when_the_stopwords_are_unreadable():
     )
 
 
-def test_reads_a_custom_stopword_table():
+def test_reads_a_custom_stopword_table() -> None:
     conn = _conn_reporting(2, server_table="romm/stopwords")
 
     settings = read_fulltext_settings(conn)
@@ -98,7 +98,7 @@ def test_reads_a_custom_stopword_table():
     assert settings == FulltextSettings(2, 84, frozenset({"foo", "bar"}))
 
 
-def test_prefers_the_user_stopword_table():
+def test_prefers_the_user_stopword_table() -> None:
     conn = _conn_reporting(user_table="romm/mine", server_table="romm/stopwords")
 
     read_fulltext_settings(conn)
@@ -106,7 +106,7 @@ def test_prefers_the_user_stopword_table():
     assert "FROM romm.mine" in str(conn.scalars.call_args.args[0])
 
 
-def test_unreadable_custom_stopwords_skip_fulltext_and_retry():
+def test_unreadable_custom_stopwords_skip_fulltext_and_retry() -> None:
     conn = _conn_reporting(server_table="romm/stopwords")
     conn.scalars.side_effect = OperationalError("SELECT", {}, Exception("1142"))
 
@@ -117,7 +117,7 @@ def test_unreadable_custom_stopwords_skip_fulltext_and_retry():
     assert conn.scalars.call_count == 2
 
 
-def test_disabled_stopwords_leave_none():
+def test_disabled_stopwords_leave_none() -> None:
     conn = _conn_reporting(stopwords_enabled=False)
 
     assert read_fulltext_settings(conn) == FulltextSettings(3, 84, frozenset())
@@ -136,11 +136,11 @@ def test_disabled_stopwords_leave_none():
         ("a" * 85, ([], ["a" * 85])),
     ],
 )
-def test_split_fulltext_words(term: str, expected: tuple[list[str], list[str]]):
+def test_split_fulltext_words(term: str, expected: tuple[list[str], list[str]]) -> None:
     assert split_fulltext_words(term.split(), DEFAULT_FULLTEXT_SETTINGS) == expected
 
 
-def test_split_fulltext_words_follows_the_token_size():
+def test_split_fulltext_words_follows_the_token_size() -> None:
     settings = DEFAULT_FULLTEXT_SETTINGS._replace(min_token_size=2)
 
     assert split_fulltext_words(["ff", "of"], settings) == (["ff"], ["of"])

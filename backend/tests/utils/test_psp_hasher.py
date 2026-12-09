@@ -2,6 +2,7 @@ import hashlib
 import struct
 import time
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -181,7 +182,7 @@ def build_dax(iso: bytes) -> bytes:
 
 
 @pytest.fixture
-def psp_files():
+def psp_files() -> tuple[bytes, bytes, str]:
     """Deterministic PARAM.SFO / EBOOT.BIN bytes and their expected RA hash."""
     param_sfo = bytes((i * 37 + 11) & 0xFF for i in range(800))
     eboot_bin = bytes((i * 53 + 7) & 0xFF for i in range(5000)) + b"\x00" * 1000
@@ -192,7 +193,9 @@ def psp_files():
 class TestCalculatePspRaHash:
     """End-to-end native hashing of each compressed-ISO container format."""
 
-    def test_cso_matches_expected_hash(self, tmp_path, psp_files):
+    def test_cso_matches_expected_hash(
+        self, tmp_path: Path, psp_files: tuple[bytes, bytes, str]
+    ) -> None:
         param_sfo, eboot_bin, expected = psp_files
         iso = build_psp_iso(param_sfo, eboot_bin)
         path = tmp_path / "game.cso"
@@ -200,7 +203,9 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == expected
 
-    def test_zso_matches_expected_hash(self, tmp_path, psp_files):
+    def test_zso_matches_expected_hash(
+        self, tmp_path: Path, psp_files: tuple[bytes, bytes, str]
+    ) -> None:
         param_sfo, eboot_bin, expected = psp_files
         iso = build_psp_iso(param_sfo, eboot_bin)
         path = tmp_path / "game.zso"
@@ -208,7 +213,9 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == expected
 
-    def test_dax_matches_expected_hash(self, tmp_path, psp_files):
+    def test_dax_matches_expected_hash(
+        self, tmp_path: Path, psp_files: tuple[bytes, bytes, str]
+    ) -> None:
         param_sfo, eboot_bin, expected = psp_files
         iso = build_psp_iso(param_sfo, eboot_bin)
         path = tmp_path / "game.dax"
@@ -216,7 +223,9 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == expected
 
-    def test_hash_is_independent_of_container(self, tmp_path, psp_files):
+    def test_hash_is_independent_of_container(
+        self, tmp_path: Path, psp_files: tuple[bytes, bytes, str]
+    ) -> None:
         """A .cso and the equivalent .dax must yield the same RA hash."""
         param_sfo, eboot_bin, _ = psp_files
         iso = build_psp_iso(param_sfo, eboot_bin)
@@ -227,16 +236,16 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(cso)) == calculate_psp_ra_hash(str(dax))
 
-    def test_returns_empty_for_unknown_magic(self, tmp_path):
+    def test_returns_empty_for_unknown_magic(self, tmp_path: Path) -> None:
         path = tmp_path / "game.cso"
         path.write_bytes(b"NOPE" + b"\x00" * 64)
 
         assert calculate_psp_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_missing_file(self, tmp_path):
+    def test_returns_empty_for_missing_file(self, tmp_path: Path) -> None:
         assert calculate_psp_ra_hash(str(tmp_path / "does-not-exist.cso")) == ""
 
-    def test_returns_empty_when_psp_files_absent(self, tmp_path):
+    def test_returns_empty_when_psp_files_absent(self, tmp_path: Path) -> None:
         """A valid ISO without PSP_GAME/PARAM.SFO can't be hashed natively."""
         iso = bytearray(20 * ISO_SECTOR_SIZE)
         pvd = bytearray(ISO_SECTOR_SIZE)
@@ -256,7 +265,9 @@ class TestCalculatePspRaHash:
         assert calculate_psp_ra_hash(str(path)) == ""
 
     @pytest.mark.parametrize("block_size", [0, 2 * 1024 * 1024])
-    def test_rejects_an_out_of_range_block_size(self, tmp_path, block_size):
+    def test_rejects_an_out_of_range_block_size(
+        self, tmp_path: Path, block_size: int
+    ) -> None:
         header = bytearray(24)
         header[:4] = b"ZISO"
         struct.pack_into("<Q", header, 8, 4 * 1024 * 1024)
@@ -266,7 +277,7 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == ""
 
-    def test_rejects_an_index_larger_than_the_file(self, tmp_path):
+    def test_rejects_an_index_larger_than_the_file(self, tmp_path: Path) -> None:
         header = bytearray(24)
         header[:4] = b"CISO"
         struct.pack_into("<Q", header, 8, 2**62)
@@ -276,7 +287,9 @@ class TestCalculatePspRaHash:
 
         assert calculate_psp_ra_hash(str(path)) == ""
 
-    def test_rejects_out_of_order_index_entries(self, tmp_path, psp_files):
+    def test_rejects_out_of_order_index_entries(
+        self, tmp_path: Path, psp_files: tuple[bytes, bytes, str]
+    ) -> None:
         param_sfo, eboot_bin, _ = psp_files
         container = bytearray(build_ciso(build_psp_iso(param_sfo, eboot_bin)))
         # Entry 17 ends block 16, which holds the primary volume descriptor.
@@ -288,17 +301,17 @@ class TestCalculatePspRaHash:
 
 
 class TestInflate:
-    def test_output_stops_at_max_size(self):
+    def test_output_stops_at_max_size(self) -> None:
         compressor = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)
         bomb = compressor.compress(b"\x00" * (16 * 1024 * 1024)) + compressor.flush()
 
         assert _inflate(bomb, 2048) == b"\x00" * 2048
 
-    def test_reads_a_zlib_wrapped_block(self):
+    def test_reads_a_zlib_wrapped_block(self) -> None:
         assert _inflate(zlib.compress(b"PSP" * 100), 2048) == b"PSP" * 100
 
     @pytest.mark.parametrize("wbits", [-zlib.MAX_WBITS, zlib.MAX_WBITS])
-    def test_rejects_a_truncated_stream(self, wbits):
+    def test_rejects_a_truncated_stream(self, wbits: int) -> None:
         compressor = zlib.compressobj(9, zlib.DEFLATED, wbits)
         stream = compressor.compress(bytes(range(256)) * 8) + compressor.flush()
 
@@ -309,13 +322,13 @@ class TestInflate:
 class TestLz4DecompressBlock:
     """The hand-rolled LZ4 block decoder used for ZISO."""
 
-    def test_literals_only_round_trip(self):
+    def test_literals_only_round_trip(self) -> None:
         data = bytes(range(256)) * 8  # 2048 bytes, all literals
         block = _lz4_literal_block(data)
 
         assert _lz4_decompress_block(block, len(data)) == data
 
-    def test_match_run_decodes(self):
+    def test_match_run_decodes(self) -> None:
         """A single literal followed by a long back-reference (RLE)."""
         block = bytearray()
         block.append((1 << 4) | 0x0F)  # 1 literal, extended match length
@@ -330,7 +343,7 @@ class TestLz4DecompressBlock:
         assert _lz4_decompress_block(bytes(block), 2048) == b"\x41" * 2048
 
     @pytest.mark.parametrize("offset", [1, 2, 3, 5, 7, 8])
-    def test_overlapping_match_repeats_the_pattern(self, offset: int):
+    def test_overlapping_match_repeats_the_pattern(self, offset: int) -> None:
         literals = b"ABCDEFGH"[:offset]
         block = bytearray([(len(literals) << 4) | 0x0F])
         block += literals
@@ -342,7 +355,7 @@ class TestLz4DecompressBlock:
 
         assert _lz4_decompress_block(bytes(block), 64) == bytes(expected)
 
-    def test_huge_match_length_stops_at_max_size(self):
+    def test_huge_match_length_stops_at_max_size(self) -> None:
         block = bytearray([(1 << 4) | 0x0F, 0x41])
         block += struct.pack("<H", 1)
         block += b"\xff" * (1024 * 1024)  # match length past 250 MiB
@@ -354,23 +367,23 @@ class TestLz4DecompressBlock:
         assert result == b"\x41" * 2048
         assert time.monotonic() - start < 5
 
-    def test_huge_literal_length_stops_at_max_size(self):
+    def test_huge_literal_length_stops_at_max_size(self) -> None:
         data = bytes(range(256)) * 64
         block = _lz4_literal_block(data)
 
         assert _lz4_decompress_block(block, 100) == data[:100]
 
-    def test_truncated_match_offset_ends_the_block(self):
+    def test_truncated_match_offset_ends_the_block(self) -> None:
         assert _lz4_decompress_block(bytes([0x10, 0x41, 0x01]), 16) == b"\x41"
 
 
 class TestIsPspNativeHashFile:
-    def test_recognizes_native_extensions(self):
+    def test_recognizes_native_extensions(self) -> None:
         for ext in PSP_NATIVE_HASH_EXTENSIONS:
             assert is_psp_native_hash_file(f"/roms/psp/game{ext}")
             assert is_psp_native_hash_file(f"/roms/psp/game{ext.upper()}")
 
-    def test_rejects_other_extensions(self):
+    def test_rejects_other_extensions(self) -> None:
         assert not is_psp_native_hash_file("/roms/psp/game.iso")
         assert not is_psp_native_hash_file("/roms/psp/game.chd")
         assert not is_psp_native_hash_file("/roms/psp/game.zip")

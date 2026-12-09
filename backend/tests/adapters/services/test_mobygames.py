@@ -50,7 +50,7 @@ MockResponse = dict[str, list[dict[str, int]]]
 
 class TestMobyGamesAuth:
     @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "test_api_key")
-    def test_adds_the_api_key_to_the_query(self):
+    def test_adds_the_api_key_to_the_query(self) -> None:
         request = httpx2.Request("GET", "https://api.mobygames.com/v1/games?limit=1")
 
         sent = next(MobyGamesAuth().auth_flow(request))
@@ -60,7 +60,7 @@ class TestMobyGamesAuth:
         )
 
     @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "")
-    def test_adds_an_empty_api_key_when_none_is_configured(self):
+    def test_adds_an_empty_api_key_when_none_is_configured(self) -> None:
         request = httpx2.Request("GET", "https://api.mobygames.com/v1/games")
 
         sent = next(MobyGamesAuth().auth_flow(request))
@@ -68,7 +68,7 @@ class TestMobyGamesAuth:
         assert sent.url.params["api_key"] == ""
 
     @patch("adapters.services.mobygames.MOBYGAMES_API_KEY", None)
-    def test_sends_no_api_key_when_unset(self):
+    def test_sends_no_api_key_when_unset(self) -> None:
         request = httpx2.Request("GET", "https://api.mobygames.com/v1/games")
 
         sent = next(MobyGamesAuth().auth_flow(request))
@@ -80,25 +80,25 @@ class TestMobyGamesServiceUnit:
     """Unit tests with mocked dependencies."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> MobyGamesService:
         """Create a MobyGamesService instance for testing."""
         return MobyGamesService()
 
     @pytest.fixture
-    def service_custom_url(self):
+    def service_custom_url(self) -> MobyGamesService:
         """Create a MobyGamesService instance with custom URL."""
         return MobyGamesService("https://custom.api.com")
 
-    def test_init_default_url(self, service):
+    def test_init_default_url(self, service: MobyGamesService) -> None:
         """Test service initialization with default URL."""
         assert str(service.url) == "https://api.mobygames.com/v1"
 
-    def test_init_custom_url(self, service_custom_url):
+    def test_init_custom_url(self, service_custom_url: MobyGamesService) -> None:
         """Test service initialization with custom URL."""
         assert str(service_custom_url.url) == "https://custom.api.com"
 
     @pytest.mark.asyncio
-    async def test_request_success(self, service):
+    async def test_request_success(self, service: MobyGamesService) -> None:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -121,7 +121,9 @@ class TestMobyGamesServiceUnit:
         mock_response.raise_for_status.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_request_acquires_rate_limiter(self, service):
+    async def test_request_acquires_rate_limiter(
+        self, service: MobyGamesService
+    ) -> None:
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
         mock_response.content = json.dumps({"games": []}).encode()
@@ -132,7 +134,7 @@ class TestMobyGamesServiceUnit:
         acquire_mock = cast(AsyncMock, mobygames._rate_limiter.acquire)
         acquire_mock.side_effect = lambda *a, **k: call_order.append("acquire")
 
-        async def record_get(*args, **kwargs):
+        async def record_get(*args: Any, **kwargs: Any) -> MagicMock:
             call_order.append("get")
             return mock_response
 
@@ -154,7 +156,7 @@ class TestMobyGamesServiceUnit:
         ], "rate limiter must be acquired before the GET is sent"
 
     @pytest.mark.asyncio
-    async def test_request_connection_error(self, service):
+    async def test_request_connection_error(self, service: MobyGamesService) -> None:
         """Test request with connection error."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
@@ -169,7 +171,7 @@ class TestMobyGamesServiceUnit:
         assert "Can't connect to MobyGames" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_timeout_with_retry(self, service):
+    async def test_request_timeout_with_retry(self, service: MobyGamesService) -> None:
         """Test request timeout with successful retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -194,7 +196,9 @@ class TestMobyGamesServiceUnit:
         assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_request_unauthorized_returns_empty_dict(self, service):
+    async def test_request_unauthorized_returns_empty_dict(
+        self, service: MobyGamesService
+    ) -> None:
         """Test that 401 Unauthorized returns empty dict."""
         mock_session = AsyncMock()
         unauthorized_error = status_error(http.HTTPStatus.UNAUTHORIZED)
@@ -211,7 +215,9 @@ class TestMobyGamesServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_rate_limit_with_retry(self, service):
+    async def test_request_rate_limit_with_retry(
+        self, service: MobyGamesService
+    ) -> None:
         """Test rate limit handling with retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -237,7 +243,7 @@ class TestMobyGamesServiceUnit:
         mock_sleep.assert_called_once_with(2)
 
     @pytest.mark.asyncio
-    async def test_request_json_decode_error(self, service):
+    async def test_request_json_decode_error(self, service: MobyGamesService) -> None:
         """Test handling of JSON decode error."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -256,7 +262,7 @@ class TestMobyGamesServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_other_client_error(self, service):
+    async def test_request_other_client_error(self, service: MobyGamesService) -> None:
         """Test handling of other client errors."""
         mock_session = AsyncMock()
         client_error = status_error(http.HTTPStatus.BAD_REQUEST)
@@ -273,7 +279,9 @@ class TestMobyGamesServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_list_games_default_parameters(self, service):
+    async def test_list_games_default_parameters(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with default parameters."""
         mock_response = {"games": [GAME]}
 
@@ -288,7 +296,7 @@ class TestMobyGamesServiceUnit:
         assert "https://api.mobygames.com/v1/games" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_game_id(self, service):
+    async def test_list_games_with_game_id(self, service: MobyGamesService) -> None:
         """Test list_games with specific game ID."""
         game: MobyGame = {**GAME, "game_id": 123, "title": "Specific Game"}
         mock_response = {"games": [game]}
@@ -303,7 +311,9 @@ class TestMobyGamesServiceUnit:
         assert "id=123" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_platform_ids(self, service):
+    async def test_list_games_with_platform_ids(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with platform IDs."""
         mock_response: MockResponse = {"games": []}
 
@@ -319,7 +329,7 @@ class TestMobyGamesServiceUnit:
         assert "platform=3" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_genre_ids(self, service):
+    async def test_list_games_with_genre_ids(self, service: MobyGamesService) -> None:
         """Test list_games with genre IDs."""
         mock_response: MockResponse = {"games": []}
 
@@ -334,7 +344,7 @@ class TestMobyGamesServiceUnit:
         assert "genre=10" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_group_ids(self, service):
+    async def test_list_games_with_group_ids(self, service: MobyGamesService) -> None:
         """Test list_games with group IDs."""
         mock_response: MockResponse = {"games": []}
 
@@ -349,7 +359,7 @@ class TestMobyGamesServiceUnit:
         assert "group=200" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_title(self, service):
+    async def test_list_games_with_title(self, service: MobyGamesService) -> None:
         """Test list_games with title search."""
         mock_response: MockResponse = {"games": []}
 
@@ -363,7 +373,9 @@ class TestMobyGamesServiceUnit:
         assert "title=Sonic" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_output_format_id(self, service):
+    async def test_list_games_with_output_format_id(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with ID output format."""
         mock_response = {"games": [1, 2, 3]}
 
@@ -377,7 +389,9 @@ class TestMobyGamesServiceUnit:
         assert "format=id" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_output_format_brief(self, service):
+    async def test_list_games_with_output_format_brief(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with brief output format."""
         mock_response = {"games": [{"game_id": 1, "title": "Test", "moby_url": "url"}]}
 
@@ -391,7 +405,7 @@ class TestMobyGamesServiceUnit:
         assert "format=brief" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_pagination(self, service):
+    async def test_list_games_with_pagination(self, service: MobyGamesService) -> None:
         """Test list_games with limit and offset."""
         mock_response: MockResponse = {"games": []}
 
@@ -406,7 +420,9 @@ class TestMobyGamesServiceUnit:
         assert "offset=20" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_all_parameters(self, service):
+    async def test_list_games_with_all_parameters(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with all parameters."""
         mock_response: MockResponse = {"games": []}
 
@@ -439,7 +455,7 @@ class TestMobyGamesServiceUnit:
         assert "offset=10" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_empty_response(self, service):
+    async def test_list_games_empty_response(self, service: MobyGamesService) -> None:
         """Test list_games with empty response."""
         mock_response: MockResponse = {}
 
@@ -449,7 +465,9 @@ class TestMobyGamesServiceUnit:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_list_games_missing_games_key(self, service):
+    async def test_list_games_missing_games_key(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with missing games key in response."""
         mock_response = {"total": 0}
 
@@ -463,13 +481,15 @@ class TestMobyGamesServiceIntegration:
     """Integration tests with real API calls using VCR cassettes."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> MobyGamesService:
         """Create a MobyGamesService instance for integration testing."""
         return MobyGamesService()
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_real_api(self, service, real_httpx_client):
+    async def test_list_games_real_api(
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with real API call."""
         result = await service.list_games(limit=5)
 
@@ -483,8 +503,8 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_platform_filter_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with platform filter using real API call."""
         result = await service.list_games(platform_ids=[1], limit=3)  # PC platform
 
@@ -499,8 +519,8 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_title_search_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with title search using real API call."""
         result = await service.list_games(title="Sonic", limit=5)
 
@@ -515,7 +535,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_brief_format_real_api(self, service, real_httpx_client):
+    async def test_list_games_brief_format_real_api(
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with brief output format using real API call."""
         result = await service.list_games(output_format="brief", limit=3)
 
@@ -532,7 +554,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_id_format_real_api(self, service, real_httpx_client):
+    async def test_list_games_id_format_real_api(
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with ID output format using real API call."""
         result = await service.list_games(output_format="id", limit=5)
 
@@ -544,7 +568,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_list_games_normal_format_real_api(self, service, real_httpx_client):
+    async def test_list_games_normal_format_real_api(
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with normal output format using real API call."""
         result = await service.list_games(output_format="normal", limit=2)
 
@@ -567,7 +593,9 @@ class TestMobyGamesServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, real_httpx_client):
+    async def test_error_handling_real_api(
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test error handling with real API calls."""
         with patch("adapters.services.mobygames.MOBYGAMES_API_KEY", "invalid_key"):
             # This should handle the error gracefully
@@ -577,8 +605,8 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_pagination_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with pagination using real API call."""
         result = await service.list_games(limit=2, offset=0)
 
@@ -589,8 +617,8 @@ class TestMobyGamesServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_list_games_with_genre_filter_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: MobyGamesService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test list_games with genre filter using real API call."""
         result = await service.list_games(genre_ids=[1], limit=3)  # Action genre
 
@@ -607,12 +635,12 @@ class TestMobyGamesServicePerformance:
     """Performance tests for MobyGames service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> MobyGamesService:
         """Create a MobyGamesService instance for performance testing."""
         return MobyGamesService()
 
     @pytest.mark.asyncio
-    async def test_concurrent_requests(self, service):
+    async def test_concurrent_requests(self, service: MobyGamesService) -> None:
         """Test multiple concurrent API requests."""
         mock_response = {"games": [GAME]}
 
@@ -629,7 +657,7 @@ class TestMobyGamesServicePerformance:
         assert mock_request.call_count == 5
 
     @pytest.mark.asyncio
-    async def test_request_timeout_handling(self, service):
+    async def test_request_timeout_handling(self, service: MobyGamesService) -> None:
         """Test handling of request timeouts."""
         mock_session = AsyncMock()
 
@@ -658,12 +686,14 @@ class TestMobyGamesServiceEdgeCases:
     """Edge case tests for MobyGames service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> MobyGamesService:
         """Create a MobyGamesService instance for edge case testing."""
         return MobyGamesService()
 
     @pytest.mark.asyncio
-    async def test_list_games_with_empty_collections(self, service):
+    async def test_list_games_with_empty_collections(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with empty collections."""
         mock_response: MockResponse = {"games": []}
 
@@ -684,7 +714,7 @@ class TestMobyGamesServiceEdgeCases:
         assert "group=" not in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_zero_limit(self, service):
+    async def test_list_games_with_zero_limit(self, service: MobyGamesService) -> None:
         """Test list_games with zero limit."""
         mock_response: MockResponse = {"games": []}
 
@@ -698,7 +728,7 @@ class TestMobyGamesServiceEdgeCases:
         assert "limit=0" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_zero_offset(self, service):
+    async def test_list_games_with_zero_offset(self, service: MobyGamesService) -> None:
         """Test list_games with zero offset."""
         mock_response: MockResponse = {"games": []}
 
@@ -712,7 +742,9 @@ class TestMobyGamesServiceEdgeCases:
         assert "offset=0" in call_args
 
     @pytest.mark.asyncio
-    async def test_list_games_with_special_characters_in_title(self, service):
+    async def test_list_games_with_special_characters_in_title(
+        self, service: MobyGamesService
+    ) -> None:
         """Test list_games with special characters in title."""
         mock_response: MockResponse = {"games": []}
 
@@ -727,7 +759,7 @@ class TestMobyGamesServiceEdgeCases:
         assert "title=" in call_args
 
     @pytest.mark.asyncio
-    async def test_request_with_custom_timeout(self, service):
+    async def test_request_with_custom_timeout(self, service: MobyGamesService) -> None:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -773,7 +805,7 @@ class TestAgainstAServer:
         self,
         moby_server: tuple[ScriptedServer, MobyGamesService],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         fake, service = moby_server
         monkeypatch.setattr(mobygames, "MOBYGAMES_API_KEY", "key")
         fake.replies["groups"] = [(200, GROUPS)]
@@ -786,7 +818,7 @@ class TestAgainstAServer:
 
     async def test_a_timed_out_request_is_retried_once(
         self, moby_server: tuple[ScriptedServer, MobyGamesService]
-    ):
+    ) -> None:
         fake, service = moby_server
         fake.replies["groups"] = [5.0, (200, GROUPS)]
 
@@ -799,7 +831,7 @@ class TestAgainstAServer:
 
     async def test_two_timeouts_are_no_result(
         self, moby_server: tuple[ScriptedServer, MobyGamesService]
-    ):
+    ) -> None:
         fake, service = moby_server
         fake.replies["groups"] = [5.0, 5.0]
 
@@ -813,7 +845,7 @@ class TestAgainstAServer:
         self,
         moby_server: tuple[ScriptedServer, MobyGamesService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = moby_server
         fake.replies["groups"] = [(429, {}), (200, GROUPS)]
 
@@ -844,7 +876,7 @@ class TestAgainstAServer:
         moby_server: tuple[ScriptedServer, MobyGamesService],
         no_backoff: AsyncMock,
         replies: list[Reply],
-    ):
+    ) -> None:
         fake, service = moby_server
         fake.replies["groups"] = list(replies)
 
@@ -853,7 +885,7 @@ class TestAgainstAServer:
 
     async def test_an_unscored_game_is_read(
         self, moby_server: tuple[ScriptedServer, MobyGamesService]
-    ):
+    ) -> None:
         fake, service = moby_server
         unscored: MobyGame = {**GAME, "moby_score": None}
         fake.replies["games"] = [(200, {"games": [unscored]})]
@@ -866,7 +898,7 @@ class TestAgainstAServer:
         moby_server: tuple[ScriptedServer, MobyGamesService],
         no_backoff: AsyncMock,
         first: Reply,
-    ):
+    ) -> None:
         fake, service = moby_server
         # send_request resends a GET once on a dropped connection.
         fake.replies["groups"] = [first, DISCONNECT, DISCONNECT]
@@ -879,7 +911,7 @@ class TestAgainstAServer:
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert len(fake.requests) == 3
 
-    async def test_an_unreachable_mobygames_is_unavailable(self):
+    async def test_an_unreachable_mobygames_is_unavailable(self) -> None:
         service = MobyGamesService(base_url="http://127.0.0.1:9/v1")
         async with httpx2.AsyncClient() as client:
             async with set_context_var(ctx_httpx_client, client):

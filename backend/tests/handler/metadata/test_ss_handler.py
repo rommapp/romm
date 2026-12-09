@@ -1,11 +1,13 @@
 """Tests for the ScreenScraper metadata handler."""
 
+from collections.abc import Iterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi import HTTPException, status
+from pytest_mock import MockerFixture, MockType
 
 from adapters.services.screenscraper import (
     ScreenScraperCredentialsError,
@@ -84,7 +86,7 @@ def _make_config(
 
 
 class TestGetPreferredRegions:
-    def test_includes_cus_by_default(self):
+    def test_includes_cus_by_default(self) -> None:
         """cus (custom) region should be included even without user config."""
         config = _make_config(region_priority=[])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
@@ -92,7 +94,7 @@ class TestGetPreferredRegions:
 
         assert "cus" in regions
 
-    def test_user_cus_priority_respected(self):
+    def test_user_cus_priority_respected(self) -> None:
         """When user places cus early in priority, it should appear before defaults."""
         config = _make_config(region_priority=["cus", "eu"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
@@ -100,7 +102,7 @@ class TestGetPreferredRegions:
 
         assert regions.index("cus") < regions.index("us")
 
-    def test_always_ends_with_unk(self):
+    def test_always_ends_with_unk(self) -> None:
         """unk (unknown/no-region) should always be the last fallback."""
         config = _make_config(region_priority=[])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
@@ -108,7 +110,7 @@ class TestGetPreferredRegions:
 
         assert regions[-1] == "unk"
 
-    def test_no_duplicates(self):
+    def test_no_duplicates(self) -> None:
         """Region list should not contain duplicate entries."""
         config = _make_config(region_priority=["us", "wor", "eu"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
@@ -116,7 +118,7 @@ class TestGetPreferredRegions:
 
         assert len(regions) == len(set(regions))
 
-    def test_multi_region_rom_respects_user_priority(self):
+    def test_multi_region_rom_respects_user_priority(self) -> None:
         """For a multi-region ROM, the user's priority order wins among the
         regions the file is tagged as."""
         rom = MagicMock()
@@ -127,7 +129,7 @@ class TestGetPreferredRegions:
 
         assert regions.index("us") < regions.index("jp")
 
-    def test_multi_region_rom_untagged_priority_does_not_win(self):
+    def test_multi_region_rom_untagged_priority_does_not_win(self) -> None:
         """A region in SCAN_REGION_PRIORITY that the file is NOT tagged as
         should not outrank a region the file IS tagged as."""
         rom = MagicMock()
@@ -139,7 +141,7 @@ class TestGetPreferredRegions:
         assert regions.index("us") < regions.index("eu")
         assert regions.index("jp") < regions.index("eu")
 
-    def test_multi_region_rom_unprioritized_tags_preserve_order(self):
+    def test_multi_region_rom_unprioritized_tags_preserve_order(self) -> None:
         """Filename regions not in the priority list keep their filename order
         and follow the prioritized ones."""
         rom = MagicMock()
@@ -150,7 +152,7 @@ class TestGetPreferredRegions:
 
         assert regions.index("jp") < regions.index("br")
 
-    def test_prefer_config_mode_config_region_outranks_rom_tags(self):
+    def test_prefer_config_mode_config_region_outranks_rom_tags(self) -> None:
         """With region_mode=prefer_config, a configured region wins even when
         the file is not tagged with it."""
         rom = MagicMock()
@@ -161,7 +163,7 @@ class TestGetPreferredRegions:
 
         assert regions.index("fr") < regions.index("eu")
 
-    def test_prefer_config_mode_rom_tags_follow_config(self):
+    def test_prefer_config_mode_rom_tags_follow_config(self) -> None:
         """With region_mode=prefer_config, the rom's own tags still follow the
         configured regions as fallback."""
         rom = MagicMock()
@@ -173,7 +175,7 @@ class TestGetPreferredRegions:
         assert regions.index("fr") < regions.index("jp")
         assert regions.index("jp") < regions.index("us")
 
-    def test_default_mode_rom_tags_still_win(self):
+    def test_default_mode_rom_tags_still_win(self) -> None:
         """Default prefer_rom_tags mode keeps the current behavior."""
         rom = MagicMock()
         rom.regions = ["Europe"]
@@ -185,34 +187,34 @@ class TestGetPreferredRegions:
 
 
 class TestGetPreferredLanguages:
-    def test_returns_configured_order(self):
+    def test_returns_configured_order(self) -> None:
         config = _make_config(language_priority=["de", "es"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_preferred_languages() == ["de", "es"]
 
-    def test_does_not_append_french(self):
+    def test_does_not_append_french(self) -> None:
         """A configured language list is honored as-is, so descriptions are not
         silently served in a language the user did not ask for."""
         config = _make_config(language_priority=["de"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_preferred_languages() == ["de"]
 
-    def test_empty_falls_back_to_english(self):
+    def test_empty_falls_back_to_english(self) -> None:
         config = _make_config(language_priority=[])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_preferred_languages() == ["en"]
 
-    def test_drops_duplicates(self):
+    def test_drops_duplicates(self) -> None:
         config = _make_config(language_priority=["de", "en", "de"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_preferred_languages() == ["de", "en"]
 
-    def test_taxonomy_languages_append_fallbacks(self):
+    def test_taxonomy_languages_append_fallbacks(self) -> None:
         config = _make_config(language_priority=["de"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_taxonomy_languages() == ["de", "en", "fr"]
 
-    def test_taxonomy_languages_keep_user_order(self):
+    def test_taxonomy_languages_keep_user_order(self) -> None:
         config = _make_config(language_priority=["fr", "de"])
         with patch("handler.metadata.ss_handler.cm.get_config", return_value=config):
             assert get_taxonomy_languages() == ["fr", "de", "en"]
@@ -249,7 +251,7 @@ class TestExtractMediaFromSsGame:
             },
         )
 
-    def test_box2d_cus_region_fetched_without_user_config(self):
+    def test_box2d_cus_region_fetched_without_user_config(self) -> None:
         """box-2D with region='cus' must be fetched even when user has no explicit cus config."""
         config = _make_config(region_priority=[])
         rom = self._make_rom()
@@ -267,7 +269,7 @@ class TestExtractMediaFromSsGame:
         assert result["box2d_url"] is not None
         assert "box-2D(cus)" in result["box2d_url"]
 
-    def test_preferred_region_wins_over_cus(self):
+    def test_preferred_region_wins_over_cus(self) -> None:
         """A preferred region match should take priority over cus fallback."""
         config = _make_config(region_priority=["us"])
         rom = self._make_rom()
@@ -356,7 +358,7 @@ class TestExtractMediaFromSsGame:
             },
         )
 
-    def test_box2d_path_set_when_in_config(self):
+    def test_box2d_path_set_when_in_config(self) -> None:
         """When 'box2d' is in SCAN_MEDIA the box front is persisted locally, so it
         stays reachable when another provider wins the cover."""
         config = _make_config(scan_media=["box2d"])
@@ -376,7 +378,7 @@ class TestExtractMediaFromSsGame:
         assert "box-2D" in result["box2d_url"]
         assert result["box2d_path"] == "roms/1/100/box2d/box2d.png"
 
-    def test_box2d_path_not_set_when_absent_from_config(self):
+    def test_box2d_path_not_set_when_absent_from_config(self) -> None:
         """Without 'box2d' in SCAN_MEDIA the front URL is kept but not stored."""
         config = _make_config(scan_media=["box2d_back"])
         rom = self._make_rom()
@@ -394,7 +396,7 @@ class TestExtractMediaFromSsGame:
         assert result["box2d_url"] is not None
         assert result["box2d_path"] is None
 
-    def test_box2d_side_path_set_when_in_config(self):
+    def test_box2d_side_path_set_when_in_config(self) -> None:
         """When 'box2d_side' is in SCAN_MEDIA the spine is persisted locally."""
         config = _make_config(scan_media=["box2d", "box2d_back", "box2d_side"])
         rom = self._make_rom()
@@ -413,7 +415,7 @@ class TestExtractMediaFromSsGame:
         assert "box-2D-side" in result["box2d_side_url"]
         assert result["box2d_side_path"] == "roms/1/100/box2d_side/box2d_side.png"
 
-    def test_box2d_side_path_not_set_when_absent_from_config(self):
+    def test_box2d_side_path_not_set_when_absent_from_config(self) -> None:
         """Without 'box2d_side' in SCAN_MEDIA the spine URL is kept but not stored."""
         config = _make_config(scan_media=["box2d", "box2d_back"])
         rom = self._make_rom()
@@ -463,7 +465,7 @@ class TestExtractMediaFromSsGame:
             },
         )
 
-    def test_miximage_maps_to_mixrbv1(self):
+    def test_miximage_maps_to_mixrbv1(self) -> None:
         """When 'miximage' is in SCAN_MEDIA, only mixrbv1 is downloaded."""
         config = _make_config(scan_media=["miximage"])
         rom = self._make_rom()
@@ -485,7 +487,7 @@ class TestExtractMediaFromSsGame:
         assert "mixrbv2" in result["miximage_v2_url"]
         assert result["miximage_v2_path"] is None
 
-    def test_miximage_v2_maps_to_mixrbv2(self):
+    def test_miximage_v2_maps_to_mixrbv2(self) -> None:
         """When 'miximage_v2' is in SCAN_MEDIA, only mixrbv2 is downloaded."""
         config = _make_config(scan_media=["miximage_v2"])
         rom = self._make_rom()
@@ -507,7 +509,7 @@ class TestExtractMediaFromSsGame:
         assert "mixrbv1" in result["miximage_url"]
         assert result["miximage_path"] is None
 
-    def test_miximage_v2_not_downloaded_when_only_miximage_in_config(self):
+    def test_miximage_v2_not_downloaded_when_only_miximage_in_config(self) -> None:
         """When only 'miximage' is in SCAN_MEDIA, miximage_v2_path is not set."""
         config = _make_config(scan_media=["miximage"])
         rom = self._make_rom()
@@ -524,7 +526,7 @@ class TestExtractMediaFromSsGame:
 
         assert result["miximage_v2_path"] is None
 
-    def test_miximage_v1_not_downloaded_when_only_miximage_v2_in_config(self):
+    def test_miximage_v1_not_downloaded_when_only_miximage_v2_in_config(self) -> None:
         """When only 'miximage_v2' is in SCAN_MEDIA, miximage_path is not set."""
         config = _make_config(scan_media=["miximage_v2"])
         rom = self._make_rom()
@@ -541,7 +543,7 @@ class TestExtractMediaFromSsGame:
 
         assert result["miximage_path"] is None
 
-    def test_both_miximage_versions_downloaded_when_both_in_config(self):
+    def test_both_miximage_versions_downloaded_when_both_in_config(self) -> None:
         """When both 'miximage' and 'miximage_v2' are in SCAN_MEDIA, both are downloaded."""
         config = _make_config(scan_media=["miximage", "miximage_v2"])
         rom = self._make_rom()
@@ -603,7 +605,7 @@ class TestExtractMediaFromSsGame:
             self._disc("eu", "3"),
         ]
 
-    def test_every_disc_of_a_multi_disc_game_is_kept(self):
+    def test_every_disc_of_a_multi_disc_game_is_kept(self) -> None:
         result = self._extract(
             self._three_disc_medias(),
             _make_config(region_priority=["us"], scan_media=["physical"]),
@@ -628,7 +630,7 @@ class TestExtractMediaFromSsGame:
             },
         ]
 
-    def test_extra_discs_not_stored_when_physical_absent_from_config(self):
+    def test_extra_discs_not_stored_when_physical_absent_from_config(self) -> None:
         result = self._extract(
             self._three_disc_medias(), _make_config(scan_media=["box2d"])
         )
@@ -637,7 +639,7 @@ class TestExtractMediaFromSsGame:
         assert [d["disc"] for d in result["physical_extra_discs"]] == [2, 3]
         assert all(d["path"] is None for d in result["physical_extra_discs"])
 
-    def test_single_disc_game_has_no_extra_discs(self):
+    def test_single_disc_game_has_no_extra_discs(self) -> None:
         result = self._extract(
             [self._disc("jp"), self._disc("jp", "1")],
             _make_config(scan_media=["physical"]),
@@ -649,7 +651,7 @@ class TestExtractMediaFromSsGame:
         assert result["physical_disc"] == 1
         assert result["physical_extra_discs"] == []
 
-    def test_first_disc_with_art_leads_when_disc_one_has_none(self):
+    def test_first_disc_with_art_leads_when_disc_one_has_none(self) -> None:
         result = self._extract(
             [self._disc("us", "2"), self._disc("eu", "3")],
             _make_config(scan_media=["physical"]),
@@ -662,7 +664,7 @@ class TestExtractMediaFromSsGame:
         assert [d["disc"] for d in result["physical_extra_discs"]] == [3]
 
     @pytest.mark.parametrize("support", ["0", "-1", "two", ""])
-    def test_unreadable_disc_number_counts_as_the_first(self, support: str):
+    def test_unreadable_disc_number_counts_as_the_first(self, support: str) -> None:
         result = self._extract(
             [self._disc("jp", support), self._disc("us", "2")],
             _make_config(scan_media=["physical"]),
@@ -680,7 +682,7 @@ class TestExtractMetadataFromSsRom:
         rom.regions = regions
         return rom
 
-    def test_release_date_prefers_tagged_region(self):
+    def test_release_date_prefers_tagged_region(self) -> None:
         config = _make_config(region_priority=[])
         rom = self._make_rom(regions=["Japan", "USA"])
         game = cast(
@@ -700,7 +702,9 @@ class TestExtractMetadataFromSsRom:
 
         assert metadata["first_release_date"] == 593568000
 
-    def test_release_date_follows_the_configured_region_under_prefer_config(self):
+    def test_release_date_follows_the_configured_region_under_prefer_config(
+        self,
+    ) -> None:
         """The same ordering that picks the artwork and the title picks the
         date, so a game resolved as French is not dated by its US release."""
         config = _make_config(region_priority=["fr"], region_mode="prefer_config")
@@ -721,7 +725,7 @@ class TestExtractMetadataFromSsRom:
 
         assert metadata["first_release_date"] == 683424000
 
-    def test_release_date_keeps_the_rom_s_region_under_prefer_rom_tags(self):
+    def test_release_date_keeps_the_rom_s_region_under_prefer_rom_tags(self) -> None:
         config = _make_config(region_priority=["fr"])
         rom = self._make_rom(regions=["USA"])
         game = cast(
@@ -740,7 +744,7 @@ class TestExtractMetadataFromSsRom:
 
         assert metadata["first_release_date"] == 634780800
 
-    def test_franchises_fall_back_to_french(self):
+    def test_franchises_fall_back_to_french(self) -> None:
         """ScreenScraper's taxonomy is often French-only, so those fields still
         fall back even when the user asked for another language."""
         config = _make_config(language_priority=["de"])
@@ -759,7 +763,7 @@ class TestExtractMetadataFromSsRom:
         assert metadata["franchises"] == ["Mario"]
         assert metadata["game_modes"] == ["Solo"]
 
-    def test_taxonomy_prefers_configured_language(self):
+    def test_taxonomy_prefers_configured_language(self) -> None:
         config = _make_config(language_priority=["de"])
         game = cast(
             SSGame,
@@ -781,7 +785,7 @@ class TestExtractMetadataFromSsRom:
 
         assert metadata["franchises"] == ["Mario DE"]
 
-    def test_player_count_is_trimmed(self):
+    def test_player_count_is_trimmed(self) -> None:
         game = cast(SSGame, {"joueurs": {"text": " 1-4 "}, "medias": []})
 
         with patch(
@@ -813,7 +817,7 @@ class TestBuildSSGame:
             "format": "png",
         }
 
-    def test_title_screen_and_fanart_not_duplicated_into_screenshots(self):
+    def test_title_screen_and_fanart_not_duplicated_into_screenshots(self) -> None:
         """Media stored in dedicated folders must not also land in
         url_screenshots (issue #3911)."""
         config = _make_config(
@@ -847,7 +851,7 @@ class TestBuildSSGame:
         assert result["ss_metadata"]["title_screen_path"]
         assert result["ss_metadata"]["fanart_path"]
 
-    def test_summary_does_not_fall_back_to_unrequested_language(self):
+    def test_summary_does_not_fall_back_to_unrequested_language(self) -> None:
         """An untranslated synopsis is left empty rather than served in French."""
         config = _make_config(language_priority=["de"])
         game = cast(
@@ -865,7 +869,7 @@ class TestBuildSSGame:
         # Empty values are stripped from the returned dict.
         assert "summary" not in result
 
-    def test_prefer_config_picks_the_title_from_the_configured_region(self):
+    def test_prefer_config_picks_the_title_from_the_configured_region(self) -> None:
         """The mode used to reach the artwork only, so a European rom came back
         with French box art under an English title."""
         config = _make_config(region_priority=["fr", "eu"], region_mode="prefer_config")
@@ -886,7 +890,7 @@ class TestBuildSSGame:
 
         assert result["name"] == "007: Quitte ou Double"
 
-    def test_prefer_rom_tags_keeps_the_title_of_the_rom_s_own_region(self):
+    def test_prefer_rom_tags_keeps_the_title_of_the_rom_s_own_region(self) -> None:
         config = _make_config(region_priority=["fr", "eu"])
         game = cast(
             SSGame,
@@ -905,7 +909,7 @@ class TestBuildSSGame:
 
         assert result["name"] == "007 - Everything or Nothing"
 
-    def test_summary_uses_configured_language(self):
+    def test_summary_uses_configured_language(self) -> None:
         config = _make_config(language_priority=["de", "en"])
         game = cast(
             SSGame,
@@ -937,31 +941,31 @@ class TestIsNotgame:
             },
         )
 
-    def test_notgame_field_true(self):
+    def test_notgame_field_true(self) -> None:
         assert _is_notgame(self._game(notgame="true")) is True
 
-    def test_notgame_field_false_clean_name(self):
+    def test_notgame_field_false_clean_name(self) -> None:
         assert _is_notgame(self._game(notgame="false")) is False
 
-    def test_zzz_notgame_lowercase_name(self):
+    def test_zzz_notgame_lowercase_name(self) -> None:
         assert _is_notgame(self._game(names=["ZZZ(notgame)"])) is True
 
-    def test_zzz_notgame_long_form(self):
+    def test_zzz_notgame_long_form(self) -> None:
         assert (
             _is_notgame(self._game(names=["ZZZ(NOTGAME):Fichier Annexes - Non Jeux"]))
             is True
         )
 
-    def test_zzz_prefix_only_no_match(self):
+    def test_zzz_prefix_only_no_match(self) -> None:
         assert _is_notgame(self._game(names=["ZZZ Game Title"])) is False
 
-    def test_missing_notgame_field_clean_name(self):
+    def test_missing_notgame_field_clean_name(self) -> None:
         game = cast(SSGame, {"noms": [{"region": "ss", "text": "Normal Game"}]})
         assert _is_notgame(game) is False
 
 
 class TestExtractMediaSensitiveKeyStripping:
-    def test_media_url_credentials_stripped(self):
+    def test_media_url_credentials_stripped(self) -> None:
         config = _make_config()
         rom = MagicMock()
         rom.platform_id = 1
@@ -1006,7 +1010,7 @@ class TestExtractMediaSensitiveKeyStripping:
         assert query.get("devpassword") == ["devpass"]
         assert query.get("other") == ["keep"]
 
-    def test_clean_url_unchanged(self):
+    def test_clean_url_unchanged(self) -> None:
         config = _make_config()
         rom = MagicMock()
         rom.platform_id = 1
@@ -1045,7 +1049,7 @@ class TestExtractMediaSensitiveKeyStripping:
 class TestAddSsAuthToUrl:
     """Tests for add_ss_auth_to_url — re-attaches user creds at download time."""
 
-    def test_appends_credentials_when_configured(self):
+    def test_appends_credentials_when_configured(self) -> None:
         """With both user and password set, creds are appended to the URL."""
         url = "https://screenscraper.fr/img.png?systemeid=1&romnom=Game.zip"
         with (
@@ -1061,7 +1065,7 @@ class TestAddSsAuthToUrl:
         assert query.get("systemeid") == ["1"]
         assert query.get("romnom") == ["Game.zip"]
 
-    def test_no_op_when_user_missing(self):
+    def test_no_op_when_user_missing(self) -> None:
         """If SCREENSCRAPER_USER is unset, the URL is returned unchanged."""
         url = "https://screenscraper.fr/img.png?systemeid=1"
         with (
@@ -1072,7 +1076,7 @@ class TestAddSsAuthToUrl:
 
         assert result == url
 
-    def test_no_op_when_password_missing(self):
+    def test_no_op_when_password_missing(self) -> None:
         """If SCREENSCRAPER_PASSWORD is unset, the URL is returned unchanged."""
         url = "https://screenscraper.fr/img.png?systemeid=1"
         with (
@@ -1083,7 +1087,7 @@ class TestAddSsAuthToUrl:
 
         assert result == url
 
-    def test_does_not_duplicate_existing_credentials(self):
+    def test_does_not_duplicate_existing_credentials(self) -> None:
         """Pre-existing ssid/sspassword on the URL are replaced, not duplicated."""
         url = "https://screenscraper.fr/img.png?ssid=old&sspassword=oldpw&keep=1"
         with (
@@ -1098,7 +1102,7 @@ class TestAddSsAuthToUrl:
         assert query.get("sspassword") == ["newpw"]
         assert query.get("keep") == ["1"]
 
-    def test_handles_stripped_url_from_extract_media(self):
+    def test_handles_stripped_url_from_extract_media(self) -> None:
         """A URL that's already had ssid/sspassword stripped (the storage form)
         gets credentials re-attached cleanly, with dev creds and other params
         left intact."""
@@ -1119,7 +1123,7 @@ class TestAddSsAuthToUrl:
         assert query.get("devpassword") == ["devpw"]
         assert query.get("other") == ["keep"]
 
-    def test_rejects_lookalike_and_attacker_hosts(self):
+    def test_rejects_lookalike_and_attacker_hosts(self) -> None:
         """Credentials must only be injected when the hostname is exactly
         screenscraper.fr or a subdomain. A substring match would leak creds
         to attacker-controlled domains."""
@@ -1144,7 +1148,7 @@ class TestAddSsAuthToUrl:
                 assert "ssid" not in parse_qs(urlparse(result).query)
                 assert "sspassword" not in parse_qs(urlparse(result).query)
 
-    def test_accepts_screenscraper_subdomains(self):
+    def test_accepts_screenscraper_subdomains(self) -> None:
         """Subdomains of screenscraper.fr (e.g. api.screenscraper.fr) are
         treated as the same trust boundary and receive credentials."""
         urls = [
@@ -1163,7 +1167,7 @@ class TestAddSsAuthToUrl:
                 assert query.get("ssid") == ["user1"], f"Creds missing on {url!r}"
                 assert query.get("sspassword") == ["pw1"], f"Creds missing on {url!r}"
 
-    def test_strip_then_reauth_roundtrip(self):
+    def test_strip_then_reauth_roundtrip(self) -> None:
         """End-to-end: storing media strips user creds; download-time auth
         restores them without leaking creds into intermediate state."""
         config = _make_config()
@@ -1225,7 +1229,7 @@ class TestAddSsAuthToUrl:
 class TestGetPlatform:
     """Tests for SSHandler.get_platform — the slug → ScreenScraper system map."""
 
-    def test_unmapped_platform_returns_none_ss_id(self):
+    def test_unmapped_platform_returns_none_ss_id(self) -> None:
         """A slug with no ScreenScraper mapping yields ss_id=None (lookup skipped)."""
         handler = SSHandler()
         platform = handler.get_platform("not-a-real-platform")
@@ -1233,7 +1237,7 @@ class TestGetPlatform:
         assert platform["ss_id"] is None
         assert platform["slug"] == "not-a-real-platform"
 
-    def test_rpg_maker_maps_to_the_easyrpg_system(self):
+    def test_rpg_maker_maps_to_the_easyrpg_system(self) -> None:
         """ScreenScraper files RPG Maker games under its EasyRPG system."""
         handler = SSHandler()
         platform = handler.get_platform("rpg-maker")
@@ -1241,19 +1245,19 @@ class TestGetPlatform:
         assert platform["ss_id"] == 231
         assert platform["name"] == "EasyRPG"
 
-    def test_win9x_maps_to_the_generic_windows_system(self):
+    def test_win9x_maps_to_the_generic_windows_system(self) -> None:
         handler = SSHandler()
         platform = handler.get_platform("win9x")
 
         assert platform["ss_id"] == handler.get_platform("win")["ss_id"] == 138
         assert platform["name"] == "PC Win9X"
 
-    def test_alternative_names_come_from_the_platform_list(self):
+    def test_alternative_names_come_from_the_platform_list(self) -> None:
         entry = {**SCREENSAVER_PLATFORM_LIST[UPS.GENESIS], "alternative_names": ["MD"]}
         with patch.dict(SCREENSAVER_PLATFORM_LIST, {UPS.GENESIS: entry}):
             assert SSHandler().get_platform_alternative_names("genesis") == ["MD"]
 
-    def test_unmapped_platform_has_no_alternative_names(self):
+    def test_unmapped_platform_has_no_alternative_names(self) -> None:
         assert SSHandler().get_platform_alternative_names("not-a-real-platform") == []
 
 
@@ -1264,16 +1268,16 @@ class TestGetRomType:
         f.is_top_level = top_level
         return f
 
-    def test_iso_extension(self):
+    def test_iso_extension(self) -> None:
         assert _get_rom_type(self._file("iso")) == "iso"
 
-    def test_chd_extension(self):
+    def test_chd_extension(self) -> None:
         assert _get_rom_type(self._file("chd")) == "iso"
 
-    def test_rom_extension(self):
+    def test_rom_extension(self) -> None:
         assert _get_rom_type(self._file("nes")) == "rom"
 
-    def test_folder_based_rom(self):
+    def test_folder_based_rom(self) -> None:
         assert _get_rom_type(self._file("bin", top_level=False)) == "dossier"
 
 
@@ -1306,7 +1310,7 @@ class TestLookupRom:
         return f
 
     @pytest.mark.asyncio
-    async def test_no_hash_still_attempts_jeuinfos_by_filename(self):
+    async def test_no_hash_still_attempts_jeuinfos_by_filename(self) -> None:
         """A file with no hashes must still reach jeuInfos using the filename
         (romnom) + platform (systemeid), instead of bailing out and degrading to
         the weaker jeuRecherche name search."""
@@ -1314,7 +1318,7 @@ class TestLookupRom:
         mock_file = self._make_unhashed_file("Adventure Island II (USA).nes")
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1332,7 +1336,7 @@ class TestLookupRom:
         assert is_not_game is False
 
     @pytest.mark.asyncio
-    async def test_no_hash_match_builds_game(self):
+    async def test_no_hash_match_builds_game(self) -> None:
         """When jeuInfos matches an un-hashed file by filename, the game is built
         and returned (the romnom matcher bridges number-style differences such as
         'Adventure Island II' -> 'Adventure Island 2')."""
@@ -1364,7 +1368,7 @@ class TestLookupRom:
         assert is_not_game is False
 
     @pytest.mark.asyncio
-    async def test_a_filename_match_reports_no_regions(self):
+    async def test_a_filename_match_reports_no_regions(self) -> None:
         """A bare romnom match identifies a title, so it says nothing about the
         dump on disk and must not tag it."""
         config = _make_config(region_priority=["us"])
@@ -1401,7 +1405,7 @@ class TestLookupRom:
         assert "regions" not in result
 
     @pytest.mark.asyncio
-    async def test_a_hash_match_reports_the_dumps_tags(self):
+    async def test_a_hash_match_reports_the_dumps_tags(self) -> None:
         """A hash picks one entry out of `jeu.roms`, and that entry is the file."""
         config = _make_config(region_priority=["us"])
         game = {
@@ -1443,14 +1447,14 @@ class TestLookupRom:
         assert result["languages"] == ["Japanese"]
 
     @pytest.mark.asyncio
-    async def test_no_hash_no_filename_skips_lookup(self):
+    async def test_no_hash_no_filename_skips_lookup(self) -> None:
         """With neither a hash nor a filename there is nothing to match on, so the
         lookup is skipped without spending an API call."""
         handler = SSHandler()
         mock_file = self._make_unhashed_file(file_name="")
         called = False
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             nonlocal called
             called = True
 
@@ -1464,7 +1468,7 @@ class TestLookupRom:
         assert is_not_game is False
 
     @pytest.mark.asyncio
-    async def test_returns_notgame_flag_on_notgame_field(self):
+    async def test_returns_notgame_flag_on_notgame_field(self) -> None:
         notgame_response = {
             "id": "999",
             "notgame": "true",
@@ -1481,7 +1485,9 @@ class TestLookupRom:
         assert is_not_game is True
 
     @pytest.mark.asyncio
-    async def test_romnom_uses_archive_member_name_for_single_file_archive(self):
+    async def test_romnom_uses_archive_member_name_for_single_file_archive(
+        self,
+    ) -> None:
         handler = SSHandler()
         mock_file = self._make_mock_file()
         mock_file.file_name = "Mario.zip"
@@ -1496,7 +1502,7 @@ class TestLookupRom:
         ]
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1504,7 +1510,7 @@ class TestLookupRom:
         assert captured.get("rom_name") == "mario.n64"
 
     @pytest.mark.asyncio
-    async def test_romnom_uses_archive_filename_for_multi_file_archive(self):
+    async def test_romnom_uses_archive_filename_for_multi_file_archive(self) -> None:
         handler = SSHandler()
         mock_file = self._make_mock_file()
         mock_file.file_name = "Mario.zip"
@@ -1526,7 +1532,7 @@ class TestLookupRom:
         ]
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1534,7 +1540,7 @@ class TestLookupRom:
         assert captured.get("rom_name") == "Mario.zip"
 
     @pytest.mark.asyncio
-    async def test_multi_file_archive_keeps_sending_the_composite_hashes(self):
+    async def test_multi_file_archive_keeps_sending_the_composite_hashes(self) -> None:
         """Unlike Hasheous and Playmatch, ScreenScraper stays on the archive's
         own digests: jeuInfos falls back to romnom, so an arcade set still
         resolves by name, and moving to the member hash would shift match
@@ -1560,7 +1566,7 @@ class TestLookupRom:
         ]
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1571,14 +1577,14 @@ class TestLookupRom:
         assert captured.get("crc") == "12345678"
 
     @pytest.mark.asyncio
-    async def test_romnom_uses_archive_filename_when_no_archive_members(self):
+    async def test_romnom_uses_archive_filename_when_no_archive_members(self) -> None:
         handler = SSHandler()
         mock_file = self._make_mock_file()
         mock_file.file_name = "mario.n64"
         mock_file.archive_members = None
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1586,14 +1592,16 @@ class TestLookupRom:
         assert captured.get("rom_name") == "mario.n64"
 
     @pytest.mark.asyncio
-    async def test_romnom_uses_archive_filename_when_archive_members_empty(self):
+    async def test_romnom_uses_archive_filename_when_archive_members_empty(
+        self,
+    ) -> None:
         handler = SSHandler()
         mock_file = self._make_mock_file()
         mock_file.file_name = "Mario.zip"
         mock_file.archive_members = []
         captured = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> None:
             captured.update(kwargs)
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
@@ -1601,7 +1609,7 @@ class TestLookupRom:
         assert captured.get("rom_name") == "Mario.zip"
 
     @pytest.mark.asyncio
-    async def test_returns_notgame_flag_on_zzz_prefix(self):
+    async def test_returns_notgame_flag_on_zzz_prefix(self) -> None:
         notgame_response = {
             "id": "0",
             "notgame": "false",
@@ -1618,7 +1626,7 @@ class TestLookupRom:
         assert is_not_game is True
 
     @pytest.mark.asyncio
-    async def test_reports_a_short_circuit_on_daily_quota_exhausted(self):
+    async def test_reports_a_short_circuit_on_daily_quota_exhausted(self) -> None:
         """A breaker answered, so the caller has to hear that ScreenScraper did
         not: an empty match would read as a miss it never made."""
         handler = SSHandler()
@@ -1640,7 +1648,7 @@ class TestLookupRom:
         assert exc_info.value.fallback["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_reraises_non_quota_http_error(self):
+    async def test_reraises_non_quota_http_error(self) -> None:
         """A non-429 error is a real failure and must propagate."""
         handler = SSHandler()
         with (
@@ -1669,7 +1677,7 @@ class TestScreenScraperQuotaFallback:
     propagate."""
 
     @pytest.fixture(autouse=True)
-    def _credentials(self):
+    def _credentials(self) -> Iterator[None]:
         with (
             patch("handler.metadata.ss_handler.SCREENSCRAPER_USER", "user1"),
             patch("handler.metadata.ss_handler.SCREENSCRAPER_PASSWORD", "pw1"),
@@ -1693,7 +1701,7 @@ class TestScreenScraperQuotaFallback:
         )
 
     @pytest.mark.asyncio
-    async def test_get_rom_by_id_reports_a_short_circuit_on_daily_quota(self):
+    async def test_get_rom_by_id_reports_a_short_circuit_on_daily_quota(self) -> None:
         handler = SSHandler()
         mock_get_info = self._exhausted()
         with patch.object(handler.ss_service, "get_game_info", mock_get_info):
@@ -1703,14 +1711,14 @@ class TestScreenScraperQuotaFallback:
         assert exc_info.value.fallback["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_get_rom_by_id_reraises_non_quota_error(self):
+    async def test_get_rom_by_id_reraises_non_quota_error(self) -> None:
         handler = SSHandler()
         with patch.object(handler.ss_service, "get_game_info", self._unavailable()):
             with pytest.raises(HTTPException):
                 await handler.get_rom_by_id(MagicMock(), 1234)
 
     @pytest.mark.asyncio
-    async def test_get_rom_carries_its_name_only_fallback_on_daily_quota(self):
+    async def test_get_rom_carries_its_name_only_fallback_on_daily_quota(self) -> None:
         """The filename lookup derives a name locally, so the short circuit hands
         it back rather than dropping it."""
         handler = SSHandler()
@@ -1723,7 +1731,7 @@ class TestScreenScraperQuotaFallback:
         assert exc_info.value.fallback["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_matching_by_name_returns_empty_on_daily_quota(self):
+    async def test_matching_by_name_returns_empty_on_daily_quota(self) -> None:
         """A manual search wants whatever the other providers found, so an
         exhausted ScreenScraper contributes nothing rather than reporting."""
         handler = SSHandler()
@@ -1734,14 +1742,14 @@ class TestScreenScraperQuotaFallback:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_matching_by_name_reraises_non_quota_error(self):
+    async def test_matching_by_name_reraises_non_quota_error(self) -> None:
         handler = SSHandler()
         with patch.object(handler.ss_service, "search_games", self._unavailable()):
             with pytest.raises(HTTPException):
                 await handler.get_matched_roms_by_name(MagicMock(), "Sonic", 3)
 
     @pytest.mark.asyncio
-    async def test_matching_by_id_returns_no_match_on_daily_quota(self):
+    async def test_matching_by_id_returns_no_match_on_daily_quota(self) -> None:
         """A manual match wants the providers that can still answer, so this one
         contributes nothing rather than reporting a short circuit."""
         handler = SSHandler()
@@ -1767,7 +1775,9 @@ class TestScreenScraperCredentialFallback:
         return mock_file
 
     @pytest.mark.asyncio
-    async def test_lookup_rom_reports_a_short_circuit_on_rejected_credentials(self):
+    async def test_lookup_rom_reports_a_short_circuit_on_rejected_credentials(
+        self,
+    ) -> None:
         handler = SSHandler()
         rom = MagicMock(
             platform_slug="genesis", platform_id=1, id=1, fs_name="Sonic (USA).md"
@@ -1789,7 +1799,9 @@ class TestScreenScraperCredentialFallback:
         assert exc_info.value.fallback["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_get_rom_reports_a_short_circuit_on_rejected_credentials(self):
+    async def test_get_rom_reports_a_short_circuit_on_rejected_credentials(
+        self,
+    ) -> None:
         handler = SSHandler()
         rom = MagicMock(platform_slug="genesis", platform_id=1, id=1, regions=[])
         with (
@@ -1809,7 +1821,9 @@ class TestScreenScraperCredentialFallback:
         assert exc_info.value.fallback["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_get_rom_by_id_reports_a_short_circuit_on_rejected_credentials(self):
+    async def test_get_rom_by_id_reports_a_short_circuit_on_rejected_credentials(
+        self,
+    ) -> None:
         handler = SSHandler()
         with (
             patch("handler.metadata.ss_handler.SCREENSCRAPER_USER", "user1"),
@@ -1847,7 +1861,7 @@ class TestScreenScraperRateLimitPropagation:
         return mock_file
 
     @pytest.mark.asyncio
-    async def test_lookup_rom_propagates(self):
+    async def test_lookup_rom_propagates(self) -> None:
         handler = SSHandler()
         rom = MagicMock(
             platform_slug="genesis", platform_id=1, id=1, fs_name="Sonic (USA).md"
@@ -1865,7 +1879,7 @@ class TestScreenScraperRateLimitPropagation:
             await handler.lookup_rom(rom, 1, [self._make_file()])
 
     @pytest.mark.asyncio
-    async def test_get_rom_propagates(self):
+    async def test_get_rom_propagates(self) -> None:
         handler = SSHandler()
         rom = MagicMock(
             platform_slug="genesis",
@@ -1887,7 +1901,7 @@ class TestScreenScraperRateLimitPropagation:
             await handler.get_rom(rom, "Sonic (USA).md", platform_ss_id=1)
 
     @pytest.mark.asyncio
-    async def test_get_rom_by_id_propagates(self):
+    async def test_get_rom_by_id_propagates(self) -> None:
         handler = SSHandler()
         rom = MagicMock(platform_slug="genesis", fs_name="Sonic (USA).md")
         with (
@@ -1902,7 +1916,7 @@ class TestScreenScraperRateLimitPropagation:
         ):
             await handler.get_rom_by_id(rom, 1234)
 
-    def test_rate_limit_is_not_treated_as_daily_quota_exhaustion(self):
+    def test_rate_limit_is_not_treated_as_daily_quota_exhaustion(self) -> None:
         """Both are 429s, but only the daily one trips the breaker that skips
         ScreenScraper for the rest of the scan."""
         assert _is_daily_quota_error(ScreenScraperRateLimitError()) is False
@@ -1921,12 +1935,12 @@ class TestRateLimitedRomBookkeeping:
     """The scan reports the ROMs it had to skip, so each is recorded once."""
 
     @pytest.fixture(autouse=True)
-    def _reset_skips(self):
+    def _reset_skips(self) -> Iterator[None]:
         reset_rate_limited_roms()
         yield
         reset_rate_limited_roms()
 
-    def test_records_each_rom_once(self):
+    def test_records_each_rom_once(self) -> None:
         note_rate_limited_rom("Sonic (USA).md")
         note_rate_limited_rom("Sonic (USA).md")
         note_rate_limited_rom("Streets of Rage (USA).md")
@@ -1936,7 +1950,7 @@ class TestRateLimitedRomBookkeeping:
             "Streets of Rage (USA).md",
         ]
 
-    def test_reset_clears_the_record(self):
+    def test_reset_clears_the_record(self) -> None:
         note_rate_limited_rom("Sonic (USA).md")
         reset_rate_limited_roms()
 
@@ -1948,16 +1962,18 @@ class TestScanReporting:
     daily quota is left, and which ROMs it had to skip when refused."""
 
     @pytest.fixture(autouse=True)
-    def _reset_state(self):
+    def _reset_state(self) -> Iterator[None]:
         ss_handler._scan_state.reset()
         yield
         ss_handler._scan_state.reset()
 
     @pytest.fixture
-    def mock_log(self, mocker):
+    def mock_log(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(ss_handler, "log")
 
-    async def test_begin_scan_drops_the_previous_scan_state(self, mocker):
+    async def test_begin_scan_drops_the_previous_scan_state(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             ss_handler, "prime_account_limits", new=AsyncMock(return_value=None)
         )
@@ -1971,7 +1987,9 @@ class TestScanReporting:
         assert get_rate_limited_rom_names() == []
         assert get_exhausted_rom_paths() == []
 
-    async def test_begin_scan_primes_the_account_limits(self, mocker):
+    async def test_begin_scan_primes_the_account_limits(
+        self, mocker: MockerFixture
+    ) -> None:
         """Reading the limits up front means the first ROMs are already paced
         correctly, instead of running at the default until the first response."""
         prime = mocker.patch.object(
@@ -1983,7 +2001,9 @@ class TestScanReporting:
 
         prime.assert_awaited_once()
 
-    def test_does_not_repeat_an_unchanged_quota_line(self, mocker, mock_log):
+    def test_does_not_repeat_an_unchanged_quota_line(
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(
             ss_handler,
             "get_account_limits",
@@ -1997,7 +2017,9 @@ class TestScanReporting:
 
         assert mock_log.info.call_count == 1
 
-    def test_reports_the_quota_again_once_it_changes(self, mocker, mock_log):
+    def test_reports_the_quota_again_once_it_changes(
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(
             ss_handler,
             "get_account_limits",
@@ -2012,14 +2034,18 @@ class TestScanReporting:
 
         assert mock_log.info.call_count == 2
 
-    def test_stays_quiet_without_account_limits(self, mocker, mock_log):
+    def test_stays_quiet_without_account_limits(
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(ss_handler, "get_account_limits", return_value=None)
 
         ss_handler.log_quota()
 
         mock_log.info.assert_not_called()
 
-    def test_summary_reports_remaining_quota_and_skipped_roms(self, mocker, mock_log):
+    def test_summary_reports_remaining_quota_and_skipped_roms(
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(
             ss_handler,
             "get_account_limits",
@@ -2042,7 +2068,9 @@ class TestScanReporting:
         assert "Sonic (USA).md" in warnings
         assert "Streets of Rage (USA).md" in warnings
 
-    def test_summary_lists_roms_a_breaker_answered_for(self, mocker, mock_log):
+    def test_summary_lists_roms_a_breaker_answered_for(
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(ss_handler, "get_account_limits", return_value=None)
         note_exhausted_rom("genesis/roms/Streets of Rage (USA).md")
         note_exhausted_rom("genesis/roms/Sonic (USA).md")
@@ -2060,8 +2088,8 @@ class TestScanReporting:
         ]
 
     def test_summary_skips_the_rom_list_when_nothing_was_skipped(
-        self, mocker, mock_log
-    ):
+        self, mocker: MockerFixture, mock_log: MockType
+    ) -> None:
         mocker.patch.object(
             ss_handler,
             "get_account_limits",
@@ -2097,13 +2125,13 @@ class TestSearchTermEncoding:
         ],
     )
     async def test_search_rom_passes_unencoded_term_to_service(
-        self, search_term, literal, double_encoded
-    ):
+        self, search_term: str, literal: str, double_encoded: str
+    ) -> None:
         """``_search_rom`` hands the service a term that is not pre-encoded."""
         handler = SSHandler()
         captured: dict[str, Any] = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> list[Any]:
             captured.update(kwargs)
             return []
 
@@ -2115,12 +2143,12 @@ class TestSearchTermEncoding:
         assert double_encoded not in term
 
     @pytest.mark.asyncio
-    async def test_search_rom_still_transliterates_unicode(self):
+    async def test_search_rom_still_transliterates_unicode(self) -> None:
         """Unidecode is still applied so accented titles match ScreenScraper."""
         handler = SSHandler()
         captured: dict[str, Any] = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> list[Any]:
             captured.update(kwargs)
             return []
 
@@ -2130,12 +2158,12 @@ class TestSearchTermEncoding:
         assert captured["term"] == "Pokemon Snap"
 
     @pytest.mark.asyncio
-    async def test_get_matched_roms_by_name_passes_unencoded_term(self):
+    async def test_get_matched_roms_by_name_passes_unencoded_term(self) -> None:
         """``get_matched_roms_by_name`` also avoids pre-encoding the term."""
         handler = SSHandler()
         captured: dict[str, Any] = {}
 
-        async def capture(**kwargs):
+        async def capture(**kwargs: Any) -> list[Any]:
             captured.update(kwargs)
             return []
 
@@ -2151,13 +2179,15 @@ class TestSearchTermEncoding:
         assert "%26" not in term
 
     @pytest.mark.asyncio
-    async def test_search_rom_url_single_encodes_plus(self):
+    async def test_search_rom_url_single_encodes_plus(self) -> None:
         """End-to-end through the real service: a ``+`` is encoded exactly once
         in the request URL (``%2B``), never doubly (``%252B``)."""
         handler = SSHandler()
         captured: dict[str, Any] = {}
 
-        async def capture_request(url, *args, **kwargs):
+        async def capture_request(
+            url: str, *args: Any, **kwargs: Any
+        ) -> dict[str, Any]:
             captured["url"] = url
             return {"response": {"jeux": []}}
 
@@ -2173,7 +2203,7 @@ class TestSonySerialFilenames:
     """Tests for Sony serial resolution in get_rom."""
 
     @pytest.mark.asyncio
-    async def test_serial_at_filename_start_resolves_title(self):
+    async def test_serial_at_filename_start_resolves_title(self) -> None:
         """A serial in the first two characters of the filename must still hit
         the serial index. Regression: re.IGNORECASE was passed as the ``pos``
         argument of ``Pattern.search()``, skipping the first two characters,
@@ -2199,7 +2229,7 @@ class TestSonySerialFilenames:
         assert result["ss_id"] is None
 
     @pytest.mark.asyncio
-    async def test_switch_titledb_fallback_does_not_set_icon_as_manual(self):
+    async def test_switch_titledb_fallback_does_not_set_icon_as_manual(self) -> None:
         """The Switch TitleDB index has no manual, so the fallback must not
         reuse the icon URL as ``url_manual``. Doing so made RomM try to fetch
         an icon as a game manual on every scan of such a ROM."""
@@ -2245,7 +2275,7 @@ class TestDevCredentials:
     )
     def test_reports_whether_both_credentials_are_present(
         self, dev_id: str | None, dev_password: str | None, expected: bool
-    ):
+    ) -> None:
         with (
             patch("handler.metadata.ss_handler.SCREENSCRAPER_DEV_ID", dev_id),
             patch(
@@ -2285,7 +2315,7 @@ class TestExtractFromSSDump:
         # `romid` names a dump that is not ours, which is why hashes decide.
         return cast(SSGame, {"id": "1245", "romid": "999999", "roms": self.ROMS})
 
-    def test_the_dump_is_found_by_md5_whatever_romid_says(self):
+    def test_the_dump_is_found_by_md5_whatever_romid_says(self) -> None:
         dump = find_ss_dump(
             self._game(),
             LookupHashes(crc=None, md5="811b027eaf99c2def7b933c5208636de", sha1=None),
@@ -2294,7 +2324,7 @@ class TestExtractFromSSDump:
         assert dump is not None
         assert dump["id"] == "154585"
 
-    def test_the_dump_is_found_by_sha1(self):
+    def test_the_dump_is_found_by_sha1(self) -> None:
         dump = find_ss_dump(
             self._game(),
             LookupHashes(
@@ -2305,36 +2335,36 @@ class TestExtractFromSSDump:
         assert dump is not None
         assert dump["id"] == "4219"
 
-    def test_a_hash_no_dump_carries_matches_nothing(self):
+    def test_a_hash_no_dump_carries_matches_nothing(self) -> None:
         assert (
             find_ss_dump(self._game(), LookupHashes(crc=None, md5="0" * 32, sha1=None))
             is None
         )
 
-    def test_no_hashes_match_nothing(self):
+    def test_no_hashes_match_nothing(self) -> None:
         assert (
             find_ss_dump(self._game(), LookupHashes(crc=None, md5=None, sha1=None))
             is None
         )
 
-    def test_regions_come_from_the_dump(self):
+    def test_regions_come_from_the_dump(self) -> None:
         dump = cast(SSGameRom, self.ROMS[1])
 
         # "ss" is a ScreenScraper bucket rather than a place.
         assert extract_regions_from_ss_dump(dump) == ["USA", "Japan"]
 
-    def test_languages_come_from_the_dump(self):
+    def test_languages_come_from_the_dump(self) -> None:
         assert extract_languages_from_ss_dump(cast(SSGameRom, self.ROMS[1])) == [
             "French"
         ]
 
-    def test_a_translated_dump_is_tagged(self):
+    def test_a_translated_dump_is_tagged(self) -> None:
         """ScreenScraper sends the flag as a string, not an int."""
         assert extract_tags_from_ss_dump(SSGameRom(trad="1")) == ["Translation"]
         assert extract_tags_from_ss_dump(SSGameRom(trad=1)) == ["Translation"]
 
     @pytest.mark.parametrize("trad", ["0", 0, ""])
-    def test_an_untranslated_dump_is_not_tagged(self, trad: int | str):
+    def test_an_untranslated_dump_is_not_tagged(self, trad: int | str) -> None:
         assert extract_tags_from_ss_dump(SSGameRom(trad=trad)) == []
 
     @pytest.mark.parametrize(
@@ -2347,19 +2377,19 @@ class TestExtractFromSSDump:
     )
     def test_the_other_flags_spell_their_tag_the_way_a_filename_does(
         self, dump: SSGameRom, tag: str
-    ):
+    ) -> None:
         assert extract_tags_from_ss_dump(dump) == [tag]
 
-    def test_a_dump_raising_several_flags_carries_each_tag(self):
+    def test_a_dump_raising_several_flags_carries_each_tag(self) -> None:
         dump = SSGameRom(trad="1", hack="1", beta="1")
 
         assert extract_tags_from_ss_dump(dump) == ["Translation", "Hack", "Beta"]
 
-    def test_unl_is_not_a_tag(self):
+    def test_unl_is_not_a_tag(self) -> None:
         """No filename tag answers to it, so reading it would split the facet."""
         assert extract_tags_from_ss_dump(SSGameRom(unl="1")) == []
 
-    async def test_a_hash_match_carries_the_dump_tags(self):
+    async def test_a_hash_match_carries_the_dump_tags(self) -> None:
         """The primary path: lookup_rom answers a hash, so its dump is ours."""
         handler = SSHandler()
         rom_file = MagicMock(
@@ -2391,14 +2421,14 @@ class TestExtractFromSSDump:
         assert result.get("tags") == ["Translation"]
         assert result.get("languages") == ["French"]
 
-    def test_a_dump_without_tags_reports_nothing(self):
+    def test_a_dump_without_tags_reports_nothing(self) -> None:
         dump = cast(SSGameRom, {"id": 1})
 
         assert extract_regions_from_ss_dump(dump) == []
         assert extract_languages_from_ss_dump(dump) == []
         assert extract_tags_from_ss_dump(dump) == []
 
-    async def test_a_refetch_by_id_keeps_our_dump_when_given_the_files(self):
+    async def test_a_refetch_by_id_keeps_our_dump_when_given_the_files(self) -> None:
         """An UPDATE scan refetches by id, so the dump has to survive that path."""
         handler = SSHandler()
         rom = MagicMock(platform_slug="nes")
@@ -2433,7 +2463,7 @@ class TestExtractFromSSDump:
         # about which dump is on disk.
         assert "tags" not in without_files
 
-    def test_a_game_with_no_dumps_matches_nothing(self):
+    def test_a_game_with_no_dumps_matches_nothing(self) -> None:
         game = cast(SSGame, {"id": 1})
 
         assert (

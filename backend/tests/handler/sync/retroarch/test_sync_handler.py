@@ -33,7 +33,7 @@ def _clear_cache() -> Iterator[None]:
 
 
 class TestCachedMd5s:
-    async def test_misses_are_written_back_with_the_ttl(self):
+    async def test_misses_are_written_back_with_the_ttl(self) -> None:
         await cached_hashes([("miss", mock.AsyncMock(return_value="fresh-md5"))])
 
         # The test fake stores bytes, where production decodes to str.
@@ -41,7 +41,7 @@ class TestCachedMd5s:
         ttl = await async_cache.ttl("miss")
         assert 0 < ttl <= HASH_CACHE_TTL_SECONDS
 
-    async def test_mixes_hits_and_misses_in_order(self):
+    async def test_mixes_hits_and_misses_in_order(self) -> None:
         await async_cache.set("b", "cached-b")
         jobs = [
             ("a", mock.AsyncMock(return_value="fresh-a")),
@@ -52,12 +52,12 @@ class TestCachedMd5s:
         assert await cached_hashes(jobs) == ["fresh-a", "cached-b", None]
         jobs[1][1].assert_not_awaited()
 
-    async def test_unreadable_files_are_not_cached(self):
+    async def test_unreadable_files_are_not_cached(self) -> None:
         await cached_hashes([("gone", mock.AsyncMock(return_value=None))])
 
         assert await async_cache.exists("gone") == 0
 
-    async def test_reads_the_cache_in_one_round_trip(self):
+    async def test_reads_the_cache_in_one_round_trip(self) -> None:
         jobs = [(f"key{i}", mock.AsyncMock(return_value=f"md5-{i}")) for i in range(5)]
         with mock.patch.object(async_cache, "mget", wraps=async_cache.mget) as mget:
             await cached_hashes(jobs)
@@ -68,7 +68,7 @@ class TestCachedMd5s:
 class TestMarkMissing:
     async def test_flagging_a_vanished_file_keeps_updated_at(
         self, save: Save, state: State
-    ):
+    ) -> None:
         """Device sync and the newest-save pick read updated_at as a write."""
         stamp = datetime(2026, 1, 1)
         db_save_handler.update_save(save.id, {"updated_at": stamp})
@@ -99,21 +99,23 @@ class TestManifestQueriesOffEventLoop:
         with mock.patch.object(db_save_handler, "get_saves", recording_get_saves):
             yield threads
 
-    async def test_build_manifest(self, admin_user: User, query_threads: list[int]):
+    async def test_build_manifest(
+        self, admin_user: User, query_threads: list[int]
+    ) -> None:
         await build_manifest(admin_user, lambda _rom: True)
 
         assert query_threads and threading.get_ident() not in query_threads
 
     async def test_list_manifest_paths(
         self, admin_user: User, query_threads: list[int]
-    ):
+    ) -> None:
         await list_manifest_paths(admin_user, lambda _rom: True, "saves")
 
         assert query_threads and threading.get_ident() not in query_threads
 
 
 class TestBlobStorageLocation:
-    def test_blobs_live_in_the_users_assets_folder(self, admin_user: User):
+    def test_blobs_live_in_the_users_assets_folder(self, admin_user: User) -> None:
         # The assets root is a documented volume; anything outside it is lost on container recreate.
         assert FSRetroArchSyncHandler().base_path == fs_asset_handler.base_path
         assert user_blob_path(admin_user, "config/retroarch.cfg") == (
@@ -131,7 +133,7 @@ def blob_handler(tmp_path: Path) -> FSRetroArchSyncHandler:
 class TestListBlobFiles:
     async def test_lists_nested_files_with_their_stats(
         self, blob_handler: FSRetroArchSyncHandler, tmp_path: Path
-    ):
+    ) -> None:
         (tmp_path / "config" / "cores" / "Snes9x").mkdir(parents=True)
         (tmp_path / "config" / "retroarch.cfg").write_bytes(b"cfg")
         nested = tmp_path / "config" / "cores" / "Snes9x" / "Snes9x.opt"
@@ -150,7 +152,7 @@ class TestListBlobFiles:
 
     async def test_does_not_descend_into_symlinked_directories(
         self, blob_handler: FSRetroArchSyncHandler, tmp_path: Path
-    ):
+    ) -> None:
         outside = tmp_path / "outside"
         outside.mkdir()
         (outside / "secret").write_bytes(b"secret")
@@ -161,16 +163,18 @@ class TestListBlobFiles:
 
     async def test_skips_interrupted_write_temp_files(
         self, blob_handler: FSRetroArchSyncHandler, tmp_path: Path
-    ):
+    ) -> None:
         (tmp_path / "config").mkdir()
         (tmp_path / "config" / f"{TEMP_FILE_PREFIX}ab12").write_bytes(b"partial")
 
         assert await blob_handler.list_blob_files("config") == []
 
-    async def test_missing_prefix_is_empty(self, blob_handler: FSRetroArchSyncHandler):
+    async def test_missing_prefix_is_empty(
+        self, blob_handler: FSRetroArchSyncHandler
+    ) -> None:
         assert await blob_handler.list_blob_files("config") == []
 
     async def test_traversing_prefix_is_empty(
         self, blob_handler: FSRetroArchSyncHandler
-    ):
+    ) -> None:
         assert await blob_handler.list_blob_files("../config") == []

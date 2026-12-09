@@ -31,7 +31,7 @@ from models.rom import Rom
 FACET_FILTERS = [{spec.name: ["any-value"]} for spec in ROM_FILTER_SPECS]
 
 
-def _make_rom(platform: Platform, fs_name: str, **fields) -> Rom:
+def _make_rom(platform: Platform, fs_name: str, **fields: Any) -> Rom:
     rom = make_rom(platform, fs_name)
     return db_rom_handler.update_rom(rom.id, fields)
 
@@ -51,7 +51,9 @@ def _cartesian_warnings(statement) -> list[str]:
 
 class TestGroupedMetadataFilterJoin:
     @pytest.mark.parametrize("filters", FACET_FILTERS, ids=lambda f: next(iter(f)))
-    def test_grouped_query_joins_what_it_filters_on(self, filters: dict[str, Any]):
+    def test_grouped_query_joins_what_it_filters_on(
+        self, filters: dict[str, Any]
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query()
         grouped = db_rom_handler.filter_roms(
             query=query,
@@ -60,7 +62,9 @@ class TestGroupedMetadataFilterJoin:
 
         assert not _cartesian_warnings(grouped)
 
-    def test_group_keeps_the_version_that_matches_the_filter(self, platform: Platform):
+    def test_group_keeps_the_version_that_matches_the_filter(
+        self, platform: Platform
+    ) -> None:
         # `fs_name_no_ext` breaks ties in the window, so the version that misses
         # the filter is the one the window would rank first.
         _make_rom(
@@ -83,7 +87,9 @@ class TestGroupedMetadataFilterJoin:
 
 class TestFacetJoinShape:
     @pytest.mark.parametrize("spec", ROM_FILTER_SPECS, ids=lambda s: s.name)
-    def test_every_registered_filter_joins_the_mirror_once(self, spec: RomFilterSpec):
+    def test_every_registered_filter_joins_the_mirror_once(
+        self, spec: RomFilterSpec
+    ) -> None:
         """`RomFilterSpec.column` being None means many columns, not none:
         `metadata_providers` matches id columns on the mirror too."""
         selection: dict[str, Any] = {spec.name: ["any-value"]}
@@ -95,7 +101,7 @@ class TestFacetJoinShape:
         assert str(filtered).count("JOIN roms_facets") == 1
         assert not _cartesian_warnings(filtered)
 
-    def test_no_filter_selected_does_not_join_the_mirror(self):
+    def test_no_filter_selected_does_not_join_the_mirror(self) -> None:
         query, _ = db_rom_handler.get_roms_query()
         filtered = db_rom_handler.filter_roms(query=query, filters=RomFilterParams())
 

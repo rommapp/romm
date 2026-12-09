@@ -17,7 +17,9 @@ from utils.context import ctx_httpx_client
 
 
 @patch("handler.metadata.playmatch_handler.ctx_httpx_client")
-async def test_heartbeat_accepts_plain_text_health_response(mock_ctx_httpx_client):
+async def test_heartbeat_accepts_plain_text_health_response(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     # /health returns a 200 with the plain-text body "Healthy", not JSON.
     handler = PlaymatchHandler()
     mock_client = AsyncMock()
@@ -47,7 +49,9 @@ async def test_heartbeat_accepts_plain_text_health_response(mock_ctx_httpx_clien
 
 
 @patch("handler.metadata.playmatch_handler.ctx_httpx_client")
-async def test_heartbeat_returns_false_on_http_error(mock_ctx_httpx_client):
+async def test_heartbeat_returns_false_on_http_error(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = PlaymatchHandler()
     mock_client = AsyncMock()
     mock_response = MagicMock()
@@ -67,13 +71,13 @@ async def test_heartbeat_returns_false_on_http_error(mock_ctx_httpx_client):
         assert await handler.heartbeat() is False
 
 
-async def test_heartbeat_returns_false_when_disabled():
+async def test_heartbeat_returns_false_when_disabled() -> None:
     handler = PlaymatchHandler()
     with patch.object(handler, "is_enabled", return_value=False):
         assert await handler.heartbeat() is False
 
 
-def _rom_file(*, is_top_level: bool = True, **kwargs) -> RomFile:
+def _rom_file(*, is_top_level: bool = True, **kwargs: Any) -> RomFile:
     """Build a RomFile whose `is_top_level` cached_property is pre-seeded, so it
     reaches lookup_rom's filtering without a persisted rom."""
     file = RomFile(file_path="psx/Game", **kwargs)
@@ -82,7 +86,7 @@ def _rom_file(*, is_top_level: bool = True, **kwargs) -> RomFile:
 
 
 async def _captured_lookup_payload(
-    handler: PlaymatchHandler, files
+    handler: PlaymatchHandler, files: list[RomFile]
 ) -> dict[str, Any] | None:
     with (
         patch.object(handler, "is_enabled", return_value=True),
@@ -96,7 +100,7 @@ async def _captured_lookup_payload(
     return cast(dict[str, Any] | None, mock_request.await_args_list[-1].args[1])
 
 
-async def test_lookup_rom_identifies_an_archive_by_its_largest_member():
+async def test_lookup_rom_identifies_an_archive_by_its_largest_member() -> None:
     """Playmatch indexes a multi-file archive by the ROM inside it, so the
     archive's composite hash must not be what we ask about. The file name and
     size stay those of the archive on disk."""
@@ -151,7 +155,7 @@ def _multi_disc_files(disc_two_size: int = 200) -> list[RomFile]:
     ]
 
 
-async def test_lookup_rom_asks_about_a_disc_not_the_playlist():
+async def test_lookup_rom_asks_about_a_disc_not_the_playlist() -> None:
     """The playlist has no game data in it, so identifying a multi-disc ROM by
     it can only ever miss."""
     payload = await _captured_lookup_payload(PlaymatchHandler(), _multi_disc_files())
@@ -165,7 +169,7 @@ async def test_lookup_rom_asks_about_a_disc_not_the_playlist():
     }
 
 
-async def test_lookup_rom_payload_does_not_depend_on_file_order():
+async def test_lookup_rom_payload_does_not_depend_on_file_order() -> None:
     """The scanner walks the filesystem unsorted and the files relationship has
     no order_by, so anything that leans on list order asks about a different
     file on a different machine."""
@@ -183,7 +187,7 @@ async def test_lookup_rom_payload_does_not_depend_on_file_order():
     assert payloads[0]["fileName"] == "disc1.chd"
 
 
-async def test_lookup_rom_ignores_files_nested_inside_the_rom():
+async def test_lookup_rom_ignores_files_nested_inside_the_rom() -> None:
     """Hasheous and ScreenScraper both filter on is_top_level; a bundled extra
     or translation patch is not what the ROM should be identified by."""
     files = [
@@ -202,7 +206,7 @@ async def test_lookup_rom_ignores_files_nested_inside_the_rom():
     assert payload["fileName"] == "game.iso"
 
 
-async def test_lookup_rom_skips_the_request_when_no_file_qualifies():
+async def test_lookup_rom_skips_the_request_when_no_file_qualifies() -> None:
     """No eligible file must not blow up on an empty max()."""
     files = [
         _rom_file(file_name="empty.iso", file_size_bytes=0, md5_hash="emptymd5"),
@@ -225,7 +229,7 @@ def _unhashed_file(rom: Rom, file_path: str, file_name: str) -> RomFile:
     return file
 
 
-async def test_lookup_rom_skips_an_unhashed_folder_member():
+async def test_lookup_rom_skips_an_unhashed_folder_member() -> None:
     """Wii U content files share generic names across titles, so asking by name
     and size alone matches every title to the same unrelated game."""
     rom = Rom(fs_path="wiiu", fs_name="Adventure Island [0005000010134100]")
@@ -234,7 +238,7 @@ async def test_lookup_rom_skips_an_unhashed_folder_member():
     assert await _captured_lookup_payload(PlaymatchHandler(), [member]) is None
 
 
-async def test_lookup_rom_asks_about_an_unhashed_single_file_by_name():
+async def test_lookup_rom_asks_about_an_unhashed_single_file_by_name() -> None:
     rom = Rom(fs_path="switch", fs_name="Game [0100000000010000].nsp")
     single = _unhashed_file(rom, "switch", rom.fs_name)
 
@@ -266,7 +270,7 @@ async def _captured_suggestion_payload(rom: Rom) -> dict[str, Any] | None:
     return cast(dict[str, Any] | None, mock_client.post.await_args.kwargs["json"])
 
 
-async def test_suggestion_contributes_the_selected_files_hashes():
+async def test_suggestion_contributes_the_selected_files_hashes() -> None:
     """A suggestion writes a hash-to-game mapping into a public index, so it
     must carry the same digests a lookup would be answered by."""
     rom = Rom(igdb_id=1234)
@@ -291,7 +295,7 @@ async def test_suggestion_contributes_the_selected_files_hashes():
     }
 
 
-async def test_suggestion_is_skipped_when_no_file_qualifies():
+async def test_suggestion_is_skipped_when_no_file_qualifies() -> None:
     """Falling back to the ROM-level hash would contribute a composite spanning
     every file, which is not a digest of anything Playmatch indexes."""
     rom = Rom(igdb_id=1234, fs_name="game.zip", fs_size_bytes=100)
@@ -345,7 +349,7 @@ def _json(status_code: int, body: object) -> httpx2.Response:
 class TestRequest:
     async def test_drops_empty_parameters_and_sends_a_romm_user_agent(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [_json(200, {"gameMatchType": "MD5"})]
 
@@ -360,7 +364,7 @@ class TestRequest:
 
     async def test_a_rate_limited_request_backs_off_and_retries(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [_json(429, {}), _json(200, {"ok": True})]
 
@@ -390,7 +394,7 @@ class TestRequest:
         self,
         playmatch: tuple[PlaymatchHandler, PlaymatchStub],
         replies: list[httpx2.Response | Exception],
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = list(replies)
 
@@ -409,7 +413,7 @@ class TestRequest:
         playmatch: tuple[PlaymatchHandler, PlaymatchStub],
         reply: httpx2.Response,
         lenient: MagicMock,
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [reply]
 
@@ -427,7 +431,7 @@ def _game_file() -> RomFile:
 class TestLookupRom:
     async def test_maps_each_provider_the_scan_uses(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [
             _match(
@@ -490,7 +494,7 @@ class TestLookupRom:
     )
     async def test_an_empty_or_failed_lookup_is_no_match(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub], reply: httpx2.Response
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [reply]
 
@@ -502,7 +506,7 @@ class TestLookupRom:
         self,
         playmatch: tuple[PlaymatchHandler, PlaymatchStub],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         handler, stub = playmatch
         monkeypatch.setattr(playmatch_handler, "PLAYMATCH_API_ENABLED", False)
 
@@ -520,7 +524,7 @@ class TestSuggestion:
 
     async def test_posts_every_tracked_provider_id(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [_json(201, {})]
 
@@ -539,7 +543,7 @@ class TestSuggestion:
 
     async def test_a_rom_without_ids_posts_nothing(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
 
         await handler.submit_manual_match_suggestion(self._rom())
@@ -550,7 +554,7 @@ class TestSuggestion:
         self,
         playmatch: tuple[PlaymatchHandler, PlaymatchStub],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         handler, stub = playmatch
         monkeypatch.setattr(playmatch_handler, "PLAYMATCH_API_ENABLED", False)
 
@@ -560,7 +564,7 @@ class TestSuggestion:
 
     async def test_a_failed_post_is_ignored(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
-    ):
+    ) -> None:
         handler, stub = playmatch
         stub.replies = [_json(500, {})]
 
@@ -577,5 +581,7 @@ class TestSuggestion:
         ({"name", "summary"}, False),
     ],
 )
-def test_a_form_with_a_provider_id_is_a_manual_match(fields: set[str], manual: bool):
+def test_a_form_with_a_provider_id_is_a_manual_match(
+    fields: set[str], manual: bool
+) -> None:
     assert PlaymatchHandler.is_manual_match(fields) is manual

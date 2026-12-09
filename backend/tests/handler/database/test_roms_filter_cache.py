@@ -14,7 +14,7 @@ These tests pin down that machinery:
 """
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 
 import pytest
@@ -58,7 +58,7 @@ def _gallery_letters(cache_key: str) -> list[tuple[str, int]]:
 
 
 @pytest.fixture(autouse=True)
-def _flush_cache():
+def _flush_cache() -> Iterator[None]:
     """Start every test from an empty cache (version resets to "0").
 
     The autouse `clear_database` fixture bumps the version key on its way in;
@@ -96,7 +96,7 @@ def rom_with_metadata(rom: Rom) -> Rom:
 
 
 class TestStoreVersionedCache:
-    def test_stores_value_and_registers_key_in_version_set(self):
+    def test_stores_value_and_registers_key_in_version_set(self) -> None:
         version = _filter_values_cache_version()
         assert version == "0"
 
@@ -117,7 +117,7 @@ class TestStoreVersionedCache:
         )
         assert redis_key in members
 
-    def test_skips_write_when_version_advanced_mid_flight(self):
+    def test_skips_write_when_version_advanced_mid_flight(self) -> None:
         """If the version moved on while we were computing, don't write back.
 
         This guards the race where an invalidation lands between reading the
@@ -137,7 +137,7 @@ class TestStoreVersionedCache:
 
 
 class TestCacheHitMatchesMiss:
-    def test_with_filter_values_hit_matches_miss(self, rom_with_metadata: Rom):
+    def test_with_filter_values_hit_matches_miss(self, rom_with_metadata: Rom) -> None:
         query = select(Rom)
         cache_key = "all:test-filters"
 
@@ -160,7 +160,7 @@ class TestCacheHitMatchesMiss:
 
     def test_with_filter_values_without_cache_key_does_not_cache(
         self, rom_with_metadata: Rom
-    ):
+    ) -> None:
         query = select(Rom)
         result = db_rom_handler.with_filter_values(query=query)
 
@@ -168,7 +168,7 @@ class TestCacheHitMatchesMiss:
         assert sync_cache.keys("filter_values:*") == []
         assert result["genres"] == ["RPG"]
 
-    def test_gallery_letters_hit_matches_miss(self, rom: Rom):
+    def test_gallery_letters_hit_matches_miss(self, rom: Rom) -> None:
         cache_key = "all:test-charindex"
 
         miss = _gallery_letters(cache_key)
@@ -199,7 +199,7 @@ class TestCacheHitMatchesMiss:
         # Same consumed shape as the miss (the endpoint folds this into a dict).
         assert dict(hit) == dict(miss) == {"t": 0}
 
-    def test_get_rom_id_index_hit_matches_miss(self, rom: Rom):
+    def test_get_rom_id_index_hit_matches_miss(self, rom: Rom) -> None:
         query = select(Rom)
         cache_key = "all:test-idindex"
 
@@ -228,7 +228,7 @@ class TestCacheHitMatchesMiss:
         hit = db_rom_handler.get_rom_id_index(query=query, cache_key=cache_key)
         assert hit == miss == [rom.id]
 
-    def test_cached_rom_id_page_reads_a_window_without_writing(self, rom: Rom):
+    def test_cached_rom_id_page_reads_a_window_without_writing(self, rom: Rom) -> None:
         cache_key = "all:test-idpage"
 
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 0, 10) is None
@@ -242,7 +242,7 @@ class TestCacheHitMatchesMiss:
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 1, 2) == ([4, 3], 4)
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 9, 2) == ([], 4)
 
-    def test_an_empty_id_index_is_not_cached(self):
+    def test_an_empty_id_index_is_not_cached(self) -> None:
         cache_key = "all:test-idempty"
 
         ids = db_rom_handler.get_rom_id_index(
@@ -254,7 +254,9 @@ class TestCacheHitMatchesMiss:
         assert not sync_cache.exists(_rom_id_index_redis_key(cache_key, version))
 
     @pytest.mark.parametrize("target", ["rom", "platform"])
-    def test_a_delete_bumps_the_version_after_commit(self, rom: Rom, target: str):
+    def test_a_delete_bumps_the_version_after_commit(
+        self, rom: Rom, target: str
+    ) -> None:
         old_version = _filter_values_cache_version()
 
         if target == "rom":
@@ -275,7 +277,9 @@ class TestFilterValuesSchemaDrift:
     stale-shaped entries miss and recompute instead.
     """
 
-    def test_legacy_unnamespaced_entry_is_not_read(self, rom_with_metadata: Rom):
+    def test_legacy_unnamespaced_entry_is_not_read(
+        self, rom_with_metadata: Rom
+    ) -> None:
         query = select(Rom)
         cache_key = "all:schema-drift"
         version = _filter_values_cache_version()
@@ -298,7 +302,7 @@ class TestFilterValuesSchemaDrift:
 class TestRomUserCacheVersion:
     def test_update_rom_user_bumps_only_that_users_sort_version(
         self, rom: Rom, admin_user: User
-    ):
+    ) -> None:
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = int(user_sort_cache_version(admin_user.id))
@@ -316,7 +320,7 @@ class TestRomUserCacheVersion:
 
     def test_main_sibling_write_bumps_the_sibling_version(
         self, rom: Rom, admin_user: User
-    ):
+    ) -> None:
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = int(user_sibling_cache_version(admin_user.id))
@@ -325,7 +329,9 @@ class TestRomUserCacheVersion:
 
         assert int(user_sibling_cache_version(admin_user.id)) == before + 1
 
-    def test_hidden_only_write_skips_the_sort_version(self, rom: Rom, admin_user: User):
+    def test_hidden_only_write_skips_the_sort_version(
+        self, rom: Rom, admin_user: User
+    ) -> None:
         # `hidden` rotates every key through the global bump already.
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
@@ -335,7 +341,9 @@ class TestRomUserCacheVersion:
 
         assert user_sort_cache_version(admin_user.id) == before
 
-    def test_add_rom_user_bumps_the_sort_version(self, rom: Rom, admin_user: User):
+    def test_add_rom_user_bumps_the_sort_version(
+        self, rom: Rom, admin_user: User
+    ) -> None:
         # The `rom` fixture already pairs itself with admin_user, so a fresh
         # row needs a rom of its own.
         with session_factory.begin() as s:
@@ -359,12 +367,14 @@ class TestRomUserCacheVersion:
 
         assert int(user_sort_cache_version(admin_user.id)) == before + 1
 
-    def test_missing_rom_user_does_not_bump(self, admin_user: User):
+    def test_missing_rom_user_does_not_bump(self, admin_user: User) -> None:
         before = user_sort_cache_version(admin_user.id)
         assert db_rom_handler.update_rom_user(424242, {"rating": 8}) is None
         assert user_sort_cache_version(admin_user.id) == before
 
-    def test_reused_session_bumps_on_every_commit(self, rom: Rom, admin_user: User):
+    def test_reused_session_bumps_on_every_commit(
+        self, rom: Rom, admin_user: User
+    ) -> None:
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = int(user_sort_cache_version(admin_user.id))
@@ -377,7 +387,7 @@ class TestRomUserCacheVersion:
 
         assert int(user_sort_cache_version(admin_user.id)) == before + 2
 
-    def test_rolled_back_write_does_not_bump(self, rom: Rom, admin_user: User):
+    def test_rolled_back_write_does_not_bump(self, rom: Rom, admin_user: User) -> None:
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = user_sort_cache_version(admin_user.id)
@@ -393,7 +403,7 @@ class TestRomUserCacheVersion:
 
     def test_rolled_back_savepoint_keeps_earlier_bumps(
         self, rom: Rom, admin_user: User
-    ):
+    ) -> None:
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = int(user_sort_cache_version(admin_user.id))
@@ -407,7 +417,7 @@ class TestRomUserCacheVersion:
 
 
 class TestInvalidateFilterValuesCache:
-    def test_deletes_prior_version_keys_and_set(self, rom_with_metadata: Rom):
+    def test_deletes_prior_version_keys_and_set(self, rom_with_metadata: Rom) -> None:
         query = select(Rom)
 
         # Populate both caches under the current version.
@@ -433,7 +443,7 @@ class TestInvalidateFilterValuesCache:
 
     def test_recomputes_under_new_version_after_invalidation(
         self, rom_with_metadata: Rom
-    ):
+    ) -> None:
         query = select(Rom)
         cache_key = "all:filters"
 

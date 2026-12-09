@@ -1,4 +1,6 @@
+from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,16 +12,17 @@ from config import (
 )
 from handler.auth.base_handler import oauth_handler
 from handler.redis_handler import sync_cache
+from models.user import User
 
 
 @pytest.fixture
-def client():
+def client() -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
 
 
 @pytest.fixture
-def _isolated_assets_dir(tmp_path, monkeypatch):
+def _isolated_assets_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the shared fs_asset_handler at the test's tmp dir."""
     from pathlib import Path
 
@@ -31,14 +34,14 @@ def _isolated_assets_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def clear_cache():
+def clear_cache() -> Iterator[None]:
     sync_cache.flushall()
     yield
     sync_cache.flushall()
 
 
 @pytest.fixture()
-def access_token(admin_user):  # noqa
+def access_token(admin_user: User) -> str:  # noqa
     data = {
         "sub": admin_user.username,
         "iss": "romm:oauth",
@@ -51,7 +54,7 @@ def access_token(admin_user):  # noqa
 
 
 @pytest.fixture()
-def refresh_token(admin_user):  # noqa
+def refresh_token(admin_user: User) -> str:  # noqa
     data = {
         "sub": admin_user.username,
         "iss": "romm:oauth",
@@ -64,7 +67,7 @@ def refresh_token(admin_user):  # noqa
 
 
 @pytest.fixture
-def editor_access_token(editor_user):  # noqa
+def editor_access_token(editor_user: User) -> str:  # noqa
     return oauth_handler.create_access_token(
         data={
             "sub": editor_user.username,
@@ -86,7 +89,7 @@ def editor_headers(editor_access_token: str) -> dict[str, str]:
 
 
 @pytest.fixture
-def viewer_access_token(viewer_user):  # noqa
+def viewer_access_token(viewer_user: User) -> str:  # noqa
     return oauth_handler.create_access_token(
         data={
             "sub": viewer_user.username,

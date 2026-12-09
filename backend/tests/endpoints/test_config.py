@@ -1,8 +1,10 @@
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 
 from config.config_manager import (
     DEFAULT_EXCLUDED_EXTENSIONS,
@@ -15,7 +17,7 @@ from config.config_manager import (
 from config.config_manager import config_manager as cm
 
 
-def test_config(client):
+def test_config(client: TestClient) -> None:
     response = client.get("/api/config")
     assert response.status_code == status.HTTP_200_OK
 
@@ -45,7 +47,9 @@ def test_config(client):
     assert config.get("PEGASUS_AUTO_EXPORT_ON_SCAN") is False
 
 
-def test_config_parse_error_gated_by_auth(client, access_token: str):
+def test_config_parse_error_gated_by_auth(
+    client: TestClient, access_token: str
+) -> None:
     # The raw parser error can leak the config file path, so it is only
     # returned to authenticated users.
     cfg = cm.get_config()
@@ -67,7 +71,9 @@ def test_config_parse_error_gated_by_auth(client, access_token: str):
         )
 
 
-def test_add_platform_binding_payload_shape(client, access_token: str):
+def test_add_platform_binding_payload_shape(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "add_platform_binding") as add_platform_binding:
         response = client.post(
             "/api/config/system/platforms",
@@ -79,7 +85,9 @@ def test_add_platform_binding_payload_shape(client, access_token: str):
     add_platform_binding.assert_called_once_with("n64", "nintendo-64")
 
 
-def test_add_platform_version_payload_shape(client, access_token: str):
+def test_add_platform_version_payload_shape(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "add_platform_version") as add_platform_version:
         response = client.post(
             "/api/config/system/versions",
@@ -107,8 +115,12 @@ def test_add_platform_version_payload_shape(client, access_token: str):
     ],
 )
 def test_empty_mapping_values_are_rejected(
-    client, access_token: str, path: str, method: str, payload: dict[str, str]
-):
+    client: TestClient,
+    access_token: str,
+    path: str,
+    method: str,
+    payload: dict[str, str],
+) -> None:
     """config.yml refuses to load an empty value, so it must never be written."""
     with patch.object(cm, method) as add_mapping:
         response = client.post(
@@ -122,8 +134,8 @@ def test_empty_mapping_values_are_rejected(
 
 
 def test_mapping_a_folder_with_a_case_variant_sibling_is_rejected(
-    client, access_token: str
-):
+    client: TestClient, access_token: str
+) -> None:
     """One config key covers both, so the write would remap the sibling too."""
     with (
         patch(
@@ -143,7 +155,9 @@ def test_mapping_a_folder_with_a_case_variant_sibling_is_rejected(
     add_platform_binding.assert_not_called()
 
 
-def test_mapping_a_folder_whose_name_is_unique_is_allowed(client, access_token: str):
+def test_mapping_a_folder_whose_name_is_unique_is_allowed(
+    client: TestClient, access_token: str
+) -> None:
     with (
         patch(
             "endpoints.configs.fs_platform_handler.find_ambiguous_folders",
@@ -161,7 +175,7 @@ def test_mapping_a_folder_whose_name_is_unique_is_allowed(client, access_token: 
     add_platform_binding.assert_called_once_with("Nintendo 64", "n64")
 
 
-def test_add_exclusion_payload_shape(client, access_token: str):
+def test_add_exclusion_payload_shape(client: TestClient, access_token: str) -> None:
     with patch.object(cm, "add_exclusion") as add_exclusion:
         response = client.post(
             "/api/config/exclude",
@@ -178,7 +192,9 @@ def test_add_exclusion_payload_shape(client, access_token: str):
     )
 
 
-def test_add_exclusion_rejects_unknown_type(client, access_token: str):
+def test_add_exclusion_rejects_unknown_type(
+    client: TestClient, access_token: str
+) -> None:
     """An unknown type used to reach `Config.__getattribute__` and 500."""
     with patch.object(cm, "add_exclusion") as add_exclusion:
         response = client.post(
@@ -191,7 +207,9 @@ def test_add_exclusion_rejects_unknown_type(client, access_token: str):
     add_exclusion.assert_not_called()
 
 
-def test_delete_exclusion_rejects_unknown_type(client, access_token: str):
+def test_delete_exclusion_rejects_unknown_type(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "remove_exclusion") as remove_exclusion:
         response = client.delete(
             "/api/config/exclude/platforms/README.txt",
@@ -202,7 +220,7 @@ def test_delete_exclusion_rejects_unknown_type(client, access_token: str):
     remove_exclusion.assert_not_called()
 
 
-def _scan_payload(**overrides):
+def _scan_payload(**overrides: Any) -> dict[str, str | bool | list[str] | None]:
     payload = {
         "metadata_priority": ["igdb", "moby"],
         "artwork_priority": ["sgdb", "igdb"],
@@ -221,7 +239,9 @@ def _scan_payload(**overrides):
     return payload
 
 
-def test_update_scan_settings_payload_shape(client, access_token: str):
+def test_update_scan_settings_payload_shape(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "update_scan_settings") as update_scan_settings:
         response = client.put(
             "/api/config/scan",
@@ -248,12 +268,14 @@ def test_update_scan_settings_payload_shape(client, access_token: str):
     )
 
 
-def test_update_scan_settings_requires_auth(client):
+def test_update_scan_settings_requires_auth(client: TestClient) -> None:
     response = client.put("/api/config/scan", json=_scan_payload())
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_update_scan_settings_rejects_unknown_source(client, access_token: str):
+def test_update_scan_settings_rejects_unknown_source(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "update_scan_settings") as update_scan_settings:
         response = client.put(
             "/api/config/scan",
@@ -266,8 +288,8 @@ def test_update_scan_settings_rejects_unknown_source(client, access_token: str):
 
 
 def test_update_scan_settings_rejects_invalid_gamelist_thumbnail(
-    client, access_token: str
-):
+    client: TestClient, access_token: str
+) -> None:
     # `screenshot` is a valid media type but not a valid gamelist thumbnail.
     with patch.object(cm, "update_scan_settings") as update_scan_settings:
         response = client.put(
@@ -280,7 +302,9 @@ def test_update_scan_settings_rejects_invalid_gamelist_thumbnail(
     update_scan_settings.assert_not_called()
 
 
-def test_update_scan_settings_normalizes_codes(client, access_token: str):
+def test_update_scan_settings_normalizes_codes(
+    client: TestClient, access_token: str
+) -> None:
     with patch.object(cm, "update_scan_settings") as update_scan_settings:
         response = client.put(
             "/api/config/scan",
@@ -297,7 +321,7 @@ def test_update_scan_settings_normalizes_codes(client, access_token: str):
     assert kwargs["language_priority"] == ["en"]
 
 
-def _converto_payload(**overrides):
+def _converto_payload(**overrides: Any) -> dict[str, object]:
     payload = {
         "download_conversion_enabled": True,
         "cache_max_size_gb": 20,
@@ -308,8 +332,8 @@ def _converto_payload(**overrides):
 
 
 def test_update_converto_settings_normalizes_formats_and_keeps_the_ttl(
-    client, access_token: str
-):
+    client: TestClient, access_token: str
+) -> None:
     current = SimpleNamespace(
         CONVERTO=ConvertoConfig(cache_ttl_hours=72, scan_metadata=False)
     )
@@ -335,7 +359,7 @@ def test_update_converto_settings_normalizes_formats_and_keeps_the_ttl(
     )
 
 
-def test_update_converto_settings_requires_auth(client):
+def test_update_converto_settings_requires_auth(client: TestClient) -> None:
     response = client.put("/api/config/converto_settings", json=_converto_payload())
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
@@ -350,8 +374,10 @@ def test_update_converto_settings_requires_auth(client):
     ],
 )
 def test_update_converto_settings_rejects_invalid_values(
-    client, access_token: str, overrides
-):
+    client: TestClient,
+    access_token: str,
+    overrides: dict[str, dict[str, str]] | dict[str, int],
+) -> None:
     with patch.object(cm, "update_converto_settings") as update_converto_settings:
         response = client.put(
             "/api/config/converto_settings",

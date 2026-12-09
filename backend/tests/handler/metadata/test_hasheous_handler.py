@@ -34,7 +34,7 @@ IGDB_ROM = {
 }
 
 
-def test_reads_the_proxys_dict_shaped_involvements():
+def test_reads_the_proxys_dict_shaped_involvements() -> None:
     metadata = extract_metadata_from_igdb_rom(PROXY_ROM)
 
     assert metadata["companies"] == []
@@ -42,25 +42,25 @@ def test_reads_the_proxys_dict_shaped_involvements():
     assert metadata["developers"] == []
 
 
-def test_reads_igdbs_list_shaped_involvements():
+def test_reads_igdbs_list_shaped_involvements() -> None:
     metadata = extract_metadata_from_igdb_rom(IGDB_ROM)
 
     assert metadata["publishers"] == ["Nintendo"]
     assert metadata["developers"] == ["Retro Studios"]
 
 
-def test_involvements_are_optional():
+def test_involvements_are_optional() -> None:
     metadata = extract_metadata_from_igdb_rom({})
 
     assert metadata["publishers"] == []
     assert metadata["developers"] == []
 
 
-def test_the_player_count_is_left_empty():
+def test_the_player_count_is_left_empty() -> None:
     assert extract_metadata_from_igdb_rom({})["player_count"] == ""
 
 
-def test_neo_geo_mvs_has_a_hasheous_platform():
+def test_neo_geo_mvs_has_a_hasheous_platform() -> None:
     handler = HasheousHandler()
 
     platform = handler.get_platform("neogeomvs")
@@ -69,7 +69,7 @@ def test_neo_geo_mvs_has_a_hasheous_platform():
     assert platform["igdb_id"] == 79
 
 
-def test_alternative_names_hold_every_title_the_proxy_returns():
+def test_alternative_names_hold_every_title_the_proxy_returns() -> None:
     # Shaped as the proxy answers for IGDB game 427; a localization may have no name.
     metadata = extract_metadata_from_igdb_rom(
         {
@@ -101,7 +101,7 @@ def test_alternative_names_hold_every_title_the_proxy_returns():
 )
 def test_the_release_date_does_not_depend_on_the_server_timezone(
     first_release_date: str,
-):
+) -> None:
     with local_timezone("America/Los_Angeles"):
         metadata = extract_metadata_from_igdb_rom(
             {"first_release_date": first_release_date}
@@ -125,7 +125,7 @@ def test_the_release_date_does_not_depend_on_the_server_timezone(
     ],
     ids=["server_error", "timeout"],
 )
-async def test_request_propagates_an_unreachable_hasheous(failure: Exception):
+async def test_request_propagates_an_unreachable_hasheous(failure: Exception) -> None:
     """A failed request has to stay distinguishable from a game Hasheous lacks."""
     handler = HasheousHandler()
     client = AsyncMock()
@@ -171,40 +171,42 @@ def _languages(signatures: dict[str, Any]) -> list[str]:
 class TestTagsFromSignatures:
     """Region and language data for the dump a hash matched."""
 
-    def test_prefers_the_curated_dump_over_the_other_sources(self):
+    def test_prefers_the_curated_dump_over_the_other_sources(self) -> None:
         # TOSEC says Europe for the same hash; No-Intro wins.
         assert _regions(SIGNATURES) == ["USA"]
 
-    def test_reads_the_language_of_the_matched_dump(self):
+    def test_reads_the_language_of_the_matched_dump(self) -> None:
         assert _languages(SIGNATURES) == ["English"]
 
-    def test_falls_through_to_a_source_that_has_the_field(self):
+    def test_falls_through_to_a_source_that_has_the_field(self) -> None:
         signatures = {"TOSEC": SIGNATURES["TOSEC"], "NoIntros": [{"rom": {}}]}
 
         assert _regions(signatures) == ["Europe"]
 
-    def test_resolves_a_code_romm_knows_rather_than_its_printed_name(self):
+    def test_resolves_a_code_romm_knows_rather_than_its_printed_name(self) -> None:
         signatures = {"NoIntros": [{"rom": {"country": {"wor": "", "JP": "Japan"}}}]}
 
         assert _regions(signatures) == ["World", "Japan"]
 
-    def test_a_code_that_means_another_place_to_romm_uses_the_printed_name(self):
+    def test_a_code_that_means_another_place_to_romm_uses_the_printed_name(
+        self,
+    ) -> None:
         # "CH" is Switzerland to Hasheous and China to a No-Intro filename.
         assert _regions(
             {"NoIntros": [{"rom": {"country": {"CH": "Switzerland"}}}]}
         ) == ["Switzerland"]
 
-    def test_keeps_the_printed_name_of_a_code_romm_does_not_know(self):
+    def test_keeps_the_printed_name_of_a_code_romm_does_not_know(self) -> None:
         signatures = {"NoIntros": [{"rom": {"country": {"PL": "Poland"}}}]}
 
         assert _regions(signatures) == ["Poland"]
 
-    def test_canonicalizes_the_printed_name_it_falls_back_to(self):
+    def test_canonicalizes_the_printed_name_it_falls_back_to(self) -> None:
         signatures = {"NoIntros": [{"rom": {"country": {"XX": "japan"}}}]}
 
         assert _regions(signatures) == ["Japan"]
 
-    def test_drops_a_bucket_that_names_no_region(self):
+    def test_drops_a_bucket_that_names_no_region(self) -> None:
         # "ss" is a ScreenScraper bucket, and it comes with no display name.
         signatures = {
             "NoIntros": [{"rom": {"country": {"ss": "", "US": "United States"}}}]
@@ -212,12 +214,12 @@ class TestTagsFromSignatures:
 
         assert _regions(signatures) == ["USA"]
 
-    def test_a_game_only_match_reports_nothing(self):
+    def test_a_game_only_match_reports_nothing(self) -> None:
         signatures = {"NoIntros": [{"game": {"country": {"US": "United States"}}}]}
 
         assert _regions(signatures) == []
 
-    def test_no_signatures_report_nothing(self):
+    def test_no_signatures_report_nothing(self) -> None:
         assert _regions({}) == []
 
     @pytest.mark.parametrize(
@@ -236,7 +238,7 @@ class TestTagsFromSignatures:
     )
     def test_a_shape_hasheous_did_not_promise_reports_nothing(
         self, signatures: dict[str, Any]
-    ):
+    ) -> None:
         # A raise here would abort the scan of the rom, not just its tags.
         assert _regions(signatures) == []
 
@@ -282,7 +284,7 @@ class TestLookupRom:
         return [call.kwargs["data"] for call in request.call_args_list]
 
     @pytest.mark.asyncio
-    async def test_reads_the_ids_hasheous_maps_the_game_to(self):
+    async def test_reads_the_ids_hasheous_maps_the_game_to(self) -> None:
         rom, conclusive = await self._lookup(
             [_rom_file("disc1", 700)], AsyncMock(return_value=FF7_MATCH)
         )
@@ -294,7 +296,7 @@ class TestLookupRom:
         assert rom["hasheous_metadata"]["mame_redump_match"]
 
     @pytest.mark.asyncio
-    async def test_leaves_the_playlist_out_of_the_lookup(self):
+    async def test_leaves_the_playlist_out_of_the_lookup(self) -> None:
         request = AsyncMock(return_value=FF7_MATCH)
         await self._lookup(
             [_rom_file("playlist", 120, "m3u"), _rom_file("disc1", 700)], request
@@ -303,7 +305,7 @@ class TestLookupRom:
         assert self._sent(request) == [[{"shA1": "disc1"}]]
 
     @pytest.mark.asyncio
-    async def test_retries_each_file_alone_when_the_batch_misses(self):
+    async def test_retries_each_file_alone_when_the_batch_misses(self) -> None:
         # One unknown hash in the batch is enough for Hasheous to miss it.
         request = AsyncMock(side_effect=[{}, FF7_MATCH, FF7_MATCH, {}])
         rom, conclusive = await self._lookup(
@@ -325,7 +327,7 @@ class TestLookupRom:
         ]
 
     @pytest.mark.asyncio
-    async def test_files_matching_different_games_match_neither(self):
+    async def test_files_matching_different_games_match_neither(self) -> None:
         other_game = {**FF7_MATCH, "id": 1, "name": "Tobal No. 1"}
         request = AsyncMock(side_effect=[{}, FF7_MATCH, other_game, FF7_MATCH])
         rom, conclusive = await self._lookup(
@@ -342,7 +344,7 @@ class TestLookupRom:
         assert request.await_count == 3
 
     @pytest.mark.asyncio
-    async def test_a_file_no_database_knows_is_a_conclusive_miss(self):
+    async def test_a_file_no_database_knows_is_a_conclusive_miss(self) -> None:
         request = AsyncMock(return_value={})
         rom, conclusive = await self._lookup(
             [_rom_file("disc1", 700), _rom_file("disc2", 600)], request
@@ -353,7 +355,7 @@ class TestLookupRom:
         assert request.await_count == 3
 
     @pytest.mark.asyncio
-    async def test_a_failed_retry_is_inconclusive(self):
+    async def test_a_failed_retry_is_inconclusive(self) -> None:
         request = AsyncMock(side_effect=[{}, unavailable("Hasheous")])
         rom, conclusive = await self._lookup(
             [_rom_file("disc1", 700), _rom_file("disc2", 600)], request

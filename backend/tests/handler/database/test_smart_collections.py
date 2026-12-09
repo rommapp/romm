@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import pytest
+from pytest_mock import MockerFixture
 from tests.factories import make_rom, make_save
 
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -77,7 +78,7 @@ def _favorite(user: User, roms: Sequence[Rom]) -> Collection:
 
 def test_filter_roms_by_smart_collection_applies_criteria(
     platform: Platform, admin_user: User
-):
+) -> None:
     matching = [
         _add_rom(platform, "Rally One", manual_metadata={"genres": ["Racing"]}),
         _add_rom(platform, "Rally Two", manual_metadata={"genres": ["Racing"]}),
@@ -95,7 +96,7 @@ def test_filter_roms_by_smart_collection_applies_criteria(
 
 def test_filter_roms_by_smart_collection_narrows_with_the_gallery_filters(
     platform: Platform, admin_user: User
-):
+) -> None:
     _add_rom(platform, "Rally One", manual_metadata={"genres": ["Racing"]})
     keeper = _add_rom(
         platform, "Rally Two", manual_metadata={"genres": ["Racing"]}, regions=["USA"]
@@ -117,7 +118,7 @@ def test_filter_roms_by_smart_collection_narrows_with_the_gallery_filters(
 
 def test_filter_roms_by_smart_collection_keeps_both_search_terms(
     platform: Platform, admin_user: User
-):
+) -> None:
     # The collection's own search term and the gallery's are separate fulltext
     # clauses in one statement; they must not share a bind parameter name.
     match_both = _add_rom(platform, "Rally Champion")
@@ -137,7 +138,7 @@ def test_filter_roms_by_smart_collection_keeps_both_search_terms(
 
 def test_filter_roms_by_smart_collection_resolves_per_viewer(
     platform: Platform, admin_user: User, editor_user: User
-):
+) -> None:
     # A public smart collection built on a per-user filter must answer for the
     # viewer, not for whoever opened it last.
     admin_pick = _add_rom(platform, "Admin Pick")
@@ -162,7 +163,7 @@ def test_filter_roms_by_smart_collection_resolves_per_viewer(
 
 def test_filter_roms_by_smart_collection_scoped_to_a_regular_collection(
     platform: Platform, admin_user: User
-):
+) -> None:
     inside = _add_rom(platform, "Rally One", manual_metadata={"genres": ["Racing"]})
     _add_rom(platform, "Rally Two", manual_metadata={"genres": ["Racing"]})
 
@@ -187,7 +188,7 @@ def test_filter_roms_by_smart_collection_scoped_to_a_regular_collection(
 
 def test_filter_roms_by_smart_collection_with_joined_criteria(
     platform: Platform, admin_user: User
-):
+) -> None:
     # `playable` joins platforms and `has_soundtrack` is a correlated column
     # property; both have to survive being applied to a bare-column subquery.
     rom = _add_rom(platform, "Rally One")
@@ -205,7 +206,7 @@ def test_filter_roms_by_smart_collection_with_joined_criteria(
 
 def test_filter_roms_by_unknown_smart_collection_returns_nothing(
     platform: Platform, admin_user: User
-):
+) -> None:
     _add_rom(platform, "Rally One")
 
     roms = db_rom_handler.get_roms_scalar(
@@ -217,7 +218,7 @@ def test_filter_roms_by_unknown_smart_collection_returns_nothing(
 
 def test_unusable_criteria_match_nothing_rather_than_everything(
     platform: Platform, admin_user: User
-):
+) -> None:
     # `filter_criteria` is stored unvalidated, and honouring a row only in part
     # would drop the constraint that makes it a narrower list than the library.
     _add_rom(platform, "Rally One")
@@ -236,7 +237,7 @@ def test_unusable_criteria_match_nothing_rather_than_everything(
 
 def test_refresh_smart_collection_updates_the_cached_columns(
     platform: Platform, admin_user: User
-):
+) -> None:
     # The cached columns back the collections list and the ROM detail page.
     smart_collection = _add_smart_collection(admin_user, {"genres": ["Racing"]})
     assert smart_collection.rom_count == 0
@@ -262,8 +263,8 @@ def test_refresh_smart_collection_updates_the_cached_columns(
 
 @pytest.mark.parametrize("head_size", [SMART_COLLECTION_COVERS_BATCH_SIZE, 2])
 def test_refresh_smart_collection_caps_covers_in_collection_order(
-    platform: Platform, admin_user: User, mocker, head_size: int
-):
+    platform: Platform, admin_user: User, mocker: MockerFixture, head_size: int
+) -> None:
     # When the head is too short to fill the covers, each size reruns the criteria query.
     mocker.patch(
         "handler.database.collections_handler.SMART_COLLECTION_COVERS_BATCH_SIZE",
@@ -294,8 +295,8 @@ def test_refresh_smart_collection_caps_covers_in_collection_order(
 
 
 def test_refresh_smart_collection_is_a_noop_when_nothing_moved(
-    platform: Platform, admin_user: User, mocker
-):
+    platform: Platform, admin_user: User, mocker: MockerFixture
+) -> None:
     # Rewriting an unchanged collection would bump `updated_at`, the `?ts=`
     # cover cache-buster that clients also sync on.
     smart_collection = _add_smart_collection(admin_user, {"genres": ["Racing"]})
@@ -319,7 +320,7 @@ def test_refresh_smart_collection_is_a_noop_when_nothing_moved(
 
 def test_refresh_smart_collections_covers_every_collection(
     platform: Platform, admin_user: User
-):
+) -> None:
     racing = _add_smart_collection(admin_user, {"genres": ["Racing"]}, name="Racing")
     puzzle = _add_smart_collection(admin_user, {"genres": ["Puzzle"]}, name="Puzzle")
     _add_rom(platform, "Rally One", manual_metadata={"genres": ["Racing"]})
@@ -336,7 +337,7 @@ def test_refresh_smart_collections_covers_every_collection(
 
 def test_refresh_for_roms_updates_the_collections_the_rom_moved_between(
     platform: Platform, admin_user: User
-):
+) -> None:
     racing = _add_smart_collection(admin_user, {"genres": ["Racing"]}, name="Racing")
     puzzle = _add_smart_collection(admin_user, {"genres": ["Puzzle"]}, name="Puzzle")
     _add_rom(platform, "Rally One", manual_metadata={"genres": ["Racing"]})
@@ -353,8 +354,8 @@ def test_refresh_for_roms_updates_the_collections_the_rom_moved_between(
 
 
 def test_refresh_for_roms_leaves_untouched_collections_alone(
-    platform: Platform, admin_user: User, mocker
-):
+    platform: Platform, admin_user: User, mocker: MockerFixture
+) -> None:
     # Recounting every collection for one edited ROM would scan the library
     # once per collection, which is the cost this issue is about.
     _add_smart_collection(admin_user, {"genres": ["Racing"]}, name="Racing")
@@ -381,7 +382,9 @@ def _add_save(rom: Rom, user: User, name: str = "save.sav") -> Save:
     )
 
 
-def test_refresh_for_roms_follows_per_user_state(platform: Platform, admin_user: User):
+def test_refresh_for_roms_follows_per_user_state(
+    platform: Platform, admin_user: User
+) -> None:
     # A save is not a ROM edit, but it moves anything filtering on `has_saves`.
     collection = _add_smart_collection(admin_user, {"has_saves": True})
     rom = _add_rom(platform, "Rally One")
@@ -400,8 +403,8 @@ def test_refresh_for_roms_follows_per_user_state(platform: Platform, admin_user:
 
 
 def test_refresh_for_roms_membership_only_skips_a_member_that_stayed(
-    platform: Platform, admin_user: User, mocker
-):
+    platform: Platform, admin_user: User, mocker: MockerFixture
+) -> None:
     # Autosaves land constantly. Once the ROM is already a member, another save
     # changes nothing about the collection, so it must not force a recount.
     _add_smart_collection(admin_user, {"has_saves": True})
@@ -420,7 +423,7 @@ def test_refresh_for_roms_membership_only_skips_a_member_that_stayed(
 
 def test_cached_membership_belongs_to_the_owner(
     platform: Platform, admin_user: User, editor_user: User
-):
+) -> None:
     # The cached columns live on the shared row, so they must describe the
     # owner's view of a per-user filter rather than the last viewer's.
     admin_pick = _add_rom(platform, "Admin Pick")

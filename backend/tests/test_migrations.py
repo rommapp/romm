@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from pytest_mock import MockerFixture
 from sqlalchemy import DefaultClause, FetchedValue, Table, UniqueConstraint
 from sqlalchemy.sql.schema import NULL_UNSPECIFIED
 from tests.factories import make_platform, make_rom, make_save
@@ -77,7 +78,7 @@ def _leading_columns(table: Table) -> set[str]:
     return {columns[0].name for columns in groups if columns}
 
 
-def test_no_index_drift_between_models_and_migrations():
+def test_no_index_drift_between_models_and_migrations() -> None:
     """Every migrated index is declared on its model, and vice versa.
 
     A failure names the index: declare it in the model's `__table_args__`, or in
@@ -98,7 +99,7 @@ def test_no_index_drift_between_models_and_migrations():
     assert drift == []
 
 
-def test_no_column_drift_between_models_and_migrations():
+def test_no_column_drift_between_models_and_migrations() -> None:
     """Every mapped column exists in the migrated schema with the same nullability."""
     models.load_all_models()
 
@@ -131,7 +132,7 @@ def _is_database_filled(value: object) -> bool:
     return isinstance(value, FetchedValue) and not isinstance(value, DefaultClause)
 
 
-def test_database_filled_columns_declare_their_nullability():
+def test_database_filled_columns_declare_their_nullability() -> None:
     """Every database-filled column passes `nullable=`, or autogenerate never compares it."""
     models.load_all_models()
 
@@ -150,7 +151,7 @@ def test_database_filled_columns_declare_their_nullability():
     assert undeclared == []
 
 
-def test_postgresql_fk_indexes_cover_every_unindexed_foreign_key():
+def test_postgresql_fk_indexes_cover_every_unindexed_foreign_key() -> None:
     """`POSTGRESQL_FK_INDEXES` holds exactly the foreign keys that need it.
 
     MariaDB and MySQL index a foreign key implicitly unless its column already
@@ -181,7 +182,7 @@ def test_postgresql_fk_indexes_cover_every_unindexed_foreign_key():
 )
 def test_the_migrated_full_path_digest_matches_the_models(
     fs_path: str | None, fs_name: str | None
-):
+) -> None:
     """0126 backfills `full_path_hash` in SQL; the app writes it from Python.
 
     A mismatch would make every pre-existing rom look new to the unique index.
@@ -277,7 +278,7 @@ def _replay(connection: sa.Connection, filename: str) -> None:
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
     filename: str, table: str
-):
+) -> None:
     with sync_engine.begin() as connection:
         before = _schema_of(connection, table)
         _replay(connection, filename)
@@ -285,7 +286,7 @@ def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
         assert _schema_of(connection, table) == before
 
 
-def test_the_rom_file_category_revision_adds_game_to_an_enum_made_without_it():
+def test_the_rom_file_category_revision_adds_game_to_an_enum_made_without_it() -> None:
     """0062 upgrades a romfilecategory enum that has no GAME value."""
     migration = _load_migration("0062_rom_file_category_enum.py")
 
@@ -327,7 +328,7 @@ def test_the_rom_file_category_revision_adds_game_to_an_enum_made_without_it():
     assert category == "DLC"
 
 
-def test_the_play_session_sync_link_revision_reverses_and_replays():
+def test_the_play_session_sync_link_revision_reverses_and_replays() -> None:
     """0135 drops a column whose constraint each dialect handles differently.
 
     MariaDB and MySQL index the foreign key themselves and refuse to drop the
@@ -350,7 +351,7 @@ def test_the_play_session_sync_link_revision_reverses_and_replays():
         assert _schema_of(connection, "play_sessions") == before
 
 
-def test_the_device_capabilities_revision_reverses_and_replays():
+def test_the_device_capabilities_revision_reverses_and_replays() -> None:
     migration = _load_migration("0141_device_capabilities.py")
 
     with sync_engine.begin() as connection:
@@ -366,7 +367,7 @@ def test_the_device_capabilities_revision_reverses_and_replays():
         assert _schema_of(connection, "devices") == before
 
 
-def test_the_state_core_revision_reverses_and_replays():
+def test_the_state_core_revision_reverses_and_replays() -> None:
     migration = _load_migration("0142_state_core.py")
 
     with sync_engine.begin() as connection:
@@ -382,7 +383,7 @@ def test_the_state_core_revision_reverses_and_replays():
         assert _schema_of(connection, "states") == before
 
 
-def test_the_state_content_hash_revision_reverses_and_replays():
+def test_the_state_content_hash_revision_reverses_and_replays() -> None:
     migration = _load_migration("0151_state_content_hash.py")
 
     with sync_engine.begin() as connection:
@@ -400,7 +401,7 @@ def test_the_state_content_hash_revision_reverses_and_replays():
 
 def test_the_cross_user_smart_scopes_revision_empties_only_those_caches(
     admin_user: User, editor_user: User
-):
+) -> None:
     migration = _load_migration("0152_cross_user_smart_scopes.py")
     private, public = (
         db_collection_handler.add_collection(
@@ -441,7 +442,7 @@ def test_the_cross_user_smart_scopes_revision_empties_only_those_caches(
         assert (kept.rom_ids, kept.path_covers_small) == ([1, 2], ["cover"])
 
 
-def test_the_user_oidc_sub_revision_reverses_and_replays():
+def test_the_user_oidc_sub_revision_reverses_and_replays() -> None:
     migration = _load_migration("0144_user_oidc_sub.py")
 
     with sync_engine.begin() as connection:
@@ -458,7 +459,7 @@ def test_the_user_oidc_sub_revision_reverses_and_replays():
         assert _schema_of(connection, "users") == before
 
 
-def test_the_derivable_columns_revision_reverses_and_replays(admin_user: User):
+def test_the_derivable_columns_revision_reverses_and_replays(admin_user: User) -> None:
     """0145 drops a foreign key MariaDB and MySQL named for themselves in 0110."""
     migration = _load_migration("0145_drop_derivable_columns.py")
     tables = ("smart_collections", "rom_file_doc_meta")
@@ -495,7 +496,9 @@ def test_the_derivable_columns_revision_reverses_and_replays(admin_user: User):
         assert {table: _schema_of(connection, table) for table in tables} == before
 
 
-def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platform):
+def test_the_search_titles_revision_reverses_replays_and_fills(
+    platform: Platform,
+) -> None:
     """0146 swaps the search index and fills existing rows, resuming a partial run."""
     migration = _load_migration("0146_roms_search_aliases.py")
     first = make_rom(
@@ -537,7 +540,7 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(
     platform: Platform,
-):
+) -> None:
     """0162 groups a chain of different provider ids into one game."""
     migration = _load_migration("0162_rom_sibling_groups.py")
     first = make_rom(platform, "Chain (USA)", igdb_id=10)
@@ -571,7 +574,7 @@ def test_the_sibling_groups_revision_reverses_replays_and_backfills(
     assert sorted(row[0] for row in siblings) == sorted([bridge.id, last.id])
 
 
-def test_the_rom_file_title_ids_revision_reverses_and_replays():
+def test_the_rom_file_title_ids_revision_reverses_and_replays() -> None:
     migration = _load_migration("0147_rom_file_title_ids.py")
 
     with sync_engine.begin() as connection:
@@ -588,7 +591,7 @@ def test_the_rom_file_title_ids_revision_reverses_and_replays():
         assert _schema_of(connection, "rom_files") == before
 
 
-def test_the_save_channels_revision_reverses_and_replays():
+def test_the_save_channels_revision_reverses_and_replays() -> None:
     migration = _load_migration("0161_save_channels.py")
     tables = ("saves", "states", "screenshots", "rom_files")
     created = (
@@ -627,7 +630,7 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
-def test_the_save_channels_revision_links_under_another_default_collation():
+def test_the_save_channels_revision_links_under_another_default_collation() -> None:
     """Channel tables created under another server default still link to devices and channels."""
     migration = _load_migration("0161_save_channels.py")
 
@@ -681,7 +684,7 @@ def test_the_save_channels_revision_links_under_another_default_collation():
 
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
     rom: Rom, admin_user: User
-):
+) -> None:
     migration = _load_migration("0161_save_channels.py")
     db_rom_handler.add_rom_file(
         RomFile(rom_id=rom.id, file_name="game.sfc", file_path="p", file_size_bytes=8)
@@ -725,7 +728,7 @@ def test_the_save_channels_revision_files_slotted_saves_under_channels(
     assert channels == 2
 
 
-def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
+def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform) -> None:
     """0148 rates existing ROMs and keeps mirroring the rating into roms_facets."""
     migration = _load_migration("0148_rom_age_limits.py")
     min_age_index = _load_migration("0156_roms_platform_min_age_index.py")
@@ -775,7 +778,7 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
         assert ages(connection, "roms_facets", "rom_id")[unrated.id] == 7
 
 
-def test_the_player_count_revision_reverses_and_replays(platform: Platform):
+def test_the_player_count_revision_reverses_and_replays(platform: Platform) -> None:
     """0164 leaves the player count NULL when no provider reports one, on `roms` and `roms_facets`."""
     migration = _load_migration("0164_player_count_unset.py")
     unrated = make_rom(platform, "Unrated")
@@ -827,7 +830,7 @@ def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
     return collations
 
 
-def test_save_slots_are_compared_exactly():
+def test_save_slots_are_compared_exactly() -> None:
     """Both slot columns match as sync negotiation pairs them in Python."""
     with sync_engine.connect() as connection:
         expected = exact_collation(connection)
@@ -837,7 +840,7 @@ def test_save_slots_are_compared_exactly():
         }
 
 
-def test_the_exact_save_slots_revision_reverses_and_replays():
+def test_the_exact_save_slots_revision_reverses_and_replays() -> None:
     migration = _load_migration("0138_exact_save_slots.py")
 
     with sync_engine.begin() as connection:
@@ -854,7 +857,7 @@ def test_the_exact_save_slots_revision_reverses_and_replays():
         assert _slot_collations(connection)["saves"] == exact
 
 
-def test_the_exact_save_slots_revision_fixes_an_early_deleted_assets_table():
+def test_the_exact_save_slots_revision_fixes_an_early_deleted_assets_table() -> None:
     """A deleted_assets slot left with the table's folding collation is made exact."""
     migration = _load_migration("0138_exact_save_slots.py")
 
@@ -877,7 +880,7 @@ def test_the_exact_save_slots_revision_fixes_an_early_deleted_assets_table():
         assert _slot_collations(connection)["deleted_assets"] == exact
 
 
-def test_the_exact_save_slots_revision_rebuilds_no_table_already_exact():
+def test_the_exact_save_slots_revision_rebuilds_no_table_already_exact() -> None:
     """A replay after a run that died partway skips the collations it finished."""
     migration = _load_migration("0138_exact_save_slots.py")
     statements: list[str] = []
@@ -895,7 +898,7 @@ def test_the_exact_save_slots_revision_rebuilds_no_table_already_exact():
     assert statements == []
 
 
-def test_the_rom_similarity_revision_fills_in_a_missing_index():
+def test_the_rom_similarity_revision_fills_in_a_missing_index() -> None:
     """0122 meets its own table on a replay, with only some of its indexes.
 
     Alembic issues those as their own statements after the table, so a run can
@@ -914,7 +917,7 @@ def test_the_rom_similarity_revision_fills_in_a_missing_index():
         assert _schema_of(connection, migration.TABLE) == before
 
 
-def test_the_memory_card_revision_replays_under_the_one_that_prunes_it():
+def test_the_memory_card_revision_replays_under_the_one_that_prunes_it() -> None:
     """0119 re-creates the index 0125 drops, so the pair has to replay together.
 
     A real upgrade always runs 0125 after 0119; this pins that the second pass
@@ -928,7 +931,7 @@ def test_the_memory_card_revision_replays_under_the_one_that_prunes_it():
         assert _schema_of(connection, "memory_card_versions") == before
 
 
-def test_the_full_path_hash_migration_resumes_an_interrupted_run(rom: Rom):
+def test_the_full_path_hash_migration_resumes_an_interrupted_run(rom: Rom) -> None:
     """0126 finishes a run that died right after its ADD COLUMN.
 
     That run leaves the column with no digest, no NOT NULL and neither index.
@@ -960,7 +963,7 @@ def test_the_full_path_hash_migration_resumes_an_interrupted_run(rom: Rom):
     assert digest == compute_full_path_hash(rom.fs_path, rom.fs_name)
 
 
-def test_the_hltb_migration_resumes_an_interrupted_run():
+def test_the_hltb_migration_resumes_an_interrupted_run() -> None:
     """0128 keeps the generated column it already added and builds its index."""
     migration = _load_migration("0128_hltb_main_story_column.py")
 
@@ -974,7 +977,7 @@ def test_the_hltb_migration_resumes_an_interrupted_run():
     assert migration.INDEX_NAME in indexes
 
 
-def test_has_column_reflects_the_migrated_schema():
+def test_has_column_reflects_the_migrated_schema() -> None:
     """The guard every replayed column add is skipped by."""
     with sync_engine.connect() as connection:
         assert has_column(connection, "roms", "generated_publishers")
@@ -1002,7 +1005,7 @@ def _generation_expressions(connection: sa.Connection) -> dict[str, str]:
     }
 
 
-def test_the_roms_columns_helper_leaves_a_migrated_table_alone():
+def test_the_roms_columns_helper_leaves_a_migrated_table_alone() -> None:
     """Every revision calls it, so all but the first must cost nothing."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
@@ -1014,7 +1017,7 @@ def test_the_roms_columns_helper_leaves_a_migrated_table_alone():
         assert alters == []
 
 
-def test_the_roms_columns_helper_adds_every_missing_column_at_once():
+def test_the_roms_columns_helper_adds_every_missing_column_at_once() -> None:
     """A stored and a generated column missing together cost one table copy."""
     hltb = _load_migration("0128_hltb_main_story_column.py")
 
@@ -1034,7 +1037,7 @@ def test_the_roms_columns_helper_adds_every_missing_column_at_once():
         assert len(alters) == 1
 
 
-def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
+def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index() -> None:
     """PostgreSQL drops a `_sort` index with its column; MariaDB narrows it."""
     # `roms_metadata` does not project this one, so PostgreSQL lets it go
     # without the view being dropped first.
@@ -1058,7 +1061,9 @@ def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
         )
 
 
-def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_column():
+def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_column() -> (
+    None
+):
     """A rebuild of the titles column must not leave the gallery search unindexed."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
@@ -1071,7 +1076,7 @@ def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_colum
         assert _schema_of(connection, "roms") == before
 
 
-def test_dropping_the_roms_columns_takes_the_sort_indexes_with_them():
+def test_dropping_the_roms_columns_takes_the_sort_indexes_with_them() -> None:
     """A descending sort index reads an inherited column, so nothing else drops it."""
     # Those indexes are PostgreSQL's alone, and only its DDL rolls back, which
     # is what keeps this teardown out of the schema the other tests share.
@@ -1093,7 +1098,7 @@ def test_dropping_the_roms_columns_takes_the_sort_indexes_with_them():
             transaction.rollback()
 
 
-def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
+def test_the_roms_columns_helper_redefines_a_column_that_predates_steam() -> None:
     """0123 taught the metadata chains to read Steam; an older table is rebuilt."""
     with sync_engine.begin() as connection:
         pg = is_postgresql(connection)
@@ -1137,7 +1142,7 @@ def _roms_schema(
     )
 
 
-def test_the_first_roms_columns_revision_downgrades_to_the_schema_it_found():
+def test_the_first_roms_columns_revision_downgrades_to_the_schema_it_found() -> None:
     """0108 adds every later revision's column, so alone it has to take them all back."""
     migration = _load_migration("0126_unique_rom_full_path.py")
 
@@ -1167,7 +1172,7 @@ def test_the_first_roms_columns_revision_downgrades_to_the_schema_it_found():
     assert after == before
 
 
-def test_the_roms_columns_helper_puts_back_a_view_a_run_lost():
+def test_the_roms_columns_helper_puts_back_a_view_a_run_lost() -> None:
     """A run that died between the ALTER and the CREATE VIEW replays to the view."""
     with sync_engine.begin() as connection:
         connection.execute(sa.text("DROP VIEW roms_metadata"))
@@ -1179,7 +1184,7 @@ def test_the_roms_columns_helper_puts_back_a_view_a_run_lost():
         assert alters == []
 
 
-def test_the_roms_columns_helper_drops_a_digest_default_a_run_left_behind():
+def test_the_roms_columns_helper_drops_a_digest_default_a_run_left_behind() -> None:
     """MariaDB fills the digest through a DEFAULT the run removes right after."""
     with sync_engine.begin() as connection:
         if not is_mariadb(connection):
@@ -1198,7 +1203,9 @@ def test_the_roms_columns_helper_drops_a_digest_default_a_run_left_behind():
         assert len(alters) == 1
 
 
-def test_the_roms_columns_helper_fills_the_full_path_digest_where_it_can(rom: Rom):
+def test_the_roms_columns_helper_fills_the_full_path_digest_where_it_can(
+    rom: Rom,
+) -> None:
     """MariaDB gets the digest in the same copy; the others leave it to 0126."""
     migration = _load_migration("0126_unique_rom_full_path.py")
 
@@ -1232,7 +1239,9 @@ def test_the_roms_columns_helper_fills_the_full_path_digest_where_it_can(rom: Ro
     [False, True],
     ids=["died before the index", "died before the column"],
 )
-def test_the_state_disc_file_migration_resumes_an_interrupted_run(drop_column: bool):
+def test_the_state_disc_file_migration_resumes_an_interrupted_run(
+    drop_column: bool,
+) -> None:
     """0121 completes whatever a run that died partway left behind.
 
     Nothing else in the schema references these, so the interrupted states can
@@ -1301,7 +1310,7 @@ def _upgrade_group_rename(connection: sa.Connection) -> None:
     connection.commit()
 
 
-def test_the_group_rename_round_trips_the_seeded_groups():
+def test_the_group_rename_round_trips_the_seeded_groups() -> None:
     with sync_engine.connect() as connection:
         renamed = _system_groups(connection)
         try:
@@ -1322,7 +1331,7 @@ def test_the_group_rename_round_trips_the_seeded_groups():
     assert flag_dropped
 
 
-def test_the_group_rename_leaves_admin_changes_alone():
+def test_the_group_rename_leaves_admin_changes_alone() -> None:
     """A taken name skips that group, and an edited description survives."""
     with sync_engine.connect() as connection:
         try:
@@ -1370,7 +1379,7 @@ def test_the_group_rename_leaves_admin_changes_alone():
     assert keys == {"viewer": "Viewer (legacy)", "editor": "Editor"}
 
 
-def test_the_sibling_platform_names_revision_renames_only_the_stale_name():
+def test_the_sibling_platform_names_revision_renames_only_the_stale_name() -> None:
     migration = _load_migration("0143_sibling_platform_names.py")
     for name, slug, fs_slug in (
         ("Commodore 64", "c128", "c128"),
@@ -1395,7 +1404,7 @@ def test_the_sibling_platform_names_revision_renames_only_the_stale_name():
     }
 
 
-def test_the_retired_arcade_slugs_revision_moves_boards_to_arcade_and_back():
+def test_the_retired_arcade_slugs_revision_moves_boards_to_arcade_and_back() -> None:
     migration = _load_migration("0155_retired_arcade_slugs.py")
     for slug, fs_slug in (
         ("cps2", "cps2"),
@@ -1484,7 +1493,7 @@ def _play_overrides(connection: sa.Connection) -> int:
 
 def test_the_play_permissions_revision_backfills_reverses_and_replays(
     admin_user: User,
-):
+) -> None:
     """0153 grants streaming and emulation to every existing group and downgrades cleanly."""
     migration = _load_migration("0153_play_permissions.py")
 
@@ -1530,7 +1539,9 @@ def test_the_play_permissions_revision_backfills_reverses_and_replays(
         connection.execute(_GROUPS.delete().where(_GROUPS.c.name == "Locked down"))
 
 
-def test_the_ownerless_own_only_revision_keeps_each_rows_access(admin_user: User):
+def test_the_ownerless_own_only_revision_keeps_each_rows_access(
+    admin_user: User,
+) -> None:
     """0154 rewrites own_only on owner-less entities to the access it gave."""
     migration = _load_migration("0154_ownerless_own_only.py")
 
@@ -1607,7 +1618,7 @@ def test_the_ownerless_own_only_revision_keeps_each_rows_access(admin_user: User
 
 def test_the_custom_sort_key_revision_flags_keys_no_name_derives(
     platform: Platform,
-):
+) -> None:
     """0157 marks a key custom when the legacy rule would not derive it."""
     migration = _load_migration("0157_rom_custom_sort_key_flag.py")
     derived = make_rom(platform, "Die Hard Arcade")
@@ -1641,7 +1652,7 @@ def test_the_custom_sort_key_revision_flags_keys_no_name_derives(
     assert flags[custom.id]
 
 
-def test_the_sort_key_backfill_keeps_its_original_rule(mocker):
+def test_the_sort_key_backfill_keeps_its_original_rule(mocker: MockerFixture) -> None:
     """0084 fills keys the way it always has, whatever the configured articles."""
     migration = _load_migration("0084_add_roms_search_index.py")
     mocker.patch.object(cm.config, "SORT_ARTICLES", ["der", "die", "das"])

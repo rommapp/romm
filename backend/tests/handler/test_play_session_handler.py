@@ -2,6 +2,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from pytest_mock import MockerFixture
 from rq import Queue, SimpleWorker
 
 from handler import play_session_handler
@@ -13,7 +14,7 @@ JOB_PATH = "tasks.scheduled.sync_retroachievements_progress"
 
 
 @pytest.fixture
-def queue(mocker) -> Iterator[Queue]:
+def queue(mocker: MockerFixture) -> Iterator[Queue]:
     queue = Queue(name=f"test-ra-sync-{uuid.uuid4().hex}", connection=redis_client)
     mocker.patch.object(play_session_handler, "low_prio_queue", queue)
     yield queue
@@ -35,7 +36,7 @@ def run_queued_jobs(queue: Queue) -> None:
 class TestQueueRAProgressSync:
     def test_one_sync_per_user_is_queued_at_a_time(
         self, queue: Queue, user_ids: tuple[int, int]
-    ):
+    ) -> None:
         first, second = user_ids
         assert queue_ra_progress_sync(first, refresh_all=True)
         assert queue_ra_progress_sync(first)
@@ -50,8 +51,12 @@ class TestQueueRAProgressSync:
 
     @pytest.mark.parametrize("fails", [False, True], ids=["synced", "sync_failed"])
     def test_a_finished_sync_lets_the_next_play_queue_another(
-        self, queue: Queue, mocker, fails: bool, user_ids: tuple[int, int]
-    ):
+        self,
+        queue: Queue,
+        mocker: MockerFixture,
+        fails: bool,
+        user_ids: tuple[int, int],
+    ) -> None:
         user_id, _ = user_ids
         sync = mocker.patch(
             f"{JOB_PATH}._sync_user_progress_by_id",
@@ -65,7 +70,9 @@ class TestQueueRAProgressSync:
         sync.assert_called_once_with(user_id, refresh_all=False)
         assert [job.kwargs["user_id"] for job in queue.jobs] == [user_id]
 
-    def test_a_sync_that_cannot_be_queued_is_reported(self, queue: Queue, mocker):
+    def test_a_sync_that_cannot_be_queued_is_reported(
+        self, queue: Queue, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             queue, "enqueue", side_effect=ConnectionError("Redis is down")
         )

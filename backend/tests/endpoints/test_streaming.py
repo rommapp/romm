@@ -11,8 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, NamedTuple, cast
+from typing import Any, Awaitable, NamedTuple, cast
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.error import HTTPError
 
 import httpx2
 import pytest
@@ -97,6 +98,7 @@ from handler.streaming.session_store import (
     StreamingSessionContended,
     release_own_session,
 )
+from handler.streaming.webstation import ImportSpec
 from handler.sync.retroarch import sync_handler as retroarch_sync
 from models.assets import (
     AUTOSAVE_SLOT,
@@ -138,45 +140,45 @@ def _reads(body: bytes):
 
 
 @pytest.fixture
-def client():
+def client() -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
 
 
 @pytest.fixture(autouse=True)
-def clear_streaming_sessions():
+def clear_streaming_sessions() -> Iterator[None]:
     """Streaming sessions live in Redis (fakeredis under pytest), start clean."""
     asyncio.run(async_cache.flushall())
     yield
 
 
 @pytest.fixture(autouse=True)
-def clear_import_spec_cache():
+def clear_import_spec_cache() -> Iterator[None]:
     """The import-spec cache is process-wide, so one case's answer must not leak."""
     with patch.dict(webstation._import_spec_cache, clear=True):
         yield
 
 
 @pytest.fixture(autouse=True)
-def clear_cores_cache():
+def clear_cores_cache() -> Iterator[None]:
     """Isolate webstation's cores-route cache per test."""
     with patch.dict(webstation._cores_cache, clear=True):
         yield
 
 
 @pytest.fixture(autouse=True)
-def exit_pull_queue():
+def exit_pull_queue() -> Iterator[MagicMock]:
     with exit_pulls_spawned_inline() as queue:
         yield queue
 
 
 @pytest.fixture(autouse=True)
-def no_pull_backoff(monkeypatch):
+def no_pull_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pull tests assert on how many attempts happen, not on the wait."""
     monkeypatch.setattr(broker, "PULL_RETRY_DELAY", 0)
 
 
-def _access_token(user: User):
+def _access_token(user: User) -> str:
     return oauth_handler.create_access_token(
         data={
             "sub": user.username,
@@ -188,21 +190,21 @@ def _access_token(user: User):
 
 
 @pytest.fixture
-def access_token(admin_user: User):
+def access_token(admin_user: User) -> str:
     return _access_token(admin_user)
 
 
 @pytest.fixture
-def viewer_access_token(viewer_user: User):
+def viewer_access_token(viewer_user: User) -> str:
     return _access_token(viewer_user)
 
 
 @pytest.fixture
-def editor_access_token(editor_user: User):
+def editor_access_token(editor_user: User) -> str:
     return _access_token(editor_user)
 
 
-def _mock_cm(enabled=True, containers=None):
+def _mock_cm(enabled=True, containers=None) -> MagicMock:
     """Return a mock config_manager that yields the given streaming config."""
     cfg = MagicMock()
     cfg.STREAMING_ENABLED = enabled
@@ -211,7 +213,7 @@ def _mock_cm(enabled=True, containers=None):
 
 
 @contextmanager
-def _streaming(*containers, enabled=True):
+def _streaming(*containers: Any, enabled=True) -> Iterator[None]:
     """Patch the streaming config to serve exactly the given containers.
 
     The resolver memoizes on the raw config, so the cache is dropped on the way
@@ -229,7 +231,7 @@ def _streaming(*containers, enabled=True):
             reset_cache()
 
 
-def _container_for(rom: Rom, broker_host="http://192.168.1.10:8000"):
+def _container_for(rom: Rom, broker_host="http://192.168.1.10:8000") -> dict[str, Any]:
     return {
         "platform": rom.platform_slug,
         "host": "http://192.168.1.10:3000",
@@ -247,7 +249,7 @@ def _resolved(entry: dict[str, Any] | ResolvedContainer) -> ResolvedContainer:
     return container
 
 
-def _first_container(platform: str):
+def _first_container(platform: str) -> ResolvedContainer | None:
     """The container a claim for this platform would try first, or None."""
     candidates = containers_for_platform(platform)
     return candidates[0] if candidates else None
@@ -278,7 +280,9 @@ def _load_session(key: str) -> StreamingSession:
     return cast(StreamingSession, json.loads(raw))
 
 
-def _claim(client, token, rom_id, state_id=None, save_id=None):
+def _claim(
+    client: TestClient, token, rom_id, state_id=None, save_id=None
+) -> httpx2.Response:
     body = {"rom_id": rom_id}
     if state_id is not None:
         body["state_id"] = state_id
@@ -305,7 +309,7 @@ def _launch_ready(sent: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
     return next((p for event, p in sent if event == "streaming:launch-ready"), {})
 
 
-def _claim_ok(client, token, rom_id):
+def _claim_ok(client: TestClient, token, rom_id) -> httpx2.Response:
     """Claim with the broker launch stubbed, the common happy-path setup."""
     with patch("handler.streaming.commands.launch"):
         return _claim(client, token, rom_id)
@@ -314,11 +318,13 @@ def _claim_ok(client, token, rom_id):
 # ── /config ───────────────────────────────────────────────────────────────────
 
 
-def test_get_config_requires_auth(client):
+def test_get_config_requires_auth(client: TestClient) -> None:
     assert client.get("/api/streaming/config").status_code == 401
 
 
-def test_get_config_warns_on_missing_platform(client, access_token, caplog):
+def test_get_config_warns_on_missing_platform(
+    client: TestClient, access_token: str, caplog: pytest.LogCaptureFixture
+) -> None:
     # The "romm" logger has propagate=False, so caplog's handler must be
     # added directly to it rather than relying on root-logger propagation.
     bad_container = {"host": "http://192.168.1.10:3000"}  # no "platform"
@@ -337,7 +343,7 @@ def test_get_config_warns_on_missing_platform(client, access_token, caplog):
     assert "missing platform/host" in caplog.text
 
 
-def test_a_container_broker_secret_overrides_the_env_secret():
+def test_a_container_broker_secret_overrides_the_env_secret() -> None:
     """Containers with different BROKER_SECRETs each authenticate with their own."""
     with patch("handler.streaming.config.STREAMING_BROKER_SECRET", "from-env"):
         container = resolve_entry({**_webstation(), "broker_secret": "from-config"})
@@ -348,14 +354,16 @@ def test_a_container_broker_secret_overrides_the_env_secret():
 @pytest.mark.parametrize(
     "configured", [{}, {"broker_secret": None}, {"broker_secret": ""}]
 )
-def test_a_container_without_a_broker_secret_falls_back_to_the_env_secret(configured):
+def test_a_container_without_a_broker_secret_falls_back_to_the_env_secret(
+    configured,
+) -> None:
     with patch("handler.streaming.config.STREAMING_BROKER_SECRET", "from-env"):
         container = resolve_entry({**_webstation(), **configured})
     assert container is not None
     assert container.broker_secret == "from-env"
 
 
-def test_a_blank_broker_secret_with_no_env_secret_sends_none():
+def test_a_blank_broker_secret_with_no_env_secret_sends_none() -> None:
     """A bare `broker_secret:` key is YAML null, not the secret "None"."""
     with patch("handler.streaming.config.STREAMING_BROKER_SECRET", ""):
         container = resolve_entry({**_webstation(), "broker_secret": None})
@@ -364,8 +372,8 @@ def test_a_blank_broker_secret_with_no_env_secret_sends_none():
 
 
 def test_a_config_warning_does_not_print_the_broker_secret(
-    client, access_token, caplog
-):
+    client: TestClient, access_token: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """A misconfigured container is named in the log so the operator can find
     it, and the entry naming it carries the shared secret."""
     bad_container = {
@@ -387,7 +395,9 @@ def test_a_config_warning_does_not_print_the_broker_secret(
     assert "nested" not in caplog.text
 
 
-def test_get_config_ships_platform_capabilities(client, access_token):
+def test_get_config_ships_platform_capabilities(
+    client: TestClient, access_token: str
+) -> None:
     """The slot capabilities the frontend selector reads come from /config, so
     they are not a second hardcoded copy."""
     container = {"platform": "ps2", "host": "http://192.168.1.10:3000"}
@@ -404,7 +414,9 @@ def test_get_config_ships_platform_capabilities(client, access_token):
     }
 
 
-def test_get_config_ships_the_emulator_labels(client, access_token):
+def test_get_config_ships_the_emulator_labels(
+    client: TestClient, access_token: str
+) -> None:
     """Saves and states are tagged with the emulator that wrote them, so the
     display names ride along rather than being copied into the frontend."""
     with _streaming({"platform": "ps2", "host": "http://192.168.1.10:3000"}):
@@ -416,7 +428,9 @@ def test_get_config_ships_the_emulator_labels(client, access_token):
     assert labels["retroarch"] == "RetroArch"
 
 
-def test_get_config_ships_capabilities_for_a_retroarch_platform(client, access_token):
+def test_get_config_ships_capabilities_for_a_retroarch_platform(
+    client: TestClient, access_token: str
+) -> None:
     """RetroArch serves dozens of platforms, none of them listed by name. Without
     a fallback they all reported no states and the player offered no save
     button, only save and exit."""
@@ -433,7 +447,9 @@ def test_get_config_ships_capabilities_for_a_retroarch_platform(client, access_t
     assert caps["autosave_slot"] == 10
 
 
-def test_get_config_ships_capabilities_for_a_ppsspp_container(client, access_token):
+def test_get_config_ships_capabilities_for_a_ppsspp_container(
+    client: TestClient, access_token: str
+) -> None:
     """A psp: ppsspp container ships and accepts the broker's one working state slot."""
     container = {
         "host": "http://192.168.1.10:3000",
@@ -453,7 +469,9 @@ def test_get_config_ships_capabilities_for_a_ppsspp_container(client, access_tok
     assert caps["has_memory_card"] is False
 
 
-def _picks(client, token, rom: Rom, platform: str, spec=None, core=None):
+def _picks(
+    client: TestClient, token, rom: Rom, platform: str, spec=None, core=None
+) -> httpx2.Response:
     container = _webstation(platforms={rom.platform_slug: platform})
     with _streaming(container):
         with (
@@ -473,8 +491,13 @@ _STATE_IMPORT = webstation.ImportSpec(frozenset({"state"}), "push", 9)
     [(None, {"own", "synced"}), (_STATE_IMPORT, {"own", "synced", "foreign"})],
 )
 def test_state_picks_follow_the_resume_rules(
-    client, access_token, rom: Rom, admin_user: User, spec, pickable
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    admin_user: User,
+    spec,
+    pickable: set[str],
+) -> None:
     """The booted core's states resume natively, wherever they are filed; a
     foreign one only through an import, and another core's capture never."""
     made = {
@@ -543,8 +566,8 @@ _PICK_STATES = [
     ],
 )
 def test_state_picks_split_native_from_importable(
-    core, imports_states, native, pickable
-):
+    core, imports_states: bool, native: list[int], pickable: list[int]
+) -> None:
     made = [
         State(id=i, emulator=e, core=c, file_name="Game.state")
         for i, e, c in _PICK_STATES
@@ -557,8 +580,8 @@ def test_state_picks_split_native_from_importable(
 
 @pytest.mark.parametrize(("imports_states", "pickable"), [(False, []), (True, [1, 2])])
 def test_state_picks_offer_a_state_with_no_slot_only_through_an_import(
-    imports_states, pickable
-):
+    imports_states: bool, pickable
+) -> None:
     """The claim cannot resume `.state100` as it is, so only an import takes it."""
     made = [
         State(id=1, emulator="bsnes", file_name="Game.state100"),
@@ -571,8 +594,8 @@ def test_state_picks_offer_a_state_with_no_slot_only_through_an_import(
 
 
 def test_state_picks_without_a_known_core_take_the_streams_own(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     own = _core_state(rom, admin_user, "Game.state", "bsnes")
     _add_state(rom, admin_user, "Game.state2", "bsnes")
 
@@ -582,8 +605,8 @@ def test_state_picks_without_a_known_core_take_the_streams_own(
 
 
 def test_state_picks_list_states_newest_first(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """In the order the rom's state list carries them, so the first native one
     is the newest the picker preselects."""
     older = _add_state_at(rom, admin_user, "Game.01.p2s", 1)
@@ -602,25 +625,27 @@ def test_state_picks_list_states_newest_first(
 
 
 def test_state_picks_hide_a_hidden_rom(
-    client, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User, rom: Rom
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     assert _picks(client, viewer_access_token, rom, "pcsx2").status_code == 404
 
 
-def test_state_picks_404_without_a_container(client, access_token, rom: Rom):
+def test_state_picks_404_without_a_container(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_webstation(platforms={"snes": "retroarch"})):
         r = client.get(f"/api/streaming/states/{rom.id}", headers=bearer(access_token))
     assert r.status_code == 404
 
 
 def test_state_picks_ask_the_broker_its_spec_and_core_at_once(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """So an unreachable broker costs the play screen one timeout, not two."""
     both = threading.Barrier(2, timeout=5)
 
-    def meet(*_args, value=None):
+    def meet(*_args: Any, value=None):
         both.wait()
         return value
 
@@ -638,7 +663,9 @@ def test_state_picks_ask_the_broker_its_spec_and_core_at_once(
     assert r.status_code == 200
 
 
-def test_config_leaves_the_state_rules_to_the_picks(client, access_token):
+def test_config_leaves_the_state_rules_to_the_picks(
+    client: TestClient, access_token: str
+) -> None:
     """The config asks the broker only its import spec; the core is the picks' call."""
     with _streaming(_webstation(platforms={"snes": "retroarch"})):
         with (
@@ -654,13 +681,15 @@ def test_config_leaves_the_state_rules_to_the_picks(client, access_token):
     assert "state_core" not in body["containers"][0]
 
 
-def test_config_asks_every_platform_at_once(client, access_token):
+def test_config_asks_every_platform_at_once(
+    client: TestClient, access_token: str
+) -> None:
     """More checks than the default thread pool holds (at most 32), so a silent
     broker still costs the play screen one timeout rather than one per wave."""
     platforms = [f"platform-{n}" for n in range(34)]
     everyone = threading.Barrier(len(platforms), timeout=5)
 
-    def meet(*_args):
+    def meet(*_args: Any) -> None:
         everyone.wait()
 
     with _streaming(_webstation(platforms=dict.fromkeys(platforms, "retroarch"))):
@@ -672,20 +701,22 @@ def test_config_asks_every_platform_at_once(client, access_token):
     assert len(r.json()["containers"]) == len(platforms)
 
 
-def test_overlapping_configs_share_each_broker_check(client, access_token):
+def test_overlapping_configs_share_each_broker_check(
+    client: TestClient, access_token: str
+) -> None:
     """So page loads piling up on a silent broker hold no extra threads."""
     shared_check = streaming._shared_check
     both_joined = threading.Event()
     joins: list[object] = []
     asked: list[str] = []
 
-    def join(*args):
+    def join(*args: Any) -> Awaitable[Any]:
         joins.append(args[0])
         if len(joins) == 2:
             both_joined.set()
         return shared_check(*args)
 
-    def stall(*_args):
+    def stall(*_args: Any) -> None:
         asked.append("spec")
         assert both_joined.wait(timeout=5)
 
@@ -708,7 +739,9 @@ def test_overlapping_configs_share_each_broker_check(client, access_token):
     assert asked == ["spec"]
 
 
-def test_get_config_labels_each_platform_by_its_emulator(client, access_token):
+def test_get_config_labels_each_platform_by_its_emulator(
+    client: TestClient, access_token: str
+) -> None:
     """A shared webstation container names the button after the emulator that
     serves each platform, RetroArch after its core, unless the platform block
     sets its own label."""
@@ -731,13 +764,13 @@ def test_get_config_labels_each_platform_by_its_emulator(client, access_token):
     assert by_platform["ps2"]["label"] == "My PS2"
 
 
-def test_emulator_display_label_falls_back_to_the_configured_name():
+def test_emulator_display_label_falls_back_to_the_configured_name() -> None:
     assert emulator_display_label("retroarch", "n64") == "RA Mupen64Plus-Next"
     assert emulator_display_label("retroarch", "unknown-slug") == "RA UNKNOWN-SLUG"
     assert emulator_display_label("somethingnew", "psp") == "somethingnew"
 
 
-def test_a_platform_entry_wins_over_the_emulator_fallback():
+def test_a_platform_entry_wins_over_the_emulator_fallback() -> None:
     """ngc has its own slot semantics, so serving it through RetroArch must not
     quietly replace them."""
     container = {
@@ -752,12 +785,12 @@ def test_a_platform_entry_wins_over_the_emulator_fallback():
 # ── RetroArch core override ──────────────────────────────────────────────────
 
 
-def _snes(value, **container) -> ResolvedContainer:
+def _snes(value, **container: Any) -> ResolvedContainer:
     """The snes record of a webstation container serving snes as `value`."""
     return _resolved(_webstation(platforms={"snes": value}, **container))
 
 
-def _warnings_of(caplog, build):
+def _warnings_of(caplog: pytest.LogCaptureFixture, build):
     """Run `build` with the romm logger captured, returning its result."""
     romm_logger = logging.getLogger("romm")
     romm_logger.addHandler(caplog.handler)
@@ -768,35 +801,35 @@ def _warnings_of(caplog, build):
         romm_logger.removeHandler(caplog.handler)
 
 
-def test_the_shorthand_names_the_emulator_and_the_core():
+def test_the_shorthand_names_the_emulator_and_the_core() -> None:
     container = _snes("retroarch:bsnes")
     assert (container.emulator, container.core) == ("retroarch", "bsnes")
     assert container.label == "RA bsnes"
 
 
-def test_the_shorthand_tolerates_spaces_around_the_colon():
+def test_the_shorthand_tolerates_spaces_around_the_colon() -> None:
     assert _snes(" retroarch : bsnes ").core == "bsnes"
 
 
-def test_the_block_form_names_the_core():
+def test_the_block_form_names_the_core() -> None:
     container = _snes({"emulator": "retroarch", "core": "parallel_n64"})
     assert (container.emulator, container.core) == ("retroarch", "parallel_n64")
 
 
-def test_a_platform_label_wins_over_the_core_label():
+def test_a_platform_label_wins_over_the_core_label() -> None:
     assert (
         _snes({"emulator": "retroarch", "core": "bsnes", "label": "SNES"}).label
         == "SNES"
     )
 
 
-def test_no_core_leaves_the_record_as_it_was():
+def test_no_core_leaves_the_record_as_it_was() -> None:
     container = _snes("retroarch")
     assert (container.core, container.experimental_cores) == (None, False)
     assert container.label == "RA Snes9x"
 
 
-def test_a_flat_entry_takes_a_core():
+def test_a_flat_entry_takes_a_core() -> None:
     entry = {
         "platform": "snes",
         "protocol": "webstation",
@@ -821,7 +854,11 @@ def test_a_flat_entry_takes_a_core():
         ({"emulator": "retroarch", "core": "../x"}, "must match"),
     ],
 )
-def test_a_bad_core_skips_the_platform_with_a_warning(caplog, value, reason):
+def test_a_bad_core_skips_the_platform_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+    value: dict[str, int | str] | dict[str, str | None] | dict[str, str] | str,
+    reason: str,
+) -> None:
     """Booting the default instead would hide the typo behind a working game."""
     resolved = _warnings_of(
         caplog, lambda: resolve_entry(_webstation(platforms={"snes": value}))
@@ -831,7 +868,7 @@ def test_a_bad_core_skips_the_platform_with_a_warning(caplog, value, reason):
     assert reason in caplog.text
 
 
-def test_a_bad_core_on_a_flat_entry_skips_it(caplog):
+def test_a_bad_core_on_a_flat_entry_skips_it(caplog: pytest.LogCaptureFixture) -> None:
     entry = {
         "platform": "snes",
         "host": "http://192.168.1.10:3000",
@@ -842,7 +879,9 @@ def test_a_bad_core_on_a_flat_entry_skips_it(caplog):
     assert "must match" in caplog.text
 
 
-def test_a_container_level_core_is_ignored_beside_platforms(caplog):
+def test_a_container_level_core_is_ignored_beside_platforms(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """One core serves one platform, so inheriting it would
     boot every platform in the map on it."""
     container = _warnings_of(caplog, lambda: _snes("retroarch", core="bsnes"))
@@ -850,7 +889,7 @@ def test_a_container_level_core_is_ignored_beside_platforms(caplog):
     assert "`core` beside `platforms`" in caplog.text
 
 
-def test_a_quoted_false_does_not_opt_in():
+def test_a_quoted_false_does_not_opt_in() -> None:
     """A quoted "false" is truthy to bool(), and this opt-in runs cores
     known to be broken."""
     container = _snes(
@@ -859,7 +898,9 @@ def test_a_quoted_false_does_not_opt_in():
     assert container.experimental_cores is False
 
 
-def test_a_quoted_true_warns_that_it_does_not_opt_in(caplog):
+def test_a_quoted_true_warns_that_it_does_not_opt_in(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The broker's refusal tells the operator to set experimental_cores, which
     they believe they did, so the log has to say why it didn't count."""
     container = _warnings_of(
@@ -872,7 +913,9 @@ def test_a_quoted_true_warns_that_it_does_not_opt_in(caplog):
     assert "experimental_cores" in caplog.text
 
 
-def test_a_core_on_a_legacy_container_is_dropped_with_a_warning(caplog):
+def test_a_core_on_a_legacy_container_is_dropped_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Only the webstation broker is sent a core, so a legacy container boots
     its default whatever is configured; the label must not claim otherwise."""
     entry = {
@@ -887,7 +930,9 @@ def test_a_core_on_a_legacy_container_is_dropped_with_a_warning(caplog):
     assert "core" in caplog.text
 
 
-def test_a_mapped_core_on_a_legacy_container_is_not_in_its_label(caplog):
+def test_a_mapped_core_on_a_legacy_container_is_not_in_its_label(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     entry = {
         "host": "http://192.168.1.10:3000",
         "broker_host": "http://192.168.1.10:8000",
@@ -897,7 +942,9 @@ def test_a_mapped_core_on_a_legacy_container_is_not_in_its_label(caplog):
     assert (resolved[0].core, resolved[0].label) == (None, "RA Snes9x")
 
 
-def test_an_explicit_label_survives_a_dropped_core(caplog):
+def test_an_explicit_label_survives_a_dropped_core(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     entry = {
         "host": "http://192.168.1.10:3000",
         "broker_host": "http://192.168.1.10:8000",
@@ -909,7 +956,7 @@ def test_an_explicit_label_survives_a_dropped_core(caplog):
     assert resolved[0].label == "Mine"
 
 
-def test_the_platform_opt_in_wins_over_the_container():
+def test_the_platform_opt_in_wins_over_the_container() -> None:
     inherited = _snes("retroarch:bsnes", experimental_cores=True)
     overridden = _snes(
         {"emulator": "retroarch", "core": "bsnes", "experimental_cores": False},
@@ -919,7 +966,7 @@ def test_the_platform_opt_in_wins_over_the_container():
     assert overridden.experimental_cores is False
 
 
-def test_containers_on_different_cores_are_not_one_pool():
+def test_containers_on_different_cores_are_not_one_pool() -> None:
     """A claim landing on either would boot a different core
     and file its states where the other never looks."""
     assert not _snes("retroarch:bsnes").interchangeable_with(_snes("retroarch"))
@@ -928,19 +975,19 @@ def test_containers_on_different_cores_are_not_one_pool():
     assert not opted.interchangeable_with(_snes("retroarch:bsnes"))
 
 
-def test_an_opt_in_without_a_core_does_not_split_a_pool():
+def test_an_opt_in_without_a_core_does_not_split_a_pool() -> None:
     """The opt-in only goes out beside a core, so without one it changes
     nothing a claim could land on."""
     opted = _snes("retroarch", experimental_cores=True)
     assert opted.interchangeable_with(_snes("retroarch"))
 
 
-def test_emulator_display_label_names_a_configured_core():
+def test_emulator_display_label_names_a_configured_core() -> None:
     assert emulator_display_label("retroarch", "snes", "bsnes") == "RA bsnes"
     assert emulator_display_label("retroarch", "snes", None) == "RA Snes9x"
 
 
-def test_an_unconfigured_platform_still_has_no_states():
+def test_an_unconfigured_platform_still_has_no_states() -> None:
     """The fallback keys off a configured container, so a platform nobody
     streams stays out of the save-state UI."""
     with _streaming():
@@ -952,23 +999,23 @@ def test_an_unconfigured_platform_still_has_no_states():
 
 
 @pytest.mark.parametrize("platform", ["dc", "saturn", "segacd", "turbografx-cd", "dos"])
-def test_the_disc_platforms_support_a_live_swap(platform):
+def test_the_disc_platforms_support_a_live_swap(platform: str) -> None:
     assert platform_capabilities(platform)["supports_disc_swap"] is True
 
 
-def test_ps2_gets_a_hint_instead_of_a_swap_control():
+def test_ps2_gets_a_hint_instead_of_a_swap_control() -> None:
     caps = platform_capabilities("ps2")
     assert caps["supports_disc_swap"] is False
     assert caps["has_manual_disc_swap"] is True
 
 
-def test_a_platform_with_no_tray_gets_neither():
+def test_a_platform_with_no_tray_gets_neither() -> None:
     caps = platform_capabilities("xbox")
     assert caps["supports_disc_swap"] is False
     assert caps["has_manual_disc_swap"] is False
 
 
-def test_disc_swap_does_not_disturb_the_slot_capabilities():
+def test_disc_swap_does_not_disturb_the_slot_capabilities() -> None:
     """The disc flags are an overlay; a platform's slot semantics are
     whatever its own table entry already said."""
     caps = platform_capabilities("ngc")
@@ -976,7 +1023,7 @@ def test_disc_swap_does_not_disturb_the_slot_capabilities():
     assert caps["autosave_slot"] == 8
 
 
-def test_the_retroarch_autosave_slot_passes_slot_validation():
+def test_the_retroarch_autosave_slot_passes_slot_validation() -> None:
     """The gate in front of every state route reads the same table, so a slot
     the frontend is told about has to survive it."""
     container = {
@@ -990,7 +1037,9 @@ def test_the_retroarch_autosave_slot_passes_slot_validation():
             streaming._assert_valid_slot("psp", 3)
 
 
-def test_get_config_reports_memory_card_support(client, access_token, rom: Rom):
+def test_get_config_reports_memory_card_support(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The picker gate: only containers with memory_card_sync report support."""
     plain = _container_for(rom)
     syncing = {**_container_for(rom), "platform": "ps2", "memory_card_sync": True}
@@ -1003,7 +1052,9 @@ def test_get_config_reports_memory_card_support(client, access_token, rom: Rom):
     assert supported["ps2"] is True
 
 
-def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
+def test_get_config_reports_save_picker_support(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The picker gate: a pick other than the newest only lands where the
     broker clears the save tree first, which is a webstation emulator."""
     clearing = {
@@ -1032,8 +1083,8 @@ def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
 
 
 def test_get_config_reports_the_foreign_picks_each_broker_imports(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The picker only offers a foreign pick the claim would take, so a broker
     that declares no imports, or cannot be asked, reports none."""
     importing = {**_webstation_for(rom), "emulator": "duckstation"}
@@ -1042,7 +1093,7 @@ def test_get_config_reports_the_foreign_picks_each_broker_imports(
         kinds=frozenset({"save", "state"}), state_channel="archive", state_slot=0
     )
 
-    def answer(container, _emulator, _platform):
+    def answer(container, _emulator, _platform) -> ImportSpec | None:
         return spec if container.platform == rom.platform_slug else None
 
     with _streaming(importing, silent):
@@ -1066,15 +1117,17 @@ def test_get_config_reports_the_foreign_picks_each_broker_imports(
     ],
 )
 def test_import_spec_pickable_kinds_match_what_the_claim_accepts(
-    kinds, channel, slot, expected
-):
+    kinds: set[str], channel: str, slot: int | None, expected
+) -> None:
     spec = webstation.ImportSpec(
         kinds=frozenset(kinds), state_channel=channel, state_slot=slot
     )
     assert spec.pickable_kinds() == expected
 
 
-def test_clears_stale_saves_overrides_the_emulator_default(client, access_token, rom):
+def test_clears_stale_saves_overrides_the_emulator_default(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The default mirrors a flag that lives in the broker's repo, so an
     operator on a fork or a newer broker can say what theirs actually does."""
     turned_on = {
@@ -1101,7 +1154,7 @@ def test_clears_stale_saves_overrides_the_emulator_default(client, access_token,
     assert supported["gba"] is False
 
 
-def test_clears_stale_saves_is_a_platform_block_override():
+def test_clears_stale_saves_is_a_platform_block_override() -> None:
     """It sits alongside memory_card_sync, so one webstation can answer for
     each emulator it serves rather than for all of them at once."""
     expanded = _expand(
@@ -1122,7 +1175,9 @@ def test_clears_stale_saves_is_a_platform_block_override():
     assert by_platform["snes"].clears_stale_saves is True
 
 
-def test_clears_stale_saves_has_no_picker_to_gate_on_a_legacy_container(caplog):
+def test_clears_stale_saves_has_no_picker_to_gate_on_a_legacy_container(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Only the webstation broker takes an archive to restore, so the flag
     would promise a picker that has no route behind it."""
     entry = {
@@ -1143,7 +1198,7 @@ def test_clears_stale_saves_has_no_picker_to_gate_on_a_legacy_container(caplog):
     assert "clears_stale_saves" in caplog.text
 
 
-def test_only_a_webstation_exit_state_emulator_resumes_from_its_archive():
+def test_only_a_webstation_exit_state_emulator_resumes_from_its_archive() -> None:
     """Only the webstation broker takes an archive to restore, so on any other
     protocol the resume state still has to be pushed as a file."""
     base = {
@@ -1158,7 +1213,7 @@ def test_only_a_webstation_exit_state_emulator_resumes_from_its_archive():
     assert not _resolved({**base, "emulator": "duckstation"}).resumes_from_archive
 
 
-def test_an_exit_state_emulator_offers_no_live_states():
+def test_an_exit_state_emulator_offers_no_live_states() -> None:
     """DuckStation and RPCS3 brokers answer a mid-session save or load with a
     400, so the player must not offer one. psx is one platform entry whichever
     emulator serves it, so RetroArch on psx keeps its controls."""
@@ -1179,7 +1234,9 @@ def test_an_exit_state_emulator_offers_no_live_states():
     ).supports_live_states
 
 
-def test_get_config_ships_whether_a_container_takes_live_states(client, access_token):
+def test_get_config_ships_whether_a_container_takes_live_states(
+    client: TestClient, access_token: str
+) -> None:
     """The exit-state library still needs has_autosave, so the Save and Load
     buttons read their own flag rather than switching the slot off."""
     container = {
@@ -1196,7 +1253,9 @@ def test_get_config_ships_whether_a_container_takes_live_states(client, access_t
     assert by_platform["gba"]["supports_live_states"] is True
 
 
-def test_a_container_that_disagrees_on_clearing_saves_is_a_pool_of_its_own(caplog):
+def test_a_container_that_disagrees_on_clearing_saves_is_a_pool_of_its_own(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The picker is advertised from the head of the pool, so a member that
     keeps its own newer files would take the pick and silently discard it."""
     first = {
@@ -1225,7 +1284,7 @@ def test_a_container_that_disagrees_on_clearing_saves_is_a_pool_of_its_own(caplo
     assert "never claimed for a game" in caplog.text
 
 
-def test_legacy_containers_still_pool_under_an_inert_clearing_flag():
+def test_legacy_containers_still_pool_under_an_inert_clearing_flag() -> None:
     """The flag is logged as having no effect without a webstation broker, so
     it must not quietly split a pool that would otherwise be one."""
     first = {
@@ -1244,7 +1303,9 @@ def test_legacy_containers_still_pool_under_an_inert_clearing_flag():
     assert len(candidates) == 2
 
 
-def test_memory_card_sync_ignored_on_a_platform_without_a_card(client, access_token):
+def test_memory_card_sync_ignored_on_a_platform_without_a_card(
+    client: TestClient, access_token: str
+) -> None:
     """Wii saves live in NAND and sync per file. Honouring memory_card_sync
     there would disable /save-file and silently strand every NAND save."""
     container = {
@@ -1258,7 +1319,9 @@ def test_memory_card_sync_ignored_on_a_platform_without_a_card(client, access_to
     assert response.json()["containers"][0]["supports_memory_cards"] is False
 
 
-def test_memory_card_sync_on_a_cardless_platform_warns_the_operator(caplog):
+def test_memory_card_sync_on_a_cardless_platform_warns_the_operator(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The misconfiguration is silent otherwise, so the claim path logs it.
     /config is polled continuously and deliberately stays quiet."""
     container = {
@@ -1280,7 +1343,9 @@ def test_memory_card_sync_on_a_cardless_platform_warns_the_operator(caplog):
     assert "has no memory card" in caplog.text
 
 
-def test_memory_card_sync_honoured_on_a_platform_with_a_card(client, access_token):
+def test_memory_card_sync_honoured_on_a_platform_with_a_card(
+    client: TestClient, access_token: str
+) -> None:
     """The guard rejects only the unsupported platforms, ngc keeps whole-card
     sync because Dolphin serves a Slot-A card."""
     container = {
@@ -1295,8 +1360,12 @@ def test_memory_card_sync_honoured_on_a_platform_with_a_card(client, access_toke
 
 
 def test_get_config_hides_a_hidden_platform(
-    client, viewer_access_token, viewer_user: User, rom: Rom, platform
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    platform: Platform,
+) -> None:
     """The entry carries the platform's label and capabilities, so a platform
     an admin hid from this user must not be listed."""
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
@@ -1309,8 +1378,8 @@ def test_get_config_hides_a_hidden_platform(
 
 
 def test_get_config_keeps_a_platform_the_caller_can_see(
-    client, viewer_access_token, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         response = client.get(
             "/api/streaming/config", headers=bearer(viewer_access_token)
@@ -1321,8 +1390,8 @@ def test_get_config_keeps_a_platform_the_caller_can_see(
 
 
 def test_get_config_offers_disc_swap_only_on_a_webstation_container(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """Only the webstation broker has a tray route. A legacy container serving
     a multi-disc platform would 502 on every swap it advertised."""
     legacy = {"platform": "dc", "host": "http://192.168.1.10:3000"}
@@ -1341,7 +1410,9 @@ def test_get_config_offers_disc_swap_only_on_a_webstation_container(
     assert ws_caps["supports_disc_swap"] is True
 
 
-def test_get_config_leaves_out_a_container_no_claim_can_reach(client, access_token):
+def test_get_config_leaves_out_a_container_no_claim_can_reach(
+    client: TestClient, access_token: str
+) -> None:
     """A host with no scheme resolves to no key, so every claim on it fails and
     listing it would put a Play button on a platform that can never stream."""
     with _streaming({"platform": "ps2", "host": "192.168.1.10:3000"}):
@@ -1350,7 +1421,9 @@ def test_get_config_leaves_out_a_container_no_claim_can_reach(client, access_tok
     assert response.json()["containers"] == []
 
 
-def test_get_config_lists_a_platform_once_whatever_the_case(client, access_token):
+def test_get_config_lists_a_platform_once_whatever_the_case(
+    client: TestClient, access_token: str
+) -> None:
     """Platforms are matched case-insensitively everywhere else, so two records
     naming one platform in different case are one platform to every claim."""
     with _streaming(
@@ -1362,7 +1435,9 @@ def test_get_config_lists_a_platform_once_whatever_the_case(client, access_token
     assert len(response.json()["containers"]) == 1
 
 
-def test_configured_emulator_names_the_container_a_claim_wins(client):
+def test_configured_emulator_names_the_container_a_claim_wins(
+    client: TestClient,
+) -> None:
     """Slot ceilings are read off this emulator, so it has to be the one on the
     container a claim lands on, not the first record in the file."""
     with _streaming(
@@ -1377,7 +1452,9 @@ def test_configured_emulator_names_the_container_a_claim_wins(client):
         assert configured_emulator("ps2") == "pcsx2"
 
 
-def test_configured_emulator_is_empty_without_a_claimable_container(client):
+def test_configured_emulator_is_empty_without_a_claimable_container(
+    client: TestClient,
+) -> None:
     with _streaming({"platform": "ps2", "host": "192.168.1.10:3000"}):
         assert configured_emulator("ps2") == ""
 
@@ -1385,7 +1462,7 @@ def test_configured_emulator_is_empty_without_a_claimable_container(client):
 # ── Nested platform config ────────────────────────────────────────────────────
 
 
-def _nested(**overrides):
+def _nested(**overrides: Any) -> dict[str, Any]:
     """A webstation container serving several platforms from one host."""
     return {
         "host": "http://192.168.1.10:3000",
@@ -1395,7 +1472,7 @@ def _nested(**overrides):
     }
 
 
-def test_nested_platforms_resolve_to_the_same_container():
+def test_nested_platforms_resolve_to_the_same_container() -> None:
     """One entry serves every platform in its map, each with its own emulator."""
     with _streaming(_nested()):
         ps2 = _first_container("ps2")
@@ -1406,7 +1483,7 @@ def test_nested_platforms_resolve_to_the_same_container():
     assert ngc.emulator == "dolphin"
 
 
-def test_nested_platforms_share_one_session_key():
+def test_nested_platforms_share_one_session_key() -> None:
     """Sessions key on the broker host, so the expanded copies collapse back
     to the single session the container can actually serve."""
     with _streaming(_nested()):
@@ -1417,8 +1494,8 @@ def test_nested_platforms_share_one_session_key():
 
 
 def test_nested_platforms_reject_a_second_claim_across_platforms(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The end-to-end consequence: claiming ps2 blocks ngc on the same box."""
     ngc_rom = _rom_on("ngc")
     ps2_rom = _rom_on("ps2")
@@ -1429,7 +1506,7 @@ def test_nested_platforms_reject_a_second_claim_across_platforms(
     assert second.status_code == 409
 
 
-def _webstation_nested():
+def _webstation_nested() -> dict[str, Any]:
     """A webstation container serving several platforms with a bare stream
     host and no explicit broker_host, the shape the example config
     documents as the headline case."""
@@ -1443,7 +1520,7 @@ def _webstation_nested():
     }
 
 
-def test_webstation_nested_platforms_share_one_session_key():
+def test_webstation_nested_platforms_share_one_session_key() -> None:
     """Tasks 6 and 7 each have their own tests; this pins the combination
     the example config documents: no explicit broker_host still derives one
     shared key across the container's expanded platform rows."""
@@ -1455,7 +1532,9 @@ def test_webstation_nested_platforms_share_one_session_key():
     assert _key_of(wii) == "http://box:3010"
 
 
-def test_nested_platforms_ship_one_config_row_each(client, access_token):
+def test_nested_platforms_ship_one_config_row_each(
+    client: TestClient, access_token: str
+) -> None:
     """The frontend reads capabilities per platform, so expansion must reach
     /config rather than stopping at the claim path."""
     with _streaming(_nested()):
@@ -1467,7 +1546,9 @@ def test_nested_platforms_ship_one_config_row_each(client, access_token):
     assert rows["ps2"]["capabilities"]["max_slots"] == 9
 
 
-def test_config_keeps_one_row_per_platform(client, access_token):
+def test_config_keeps_one_row_per_platform(
+    client: TestClient, access_token: str
+) -> None:
     """Two containers serving the same platform are a pool, not two choices.
     The claim picks which one serves, so /config must not offer both."""
     with _streaming(_nested(), _nested(host="http://192.168.1.11:3000")):
@@ -1477,7 +1558,7 @@ def test_config_keeps_one_row_per_platform(client, access_token):
     assert sorted(platforms) == ["ngc", "ps2"]
 
 
-def test_flat_container_config_still_works(rom: Rom):
+def test_flat_container_config_still_works(rom: Rom) -> None:
     """The per-emulator mods are still deployed on the flat shape."""
     with _streaming(_container_for(rom)):
         found = _first_container(rom.platform_slug)
@@ -1485,7 +1566,9 @@ def test_flat_container_config_still_works(rom: Rom):
     assert found.platform == rom.platform_slug
 
 
-def test_nested_platforms_wins_over_a_flat_platform(caplog):
+def test_nested_platforms_wins_over_a_flat_platform(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Declaring both is a half-finished migration, so say so rather than
     silently serving one platform out of the map."""
     container = _nested(platform="xbox")
@@ -1503,7 +1586,9 @@ def test_nested_platforms_wins_over_a_flat_platform(caplog):
     assert "both `platform` and `platforms`" in caplog.text
 
 
-def test_nested_platform_without_an_emulator_is_skipped(caplog):
+def test_nested_platform_without_an_emulator_is_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The emulator names the state namespace, so an entry missing one would
     silently file saves under the wrong container."""
     container = _nested(platforms={"ps2": "pcsx2", "ngc": ""})
@@ -1519,7 +1604,9 @@ def test_nested_platform_without_an_emulator_is_skipped(caplog):
     assert "no emulator" in caplog.text
 
 
-def test_platforms_that_is_not_a_map_skips_the_container(caplog):
+def test_platforms_that_is_not_a_map_skips_the_container(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     container = _nested(platforms=["ps2", "ngc"])
     romm_logger = logging.getLogger("romm")
     romm_logger.addHandler(caplog.handler)
@@ -1535,7 +1622,9 @@ def test_platforms_that_is_not_a_map_skips_the_container(caplog):
 # ── Claiming ──────────────────────────────────────────────────────────────────
 
 
-def test_claim_derives_rom_path_server_side(client, access_token, rom: Rom):
+def test_claim_derives_rom_path_server_side(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The broker must receive a path built from the DB row, not client input."""
     with _streaming(_container_for(rom)):
         with patch("handler.streaming.commands.launch") as call_broker:
@@ -1546,7 +1635,9 @@ def test_claim_derives_rom_path_server_side(client, access_token, rom: Rom):
     assert rom_path == f"{LIBRARY_BASE_PATH}/{rom.full_path}"
 
 
-def test_a_slow_claim_setup_keeps_its_claim_fresh(client, access_token, rom: Rom):
+def test_a_slow_claim_setup_keeps_its_claim_fresh(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Nothing beats for the player until the stream is up, so a setup step
     outlasting the stale window would hand the container to the reaper."""
 
@@ -1567,7 +1658,9 @@ def test_a_slow_claim_setup_keeps_its_claim_fresh(client, access_token, rom: Rom
     assert stored["last_seen"] != r.json()["claimed_at"]
 
 
-def test_claim_honors_container_library_path(client, access_token, rom: Rom):
+def test_claim_honors_container_library_path(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """`library_path` on the container entry replaces LIBRARY_BASE_PATH so the
     broker gets a path valid inside a container with a different mount."""
     container = {**_container_for(rom), "library_path": "/mnt/games/"}
@@ -1579,7 +1672,9 @@ def test_claim_honors_container_library_path(client, access_token, rom: Rom):
     assert rom_path == f"/mnt/games/{rom.full_path}"
 
 
-def test_claim_appends_stream_token_to_host(client, access_token, rom: Rom):
+def test_claim_appends_stream_token_to_host(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The broker's stream token comes back in the launch body and rides the
     host URL to the iframe, it does not get discarded with the rest of the
     launch response."""
@@ -1600,8 +1695,8 @@ def test_claim_appends_stream_token_to_host(client, access_token, rom: Rom):
 
 
 def test_claim_appends_stream_token_with_ampersand_when_host_has_query(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     container = {
         **_container_for(rom),
         "host": "https://stream.example:3001/?path=abc",
@@ -1622,8 +1717,8 @@ def test_claim_appends_stream_token_with_ampersand_when_host_has_query(
 
 
 def test_claim_leaves_host_unchanged_when_broker_returns_no_token(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A bare MagicMock (the common stub in _claim_ok and older tests) must
     not inject a token, its .get(...) is truthy but is not a real dict."""
     container = {**_container_for(rom), "host": "https://stream.example:3001"}
@@ -1637,8 +1732,8 @@ def test_claim_leaves_host_unchanged_when_broker_returns_no_token(
 
 
 def test_claim_answers_before_the_launch_and_pushes_the_room_url(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The claim reserves the container and returns; the URL follows.
 
     A launch blocks through pkg and archive extraction, so a request held open
@@ -1661,8 +1756,8 @@ def test_claim_answers_before_the_launch_and_pushes_the_room_url(
 
 
 def test_a_failed_launch_pushes_the_reason_and_frees_the_container(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         with patch(
             "handler.streaming.commands.launch",
@@ -1681,13 +1776,13 @@ def test_a_failed_launch_pushes_the_reason_and_frees_the_container(
 
 
 def test_launch_phase_is_pushed_while_a_webstation_unpacks(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The client used to poll a route that had to reach the broker to answer.
     Asking once here costs one round trip however many tabs are watching."""
     phases = ["unpacking", "unpacking", "installing"]
 
-    def _activate(*args, **kwargs):
+    def _activate(*args: Any, **kwargs: Any) -> dict[str, Any]:
         # Long enough for the phase watcher to tick twice.
         time.sleep(0.25)
         return {"url": "/room/x"}
@@ -1716,15 +1811,15 @@ def test_launch_phase_is_pushed_while_a_webstation_unpacks(
     assert sent[-1][0] == "streaming:launch-ready"
 
 
-def test_claim_unknown_rom_returns_404(client, access_token):
+def test_claim_unknown_rom_returns_404(client: TestClient, access_token: str) -> None:
     with _streaming():
         r = _claim(client, access_token, 999999)
     assert r.status_code == 404
 
 
 def test_claim_hidden_rom_is_404_masked(
-    client, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User, rom: Rom
+) -> None:
     """A user with roms.read cannot claim a session for a ROM hidden from them;
     the launch must be 404-masked before any broker call."""
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -1737,8 +1832,12 @@ def test_claim_hidden_rom_is_404_masked(
 
 
 def test_claim_rom_on_hidden_platform_is_404_masked(
-    client, viewer_access_token, viewer_user: User, rom: Rom, platform: Platform
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    platform: Platform,
+) -> None:
     """Hiding the parent platform cascades: its ROMs cannot be streamed either."""
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     with _streaming(_container_for(rom)):
@@ -1748,7 +1847,9 @@ def test_claim_rom_on_hidden_platform_is_404_masked(
     call_broker.assert_not_called()
 
 
-def test_claim_skips_container_with_schemeless_host(client, access_token, rom: Rom):
+def test_claim_skips_container_with_schemeless_host(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A container whose host has no scheme would produce a broken broker URL
     and a colliding session key; it must be skipped (404), not a 500 KeyError."""
     bad = {"platform": rom.platform_slug, "host": "192.168.1.10:3000"}
@@ -1757,7 +1858,9 @@ def test_claim_skips_container_with_schemeless_host(client, access_token, rom: R
     assert r.status_code == 404
 
 
-def test_claim_skips_container_missing_host(client, access_token, rom: Rom):
+def test_claim_skips_container_missing_host(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An entry with platform set but host missing must not KeyError into a 500."""
     bad = {"platform": rom.platform_slug, "broker_host": "http://192.168.1.10:8000"}
     with _streaming(bad):
@@ -1765,7 +1868,7 @@ def test_claim_skips_container_missing_host(client, access_token, rom: Rom):
     assert r.status_code == 404
 
 
-def test_proxied_host_is_usable(rom: Rom):
+def test_proxied_host_is_usable(rom: Rom) -> None:
     """A host that is a path names a container reverse proxied onto RomM's own
     origin, which is how the iframe ends up same origin as the player."""
     proxied = {
@@ -1782,7 +1885,9 @@ def test_proxied_host_is_usable(rom: Rom):
     assert _key_of(container) == "http://192.168.1.10:8000"
 
 
-def test_claim_skips_proxied_host_without_broker_host(client, access_token, rom: Rom):
+def test_claim_skips_proxied_host_without_broker_host(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A proxied host carries no address RomM can call, so without broker_host
     the broker is unreachable and the entry must be skipped, not 500."""
     bad = {"platform": rom.platform_slug, "host": "/streaming"}
@@ -1792,7 +1897,9 @@ def test_claim_skips_proxied_host_without_broker_host(client, access_token, rom:
 
 
 @pytest.mark.asyncio
-async def test_claim_sets_session_ttl(client, access_token, rom: Rom):
+async def test_claim_sets_session_ttl(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A claimed session must carry a TTL so an abandoned one eventually frees
     the container instead of wedging it forever."""
     with _streaming(_container_for(rom)):
@@ -1812,7 +1919,9 @@ async def test_claim_sets_session_ttl(client, access_token, rom: Rom):
     assert ttl <= STREAMING_SESSION_TTL_SECONDS
 
 
-def test_second_claim_on_same_container_rejected(client, access_token, rom: Rom):
+def test_second_claim_on_same_container_rejected(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The container is single-tenant: a second claim must 409 with the holder."""
     with _streaming(_container_for(rom)):
         r1 = _claim_ok(client, access_token, rom.id)
@@ -1823,8 +1932,8 @@ def test_second_claim_on_same_container_rejected(client, access_token, rom: Rom)
 
 
 def test_claim_session_same_container_two_platforms_rejected(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Dolphin serves ngc and wii from one broker - second claim must be 409."""
     platform2 = make_platform("p2_slug", name="p2")
     rom2 = make_rom(platform2, "rom2")
@@ -1839,7 +1948,9 @@ def test_claim_session_same_container_two_platforms_rejected(
     assert r2.status_code == 409
 
 
-def test_failed_broker_launch_frees_the_claim(client, access_token, rom: Rom):
+def test_failed_broker_launch_frees_the_claim(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """If the broker rejects the launch, the container must not stay claimed.
 
     The claim itself is already answered by then, so the failure reaches the
@@ -1859,7 +1970,9 @@ def test_failed_broker_launch_frees_the_claim(client, access_token, rom: Rom):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_claim_only_one_succeeds(client, access_token, rom: Rom):
+async def test_concurrent_claim_only_one_succeeds(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Two concurrent claims on one container: exactly one 200 and one 409."""
     with _streaming(_container_for(rom)):
         with patch("handler.streaming.commands.launch"):
@@ -1896,7 +2009,9 @@ def _pool_member(rom: Rom, index: int) -> dict[str, Any]:
     }
 
 
-def _volume(client, token, platform: str, level: int = 42, params=None):
+def _volume(
+    client: TestClient, token, platform: str, level: int = 42, params=None
+) -> httpx2.Response:
     return client.post(
         f"/api/streaming/sessions/{platform}/volume",
         json={"level": level},
@@ -1905,7 +2020,7 @@ def _volume(client, token, platform: str, level: int = 42, params=None):
     )
 
 
-def _session_raw(container: dict[str, Any]):
+def _session_raw(container: dict[str, Any]) -> bytes | str | None:
     key = session_store.session_redis_key(_key_of(container))
     return asyncio.run(async_cache.get(key))
 
@@ -1921,8 +2036,8 @@ def _stub_stop():
 
 
 def test_pool_claim_falls_through_to_a_free_container(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Another player's claim is not a 409 when a second container serves the
     platform. Rollover is for whoever has no container, not for the holder."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -1935,8 +2050,12 @@ def test_pool_claim_falls_through_to_a_free_container(
 
 
 def test_pool_409s_only_once_every_container_is_held(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     """One player per container, so filling a pool of two takes two of them and
     the third is the one told the platform is busy."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -1948,8 +2067,12 @@ def test_pool_409s_only_once_every_container_is_held(
 
 
 def test_a_busy_pool_names_the_holder_while_a_member_drains(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     """A drain marker names nobody, so reading only the head of the pool told
     the waiting player the platform was saving while another member played on."""
     head, tail = _pool_member(rom, 0), _pool_member(rom, 1)
@@ -1969,8 +2092,12 @@ def test_a_busy_pool_names_the_holder_while_a_member_drains(
 
 
 def test_a_busy_pool_reports_a_drain_on_any_member(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     """The container about to come free is the one the waiting player is told to
     wait for, wherever in the pool it sits."""
     head, tail = _pool_member(rom, 0), _pool_member(rom, 1)
@@ -1990,8 +2117,8 @@ def test_a_busy_pool_reports_a_drain_on_any_member(
 
 
 def test_a_claim_never_lands_in_a_later_pool(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Only the first pool matches the settings a claim is validated against,
     so a later pool stays out of reach even when it is the only one free."""
     later = {**_pool_member(rom, 1), "emulator": "other"}
@@ -2006,8 +2133,8 @@ def test_a_claim_never_lands_in_a_later_pool(
 
 
 def test_a_pool_does_not_roll_its_own_holder_onto_a_second_container(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The holder claiming again is a 409, not a second container: status,
     heartbeat and release resolve by platform and would never reach a second."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2021,8 +2148,8 @@ def test_a_pool_does_not_roll_its_own_holder_onto_a_second_container(
 
 
 def test_a_session_on_one_platform_does_not_block_a_claim_on_another(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """The caller's ps2 session sits on a key the ngc walk visits too, and only
     occupies that container rather than counting as the player's ngc session."""
     ps2_rom = _rom_on("ps2")
@@ -2038,7 +2165,9 @@ def test_a_session_on_one_platform_does_not_block_a_claim_on_another(
     assert r2.json()["container"] == _key_of(second)
 
 
-def test_status_does_not_report_a_session_on_another_platform(client, access_token):
+def test_status_does_not_report_a_session_on_another_platform(
+    client: TestClient, access_token: str
+) -> None:
     """The ps2 claim shares its key with the container's ngc row, and a poll for
     ngc must not read that as a session the caller holds there."""
     ps2_rom = _rom_on("ps2")
@@ -2066,8 +2195,8 @@ def _claim_in_flight(platform: str, user_id: int) -> Iterator[None]:
 
 
 def test_a_pool_refuses_a_claim_racing_one_from_the_same_player(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Reserving is atomic per container, not across a pool: two claims racing
     would each read no session of their own and win a different member."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2083,8 +2212,8 @@ def test_a_pool_refuses_a_claim_racing_one_from_the_same_player(
 
 
 def test_a_pool_hands_the_owner_of_a_stale_session_their_own_container_back(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A crashed tab leaves the owner holding a container nothing refreshes, and
     claiming again takes that one back rather than reserving a second."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2101,8 +2230,8 @@ def test_a_pool_hands_the_owner_of_a_stale_session_their_own_container_back(
 
 
 def test_pool_never_evicts_a_stale_session_while_a_container_is_free(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Config order is a warm-cache preference, not a licence to displace a
     player: an idle container has to be taken before a stale one is torn down."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2119,8 +2248,12 @@ def test_pool_never_evicts_a_stale_session_while_a_container_is_free(
 
 
 def test_pool_takes_over_a_stale_session_once_every_container_is_held(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, editor_access_token, rom.id)
@@ -2135,8 +2268,8 @@ def test_pool_takes_over_a_stale_session_once_every_container_is_held(
 
 
 def test_control_routes_follow_the_session_not_the_platform(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The second player is on the second container, so their volume call has
     to reach that broker rather than the first one the platform lists."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2151,8 +2284,8 @@ def test_control_routes_follow_the_session_not_the_platform(
 
 
 def test_control_route_403s_when_every_session_belongs_to_someone_else(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The owner scan finding nothing must not read as "no session here"."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, access_token, rom.id)
@@ -2161,8 +2294,8 @@ def test_control_route_403s_when_every_session_belongs_to_someone_else(
 
 
 def test_an_admin_controls_the_pools_one_active_session(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """An admin holds nothing on the platform, so the scan finds nothing of
     theirs and falls back to the session that is actually running."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2183,8 +2316,8 @@ def _scoped_admin_token(admin_user: User, scopes: str) -> str:
 
 
 def test_an_admin_token_without_users_write_cannot_control_another_session(
-    client, admin_user: User, viewer_access_token, rom: Rom
-):
+    client: TestClient, admin_user: User, viewer_access_token: str, rom: Rom
+) -> None:
     token = _scoped_admin_token(admin_user, "roms.read roms.user.write")
     with _streaming(_pool_member(rom, 0)):
         _claim_ok(client, viewer_access_token, rom.id)
@@ -2193,16 +2326,20 @@ def test_an_admin_token_without_users_write_cannot_control_another_session(
 
 
 def test_an_admin_token_without_users_read_cannot_list_containers(
-    client, admin_user: User
-):
+    client: TestClient, admin_user: User
+) -> None:
     token = _scoped_admin_token(admin_user, "roms.read")
     with _streaming(_webstation()):
         assert _containers(client, token).status_code == 403
 
 
 def test_an_admin_cannot_guess_which_of_two_sessions_to_control(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     """Two sessions and a path that names neither, so ask rather than pick."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, viewer_access_token, rom.id)
@@ -2212,8 +2349,12 @@ def test_an_admin_cannot_guess_which_of_two_sessions_to_control(
 
 
 def test_an_admin_names_which_of_two_sessions_to_control(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, viewer_access_token, rom.id)
         _claim_ok(client, editor_access_token, rom.id)
@@ -2241,8 +2382,13 @@ def test_an_admin_names_which_of_two_sessions_to_control(
     ],
 )
 def test_a_control_for_a_replaced_claim_never_reaches_the_broker(
-    client, access_token, rom: Rom, route, body, command
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    route: str,
+    body: dict[str, bool] | dict[str, int],
+    command: str,
+) -> None:
     """A tab that missed its takeover must not drive the claim that replaced it."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
@@ -2258,8 +2404,12 @@ def test_a_control_for_a_replaced_claim_never_reaches_the_broker(
 
 
 def test_admin_release_names_the_container(
-    client, access_token, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    editor_access_token: str,
+    rom: Rom,
+) -> None:
     """`container` is the key GET /streaming/sessions reports, and it must
     release that member and leave the rest of the pool playing."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2278,8 +2428,8 @@ def test_admin_release_names_the_container(
 
 
 def test_admin_release_rejects_a_container_that_serves_another_platform(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_pool_member(rom, 0)):
         r = client.delete(
             f"/api/streaming/sessions/{rom.platform_slug}",
@@ -2303,8 +2453,8 @@ def _in_a_later_ps2_pool() -> dict[str, Any]:
 
 
 def test_admin_release_ends_a_session_on_a_container_in_a_later_pool(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """A game claim never reaches a later pool, but an admin can still end a
     session there by naming the container."""
     later = _in_a_later_ps2_pool()
@@ -2324,8 +2474,8 @@ def test_admin_release_ends_a_session_on_a_container_in_a_later_pool(
 
 
 def test_heartbeat_naming_the_container_refreshes_a_desktop_in_a_later_pool(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """The platform's lookup only walks the first pool, so only the named key
     keeps this desktop claim fresh."""
     later = _in_a_later_ps2_pool()
@@ -2344,7 +2494,9 @@ def test_heartbeat_naming_the_container_refreshes_a_desktop_in_a_later_pool(
     assert not session_store.session_is_stale(session)
 
 
-def test_heartbeat_naming_a_released_container_reports_ended(client, access_token):
+def test_heartbeat_naming_a_released_container_reports_ended(
+    client: TestClient, access_token: str
+) -> None:
     """A session the caller holds on another of the platform's containers must
     not answer for the named one."""
     later = _in_a_later_ps2_pool()
@@ -2371,8 +2523,8 @@ def test_heartbeat_naming_a_released_container_reports_ended(client, access_toke
 
 
 def test_heartbeat_naming_a_container_leaves_another_users_session_alone(
-    client, access_token, viewer_access_token
-):
+    client: TestClient, access_token: str, viewer_access_token: str
+) -> None:
     later = _in_a_later_ps2_pool()
     with _streaming(_webstation(), later):
         key = _key_of(later)
@@ -2390,8 +2542,8 @@ def test_heartbeat_naming_a_container_leaves_another_users_session_alone(
 
 
 def test_status_finds_the_termination_on_whichever_container_held_it(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The tombstone is keyed per container, so the poll has to look past the
     first member of the pool to find the displaced player's notice."""
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
@@ -2412,7 +2564,9 @@ def test_status_finds_the_termination_on_whichever_container_held_it(
     assert r.json()["termination"]["reason"] == "maintenance"
 
 
-def test_status_does_not_report_a_desktop_notice_to_a_game_poll(client, access_token):
+def test_status_does_not_report_a_desktop_notice_to_a_game_poll(
+    client: TestClient, access_token: str
+) -> None:
     """One tombstone per container and one room per user, so the poll has to
     scope the notice the same way it scopes the session it looked for."""
     ps2_rom = _rom_on("ps2")
@@ -2435,7 +2589,9 @@ def test_status_does_not_report_a_desktop_notice_to_a_game_poll(client, access_t
     assert r.json()["termination"] is None
 
 
-def test_a_desktop_beat_still_learns_why_its_claim_ended(client, access_token):
+def test_a_desktop_beat_still_learns_why_its_claim_ended(
+    client: TestClient, access_token: str
+) -> None:
     """The desktop names its container, which is what puts its own notice in
     scope: nothing else would tell that tab it was taken away."""
     with _streaming(_webstation()):
@@ -2459,7 +2615,9 @@ def test_a_desktop_beat_still_learns_why_its_claim_ended(client, access_token):
     assert notice["container"] == key
 
 
-def test_status_does_not_report_a_notice_from_another_platform(client, access_token):
+def test_status_does_not_report_a_notice_from_another_platform(
+    client: TestClient, access_token: str
+) -> None:
     """A container serving two platforms files both notices under one key, so
     the ngc session ending is not an answer for the ps2 tab."""
     ngc_rom = _rom_on("ngc")
@@ -2483,8 +2641,8 @@ def test_status_does_not_report_a_notice_from_another_platform(client, access_to
 
 
 def test_heartbeat_refreshes_the_session_on_the_container_that_holds_it(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, viewer_access_token, rom.id)
@@ -2499,7 +2657,9 @@ def test_heartbeat_refreshes_the_session_on_the_container_that_holds_it(
     assert after > before
 
 
-def test_a_container_that_disagrees_on_the_emulator_is_a_later_pool(caplog):
+def test_a_container_that_disagrees_on_the_emulator_is_a_later_pool(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Pool members file states and cards in one place, so an entry naming a
     different emulator is a pool of its own rather than a spare container."""
     first = {
@@ -2535,7 +2695,9 @@ def test_a_container_that_disagrees_on_the_emulator_is_a_later_pool(caplog):
     assert _key_of(second) in caplog.text
 
 
-def test_a_fresh_process_does_not_repeat_the_later_pool_warning(caplog):
+def test_a_fresh_process_does_not_repeat_the_later_pool_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Every reaper run is a new RQ job process with nothing memoized."""
     first = {
         "platform": "ps2",
@@ -2562,14 +2724,16 @@ def test_a_fresh_process_does_not_repeat_the_later_pool_warning(caplog):
     assert caplog.text.count("never claimed for a game") == 1
 
 
-def test_a_lone_container_is_a_pool_of_one(rom: Rom):
+def test_a_lone_container_is_a_pool_of_one(rom: Rom) -> None:
     member = _pool_member(rom, 0)
     with _streaming(member):
         pools = pools_for_platform(rom.platform_slug)
     assert [[c.key for c in pool] for pool in pools] == [[_key_of(member)]]
 
 
-def test_webstation_pool_members_at_different_subfolders_are_still_a_pool(caplog):
+def test_webstation_pool_members_at_different_subfolders_are_still_a_pool(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Same-origin pool members each carry their own subfolder, and a subfolder
     only changes how routes are built, not what the broker can do."""
     first = {
@@ -2601,7 +2765,9 @@ def test_webstation_pool_members_at_different_subfolders_are_still_a_pool(caplog
     assert "never claimed for a game" not in caplog.text
 
 
-def test_a_proxied_host_disagreeing_with_its_subfolder_cannot_be_claimed(caplog):
+def test_a_proxied_host_disagreeing_with_its_subfolder_cannot_be_claimed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The broker's absolute room path replaces the one `host` carries, so a
     mount that disagrees would route the player to whoever owns that path."""
     entry = {
@@ -2627,7 +2793,9 @@ def test_a_proxied_host_disagreeing_with_its_subfolder_cannot_be_claimed(caplog)
     assert "must be the container's own SUBFOLDER" in caplog.text
 
 
-def test_a_subfolder_left_to_its_default_is_caught_against_the_mount_path(caplog):
+def test_a_subfolder_left_to_its_default_is_caught_against_the_mount_path(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The likeliest form of the mistake: a second member proxied at its own
     path with `subfolder` forgotten, which defaults to /streaming."""
     entry = {
@@ -2648,7 +2816,7 @@ def test_a_subfolder_left_to_its_default_is_caught_against_the_mount_path(caplog
     assert candidates == []
 
 
-def test_a_container_mounted_at_the_root_agrees_with_an_empty_subfolder():
+def test_a_container_mounted_at_the_root_agrees_with_an_empty_subfolder() -> None:
     """SUBFOLDER=/ makes the broker's prefix empty and RomM's subfolder "", and
     a host of "/" is the same mount. Normalization has to see those as equal."""
     entry = {
@@ -2664,7 +2832,7 @@ def test_a_container_mounted_at_the_root_agrees_with_an_empty_subfolder():
     assert [c.broker_host for c in candidates] == ["http://192.168.1.11:8000"]
 
 
-def test_a_bare_origin_host_may_differ_from_its_subfolder():
+def test_a_bare_origin_host_may_differ_from_its_subfolder() -> None:
     """A host that is only an origin carries no mount path, so the broker's
     absolute room path lands on it whatever the subfolder says."""
     entry = {
@@ -2680,7 +2848,9 @@ def test_a_bare_origin_host_may_differ_from_its_subfolder():
     assert [c.broker_host for c in candidates] == ["http://192.168.1.11:8000"]
 
 
-def test_a_cross_origin_mount_path_is_checked_against_the_subfolder(caplog):
+def test_a_cross_origin_mount_path_is_checked_against_the_subfolder(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """An absolute URL can carry a mount path too, and the broker's room path
     replaces it exactly as it would on RomM's own origin."""
     entry = {
@@ -2704,8 +2874,8 @@ def test_a_cross_origin_mount_path_is_checked_against_the_subfolder(caplog):
 
 
 def test_webstation_pool_claim_rolls_over_across_different_subfolders(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """End to end: a second claim on a same-origin webstation pool must reach
     the free member instead of 409ing on the first one being held."""
     first = {
@@ -2729,7 +2899,7 @@ def test_webstation_pool_claim_rolls_over_across_different_subfolders(
     assert r2.json()["container"] == _key_of(second)
 
 
-def test_the_session_platform_picks_the_config_entry_for_its_container():
+def test_the_session_platform_picks_the_config_entry_for_its_container() -> None:
     """A container serving several platforms expands into one entry per
     platform under one key, so the admin views must not read an arbitrary one:
     the platform-keyed fields (emulator, card sync) differ between them."""
@@ -2760,7 +2930,7 @@ def _labelled(label: str | None, index: int) -> dict[str, Any]:
     }
 
 
-def test_a_labelled_container_is_named_by_its_label():
+def test_a_labelled_container_is_named_by_its_label() -> None:
     entry = _labelled("WEBSTATION-DEV", 10)
     with _streaming(entry):
         names = container_names()
@@ -2769,31 +2939,33 @@ def test_a_labelled_container_is_named_by_its_label():
     assert key == _key_of(entry)
 
 
-def test_an_unlabelled_container_is_named_by_its_key():
+def test_an_unlabelled_container_is_named_by_its_key() -> None:
     entry = _labelled(None, 10)
     with _streaming(entry):
         assert container_names() == {_key_of(entry): _key_of(entry)}
 
 
-def test_a_name_matches_its_label_in_any_case():
+def test_a_name_matches_its_label_in_any_case() -> None:
     entry = _labelled("Emulation station", 10)
     with _streaming(entry):
         assert key_for_name("emulation STATION") == _key_of(entry)
 
 
-def test_a_key_still_names_a_labelled_container():
+def test_a_key_still_names_a_labelled_container() -> None:
     """Links from before names existed carry the key."""
     entry = _labelled("WEBSTATION-DEV", 10)
     with _streaming(entry):
         assert key_for_name(_key_of(entry)) == _key_of(entry)
 
 
-def test_an_unknown_name_matches_nothing():
+def test_an_unknown_name_matches_nothing() -> None:
     with _streaming(_labelled("WEBSTATION-DEV", 10)):
         assert key_for_name("WEBSTATION-OTHER") is None
 
 
-def test_a_shared_label_names_neither_container(caplog):
+def test_a_shared_label_names_neither_container(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     first = _labelled("Webstation", 10)
     second = _labelled("webstation", 11)
     romm_logger = logging.getLogger("romm")
@@ -2810,7 +2982,7 @@ def test_a_shared_label_names_neither_container(caplog):
     assert "share the label" in caplog.text
 
 
-def test_a_label_cannot_take_another_containers_key():
+def test_a_label_cannot_take_another_containers_key() -> None:
     """A label spelled like another container's key must not redirect it."""
     target = _labelled("Target", 10)
     impostor = _labelled(_key_of(target), 11)
@@ -2821,7 +2993,7 @@ def test_a_label_cannot_take_another_containers_key():
     assert key == _key_of(target)
 
 
-def test_a_label_matching_another_containers_key_in_any_case_names_neither():
+def test_a_label_matching_another_containers_key_in_any_case_names_neither() -> None:
     target = _labelled("Target", 10)
     impostor = _labelled(_key_of(target).upper(), 11)
     with _streaming(target, impostor):
@@ -2829,13 +3001,13 @@ def test_a_label_matching_another_containers_key_in_any_case_names_neither():
     assert names[_key_of(impostor)] == _key_of(impostor)
 
 
-def test_a_label_too_long_for_a_url_names_nothing():
+def test_a_label_too_long_for_a_url_names_nothing() -> None:
     entry = _labelled("x" * (CONTAINER_NAME_MAX_LENGTH + 1), 10)
     with _streaming(entry):
         assert container_names() == {_key_of(entry): _key_of(entry)}
 
 
-def test_an_unclaimable_container_has_no_name():
+def test_an_unclaimable_container_has_no_name() -> None:
     broken = _labelled("Broken", 10) | {"host": "192.168.1.10:3000", "broker_host": ""}
     with _streaming(broken):
         assert container_names() == {}
@@ -2845,17 +3017,17 @@ def test_an_unclaimable_container_has_no_name():
 # ── Desktop sessions ──────────────────────────────────────────────────────────
 
 
-def _webstation(**overrides):
+def _webstation(**overrides: Any) -> dict[str, Any]:
     """A container whose broker speaks the webstation protocol, the only one
     that serves a desktop."""
     return _nested(**{"protocol": "webstation", "label": "Webstation", **overrides})
 
 
-def _containers(client, token):
+def _containers(client: TestClient, token) -> httpx2.Response:
     return client.get("/api/streaming/containers", headers=bearer(token))
 
 
-def _desktop(client, token, container_key: str, url="/streaming/room/abc"):
+def _desktop(client: TestClient, token, container_key: str, url="/streaming/room/abc"):
     """Open a desktop with the broker activation stubbed."""
     with patch(
         "handler.streaming.webstation.activate", return_value={"url": url}
@@ -2877,7 +3049,7 @@ def _key_of(container) -> str:
     return _derive_broker_host(container, protocol) or ""
 
 
-def _claim_webstation_ok(client, token, rom_id):
+def _claim_webstation_ok(client: TestClient, token, rom_id) -> httpx2.Response:
     """Claim a game on a webstation container, whose launch goes through
     activate rather than the per-emulator mods' /launch."""
     with patch(
@@ -2887,8 +3059,8 @@ def _claim_webstation_ok(client, token, rom_id):
 
 
 def test_containers_reports_a_container_that_is_still_saving(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A drain marker has no owner, so the row read as idle while the previous
     session's state was still coming out of the container."""
     container = _container_for(rom)
@@ -2901,7 +3073,9 @@ def test_containers_reports_a_container_that_is_still_saving(
     assert rows[0]["session"] is None
 
 
-def test_a_desktop_refused_over_a_drain_says_it_is_saving(client, access_token):
+def test_a_desktop_refused_over_a_drain_says_it_is_saving(
+    client: TestClient, access_token: str
+) -> None:
     """Nobody holds a draining container, so "in use" names no one and the
     admin needs to hear that waiting is enough."""
     ps2_rom = _rom_on("ps2")
@@ -2915,7 +3089,9 @@ def test_a_desktop_refused_over_a_drain_says_it_is_saving(client, access_token):
     assert response.json()["detail"]["draining"] is True
 
 
-def test_containers_lists_one_row_per_container(client, access_token):
+def test_containers_lists_one_row_per_container(
+    client: TestClient, access_token: str
+) -> None:
     """A container serves many platforms but hosts one session, so the fleet
     view counts containers, not the platform rows /config ships."""
     second = _webstation(
@@ -2931,7 +3107,9 @@ def test_containers_lists_one_row_per_container(client, access_token):
     assert rows[0]["session"] is None
 
 
-def test_containers_reports_a_container_that_can_never_be_claimed(client, access_token):
+def test_containers_reports_a_container_that_can_never_be_claimed(
+    client: TestClient, access_token: str
+) -> None:
     """A schemeless host derives no key, so the row says so rather than
     sitting in the list looking idle."""
     with _streaming(_nested(host="192.168.1.10:3000", broker_host="")):
@@ -2940,7 +3118,7 @@ def test_containers_reports_a_container_that_can_never_be_claimed(client, access
     assert response.json()["containers"][0]["configured"] is False
 
 
-def test_put_binary_json_returns_none_without_a_broker_host():
+def test_put_binary_json_returns_none_without_a_broker_host() -> None:
     container = replace(_resolved(_nested()), broker_host="")
     assert (
         broker.put_binary_json(
@@ -2950,7 +3128,9 @@ def test_put_binary_json_returns_none_without_a_broker_host():
     )
 
 
-def test_containers_shows_what_is_running(client, access_token):
+def test_containers_shows_what_is_running(
+    client: TestClient, access_token: str
+) -> None:
     ps2_rom = _rom_on("ps2")
     with _streaming(_nested()):
         assert _claim_ok(client, access_token, ps2_rom.id).status_code == 202
@@ -2961,7 +3141,9 @@ def test_containers_shows_what_is_running(client, access_token):
     assert session["username"] == "test_admin"
 
 
-def test_containers_reports_each_containers_name(client, access_token):
+def test_containers_reports_each_containers_name(
+    client: TestClient, access_token: str
+) -> None:
     labelled = _webstation(label="WEBSTATION-DEV")
     unlabelled = _webstation(
         label=None,
@@ -2974,7 +3156,7 @@ def test_containers_reports_each_containers_name(client, access_token):
     assert rows[0]["container"] == _key_of(labelled)
 
 
-def test_desktop_opens_by_label(client, access_token):
+def test_desktop_opens_by_label(client: TestClient, access_token: str) -> None:
     container = _webstation(label="Emulation station")
     with _streaming(container):
         response, activate = _desktop(client, access_token, "emulation station")
@@ -2983,7 +3165,7 @@ def test_desktop_opens_by_label(client, access_token):
     activate.assert_called_once()
 
 
-def test_desktop_still_opens_by_key(client, access_token):
+def test_desktop_still_opens_by_key(client: TestClient, access_token: str) -> None:
     container = _webstation(label="WEBSTATION-DEV")
     with _streaming(container):
         response, _ = _desktop(client, access_token, _key_of(container))
@@ -2991,19 +3173,21 @@ def test_desktop_still_opens_by_key(client, access_token):
     assert response.json()["container"] == _key_of(container)
 
 
-def test_desktop_refuses_an_unknown_name(client, access_token):
+def test_desktop_refuses_an_unknown_name(client: TestClient, access_token: str) -> None:
     with _streaming(_webstation(label="WEBSTATION-DEV")):
         response, activate = _desktop(client, access_token, "WEBSTATION-OTHER")
     assert response.status_code == 404
     activate.assert_not_called()
 
 
-def test_containers_is_admin_only(client, viewer_access_token):
+def test_containers_is_admin_only(client: TestClient, viewer_access_token: str) -> None:
     with _streaming(_webstation()):
         assert _containers(client, viewer_access_token).status_code == 403
 
 
-def test_desktop_claims_the_named_container(client, access_token):
+def test_desktop_claims_the_named_container(
+    client: TestClient, access_token: str
+) -> None:
     """The landing URL activate returns is resolved against the stream host,
     the same way a game claim resolves its room URL."""
     with _streaming(_webstation()):
@@ -3024,8 +3208,8 @@ def test_desktop_claims_the_named_container(client, access_token):
     ["javascript:alert(1)", "https://evil.example/room", "data:text/html,x"],
 )
 def test_desktop_ignores_a_room_url_that_leaves_the_container(
-    client, access_token, room_url
-):
+    client: TestClient, access_token: str, room_url: str
+) -> None:
     """The URL is the broker's answer and the browser renders it in an iframe,
     so one that is not on the configured host must not reach the player."""
     with _streaming(_webstation()):
@@ -3035,7 +3219,9 @@ def test_desktop_ignores_a_room_url_that_leaves_the_container(
     assert response.json()["host"] == "http://192.168.1.10:3000"
 
 
-def test_desktop_and_a_game_block_each_other(client, access_token):
+def test_desktop_and_a_game_block_each_other(
+    client: TestClient, access_token: str
+) -> None:
     """Both claim the same key, which is the point: only one thing can drive
     the container's display."""
     ps2_rom = _rom_on("ps2")
@@ -3052,7 +3238,9 @@ def test_desktop_and_a_game_block_each_other(client, access_token):
         assert _desktop(client, access_token, key)[0].status_code == 409
 
 
-def test_an_admins_desktop_does_not_block_their_game_claim(client, access_token):
+def test_an_admins_desktop_does_not_block_their_game_claim(
+    client: TestClient, access_token: str
+) -> None:
     """A desktop occupies its container, not the platform, so the claim rolls
     onto the free pool member."""
     ps2_rom = _rom_on("ps2")
@@ -3069,8 +3257,8 @@ def test_an_admins_desktop_does_not_block_their_game_claim(client, access_token)
 
 
 def test_an_unnamed_heartbeat_skips_the_callers_desktop(
-    client, access_token, viewer_access_token
-):
+    client: TestClient, access_token: str, viewer_access_token: str
+) -> None:
     """An admin playing on one pool member while holding a desktop on another
     beats their game session, not the desktop the walk reaches first."""
     ps2_rom = _rom_on("ps2")
@@ -3111,7 +3299,9 @@ def test_an_unnamed_heartbeat_skips_the_callers_desktop(
     assert desktop_after == desktop_before
 
 
-def test_an_unnamed_release_leaves_the_callers_desktop_alone(client, access_token):
+def test_an_unnamed_release_leaves_the_callers_desktop_alone(
+    client: TestClient, access_token: str
+) -> None:
     """Desktop.vue names its container and a game tab never does, so an unnamed
     release must not end the desktop the admin has open."""
     with _streaming(_webstation()):
@@ -3127,8 +3317,8 @@ def test_an_unnamed_release_leaves_the_callers_desktop_alone(client, access_toke
 
 
 def test_an_unnamed_release_leaves_another_platforms_session_alone(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """The container's ngc row shares a key with the caller's ps2 session, so an
     unnamed ngc release must not end the ps2 game."""
     ps2_rom = _rom_on("ps2")
@@ -3144,8 +3334,8 @@ def test_an_unnamed_release_leaves_another_platforms_session_alone(
 
 
 def test_an_unnamed_heartbeat_leaves_another_platforms_session_alone(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """An ngc tab beating unnamed must not keep the caller's ps2 session on the
     same container alive."""
     ps2_rom = _rom_on("ps2")
@@ -3161,20 +3351,24 @@ def test_an_unnamed_heartbeat_leaves_another_platforms_session_alone(
     assert after == before
 
 
-def test_desktop_is_admin_only(client, viewer_access_token):
+def test_desktop_is_admin_only(client: TestClient, viewer_access_token: str) -> None:
     with _streaming(_webstation()):
         key = _key_of(_first_container("ps2"))
         response, _ = _desktop(client, viewer_access_token, key)
     assert response.status_code == 403
 
 
-def test_desktop_404s_on_a_container_that_is_not_configured(client, access_token):
+def test_desktop_404s_on_a_container_that_is_not_configured(
+    client: TestClient, access_token: str
+) -> None:
     with _streaming(_webstation()):
         response, _ = _desktop(client, access_token, "http://192.168.9.9:8000")
     assert response.status_code == 404
 
 
-def test_desktop_rejects_a_container_without_a_webstation_broker(client, access_token):
+def test_desktop_rejects_a_container_without_a_webstation_broker(
+    client: TestClient, access_token: str
+) -> None:
     """The per-emulator mods have no activate route to ask for a desktop."""
     with _streaming(_nested()):
         key = _key_of(_first_container("ps2"))
@@ -3183,7 +3377,9 @@ def test_desktop_rejects_a_container_without_a_webstation_broker(client, access_
     activate.assert_not_called()
 
 
-def test_desktop_frees_the_claim_when_activation_fails(client, access_token):
+def test_desktop_frees_the_claim_when_activation_fails(
+    client: TestClient, access_token: str
+) -> None:
     """A wedged claim would lock the container out until the TTL expires."""
     with _streaming(_webstation()):
         container = _first_container("ps2")
@@ -3201,7 +3397,9 @@ def test_desktop_frees_the_claim_when_activation_fails(client, access_token):
         assert _session_raw(container) is None
 
 
-def test_desktop_frees_the_claim_when_activation_is_cancelled(client, access_token):
+def test_desktop_frees_the_claim_when_activation_is_cancelled(
+    client: TestClient, access_token: str
+) -> None:
     """A cancellation is not an Exception, so a narrower catch would leak it."""
     with _streaming(_webstation()):
         container = _first_container("ps2")
@@ -3223,7 +3421,9 @@ def test_desktop_frees_the_claim_when_activation_is_cancelled(client, access_tok
         assert _session_raw(container) is None
 
 
-def test_releasing_a_desktop_session_syncs_nothing_to_the_library(client, access_token):
+def test_releasing_a_desktop_session_syncs_nothing_to_the_library(
+    client: TestClient, access_token: str
+) -> None:
     """No ROM means no saves, no states and no playtime to credit, so teardown
     must stop at stopping the emulator."""
     with _streaming(_webstation()):
@@ -3244,7 +3444,9 @@ def test_releasing_a_desktop_session_syncs_nothing_to_the_library(client, access
     assert _session_raw(container) is None
 
 
-def test_the_admin_session_list_flags_a_desktop(client, access_token):
+def test_the_admin_session_list_flags_a_desktop(
+    client: TestClient, access_token: str
+) -> None:
     """rom_name is null on a desktop session, so the list has to say what it
     is rather than leaving the row blank."""
     with _streaming(_webstation()):
@@ -3256,7 +3458,9 @@ def test_the_admin_session_list_flags_a_desktop(client, access_token):
     assert session["rom_name"] is None
 
 
-def test_webstation_capabilities_match_the_platform_table(client, access_token):
+def test_webstation_capabilities_match_the_platform_table(
+    client: TestClient, access_token: str
+) -> None:
     """The webstation broker serves the same slots and the same whole-card route
     as the per-emulator ps2 mod, so nothing about it is special-cased."""
     with _streaming(_webstation()):
@@ -3266,20 +3470,20 @@ def test_webstation_capabilities_match_the_platform_table(client, access_token):
     assert rows["ps2"] == streaming.platform_capabilities("ps2")
 
 
-def _webstation_ps2():
+def _webstation_ps2() -> ResolvedContainer | None:
     """The resolved ps2 entry of a webstation container, as the routes see it."""
     with _streaming(_webstation()):
         return _first_container("ps2")
 
 
-def _webstation_json(body: dict[str, Any]):
+def _webstation_json(body: dict[str, Any]) -> MagicMock:
     """urlopen stub answering one webstation broker call with `body`."""
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(json.dumps(body).encode())
     return resp
 
 
-def test_webstation_save_state_posts_under_the_subfolder():
+def test_webstation_save_state_posts_under_the_subfolder() -> None:
     """The state routes live behind SUBFOLDER like the rest of the protocol,
     not at the bare paths the per-emulator mods serve."""
     container = _webstation_ps2()
@@ -3293,7 +3497,7 @@ def test_webstation_save_state_posts_under_the_subfolder():
     )
 
 
-def test_webstation_save_state_reports_a_refused_save():
+def test_webstation_save_state_reports_a_refused_save() -> None:
     """The broker answers 200 with saved false when the emulator never acked,
     so the status field is what decides, not the HTTP code."""
     container = _webstation_ps2()
@@ -3304,7 +3508,7 @@ def test_webstation_save_state_reports_a_refused_save():
         assert commands.save_state(_resolved(container), 10) is False
 
 
-def test_webstation_load_state_posts_under_the_subfolder():
+def test_webstation_load_state_posts_under_the_subfolder() -> None:
     container = _webstation_ps2()
     with patch(
         "handler.streaming.broker.urllib.request.urlopen",
@@ -3316,7 +3520,7 @@ def test_webstation_load_state_posts_under_the_subfolder():
     )
 
 
-def test_webstation_load_state_reports_an_empty_slot():
+def test_webstation_load_state_reports_an_empty_slot() -> None:
     """Loading a slot that holds no state file is a failed load, not an error."""
     container = _webstation_ps2()
     with patch(
@@ -3326,7 +3530,7 @@ def test_webstation_load_state_reports_an_empty_slot():
         assert commands.load_state(_resolved(container), 3) is False
 
 
-def test_webstation_swap_disc_posts_under_the_subfolder():
+def test_webstation_swap_disc_posts_under_the_subfolder() -> None:
     container = _webstation_ps2()
     with patch(
         "handler.streaming.broker.urllib.request.urlopen",
@@ -3339,7 +3543,7 @@ def test_webstation_swap_disc_posts_under_the_subfolder():
     assert json.loads(urlopen.call_args.args[0].data) == {"path": "/library/disc2.chd"}
 
 
-def test_webstation_swap_disc_reports_a_broker_refusal():
+def test_webstation_swap_disc_reports_a_broker_refusal() -> None:
     """A non-ok status (a bad path, no live session, an unsupported core) is a
     failed swap, not an error."""
     container = _webstation_ps2()
@@ -3350,7 +3554,7 @@ def test_webstation_swap_disc_reports_a_broker_refusal():
         assert commands.swap_disc(_resolved(container), "/library/disc2.chd") is False
 
 
-def test_swap_disc_broker_has_nothing_to_call_on_a_legacy_container():
+def test_swap_disc_broker_has_nothing_to_call_on_a_legacy_container() -> None:
     """Only the webstation broker speaks the tray protocol; the per-emulator
     brokers this replaced never learned it."""
     container = _container_for(_rom_on("dc"), broker_host="http://192.168.1.10:8000")
@@ -3376,7 +3580,7 @@ def _age_session(rom: Rom, seconds: int) -> None:
     _age_session_on(_container_for(rom), seconds)
 
 
-def test_session_is_stale_handles_bad_stamps():
+def test_session_is_stale_handles_bad_stamps() -> None:
     """Missing or corrupt stamps must count as stale, not wedge the container."""
     assert session_store.session_is_stale({}) is True
     assert session_store.session_is_stale({"last_seen": "not-a-date"}) is True
@@ -3390,8 +3594,8 @@ def test_session_is_stale_handles_bad_stamps():
 
 
 def test_stale_session_taken_over_on_claim(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A claim against a session whose heartbeat stopped must tear the old
     session down (broker stop included) and win the container."""
     with _streaming(_container_for(rom)):
@@ -3405,8 +3609,8 @@ def test_stale_session_taken_over_on_claim(
 
 
 def test_a_swept_session_is_torn_down_with_its_own_platforms_record(
-    client, access_token, viewer_access_token
-):
+    client: TestClient, access_token: str, viewer_access_token: str
+) -> None:
     """An ngc claim sweeping a stale ps2 session on a shared container tears it
     down as pcsx2, since the state and card coming out are that emulator's."""
     ps2_rom = _rom_on("ps2")
@@ -3429,8 +3633,8 @@ def test_a_swept_session_is_torn_down_with_its_own_platforms_record(
 
 
 def test_the_owner_of_a_stale_session_can_claim_it_again(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A held session bars a second one only while the first is still alive, so
     the owner of a crashed tab can press Play again."""
     with _streaming(_container_for(rom)):
@@ -3443,8 +3647,8 @@ def test_the_owner_of_a_stale_session_can_claim_it_again(
 
 
 def test_takeover_leaves_the_displaced_owner_a_notice(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Their tab is still showing the stream. Without the note the picture just
     stops with nothing to explain it."""
     container = _container_for(rom)
@@ -3465,8 +3669,8 @@ def test_takeover_leaves_the_displaced_owner_a_notice(
 
 
 def test_taking_over_ones_own_stale_session_pushes_no_notice(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The notice goes to the user, whose only tab is now the one that just
     claimed this container, and it would end that fresh claim."""
     container = _container_for(rom)
@@ -3488,8 +3692,8 @@ def test_taking_over_ones_own_stale_session_pushes_no_notice(
 
 
 def test_takeover_aborts_when_the_owner_comes_back_first(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The staleness check is older than the teardown it triggers. Re-checking
     under the marker is what stops a returning owner's container being wiped."""
     container = _container_for(rom)
@@ -3500,7 +3704,7 @@ def test_takeover_aborts_when_the_owner_comes_back_first(
         real_stale = session_store.session_is_stale
         checked = False
 
-        def stale_then_fresh(session):
+        def stale_then_fresh(session) -> bool:
             # Stale for the scan that picks the candidate, fresh by the time
             # the teardown re-checks it, as if a heartbeat landed in between.
             nonlocal checked
@@ -3523,8 +3727,8 @@ def test_takeover_aborts_when_the_owner_comes_back_first(
 
 
 def test_fresh_session_not_taken_over(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A session with a live heartbeat keeps its claim: second claim is 409
     and the running emulator is never stopped."""
     with _streaming(_container_for(rom)):
@@ -3536,7 +3740,9 @@ def test_fresh_session_not_taken_over(
     stop_broker.assert_not_called()
 
 
-def test_heartbeat_refreshes_last_seen(client, access_token, rom: Rom):
+def test_heartbeat_refreshes_last_seen(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A heartbeat on an aged session must reset its staleness clock so a
     rival claim no longer takes it over."""
     with _streaming(_container_for(rom)):
@@ -3553,7 +3759,9 @@ def test_heartbeat_refreshes_last_seen(client, access_token, rom: Rom):
     assert not session_store.session_is_stale(session)
 
 
-def test_a_heartbeat_for_a_replaced_claim_reports_ended(client, access_token, rom: Rom):
+def test_a_heartbeat_for_a_replaced_claim_reports_ended(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A tab that missed its takeover must not keep the claim that replaced it
     alive: the stamp it was given is what identifies the claim it holds."""
     with _streaming(_container_for(rom)):
@@ -3572,8 +3780,8 @@ def test_a_heartbeat_for_a_replaced_claim_reports_ended(client, access_token, ro
 
 
 def test_a_heartbeat_naming_its_own_claim_still_refreshes_it(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         claimed_at = _claim_ok(client, access_token, rom.id).json()["claimed_at"]
         _age_session(rom, 60)
@@ -3587,7 +3795,9 @@ def test_a_heartbeat_naming_its_own_claim_still_refreshes_it(
     assert not session_store.session_is_stale(session)
 
 
-def test_heartbeat_racing_a_teardown_reports_ended(client, access_token, rom: Rom):
+def test_heartbeat_racing_a_teardown_reports_ended(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The refresh finds nothing when the claim was released between the lookup
     and the write; answering "active" there would leave the client beating a
     session it no longer holds."""
@@ -3598,7 +3808,7 @@ def test_heartbeat_racing_a_teardown_reports_ended(client, access_token, rom: Ro
 
         real_find = access.find_session_for_user
 
-        async def find_then_drop(*args, **kwargs):
+        async def find_then_drop(*args: Any, **kwargs: Any):
             found = await real_find(*args, **kwargs)
             await async_cache.delete(key)
             return found
@@ -3613,8 +3823,12 @@ def test_heartbeat_racing_a_teardown_reports_ended(client, access_token, rom: Ro
 
 
 def test_heartbeat_for_a_session_reassigned_mid_request_reports_ended(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """The write re-checks the owner the lookup found: a takeover landing in
     between must not have the loser's beat keep it alive."""
     container = _container_for(rom)
@@ -3626,7 +3840,7 @@ def test_heartbeat_for_a_session_reassigned_mid_request_reports_ended(
 
         real_find = access.find_session_for_user
 
-        async def find_then_reassign(*args, **kwargs):
+        async def find_then_reassign(*args: Any, **kwargs: Any):
             found = await real_find(*args, **kwargs)
             raw = await async_cache.get(key)
             assert raw is not None
@@ -3647,8 +3861,8 @@ def test_heartbeat_for_a_session_reassigned_mid_request_reports_ended(
 
 
 def test_heartbeat_for_a_claim_restamped_mid_request_reports_ended(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The same player pressing Play again between the lookup and the write
     replaces the claim, which the old tab's beat must not keep alive."""
     container = _container_for(rom)
@@ -3660,7 +3874,7 @@ def test_heartbeat_for_a_claim_restamped_mid_request_reports_ended(
 
         real_find = access.find_session_for_user
 
-        async def find_then_restamp(*args, **kwargs):
+        async def find_then_restamp(*args: Any, **kwargs: Any):
             found = await real_find(*args, **kwargs)
             raw = await async_cache.get(key)
             assert raw is not None
@@ -3681,7 +3895,9 @@ def test_heartbeat_for_a_claim_restamped_mid_request_reports_ended(
     assert after == before
 
 
-def test_heartbeat_does_not_revive_a_draining_session(client, access_token, rom: Rom):
+def test_heartbeat_does_not_revive_a_draining_session(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A container being torn down must not be made to look live again: the
     emulator is already stopped and its card evacuated."""
     container = _container_for(rom)
@@ -3700,7 +3916,9 @@ def test_heartbeat_does_not_revive_a_draining_session(client, access_token, rom:
     assert r.json()["status"] == "ended"
 
 
-def test_heartbeat_keeps_a_disc_swap_that_landed_first(client, access_token, rom: Rom):
+def test_heartbeat_keeps_a_disc_swap_that_landed_first(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Heartbeat and swap rewrite the same session blob. Writing back the copy
     read at the start of the request would drop the disc the swap just set."""
     container = _container_for(rom)
@@ -3711,7 +3929,7 @@ def test_heartbeat_keeps_a_disc_swap_that_landed_first(client, access_token, rom
 
         real_find = access.find_session_for_user
 
-        async def find_then_swap(*args, **kwargs):
+        async def find_then_swap(*args: Any, **kwargs: Any):
             # The swap lands after the heartbeat read its copy of the session.
             found = await real_find(*args, **kwargs)
             await session_store.set_session_disc(session_key, 4242)
@@ -3729,7 +3947,7 @@ def test_heartbeat_keeps_a_disc_swap_that_landed_first(client, access_token, rom
     assert not session_store.session_is_stale(session)
 
 
-def test_each_disc_swap_is_kept_in_the_session_history(rom: Rom):
+def test_each_disc_swap_is_kept_in_the_session_history(rom: Rom) -> None:
     container = _container_for(rom)
     session_key = _key_of(container)
     key = session_store.session_redis_key(session_key)
@@ -3748,7 +3966,9 @@ def test_each_disc_swap_is_kept_in_the_session_history(rom: Rom):
     assert swaps[0].at <= swaps[1].at
 
 
-def test_heartbeat_without_session_reports_ended(client, access_token, rom: Rom):
+def test_heartbeat_without_session_reports_ended(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """No session at all still answers 200/ended: the poll is how a player
     learns their stream is gone, so it must not look like a route error."""
     with _streaming(_container_for(rom)):
@@ -3762,8 +3982,8 @@ def test_heartbeat_without_session_reports_ended(client, access_token, rom: Rom)
 
 
 def test_heartbeat_by_other_user_reports_ended(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A non-owner's heartbeat must not refresh or 403 the session; it just
     reports that the caller does not hold it."""
     with _streaming(_container_for(rom)):
@@ -3776,7 +3996,9 @@ def test_heartbeat_by_other_user_reports_ended(
     assert r.json()["status"] == "ended"
 
 
-def test_heartbeat_for_unknown_platform_returns_404(client, access_token, rom: Rom):
+def test_heartbeat_for_unknown_platform_returns_404(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         r = client.post(
             "/api/streaming/sessions/not-a-platform/heartbeat",
@@ -3788,7 +4010,9 @@ def test_heartbeat_for_unknown_platform_returns_404(client, access_token, rom: R
 # ── Session status / termination notices ──────────────────────────────────────
 
 
-def test_status_reports_active_for_owner(client, access_token, rom: Rom):
+def test_status_reports_active_for_owner(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     container = _container_for(rom)
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
@@ -3808,7 +4032,9 @@ def test_status_reports_active_for_owner(client, access_token, rom: Rom):
     }
 
 
-def test_status_carries_the_room_the_launch_answered_with(client, access_token):
+def test_status_carries_the_room_the_launch_answered_with(
+    client: TestClient, access_token: str
+) -> None:
     """launch-ready is pushed once: a tab that was reloading when the game came
     up has only the poll to find its way back into the stream."""
     rom = _rom_on("ps2")
@@ -3822,7 +4048,9 @@ def test_status_carries_the_room_the_launch_answered_with(client, access_token):
     assert r.json()["host"].endswith("/room/x")
 
 
-def test_a_desktop_launch_is_stamped_without_a_room(client, access_token):
+def test_a_desktop_launch_is_stamped_without_a_room(
+    client: TestClient, access_token: str
+) -> None:
     """The desktop POST is the only place its room is read, so the session keeps
     just the launch stamp the status fallback gates its broker call on."""
     container = _webstation()
@@ -3834,7 +4062,9 @@ def test_a_desktop_launch_is_stamped_without_a_room(client, access_token):
     assert "host" not in session
 
 
-def test_status_does_not_refresh_the_session(client, access_token, rom: Rom):
+def test_status_does_not_refresh_the_session(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Status is read-only: polling it must not extend a claim, otherwise a
     background tab could keep a container hostage without playing."""
     with _streaming(_container_for(rom)):
@@ -3849,7 +4079,9 @@ def test_status_does_not_refresh_the_session(client, access_token, rom: Rom):
     assert session_store.session_is_stale(session)
 
 
-def test_status_for_a_replaced_claim_reports_ended(client, access_token, rom: Rom):
+def test_status_for_a_replaced_claim_reports_ended(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A loading tab whose claim was re-taken on the same container must not be
     handed the new claim's room as its own."""
     with _streaming(_container_for(rom)):
@@ -3868,8 +4100,8 @@ def test_status_for_a_replaced_claim_reports_ended(client, access_token, rom: Ro
 
 
 def test_admin_release_leaves_termination_notice(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The displaced player's next poll must name who ended the session and
     why, since nothing about the dead stream itself says so."""
     with _streaming(_container_for(rom)):
@@ -3892,8 +4124,13 @@ def test_admin_release_leaves_termination_notice(
 
 
 def test_admin_release_notifies_the_displaced_player(
-    client, access_token, viewer_access_token, admin_user, viewer_user, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    admin_user: User,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """The note expires with the claim, so the player who had no tab open when
     an admin ended their game hears of it from a notification instead."""
     with _streaming(_container_for(rom)):
@@ -3913,8 +4150,8 @@ def test_admin_release_notifies_the_displaced_player(
 
 
 def test_heartbeat_carries_termination_notice(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The heartbeat is the poll a player is already making, so it must carry
     the same notice as the status route: that is the path a force-released
     browser actually learns the reason on."""
@@ -3936,8 +4173,8 @@ def test_heartbeat_carries_termination_notice(
 
 
 def test_a_termination_notice_names_the_container_it_ended(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A player can hold a session on several containers, so the notice has to
     say which one ended for the right tab to act on it."""
     with _streaming(_container_for(rom)):
@@ -3957,8 +4194,8 @@ def test_a_termination_notice_names_the_container_it_ended(
 
 
 def test_a_termination_notice_names_the_claim_it_ended(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A re-claim of the same container keeps its key, so only the stamp tells
     the tab that lost its claim from the one holding the next."""
     with _streaming(_container_for(rom)):
@@ -3975,8 +4212,8 @@ def test_a_termination_notice_names_the_claim_it_ended(
 
 
 def test_status_does_not_report_the_notice_of_another_claim(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A poll names the claim it asks about, so a notice filed for another
     claim on the container must not tell it who ended its own."""
     with _streaming(_container_for(rom)):
@@ -3996,8 +4233,8 @@ def test_status_does_not_report_the_notice_of_another_claim(
 
 
 def test_a_termination_notice_lands_before_the_drain(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The session ends when the drain marker is written, so a poll during the
     seconds-long drain is told why the stream stopped, not a bare `ended`."""
     container = _container_for(rom)
@@ -4007,7 +4244,7 @@ def test_a_termination_notice_lands_before_the_drain(
         _claim_ok(client, viewer_access_token, rom.id)
         user_id = json.loads(_session_raw(container))["user_id"]
 
-        async def capture(*args, **kwargs):
+        async def capture(*args: Any, **kwargs: Any):
             seen.append(
                 await session_store.get_termination(_key_of(container), user_id)
             )
@@ -4027,8 +4264,8 @@ def test_a_termination_notice_lands_before_the_drain(
 
 
 def test_a_takeover_notice_lands_before_the_drain(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The abandoned owner's tab polls through the takeover's drain like any
     other, so the notice has to be there before the quiesce starts."""
     container = _container_for(rom)
@@ -4039,7 +4276,7 @@ def test_a_takeover_notice_lands_before_the_drain(
         owner = json.loads(_session_raw(container))["user_id"]
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
 
-        async def capture(*args, **kwargs):
+        async def capture(*args: Any, **kwargs: Any):
             seen.append(await session_store.get_termination(_key_of(container), owner))
             return commands.StopOutcome()
 
@@ -4053,8 +4290,8 @@ def test_a_takeover_notice_lands_before_the_drain(
 
 
 def test_force_release_all_leaves_termination_notice(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The sweep is the other admin path out of a session, so it must leave the
     same notice as the platform-keyed release."""
     with _streaming(_container_for(rom)):
@@ -4073,8 +4310,8 @@ def test_force_release_all_leaves_termination_notice(
 
 
 def test_self_release_leaves_no_termination_notice(
-    client, access_token, admin_user, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A user who closed their own session already knows why it stopped. The
     player's own release path sends no reason, which is what marks it as such."""
     with _streaming(_container_for(rom)):
@@ -4091,7 +4328,9 @@ def test_self_release_leaves_no_termination_notice(
     assert db_notification_handler.get_notifications(admin_user.id) == []
 
 
-def test_admin_release_of_own_session_leaves_notice(client, access_token, rom: Rom):
+def test_admin_release_of_own_session_leaves_notice(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An admin can be logged in as the account that is playing in another tab,
     so a panel release must still notify: only that path sends the reason
     param, which is how it is told apart from the player closing their game."""
@@ -4113,8 +4352,8 @@ def test_admin_release_of_own_session_leaves_notice(client, access_token, rom: R
 
 
 def test_admin_release_with_blank_reason_still_names_the_admin(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The panel sends the param even when the field is left empty, so the
     player is still told who ended it."""
     with _streaming(_container_for(rom)):
@@ -4134,8 +4373,8 @@ def test_admin_release_with_blank_reason_still_names_the_admin(
 
 
 def test_reclaim_clears_termination_notice(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Once the player is back in a session the old notice is spent, so a
     later poll must not resurface it."""
     with _streaming(_container_for(rom)):
@@ -4165,7 +4404,9 @@ def _unstamp_launch(container: dict[str, Any]) -> None:
     asyncio.run(async_cache.set(key, json.dumps(session)))
 
 
-def test_status_reports_the_extraction_phase_during_a_launch(client, access_token):
+def test_status_reports_the_extraction_phase_during_a_launch(
+    client: TestClient, access_token: str
+) -> None:
     """The claim blocks through a pkg unpack, so this poll is the only thing the
     waiting player has to look at."""
     ps2_rom = _rom_on("ps2")
@@ -4184,8 +4425,8 @@ def test_status_reports_the_extraction_phase_during_a_launch(client, access_toke
 
 
 def test_status_reports_no_phase_before_the_broker_starts_unpacking(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """A launch with no extraction step, or one polled before it reaches the
     unpack, answers with nothing rather than a stale phase."""
     ps2_rom = _rom_on("ps2")
@@ -4201,7 +4442,9 @@ def test_status_reports_no_phase_before_the_broker_starts_unpacking(
     assert r.json()["extraction_phase"] is None
 
 
-def test_status_stops_asking_the_broker_once_the_launch_returned(client, access_token):
+def test_status_stops_asking_the_broker_once_the_launch_returned(
+    client: TestClient, access_token: str
+) -> None:
     """This poll runs for the life of the session, so past the launch it has to
     stay a pure Redis read rather than a broker round trip per tick."""
     ps2_rom = _rom_on("ps2")
@@ -4217,8 +4460,8 @@ def test_status_stops_asking_the_broker_once_the_launch_returned(client, access_
 
 
 def test_status_on_a_legacy_container_never_asks_for_a_phase(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Only the webstation broker has an extraction step. The per-emulator mods
     have no /status route to ask, so a claim of theirs must not reach for one."""
     with _streaming(_container_for(rom)):
@@ -4237,7 +4480,9 @@ def test_status_on_a_legacy_container_never_asks_for_a_phase(
 # ── Release / ownership ───────────────────────────────────────────────────────
 
 
-def test_release_uses_container_key_not_platform(client, access_token, rom: Rom):
+def test_release_uses_container_key_not_platform(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """release_session must find the session by broker_host, not platform string."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
@@ -4251,8 +4496,8 @@ def test_release_uses_container_key_not_platform(client, access_token, rom: Rom)
 
 
 def test_a_release_for_a_replaced_claim_leaves_the_session(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A tab whose claim was taken over still releases on unload, and it must
     not end the session that replaced it."""
     with _streaming(_container_for(rom)):
@@ -4271,8 +4516,8 @@ def test_a_release_for_a_replaced_claim_leaves_the_session(
 
 
 def test_a_release_naming_its_own_claim_still_ends_the_session(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         claimed_at = _claim_ok(client, access_token, rom.id).json()["claimed_at"]
         with _stub_stop() as stop:
@@ -4286,8 +4531,8 @@ def test_a_release_naming_its_own_claim_still_ends_the_session(
 
 
 def test_a_release_for_a_claim_another_player_took_over_is_a_no_op(
-    client, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, editor_access_token: str, rom: Rom
+) -> None:
     """The tab lost its claim, so the player now holding the container is none
     of its business, not a forbidden target."""
     with _streaming(_container_for(rom)):
@@ -4307,8 +4552,8 @@ def test_a_release_for_a_claim_another_player_took_over_is_a_no_op(
 
 
 def test_an_unnamed_release_for_a_claim_another_player_took_over_is_a_no_op(
-    client, viewer_access_token, editor_access_token, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, editor_access_token: str, rom: Rom
+) -> None:
     """A stamped release that names no container reads a takeover the same way
     as a named one."""
     with _streaming(_container_for(rom)):
@@ -4325,8 +4570,8 @@ def test_an_unnamed_release_for_a_claim_another_player_took_over_is_a_no_op(
 
 
 def test_release_by_other_user_is_forbidden(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A session claimed by one user cannot be released by another non-admin."""
     with _streaming(_container_for(rom)):
         # viewer claims the session; admin could override, a viewer cannot
@@ -4340,8 +4585,8 @@ def test_release_by_other_user_is_forbidden(
 
 
 def test_save_state_by_other_user_is_forbidden(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         r = client.post(
@@ -4368,8 +4613,8 @@ def _spawns_nothing():
 
 
 def test_save_and_exit_releases_session_once_the_state_is_pulled(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The broker keeps the exited session's state only until the next
     activate, so the claim holds while the pull runs and goes when it lands."""
     spawned: list[object] = []
@@ -4403,8 +4648,8 @@ def test_save_and_exit_releases_session_once_the_state_is_pulled(
 
 
 def test_a_save_and_exit_for_a_replaced_claim_leaves_the_session(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A playing tab that missed its takeover saves and exits on unload, and
     must not end the session that replaced it."""
     with _streaming(_container_for(rom)):
@@ -4430,8 +4675,8 @@ def test_a_save_and_exit_for_a_replaced_claim_leaves_the_session(
 
 
 def test_a_save_and_exit_naming_its_own_claim_still_ends_the_session(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         claimed_at = _claim_ok(client, access_token, rom.id).json()["claimed_at"]
         with patch(
@@ -4452,8 +4697,8 @@ def test_a_save_and_exit_naming_its_own_claim_still_ends_the_session(
 
 
 def test_a_named_save_and_exit_leaves_another_platforms_session_alone(
-    client, access_token
-):
+    client: TestClient, access_token: str
+) -> None:
     """The container's ngc row shares a key with the caller's ps2 session, so a
     named ngc save-and-exit must not save and kill the ps2 game."""
     ps2_rom = _rom_on("ps2")
@@ -4475,7 +4720,9 @@ def test_a_named_save_and_exit_leaves_another_platforms_session_alone(
     assert session is not None and session["platform"] == "ps2"
 
 
-def test_a_named_save_and_exit_leaves_a_desktop_alone(client, access_token):
+def test_a_named_save_and_exit_leaves_a_desktop_alone(
+    client: TestClient, access_token: str
+) -> None:
     """Save-and-exit acts on a game, so naming a desktop's container reaches
     nothing to save."""
     container = _webstation()
@@ -4498,7 +4745,9 @@ def test_a_named_save_and_exit_leaves_a_desktop_alone(client, access_token):
     assert session is not None and session["desktop"] is True
 
 
-def test_a_save_and_exit_with_nothing_active_is_a_no_op(client, access_token, rom: Rom):
+def test_a_save_and_exit_with_nothing_active_is_a_no_op(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A retried unload finds its claim already gone, which ends nothing."""
     with _streaming(_container_for(rom)):
         with patch(
@@ -4516,7 +4765,9 @@ def test_a_save_and_exit_with_nothing_active_is_a_no_op(client, access_token, ro
     save_and_exit.assert_not_called()
 
 
-def test_save_and_exit_failure_still_releases_session(client, access_token, rom: Rom):
+def test_save_and_exit_failure_still_releases_session(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A failed save is reported as saved=False, but the session is still
     released - the container must not stay claimed by a dead session."""
     with _streaming(_container_for(rom)):
@@ -4536,7 +4787,9 @@ def test_save_and_exit_failure_still_releases_session(client, access_token, rom:
     assert r2.status_code == 202
 
 
-def test_save_and_exit_rejects_a_slot_the_platform_lacks(client, access_token):
+def test_save_and_exit_rejects_a_slot_the_platform_lacks(
+    client: TestClient, access_token: str
+) -> None:
     """The exit save writes to a slot like any other save, so a slot the
     platform does not expose is refused here too rather than at the broker."""
     rom = _rom_on("ngc")
@@ -4555,7 +4808,9 @@ def test_save_and_exit_rejects_a_slot_the_platform_lacks(client, access_token):
     broker.assert_not_called()
 
 
-def test_force_release_all_stops_brokers(client, access_token, rom: Rom):
+def test_force_release_all_stops_brokers(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Force-release must tell each broker to stop, not just clear Redis."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
@@ -4566,8 +4821,8 @@ def test_force_release_all_stops_brokers(client, access_token, rom: Rom):
 
 
 def test_force_release_all_leaves_its_notice_before_the_stop(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The sweep tears down like a single admin release, so the displaced tab's
     poll finds the notice while the container drains."""
     container = _container_for(rom)
@@ -4577,7 +4832,7 @@ def test_force_release_all_leaves_its_notice_before_the_stop(
         _claim_ok(client, viewer_access_token, rom.id)
         owner = json.loads(_session_raw(container))["user_id"]
 
-        async def capture(*args, **kwargs):
+        async def capture(*args: Any, **kwargs: Any):
             seen.append(await session_store.get_termination(_key_of(container), owner))
             return commands.StopOutcome()
 
@@ -4595,15 +4850,15 @@ def test_force_release_all_leaves_its_notice_before_the_stop(
 
 
 def test_force_release_all_without_a_config_leaves_a_newer_claim(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """With nothing to stop, the sweep still frees the key, but only while it
     holds the session it read, never a claim that replaced it."""
     container = _container_for(rom)
     key = _key_of(container)
     newer = _session_at(session_store.session_redis_key(key), user_id=99)
 
-    async def reclaimed(session, *args, **kwargs):
+    async def reclaimed(session, *args: Any, **kwargs: Any) -> None:
         await async_cache.set(
             session_store.session_redis_key(key),
             json.dumps({**newer, "claimed_at": "2026-02-02T00:00:00+00:00"}),
@@ -4624,8 +4879,8 @@ def test_force_release_all_without_a_config_leaves_a_newer_claim(
 
 
 def test_force_release_all_without_a_config_clears_the_activity(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     key = _key_of(_container_for(rom))
     session = _session_at(session_store.session_redis_key(key), user_id=99)
 
@@ -4648,7 +4903,9 @@ def test_force_release_all_without_a_config_clears_the_activity(
 # ── Save-state sync ───────────────────────────────────────────────────────────
 
 
-def test_save_state_rejects_slot_above_platform_max(client, access_token):
+def test_save_state_rejects_slot_above_platform_max(
+    client: TestClient, access_token: str
+) -> None:
     """Dolphin's slots stop at the autosave (8); slot 9 clears the coarse union
     bound (<=10) but must be rejected against the platform's real ceiling."""
     rom = _rom_on("ngc")
@@ -4662,7 +4919,9 @@ def test_save_state_rejects_slot_above_platform_max(client, access_token):
     assert r.status_code == 422
 
 
-def test_save_state_allows_platform_autosave_slot(client, access_token):
+def test_save_state_allows_platform_autosave_slot(
+    client: TestClient, access_token: str
+) -> None:
     """The player writes through the autosave slot, so it is a valid target."""
     rom = _rom_on("ngc")
     with _streaming(_container_for(rom)):
@@ -4677,7 +4936,9 @@ def test_save_state_allows_platform_autosave_slot(client, access_token):
     assert r.json()["slot"] == 8
 
 
-def test_load_state_allows_platform_autosave_slot(client, access_token):
+def test_load_state_allows_platform_autosave_slot(
+    client: TestClient, access_token: str
+) -> None:
     """Dolphin's slot 8 is not manually savable but is loadable as the autosave."""
     rom = _rom_on("wii")
     with _streaming(_container_for(rom)):
@@ -4692,7 +4953,9 @@ def test_load_state_allows_platform_autosave_slot(client, access_token):
     assert r.json()["loaded"] is True
 
 
-def test_load_state_rejects_slot_between_max_and_autosave(client, access_token):
+def test_load_state_rejects_slot_between_max_and_autosave(
+    client: TestClient, access_token: str
+) -> None:
     """Dolphin: slot 9 is neither a manual slot (1-7) nor the autosave (8)."""
     rom = _rom_on("ngc")
     with _streaming(_container_for(rom)):
@@ -4736,7 +4999,7 @@ def _core_state(rom: Rom, user: User, file_name: str, core: str | None) -> State
     return _add_state(rom, user, file_name, "retroarch", core=core)
 
 
-def test_a_state_keeps_the_core_that_wrote_it(rom: Rom, admin_user: User):
+def test_a_state_keeps_the_core_that_wrote_it(rom: Rom, admin_user: User) -> None:
     stored = _core_state(rom, admin_user, "Game.state", "bsnes")
     reread = db_state_handler.get_state_by_id(stored.id)
     assert reread is not None and reread.core == "bsnes"
@@ -4764,7 +5027,9 @@ def _written_screenshot(write_file: AsyncMock) -> bytes:
     return cast(bytes, calls[0].kwargs["file"])
 
 
-def test_claim_spawns_state_hydration(client, access_token, rom: Rom):
+def test_claim_spawns_state_hydration(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Claiming a session must schedule a background hydration of the
     container's save-state slots from the user's stored states."""
     with _streaming(_container_for(rom)):
@@ -4781,7 +5046,7 @@ def test_claim_spawns_state_hydration(client, access_token, rom: Rom):
     assert hydrate.call_args[0][1] == rom.id
 
 
-def test_save_state_spawns_library_pull(client, access_token):
+def test_save_state_spawns_library_pull(client: TestClient, access_token: str) -> None:
     """Every manual save-state must schedule a background pull to the library."""
     rom = _rom_on("ps2")
     with _streaming(_container_for(rom)):
@@ -4805,7 +5070,9 @@ def test_save_state_spawns_library_pull(client, access_token):
     assert pulled_slot == 3
 
 
-def test_save_and_exit_pulls_broker_effective_slot(client, access_token, rom: Rom):
+def test_save_and_exit_pulls_broker_effective_slot(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The state pull must target the slot the broker actually saved to (slot 0
     is resolved broker-side to its exit-save slot), not the requested slot. The
     in-game save pull is spawned alongside it."""
@@ -4834,8 +5101,8 @@ def test_save_and_exit_pulls_broker_effective_slot(client, access_token, rom: Ro
 
 
 def test_save_and_exit_failed_blocking_save_skips_state_pull(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A confirmed-failed blocking save has no state to pull, but in-game saves
     are still synced (memory cards flush during play, not on the savestate)."""
     with _streaming(_container_for(rom)):
@@ -4867,8 +5134,8 @@ def test_save_and_exit_failed_blocking_save_skips_state_pull(
 
 
 def test_save_and_exit_holds_the_container_until_the_state_is_pulled(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A session with a rom always has an exit state to collect, so the key is
     replaced by the marker that guards the pull rather than deleted: a re-claim
     landing first would let the container overwrite the state on its next
@@ -4909,8 +5176,8 @@ def test_save_and_exit_holds_the_container_until_the_state_is_pulled(
 
 
 def test_save_and_exit_without_a_rom_drains_only_briefly(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A session with no rom (a desktop) has no exit state to collect, so
     wait=false leaves the short marker that keeps a new launch off a not-yet-dead
     emulator, not the long one that guards a pull."""
@@ -4941,7 +5208,7 @@ def test_save_and_exit_without_a_rom_drains_only_briefly(
     assert 0 < ttl <= STREAMING_SESSION_DRAIN_SECONDS
 
 
-def _session_at(key: str, **fields) -> StreamingSession:
+def _session_at(key: str, **fields: Any) -> StreamingSession:
     """Put a session on the key and hand back the claim a route would hold."""
     session = cast(
         StreamingSession,
@@ -4953,7 +5220,7 @@ def _session_at(key: str, **fields) -> StreamingSession:
     return session
 
 
-def test_drain_marker_is_not_claimed_over_a_takeover():
+def test_drain_marker_is_not_claimed_over_a_takeover() -> None:
     """Save-and-exit blocks on the broker for as long as the emulator takes to
     die, and a force-release plus a fresh claim fit in that window. The marker
     would bury a session somebody is playing."""
@@ -4972,7 +5239,7 @@ def test_drain_marker_is_not_claimed_over_a_takeover():
         asyncio.run(async_cache.delete(key))
 
 
-def test_a_stale_drain_token_frees_nobody():
+def test_a_stale_drain_token_frees_nobody() -> None:
     """A pull that outlived its own marker must not release whoever holds the
     container now."""
     key = session_store.session_redis_key("cas-stale-token")
@@ -4999,7 +5266,7 @@ def test_a_stale_drain_token_frees_nobody():
         asyncio.run(async_cache.delete(key))
 
 
-def test_releasing_a_session_somebody_else_holds_reports_failure():
+def test_releasing_a_session_somebody_else_holds_reports_failure() -> None:
     """The container is not this claim's to give back, and a release that says
     otherwise ends a session that had just begun."""
     key = session_store.session_redis_key("cas-release")
@@ -5015,33 +5282,33 @@ def test_releasing_a_session_somebody_else_holds_reports_failure():
         asyncio.run(async_cache.delete(key))
 
 
-def test_a_write_that_lands_on_nothing_is_contention_not_success():
+def test_a_write_that_lands_on_nothing_is_contention_not_success() -> None:
     """A key expiring between the WATCH and the EXEC does not abort the
     transaction, so an xx write can report success having set nothing. Treating
     that as a landed marker leaves the container held by a claim the caller has
     already stopped."""
 
     class _NoOpPipe:
-        async def watch(self, key):
+        async def watch(self, key) -> bool:
             return True
 
-        async def get(self, key):
+        async def get(self, key) -> str:
             return json.dumps({"user_id": 1, "claimed_at": "x"})
 
-        def multi(self):
+        def multi(self) -> None:
             return None
 
-        async def set(self, *args, **kwargs):
+        async def set(self, *args: Any, **kwargs: Any) -> None:
             return None
 
-        async def execute(self):
+        async def execute(self) -> list[Any]:
             # What redis returns for a SET xx against a key that is gone.
             return [None]
 
-        async def __aenter__(self):
+        async def __aenter__(self) -> _NoOpPipe:
             return self
 
-        async def __aexit__(self, *exc):
+        async def __aexit__(self, *exc: Any) -> bool:
             return False
 
     with patch.object(async_cache, "pipeline", lambda: _NoOpPipe()):
@@ -5053,7 +5320,7 @@ def test_a_write_that_lands_on_nothing_is_contention_not_success():
             )
 
 
-def test_a_corrupt_session_key_is_dropped_rather_than_wedging_the_container():
+def test_a_corrupt_session_key_is_dropped_rather_than_wedging_the_container() -> None:
     """A key holding something that is not a session can never be reconciled,
     and leaving it parks the container until the TTL runs out. Both CAS paths
     drop it and report no session."""
@@ -5078,7 +5345,7 @@ def test_a_corrupt_session_key_is_dropped_rather_than_wedging_the_container():
         asyncio.run(async_cache.delete(key))
 
 
-def test_work_running_under_a_claim_keeps_it_off_the_stale_list():
+def test_work_running_under_a_claim_keeps_it_off_the_stale_list() -> None:
     """The exit paths that could not write a drain marker run under the claim
     itself, and the player whose heartbeat kept it fresh is gone: an unrefreshed
     claim reads as abandoned and the next claimant tears the container down. The
@@ -5101,7 +5368,7 @@ def test_work_running_under_a_claim_keeps_it_off_the_stale_list():
         asyncio.run(async_cache.delete(key))
 
 
-def test_holding_a_claim_stops_once_it_is_somebody_else_s():
+def test_holding_a_claim_stops_once_it_is_somebody_else_s() -> None:
     """Refreshing past a takeover would keep another player's session alive on
     a stamp nobody is producing."""
     key = session_store.session_redis_key("cas-hold-lost")
@@ -5122,7 +5389,7 @@ def test_holding_a_claim_stops_once_it_is_somebody_else_s():
         asyncio.run(async_cache.delete(key))
 
 
-def test_pull_state_to_library_stores_state(rom: Rom, admin_user: User):
+def test_pull_state_to_library_stores_state(rom: Rom, admin_user: User) -> None:
     """A pulled state file lands in the user's state library under the
     container's emulator namespace, keyed by the broker-supplied filename."""
     container = {**_container_for(rom), "label": "PCSX2"}
@@ -5153,7 +5420,7 @@ def test_pull_state_to_library_stores_state(rom: Rom, admin_user: User):
     assert db_state.emulator == "pcsx2"
 
 
-def test_pull_state_takes_the_broker_screenshot(rom: Rom, admin_user: User):
+def test_pull_state_takes_the_broker_screenshot(rom: Rom, admin_user: User) -> None:
     """Dolphin states embed no frame, so the pull takes the broker's capture."""
     container = {**_container_for(rom), "label": "Dolphin"}
     scanned = _state_for(rom, admin_user, "Game.s03", "dolphin")
@@ -5186,7 +5453,9 @@ def test_pull_state_takes_the_broker_screenshot(rom: Rom, admin_user: User):
     assert db_state.screenshot is not None
 
 
-def test_pull_state_prefers_broker_screenshot_over_embedded(rom: Rom, admin_user: User):
+def test_pull_state_prefers_broker_screenshot_over_embedded(
+    rom: Rom, admin_user: User
+) -> None:
     """The container's capture is the frame the player saw, so it beats the one
     PCSX2 embedded in the state."""
     container = {**_container_for(rom), "label": "PCSX2"}
@@ -5216,7 +5485,9 @@ def test_pull_state_prefers_broker_screenshot_over_embedded(rom: Rom, admin_user
     assert _written_screenshot(wf) == _PNG
 
 
-def test_pull_state_falls_back_to_embedded_screenshot(rom: Rom, admin_user: User):
+def test_pull_state_falls_back_to_embedded_screenshot(
+    rom: Rom, admin_user: User
+) -> None:
     """A container that captured no frame leaves PCSX2's embedded one."""
     container = {**_container_for(rom), "label": "PCSX2"}
     scanned = _state_for(rom, admin_user, "Game.06.p2s", "pcsx2")
@@ -5244,7 +5515,9 @@ def test_pull_state_falls_back_to_embedded_screenshot(rom: Rom, admin_user: User
     assert _written_screenshot(wf) == _PNG
 
 
-def test_pull_state_asks_the_broker_for_a_screenshot_once(rom: Rom, admin_user: User):
+def test_pull_state_asks_the_broker_for_a_screenshot_once(
+    rom: Rom, admin_user: User
+) -> None:
     """No frame from either source: the state still syncs, on one broker call."""
     container = {**_container_for(rom), "label": "RetroArch"}
     scanned = _state_for(rom, admin_user, "Game.state5", "retroarch")
@@ -5268,7 +5541,7 @@ def test_pull_state_asks_the_broker_for_a_screenshot_once(rom: Rom, admin_user: 
     scan_shot.assert_not_awaited()
 
 
-def test_pull_state_rejects_unsanitizable_filename(rom: Rom, admin_user: User):
+def test_pull_state_rejects_unsanitizable_filename(rom: Rom, admin_user: User) -> None:
     """A broker filename that sanitizes to nothing must be dropped, not stored."""
     with (
         patch(
@@ -5286,7 +5559,9 @@ def test_pull_state_rejects_unsanitizable_filename(rom: Rom, admin_user: User):
     wf.assert_not_awaited()
 
 
-def test_pull_state_rejects_a_name_too_long_once_stamped(rom: Rom, admin_user: User):
+def test_pull_state_rejects_a_name_too_long_once_stamped(
+    rom: Rom, admin_user: User
+) -> None:
     """A 237-byte name fits on its own, but not with the 22-byte capture stamp."""
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
@@ -5304,7 +5579,9 @@ def test_pull_state_rejects_a_name_too_long_once_stamped(rom: Rom, admin_user: U
     wf.assert_not_awaited()
 
 
-def test_hydrate_pushes_only_matching_emulator_states(rom: Rom, admin_user: User):
+def test_hydrate_pushes_only_matching_emulator_states(
+    rom: Rom, admin_user: User
+) -> None:
     """Hydration must push only states saved under this container's emulator
     namespace - EmulatorJS states for the same ROM stay out of the container."""
     _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
@@ -5325,7 +5602,7 @@ def test_hydrate_pushes_only_matching_emulator_states(rom: Rom, admin_user: User
     assert push.call_args[0][1] == "Game.01.p2s"
 
 
-def test_hydrate_skips_states_missing_on_disk(rom: Rom, admin_user: User):
+def test_hydrate_skips_states_missing_on_disk(rom: Rom, admin_user: User) -> None:
     """A DB row whose file vanished from disk is skipped, not fatal."""
     _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
     container = {**_container_for(rom), "label": "PCSX2"}
@@ -5343,7 +5620,7 @@ def test_hydrate_skips_states_missing_on_disk(rom: Rom, admin_user: User):
     push.assert_not_called()
 
 
-def _hydrate_core(rom: Rom, user: User, value, state_core):
+def _hydrate_core(rom: Rom, user: User, value, state_core) -> MagicMock | AsyncMock:
     """Hydrate a RetroArch container serving the ROM as `value`, returning the
     push mock."""
     with (
@@ -5363,7 +5640,7 @@ def _hydrate_core(rom: Rom, user: User, value, state_core):
 
 def test_hydrate_pushes_an_unrecorded_state_into_the_default_core(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Every state stored before cores were recorded is NULL and was written by
     the default, so an upgrade must keep hydrating it."""
     _core_state(rom, admin_user, "Game.state", None)
@@ -5372,7 +5649,9 @@ def test_hydrate_pushes_an_unrecorded_state_into_the_default_core(
     assert push.call_args.args[1:] == ("Game.state", b"state-bytes", "snes9x")
 
 
-def test_hydrate_skips_a_newer_state_from_another_core(rom: Rom, admin_user: User):
+def test_hydrate_skips_a_newer_state_from_another_core(
+    rom: Rom, admin_user: User
+) -> None:
     """The newest matching state, not the newest overall."""
     _core_state(rom, admin_user, "Old.state", "bsnes")
     _core_state(rom, admin_user, "New.state", None)
@@ -5382,7 +5661,7 @@ def test_hydrate_skips_a_newer_state_from_another_core(rom: Rom, admin_user: Use
     assert push.call_args.args[1:] == ("Old.state", b"state-bytes", "bsnes")
 
 
-def test_hydrate_pushes_a_newer_auto_state(rom: Rom, admin_user: User):
+def test_hydrate_pushes_a_newer_auto_state(rom: Rom, admin_user: User) -> None:
     """The broker files any pushed state into its working slot, so the auto
     state resumes like the rest."""
     _core_state(rom, admin_user, "Game.20260101-000000000000.state", None)
@@ -5392,7 +5671,9 @@ def test_hydrate_pushes_a_newer_auto_state(rom: Rom, admin_user: User):
     assert push.call_args.args[1] == "Game.state.auto"
 
 
-def test_hydrate_skips_a_newer_state_flagged_missing(rom: Rom, admin_user: User):
+def test_hydrate_skips_a_newer_state_flagged_missing(
+    rom: Rom, admin_user: User
+) -> None:
     """A row sync flagged as gone from disk can't hydrate, so the newest one
     still there goes instead of nothing."""
     _core_state(rom, admin_user, "Old.20260101-000000000000.state", None)
@@ -5408,7 +5689,9 @@ def test_hydrate_skips_a_newer_state_flagged_missing(rom: Rom, admin_user: User)
     assert push.call_args.args[1] == "Old.state"
 
 
-def test_hydrate_pushes_nothing_when_no_state_matches(rom: Rom, admin_user: User):
+def test_hydrate_pushes_nothing_when_no_state_matches(
+    rom: Rom, admin_user: User
+) -> None:
     _core_state(rom, admin_user, "Game.state", None)
     push = _hydrate_core(
         rom, admin_user, "retroarch:bsnes", states.StateCore("bsnes", False)
@@ -5418,7 +5701,7 @@ def test_hydrate_pushes_nothing_when_no_state_matches(rom: Rom, admin_user: User
 
 def test_hydrate_pushes_an_unrecorded_state_when_the_core_is_unknown(
     rom: Rom, admin_user: User
-):
+) -> None:
     """No configured core and a broker that can't name its default is how every
     RetroArch launch ran before cores were recorded."""
     _core_state(rom, admin_user, "Game.state", None)
@@ -5428,7 +5711,7 @@ def test_hydrate_pushes_an_unrecorded_state_when_the_core_is_unknown(
 
 def test_hydrate_pushes_nothing_recorded_when_the_core_is_unknown(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A broker too old to name its core doesn't refuse another core's state
     either, so a newest state with a recorded core stays home."""
     _core_state(rom, admin_user, "Old.state", None)
@@ -5439,7 +5722,7 @@ def test_hydrate_pushes_nothing_recorded_when_the_core_is_unknown(
 
 def test_hydrate_pushes_nothing_into_a_configured_core_it_cannot_match(
     rom: Rom, admin_user: User
-):
+) -> None:
     """No filter with a core configured means the launch never said what runs,
     so nothing goes rather than something that may be the wrong core's."""
     _core_state(rom, admin_user, "Game.state", "bsnes")
@@ -5448,8 +5731,8 @@ def test_hydrate_pushes_nothing_into_a_configured_core_it_cannot_match(
 
 
 def test_the_launch_hands_hydration_the_core_activate_booted(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with patch(
         "handler.streaming.states.hydrate_states_to_broker",
         new=AsyncMock(return_value=0),
@@ -5486,8 +5769,8 @@ def _push_resume(rom: Rom, user: User, recorded, state_core):
     ],
 )
 def test_a_resume_push_names_the_core_that_wrote_the_state(
-    rom: Rom, admin_user: User, recorded, state_core, label
-):
+    rom: Rom, admin_user: User, recorded: str | None, state_core, label: str | None
+) -> None:
     pushed, push = _push_resume(rom, admin_user, recorded, state_core)
     assert pushed is True
     assert push.call_args.args[3] == label
@@ -5495,8 +5778,8 @@ def test_a_resume_push_names_the_core_that_wrote_the_state(
 
 @pytest.mark.parametrize("recorded", ["snes9x", None])
 def test_a_resume_push_skips_a_state_the_booted_core_cannot_load(
-    rom: Rom, admin_user: User, recorded
-):
+    rom: Rom, admin_user: User, recorded: str | None
+) -> None:
     """The claim's check can disagree with the core activate booted, and the
     session then starts fresh rather than quick-loading the wrong core's file."""
     pushed, push = _push_resume(
@@ -5506,7 +5789,7 @@ def test_a_resume_push_skips_a_state_the_booted_core_cannot_load(
     push.assert_not_called()
 
 
-def test_resume_refuses_a_state_another_core_wrote(rom: Rom, admin_user: User):
+def test_resume_refuses_a_state_another_core_wrote(rom: Rom, admin_user: User) -> None:
     """A picker opened before the config change still lists it, and the claim
     is the last place to stop it."""
     state = _core_state(rom, admin_user, "Game.state", "snes9x")
@@ -5519,7 +5802,7 @@ def test_resume_refuses_a_state_another_core_wrote(rom: Rom, admin_user: User):
     assert "different RetroArch core" in err.value.detail
 
 
-def test_resume_takes_a_state_its_core_wrote(rom: Rom, admin_user: User):
+def test_resume_takes_a_state_its_core_wrote(rom: Rom, admin_user: User) -> None:
     state = _core_state(rom, admin_user, "Game.state3", "bsnes")
     with patch("handler.streaming.webstation.default_core", return_value="snes9x"):
         picked, slot, foreign = states.resolve_resume_state(
@@ -5530,7 +5813,7 @@ def test_resume_takes_a_state_its_core_wrote(rom: Rom, admin_user: User):
 
 def test_resume_takes_an_unrecorded_state_on_the_default_core(
     rom: Rom, admin_user: User
-):
+) -> None:
     state = _core_state(rom, admin_user, "Game.state", None)
     with patch("handler.streaming.webstation.default_core", return_value="snes9x"):
         _, slot, _ = states.resolve_resume_state(
@@ -5544,7 +5827,7 @@ def test_resume_takes_an_unrecorded_state_on_the_default_core(
 
 def test_a_streamed_state_is_the_one_cloud_sync_serves_for_its_slot(
     rom: Rom, admin_user: User
-):
+) -> None:
     _add_state(rom, admin_user, "Game.state.auto", "mgba")
     streamed = _add_state(
         rom,
@@ -5563,7 +5846,7 @@ def test_a_streamed_state_is_the_one_cloud_sync_serves_for_its_slot(
 
 def test_a_retroarch_core_loads_its_own_states_from_every_client(
     rom: Rom, admin_user: User
-):
+) -> None:
     synced = _add_state(rom, admin_user, "Game.state1", "mgba")
     streamed = _add_state(rom, admin_user, "Game.state", "mgba", core="mgba")
     legacy = _core_state(rom, admin_user, "Old.state", "mgba")
@@ -5579,7 +5862,7 @@ def test_a_retroarch_core_loads_its_own_states_from_every_client(
 
 def test_a_retroarch_core_loads_states_filed_under_an_alias_of_its_folder(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Cloud Sync slots beetle_psx_hw with mednafen_psx_hw, both "Beetle PSX HW"."""
     aliased = _add_state(rom, admin_user, "Game.state1", "beetle_psx_hw")
     _add_state(rom, admin_user, "Other.state1", "mednafen_psx")
@@ -5594,7 +5877,9 @@ def test_a_retroarch_core_loads_states_filed_under_an_alias_of_its_folder(
     assert [s.id for s in loadable] == [aliased.id]
 
 
-def test_a_stream_never_prunes_another_clients_state(rom: Rom, admin_user: User):
+def test_a_stream_never_prunes_another_clients_state(
+    rom: Rom, admin_user: User
+) -> None:
     """The stream's retention covers what it filed; Cloud Sync's and the
     device clients' states under the same core are theirs to keep."""
     synced = _add_state(
@@ -5621,8 +5906,8 @@ def test_a_stream_never_prunes_another_clients_state(rom: Rom, admin_user: User)
     [("bsnes", "bsnes", None), ("Snes9x 2010", "snes9x2010", "Snes9x 2010")],
 )
 def test_resume_takes_a_cloud_synced_state_of_the_booted_core(
-    rom: Rom, admin_user: User, folder, core, library_name
-):
+    rom: Rom, admin_user: User, folder: str, core: str, library_name: str | None
+) -> None:
     """Filed under the core's folder, or its id when the broker names none, the
     state is this container's own and resumes without an import."""
     state = _add_state(rom, admin_user, "Game.state2", folder)
@@ -5647,7 +5932,7 @@ def test_resume_takes_a_cloud_synced_state_of_the_booted_core(
 )
 def test_a_resume_push_sends_a_cloud_synced_state_of_the_booted_core(
     rom: Rom, admin_user: User, folder: str, core: states.StateCore
-):
+) -> None:
     """The claim took it as the core's own, so the push must not refuse it."""
     state = _add_state(rom, admin_user, "Game.state2", folder)
     with (
@@ -5667,7 +5952,7 @@ def test_a_resume_push_sends_a_cloud_synced_state_of_the_booted_core(
 @pytest.mark.parametrize("folder", ["bsnes", "Snes9x 2010"])
 def test_resume_takes_the_streams_own_state_when_the_core_is_unknown(
     rom: Rom, admin_user: User, folder: str
-):
+) -> None:
     """Filed under the core's folder with the core it recorded, it is still the
     stream's own; the broker refuses it if another core booted."""
     state = _add_state(rom, admin_user, "Game.state3", folder, core="bsnes")
@@ -5680,7 +5965,7 @@ def test_resume_takes_the_streams_own_state_when_the_core_is_unknown(
 
 def test_hydrate_pushes_a_newer_cloud_synced_state_of_the_booted_core(
     rom: Rom, admin_user: User
-):
+) -> None:
     _core_state(rom, admin_user, "Old.20260101-000000000000.state", "bsnes")
     _add_state(
         rom,
@@ -5718,11 +6003,13 @@ def test_hydrate_pushes_a_newer_cloud_synced_state_of_the_booted_core(
         (None, "melonDS DS", "retroarch"),
     ],
 )
-def test_a_retroarch_state_is_filed_under_the_cores_folder(core, library_name, folder):
+def test_a_retroarch_state_is_filed_under_the_cores_folder(
+    core: str | None, library_name, folder: str
+) -> None:
     assert states.filed_emulator("retroarch", core, library_name) == folder
 
 
-def test_other_emulators_file_under_the_emulator():
+def test_other_emulators_file_under_the_emulator() -> None:
     assert states.filed_emulator("pcsx2", "mgba", "mGBA") == "pcsx2"
 
 
@@ -5735,8 +6022,8 @@ def test_other_emulators_file_under_the_emulator():
     ],
 )
 def test_a_streamed_state_is_filed_where_cloud_sync_files_its_core(
-    rom: Rom, admin_user: User, core, library_name, folder
-):
+    rom: Rom, admin_user: User, core: str, library_name: str | None, folder: str
+) -> None:
     """Clients file states under the core's folder, named after RetroArch's
     library name, which for an unmapped core is not its core id."""
 
@@ -5766,7 +6053,9 @@ def test_a_streamed_state_is_filed_where_cloud_sync_files_its_core(
     assert re.fullmatch(r"Game\.\d{8}-\d{12}\.state", stored.file_name)
 
 
-def test_a_core_loads_every_clients_states_in_its_folder(rom: Rom, admin_user: User):
+def test_a_core_loads_every_clients_states_in_its_folder(
+    rom: Rom, admin_user: User
+) -> None:
     synced = _add_state(rom, admin_user, "Game.state1", "melonDS DS")
     streamed = _add_state(rom, admin_user, "Game.state", "melonDS DS", core="melondsds")
     # Filed under the core id while the broker could not name the folder.
@@ -5784,7 +6073,7 @@ def test_a_core_loads_every_clients_states_in_its_folder(rom: Rom, admin_user: U
     assert {s.id for s in loadable} == {synced.id, streamed.id, unnamed.id}
 
 
-def test_a_stream_keeps_its_history_across_folders(rom: Rom, admin_user: User):
+def test_a_stream_keeps_its_history_across_folders(rom: Rom, admin_user: User) -> None:
     """Prune and dedup cover every state a stream filed, whichever folder."""
     streamed = _add_state(rom, admin_user, "Game.state", "melonDS DS", core="melondsds")
     unnamed = _add_state(rom, admin_user, "Game.state2", "melondsds", core="melondsds")
@@ -5804,7 +6093,9 @@ def _add_state_at(rom: Rom, user: User, file_name: str, day: int) -> State:
     return stored
 
 
-def test_hydrate_skipped_when_resume_state_already_pushed(rom: Rom, admin_user: User):
+def test_hydrate_skipped_when_resume_state_already_pushed(
+    rom: Rom, admin_user: User
+) -> None:
     """Every history entry collapses to the same container-side name, so pushing
     anything here would overwrite the state the player picked to resume from."""
     _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
@@ -5827,8 +6118,8 @@ def test_hydrate_skipped_when_resume_state_already_pushed(rom: Rom, admin_user: 
     ],
 )
 def test_hydrate_pushes_nothing_to_an_exit_state_emulator(
-    rom: Rom, admin_user: User, emulator, name
-):
+    rom: Rom, admin_user: User, emulator: str, name: str
+) -> None:
     """Their broker refuses a state file, and the save archive already carries
     the exit state these library entries were pulled from."""
     _add_state(rom, admin_user, name, emulator)
@@ -5847,7 +6138,9 @@ def test_hydrate_pushes_nothing_to_an_exit_state_emulator(
     push.assert_not_called()
 
 
-def test_hydrate_pushes_newest_state_under_container_name(rom: Rom, admin_user: User):
+def test_hydrate_pushes_newest_state_under_container_name(
+    rom: Rom, admin_user: User
+) -> None:
     """Only the newest capture is hydrated, and it lands under the unstamped name
     the emulator expects on disk."""
     _add_state_at(rom, admin_user, "Game.20260101-000000000000.01.p2s", 1)
@@ -5871,7 +6164,9 @@ def test_hydrate_pushes_newest_state_under_container_name(rom: Rom, admin_user: 
     assert push.call_args[0][2] == newest.full_path.encode()
 
 
-def test_pull_state_skips_capture_identical_to_previous(rom: Rom, admin_user: User):
+def test_pull_state_skips_capture_identical_to_previous(
+    rom: Rom, admin_user: User
+) -> None:
     """Saving twice without playing in between produces the same bytes, and the
     duplicate must not take a history slot."""
     content = b"state-bytes"
@@ -5902,7 +6197,9 @@ def test_pull_state_skips_capture_identical_to_previous(rom: Rom, admin_user: Us
     wf.assert_not_awaited()
 
 
-def test_a_hashed_state_is_matched_without_reading_its_file(rom: Rom, admin_user: User):
+def test_a_hashed_state_is_matched_without_reading_its_file(
+    rom: Rom, admin_user: User
+) -> None:
     content = b"state-bytes"
     _add_state(
         rom,
@@ -5929,7 +6226,9 @@ def test_a_hashed_state_is_matched_without_reading_its_file(rom: Rom, admin_user
     read.assert_not_awaited()
 
 
-def test_a_hashed_state_whose_file_is_gone_is_not_a_match(rom: Rom, admin_user: User):
+def test_a_hashed_state_whose_file_is_gone_is_not_a_match(
+    rom: Rom, admin_user: User
+) -> None:
     """The capture is the only copy left, so it must not be skipped."""
     content = b"state-bytes"
     _add_state(
@@ -5949,7 +6248,9 @@ def test_a_hashed_state_whose_file_is_gone_is_not_a_match(rom: Rom, admin_user: 
         )
 
 
-def test_an_unhashed_state_is_still_matched_by_its_bytes(rom: Rom, admin_user: User):
+def test_an_unhashed_state_is_still_matched_by_its_bytes(
+    rom: Rom, admin_user: User
+) -> None:
     """A state stored before states were hashed has no hash to compare."""
     content = b"state-bytes"
     _add_state(rom, admin_user, "Game.state", "retroarch", file_size_bytes=len(content))
@@ -5962,7 +6263,7 @@ def test_an_unhashed_state_is_still_matched_by_its_bytes(rom: Rom, admin_user: U
         )
 
 
-def test_an_unhashed_state_gets_its_hash_once_read(rom: Rom, admin_user: User):
+def test_an_unhashed_state_gets_its_hash_once_read(rom: Rom, admin_user: User) -> None:
     """The next dedupe check then compares hashes rather than reading the file."""
     content = b"state-bytes"
     state = _add_state(
@@ -5984,8 +6285,8 @@ def test_an_unhashed_state_gets_its_hash_once_read(rom: Rom, admin_user: User):
 
 
 def test_a_failed_hash_write_back_still_matches_the_state(
-    rom: Rom, admin_user: User, caplog
-):
+    rom: Rom, admin_user: User, caplog: pytest.LogCaptureFixture
+) -> None:
     content = b"state-bytes"
     _add_state(rom, admin_user, "Game.state", "retroarch", file_size_bytes=len(content))
     with (
@@ -6004,7 +6305,7 @@ def test_a_failed_hash_write_back_still_matches_the_state(
     assert "db down" in caplog.text
 
 
-def test_a_stored_state_records_its_content_hash(rom: Rom, admin_user: User):
+def test_a_stored_state_records_its_content_hash(rom: Rom, admin_user: User) -> None:
     content = b"state-bytes"
     with (
         patch(
@@ -6025,7 +6326,9 @@ def test_a_stored_state_records_its_content_hash(rom: Rom, admin_user: User):
     assert stored.content_hash == content_hash_of_bytes(content)
 
 
-def test_prune_state_history_drops_oldest_past_limit(rom: Rom, admin_user: User):
+def test_prune_state_history_drops_oldest_past_limit(
+    rom: Rom, admin_user: User
+) -> None:
     """Once the retention limit is reached the oldest captures go, newest first
     order preserved."""
     for day in range(1, 4):
@@ -6078,7 +6381,7 @@ def _prune_to_one(rom: Rom, user: User) -> set[int]:
 
 def test_a_prune_keeps_a_capture_cloud_sync_serves_from_its_slot(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A device holding the capture as its slot 1 would lose that slot."""
     served = _mgba_capture(rom, admin_user, "Game.20260101-000000000000.state1", 1)
     older = _mgba_capture(rom, admin_user, "Game.20260102-000000000000.state", 2)
@@ -6092,7 +6395,7 @@ def test_a_prune_keeps_a_capture_cloud_sync_serves_from_its_slot(
 
 def test_a_prune_drops_a_capture_once_a_newer_state_takes_its_slot(
     rom: Rom, admin_user: User
-):
+) -> None:
     _mgba_capture(rom, admin_user, "Game.20260101-000000000000.state1", 1)
     newest = _mgba_capture(rom, admin_user, "Game.20260103-000000000000.state", 3)
     synced = _add_state(rom, admin_user, "Game.state1", "mgba")
@@ -6103,7 +6406,9 @@ def test_a_prune_drops_a_capture_once_a_newer_state_takes_its_slot(
     assert _prune_to_one(rom, admin_user) == {newest.id, synced.id}
 
 
-def test_a_prune_drops_a_served_capture_whose_file_is_gone(rom: Rom, admin_user: User):
+def test_a_prune_drops_a_served_capture_whose_file_is_gone(
+    rom: Rom, admin_user: User
+) -> None:
     """Cloud Sync lists only states on disk, so a missing one serves nothing."""
     _mgba_capture(
         rom, admin_user, "Game.20260101-000000000000.state1", 1, missing_from_fs=True
@@ -6113,7 +6418,9 @@ def test_a_prune_drops_a_served_capture_whose_file_is_gone(rom: Rom, admin_user:
     assert _prune_to_one(rom, admin_user) == {newest.id}
 
 
-def test_prune_state_history_drops_the_pruned_thumbnail(rom: Rom, admin_user: User):
+def test_prune_state_history_drops_the_pruned_thumbnail(
+    rom: Rom, admin_user: User
+) -> None:
     for day in range(1, 4):
         _add_state_at(rom, admin_user, f"Game.2026010{day}-000000000000.01.p2s", day)
     thumbnail = make_screenshot(
@@ -6150,28 +6457,28 @@ def _p2s_bytes(screenshot: bytes | None = _PNG) -> bytes:
     return buf.getvalue()
 
 
-def test_extract_state_screenshot_pcsx2_returns_png():
+def test_extract_state_screenshot_pcsx2_returns_png() -> None:
     assert states.extract_state_screenshot("pcsx2", _p2s_bytes(_PNG)) == _PNG
 
 
-def test_extract_state_screenshot_non_pcsx2_returns_none():
+def test_extract_state_screenshot_non_pcsx2_returns_none() -> None:
     # Dolphin states embed no frame; its broker serves one from /state-screenshot.
     assert states.extract_state_screenshot("dolphin", _p2s_bytes()) is None
 
 
-def test_extract_state_screenshot_missing_entry_returns_none():
+def test_extract_state_screenshot_missing_entry_returns_none() -> None:
     assert states.extract_state_screenshot("pcsx2", _p2s_bytes(None)) is None
 
 
-def test_extract_state_screenshot_empty_entry_returns_none():
+def test_extract_state_screenshot_empty_entry_returns_none() -> None:
     assert states.extract_state_screenshot("pcsx2", _p2s_bytes(b"")) is None
 
 
-def test_extract_state_screenshot_not_a_zip_returns_none():
+def test_extract_state_screenshot_not_a_zip_returns_none() -> None:
     assert states.extract_state_screenshot("pcsx2", b"not-a-zip") is None
 
 
-def test_fetch_state_screenshot_rejects_a_non_png_body(rom: Rom):
+def test_fetch_state_screenshot_rejects_a_non_png_body(rom: Rom) -> None:
     """A body that is not a PNG has to read as no frame, or it would shadow the
     frame a state embeds for itself and leave the state with no thumbnail."""
     with patch(
@@ -6181,11 +6488,11 @@ def test_fetch_state_screenshot_rejects_a_non_png_body(rom: Rom):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 3) is None
 
 
-def test_state_transfer_limits_default_for_an_unlisted_emulator():
+def test_state_transfer_limits_default_for_an_unlisted_emulator() -> None:
     assert state_transfer_limits("pcsx2") == DEFAULT_STATE_TRANSFER
 
 
-def test_state_transfer_limits_are_larger_for_xemu():
+def test_state_transfer_limits_are_larger_for_xemu() -> None:
     """A xemu state is the whole Xbox hard disk, not a RAM snapshot."""
     default = DEFAULT_STATE_TRANSFER
     xemu = state_transfer_limits("xemu")
@@ -6194,7 +6501,7 @@ def test_state_transfer_limits_are_larger_for_xemu():
     assert xemu["timeout"] > default["timeout"]
 
 
-def test_fetch_state_file_reads_and_waits_to_the_emulator_limits(rom: Rom):
+def test_fetch_state_file_reads_and_waits_to_the_emulator_limits(rom: Rom) -> None:
     resp = MagicMock()
     inner = resp.__enter__.return_value
     inner.read.side_effect = _reads(b"state-bytes")
@@ -6216,7 +6523,7 @@ def test_fetch_state_file_reads_and_waits_to_the_emulator_limits(rom: Rom):
     assert requested <= limits["max_bytes"] + 1
 
 
-def test_push_state_file_waits_to_the_emulator_limits(rom: Rom):
+def test_push_state_file_waits_to_the_emulator_limits(rom: Rom) -> None:
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(b'{"status": "ok"}')
     container = dict(_container_for(rom), emulator="xemu")
@@ -6231,14 +6538,14 @@ def test_push_state_file_waits_to_the_emulator_limits(rom: Rom):
     )
 
 
-def test_fetch_state_screenshot_returns_png(rom: Rom):
+def test_fetch_state_screenshot_returns_png(rom: Rom) -> None:
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(_PNG)
     with patch("handler.streaming.broker.urllib.request.urlopen", return_value=resp):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) == _PNG
 
 
-def test_fetch_state_screenshot_404_returns_none(rom: Rom):
+def test_fetch_state_screenshot_404_returns_none(rom: Rom) -> None:
     """A broker that captures no frames answers 404; that is not an error."""
     with patch(
         "handler.streaming.broker.urllib.request.urlopen", side_effect=_http_error(404)
@@ -6246,7 +6553,7 @@ def test_fetch_state_screenshot_404_returns_none(rom: Rom):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) is None
 
 
-def test_fetch_state_screenshot_transport_error_returns_none(rom: Rom):
+def test_fetch_state_screenshot_transport_error_returns_none(rom: Rom) -> None:
     import urllib.error
 
     with patch(
@@ -6256,7 +6563,7 @@ def test_fetch_state_screenshot_transport_error_returns_none(rom: Rom):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) is None
 
 
-def test_store_state_screenshot_binds_to_state(admin_user: User, rom: Rom):
+def test_store_state_screenshot_binds_to_state(admin_user: User, rom: Rom) -> None:
     """A stored state screenshot lands in the screenshots dir under the state's
     stem, so State.screenshot resolves it as the resume-picker thumbnail."""
     _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
@@ -6280,7 +6587,7 @@ def test_store_state_screenshot_binds_to_state(admin_user: User, rom: Rom):
     assert state.screenshot.is_gallery is False
 
 
-def test_store_state_screenshot_rejects_non_png(admin_user: User, rom: Rom):
+def test_store_state_screenshot_rejects_non_png(admin_user: User, rom: Rom) -> None:
     """A broker error page must never be written out as a thumbnail."""
     _add_state(rom, admin_user, "Game.05.p2s", "pcsx2")
     with (
@@ -6301,7 +6608,7 @@ def test_store_state_screenshot_rejects_non_png(admin_user: User, rom: Rom):
     assert state.screenshot is None
 
 
-def test_store_state_asset_binds_screenshot(admin_user: User, rom: Rom):
+def test_store_state_asset_binds_screenshot(admin_user: User, rom: Rom) -> None:
     """End to end: storing a state with a frame binds it as the thumbnail."""
     scanned_state = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
     scanned_shot = _screenshot_for(rom, "Game.03")
@@ -6332,7 +6639,7 @@ def test_store_state_asset_binds_screenshot(admin_user: User, rom: Rom):
 
 def test_store_state_asset_without_screenshot_still_stores_state(
     admin_user: User, rom: Rom
-):
+) -> None:
     """A state with no frame syncs with no thumbnail; the missing screenshot
     must not fail the state sync."""
     scanned_state = _state_for(rom, admin_user, "Game.04.p2s", "pcsx2")
@@ -6359,7 +6666,7 @@ def test_store_state_asset_without_screenshot_still_stores_state(
 
 def test_store_state_asset_collision_keeps_disc_file_id_in_sync(
     admin_user: User, rom: Rom
-):
+) -> None:
     """A same-second capture collides with the row already on disk instead of
     adding a new one; the update must also refresh which disc it was captured
     on, not just the file size."""
@@ -6441,7 +6748,7 @@ def _add_save(
     )
 
 
-def test_pull_saves_stores_new_archive(rom: Rom, admin_user: User):
+def test_pull_saves_stores_new_archive(rom: Rom, admin_user: User) -> None:
     """A pulled save archive lands as a new Save asset under the container's
     emulator namespace."""
     container = {**_container_for(rom), "label": "PCSX2"}
@@ -6462,7 +6769,7 @@ def test_pull_saves_stores_new_archive(rom: Rom, admin_user: User):
     assert any(s.emulator == "pcsx2" and s.content_hash == "hash-a" for s in stored)
 
 
-def test_pull_saves_dedups_identical_archive(rom: Rom, admin_user: User):
+def test_pull_saves_dedups_identical_archive(rom: Rom, admin_user: User) -> None:
     """Re-pulling an unchanged archive (same content hash) must not add a second
     row, and must delete the just-written duplicate file."""
     _add_save(rom, admin_user, "Game [pcsx2 old].saves.zip", "pcsx2", "dup-hash")
@@ -6488,7 +6795,7 @@ def test_pull_saves_dedups_identical_archive(rom: Rom, admin_user: User):
     assert hashes == ["dup-hash"]
 
 
-def test_pull_saves_no_changes_returns_false(rom: Rom, admin_user: User):
+def test_pull_saves_no_changes_returns_false(rom: Rom, admin_user: User) -> None:
     """A 404 from the broker (nothing changed) yields no stored save."""
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
@@ -6510,7 +6817,7 @@ def _members(content: bytes) -> tuple[dict[str, bytes], dict[str, str]]:
     return members, {f["path"]: f["kind"] for f in manifest["files"]}
 
 
-def test_archive_overlay_keeps_the_base_files_the_top_leaves_out():
+def test_archive_overlay_keeps_the_base_files_the_top_leaves_out() -> None:
     base = _exit_archive(
         {
             "data/save00": ("save", b"old0"),
@@ -6532,7 +6839,7 @@ def test_archive_overlay_keeps_the_base_files_the_top_leaves_out():
     assert kinds == {"data/save00": "save", "data/save01": "save", "state.bin": "state"}
 
 
-def test_archive_overlay_refuses_a_merge_past_the_entry_limit():
+def test_archive_overlay_refuses_a_merge_past_the_entry_limit() -> None:
     """Past the hashing limit the archive would get no content hash."""
     base = _exit_archive({"a": ("save", b"x")})
     top = _exit_archive({"b": ("save", b"y")})
@@ -6541,7 +6848,7 @@ def test_archive_overlay_refuses_a_merge_past_the_entry_limit():
         archive.overlay(base, top, 1024, 2)
 
 
-def test_archive_overlay_keeps_both_archives_folders():
+def test_archive_overlay_keeps_both_archives_folders() -> None:
     base_buf = io.BytesIO()
     with zipfile.ZipFile(base_buf, "w") as zf:
         zf.mkdir("memcards/empty")
@@ -6554,7 +6861,7 @@ def test_archive_overlay_keeps_both_archives_folders():
         assert zf.getinfo("memcards/empty/").is_dir()
 
 
-def test_archive_overlay_refuses_a_merge_past_the_size_limit():
+def test_archive_overlay_refuses_a_merge_past_the_size_limit() -> None:
     base = _exit_archive({"a": ("save", b"x" * 8)})
     top = _exit_archive({"b": ("save", b"y" * 8)})
 
@@ -6562,7 +6869,7 @@ def test_archive_overlay_refuses_a_merge_past_the_size_limit():
         archive.overlay(base, top, 12, 100)
 
 
-def test_archive_overlay_labels_every_member_by_its_own_archive():
+def test_archive_overlay_labels_every_member_by_its_own_archive() -> None:
     """A base member the manifest never named still gets an entry, and a
     replaced member drops the base's entry for the bytes it no longer holds."""
     base_buf = io.BytesIO()
@@ -6593,7 +6900,7 @@ def test_archive_overlay_labels_every_member_by_its_own_archive():
     ]
 
 
-def test_archive_overlay_keeps_the_system_a_member_was_written_on():
+def test_archive_overlay_keeps_the_system_a_member_was_written_on() -> None:
     """DOS attributes read as Unix mode bits would land the file unreadable."""
     base_buf = io.BytesIO()
     with zipfile.ZipFile(base_buf, "w") as zf:
@@ -6651,7 +6958,7 @@ def _pull_over_base(
 
 def test_pull_saves_merges_the_exit_delta_over_the_restored_archive(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A webstation exit holds only what changed, so a session that never saved
     in game must not file an archive without the save it restored."""
     emulator = _resolved({**_container_for(rom), "label": "PCSX2"}).emulator
@@ -6668,7 +6975,7 @@ def test_pull_saves_merges_the_exit_delta_over_the_restored_archive(
 
 def test_pull_saves_leaves_out_the_base_state_an_imported_state_replaced(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The launch never put the base's state on the container, so an exit that
     saved no state must not bring it back over the one the player picked."""
     emulator = _resolved({**_container_for(rom), "label": "PCSX2"}).emulator
@@ -6687,7 +6994,7 @@ def test_pull_saves_leaves_out_the_base_state_an_imported_state_replaced(
 
 def test_pull_saves_files_the_delta_alone_without_a_restored_archive(
     rom: Rom, admin_user: User
-):
+) -> None:
     delta = _exit_archive({"state.bin": ("state", b"s2")})
 
     assert _pull_over_base(rom, admin_user, None, b"", delta) == delta
@@ -6695,7 +7002,7 @@ def test_pull_saves_files_the_delta_alone_without_a_restored_archive(
 
 def test_pull_saves_files_the_delta_when_the_restored_archive_will_not_read(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The container dropped its copy of the export, so a base that errors on
     read must not cost the session its saves."""
     emulator = _resolved({**_container_for(rom), "label": "PCSX2"}).emulator
@@ -6713,7 +7020,7 @@ def test_pull_saves_files_the_delta_when_the_restored_archive_will_not_read(
 
 def test_pull_saves_skips_a_restored_archive_replaced_during_the_session(
     rom: Rom, admin_user: User
-):
+) -> None:
     """An upload that replaces the base keeps its ID, but the session never loaded
     the new bytes, so the delta is filed alone."""
     emulator = _resolved({**_container_for(rom), "label": "PCSX2"}).emulator
@@ -6730,7 +7037,7 @@ def test_pull_saves_skips_a_restored_archive_replaced_during_the_session(
 
 def test_pull_saves_ignores_a_restored_archive_from_another_emulator(
     rom: Rom, admin_user: User
-):
+) -> None:
     base = _add_save(rom, admin_user, "Game [base].saves.zip", "other-emu", "base")
     base_content = _exit_archive({"data/save00": ("save", b"old0")})
     delta = _exit_archive({"state.bin": ("state", b"s2")})
@@ -6841,8 +7148,13 @@ def _stored_saves(rom: Rom, user: User) -> list[Save]:
     ],
 )
 def test_a_retroarch_exit_files_under_the_cores_folder(
-    rom: Rom, admin_user: User, core, library_name, folder, recorded
-):
+    rom: Rom,
+    admin_user: User,
+    core: str,
+    library_name: int | str | None,
+    folder: str,
+    recorded: str | None,
+) -> None:
     """Where RetroArch, and so Cloud Sync, files that core's saves and states."""
     content = _exit_archive(
         {
@@ -6862,7 +7174,7 @@ def test_a_retroarch_exit_files_under_the_cores_folder(
 
 def test_a_retroarch_exit_files_its_one_save_raw_and_its_state_apart(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The save lands as the bare .srm under the core, the way the web player
     and Cloud Sync store one, and no zip is kept."""
     content = _exit_archive(
@@ -6893,7 +7205,7 @@ def test_a_retroarch_exit_files_its_one_save_raw_and_its_state_apart(
 
 def test_a_raw_exit_save_is_the_version_retroarch_cloud_sync_serves(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Cloud Sync and the device clients read the core's `autosave` head."""
     older = _add_save(
         rom, admin_user, "Game [older].srm", "mgba", "old", slot=AUTOSAVE_SLOT
@@ -6917,7 +7229,7 @@ def test_a_raw_exit_save_is_the_version_retroarch_cloud_sync_serves(
 
 def test_a_raw_exit_save_matching_only_an_unslotted_save_still_files(
     rom: Rom, admin_user: User
-):
+) -> None:
     """An exit filed before saves went through the slot is invisible to Cloud
     Sync, so the same bytes are filed again where it reads them."""
     _add_save(rom, admin_user, "Game [old].srm", "mgba", "same")
@@ -6931,7 +7243,7 @@ def test_a_raw_exit_save_matching_only_an_unslotted_save_still_files(
 
 def test_a_raw_exit_save_prunes_only_its_own_cores_autosave_versions(
     rom: Rom, admin_user: User
-):
+) -> None:
     for day, name in ((1, "Game [a].srm"), (2, "Game [b].srm")):
         version = _add_save(
             rom, admin_user, name, "mgba", f"h-{name}", slot=AUTOSAVE_SLOT
@@ -6956,7 +7268,9 @@ def test_a_raw_exit_save_prunes_only_its_own_cores_autosave_versions(
     assert len(names) == 3
 
 
-def test_a_raw_exit_save_skips_a_version_name_already_taken(rom: Rom, admin_user: User):
+def test_a_raw_exit_save_skips_a_version_name_already_taken(
+    rom: Rom, admin_user: User
+) -> None:
     now = datetime(2026, 10, 7, 12, 0, 0)
     taken = apply_datetime_tag(f"{rom.fs_name_no_ext}.srm", now)
     saves_path = fs_asset_handler.build_saves_file_path(
@@ -6985,7 +7299,7 @@ def test_a_raw_exit_save_skips_a_version_name_already_taken(rom: Rom, admin_user
 
 def test_a_retroarch_exit_files_its_states_on_the_swapped_disc(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The background pull files the exit's states too, so it must bind them to
     the disc the session swapped to, as the exit-state pull does."""
     content = _exit_archive(
@@ -7001,7 +7315,7 @@ def test_a_retroarch_exit_files_its_states_on_the_swapped_disc(
 
 def test_a_retroarch_exit_files_each_state_on_the_disc_it_was_saved_on(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A hotkey slot only reaches RomM in the exit archive, after later swaps."""
     content = _exit_archive(
         {
@@ -7030,7 +7344,7 @@ def test_a_retroarch_exit_files_each_state_on_the_disc_it_was_saved_on(
 
 def test_a_one_disc_session_files_every_state_on_it_whatever_the_clock(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A resume restores its disc once; a broker clock behind ours must not undo it."""
     content = _exit_archive(
         {
@@ -7049,7 +7363,7 @@ def test_a_one_disc_session_files_every_state_on_it_whatever_the_clock(
 
 def test_a_retroarch_exit_keeps_the_zip_when_a_state_fails_to_store(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The zip is the only other copy of the state, so a failed store keeps it."""
     content = _exit_archive(
         {
@@ -7069,7 +7383,7 @@ def test_a_retroarch_exit_keeps_the_zip_when_a_state_fails_to_store(
 
 def test_a_retroarch_exit_with_a_save_and_no_state_files_the_save(
     rom: Rom, admin_user: User
-):
+) -> None:
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"eeprom")})
     _write, store_state = _pull_exit(rom, admin_user, content)
 
@@ -7078,7 +7392,9 @@ def test_a_retroarch_exit_with_a_save_and_no_state_files_the_save(
     store_state.assert_not_awaited()
 
 
-def test_a_retroarch_exit_files_every_state_slot_it_carries(rom: Rom, admin_user: User):
+def test_a_retroarch_exit_files_every_state_slot_it_carries(
+    rom: Rom, admin_user: User
+) -> None:
     """A hotkey save to another slot never went through RomM, so the archive
     is the only place it reaches the library from."""
     content = _exit_archive(
@@ -7150,7 +7466,7 @@ def test_an_exit_the_import_cannot_take_back_stays_a_zip(
     members: dict[str, tuple[Any, bytes]],
     core: str | None,
     emulator: str,
-):
+) -> None:
     """RetroArch's save import takes one .srm, so anything else keeps the
     whole archive as streaming's own restore copy."""
     content = _exit_archive(members, core=core)
@@ -7165,7 +7481,7 @@ def test_an_exit_the_import_cannot_take_back_stays_a_zip(
 
 def test_an_exit_member_the_manifest_does_not_list_keeps_the_zip(
     rom: Rom, admin_user: User
-):
+) -> None:
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"a")})
     buf = io.BytesIO(content)
     with zipfile.ZipFile(buf, "a") as zf:
@@ -7176,7 +7492,9 @@ def test_an_exit_member_the_manifest_does_not_list_keeps_the_zip(
     assert stored.file_name.endswith(".saves.zip")
 
 
-def test_an_exit_archive_that_is_not_a_zip_is_still_filed(rom: Rom, admin_user: User):
+def test_an_exit_archive_that_is_not_a_zip_is_still_filed(
+    rom: Rom, admin_user: User
+) -> None:
     _write, _store_state = _pull_exit(rom, admin_user, b"not a zip")
 
     [stored] = _stored_saves(rom, admin_user)
@@ -7197,7 +7515,7 @@ def test_an_exit_archive_that_is_not_a_zip_is_still_filed(rom: Rom, admin_user: 
 )
 def test_a_retroarch_exit_stays_a_zip_where_the_broker_takes_no_save_import(
     rom: Rom, admin_user: User, spec: webstation.ImportSpec | None
-):
+) -> None:
     """A bare save only comes back through the import, so the archive is kept."""
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"eeprom")})
     write, _store_state = _pull_exit(rom, admin_user, content, spec=spec)
@@ -7209,7 +7527,7 @@ def test_a_retroarch_exit_stays_a_zip_where_the_broker_takes_no_save_import(
 
 def test_an_exit_archive_that_fails_to_unpack_is_still_filed(
     rom: Rom, admin_user: User
-):
+) -> None:
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"eeprom")})
 
     def corrupt_save(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
@@ -7225,7 +7543,9 @@ def test_an_exit_archive_that_fails_to_unpack_is_still_filed(
     assert write.call_args.kwargs["file"] == content
 
 
-def test_a_retroarch_exit_files_its_states_oldest_first(rom: Rom, admin_user: User):
+def test_a_retroarch_exit_files_its_states_oldest_first(
+    rom: Rom, admin_user: User
+) -> None:
     """The state written last heads the history, whatever the archive order."""
     content = _exit_archive(
         {
@@ -7248,7 +7568,7 @@ def test_a_retroarch_exit_files_its_states_oldest_first(rom: Rom, admin_user: Us
 
 def test_an_exit_state_the_history_cannot_file_keeps_the_zip(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The capture stamp would push this one past the filesystem's name limit."""
     content = _exit_archive(
         {
@@ -7293,7 +7613,7 @@ def _auto_exit(auto: bytes) -> bytes:
 
 def test_a_retroarch_exit_files_its_auto_state_with_the_rest(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The auto state goes into the history, so the zip isn't kept for it."""
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     _pull_exit_into_history(rom, admin_user, _auto_exit(b"auto"), disc_file_id=disc.id)
@@ -7309,7 +7629,7 @@ def test_a_retroarch_exit_files_its_auto_state_with_the_rest(
     assert auto[0].disc_file_id == disc.id
 
 
-def test_two_exits_keep_both_auto_states(rom: Rom, admin_user: User):
+def test_two_exits_keep_both_auto_states(rom: Rom, admin_user: User) -> None:
     _pull_exit_into_history(rom, admin_user, _auto_exit(b"first"))
     _pull_exit_into_history(rom, admin_user, _auto_exit(b"second"))
 
@@ -7320,7 +7640,7 @@ def test_two_exits_keep_both_auto_states(rom: Rom, admin_user: User):
 
 def test_an_exit_with_an_auto_state_does_not_leave_the_zip_to_boot(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The next launch with no pick takes the exit's .srm over an older zip."""
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     _pull_exit_into_history(rom, admin_user, _auto_exit(b"auto"))
@@ -7336,7 +7656,9 @@ def test_an_exit_with_an_auto_state_does_not_leave_the_zip_to_boot(
     assert foreign is True
 
 
-def test_a_state_check_failure_skips_only_that_state(rom: Rom, admin_user: User):
+def test_a_state_check_failure_skips_only_that_state(
+    rom: Rom, admin_user: User
+) -> None:
     """The unchecked state is not filed, so the zip stays as its copy."""
     content = _exit_archive(
         {
@@ -7355,7 +7677,7 @@ def test_a_state_check_failure_skips_only_that_state(rom: Rom, admin_user: User)
     store_state.assert_awaited_once()
 
 
-def test_an_unchanged_raw_save_is_not_filed_twice(rom: Rom, admin_user: User):
+def test_an_unchanged_raw_save_is_not_filed_twice(rom: Rom, admin_user: User) -> None:
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"eeprom")})
     _add_save(rom, admin_user, "Game [old].srm", "mgba", "same", slot=AUTOSAVE_SLOT)
 
@@ -7382,7 +7704,7 @@ def test_an_unchanged_raw_save_is_not_filed_twice(rom: Rom, admin_user: User):
 
 def test_an_older_slot_from_the_exit_files_under_the_exit_capture(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Teardown filed the exit's own state first, so it still heads the history."""
     exit_capture = _add_state(
         rom, admin_user, "Game.20261006-120000000000.state.auto", "retroarch"
@@ -7435,7 +7757,9 @@ def _pull_raw_exit_save(rom: Rom, user: User, content_hash: str) -> AsyncMock:
     return rm
 
 
-def test_an_exit_back_on_an_older_save_boots_that_save_next(rom: Rom, admin_user: User):
+def test_an_exit_back_on_an_older_save_boots_that_save_next(
+    rom: Rom, admin_user: User
+) -> None:
     """The player loaded A after B and quit with A's bytes unchanged."""
     older = _add_save(
         rom, admin_user, "Game [a].srm", "mgba", "same", slot=AUTOSAVE_SLOT
@@ -7471,7 +7795,7 @@ def test_an_exit_back_on_an_older_save_boots_that_save_next(rom: Rom, admin_user
 
 def test_an_exit_matching_only_a_missing_save_keeps_its_copy(
     rom: Rom, admin_user: User
-):
+) -> None:
     gone = _add_save(
         rom, admin_user, "Game [a].srm", "mgba", "same", slot=AUTOSAVE_SLOT
     )
@@ -7488,7 +7812,7 @@ def test_an_exit_matching_only_a_missing_save_keeps_its_copy(
 
 def test_an_exit_matching_the_slot_head_under_an_alias_adds_no_version(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Cloud Sync reads the slot across the folder's aliases, so a head filed
     under RetroArch's own folder name is the save the exit brought back."""
     _add_save(rom, admin_user, "Game [a].srm", "mGBA", "same", slot=AUTOSAVE_SLOT)
@@ -7503,7 +7827,7 @@ def test_an_exit_matching_the_slot_head_under_an_alias_adds_no_version(
 
 
 def _claim_without_a_pick(
-    client,
+    client: TestClient,
     token,
     rom: Rom,
     spec: Any,
@@ -7537,8 +7861,8 @@ def _claim_without_a_pick(
 
 
 def test_a_launch_with_no_pick_imports_a_raw_save_newer_than_the_archive(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     raw = _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h2")
 
@@ -7554,8 +7878,8 @@ def test_a_launch_with_no_pick_imports_a_raw_save_newer_than_the_archive(
 
 
 def test_a_launch_with_no_pick_restores_the_archive_when_the_raw_save_fails_to_import(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The raw save was only the default, so the newest archive still boots."""
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h2")
@@ -7587,7 +7911,11 @@ def _refused_save(member: str) -> broker.ImportRefusedError:
 
 
 def _claim_refused_once(
-    client, token, rom: Rom, refused: broker.ImportRefusedError, save_id: int | None
+    client: TestClient,
+    token,
+    rom: Rom,
+    refused: broker.ImportRefusedError,
+    save_id: int | None,
 ) -> tuple[Any, MagicMock, AsyncMock, list[tuple[str, dict[str, Any]]], Any]:
     """Claim against a broker that refuses the first activate's import,
     returning the session record the claim left behind last."""
@@ -7617,8 +7945,8 @@ def _claim_refused_once(
 
 
 def test_a_launch_with_no_pick_boots_the_archive_when_the_broker_refuses_the_raw_save(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The broker refuses an import at activate, after the upload went through."""
     zipped = _add_save(
         rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1"
@@ -7642,8 +7970,8 @@ def test_a_launch_with_no_pick_boots_the_archive_when_the_broker_refuses_the_raw
 
 
 def test_a_refused_raw_save_the_player_picked_still_fails_the_launch(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     raw = _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h2")
 
@@ -7658,8 +7986,8 @@ def test_a_refused_raw_save_the_player_picked_still_fails_the_launch(
 
 
 def test_a_launch_with_no_pick_restores_an_archive_newer_than_the_raw_save(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h1")
     _add_save(rom, admin_user, "Game [retroarch b].saves.zip", "retroarch", "h2")
 
@@ -7682,8 +8010,8 @@ def _stamp(save: Save, created_at: datetime, updated_at: datetime) -> None:
 
 
 def test_a_launch_with_no_pick_imports_a_raw_save_written_since_the_archive(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The web player writes into its row, so only updated_at shows the play."""
     raw = _add_save(rom, admin_user, "Game.srm", "mgba", "h1")
     zipped = _add_save(
@@ -7721,8 +8049,8 @@ def _mark_missing(save: Save, updated_at: datetime) -> None:
 
 
 def test_a_launch_with_no_pick_skips_a_raw_save_whose_file_is_missing(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     zipped = _add_save(
         rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1"
     )
@@ -7740,8 +8068,8 @@ def test_a_launch_with_no_pick_skips_a_raw_save_whose_file_is_missing(
 
 
 def test_a_launch_records_the_archive_it_restored_on_the_session(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The exit pull merges the session's delta over this archive."""
     zipped = _add_save(
         rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1"
@@ -7759,7 +8087,7 @@ def test_a_launch_records_the_archive_it_restored_on_the_session(
 
 def test_newest_restorable_skips_an_archive_whose_file_is_missing(
     rom: Rom, admin_user: User
-):
+) -> None:
     kept = _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     gone = _add_save(rom, admin_user, "Game [retroarch b].saves.zip", "retroarch", "h2")
     _mark_missing(gone, datetime(2030, 1, 1, tzinfo=timezone.utc))
@@ -7771,7 +8099,7 @@ def test_newest_restorable_skips_an_archive_whose_file_is_missing(
 
 def test_newest_restorable_skips_a_device_clients_zip_for_the_same_emulator(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A client's zip is rooted where that client keeps saves, which the broker refuses."""
     pulled = _add_save(rom, admin_user, "Game [eden a].saves.zip", "eden", "h1")
     _add_save(rom, admin_user, "Game.zip", "eden", "h2")
@@ -7783,7 +8111,7 @@ def test_newest_restorable_skips_a_device_clients_zip_for_the_same_emulator(
 
 def test_resolve_save_archive_imports_a_device_clients_zip_for_the_same_emulator(
     rom: Rom, admin_user: User
-):
+) -> None:
     synced = _add_save(rom, admin_user, "Game.zip", "retroarch", "h1")
     spec = webstation.ImportSpec(
         kinds=frozenset({"save"}),
@@ -7802,7 +8130,7 @@ def test_resolve_save_archive_imports_a_device_clients_zip_for_the_same_emulator
 
 def test_restored_ref_names_the_save_only_once_its_upload_landed(
     rom: Rom, admin_user: User
-):
+) -> None:
     zipped = _add_save(rom, admin_user, "GAME.ZIP", "retroarch", "h1")
 
     assert saves.restored_ref(zipped, "/saves/GAME.ZIP") == (zipped.id, "h1")
@@ -7811,8 +8139,8 @@ def test_restored_ref_names_the_save_only_once_its_upload_landed(
 
 
 def test_a_launch_with_no_pick_reads_an_upper_case_zip_as_an_archive(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     zipped = _add_save(
         rom, admin_user, "GAME [RETROARCH A].SAVES.ZIP", "retroarch", "h1"
     )
@@ -7827,8 +8155,8 @@ def test_a_launch_with_no_pick_reads_an_upper_case_zip_as_an_archive(
 
 
 def test_a_launch_with_no_pick_restores_the_archive_where_saves_cannot_import(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A broker that declares no save import would refuse the raw save at
     activate, so the archive it can restore is the one sent."""
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
@@ -7844,8 +8172,8 @@ def test_a_launch_with_no_pick_restores_the_archive_where_saves_cannot_import(
 
 
 def test_a_launch_with_no_pick_asks_for_a_retry_when_the_raw_save_cannot_be_checked(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """Booting the older archive instead would roll the player's game back."""
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h2")
@@ -7860,7 +8188,7 @@ def test_a_launch_with_no_pick_asks_for_a_retry_when_the_raw_save_cannot_be_chec
     assert session is None
 
 
-def test_hydrate_saves_pushes_newest_matching_zip(rom: Rom, admin_user: User):
+def test_hydrate_saves_pushes_newest_matching_zip(rom: Rom, admin_user: User) -> None:
     """Hydration pushes the newest .zip save for this container's emulator, and
     ignores non-zip saves and other emulators' saves."""
     _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -7886,7 +8214,9 @@ def test_hydrate_saves_pushes_newest_matching_zip(rom: Rom, admin_user: User):
     assert push.call_args[0][1] == newest.full_path.encode()
 
 
-def test_hydrate_saves_no_matching_save_returns_false(rom: Rom, admin_user: User):
+def test_hydrate_saves_no_matching_save_returns_false(
+    rom: Rom, admin_user: User
+) -> None:
     """No stored zip save for the emulator means nothing to hydrate."""
     _add_save(rom, admin_user, "loose.mcr", "pcsx2", "h1")
     container = {**_container_for(rom), "label": "PCSX2"}
@@ -7916,7 +8246,7 @@ def _three_archives(rom: Rom, user: User) -> list[Save]:
     ]
 
 
-def test_hydrate_saves_uploads_the_picked_archive(rom: Rom, admin_user: User):
+def test_hydrate_saves_uploads_the_picked_archive(rom: Rom, admin_user: User) -> None:
     """A pick is restored even when a newer archive exists."""
     oldest, _, _ = _three_archives(rom, admin_user)
     with (
@@ -7937,7 +8267,9 @@ def test_hydrate_saves_uploads_the_picked_archive(rom: Rom, admin_user: User):
     assert upload.call_args[0][2] == oldest.full_path.encode()
 
 
-def test_restorable_for_without_a_pick_is_the_newest(rom: Rom, admin_user: User):
+def test_restorable_for_without_a_pick_is_the_newest(
+    rom: Rom, admin_user: User
+) -> None:
     """No pick keeps the behaviour every container had before the picker."""
     oldest, _, newest = _three_archives(rom, admin_user)
     container = _resolved(_clearing_webstation(rom))
@@ -7949,7 +8281,7 @@ def test_restorable_for_without_a_pick_is_the_newest(rom: Rom, admin_user: User)
 
 def test_hydrate_saves_uploads_nothing_when_the_pick_left_the_disk(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Deleted between the pick and the claim. Falling back to the newest would
     restore a save the player did not choose, so the launch gets none."""
     oldest, _, _ = _three_archives(rom, admin_user)
@@ -7971,7 +8303,7 @@ def test_hydrate_saves_uploads_nothing_when_the_pick_left_the_disk(
 
 def test_resolve_save_archive_accepts_the_players_own_archive(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The happy path the launch screen's picker produces."""
     archive = _add_save(
         rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1"
@@ -7985,7 +8317,7 @@ def test_resolve_save_archive_accepts_the_players_own_archive(
 
 def test_resolve_save_archive_rejects_a_save_that_is_not_the_players(
     rom: Rom, admin_user: User, viewer_user: User
-):
+) -> None:
     """Saves are private, so another player's archive must not be nameable."""
     theirs = _add_save(
         rom, viewer_user, "Game [retroarch a].saves.zip", "retroarch", "h1"
@@ -7999,7 +8331,7 @@ def test_resolve_save_archive_rejects_a_save_that_is_not_the_players(
 
 def test_resolve_save_archive_rejects_a_save_from_another_rom(
     rom: Rom, second_rom: Rom, admin_user: User
-):
+) -> None:
     """The pick is scoped to the ROM being launched, so the player's own
     archive for a different game is as unnameable as someone else's."""
     elsewhere = _add_save(
@@ -8014,7 +8346,7 @@ def test_resolve_save_archive_rejects_a_save_from_another_rom(
 
 def test_resolve_save_archive_rejects_another_emulators_archive(
     rom: Rom, admin_user: User
-):
+) -> None:
     """Another emulator's archive lays its members out where this one never
     reads, so the restore would write files the game never opens."""
     other = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -8029,7 +8361,9 @@ def test_resolve_save_archive_rejects_another_emulators_archive(
     assert exc.value.detail == "Save was made by a different emulator"
 
 
-def test_resolve_save_archive_rejects_a_bare_save_file(rom: Rom, admin_user: User):
+def test_resolve_save_archive_rejects_a_bare_save_file(
+    rom: Rom, admin_user: User
+) -> None:
     """A loose save carries no layout the broker could restore it from."""
     loose = _add_save(rom, admin_user, "Game.srm", "retroarch", "h1")
     with patch(
@@ -8045,7 +8379,7 @@ def test_resolve_save_archive_rejects_a_bare_save_file(rom: Rom, admin_user: Use
 
 def test_resolve_save_archive_asks_for_a_retry_when_the_broker_did_not_answer(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A bare save whose import check timed out asks the player to try again."""
     loose = _add_save(rom, admin_user, "Game.srm", "mgba", "h1")
     with patch(
@@ -8061,7 +8395,7 @@ def test_resolve_save_archive_asks_for_a_retry_when_the_broker_did_not_answer(
 
 def test_resolve_save_archive_rejects_a_pick_where_it_would_not_land(
     rom: Rom, admin_user: User
-):
+) -> None:
     """An emulator that keeps the container's own save files skips any member
     it already holds a newer copy of, so honouring the pick would be a lie."""
     archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -8075,7 +8409,7 @@ def test_resolve_save_archive_rejects_a_pick_where_it_would_not_land(
 
 def test_resolve_save_archive_accepts_a_foreign_pick_the_broker_will_import(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A pick that fails the native check is not turned away outright: it is
     checked against the broker's own import-spec first."""
     other = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -8096,7 +8430,7 @@ def test_resolve_save_archive_accepts_a_foreign_pick_the_broker_will_import(
 
 def test_resolve_save_archive_still_refuses_when_the_broker_has_no_import_spec(
     rom: Rom, admin_user: User
-):
+) -> None:
     other = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
     with patch(
         "handler.streaming.saves.webstation.require_import_spec", return_value=None
@@ -8111,7 +8445,7 @@ def test_resolve_save_archive_still_refuses_when_the_broker_has_no_import_spec(
 
 def test_resolve_resume_state_asks_for_a_retry_when_the_broker_did_not_answer(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A foreign state whose import check timed out asks the player to try again."""
     state = _add_state(rom, admin_user, "Game.00.dolphin", "dolphin")
     with patch(
@@ -8125,7 +8459,9 @@ def test_resolve_resume_state_asks_for_a_retry_when_the_broker_did_not_answer(
     assert exc.value.status_code == 503
 
 
-def test_resolve_resume_state_accepts_the_players_own_state(rom: Rom, admin_user: User):
+def test_resolve_resume_state_accepts_the_players_own_state(
+    rom: Rom, admin_user: User
+) -> None:
     state = _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
     resolved, slot, is_foreign = states.resolve_resume_state(
         admin_user.id, rom, _resolved(_webstation_for(rom)), state.id
@@ -8137,7 +8473,7 @@ def test_resolve_resume_state_accepts_the_players_own_state(rom: Rom, admin_user
 
 def test_resolve_resume_state_resumes_an_auto_state_from_the_working_slot(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The broker files any pushed state into its working slot, so a native
     auto state needs no import check."""
     auto = _core_state(rom, admin_user, "Game.20260202-000000000000.state.auto", None)
@@ -8154,7 +8490,7 @@ def test_resolve_resume_state_resumes_an_auto_state_from_the_working_slot(
 
 def test_resolve_resume_state_rejects_a_state_that_is_not_visible(
     rom: Rom, admin_user: User, viewer_user: User
-):
+) -> None:
     state = _add_state(rom, viewer_user, "Game.01.p2s", "pcsx2")
     with pytest.raises(HTTPException) as exc:
         states.resolve_resume_state(
@@ -8165,7 +8501,7 @@ def test_resolve_resume_state_rejects_a_state_that_is_not_visible(
 
 def test_resolve_resume_state_accepts_a_foreign_pick_on_an_archive_channel(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A pick from an emulator the container does not natively read is not
     turned away: the broker's import-spec supplies the slot to resume from."""
     other = _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
@@ -8187,7 +8523,7 @@ def test_resolve_resume_state_accepts_a_foreign_pick_on_an_archive_channel(
 
 def test_resolve_resume_state_accepts_a_foreign_pick_on_a_push_channel(
     rom: Rom, admin_user: User
-):
+) -> None:
     other = _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
     spec = webstation.ImportSpec(
         kinds=frozenset({"state"}),
@@ -8206,7 +8542,7 @@ def test_resolve_resume_state_accepts_a_foreign_pick_on_a_push_channel(
 
 def test_resolve_resume_state_refuses_a_foreign_pick_when_the_channel_is_none(
     rom: Rom, admin_user: User
-):
+) -> None:
     other = _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
     spec = webstation.ImportSpec(
         kinds=frozenset(), state_channel="none", state_slot=None
@@ -8224,7 +8560,7 @@ def test_resolve_resume_state_refuses_a_foreign_pick_when_the_channel_is_none(
 
 def test_resolve_resume_state_rejects_an_unrecognized_slot_when_no_import_spec(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A same-emulator state whose filename carries no slot, and no broker
     import-spec to fall back on, is refused for its slot."""
     weird = _add_state(rom, admin_user, "Game.state", "pcsx2")
@@ -8239,24 +8575,24 @@ def test_resolve_resume_state_rejects_an_unrecognized_slot_when_no_import_spec(
     assert exc.value.detail == "State filename carries no recognizable slot number"
 
 
-def test_origin_of_tags_a_device_capture_as_hardware():
+def test_origin_of_tags_a_device_capture_as_hardware() -> None:
     assert imports.origin_of("retroarch", "device-123") == "hardware"
 
 
-def test_origin_of_tags_an_untagged_save_as_unknown():
+def test_origin_of_tags_an_untagged_save_as_unknown() -> None:
     assert imports.origin_of(None, None) == "unknown"
     assert imports.origin_of("", None) == "unknown"
 
 
-def test_origin_of_tags_a_streaming_emulator_as_standalone():
+def test_origin_of_tags_a_streaming_emulator_as_standalone() -> None:
     assert imports.origin_of("retroarch", None) == "standalone"
 
 
-def test_origin_of_tags_anything_else_as_emulatorjs():
+def test_origin_of_tags_anything_else_as_emulatorjs() -> None:
     assert imports.origin_of("mgba-wasm", None) == "emulatorjs"
 
 
-def test_build_import_archive_wraps_a_foreign_save_with_no_base():
+def test_build_import_archive_wraps_a_foreign_save_with_no_base() -> None:
     """A foreign save pick with no native base builds a fresh zip: no v1
     entries to carry over, one `.import/save/...` member."""
     member = imports.ForeignMember(
@@ -8277,7 +8613,7 @@ def test_build_import_archive_wraps_a_foreign_save_with_no_base():
     ]
 
 
-def test_build_import_archive_expands_a_foreign_zips_own_members():
+def test_build_import_archive_expands_a_foreign_zips_own_members() -> None:
     """A foreign pick that is itself a zip has its members unpacked under the
     import prefix, not nested as a zip-within-zip."""
     from tests._zipfile_shim import reload_zipfile
@@ -8298,7 +8634,7 @@ def test_build_import_archive_expands_a_foreign_zips_own_members():
         assert zf.read(".import/save/save.mcr") == b"card-bytes"
 
 
-def test_build_import_archive_keeps_a_zip_shaped_state_whole():
+def test_build_import_archive_keeps_a_zip_shaped_state_whole() -> None:
     from tests._zipfile_shim import reload_zipfile
 
     # zipfile-inflate64 in the import chain breaks writestr; restore stdlib first.
@@ -8322,7 +8658,7 @@ def test_build_import_archive_keeps_a_zip_shaped_state_whole():
     ]
 
 
-def test_build_import_archive_names_a_carried_entry_by_its_staged_path():
+def test_build_import_archive_names_a_carried_entry_by_its_staged_path() -> None:
     from tests._zipfile_shim import reload_zipfile
 
     # zipfile-inflate64 in the import chain breaks writestr; restore stdlib first.
@@ -8348,7 +8684,7 @@ def test_build_import_archive_names_a_carried_entry_by_its_staged_path():
     assert {"path": "saves/Game.srm", "kind": "save"} in carried
 
 
-def test_build_import_archive_keeps_a_native_base_alongside_a_foreign_state():
+def test_build_import_archive_keeps_a_native_base_alongside_a_foreign_state() -> None:
     """One native save and one foreign state in the same launch: the save
     stays entirely on its own v1 entry, only the state gets an import
     member. This is the mixed-kind case Appendix A(e) describes."""
@@ -8380,7 +8716,9 @@ def test_build_import_archive_keeps_a_native_base_alongside_a_foreign_state():
     assert paths == {"Game.srm", ".import/state/Game.00.pcsx2"}
 
 
-def test_build_import_archive_strips_the_bases_own_state_member_when_importing_a_foreign_state():
+def test_build_import_archive_strips_the_bases_own_state_member_when_importing_a_foreign_state() -> (
+    None
+):
     """The base's own v1 state entry is stripped whenever a foreign state
     rides in the same zip, so the two never collide on the emulator's one
     state slot."""
@@ -8420,7 +8758,7 @@ def test_build_import_archive_strips_the_bases_own_state_member_when_importing_a
         assert ".import/state/Game.00.dolphin" in names
 
 
-def test_build_import_archive_leaves_a_foreign_save_archives_own_state_out():
+def test_build_import_archive_leaves_a_foreign_save_archives_own_state_out() -> None:
     """Another emulator's save archive also carries its exit state, which a
     save pick must not import as a save."""
     from tests._zipfile_shim import reload_zipfile
@@ -8457,7 +8795,7 @@ def test_build_import_archive_leaves_a_foreign_save_archives_own_state_out():
     assert not any(name.endswith("Game.sav") for name in names)
 
 
-def test_build_import_archive_keeps_a_base_members_timestamp():
+def test_build_import_archive_keeps_a_base_members_timestamp() -> None:
     from tests._zipfile_shim import reload_zipfile
 
     reload_zipfile()
@@ -8479,7 +8817,7 @@ def test_build_import_archive_keeps_a_base_members_timestamp():
         assert zf.getinfo("Game.srm").date_time == (2024, 1, 2, 3, 4, 6)
 
 
-def test_build_import_archive_strips_dotfiles_and_macosx_junk():
+def test_build_import_archive_strips_dotfiles_and_macosx_junk() -> None:
     from tests._zipfile_shim import reload_zipfile
 
     # zipfile-inflate64 in the import chain breaks writestr; restore stdlib first.
@@ -8512,27 +8850,29 @@ def test_build_import_archive_strips_dotfiles_and_macosx_junk():
         )
 
 
-def test_archive_budget_charges_bytes_and_members():
+def test_archive_budget_charges_bytes_and_members() -> None:
     budget = imports._ArchiveBudget(bytes_left=10, members_left=2)
     budget.charge(4)
     assert budget.bytes_left == 6
     assert budget.members_left == 1
 
 
-def test_archive_budget_raises_once_the_byte_budget_is_exceeded():
+def test_archive_budget_raises_once_the_byte_budget_is_exceeded() -> None:
     budget = imports._ArchiveBudget(bytes_left=10, members_left=2000)
     with pytest.raises(ValueError):
         budget.charge(11)
 
 
-def test_archive_budget_raises_once_the_member_budget_is_exceeded():
+def test_archive_budget_raises_once_the_member_budget_is_exceeded() -> None:
     budget = imports._ArchiveBudget(bytes_left=1_000_000, members_left=1)
     budget.charge(1)
     with pytest.raises(ValueError):
         budget.charge(1)
 
 
-def test_build_import_archive_rejects_a_foreign_member_over_the_expanded_byte_budget():
+def test_build_import_archive_rejects_a_foreign_member_over_the_expanded_byte_budget() -> (
+    None
+):
     """A member's own byte length is charged before it is staged, so an
     oversized upload is rejected rather than fully expanded in memory."""
     member = imports.ForeignMember(
@@ -8561,7 +8901,7 @@ def _understated_zip(name: str, content: bytes, declared_size: int) -> bytes:
     return bytes(raw)
 
 
-def test_build_import_archive_does_not_inflate_past_a_members_declared_size():
+def test_build_import_archive_does_not_inflate_past_a_members_declared_size() -> None:
     import tracemalloc
 
     bomb = _understated_zip("Game.srm", b"\0" * (64 * 1024 * 1024), 16)
@@ -8577,7 +8917,7 @@ def test_build_import_archive_does_not_inflate_past_a_members_declared_size():
     assert peak < 16 * 1024 * 1024
 
 
-def test_manifest_files_rejects_a_manifest_over_the_size_cap():
+def test_manifest_files_rejects_a_manifest_over_the_size_cap() -> None:
     """Dropping it would lose which entries are states, so a replaced state
     would ride along as a save."""
     from tests._zipfile_shim import reload_zipfile
@@ -8595,7 +8935,7 @@ def test_manifest_files_rejects_a_manifest_over_the_size_cap():
         imports._manifest_files(zf)
 
 
-def test_build_import_archive_rebuilds_a_symlink_entry_as_a_regular_file():
+def test_build_import_archive_rebuilds_a_symlink_entry_as_a_regular_file() -> None:
     import stat
 
     from tests._zipfile_shim import reload_zipfile
@@ -8617,7 +8957,7 @@ def test_build_import_archive_rebuilds_a_symlink_entry_as_a_regular_file():
 
 def test_hydrate_import_archive_uploads_a_foreign_save_with_no_native_base(
     rom: Rom, admin_user: User
-):
+) -> None:
     save = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
     upload = MagicMock(return_value="rom-1.zip")
     with (
@@ -8648,7 +8988,7 @@ def test_hydrate_import_archive_uploads_a_foreign_save_with_no_native_base(
 
 def test_hydrate_import_archive_falls_back_to_the_newest_native_save_as_base(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A state-only foreign pick (no save_id) still carries the newest
     native save as the base, as a launch with no pick does."""
     _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
@@ -8680,7 +9020,7 @@ def test_hydrate_import_archive_falls_back_to_the_newest_native_save_as_base(
 
 def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
     rom: Rom, admin_user: User
-):
+) -> None:
     """The launch defaulted to a newer bare .srm whose file is gone, so the
     state import carries the newest archive rather than no save at all."""
     native = _add_save(
@@ -8728,7 +9068,7 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
 
 def test_hydrate_import_archive_falls_through_when_the_only_foreign_read_fails(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A native save plus a foreign state whose bytes are missing on disk:
     there is nothing foreign to carry, so this must not upload a base-only
     import archive. The caller falls back to ordinary save hydration."""
@@ -8758,7 +9098,7 @@ def test_hydrate_import_archive_falls_through_when_the_only_foreign_read_fails(
 
 def test_hydrate_import_archive_returns_none_when_nothing_is_foreign(
     rom: Rom, admin_user: User
-):
+) -> None:
     save = _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
     result = asyncio.run(
         imports.hydrate_import_archive(
@@ -8775,8 +9115,8 @@ def test_hydrate_import_archive_returns_none_when_nothing_is_foreign(
 
 
 def test_claim_hydrates_the_picked_save(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The claim carries the pick all the way into the activate body."""
     picked, *_ = _three_archives(rom, admin_user)
     activate = MagicMock(return_value={"url": "/room/x"})
@@ -8801,8 +9141,8 @@ def test_claim_hydrates_the_picked_save(
 
 
 def test_claim_hydrates_a_foreign_save_through_the_import_path(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A foreign save pick must be uploaded through imports.hydrate_import_archive,
     not the native hydrate_saves_to_webstation path."""
     foreign = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -8836,8 +9176,8 @@ def test_claim_hydrates_a_foreign_save_through_the_import_path(
 
 
 def test_claim_hydrates_a_foreign_resume_state_through_the_import_path(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A foreign resume pick must actually land in the uploaded archive, not
     just be trusted to: this is what proves resume_via_import is only ever
     set once the state import genuinely succeeded."""
@@ -8878,8 +9218,8 @@ def test_claim_hydrates_a_foreign_resume_state_through_the_import_path(
 
 
 def test_a_missing_foreign_state_does_not_falsely_claim_resume_via_import(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The foreign state's bytes are missing on disk, so the import archive
     never actually carries it. the resume must not reach run_launch as
     imported on the strength of the pre-win check alone, and the native save
@@ -8918,8 +9258,8 @@ def test_a_missing_foreign_state_does_not_falsely_claim_resume_via_import(
 
 
 def test_claim_refuses_a_foreign_save_the_won_container_will_not_import(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The won container's own import-spec decides: a pick it will not take is
     refused and the claim released, never uploaded as a native archive."""
     foreign = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
@@ -8949,8 +9289,8 @@ def test_claim_refuses_a_foreign_save_the_won_container_will_not_import(
 
 
 def test_claim_asks_for_a_retry_when_the_won_container_did_not_answer(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A foreign pick the won container couldn't be asked about releases the
     claim and asks for a retry."""
     foreign = _add_save(rom, admin_user, "Game.srm", "mgba", "h1")
@@ -8973,8 +9313,8 @@ def test_claim_asks_for_a_retry_when_the_won_container_did_not_answer(
 
 
 def test_claim_refuses_a_foreign_state_the_won_container_will_not_import(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A foreign state the won container will not take must not fall through to
     the native push, where the emulator would load another emulator's bytes."""
     state = _add_state(rom, admin_user, "Game.00.dolphin", "dolphin")
@@ -9002,8 +9342,8 @@ def test_claim_refuses_a_foreign_state_the_won_container_will_not_import(
 
 
 def test_claim_with_an_unrestorable_pick_never_reserves_a_container(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The pick is validated before the claim, so a bad one fails cleanly
     rather than leaving a container wedged behind a refused launch."""
     loose = _add_save(rom, admin_user, "Game.srm", "retroarch", "h1")
@@ -9024,7 +9364,9 @@ def test_claim_with_an_unrestorable_pick_never_reserves_a_container(
     assert after.status_code == 202
 
 
-def test_claim_hydrates_saves_before_launch(client, access_token, rom: Rom):
+def test_claim_hydrates_saves_before_launch(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Claiming a session must push stored in-game saves to the container before
     the broker launch (games read saves at boot)."""
     call_order = []
@@ -9047,7 +9389,7 @@ def test_claim_hydrates_saves_before_launch(client, access_token, rom: Rom):
     assert call_order == ["saves", "launch"]
 
 
-def test_run_launch_sends_rom_identity_fields(rom: Rom, admin_user: User):
+def test_run_launch_sends_rom_identity_fields(rom: Rom, admin_user: User) -> None:
     """The broker needs the ROM's identity triple to answer import-spec and
     to fold a foreign pick's members against the right title."""
     rom.title_id = "SLUS-12345"
@@ -9104,7 +9446,7 @@ def test_run_launch_sends_rom_identity_fields(rom: Rom, admin_user: User):
 
 def test_run_launch_pushes_refusals_when_the_broker_refuses_an_import(
     rom: Rom, admin_user: User
-):
+) -> None:
     """An import refusal must reach the player's tabs as structured refusal
     data, not just a flattened error string."""
     refusal = ImportRefusalSchema(
@@ -9167,8 +9509,8 @@ def test_run_launch_pushes_refusals_when_the_broker_refuses_an_import(
 
 
 def test_activate_refusal_frees_the_container_for_a_new_claim(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An import refusal at activate time must release the claim, not just
     report it: a second claim on the same container has to succeed too, not
     only see `streaming:launch-failed` and an emptied session record."""
@@ -9213,7 +9555,7 @@ def test_activate_refusal_frees_the_container_for_a_new_claim(
 
 def test_run_launch_skips_the_state_push_when_resuming_via_import(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A foreign state folded into the import archive must not also be
     pushed through the ordinary state-file PUT."""
     state = _add_state(rom, admin_user, "Game.00.dolphin", "dolphin")
@@ -9267,7 +9609,7 @@ def test_run_launch_skips_the_state_push_when_resuming_via_import(
 
 def test_run_launch_sends_no_resume_slot_when_the_import_was_lost(
     rom: Rom, admin_user: User
-):
+) -> None:
     """A pick that never made it into its import archive must not have the
     broker load that slot anyway, from whatever the archive does carry."""
     state = _add_state(rom, admin_user, "Game.00.dolphin", "dolphin")
@@ -9321,7 +9663,9 @@ def test_run_launch_sends_no_resume_slot_when_the_import_was_lost(
     assert _launch_ready(sent)["resume"] is False
 
 
-def test_release_spawns_saves_pull(client, access_token, rom: Rom):
+def test_release_spawns_saves_pull(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Releasing a session must schedule a background pull of in-game saves."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
@@ -9345,8 +9689,8 @@ def test_release_spawns_saves_pull(client, access_token, rom: Rom):
 
 
 def test_a_claim_behind_an_exit_waits_for_that_exits_saves(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Runs both ends for real: nothing else ties the key an exit marks to the
     one the next claim waits on."""
     # Equal ids would let a claim that swaps them find the exit's key anyway.
@@ -9355,12 +9699,12 @@ def test_a_claim_behind_an_exit_waits_for_that_exits_saves(
     order: list[str] = []
     real_wait = saves.wait_for_save_pull
 
-    async def slow_pull(*args, **kwargs) -> bool:
+    async def slow_pull(*args: Any, **kwargs: Any) -> bool:
         await asyncio.sleep(saves._SAVE_PULL_POLL_SECONDS * 2)
         order.append("filed")
         return True
 
-    async def hydrate(*args, **kwargs) -> bool:
+    async def hydrate(*args: Any, **kwargs: Any) -> bool:
         order.append("hydrate")
         return True
 
@@ -9401,14 +9745,14 @@ async def _save_pull_pending(user_id: int, rom_id: int) -> bool:
 
 
 def test_a_release_marks_its_save_pull_before_stopping_the_emulator(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """On a pool the player's next claim lands on a free sibling while this
     container drains, so the pull has to be pending before the slow part."""
     head, tail = _pool_member(rom, 0), _pool_member(rom, 1)
     at_stop: list[tuple[bool, bool]] = []
 
-    async def quiesce(container, session, *, save=True):
+    async def quiesce(container, session, *, save: Save = True):
         sibling_free = await session_store.get_live_session(_key_of(tail)) is None
         at_stop.append((sibling_free, await _save_pull_pending(admin_user.id, rom.id)))
         return commands.StopOutcome()
@@ -9429,12 +9773,12 @@ def test_a_release_marks_its_save_pull_before_stopping_the_emulator(
 
 
 def test_an_abandoned_teardown_marks_its_save_pull_before_stopping_the_emulator(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     container = _container_for(rom)
     at_stop: list[bool] = []
 
-    async def quiesce(container, session, *, save=True):
+    async def quiesce(container, session, *, save: Save = True):
         at_stop.append(await _save_pull_pending(admin_user.id, rom.id))
         return commands.StopOutcome()
 
@@ -9460,8 +9804,8 @@ def test_an_abandoned_teardown_marks_its_save_pull_before_stopping_the_emulator(
 
 
 def test_a_release_that_fails_before_its_pull_leaves_nothing_pending(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Only a pull clears the mark, so a teardown that never gets to one has to,
     or the player's next claim sits out the whole wait for nothing."""
     with _streaming(_container_for(rom)):
@@ -9482,8 +9826,8 @@ def test_a_release_that_fails_before_its_pull_leaves_nothing_pending(
 
 
 def test_an_abandoned_teardown_that_fails_before_its_pull_leaves_nothing_pending(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     container = _container_for(rom)
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
@@ -9518,8 +9862,8 @@ def _run_exit_pulls(spawn: MagicMock) -> None:
 
 
 def test_a_webstation_exit_that_changed_no_saves_lets_the_next_claim_straight_through(
-    client, access_token, rom: Rom, monkeypatch
-):
+    client: TestClient, access_token: str, rom: Rom, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A webstation exit answers once the save dump is written, so its first
     "nothing new" is final and retrying it only holds the next claim."""
     # Long enough that a single retry outlasts the claim's wait below.
@@ -9563,8 +9907,8 @@ def test_a_webstation_exit_that_changed_no_saves_lets_the_next_claim_straight_th
 
 
 def test_a_webstation_exit_that_never_answered_keeps_asking(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An exit that timed out or failed may still be writing the dump."""
     with _streaming(_webstation_for(rom)):
         _claim_webstation_ok(client, access_token, rom.id)
@@ -9592,13 +9936,13 @@ def test_a_webstation_exit_that_never_answered_keeps_asking(
     ],
 )
 def test_a_webstation_save_and_exit_takes_one_answer_only_once_its_exit_answers(
-    client,
-    access_token,
+    client: TestClient,
+    access_token: str,
     rom: Rom,
     exit_report: dict[str, Any] | None,
     wait: bool,
     attempts: int,
-):
+) -> None:
     """This exit always blocks until the dump is written, whatever wait says,
     but one that timed out or failed may still be writing it."""
     with _streaming(_webstation_for(rom)):
@@ -9626,8 +9970,8 @@ def test_a_webstation_save_and_exit_takes_one_answer_only_once_its_exit_answers(
 
 
 def test_a_release_keeps_asking_while_the_emulator_flushes(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A per-emulator broker acks the stop before the emulator has flushed its
     saves, so an early "nothing new" is not the answer yet."""
     with _streaming(_container_for(rom)):
@@ -9648,8 +9992,8 @@ def test_a_release_keeps_asking_while_the_emulator_flushes(
 
 
 def test_an_abandoned_teardown_keeps_asking_while_the_emulator_flushes(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     container = _container_for(rom)
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
@@ -9675,8 +10019,8 @@ def test_an_abandoned_teardown_keeps_asking_while_the_emulator_flushes(
 
 
 def test_a_force_release_keeps_asking_while_the_emulator_flushes(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         with (
@@ -9702,8 +10046,8 @@ def _broker_saves(body: dict[str, Any]):
     ("saved", "attempts"), [(True, 1), (False, broker.PULL_ATTEMPTS)]
 )
 def test_a_blocking_save_and_exit_takes_one_answer_only_once_the_broker_confirms(
-    client, access_token, rom: Rom, saved: bool, attempts: int
-):
+    client: TestClient, access_token: str, rom: Rom, saved: bool, attempts: int
+) -> None:
     """A save-and-exit that timed out or failed may still be killing the
     emulator, so only a confirmed one has finished writing."""
     with _streaming(_container_for(rom)):
@@ -9732,8 +10076,8 @@ def test_a_blocking_save_and_exit_takes_one_answer_only_once_the_broker_confirms
 
 
 def test_a_background_save_and_exit_keeps_asking_while_the_emulator_writes(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """With wait=false the broker is still saving when the pull starts, so an
     early "nothing new" is not the answer yet, even from a save it confirmed."""
     with _streaming(_container_for(rom)):
@@ -9762,15 +10106,15 @@ def test_a_background_save_and_exit_keeps_asking_while_the_emulator_writes(
 
 
 def test_save_and_exit_marks_the_save_pull_before_giving_up_the_key(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """With no state to wait on, the key is deleted outright, so a claim can win
     it the moment it goes and has to find the pull already pending."""
     key = saves._save_pull_redis_key(admin_user.id, rom.id)
     pending_at_release: list[int] = []
     real_release = release_own_session
 
-    async def release_after_looking(*args, **kwargs):
+    async def release_after_looking(*args: Any, **kwargs: Any) -> bool:
         pending_at_release.append(await async_cache.exists(key))
         return await real_release(*args, **kwargs)
 
@@ -9794,7 +10138,7 @@ def test_save_and_exit_marks_the_save_pull_before_giving_up_the_key(
     assert pending_at_release == [1]
 
 
-def test_a_claim_waits_for_a_running_save_pull():
+def test_a_claim_waits_for_a_running_save_pull() -> None:
     async def scenario() -> bool:
         mark = await saves.mark_save_pull_pending(1, 2)
         waiter = asyncio.create_task(saves.wait_for_save_pull(1, 2, budget=5))
@@ -9806,7 +10150,7 @@ def test_a_claim_waits_for_a_running_save_pull():
     assert asyncio.run(scenario()) is True
 
 
-def test_a_wedged_save_pull_does_not_hang_the_claim():
+def test_a_wedged_save_pull_does_not_hang_the_claim() -> None:
     """A claim is an interactive request: a pull that never finishes costs the
     player the previous archive, not a claim that never answers."""
 
@@ -9820,13 +10164,13 @@ def test_a_wedged_save_pull_does_not_hang_the_claim():
     assert asyncio.run(scenario()) is False
 
 
-def test_a_claim_with_nothing_pending_hydrates_straight_away():
+def test_a_claim_with_nothing_pending_hydrates_straight_away() -> None:
     assert asyncio.run(saves.wait_for_save_pull(1, 2, budget=5)) is True
 
 
 def test_an_earlier_pull_finishing_leaves_a_later_exits_mark(
     admin_user: User, rom: Rom
-):
+) -> None:
     """A pull can outlast a claim's wait, so the player can play and exit again
     while it runs, and its finishing must not let a claim past the later pull."""
     entry = _container_for(rom)
@@ -9855,7 +10199,7 @@ def test_an_earlier_pull_finishing_leaves_a_later_exits_mark(
 
 def test_an_exit_save_pull_runs_on_the_streaming_worker(
     admin_user: User, rom: Rom, exit_pull_queue: MagicMock
-):
+) -> None:
     """A web restart would otherwise cut a pull short and park the next claim."""
     container = _resolved(_container_for(rom))
     session: StreamingSession = {
@@ -9899,7 +10243,7 @@ def test_an_exit_save_pull_runs_on_the_streaming_worker(
     assert kwargs["job_timeout"] == saves.SAVE_PULL_TTL_SECONDS
 
 
-def test_a_queued_exit_save_pull_hands_on_the_disc(admin_user: User, rom: Rom):
+def test_a_queued_exit_save_pull_hands_on_the_disc(admin_user: User, rom: Rom) -> None:
     session: StreamingSession = {"user_id": admin_user.id, "rom_id": rom.id}
 
     async def scenario() -> AsyncMock:
@@ -9933,7 +10277,7 @@ def test_a_queued_exit_save_pull_hands_on_the_disc(admin_user: User, rom: Rom):
 
 def test_a_pull_that_cannot_be_queued_lets_the_next_claim_through(
     admin_user: User, rom: Rom, exit_pull_queue: MagicMock
-):
+) -> None:
     container = _resolved(_container_for(rom))
     session: StreamingSession = {"user_id": admin_user.id, "rom_id": rom.id}
     exit_pull_queue.enqueue.side_effect = ConnectionError("redis went away")
@@ -9948,7 +10292,7 @@ def test_a_pull_that_cannot_be_queued_lets_the_next_claim_through(
 
 def test_a_queued_pull_for_a_container_no_longer_configured_clears_its_mark(
     admin_user: User, rom: Rom
-):
+) -> None:
     session: StreamingSession = {"user_id": admin_user.id, "rom_id": rom.id}
 
     async def scenario() -> tuple[bool, AsyncMock]:
@@ -9980,7 +10324,7 @@ def test_a_queued_pull_for_a_container_no_longer_configured_clears_its_mark(
 # ── Resume-from-state ─────────────────────────────────────────────────────────
 
 
-def test_slot_from_state_filename():
+def test_slot_from_state_filename() -> None:
     assert states.slot_from_state_filename("pcsx2", "SLUS (A1B2).3.p2s") == 3
     assert states.slot_from_state_filename("pcsx2", "SLUS (A1B2).10.p2s") == 10
     assert states.slot_from_state_filename("dolphin", "GALE01.s02") == 2
@@ -9998,14 +10342,14 @@ def test_slot_from_state_filename():
     assert states.slot_from_state_filename("retroarch", "Game.srm") is None
 
 
-def test_stamped_state_filename_round_trips_for_xemu():
+def test_stamped_state_filename_round_trips_for_xemu() -> None:
     when = datetime(2026, 7, 21, 4, 56, 45, 123456, tzinfo=timezone.utc)
     stamped = states.stamped_state_filename("xemu", "MechAssault.x03", when)
     assert re.fullmatch(r"MechAssault\.\d{8}-\d{12}\.x03", stamped)
     assert states.container_state_filename(stamped) == "MechAssault.x03"
 
 
-def test_stamped_state_filename_round_trips_for_retroarch():
+def test_stamped_state_filename_round_trips_for_retroarch() -> None:
     """The stamp goes before the slot token even when the token is empty, so
     every capture is its own file and the container name is still recoverable."""
     when = datetime(2026, 7, 21, 4, 56, 45, 123456, tzinfo=timezone.utc)
@@ -10014,7 +10358,7 @@ def test_stamped_state_filename_round_trips_for_retroarch():
     assert states.container_state_filename(stamped) == "Super Mario.state"
 
 
-def test_exit_state_filenames_resolve_to_the_working_slot():
+def test_exit_state_filenames_resolve_to_the_working_slot() -> None:
     """DuckStation and RPCS3 write one state per game, as they exit, with no
     slot in its name, so the working slot is the only one a pick can mean."""
     assert states.slot_from_state_filename("duckstation", "SLUS-00594_resume.sav") == 0
@@ -10040,7 +10384,9 @@ def test_exit_state_filenames_resolve_to_the_working_slot():
         ),
     ],
 )
-def test_stamped_exit_state_filename_round_trips(emulator, name, shape):
+def test_stamped_exit_state_filename_round_trips(
+    emulator: str, name: str, shape: str
+) -> None:
     """Every exit is its own library entry, and the stamped name still resolves
     a slot: otherwise the entries the stamp creates could never be picked."""
     when = datetime(2026, 7, 21, 4, 56, 45, 123456, tzinfo=timezone.utc)
@@ -10050,7 +10396,7 @@ def test_stamped_exit_state_filename_round_trips(emulator, name, shape):
     assert states.slot_from_state_filename(emulator, stamped) == 0
 
 
-def test_stamped_auto_state_filename_keeps_its_container_name():
+def test_stamped_auto_state_filename_keeps_its_container_name() -> None:
     """Each auto capture gets its own name and resumes from the working slot."""
     first = datetime(2026, 7, 21, 4, 56, 45, 123456, tzinfo=timezone.utc)
     second = datetime(2026, 7, 21, 4, 56, 45, 123457, tzinfo=timezone.utc)
@@ -10071,7 +10417,9 @@ class _ResumeClaim(NamedTuple):
     hydrate: MagicMock
 
 
-def _resume_claim(client, token, rom, state_id, push_ok=True) -> _ResumeClaim:
+def _resume_claim(
+    client: TestClient, token, rom: Rom, state_id, push_ok=True
+) -> _ResumeClaim:
     """Claim with a resume state and full launch-path mocks.
 
     `ready` is the launch-ready push, which is where the resume outcome lands
@@ -10099,8 +10447,8 @@ def _resume_claim(client, token, rom, state_id, push_ok=True) -> _ResumeClaim:
 
 
 def test_claim_with_own_state_pushes_file_and_slot(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A picked state is pushed before launch and its slot rides the launch
     call; hydration must skip that filename so it cannot be overwritten."""
     state = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
@@ -10117,8 +10465,8 @@ def test_claim_with_own_state_pushes_file_and_slot(
 
 
 def test_claim_with_other_users_public_state_allowed(
-    client, access_token, rom: Rom, viewer_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, viewer_user: User
+) -> None:
     """Resuming from another user's shared state is the sharing feature."""
     state = _add_state(rom, viewer_user, "Game.02.p2s", "pcsx2", is_public=True)
     r, ready, push, call_broker, _ = _resume_claim(client, access_token, rom, state.id)
@@ -10128,8 +10476,8 @@ def test_claim_with_other_users_public_state_allowed(
 
 
 def test_claim_with_other_users_private_state_404(
-    client, access_token, rom: Rom, viewer_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, viewer_user: User
+) -> None:
     """Another user's private state is invisible - same as nonexistent."""
     state = _add_state(rom, viewer_user, "Game.02.p2s", "pcsx2")
     r = _resume_claim(client, access_token, rom, state.id).response
@@ -10140,8 +10488,8 @@ def test_claim_with_other_users_private_state_404(
 
 
 def test_claim_with_wrong_emulator_state_400(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     state = _add_state(rom, admin_user, "Game.state", "retroarch")
     with patch(
         "handler.streaming.states.webstation.require_import_spec", return_value=None
@@ -10151,8 +10499,8 @@ def test_claim_with_wrong_emulator_state_400(
 
 
 def test_claim_with_unparseable_slot_400(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
     with patch(
         "handler.streaming.states.webstation.require_import_spec", return_value=None
@@ -10162,8 +10510,8 @@ def test_claim_with_unparseable_slot_400(
 
 
 def test_claim_failed_push_launches_fresh(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A push failure must not block the session: launch without load_slot
     and report resume=false so the player can tell the user."""
     state = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
@@ -10176,7 +10524,9 @@ def test_claim_failed_push_launches_fresh(
     assert hydrate.call_args.kwargs["resume_pushed"] is False
 
 
-def test_claim_without_state_reports_no_resume(client, access_token, rom: Rom):
+def test_claim_without_state_reports_no_resume(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         with _pushes() as sent:
             r = _claim_ok(client, access_token, rom.id)
@@ -10192,7 +10542,9 @@ def _webstation_for(rom: Rom) -> dict[str, Any]:
     return {**_container_for(rom), "protocol": "webstation", "label": "PCSX2"}
 
 
-def test_state_transfers_reach_the_webstation_broker_under_its_subfolder(rom: Rom):
+def test_state_transfers_reach_the_webstation_broker_under_its_subfolder(
+    rom: Rom,
+) -> None:
     """This broker answers behind a subfolder, so an unprefixed path would land
     on the room's web server rather than on the broker."""
     container = _webstation_for(rom)
@@ -10218,7 +10570,7 @@ def test_state_transfers_reach_the_webstation_broker_under_its_subfolder(rom: Ro
     ]
 
 
-def _state_file_response(headers: dict[str, str], body: bytes):
+def _state_file_response(headers: dict[str, str], body: bytes) -> MagicMock:
     """A urlopen stand-in answering a state-file request."""
     resp = MagicMock()
     inner = resp.__enter__.return_value
@@ -10227,7 +10579,7 @@ def _state_file_response(headers: dict[str, str], body: bytes):
     return resp
 
 
-def test_a_pulled_state_names_its_core(rom: Rom):
+def test_a_pulled_state_names_its_core(rom: Rom) -> None:
     resp = _state_file_response(
         {"X-State-Filename": "Game.state", "X-State-Core": "bsnes"}, b"bytes"
     )
@@ -10236,7 +10588,7 @@ def test_a_pulled_state_names_its_core(rom: Rom):
     assert pulled == states.PulledState("Game.state", b"bytes", "bsnes")
 
 
-def test_a_pulled_state_names_its_cores_folder(rom: Rom):
+def test_a_pulled_state_names_its_cores_folder(rom: Rom) -> None:
     resp = _state_file_response(
         {
             "X-State-Filename": "Game.state",
@@ -10252,14 +10604,14 @@ def test_a_pulled_state_names_its_cores_folder(rom: Rom):
     )
 
 
-def test_a_pulled_state_from_an_older_broker_has_no_core(rom: Rom):
+def test_a_pulled_state_from_an_older_broker_has_no_core(rom: Rom) -> None:
     resp = _state_file_response({"X-State-Filename": "Game.state"}, b"bytes")
     with patch("handler.streaming.broker.urllib.request.urlopen", return_value=resp):
         pulled = states.fetch_state_file(_resolved(_webstation_for(rom)), 0)
     assert pulled is not None and pulled.core is None
 
 
-def test_a_pushed_state_names_its_core(rom: Rom):
+def test_a_pushed_state_names_its_core(rom: Rom) -> None:
     container = _resolved(_webstation_for(rom))
     # One response each: a drained body answers EOF to the second call.
     acks = [_state_file_response({}, b'{"status": "ok"}') for _ in range(2)]
@@ -10273,7 +10625,7 @@ def test_a_pushed_state_names_its_core(rom: Rom):
     assert without.get_header("X-state-core") is None
 
 
-def test_a_pulled_state_is_stored_with_its_core(rom: Rom, admin_user: User):
+def test_a_pulled_state_is_stored_with_its_core(rom: Rom, admin_user: User) -> None:
     scanned = _state_for(rom, admin_user, "Game.state", "retroarch")
     with (
         patch(
@@ -10294,7 +10646,9 @@ def test_a_pulled_state_is_stored_with_its_core(rom: Rom, admin_user: User):
     assert [s.core for s in stored] == ["bsnes"]
 
 
-def test_a_pulled_state_is_filed_under_its_cores_folder(rom: Rom, admin_user: User):
+def test_a_pulled_state_is_filed_under_its_cores_folder(
+    rom: Rom, admin_user: User
+) -> None:
     store = AsyncMock()
     with (
         patch(
@@ -10319,7 +10673,7 @@ def test_a_pulled_state_is_filed_under_its_cores_folder(rom: Rom, admin_user: Us
 _CORES_REPLY = {"platform": "snes", "default": "snes9x", "cores": []}
 
 
-def test_default_core_asks_the_broker_cores_route():
+def test_default_core_asks_the_broker_cores_route() -> None:
     with patch(
         "handler.streaming.broker.request", return_value=_CORES_REPLY
     ) as request:
@@ -10327,7 +10681,7 @@ def test_default_core_asks_the_broker_cores_route():
     assert request.call_args.args[1] == "/streaming/api/retroarch/cores?platform=snes"
 
 
-def test_default_core_answers_from_cache_within_the_ttl():
+def test_default_core_answers_from_cache_within_the_ttl() -> None:
     with patch(
         "handler.streaming.broker.request", return_value=_CORES_REPLY
     ) as request:
@@ -10336,7 +10690,7 @@ def test_default_core_answers_from_cache_within_the_ttl():
     assert request.call_count == 1
 
 
-def test_default_core_asks_again_once_a_404_expires():
+def test_default_core_asks_again_once_a_404_expires() -> None:
     """An upgraded broker gains the route, so an old one's 404 must not outlive
     the TTL."""
     with (
@@ -10350,20 +10704,20 @@ def test_default_core_asks_again_once_a_404_expires():
     assert request.call_count == 2
 
 
-def test_default_core_is_not_asked_outside_retroarch():
+def test_default_core_is_not_asked_outside_retroarch() -> None:
     with patch("handler.streaming.broker.request") as request:
         assert webstation.default_core(_resolved(_webstation())) is None
     request.assert_not_called()
 
 
-def test_state_core_matches_its_own_core_and_unrecorded_default_states():
+def test_state_core_matches_its_own_core_and_unrecorded_default_states() -> None:
     assert states.StateCore("bsnes", False).matches("bsnes")
     assert not states.StateCore("bsnes", False).matches(None)
     assert not states.StateCore("bsnes", False).matches("snes9x")
     assert states.StateCore("snes9x", True).matches(None)
 
 
-def test_state_core_takes_the_core_activate_booted():
+def test_state_core_takes_the_core_activate_booted() -> None:
     """Once the game is up, the reply says what runs; no second request."""
     with patch("handler.streaming.webstation.default_core") as default_core:
         booted = states.state_core_for(
@@ -10377,7 +10731,7 @@ def test_state_core_takes_the_core_activate_booted():
     default_core.assert_not_called()
 
 
-def test_state_core_asks_for_the_default_before_launch():
+def test_state_core_asks_for_the_default_before_launch() -> None:
     with patch("handler.streaming.webstation.default_core", return_value="snes9x"):
         configured = states.state_core_for(_snes("retroarch:bsnes"))
         default = states.state_core_for(_snes("retroarch"))
@@ -10385,14 +10739,14 @@ def test_state_core_asks_for_the_default_before_launch():
     assert default == states.StateCore("snes9x", default_matches=True)
 
 
-def test_state_core_is_unknown_when_the_broker_cannot_say():
+def test_state_core_is_unknown_when_the_broker_cannot_say() -> None:
     """An older broker has no cores route; filtering nothing is what RomM did
     before it knew about cores."""
     with patch("handler.streaming.webstation.default_core", return_value=None):
         assert states.state_core_for(_snes("retroarch")) is None
 
 
-def test_a_configured_core_still_filters_when_the_default_is_unknown():
+def test_a_configured_core_still_filters_when_the_default_is_unknown() -> None:
     """A NULL row is the default's, and the default is not known to be this
     core, so it stays hidden rather than risk a quick-load of the wrong file."""
     with patch("handler.streaming.webstation.default_core", return_value=None):
@@ -10400,7 +10754,7 @@ def test_a_configured_core_still_filters_when_the_default_is_unknown():
     assert core == states.StateCore("bsnes", default_matches=False)
 
 
-def test_state_core_takes_the_folder_activate_names():
+def test_state_core_takes_the_folder_activate_names() -> None:
     core = states.state_core_for(
         _snes("retroarch:snes9x2010"),
         {"core": "snes9x2010", "core_tier": "untested", "library_name": "Snes9x 2010"},
@@ -10409,7 +10763,9 @@ def test_state_core_takes_the_folder_activate_names():
 
 
 @pytest.mark.parametrize("library_name", [None, "", "bad/name", 7])
-def test_state_core_has_no_folder_activate_cannot_name(library_name):
+def test_state_core_has_no_folder_activate_cannot_name(
+    library_name: int | str | None,
+) -> None:
     core = states.state_core_for(
         _snes("retroarch:bsnes"),
         {"core": "bsnes", "core_tier": "vetted", "library_name": library_name},
@@ -10418,7 +10774,7 @@ def test_state_core_has_no_folder_activate_cannot_name(library_name):
     assert core.filed_as == "bsnes"
 
 
-def test_state_core_takes_the_folder_from_the_cores_route_before_launch():
+def test_state_core_takes_the_folder_from_the_cores_route_before_launch() -> None:
     reply = {
         "platform": "snes",
         "default": "snes9x",
@@ -10436,7 +10792,7 @@ def test_state_core_takes_the_folder_from_the_cores_route_before_launch():
     assert request.call_count == 1
 
 
-def test_state_core_ignores_a_malformed_cores_row():
+def test_state_core_ignores_a_malformed_cores_row() -> None:
     reply = {
         "platform": "snes",
         "default": "snes9x",
@@ -10447,7 +10803,7 @@ def test_state_core_ignores_a_malformed_cores_row():
     assert core == states.StateCore("bsnes", False)
 
 
-def test_state_core_asks_an_unreachable_broker_once():
+def test_state_core_asks_an_unreachable_broker_once() -> None:
     """Nothing is cached when it is down, so the folder lookup must not wait
     out a second timeout."""
     import urllib.error
@@ -10461,16 +10817,16 @@ def test_state_core_asks_an_unreachable_broker_once():
     assert request.call_count == 1
 
 
-def test_no_state_core_outside_retroarch():
+def test_no_state_core_outside_retroarch() -> None:
     assert states.state_core_for(_resolved(_webstation())) is None
 
 
-def test_user_states_narrow_to_a_core(rom: Rom, admin_user: User):
+def test_user_states_narrow_to_a_core(rom: Rom, admin_user: User) -> None:
     _core_state(rom, admin_user, "A.state", None)
     _core_state(rom, admin_user, "B.state", "bsnes")
     _core_state(rom, admin_user, "C.state", "snes9x")
 
-    def names(core):
+    def names(core) -> list[Any]:
         found = states.user_states_for_emulator(
             admin_user.id, rom.id, "retroarch", core
         )
@@ -10483,7 +10839,7 @@ def test_user_states_narrow_to_a_core(rom: Rom, admin_user: User):
 
 def test_pull_state_to_library_runs_for_a_webstation_container(
     rom: Rom, admin_user: User
-):
+) -> None:
     """RomM is the library of states on this protocol too, so a save has to come
     back out of the container rather than wait for the exit archive."""
     container = _webstation_for(rom)
@@ -10510,8 +10866,8 @@ def test_pull_state_to_library_runs_for_a_webstation_container(
 
 
 def test_webstation_resume_state_is_pushed_after_activate(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The state-file route only answers while a session is up, and the session
     starts at activate, so pushing first would be refused. The broker's deferred
     load waits for the file, which is what makes the later push still land."""
@@ -10554,8 +10910,13 @@ def test_webstation_resume_state_is_pushed_after_activate(
     ],
 )
 def test_an_exit_state_resume_is_the_activate_slot_alone(
-    client, access_token, rom: Rom, admin_user: User, emulator, name
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    admin_user: User,
+    emulator: str,
+    name: str,
+) -> None:
     """These brokers refuse a state file mid-session and resume from the exit
     state the save archive brings back, so the slot on the activate is the whole
     resume. A push would only be refused and report the resume as lost."""
@@ -10604,8 +10965,14 @@ def test_an_exit_state_resume_is_the_activate_slot_alone(
     ],
 )
 def test_an_older_exit_state_resume_rides_the_import_archive(
-    client, access_token, rom: Rom, admin_user: User, emulator, older_name, newer_name
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    admin_user: User,
+    emulator: str,
+    older_name: str,
+    newer_name: str,
+) -> None:
     """Picking anything but the newest capture on one of these containers must
     still reach the game: the save archive on its own only ever carries the
     newest exit state, so an older pick needs the import channel or it is
@@ -10643,8 +11010,8 @@ def test_an_older_exit_state_resume_rides_the_import_archive(
 
 
 def test_an_older_exit_state_stays_off_the_import_path_without_broker_support(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """A broker that predates imports would never place an `.import/` member,
     so the archive goes out untouched and the resume is reported lost rather
     than claiming the archive's own exit state was the pick."""
@@ -10682,8 +11049,8 @@ def test_an_older_exit_state_stays_off_the_import_path_without_broker_support(
 
 
 def test_a_rewritten_older_state_is_still_not_the_archives_capture(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     older = _add_state(
         rom,
         admin_user,
@@ -10735,8 +11102,8 @@ def _clearing_duckstation(rom: Rom) -> dict[str, Any]:
 
 
 def test_an_older_save_with_the_newest_state_imports_the_picked_state(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The older archive only carries its own exit state, so the picked state
     rides the import archive on top of it instead of being silently swapped."""
     older, _, state = _duckstation_pairing(rom, admin_user)
@@ -10769,8 +11136,8 @@ def test_an_older_save_with_the_newest_state_imports_the_picked_state(
 
 
 def test_an_older_save_with_the_newest_state_asks_for_a_retry_when_the_broker_is_silent(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """Only an import resumes the picked state over the older archive, so an
     unanswered check asks for a retry rather than resuming another state."""
     older, _, state = _duckstation_pairing(rom, admin_user)
@@ -10796,8 +11163,8 @@ def test_an_older_save_with_the_newest_state_asks_for_a_retry_when_the_broker_is
 
 
 def test_an_older_save_with_the_newest_state_reports_the_resume_lost_without_imports(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """Without an import channel the older archive's own exit state would load,
     so the launch must not report the picked state as resumed."""
     older, _, state = _duckstation_pairing(rom, admin_user)
@@ -10821,8 +11188,8 @@ def test_an_older_save_with_the_newest_state_reports_the_resume_lost_without_imp
 
 
 def test_the_newest_save_with_the_newest_state_resumes_from_the_archive(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """Naming the newest archive explicitly is the default pairing, so the
     archive's own exit state is the pick and nothing is imported."""
     _, newer, state = _duckstation_pairing(rom, admin_user)
@@ -10848,8 +11215,8 @@ def test_the_newest_save_with_the_newest_state_resumes_from_the_archive(
 
 
 def test_an_exit_state_resume_with_no_archive_reports_the_resume_lost(
-    client, access_token, rom: Rom, admin_user: User
-):
+    client: TestClient, access_token: str, rom: Rom, admin_user: User
+) -> None:
     """The archive is the whole resume on these brokers, so without one the slot
     would load whatever the container last held and the player would not be told."""
     state = _add_state(rom, admin_user, "SLUS-00594_resume.sav", "duckstation")
@@ -10871,7 +11238,9 @@ def test_an_exit_state_resume_with_no_archive_reports_the_resume_lost(
     assert _launch_ready(sent)["resume"] is False
 
 
-def test_webstation_claim_without_a_state_boots_clean(client, access_token, rom: Rom):
+def test_webstation_claim_without_a_state_boots_clean(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A restored archive puts in-game saves back, nothing more: no picked
     state means no resume_slot, even though the archive carries the exit
     state of the last session."""
@@ -10892,7 +11261,7 @@ def test_webstation_claim_without_a_state_boots_clean(client, access_token, rom:
     assert activate.call_args.kwargs["resume_slot"] is None
 
 
-def test_stopping_a_webstation_broker_reports_the_state_it_captured(rom: Rom):
+def test_stopping_a_webstation_broker_reports_the_state_it_captured(rom: Rom) -> None:
     """Stopping this broker is an exit and its exit saves, so the slot has to
     come back out: the caller is the only one who can file that state."""
     container = _webstation_for(rom)
@@ -10910,7 +11279,7 @@ def test_stopping_a_webstation_broker_reports_the_state_it_captured(rom: Rom):
         assert commands.stop(_resolved(container)) == (None, False)
 
 
-def test_stopping_without_saving_asks_the_broker_to_write_no_state(rom: Rom):
+def test_stopping_without_saving_asks_the_broker_to_write_no_state(rom: Rom) -> None:
     """A player leaving without saving must not have a state written for them,
     and nothing comes back for the caller to file."""
     container = _webstation_for(rom)
@@ -10922,7 +11291,7 @@ def test_stopping_without_saving_asks_the_broker_to_write_no_state(rom: Rom):
     assert exit_call.call_args.kwargs["save"] is False
 
 
-def test_a_webstation_exit_carries_slot_zero_rather_than_dropping_it(rom: Rom):
+def test_a_webstation_exit_carries_slot_zero_rather_than_dropping_it(rom: Rom) -> None:
     """Slot 0 is this broker's working slot, so it has to reach the request:
     omitting it would silently fall back to the broker's own default."""
     container = _webstation_for(rom)
@@ -10934,15 +11303,15 @@ def test_a_webstation_exit_carries_slot_zero_rather_than_dropping_it(rom: Rom):
         assert "save=0" in req.call_args[0][1]
 
 
-def test_stopping_a_legacy_broker_reports_no_state(rom: Rom):
+def test_stopping_a_legacy_broker_reports_no_state(rom: Rom) -> None:
     """The per-emulator brokers stop without saving, so nothing is pulled."""
     with patch("handler.streaming.broker.request_safe", return_value={}):
         assert commands.stop(_resolved(_container_for(rom))) == (None, False)
 
 
 def test_releasing_a_webstation_session_pulls_the_exit_state(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A player who closes the tab still exits the broker, and that exit takes a
     state. Leaving it in the container is how the last minutes of a session got
     lost whenever the save-and-exit button was not the way out."""
@@ -10979,7 +11348,9 @@ def test_releasing_a_webstation_session_pulls_the_exit_state(
     assert pull.await_args.args[1:] == (rom.id, _resolved(_webstation_for(rom)), 10)
 
 
-def test_releasing_without_saving_files_no_state(client, access_token, rom: Rom):
+def test_releasing_without_saving_files_no_state(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The stop button is the deliberate way out without saving, so the exit
     writes nothing and there is no state to pull into the library."""
     pull = AsyncMock(return_value=True)
@@ -11015,30 +11386,36 @@ def test_releasing_without_saving_files_no_state(client, access_token, rom: Rom)
 # ── Auth guards ───────────────────────────────────────────────────────────────
 
 
-def test_claim_session_requires_auth(client):
+def test_claim_session_requires_auth(client: TestClient) -> None:
     assert client.post("/api/streaming/sessions", json={"rom_id": 1}).status_code == 401
 
 
-def test_release_session_requires_auth(client):
+def test_release_session_requires_auth(client: TestClient) -> None:
     assert client.delete("/api/streaming/sessions/ps2").status_code == 401
 
 
-def test_force_release_all_requires_auth(client):
+def test_force_release_all_requires_auth(client: TestClient) -> None:
     assert client.delete("/api/streaming/sessions").status_code == 401
 
 
-def test_list_sessions_requires_auth(client):
+def test_list_sessions_requires_auth(client: TestClient) -> None:
     assert client.get("/api/streaming/sessions").status_code == 401
 
 
-def test_list_sessions_requires_admin(client, viewer_access_token):
+def test_list_sessions_requires_admin(
+    client: TestClient, viewer_access_token: str
+) -> None:
     r = client.get("/api/streaming/sessions", headers=bearer(viewer_access_token))
     assert r.status_code == 403
 
 
 def test_list_sessions_returns_enriched_entries(
-    client, access_token, viewer_access_token, viewer_user, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """The admin list carries platform, rom and username for the release UI."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, viewer_access_token, rom.id)
@@ -11055,8 +11432,8 @@ def test_list_sessions_returns_enriched_entries(
 
 
 def test_admin_can_release_other_users_session(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """An admin may release a session claimed by someone else."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, viewer_access_token, rom.id)
@@ -11073,7 +11450,9 @@ def test_admin_can_release_other_users_session(
 # ── Whole memory-card sync ────────────────────────────────────────────────────
 
 
-def _mc_container_for(rom: Rom, broker_host="http://192.168.1.10:8000"):
+def _mc_container_for(
+    rom: Rom, broker_host="http://192.168.1.10:8000"
+) -> dict[str, Any]:
     """A container on whole-card sync, namespaced to the pcsx2 emulator."""
     return {
         **_container_for(rom, broker_host),
@@ -11082,7 +11461,9 @@ def _mc_container_for(rom: Rom, broker_host="http://192.168.1.10:8000"):
     }
 
 
-def _mc_claim(client, token, rom_id, memory_card_id=None, card_import=None):
+def _mc_claim(
+    client: TestClient, token, rom_id, memory_card_id=None, card_import=None
+) -> httpx2.Response:
     body: dict[str, Any] = {"rom_id": rom_id}
     if memory_card_id is not None:
         body["memory_card_id"] = memory_card_id
@@ -11097,7 +11478,7 @@ def _make_card(
     name="My PS2 card",
     is_public=False,
     platform_id: int | None = None,
-):
+) -> MemoryCard:
     return db_memory_card_handler.add_card(
         MemoryCard(
             user_id=user.id,
@@ -11110,7 +11491,9 @@ def _make_card(
     )
 
 
-def _card_version(card_id: int, file_name: str, content_hash: str | None):
+def _card_version(
+    card_id: int, file_name: str, content_hash: str | None
+) -> MemoryCardVersion:
     name_no_ext, _, extension = file_name.rpartition(".")
     return MemoryCardVersion(
         memory_card_id=card_id,
@@ -11124,21 +11507,23 @@ def _card_version(card_id: int, file_name: str, content_hash: str | None):
     )
 
 
-def test_resolve_memory_card_explicit_owned(admin_user: User):
+def test_resolve_memory_card_explicit_owned(admin_user: User) -> None:
     card = _make_card(admin_user)
     resolved = memory_cards.resolve_card(admin_user.id, "pcsx2", card.id, UNRESTRICTED)
     assert resolved is not None
     assert resolved.id == card.id
 
 
-def test_resolve_memory_card_wrong_emulator_404(admin_user: User):
+def test_resolve_memory_card_wrong_emulator_404(admin_user: User) -> None:
     card = _make_card(admin_user, emulator="dolphin")
     with pytest.raises(HTTPException) as exc:
         memory_cards.resolve_card(admin_user.id, "pcsx2", card.id, UNRESTRICTED)
     assert exc.value.status_code == 404
 
 
-def test_resolve_memory_card_foreign_id_404(admin_user: User, viewer_user: User):
+def test_resolve_memory_card_foreign_id_404(
+    admin_user: User, viewer_user: User
+) -> None:
     """An id owned by another user is not resolvable, even if public."""
     card = _make_card(viewer_user, is_public=True)
     with pytest.raises(HTTPException) as exc:
@@ -11148,7 +11533,7 @@ def test_resolve_memory_card_foreign_id_404(admin_user: User, viewer_user: User)
 
 def test_resolve_memory_card_on_a_hidden_platform_is_not_mounted(
     admin_user: User, platform: Platform
-):
+) -> None:
     card = _make_card(admin_user, platform_id=platform.id)
     hidden = RomVisibilityFilter(hidden_platform_ids=frozenset({platform.id}))
 
@@ -11158,7 +11543,7 @@ def test_resolve_memory_card_on_a_hidden_platform_is_not_mounted(
     assert memory_cards.resolve_card(admin_user.id, "pcsx2", None, hidden) is None
 
 
-def test_resolve_memory_card_default_most_recent(admin_user: User):
+def test_resolve_memory_card_default_most_recent(admin_user: User) -> None:
     older = _make_card(admin_user, name="older")
     newer = _make_card(admin_user, name="newer")
     # Server-default timestamps share a second, so pin the ordering explicitly.
@@ -11173,7 +11558,7 @@ def test_resolve_memory_card_default_most_recent(admin_user: User):
     assert resolved.id == newer.id
 
 
-def test_resolve_memory_card_none_when_user_has_no_card(admin_user: User):
+def test_resolve_memory_card_none_when_user_has_no_card(admin_user: User) -> None:
     """Resolution never creates rows; a cardless user resolves to None so the
     claim path can defer creation until the claim is won."""
     assert (
@@ -11191,7 +11576,7 @@ def test_resolve_memory_card_none_when_user_has_no_card(admin_user: User):
     )
 
 
-def test_create_blank_memory_card(admin_user: User, rom: Rom):
+def test_create_blank_memory_card(admin_user: User, rom: Rom) -> None:
     """First play on an emulator with no card creates a blank owned card."""
     created = memory_cards.create_blank_card(admin_user.id, "pcsx2", rom.platform_id)
     assert created.id is not None
@@ -11202,7 +11587,7 @@ def test_create_blank_memory_card(admin_user: User, rom: Rom):
     assert db_memory_card_handler.get_latest_version(created.id) is None
 
 
-def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom):
+def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom) -> None:
     card = _make_card(admin_user)
     db_memory_card_handler.add_version(
         _card_version(card.id, "My PS2 card [2026-07-12 10-00-00].card.zip", "h1")
@@ -11223,7 +11608,7 @@ def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom):
     assert push.call_args[0][1] == b"card-bytes"
 
 
-def test_hydrate_blank_card_wipes_container(admin_user: User, rom: Rom):
+def test_hydrate_blank_card_wipes_container(admin_user: User, rom: Rom) -> None:
     """A card with no version pushes the empty zip so the container is wiped."""
     card = _make_card(admin_user)
     with patch("handler.streaming.memory_cards.push_card", return_value=True) as push:
@@ -11236,7 +11621,7 @@ def test_hydrate_blank_card_wipes_container(admin_user: User, rom: Rom):
     assert push.call_args[0][1] == memory_cards.EMPTY_CARD
 
 
-def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom):
+def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom) -> None:
     """A version row whose file is gone must wipe to blank, never leak."""
     card = _make_card(admin_user)
     db_memory_card_handler.add_version(
@@ -11258,7 +11643,7 @@ def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom):
     assert push.call_args[0][1] == memory_cards.EMPTY_CARD
 
 
-def test_hydrate_returns_false_on_push_failure(admin_user: User, rom: Rom):
+def test_hydrate_returns_false_on_push_failure(admin_user: User, rom: Rom) -> None:
     card = _make_card(admin_user)
     with patch("handler.streaming.memory_cards.push_card", return_value=False):
         ok = asyncio.run(
@@ -11269,7 +11654,7 @@ def test_hydrate_returns_false_on_push_failure(admin_user: User, rom: Rom):
     assert ok is False
 
 
-def test_store_memory_card_version_stores_new(admin_user: User):
+def test_store_memory_card_version_stores_new(admin_user: User) -> None:
     card = _make_card(admin_user)
     scanned = _card_version(card.id, "My PS2 card [new].card.zip", "hash-new")
     with (
@@ -11289,7 +11674,7 @@ def test_store_memory_card_version_stores_new(admin_user: User):
     assert latest.content_hash == "hash-new"
 
 
-def test_store_memory_card_version_dedups_identical(admin_user: User):
+def test_store_memory_card_version_dedups_identical(admin_user: User) -> None:
     card = _make_card(admin_user)
     db_memory_card_handler.add_version(
         _card_version(card.id, "My PS2 card [old].card.zip", "dup")
@@ -11311,7 +11696,7 @@ def test_store_memory_card_version_dedups_identical(admin_user: User):
     assert len(db_memory_card_handler.get_versions(card.id)) == 1
 
 
-def test_evacuate_memory_card_stores_snapshot(admin_user: User, rom: Rom):
+def test_evacuate_memory_card_stores_snapshot(admin_user: User, rom: Rom) -> None:
     card = _make_card(admin_user)
     with (
         patch("handler.streaming.memory_cards.fetch_card", return_value=b"card-bytes"),
@@ -11329,7 +11714,7 @@ def test_evacuate_memory_card_stores_snapshot(admin_user: User, rom: Rom):
 
 def test_evacuate_memory_card_confirmed_empty_is_safe_to_wipe(
     admin_user: User, rom: Rom
-):
+) -> None:
     """A broker-confirmed empty slot (fetch returns None) stores nothing but is
     safe to wipe, so evacuation reports True."""
     card = _make_card(admin_user)
@@ -11348,7 +11733,7 @@ def test_evacuate_memory_card_confirmed_empty_is_safe_to_wipe(
 
 def test_evacuate_memory_card_unavailable_is_not_safe_to_wipe(
     admin_user: User, rom: Rom
-):
+) -> None:
     """When the card cannot be read (endpoint missing, wrong card type, transport
     error), evacuation must report False so the slot is never wiped."""
     card = _make_card(admin_user)
@@ -11368,7 +11753,7 @@ def test_evacuate_memory_card_unavailable_is_not_safe_to_wipe(
     store.assert_not_awaited()
 
 
-def _http_error(code: int, headers: dict[str, str] | None = None):
+def _http_error(code: int, headers: dict[str, str] | None = None) -> HTTPError:
     import http.client
     import urllib.error
 
@@ -11378,7 +11763,7 @@ def _http_error(code: int, headers: dict[str, str] | None = None):
     return urllib.error.HTTPError("http://broker/memory-card", code, "err", hdrs, None)
 
 
-def test_raise_http_error_raises_import_refused_as_a_typed_error():
+def test_raise_http_error_raises_import_refused_as_a_typed_error() -> None:
     """A refused import must reach the caller as structured data, not folded
     into the generic 502 string every other broker error becomes."""
     payload = json.dumps(
@@ -11409,7 +11794,7 @@ def test_raise_http_error_raises_import_refused_as_a_typed_error():
     assert raised.value.refusals[0].member == ".import/save/Game.mcr"
 
 
-def test_raise_http_error_parses_a_refusal_list_at_the_brokers_cap():
+def test_raise_http_error_parses_a_refusal_list_at_the_brokers_cap() -> None:
     import http.client
     import urllib.error
 
@@ -11446,7 +11831,7 @@ def test_raise_http_error_parses_a_refusal_list_at_the_brokers_cap():
     assert raised.value.truncated == 40
 
 
-def test_raise_http_error_keeps_a_long_plain_error_out_of_the_502_detail():
+def test_raise_http_error_keeps_a_long_plain_error_out_of_the_502_detail() -> None:
     exc = _http_error(500)
     with patch.object(exc, "read", side_effect=_reads(b"x" * (100 * 1024))):
         with pytest.raises(HTTPException) as raised:
@@ -11454,7 +11839,7 @@ def test_raise_http_error_keeps_a_long_plain_error_out_of_the_502_detail():
     assert len(raised.value.detail) < 9 * 1024
 
 
-def test_raise_http_error_still_raises_502_for_a_plain_broker_error():
+def test_raise_http_error_still_raises_502_for_a_plain_broker_error() -> None:
     """An ordinary broker error (not an import refusal) is still a plain 502."""
     exc = _http_error(500)
     with patch.object(exc, "read", side_effect=_reads(b"boom")):
@@ -11463,7 +11848,7 @@ def test_raise_http_error_still_raises_502_for_a_plain_broker_error():
     assert raised.value.status_code == 502
 
 
-def test_broker_error_body_gives_up_on_a_slow_body():
+def test_broker_error_body_gives_up_on_a_slow_body() -> None:
     exc = _http_error(500)
     with (
         patch.object(exc, "read", side_effect=_reads(b"boom")),
@@ -11472,7 +11857,7 @@ def test_broker_error_body_gives_up_on_a_slow_body():
         assert broker.broker_error_body(exc) == ""
 
 
-def test_fetch_memory_card_returns_bytes(rom: Rom):
+def test_fetch_memory_card_returns_bytes(rom: Rom) -> None:
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(b"card-bytes")
     with patch("handler.streaming.broker.urllib.request.urlopen", return_value=resp):
@@ -11481,7 +11866,7 @@ def test_fetch_memory_card_returns_bytes(rom: Rom):
         )
 
 
-def test_fetch_memory_card_absent_header_returns_none(rom: Rom):
+def test_fetch_memory_card_absent_header_returns_none(rom: Rom) -> None:
     """A 404 tagged X-Memory-Card: absent means the slot is genuinely empty."""
     with patch(
         "handler.streaming.broker.urllib.request.urlopen",
@@ -11490,7 +11875,7 @@ def test_fetch_memory_card_absent_header_returns_none(rom: Rom):
         assert memory_cards.fetch_card(_resolved(_mc_container_for(rom))) is None
 
 
-def test_fetch_memory_card_unmarked_404_raises(rom: Rom):
+def test_fetch_memory_card_unmarked_404_raises(rom: Rom) -> None:
     """An untagged 404 (endpoint missing on an old broker) must NOT be mistaken
     for an empty slot; it raises so the card is never wiped."""
     with patch(
@@ -11500,7 +11885,7 @@ def test_fetch_memory_card_unmarked_404_raises(rom: Rom):
             memory_cards.fetch_card(_resolved(_mc_container_for(rom)))
 
 
-def test_fetch_memory_card_file_card_409_raises(rom: Rom):
+def test_fetch_memory_card_file_card_409_raises(rom: Rom) -> None:
     with patch(
         "handler.streaming.broker.urllib.request.urlopen", side_effect=_http_error(409)
     ):
@@ -11508,7 +11893,7 @@ def test_fetch_memory_card_file_card_409_raises(rom: Rom):
             memory_cards.fetch_card(_resolved(_mc_container_for(rom)))
 
 
-def test_fetch_memory_card_transport_error_raises(rom: Rom):
+def test_fetch_memory_card_transport_error_raises(rom: Rom) -> None:
     import urllib.error
 
     with patch(
@@ -11519,7 +11904,7 @@ def test_fetch_memory_card_transport_error_raises(rom: Rom):
             memory_cards.fetch_card(_resolved(_mc_container_for(rom)))
 
 
-def test_import_spec_parses_the_brokers_discovery_response(rom: Rom):
+def test_import_spec_parses_the_brokers_discovery_response(rom: Rom) -> None:
     body = json.dumps(
         {
             "import_api": 1,
@@ -11557,7 +11942,7 @@ def test_import_spec_parses_the_brokers_discovery_response(rom: Rom):
     assert not spec.accepts("memcard")
 
 
-def test_import_spec_returns_none_and_caches_on_404(rom: Rom):
+def test_import_spec_returns_none_and_caches_on_404(rom: Rom) -> None:
     """A broker that predates imports answers 404; that answer is stable
     enough to cache rather than re-check every claim."""
     container = _resolved(_webstation_for(rom))
@@ -11582,7 +11967,7 @@ def _spec_path(container) -> str:
     return path
 
 
-def test_import_spec_asks_about_the_configured_core():
+def test_import_spec_asks_about_the_configured_core() -> None:
     """Discovery must answer for the core activate boots, or the picker offers
     imports that core refuses."""
     path = _spec_path(_snes("retroarch:bsnes"))
@@ -11590,16 +11975,16 @@ def test_import_spec_asks_about_the_configured_core():
     assert "experimental_cores" not in path
 
 
-def test_import_spec_carries_the_opt_in():
+def test_import_spec_carries_the_opt_in() -> None:
     opted = _snes("retroarch:bsnes", experimental_cores=True)
     assert _spec_path(opted).endswith("&core=bsnes&experimental_cores=1")
 
 
-def test_import_spec_query_is_unchanged_without_a_core():
+def test_import_spec_query_is_unchanged_without_a_core() -> None:
     assert "core=" not in _spec_path(_snes("retroarch"))
 
 
-def test_import_spec_asks_again_when_the_core_changes():
+def test_import_spec_asks_again_when_the_core_changes() -> None:
     """A 404/422 is cached, so a key without the core would keep the old
     core's answer after a config edit."""
     with patch(
@@ -11613,7 +11998,7 @@ def test_import_spec_asks_again_when_the_core_changes():
     assert request.call_count == 3
 
 
-def test_import_spec_asks_again_after_refusing_a_core():
+def test_import_spec_asks_again_after_refusing_a_core() -> None:
     """A refused core is fixed by upgrading the broker, which must not take a
     RomM restart to notice."""
     container = _snes("retroarch:bsnes")
@@ -11627,7 +12012,7 @@ def test_import_spec_asks_again_after_refusing_a_core():
     assert request.call_count == 2
 
 
-def test_import_spec_never_asks_a_legacy_broker(rom: Rom):
+def test_import_spec_never_asks_a_legacy_broker(rom: Rom) -> None:
     """Declared imports are a webstation contract; a per-emulator broker is
     never asked, so a foreign pick there is refused without a round trip."""
     with patch("handler.streaming.broker.urllib.request.urlopen") as urlopen:
@@ -11638,7 +12023,7 @@ def test_import_spec_never_asks_a_legacy_broker(rom: Rom):
     urlopen.assert_not_called()
 
 
-def test_import_spec_returns_none_uncached_on_a_transient_failure(rom: Rom):
+def test_import_spec_returns_none_uncached_on_a_transient_failure(rom: Rom) -> None:
     """A network blip is not the same stable answer a 404/422 is, so it must
     never be cached (a future call should try again)."""
     container = _resolved(_webstation_for(rom))
@@ -11653,7 +12038,7 @@ def test_import_spec_returns_none_uncached_on_a_transient_failure(rom: Rom):
     assert urlopen.call_count == 2
 
 
-def test_import_spec_asks_again_once_a_404_expires(rom: Rom):
+def test_import_spec_asks_again_once_a_404_expires(rom: Rom) -> None:
     """Upgrading the broker adds the route, which must not take a RomM restart
     to notice."""
     container = _resolved(_webstation_for(rom))
@@ -11674,7 +12059,7 @@ _SAVE_SPEC_BODY = {
 }
 
 
-def test_import_spec_keeps_the_last_answer_through_a_failed_check(rom: Rom):
+def test_import_spec_keeps_the_last_answer_through_a_failed_check(rom: Rom) -> None:
     """One slow reply must not hide the save picker or refuse a foreign pick
     the broker took a moment ago."""
     container = _resolved(_webstation_for(rom))
@@ -11692,7 +12077,7 @@ def test_import_spec_keeps_the_last_answer_through_a_failed_check(rom: Rom):
     assert second == first
 
 
-def test_import_spec_holds_the_fallback_for_the_rest_of_a_claim(rom: Rom):
+def test_import_spec_holds_the_fallback_for_the_rest_of_a_claim(rom: Rom) -> None:
     """A claim checks the pool's reference and then the won container, which
     must not wait out the same broker timeout twice."""
     container = _resolved(_webstation_for(rom))
@@ -11711,7 +12096,7 @@ def test_import_spec_holds_the_fallback_for_the_rest_of_a_claim(rom: Rom):
     assert request.call_count == 2
 
 
-def test_import_spec_last_answer_reaches_every_worker(rom: Rom):
+def test_import_spec_last_answer_reaches_every_worker(rom: Rom) -> None:
     """Each web worker has its own process, so an answer one of them got must
     stand in for a failed check on another, or the picker flickers by worker."""
     container = _resolved(_webstation_for(rom))
@@ -11735,7 +12120,7 @@ def test_import_spec_last_answer_reaches_every_worker(rom: Rom):
     assert second == first
 
 
-def test_import_spec_treats_an_unreadable_last_answer_as_none(rom: Rom):
+def test_import_spec_treats_an_unreadable_last_answer_as_none(rom: Rom) -> None:
     """A cached answer in a shape this RomM doesn't read counts as no answer."""
     container = _resolved(_webstation_for(rom))
     with patch("handler.streaming.broker.request", return_value=_SAVE_SPEC_BODY):
@@ -11751,7 +12136,7 @@ def test_import_spec_treats_an_unreadable_last_answer_as_none(rom: Rom):
             webstation.require_import_spec(container, "retroarch", rom.platform_slug)
 
 
-def test_import_spec_keeps_the_last_answer_through_a_404(rom: Rom):
+def test_import_spec_keeps_the_last_answer_through_a_404(rom: Rom) -> None:
     """A broker that answered before and 404s now is most likely restarting
     behind a proxy, so the picker keeps its imports and asks again soon."""
     container = _resolved(_webstation_for(rom))
@@ -11777,7 +12162,7 @@ def test_import_spec_keeps_the_last_answer_through_a_404(rom: Rom):
     assert request.call_count == 3
 
 
-def test_import_spec_falls_back_on_a_server_error(rom: Rom):
+def test_import_spec_falls_back_on_a_server_error(rom: Rom) -> None:
     """A 5xx is the broker or its proxy failing for now, not an answer."""
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
@@ -11803,7 +12188,7 @@ def test_import_spec_falls_back_on_a_server_error(rom: Rom):
         pytest.param(["save"], id="not-an-object"),
     ],
 )
-def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer):
+def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer) -> None:
     """Retrying can't fix a refused secret or a reply RomM can't read, so a pick
     gets an honest refusal rather than an endless "try again"."""
     container = _resolved(_webstation_for(rom))
@@ -11831,7 +12216,7 @@ def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer):
         )
 
 
-def test_import_spec_caches_a_lasting_failure_briefly(rom: Rom):
+def test_import_spec_caches_a_lasting_failure_briefly(rom: Rom) -> None:
     """A misconfigured broker is asked again soon, not on every check."""
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
@@ -11845,7 +12230,7 @@ def test_import_spec_caches_a_lasting_failure_briefly(rom: Rom):
     assert request.call_count == 2
 
 
-def test_require_import_spec_raises_when_the_broker_never_answered(rom: Rom):
+def test_require_import_spec_raises_when_the_broker_never_answered(rom: Rom) -> None:
     """A launch has to tell "try again" from "this broker can't", which the
     picker's None doesn't."""
     container = _resolved(_webstation_for(rom))
@@ -11857,15 +12242,17 @@ def test_require_import_spec_raises_when_the_broker_never_answered(rom: Rom):
             webstation.require_import_spec(container, "dolphin", rom.platform_slug)
 
 
-def test_claim_hydrates_memory_card_before_launch(client, access_token, rom: Rom):
+def test_claim_hydrates_memory_card_before_launch(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """On a sync container the whole card hydrates before launch, and the legacy
     per-file save path is skipped."""
     call_order = []
 
-    def _note_launch(*a, **k):
+    def _note_launch(*a: Any, **k: Any) -> None:
         call_order.append("launch")
 
-    def _note_card(*a, **k):
+    def _note_card(*a: Any, **k: Any) -> bool:
         call_order.append("card")
         return True
 
@@ -11890,8 +12277,8 @@ def test_claim_hydrates_memory_card_before_launch(client, access_token, rom: Rom
 
 
 def test_claim_aborts_when_card_hydration_fails(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A failed card hydration must free the claim and return 502, never launch
     a container that could still hold the previous player's card. The blank card
     auto-created for this claim must be cleaned up so an aborted claim leaks none."""
@@ -11928,8 +12315,8 @@ def test_claim_aborts_when_card_hydration_fails(
 
 
 def test_claim_aborts_on_an_unexpected_error_after_the_blank_card(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """An error no step planned for still frees the container and its blank card."""
     with _streaming(_mc_container_for(rom)):
         with (
@@ -11956,8 +12343,8 @@ def test_claim_aborts_on_an_unexpected_error_after_the_blank_card(
 
 
 def test_claim_aborts_on_an_unexpected_error_keeps_the_players_card(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Only a blank this claim created is discarded: the player's own card stays."""
     card = memory_cards.create_blank_card(admin_user.id, "pcsx2", rom.platform_id)
     with _streaming(_mc_container_for(rom)):
@@ -11984,8 +12371,8 @@ def test_claim_aborts_on_an_unexpected_error_keeps_the_players_card(
 
 
 def test_claim_releases_once_on_an_http_error_from_a_step(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A step that raises an HTTPException without releasing anything still frees
     the container and its blank card, through a single release."""
     with _streaming(_mc_container_for(rom)):
@@ -12018,8 +12405,8 @@ def test_claim_releases_once_on_an_http_error_from_a_step(
 
 
 def test_claim_releases_once_when_card_hydration_fails(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A helper's own refusal is released by the claim alone, never twice."""
     with _streaming(_mc_container_for(rom)):
         with (
@@ -12047,8 +12434,8 @@ def test_claim_releases_once_when_card_hydration_fails(
 
 
 def test_claim_aborted_after_adopt_keeps_the_adopted_card(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """The adoption stays recorded, so the next claim must mount the adopted card."""
     card_bytes = _gci_card_bytes()
     container = _mc_container_for(rom)
@@ -12094,7 +12481,9 @@ def test_claim_aborted_after_adopt_keeps_the_adopted_card(
     ] == [cards[0].id]
 
 
-def test_save_and_exit_evacuates_card(client, access_token, rom: Rom):
+def test_save_and_exit_evacuates_card(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_mc_container_for(rom)):
         with (
             patch("handler.streaming.commands.launch"),
@@ -12134,7 +12523,9 @@ def test_save_and_exit_evacuates_card(client, access_token, rom: Rom):
     legacy.assert_not_called()
 
 
-def test_release_evacuates_card(client, access_token, rom: Rom):
+def test_release_evacuates_card(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_mc_container_for(rom)):
         with (
             patch("handler.streaming.commands.launch"),
@@ -12170,7 +12561,9 @@ def test_release_evacuates_card(client, access_token, rom: Rom):
     spawn.assert_not_called()
 
 
-def test_release_frees_the_claim_when_teardown_raises(client, access_token, rom: Rom):
+def test_release_frees_the_claim_when_teardown_raises(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The API has already reported the release, so a step that blows up must
     not leave the claim behind: the container would read occupied to everyone
     else until stale takeover or the TTL expires."""
@@ -12203,8 +12596,8 @@ def test_release_frees_the_claim_when_teardown_raises(client, access_token, rom:
 
 
 def test_save_and_exit_wait_false_forces_blocking_on_card_sync(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Whole-card sync must quiesce the emulator before evacuating, so a
     wait=false request still runs a blocking save+kill."""
     with _streaming(_mc_container_for(rom)):
@@ -12242,8 +12635,12 @@ def test_save_and_exit_wait_false_forces_blocking_on_card_sync(
 
 
 def test_lost_claim_race_does_not_create_blank_card(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """A claim that loses the SET NX race (409) must not leave an orphan blank
     card behind for a user who had none."""
     with _streaming(_mc_container_for(rom)):
@@ -12288,11 +12685,13 @@ def _gci_card_bytes() -> bytes:
 
 
 @contextmanager
-def _adoption_storage(card_bytes: bytes):
+def _adoption_storage(card_bytes: bytes) -> Iterator[None]:
     """Run the real store-then-hydrate round trip against stubbed disk I/O, so
     the assertion is on what actually gets pushed back to the container."""
 
-    async def _scan(file_name, user, emulator, card_id, content_hash=None):
+    async def _scan(
+        file_name, user, emulator, card_id, content_hash=None
+    ) -> MemoryCardVersion:
         return _card_version(card_id, file_name, content_hash or "adopted-hash")
 
     with (
@@ -12310,8 +12709,8 @@ def _adoption_storage(card_bytes: bytes):
 
 
 def test_first_claim_with_existing_card_asks_before_wiping(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An unadopted container card must never be wiped without an answer."""
     with (
         _streaming(_mc_container_for(rom)),
@@ -12336,7 +12735,9 @@ def test_first_claim_with_existing_card_asks_before_wiping(
     )
 
 
-def test_unreadable_card_blocks_the_claim(client, access_token, rom: Rom):
+def test_unreadable_card_blocks_the_claim(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A transport hiccup must not be read as an empty card."""
     with (
         _streaming(_mc_container_for(rom)),
@@ -12361,7 +12762,9 @@ def test_unreadable_card_blocks_the_claim(client, access_token, rom: Rom):
     )
 
 
-def test_absent_card_claims_without_prompting(client, access_token, rom: Rom):
+def test_absent_card_claims_without_prompting(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A genuinely empty slot is not a decision, so do not interrupt the user."""
     container = _mc_container_for(rom)
     with (
@@ -12379,8 +12782,8 @@ def test_absent_card_claims_without_prompting(client, access_token, rom: Rom):
 
 
 def test_decided_container_does_not_probe_again(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """After the one-time decision the claim path costs no broker round trip."""
     container = _mc_container_for(rom)
     db_container_adoption_handler.add_adoption(
@@ -12400,7 +12803,9 @@ def test_decided_container_does_not_probe_again(
     fetch.assert_not_called()
 
 
-def test_sync_disabled_container_does_not_probe(client, access_token, rom: Rom):
+def test_sync_disabled_container_does_not_probe(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Containers without whole-card sync are untouched by any of this."""
     with (
         _streaming(_container_for(rom)),
@@ -12415,8 +12820,8 @@ def test_sync_disabled_container_does_not_probe(client, access_token, rom: Rom):
 
 
 def test_adopt_stores_the_container_card_as_version_one(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Adopting must establish a version before hydrate, or the wipe still wins."""
     card_bytes = _gci_card_bytes()
     container = _mc_container_for(rom)
@@ -12442,7 +12847,9 @@ def test_adopt_stores_the_container_card_as_version_one(
     assert db_memory_card_handler.get_latest_version(cards[0].id) is not None
 
 
-def test_discard_wipes_and_records_the_decision(client, access_token, rom: Rom):
+def test_discard_wipes_and_records_the_decision(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Choosing fresh must be remembered, or the prompt returns every claim."""
     container = _mc_container_for(rom)
     with (
@@ -12461,7 +12868,9 @@ def test_discard_wipes_and_records_the_decision(client, access_token, rom: Rom):
     assert adoption is not None and adoption.outcome == "discard"
 
 
-def test_unreadable_card_with_override_starts_fresh(client, access_token, rom: Rom):
+def test_unreadable_card_with_override_starts_fresh(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The escape hatch: the user accepted the wipe, so proceed to a blank."""
     container = _mc_container_for(rom)
     with (
@@ -12482,8 +12891,8 @@ def test_unreadable_card_with_override_starts_fresh(client, access_token, rom: R
 
 
 def test_failed_adopt_aborts_the_claim_without_wiping(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """If the import cannot be stored, hydrate must never get to wipe the card."""
     container = _mc_container_for(rom)
     with (
@@ -12515,8 +12924,8 @@ def test_failed_adopt_aborts_the_claim_without_wiping(
 
 
 def test_adopt_retry_recovers_when_the_version_was_already_stored(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A claim that stored the version but died before recording the decision
     must not wedge. The retry reads the same container card, dedup refuses a
     second copy, and that is the idempotent case: hydrate would push back the
@@ -12549,8 +12958,8 @@ def test_adopt_retry_recovers_when_the_version_was_already_stored(
 
 
 def test_adopt_aborts_when_dedup_matches_an_older_version(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A match against a version that is NOT the latest still has to abort:
     hydrate would push the newer version over the card asked to be kept."""
     card_bytes = _gci_card_bytes()
@@ -12585,8 +12994,8 @@ def test_adopt_aborts_when_dedup_matches_an_older_version(
 
 
 def test_adopt_with_unreadable_card_aborts_without_recording(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """ "Keep this card" on a card that cannot be read must never wipe it: only
     an explicit discard may override an unreadable card."""
     container = _mc_container_for(rom)
@@ -12616,8 +13025,8 @@ def test_adopt_with_unreadable_card_aborts_without_recording(
 
 
 def test_adopt_with_absent_card_aborts_without_recording(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """The card vanished between the prompt and the answer, so the import the
     user asked for cannot happen. Say so instead of starting on a blank."""
     container = _mc_container_for(rom)
@@ -12643,8 +13052,8 @@ def test_adopt_with_absent_card_aborts_without_recording(
 
 
 def test_occupied_undecided_container_returns_409_not_428(
-    client, viewer_access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, admin_user: User, rom: Rom
+) -> None:
     """The probe belongs to the claim winner: a second player must not be shown
     a prompt describing the card of whoever is playing right now."""
     container = _mc_container_for(rom)
@@ -12681,12 +13090,14 @@ def test_occupied_undecided_container_returns_409_not_428(
     launch.assert_not_called()
 
 
-def _mc_webstation_for(rom: Rom):
+def _mc_webstation_for(rom: Rom) -> dict[str, Any]:
     """A webstation container on whole-card sync, serving ps2 through pcsx2."""
     return {**_mc_container_for(rom), "protocol": "webstation", "subfolder": "/stream"}
 
 
-def test_memory_card_route_names_the_emulator_on_a_webstation_container(rom: Rom):
+def test_memory_card_route_names_the_emulator_on_a_webstation_container(
+    rom: Rom,
+) -> None:
     """One webstation container hosts several emulators, so the card it serves
     has to be named; an emulator with a platform-gated card (Dolphin: GC, not
     Wii) also needs the platform. The per-emulator brokers serve the one card
@@ -12703,8 +13114,8 @@ def test_memory_card_route_names_the_emulator_on_a_webstation_container(rom: Rom
 
 
 def test_webstation_claim_hydrates_the_card_and_the_states(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A webstation container takes both hydrates: the card carries the game's
     own saves, the archive carries the state the last session ended on."""
     with _streaming(_mc_webstation_for(rom)):
@@ -12733,8 +13144,8 @@ def test_webstation_claim_hydrates_the_card_and_the_states(
 
 
 def test_webstation_claim_tells_the_broker_the_card_is_synced(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Without the flag the broker would restore and dump the card inside the
     save archive too, fighting the image the card routes just laid down."""
     with _streaming(_mc_webstation_for(rom)):
@@ -12753,7 +13164,7 @@ def test_webstation_claim_tells_the_broker_the_card_is_synced(
     assert activate.call_args.kwargs["memory_card_synced"] is True
 
 
-def test_concurrent_adopts_record_one_decision(admin_user: User, rom: Rom):
+def test_concurrent_adopts_record_one_decision(admin_user: User, rom: Rom) -> None:
     """The unique constraint decides, so the loser must not 500."""
     key = _key_of(_mc_container_for(rom))
     first = db_container_adoption_handler.add_adoption(
@@ -12772,7 +13183,7 @@ def test_concurrent_adopts_record_one_decision(admin_user: User, rom: Rom):
 # ── Playtime ──────────────────────────────────────────────────────────────────
 
 
-def test_record_play_session_stores_duration(admin_user: User, rom: Rom):
+def test_record_play_session_stores_duration(admin_user: User, rom: Rom) -> None:
     """A finished streaming session is recorded as playtime and updates the
     ROM's last_played, keyed off the stored claim timestamp."""
     start = datetime.now(timezone.utc) - timedelta(minutes=10)
@@ -12790,7 +13201,9 @@ def test_record_play_session_stores_duration(admin_user: User, rom: Rom):
     assert rom_user is not None and rom_user.last_played is not None
 
 
-def test_record_play_session_skips_accidental_short_session(admin_user: User, rom: Rom):
+def test_record_play_session_skips_accidental_short_session(
+    admin_user: User, rom: Rom
+) -> None:
     """A claim released almost immediately is noise, not playtime."""
     session: StreamingSession = {
         "user_id": admin_user.id,
@@ -12801,7 +13214,9 @@ def test_record_play_session_skips_accidental_short_session(admin_user: User, ro
     assert db_play_session_handler.get_total_play_time(admin_user.id, rom.id) == 0
 
 
-def test_record_play_session_ignores_malformed_session(admin_user: User, rom: Rom):
+def test_record_play_session_ignores_malformed_session(
+    admin_user: User, rom: Rom
+) -> None:
     """Missing rom_id / claimed_at must be a no-op, never an error."""
     asyncio.run(lifecycle.record_play_session({"user_id": admin_user.id}))
     asyncio.run(
@@ -12820,8 +13235,8 @@ def _activity_entry(container: dict[str, Any], user: User):
 
 
 def test_a_claimed_session_shows_on_the_activity_board(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """A streaming session is a play session like any other, so it joins the
     devices on /activity rather than being visible only to admins."""
     container = _container_for(rom)
@@ -12836,8 +13251,8 @@ def test_a_claimed_session_shows_on_the_activity_board(
 
 
 def test_releasing_a_session_takes_it_off_the_activity_board(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """The board is socket-driven, so an entry left behind sits on an open
     board until its TTL runs out."""
     container = _container_for(rom)
@@ -12853,8 +13268,8 @@ def test_releasing_a_session_takes_it_off_the_activity_board(
 
 
 def test_a_broken_activity_board_does_not_fail_the_launch(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """The board is a view of the session, never a reason to refuse one."""
     container = _container_for(rom)
     with _streaming(container):
@@ -12867,7 +13282,7 @@ def test_a_broken_activity_board_does_not_fail_the_launch(
     assert _activity_entry(container, admin_user) is None
 
 
-def test_summarize_memory_card_reports_files_and_game_codes():
+def test_summarize_memory_card_reports_files_and_game_codes() -> None:
     """The dialog names games, so the summary lifts gamecodes from .gci names."""
     from tests._zipfile_shim import reload_zipfile
 
@@ -12882,7 +13297,7 @@ def test_summarize_memory_card_reports_files_and_game_codes():
     assert summary["game_codes"] == ["GALE", "GXCE"]
 
 
-def test_summarize_memory_card_handles_unparsable_content():
+def test_summarize_memory_card_handles_unparsable_content() -> None:
     """A card we cannot parse describes nothing, and never raises into the claim."""
     summary = memory_cards.summarize_card(b"not a zip")
     assert summary["file_count"] == 0
@@ -12904,7 +13319,9 @@ def test_summarize_memory_card_handles_unparsable_content():
         ("delete", "/api/streaming/sessions", None),
     ],
 )
-def test_kiosk_mode_cannot_mutate_sessions(client, method, path, body):
+def test_kiosk_mode_cannot_mutate_sessions(
+    client: TestClient, method: str, path: str, body
+) -> None:
     """KIOSK_MODE hands anonymous visitors READ_SCOPES, which must not suffice.
 
     Every kiosk visitor resolves to the same synthetic user (id=-1), so session
@@ -12916,7 +13333,7 @@ def test_kiosk_mode_cannot_mutate_sessions(client, method, path, body):
         assert getattr(client, method)(path, **kwargs).status_code == 403
 
 
-def test_kiosk_mode_can_still_read_config(client):
+def test_kiosk_mode_can_still_read_config(client: TestClient) -> None:
     """The read side of streaming stays open to kiosk visitors."""
     with patch("handler.auth.hybrid_auth.KIOSK_MODE", True), _streaming():
         assert client.get("/api/streaming/config").status_code == 200
@@ -12925,7 +13342,7 @@ def test_kiosk_mode_can_still_read_config(client):
 # ── RetroArch core on activate ──────────────────────────────────────────────
 
 
-def _ra_claim(client, token, rom: Rom, value, reply: dict[str, Any]):
+def _ra_claim(client: TestClient, token, rom: Rom, value, reply: dict[str, Any]):
     """Claim `rom` on a webstation container serving its platform as `value`,
     with the broker transport answering `reply`. Returns the activate body,
     what the launch pushed, and the exit_session mock. Stubs the transport
@@ -12955,15 +13372,17 @@ _BSNES_REPLY: dict[str, Any] = {
 }
 
 
-def test_the_activate_body_carries_a_configured_core(client, access_token, rom: Rom):
+def test_the_activate_body_carries_a_configured_core(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     body, _, _ = _ra_claim(client, access_token, rom, "retroarch:bsnes", _BSNES_REPLY)
     assert body["rom"]["core"] == "bsnes"
     assert "experimental_cores" not in body["rom"]
 
 
 def test_status_warns_a_tab_that_missed_launch_ready_of_its_core(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     platforms = {rom.platform_slug: "retroarch:bsnes"}
     with _streaming(_webstation(platforms=platforms)):
         with (
@@ -12984,13 +13403,17 @@ def test_status_warns_a_tab_that_missed_launch_ready_of_its_core(
     assert r.json()["core_tier"] == "untested"
 
 
-def test_the_activate_body_carries_the_opt_in(client, access_token, rom: Rom):
+def test_the_activate_body_carries_the_opt_in(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     value = {"emulator": "retroarch", "core": "bsnes", "experimental_cores": True}
     body, _, _ = _ra_claim(client, access_token, rom, value, _BSNES_REPLY)
     assert body["rom"]["experimental_cores"] is True
 
 
-def test_no_core_leaves_the_activate_body_unchanged(client, access_token, rom: Rom):
+def test_no_core_leaves_the_activate_body_unchanged(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """An opt-in alone means nothing without a core, so it stays home too."""
     body, _, exit_session = _ra_claim(
         client,
@@ -13005,8 +13428,8 @@ def test_no_core_leaves_the_activate_body_unchanged(client, access_token, rom: R
 
 
 def test_an_older_broker_that_drops_the_core_is_exited_asking_for_no_save(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Pydantic drops the unknown field and the broker boots
     its default, which would file this session's saves under the wrong core."""
     _, sent, exit_session = _ra_claim(
@@ -13021,7 +13444,7 @@ def test_an_older_broker_that_drops_the_core_is_exited_asking_for_no_save(
     assert _launch_ready(sent) == {}
 
 
-def test_a_wrong_core_is_exited_again_when_the_first_exit_fails():
+def test_a_wrong_core_is_exited_again_when_the_first_exit_fails() -> None:
     """The broker refuses every activate while that game runs, so one lost exit
     would wedge the container once the claim is released."""
     with (
@@ -13043,8 +13466,8 @@ def test_a_wrong_core_is_exited_again_when_the_first_exit_fails():
 
 
 def test_a_broker_that_drops_the_core_logs_no_traceback(
-    client, access_token, rom: Rom, caplog
-):
+    client: TestClient, access_token: str, rom: Rom, caplog: pytest.LogCaptureFixture
+) -> None:
     """The 502 is a config message for the operator, not a crash."""
     _warnings_of(
         caplog,
@@ -13057,7 +13480,9 @@ def test_a_broker_that_drops_the_core_logs_no_traceback(
     assert all(r.exc_info is None for r in failed)
 
 
-def test_a_broker_that_echoes_the_core_launches(client, access_token, rom: Rom):
+def test_a_broker_that_echoes_the_core_launches(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     _, sent, exit_session = _ra_claim(
         client, access_token, rom, "retroarch:bsnes", _BSNES_REPLY
     )
@@ -13065,13 +13490,17 @@ def test_a_broker_that_echoes_the_core_launches(client, access_token, rom: Rom):
     assert _launch_ready(sent) != {}
 
 
-def test_launch_ready_names_the_core_and_its_tier(client, access_token, rom: Rom):
+def test_launch_ready_names_the_core_and_its_tier(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     _, sent, _ = _ra_claim(client, access_token, rom, "retroarch:bsnes", _BSNES_REPLY)
     ready = _launch_ready(sent)
     assert (ready["core"], ready["core_tier"]) == ("bsnes", "untested")
 
 
-def test_launch_ready_has_no_tier_without_a_core(client, access_token, rom: Rom):
+def test_launch_ready_has_no_tier_without_a_core(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A new broker reports the default's tier on every RetroArch launch; with
     no core configured there is nothing to warn about."""
     reply = {"url": "/room/x", "core": "snes9x", "core_tier": "default"}
@@ -13081,8 +13510,8 @@ def test_launch_ready_has_no_tier_without_a_core(client, access_token, rom: Rom)
 
 
 def test_a_malformed_core_tier_still_reaches_launch_ready(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The session is already running, so a bad tier must not cost the player
     the room URL."""
     reply = {**_BSNES_REPLY, "core_tier": 3}
@@ -13091,7 +13520,9 @@ def test_a_malformed_core_tier_still_reaches_launch_ready(
     assert (ready["core"], ready["core_tier"]) == ("bsnes", None)
 
 
-def test_a_desktop_on_a_container_with_a_core_boots_no_core(client, access_token):
+def test_a_desktop_on_a_container_with_a_core_boots_no_core(
+    client: TestClient, access_token: str
+) -> None:
     """The desktop runs on the container's first platform record, whose core
     it never boots, so the broker's missing echo is not a skew."""
     container = _webstation(platforms={"snes": "retroarch:bsnes"})
@@ -13118,13 +13549,15 @@ def test_a_desktop_on_a_container_with_a_core_boots_no_core(client, access_token
 # ── multiplayer flag ─────────────────────────────────────────────────────────
 
 
-def _ws_for(rom: Rom):
+def _ws_for(rom: Rom) -> dict[str, Any]:
     """A webstation container serving this rom's platform, since only the
     webstation broker mints viewer seats."""
     return _webstation(platforms={rom.platform_slug: "pcsx2"})
 
 
-def _claim_multiplayer(client, token, rom_id, multiplayer=True):
+def _claim_multiplayer(
+    client: TestClient, token, rom_id, multiplayer=True
+) -> httpx2.Response:
     """Claim with multiplayer requested and whichever broker the container
     speaks stubbed out."""
     with (
@@ -13138,7 +13571,9 @@ def _claim_multiplayer(client, token, rom_id, multiplayer=True):
         )
 
 
-def test_a_multiplayer_claim_is_recorded_on_the_session(client, access_token, rom: Rom):
+def test_a_multiplayer_claim_is_recorded_on_the_session(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     container = _ws_for(rom)
     with _streaming(container):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13147,7 +13582,9 @@ def test_a_multiplayer_claim_is_recorded_on_the_session(client, access_token, ro
     assert json.loads(raw)["multiplayer"] is True
 
 
-def test_the_activate_body_carries_the_multiplayer_flag(client, access_token, rom: Rom):
+def test_the_activate_body_carries_the_multiplayer_flag(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The broker gates its comms surface on this field, so stub the transport
     rather than the activate helper: the body itself is what matters."""
     with _streaming(_ws_for(rom)):
@@ -13163,7 +13600,7 @@ def test_the_activate_body_carries_the_multiplayer_flag(client, access_token, ro
     assert request.call_args.kwargs["body"]["multiplayer"] is True
 
 
-def _activate_body(client, token, rom: Rom) -> dict[str, Any]:
+def _activate_body(client: TestClient, token, rom: Rom) -> dict[str, Any]:
     """Claim through the webstation protocol and return the activate body."""
     with _streaming(_ws_for(rom)):
         with patch(
@@ -13177,7 +13614,9 @@ def _activate_body(client, token, rom: Rom) -> dict[str, Any]:
     return cast(dict[str, Any], request.call_args.kwargs["body"])
 
 
-def test_the_activate_body_carries_the_rom_language(client, access_token, rom: Rom):
+def test_the_activate_body_carries_the_rom_language(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """ScummVM registers one target per language detected in a game folder and
     the target is what boots, so a multilingual game needs this to start in the
     language the ROM is recorded as."""
@@ -13186,7 +13625,9 @@ def test_the_activate_body_carries_the_rom_language(client, access_token, rom: R
     assert _activate_body(client, access_token, rom)["rom"]["language"] == "fr"
 
 
-def test_the_rom_language_is_reduced_to_an_iso_code(client, access_token, rom: Rom):
+def test_the_rom_language_is_reduced_to_an_iso_code(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Filename parsing stores names ("French"), metadata providers store
     shortcodes ("fr"); brokers only ever see the ISO-639-1 code."""
     db_rom_handler.update_rom(rom.id, {"languages": ["fr"]})
@@ -13194,7 +13635,9 @@ def test_the_rom_language_is_reduced_to_an_iso_code(client, access_token, rom: R
     assert _activate_body(client, access_token, rom)["rom"]["language"] == "fr"
 
 
-def test_a_provider_only_language_is_reduced_too(client, access_token, rom: Rom):
+def test_a_provider_only_language_is_reduced_too(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """The languages only a provider reports ("Czech") have no filename
     shortcode, so the broker would otherwise get nothing for them."""
     db_rom_handler.update_rom(rom.id, {"languages": ["Czech"]})
@@ -13202,7 +13645,9 @@ def test_a_provider_only_language_is_reduced_too(client, access_token, rom: Rom)
     assert _activate_body(client, access_token, rom)["rom"]["language"] == "cs"
 
 
-def test_an_unknown_rom_language_is_sent_as_none(client, access_token, rom: Rom):
+def test_an_unknown_rom_language_is_sent_as_none(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """A value RomM cannot reduce leaves the broker on its own default rather
     than failing the launch."""
     db_rom_handler.update_rom(rom.id, {"languages": ["Klingon"]})
@@ -13210,13 +13655,15 @@ def test_an_unknown_rom_language_is_sent_as_none(client, access_token, rom: Rom)
     assert _activate_body(client, access_token, rom)["rom"]["language"] is None
 
 
-def test_a_rom_without_a_language_sends_none(client, access_token, rom: Rom):
+def test_a_rom_without_a_language_sends_none(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     assert _activate_body(client, access_token, rom)["rom"]["language"] is None
 
 
 def test_the_activate_body_carries_the_users_interface_language(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """RomM rarely knows a game's own language, and a multilingual folder is
     exactly where it usually does not, so the player's locale travels with it
     as the broker's fallback."""
@@ -13226,8 +13673,8 @@ def test_the_activate_body_carries_the_users_interface_language(
 
 
 def test_the_interface_language_keeps_its_region(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """Brazilian and European Portuguese are different games to an emulator
     that ships both, so the region travels and the broker decides what to make
     of it."""
@@ -13236,15 +13683,17 @@ def test_the_interface_language_keeps_its_region(
     assert _activate_body(client, access_token, rom)["gui_language"] == "pt-br"
 
 
-def test_the_interface_language_is_left_out_when_unset(client, access_token, rom: Rom):
+def test_the_interface_language_is_left_out_when_unset(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """No locale means the broker keeps whatever the container is configured
     with, rather than being handed an empty one to pin."""
     assert "gui_language" not in _activate_body(client, access_token, rom)
 
 
 def test_the_interface_language_sits_beside_the_rom_not_inside_it(
-    client, access_token, admin_user: User, rom: Rom
-):
+    client: TestClient, access_token: str, admin_user: User, rom: Rom
+) -> None:
     """It describes the player, so a launch with no rom still carries it."""
     db_user_handler.update_user(admin_user.id, {"ui_settings": {"locale": "fr_FR"}})
     body = _activate_body(client, access_token, rom)
@@ -13253,8 +13702,8 @@ def test_the_interface_language_sits_beside_the_rom_not_inside_it(
 
 
 def test_a_claim_on_a_container_that_cannot_seat_a_joiner_stays_solo(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Only the webstation broker mints viewer seats, so the switch must not
     open a session every Join would 409 on."""
     container = {"host": "http://192.168.1.10:3000", "platform": rom.platform_slug}
@@ -13265,7 +13714,9 @@ def test_a_claim_on_a_container_that_cannot_seat_a_joiner_stays_solo(
     assert json.loads(raw)["multiplayer"] is False
 
 
-def test_a_claim_is_solo_unless_asked_otherwise(client, access_token, rom: Rom):
+def test_a_claim_is_solo_unless_asked_otherwise(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     container = {"host": "http://192.168.1.10:3000", "platform": rom.platform_slug}
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
@@ -13277,7 +13728,7 @@ def test_a_claim_is_solo_unless_asked_otherwise(client, access_token, rom: Rom):
 # ── joinable sessions ────────────────────────────────────────────────────────
 
 
-def _joinable(client, token, rom_id=None):
+def _joinable(client: TestClient, token, rom_id=None) -> httpx2.Response:
     params = {} if rom_id is None else {"rom_id": rom_id}
     return client.get(
         "/api/streaming/sessions/joinable", params=params, headers=bearer(token)
@@ -13285,8 +13736,8 @@ def _joinable(client, token, rom_id=None):
 
 
 def test_joinable_lists_someone_elses_multiplayer_session(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     container = _ws_for(rom)
     with _streaming(container):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13296,8 +13747,12 @@ def test_joinable_lists_someone_elses_multiplayer_session(
 
 
 def test_joinable_lists_sessions_for_different_roms(
-    client, access_token, viewer_access_token, admin_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    admin_user: User,
+    rom: Rom,
+) -> None:
     """A second session's rom_id must not be filtered against the first's."""
     other_platform = make_platform("other_platform_slug", name="other_platform")
     other_rom = make_rom(other_platform, "other_rom")
@@ -13318,8 +13773,8 @@ def test_joinable_lists_sessions_for_different_roms(
 
 
 def test_joinable_keeps_the_containers_own_label(
-    client, access_token, viewer_access_token
-):
+    client: TestClient, access_token: str, viewer_access_token: str
+) -> None:
     """`_platform_row` computes a per-platform emulator label for /config,
     but the listing wants the container's own configured identity, the same
     as GET /sessions already does."""
@@ -13332,8 +13787,8 @@ def test_joinable_keeps_the_containers_own_label(
 
 
 def test_joinable_carries_the_rom_cover_and_platform(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The home page draws a tile per session straight from this listing."""
     container = _ws_for(rom)
     with _streaming(container):
@@ -13349,8 +13804,8 @@ def test_joinable_carries_the_rom_cover_and_platform(
 
 
 def test_joinable_hides_a_solo_session(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     container = {"host": "http://192.168.1.10:3000", "platform": rom.platform_slug}
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
@@ -13360,8 +13815,8 @@ def test_joinable_hides_a_solo_session(
 
 
 def test_joinable_skips_the_rom_lookup_for_a_session_nobody_may_join(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Home polls this listing, and most live sessions are solo."""
     container = {"host": "http://192.168.1.10:3000", "platform": rom.platform_slug}
     with _streaming(container):
@@ -13373,8 +13828,8 @@ def test_joinable_skips_the_rom_lookup_for_a_session_nobody_may_join(
 
 
 def test_joinable_hides_a_session_nobody_could_join(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """A container with no join route never reaches the listing, so no Join
     button is offered for a session that cannot seat anyone."""
     with _streaming(
@@ -13386,7 +13841,9 @@ def test_joinable_hides_a_session_nobody_could_join(
     assert body["sessions"] == []
 
 
-def test_joinable_hides_your_own_session(client, access_token, rom: Rom):
+def test_joinable_hides_your_own_session(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Nobody needs a Join button for the game they are already hosting."""
     container = _ws_for(rom)
     with _streaming(container):
@@ -13396,7 +13853,9 @@ def test_joinable_hides_your_own_session(client, access_token, rom: Rom):
     assert body["sessions"] == []
 
 
-def test_joinable_filters_by_rom(client, access_token, viewer_access_token, rom: Rom):
+def test_joinable_filters_by_rom(
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     container = _ws_for(rom)
     with _streaming(container):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13405,13 +13864,17 @@ def test_joinable_filters_by_rom(client, access_token, viewer_access_token, rom:
     assert body["sessions"] == []
 
 
-def test_joinable_requires_auth(client):
+def test_joinable_requires_auth(client: TestClient) -> None:
     assert client.get("/api/streaming/sessions/joinable").status_code == 401
 
 
 def test_joinable_hides_a_session_whose_rom_is_hidden(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """The listing leaks rom_name and host_username, so a ROM the caller
     cannot see must not appear in it."""
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -13424,8 +13887,13 @@ def test_joinable_hides_a_session_whose_rom_is_hidden(
 
 
 def test_joinable_hides_a_session_on_a_hidden_platform(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom, platform
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    platform: Platform,
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     container = _ws_for(rom)
     with _streaming(container):
@@ -13438,7 +13906,9 @@ def test_joinable_hides_a_session_on_a_hidden_platform(
 # ── joining a session ─────────────────────────────────────────────────────────
 
 
-def _join(client, token, platform, container=None):
+def _join(
+    client: TestClient, token, platform: Platform, container=None
+) -> httpx2.Response:
     params = {} if container is None else {"container": container}
     return client.post(
         f"/api/streaming/sessions/{platform}/join",
@@ -13448,8 +13918,8 @@ def _join(client, token, platform, container=None):
 
 
 def test_joining_a_multiplayer_session_returns_its_room_url(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
         with patch(
@@ -13463,8 +13933,8 @@ def test_joining_a_multiplayer_session_returns_its_room_url(
 
 
 def test_joining_ignores_a_room_url_that_leaves_the_container(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Same guard as a claim: a joiner's iframe stays on the configured host."""
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13478,8 +13948,12 @@ def test_joining_ignores_a_room_url_that_leaves_the_container(
 
 
 def test_joining_a_hidden_rom_is_404_masked(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """Joining streams the host's ROM, so it needs the same visibility policy
     the claim route enforces; masked as the not-found so nothing leaks."""
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -13493,8 +13967,13 @@ def test_joining_a_hidden_rom_is_404_masked(
 
 
 def test_joining_a_rom_on_a_hidden_platform_is_404_masked(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom, platform
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    platform: Platform,
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13505,7 +13984,7 @@ def test_joining_a_rom_on_a_hidden_platform_is_404_masked(
     join_broker.assert_not_called()
 
 
-def _ws_pool_member(rom: Rom, index: int, **overrides) -> dict[str, Any]:
+def _ws_pool_member(rom: Rom, index: int, **overrides: Any) -> dict[str, Any]:
     """One member of a pool of webstation containers, the broker a joiner needs,
     on a distinct host so the room URL says which member answered."""
     return cast(
@@ -13526,14 +14005,14 @@ def _joined_room(url: str = "/webstation/?token=abc"):
 
 
 def test_joining_walks_past_a_session_whose_rom_is_hidden(
-    client,
-    access_token,
-    editor_access_token,
-    viewer_access_token,
+    client: TestClient,
+    access_token: str,
+    editor_access_token: str,
+    viewer_access_token: str,
     viewer_user: User,
     rom: Rom,
     second_rom: Rom,
-):
+) -> None:
     """A hidden ROM earlier in the pool is not the caller's answer, so it must
     not mask the joinable session behind it."""
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -13548,8 +14027,12 @@ def test_joining_walks_past_a_session_whose_rom_is_hidden(
 
 
 def test_joining_walks_past_the_callers_own_session(
-    client, access_token, viewer_access_token, rom: Rom, second_rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    rom: Rom,
+    second_rom: Rom,
+) -> None:
     """Joining is for somebody else's game: the caller's own session is the one
     they already hold, and the listing leaves it out for the same reason."""
     with _streaming(_ws_pool_member(rom, 0), _ws_pool_member(rom, 1)):
@@ -13563,13 +14046,13 @@ def test_joining_walks_past_the_callers_own_session(
 
 
 def test_joining_walks_past_a_session_on_another_platform(
-    client,
-    access_token,
-    editor_access_token,
-    viewer_access_token,
+    client: TestClient,
+    access_token: str,
+    editor_access_token: str,
+    viewer_access_token: str,
     rom: Rom,
     second_rom: Rom,
-):
+) -> None:
     """A container serves several platforms and holds one session, so a member
     busy with another platform is not this platform's session to join."""
     member = _ws_pool_member(
@@ -13592,8 +14075,8 @@ def test_joining_walks_past_a_session_on_another_platform(
 
 
 def test_joining_a_named_container_busy_with_another_platform_is_a_404(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Naming the container skips the walk, not its platform check: the game there
     now may be another platform's, never the one the caller asked to join."""
     member = _ws_pool_member(
@@ -13619,8 +14102,8 @@ def test_joining_a_named_container_busy_with_another_platform_is_a_404(
 
 
 def test_joining_a_solo_session_finds_nothing_to_join(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The scan skips solo sessions outright, so there is nothing to refuse."""
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id, multiplayer=False)
@@ -13630,8 +14113,8 @@ def test_joining_a_solo_session_finds_nothing_to_join(
 
 
 def test_joining_a_named_solo_container_is_refused(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Naming the container skips the scan, so the refusal is explicit."""
     container = _ws_for(rom)
     with _streaming(container):
@@ -13644,8 +14127,8 @@ def test_joining_a_named_solo_container_is_refused(
 
 
 def test_joining_when_nothing_is_running_is_a_404(
-    client, viewer_access_token, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_ws_for(rom)):
         response = _join(client, viewer_access_token, rom.platform_slug)
 
@@ -13653,8 +14136,8 @@ def test_joining_when_nothing_is_running_is_a_404(
 
 
 def test_a_joiner_cannot_drive_the_session(
-    client, access_token, viewer_access_token, rom: Rom
-):
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """Joining hands out a room URL, never control of the container."""
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13670,7 +14153,9 @@ def test_a_joiner_cannot_drive_the_session(
     assert response.status_code == 403
 
 
-def test_a_refused_mint_is_a_502(client, access_token, viewer_access_token, rom: Rom):
+def test_a_refused_mint_is_a_502(
+    client: TestClient, access_token: str, viewer_access_token: str, rom: Rom
+) -> None:
     """The broker answering with no URL must not read as a successful join."""
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -13680,7 +14165,7 @@ def test_a_refused_mint_is_a_502(client, access_token, viewer_access_token, rom:
     assert response.status_code == 502
 
 
-def test_joining_requires_auth(client, rom: Rom):
+def test_joining_requires_auth(client: TestClient, rom: Rom) -> None:
     with _streaming(_ws_for(rom)):
         r = client.post(f"/api/streaming/sessions/{rom.platform_slug}/join")
     assert r.status_code == 401
@@ -13695,7 +14180,7 @@ def _expand(entry: dict[str, Any]) -> list[ResolvedContainer]:
         return list(resolve_containers())
 
 
-def test_expand_platform_block_overrides_container_defaults():
+def test_expand_platform_block_overrides_container_defaults() -> None:
     """A platform block is the per-platform default, the container is the
     fallback, so one webstation can label each emulator for itself."""
     expanded = _expand(
@@ -13730,7 +14215,7 @@ def test_expand_platform_block_overrides_container_defaults():
     assert by_platform["snes"].memory_card_sync is False
 
 
-def test_expand_platform_block_without_an_emulator_is_skipped():
+def test_expand_platform_block_without_an_emulator_is_skipped() -> None:
     """The emulator names the state and card namespace, so a block that omits
     it is dropped rather than guessed, and its siblings still expand."""
     expanded = _expand(
@@ -13743,7 +14228,7 @@ def test_expand_platform_block_without_an_emulator_is_skipped():
     assert [row.platform for row in expanded] == ["snes"]
 
 
-def test_expand_platform_block_ignores_an_unknown_option():
+def test_expand_platform_block_ignores_an_unknown_option() -> None:
     expanded = _expand(
         {
             "host": "http://box:3010",
@@ -13754,7 +14239,7 @@ def test_expand_platform_block_ignores_an_unknown_option():
     assert [row.platform for row in expanded] == ["ps2"]
 
 
-def test_expand_platform_value_that_is_neither_name_nor_block_is_skipped():
+def test_expand_platform_value_that_is_neither_name_nor_block_is_skipped() -> None:
     expanded = _expand(
         {"host": "http://box:3010", "platforms": {"ps2": 42, "snes": "retroarch"}}
     )
@@ -13771,7 +14256,7 @@ def _broker_host_of(entry: dict[str, Any]) -> str | None:
     )
 
 
-def test_webstation_broker_host_defaults_to_the_stream_host():
+def test_webstation_broker_host_defaults_to_the_stream_host() -> None:
     """Selkies and the broker share one port on the webstation container, and
     the subfolder is added later, so the stream host is the broker host."""
     assert (
@@ -13780,11 +14265,11 @@ def test_webstation_broker_host_defaults_to_the_stream_host():
     )
 
 
-def test_legacy_broker_host_still_defaults_to_port_8000():
+def test_legacy_broker_host_still_defaults_to_port_8000() -> None:
     assert _broker_host_of({"host": "http://box:3001"}) == "http://box:8000"
 
 
-def test_an_explicit_broker_host_wins_on_either_protocol():
+def test_an_explicit_broker_host_wins_on_either_protocol() -> None:
     for protocol in ("webstation", "broker"):
         assert (
             _broker_host_of(
@@ -13798,7 +14283,7 @@ def test_an_explicit_broker_host_wins_on_either_protocol():
         )
 
 
-def test_a_proxied_webstation_host_derives_nothing():
+def test_a_proxied_webstation_host_derives_nothing() -> None:
     """A bare path carries no address RomM can dial, so `broker_host` stays
     required there."""
     assert _broker_host_of({"host": "/streaming", "protocol": "webstation"}) is None
@@ -13807,13 +14292,15 @@ def test_a_proxied_webstation_host_derives_nothing():
 # ── /sessions/{platform}/swap-disc ──────────────────────────────────────────
 
 
-def _tray_container(rom: Rom, **overrides):
+def _tray_container(rom: Rom, **overrides: Any) -> dict[str, Any]:
     """Only the webstation broker has a tray route, so every swap that is meant
     to reach the broker starts from one of these."""
     return {**_container_for(rom), "protocol": "webstation", **overrides}
 
 
-def test_swap_disc_calls_the_broker_and_records_the_disc(client, access_token):
+def test_swap_disc_calls_the_broker_and_records_the_disc(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _tray_container(rom)
@@ -13836,7 +14323,9 @@ def test_swap_disc_calls_the_broker_and_records_the_disc(client, access_token):
     assert json.loads(raw)["disc_file_id"] == disc.id
 
 
-def test_swap_disc_reports_a_broker_failure(client, access_token):
+def test_swap_disc_reports_a_broker_failure(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _tray_container(rom)
@@ -13853,7 +14342,9 @@ def test_swap_disc_reports_a_broker_failure(client, access_token):
     assert "disc_file_id" not in json.loads(raw)
 
 
-def test_swap_disc_refuses_a_file_from_another_rom(client, access_token, rom):
+def test_swap_disc_refuses_a_file_from_another_rom(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     streamed = _rom_on("dc")
     stranger = _add_rom_file(rom, "Other.chd")
     with _streaming(_tray_container(streamed)):
@@ -13866,7 +14357,9 @@ def test_swap_disc_refuses_a_file_from_another_rom(client, access_token, rom):
     assert r.status_code == 404
 
 
-def test_swap_disc_refuses_the_m3u_playlist(client, access_token):
+def test_swap_disc_refuses_the_m3u_playlist(
+    client: TestClient, access_token: str
+) -> None:
     """The .m3u is the playlist, not a disc; mounting it would hand the broker
     a path the emulator's tray cannot take."""
     rom = _rom_on("dc")
@@ -13884,7 +14377,9 @@ def test_swap_disc_refuses_the_m3u_playlist(client, access_token):
     swap.assert_not_called()
 
 
-def test_swap_disc_refuses_a_raw_track_when_cues_are_present(client, access_token):
+def test_swap_disc_refuses_a_raw_track_when_cues_are_present(
+    client: TestClient, access_token: str
+) -> None:
     """With .cue sheets present the raw .bin tracks they reference are not
     swap targets, matching the download endpoint's playlist filtering."""
     rom = _rom_on("dc")
@@ -13903,8 +14398,8 @@ def test_swap_disc_refuses_a_raw_track_when_cues_are_present(client, access_toke
 
 
 def test_swap_disc_by_other_user_is_forbidden(
-    client, access_token, viewer_access_token
-):
+    client: TestClient, access_token: str, viewer_access_token: str
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     with _streaming(_container_for(rom)):
@@ -13917,7 +14412,7 @@ def test_swap_disc_by_other_user_is_forbidden(
     assert r.status_code == 403
 
 
-def test_swap_disc_needs_a_session(client, access_token):
+def test_swap_disc_needs_a_session(client: TestClient, access_token: str) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     with _streaming(_container_for(rom)):
@@ -13929,7 +14424,9 @@ def test_swap_disc_needs_a_session(client, access_token):
     assert r.status_code == 404
 
 
-def test_swap_disc_rejects_a_platform_with_no_tray(client, access_token):
+def test_swap_disc_rejects_a_platform_with_no_tray(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("ps2")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     with _streaming(_tray_container(rom)):
@@ -13942,7 +14439,9 @@ def test_swap_disc_rejects_a_platform_with_no_tray(client, access_token):
     assert r.status_code == 400
 
 
-def test_swap_disc_rejects_a_container_with_no_tray_route(client, access_token):
+def test_swap_disc_rejects_a_container_with_no_tray_route(
+    client: TestClient, access_token: str
+) -> None:
     """The platform swaps discs but this broker has no tray route, and /config
     told the frontend as much, so the refusal comes from RomM and not as a 502
     from a broker asked for a route it does not serve."""
@@ -13960,7 +14459,9 @@ def test_swap_disc_rejects_a_container_with_no_tray_route(client, access_token):
     swap.assert_not_called()
 
 
-def test_a_state_captured_after_a_swap_records_the_disc(client, access_token):
+def test_a_state_captured_after_a_swap_records_the_disc(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     # "dc" is in no capability table, so without an explicit emulator the
@@ -13989,7 +14490,7 @@ def test_a_state_captured_after_a_swap_records_the_disc(client, access_token):
     assert pull.call_args.kwargs["disc_file_id"] == disc.id
 
 
-def _retroarch_resume(client, token, rom, state_id):
+def _retroarch_resume(client: TestClient, token, rom: Rom, state_id):
     """Claim with a resume state on a retroarch container, launch mocked.
     Returns (response, restore mock)."""
     container = {**_container_for(rom), "emulator": "retroarch"}
@@ -14007,7 +14508,9 @@ def _retroarch_resume(client, token, rom, state_id):
     return r, restore
 
 
-def test_resuming_a_state_puts_its_disc_back(client, access_token, admin_user: User):
+def test_resuming_a_state_puts_its_disc_back(
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     state = _add_state(rom, admin_user, "Game.state", "retroarch")
@@ -14020,8 +14523,8 @@ def test_resuming_a_state_puts_its_disc_back(client, access_token, admin_user: U
 
 
 def test_resuming_a_state_with_no_disc_swaps_nothing(
-    client, access_token, admin_user: User
-):
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     rom = _rom_on("dc")
     state = _add_state(rom, admin_user, "Game.state", "retroarch")
 
@@ -14034,7 +14537,7 @@ def test_resuming_a_state_with_no_disc_swaps_nothing(
 # ── claim: starting disc ────────────────────────────────────────────────────
 
 
-def _claim_disc(client, token, rom_id, disc_file_id):
+def _claim_disc(client: TestClient, token, rom_id, disc_file_id) -> httpx2.Response:
     return client.post(
         "/api/streaming/sessions",
         json={"rom_id": rom_id, "disc_file_id": disc_file_id},
@@ -14042,7 +14545,9 @@ def _claim_disc(client, token, rom_id, disc_file_id):
     )
 
 
-def test_claim_starts_on_the_picked_disc_through_the_tray(client, access_token):
+def test_claim_starts_on_the_picked_disc_through_the_tray(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("dc")
     _add_rom_file(rom, "Game.m3u")
     _add_rom_file(rom, "Game (Disc 1).chd")
@@ -14059,7 +14564,9 @@ def test_claim_starts_on_the_picked_disc_through_the_tray(client, access_token):
     assert kwargs["rom_path"] == f"{LIBRARY_BASE_PATH}/{rom.full_path}"
 
 
-def test_claim_boots_the_picked_disc_where_no_tray_can_reach_it(client, access_token):
+def test_claim_boots_the_picked_disc_where_no_tray_can_reach_it(
+    client: TestClient, access_token: str
+) -> None:
     rom = _rom_on("dc")
     _add_rom_file(rom, "Game.m3u")
     _add_rom_file(rom, "Game (Disc 1).chd")
@@ -14076,7 +14583,9 @@ def test_claim_boots_the_picked_disc_where_no_tray_can_reach_it(client, access_t
     assert kwargs["rom_path"] == f"{LIBRARY_BASE_PATH}/{disc.full_path}"
 
 
-def test_claim_boots_the_picked_disc_of_a_set_without_a_playlist(client, access_token):
+def test_claim_boots_the_picked_disc_of_a_set_without_a_playlist(
+    client: TestClient, access_token: str
+) -> None:
     """The tray steps through a loaded playlist, which a set with no .m3u never
     gives the emulator."""
     rom = _rom_on("dc")
@@ -14094,7 +14603,9 @@ def test_claim_boots_the_picked_disc_of_a_set_without_a_playlist(client, access_
     assert kwargs["rom_path"] == f"{LIBRARY_BASE_PATH}/{disc.full_path}"
 
 
-def test_claim_boots_a_translated_disc_on_its_own(client, access_token):
+def test_claim_boots_a_translated_disc_on_its_own(
+    client: TestClient, access_token: str
+) -> None:
     """The base game's playlist does not list a translation, so no tray reaches it."""
     rom = _rom_on("dc")
     _add_rom_file(rom, "Game.m3u")
@@ -14122,8 +14633,8 @@ def test_claim_boots_a_translated_disc_on_its_own(client, access_token):
 
 @pytest.mark.parametrize("own_file", [True, False])
 def test_claim_refuses_a_disc_that_is_not_one_of_the_roms(
-    client, access_token, rom: Rom, own_file: bool
-):
+    client: TestClient, access_token: str, rom: Rom, own_file: bool
+) -> None:
     streamed = _rom_on("dc")
     playlist = _add_rom_file(streamed, "Game.m3u")
     _add_rom_file(streamed, "Game (Disc 1).chd")
@@ -14212,14 +14723,14 @@ def _run_launch_restoring(
     return restore
 
 
-def test_run_launch_swaps_to_the_picked_disc(admin_user: User):
+def test_run_launch_swaps_to_the_picked_disc(admin_user: User) -> None:
     rom = _rom_on("dc")
     restore = _run_launch_restoring(rom, admin_user, start_disc_id=42)
     restore.assert_called_once()
     assert restore.call_args.kwargs["file_id"] == 42
 
 
-def test_run_launch_resumes_on_the_states_disc_over_the_pick(admin_user: User):
+def test_run_launch_resumes_on_the_states_disc_over_the_pick(admin_user: User) -> None:
     """A state only loads on the disc it was captured on."""
     rom = _rom_on("dc")
     restore = _run_launch_restoring(
@@ -14229,15 +14740,15 @@ def test_run_launch_resumes_on_the_states_disc_over_the_pick(admin_user: User):
     assert restore.call_args.kwargs["file_id"] == 43
 
 
-def test_run_launch_leaves_the_first_disc_without_a_pick(admin_user: User):
+def test_run_launch_leaves_the_first_disc_without_a_pick(admin_user: User) -> None:
     rom = _rom_on("dc")
     restore = _run_launch_restoring(rom, admin_user, start_disc_id=None)
     restore.assert_not_called()
 
 
 def test_claim_boots_the_resumed_states_disc_where_no_tray_can_reach_it(
-    client, access_token, admin_user: User
-):
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     """No swap can follow a direct boot, so the state's disc wins up front."""
     rom = _rom_on("dc")
     _add_rom_file(rom, "Game.m3u")
@@ -14264,7 +14775,7 @@ def test_claim_boots_the_resumed_states_disc_where_no_tray_can_reach_it(
 
 def test_run_launch_records_a_directly_booted_disc_without_a_swap(
     admin_user: User,
-):
+) -> None:
     rom = _rom_on("dc")
     set_disc = AsyncMock()
     restore = _run_launch_restoring(
@@ -14299,7 +14810,7 @@ def _session_for(container: dict[str, Any], rom: Rom, user: User) -> str:
     return session_key
 
 
-def test_restore_session_disc_swaps_and_records_the_disc(admin_user: User):
+def test_restore_session_disc_swaps_and_records_the_disc(admin_user: User) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _container_for(rom)
@@ -14318,7 +14829,7 @@ def test_restore_session_disc_swaps_and_records_the_disc(admin_user: User):
 
 def test_restore_session_disc_refuses_a_file_from_another_rom(
     admin_user: User, rom: Rom
-):
+) -> None:
     streamed = _rom_on("dc")
     stranger = _add_rom_file(rom, "Other.chd")
     container = _container_for(streamed)
@@ -14335,7 +14846,9 @@ def test_restore_session_disc_refuses_a_file_from_another_rom(
     assert "disc_file_id" not in json.loads(raw)
 
 
-def test_restore_session_disc_bails_out_when_the_file_is_gone(admin_user: User, caplog):
+def test_restore_session_disc_bails_out_when_the_file_is_gone(
+    admin_user: User, caplog: pytest.LogCaptureFixture
+) -> None:
     rom = _rom_on("dc")
     container = _container_for(rom)
     session_key = _session_for(container, rom, admin_user)
@@ -14358,7 +14871,9 @@ def test_restore_session_disc_bails_out_when_the_file_is_gone(admin_user: User, 
     assert "not in the library" in caplog.text
 
 
-def test_restore_session_disc_does_not_record_on_broker_failure(admin_user: User):
+def test_restore_session_disc_does_not_record_on_broker_failure(
+    admin_user: User,
+) -> None:
     rom = _rom_on("dc")
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _container_for(rom)
@@ -14376,7 +14891,7 @@ def test_restore_session_disc_does_not_record_on_broker_failure(admin_user: User
 
 async def test_store_save_asset_fits_a_long_multibyte_rom_name(
     admin_user: User, rom: Rom
-):
+) -> None:
     """A ROM name can be far over the 255-byte filename limit once encoded;
     the pulled archive must still be stored rather than dropped."""
     rom.fs_name_no_ext = "ゲーム" * 50
@@ -14417,8 +14932,8 @@ def _override_streaming(
 
 
 def test_get_config_is_disabled_without_streaming_read(
-    client, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User, rom: Rom
+) -> None:
     """A user kept off streaming gets the same answer as a server without it."""
     _override_streaming(viewer_user, PermAction.READ)
     with _streaming(_container_for(rom)):
@@ -14449,8 +14964,8 @@ def guests_group() -> Iterator[int]:
 
 
 def test_get_config_is_disabled_for_a_group_without_streaming(
-    client, rom: Rom, guests_group: int
-):
+    client: TestClient, rom: Rom, guests_group: int
+) -> None:
     """A group an admin creates starts with no streaming grant."""
     guest = db_user_handler.add_user(
         User(username="guest", role=Role.USER, permission_group_id=guests_group)
@@ -14463,8 +14978,8 @@ def test_get_config_is_disabled_for_a_group_without_streaming(
 
 
 def test_get_config_keeps_streaming_for_an_admin_with_no_grants(
-    client, access_token, rom: Rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         response = client.get("/api/streaming/config", headers=bearer(access_token))
     assert response.json()["enabled"] is True
@@ -14472,8 +14987,12 @@ def test_get_config_keeps_streaming_for_an_admin_with_no_grants(
 
 @pytest.mark.parametrize("action", [PermAction.READ, PermAction.WRITE])
 def test_claim_without_streaming_grant_is_forbidden(
-    client, viewer_access_token, viewer_user: User, rom: Rom, action: PermAction
-):
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    action: PermAction,
+) -> None:
     """Starting a session takes a container, so it needs both grants."""
     _override_streaming(viewer_user, action)
     with _streaming(_container_for(rom)):
@@ -14484,8 +15003,8 @@ def test_claim_without_streaming_grant_is_forbidden(
 
 
 def test_an_own_only_streaming_grant_counts(
-    client, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User, rom: Rom
+) -> None:
     """A session the player starts is their own, so "own items only" counts."""
     _override_streaming(
         viewer_user, PermAction.READ, PermAction.WRITE, granted=True, own_only=True
@@ -14500,16 +15019,20 @@ def test_an_own_only_streaming_grant_counts(
 
 
 def test_claim_with_streaming_grant_still_launches(
-    client, viewer_access_token, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, rom: Rom
+) -> None:
     with _streaming(_container_for(rom)):
         r = _claim_ok(client, viewer_access_token, rom.id)
     assert r.status_code == 202
 
 
 def test_joining_without_streaming_read_is_forbidden(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     _override_streaming(viewer_user, PermAction.READ)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -14520,8 +15043,12 @@ def test_joining_without_streaming_read_is_forbidden(
 
 
 def test_joining_needs_only_streaming_read(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """A guest seat runs on the host's container, so it costs no launch."""
     _override_streaming(viewer_user, PermAction.WRITE)
     with _streaming(_ws_for(rom)):
@@ -14534,8 +15061,12 @@ def test_joining_needs_only_streaming_read(
 
 
 def test_an_own_only_streaming_read_cannot_join_someone_elses_session(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     """Another player's session is not the caller's own."""
     _override_streaming(viewer_user, PermAction.READ, granted=True, own_only=True)
     with _streaming(_ws_for(rom)):
@@ -14550,8 +15081,12 @@ def test_an_own_only_streaming_read_cannot_join_someone_elses_session(
 
 
 def test_joinable_is_empty_without_streaming_read(
-    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient,
+    access_token: str,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     _override_streaming(viewer_user, PermAction.READ)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
@@ -14561,8 +15096,8 @@ def test_joinable_is_empty_without_streaming_read(
 
 
 def test_a_revoked_player_can_still_leave_their_session(
-    client, viewer_access_token, viewer_user: User, rom: Rom
-):
+    client: TestClient, viewer_access_token: str, viewer_user: User, rom: Rom
+) -> None:
     """Revoking streaming mid-game must not strand the player's save."""
     with _streaming(_container_for(rom)):
         assert _claim_ok(client, viewer_access_token, rom.id).status_code == 202

@@ -30,7 +30,7 @@ def test_upload_walkthrough_file_success(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/walkthroughs/files",
         headers={
@@ -61,7 +61,7 @@ def test_upload_walkthrough_rejects_unsupported_extension(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/walkthroughs/files",
         headers={**bearer(access_token), "x-upload-filename": "guide.exe"},
@@ -76,7 +76,7 @@ def test_upload_walkthrough_rom_not_found(
     client: TestClient,
     access_token: str,
     walkthrough_fs: Path,
-):
+) -> None:
     response = client.post(
         "/api/roms/999999/walkthroughs/files",
         headers={**bearer(access_token), "x-upload-filename": "guide.txt"},
@@ -93,7 +93,7 @@ def test_delete_walkthrough_file(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
-):
+) -> None:
     (walkthrough_fs / "guide.txt").write_bytes(TXT_BYTES)
     rom_file = db_rom_handler.add_rom_file(
         RomFile(
@@ -118,7 +118,7 @@ def test_delete_walkthrough_rejects_non_walkthrough_file(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
-):
+) -> None:
     game_file = db_rom_handler.get_rom_files_by_category(
         game_folder_rom.id, RomFileCategory.GAME
     )[0]
@@ -139,7 +139,7 @@ def test_add_gamefaqs_walkthrough_success(
     game_folder_rom: Rom,
     walkthrough_fs: Path,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(
         walkthrough_endpoint,
         "fetch_gamefaqs_guide",
@@ -180,7 +180,7 @@ def test_add_gamefaqs_walkthrough_rejects_bad_host(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
-):
+) -> None:
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/walkthroughs/gamefaqs",
         headers=bearer(access_token),

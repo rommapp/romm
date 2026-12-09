@@ -1,6 +1,9 @@
 """`/permissions/me` returns backend-enforced grants in the UI action vocabulary."""
 
+from typing import Any
+
 import pytest
+from fastapi.testclient import TestClient
 
 from handler.database.base_handler import sync_session
 from models.permission import (
@@ -9,6 +12,7 @@ from models.permission import (
     PermEntity,
     UserPermissionOverride,
 )
+from models.user import User
 
 VIEWER_ACTIONS = {
     "rom.view",
@@ -26,15 +30,15 @@ VIEWER_ACTIONS = {
 }
 
 
-def _actions(payload):
+def _actions(payload: dict[str, Any]) -> set[Any]:
     return {g["action"] for g in payload["grants"]}
 
 
-def test_requires_auth(client):
+def test_requires_auth(client: TestClient) -> None:
     assert client.get("/api/permissions/me").status_code == 401
 
 
-def test_admin_is_admin_and_all_actions(client, access_token):
+def test_admin_is_admin_and_all_actions(client: TestClient, access_token: str) -> None:
     resp = client.get(
         "/api/permissions/me", headers={"Authorization": f"Bearer {access_token}"}
     )
@@ -46,7 +50,9 @@ def test_admin_is_admin_and_all_actions(client, access_token):
     assert body["hidden"] == {"platforms": [], "roms": []}
 
 
-def test_viewer_matches_read_only_action_set(client, viewer_access_token):
+def test_viewer_matches_read_only_action_set(
+    client: TestClient, viewer_access_token: str
+) -> None:
     body = client.get(
         "/api/permissions/me",
         headers={"Authorization": f"Bearer {viewer_access_token}"},
@@ -55,7 +61,9 @@ def test_viewer_matches_read_only_action_set(client, viewer_access_token):
     assert _actions(body) == VIEWER_ACTIONS
 
 
-def test_editor_adds_write_actions(client, editor_access_token):
+def test_editor_adds_write_actions(
+    client: TestClient, editor_access_token: str
+) -> None:
     body = client.get(
         "/api/permissions/me",
         headers={"Authorization": f"Bearer {editor_access_token}"},
@@ -78,7 +86,9 @@ def test_editor_adds_write_actions(client, editor_access_token):
     assert not {a for a in actions if a.startswith("user.")}
 
 
-def test_hidden_entities_reported(client, viewer_user, viewer_access_token):
+def test_hidden_entities_reported(
+    client: TestClient, viewer_user: User, viewer_access_token: str
+) -> None:
     with sync_session.begin() as s:
         s.add(
             HiddenEntity(
@@ -97,7 +107,7 @@ def test_hidden_entities_reported(client, viewer_user, viewer_access_token):
     assert body["hidden"]["roms"] == [42]
 
 
-def test_grant_scopes_are_global(client, viewer_access_token):
+def test_grant_scopes_are_global(client: TestClient, viewer_access_token: str) -> None:
     body = client.get(
         "/api/permissions/me",
         headers={"Authorization": f"Bearer {viewer_access_token}"},
@@ -106,8 +116,8 @@ def test_grant_scopes_are_global(client, viewer_access_token):
 
 
 def test_revoking_streaming_write_drops_stream_start(
-    client, viewer_user, viewer_access_token
-):
+    client: TestClient, viewer_user: User, viewer_access_token: str
+) -> None:
     with sync_session.begin() as s:
         s.add(
             UserPermissionOverride(
@@ -129,8 +139,12 @@ def test_revoking_streaming_write_drops_stream_start(
     [(PermAction.READ, "rom.play"), (PermAction.WRITE, "netplay.host")],
 )
 def test_revoking_emulation_drops_its_key(
-    client, viewer_user, viewer_access_token, action, dropped
-):
+    client: TestClient,
+    viewer_user: User,
+    viewer_access_token: str,
+    action: PermAction,
+    dropped: str,
+) -> None:
     with sync_session.begin() as s:
         s.add(
             UserPermissionOverride(

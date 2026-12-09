@@ -1,10 +1,13 @@
 import os
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import socketio
+from pytest_mock import MockerFixture
+from redis.asyncio import Redis
 from tests.redis_stubs import fail_expire, record_pipelines
 
 from handler.database import db_user_handler
@@ -22,7 +25,7 @@ from utils import auth as auth_utils
 from utils import json_module
 
 
-def test_netplay_cannot_join_the_main_servers_rooms():
+def test_netplay_cannot_join_the_main_servers_rooms() -> None:
     # Netplay clients may be anonymous and name their own rooms, so an emit to
     # `user:{id}` or `admin` must not reach a netplay socket that picked that name.
     netplay = netplay_socket_handler.socket_server.manager
@@ -33,7 +36,7 @@ def test_netplay_cannot_join_the_main_servers_rooms():
 @pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
-def test_a_forked_process_gets_its_own_host_ids():
+def test_a_forked_process_gets_its_own_host_ids() -> None:
     # A manager ignores pub/sub messages stamped with its own host ID, so workers
     # forked from a preloaded master must not share one.
     parent_ids = [
@@ -62,7 +65,9 @@ def test_a_forked_process_gets_its_own_host_ids():
 
 
 class TestEmitToUser:
-    async def test_targets_the_users_room_on_the_servers_channel(self, mocker):
+    async def test_targets_the_users_room_on_the_servers_channel(
+        self, mocker: MockerFixture
+    ) -> None:
         manager = MagicMock(emit=AsyncMock())
         make = mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
         handler = SocketHandler(path="/test", channel="test-channel")
@@ -79,7 +84,9 @@ class TestEmitToUser:
             "notifications:read", {"ids": None}, room="user:5"
         )
 
-    async def test_reuses_one_client_on_the_same_loop(self, mocker):
+    async def test_reuses_one_client_on_the_same_loop(
+        self, mocker: MockerFixture
+    ) -> None:
         manager = MagicMock(emit=AsyncMock())
         make = mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
         handler = SocketHandler(path="/test")
@@ -91,7 +98,7 @@ class TestEmitToUser:
         make.assert_called_once()
         assert manager.emit.await_count == 2
 
-    async def test_swallows_a_broker_failure(self, mocker):
+    async def test_swallows_a_broker_failure(self, mocker: MockerFixture) -> None:
         manager = MagicMock(emit=AsyncMock(side_effect=ConnectionError("redis")))
         mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
         handler = SocketHandler(path="/test")
@@ -100,19 +107,21 @@ class TestEmitToUser:
 
 
 @pytest.fixture
-def cache():
+def cache() -> Iterator[Redis]:
     sync_cache.flushall()
     yield async_cache
     sync_cache.flushall()
 
 
 class TestLoginSessionSockets:
-    async def test_binding_records_the_socket_both_ways(self, mocker, cache):
+    async def test_binding_records_the_socket_both_ways(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         socket_session: dict[str, str] = {}
 
         @asynccontextmanager
-        async def session(sid: str):
+        async def session(sid: str) -> AsyncIterator[dict[str, str]]:
             yield socket_session
 
         mocker.patch.object(handler.socket_server, "session", session)
@@ -125,11 +134,13 @@ class TestLoginSessionSockets:
         assert await cache.ttl(key) > 0
         assert socket_session == {LOGIN_SESSION_ID_KEY: "s1"}
 
-    async def test_binding_is_one_transaction(self, mocker, cache):
+    async def test_binding_is_one_transaction(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
 
         @asynccontextmanager
-        async def session(sid: str):
+        async def session(sid: str) -> AsyncIterator[dict[str, Any]]:
             yield {}
 
         mocker.patch.object(handler.socket_server, "session", session)
@@ -140,13 +151,15 @@ class TestLoginSessionSockets:
 
         assert executed == [(True, ["SADD", "EXPIRE", "EXISTS"])]
 
-    async def test_binding_to_a_revoked_session_binds_nothing(self, mocker, cache):
+    async def test_binding_to_a_revoked_session_binds_nothing(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         """A socket that authenticated just before its session was revoked."""
         handler = SocketHandler(path="/test")
         socket_session: dict[str, str] = {}
 
         @asynccontextmanager
-        async def session(sid: str):
+        async def session(sid: str) -> AsyncIterator[dict[str, str]]:
             yield socket_session
 
         mocker.patch.object(handler.socket_server, "session", session)
@@ -157,8 +170,8 @@ class TestLoginSessionSockets:
         assert socket_session == {}
 
     async def test_closing_a_session_reads_and_deletes_in_one_transaction(
-        self, mocker, cache
-    ):
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         mocker.patch.object(handler.socket_server, "disconnect", AsyncMock())
         executed = record_pipelines(mocker)
@@ -167,7 +180,9 @@ class TestLoginSessionSockets:
 
         assert executed == [(True, ["SMEMBERS", "DEL"])]
 
-    async def test_a_failed_binding_leaves_no_set_without_a_ttl(self, mocker, cache):
+    async def test_a_failed_binding_leaves_no_set_without_a_ttl(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         fail_expire(mocker)
 
@@ -176,7 +191,9 @@ class TestLoginSessionSockets:
 
         assert not await cache.exists("session_sockets:socketio:s1")
 
-    async def test_unbinding_forgets_the_socket(self, mocker, cache):
+    async def test_unbinding_forgets_the_socket(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         mocker.patch.object(
             handler.socket_server,
@@ -189,7 +206,9 @@ class TestLoginSessionSockets:
 
         assert await cache.smembers("session_sockets:socketio:s1") == {b"sid-2"}
 
-    async def test_unbinding_an_anonymous_socket_touches_nothing(self, mocker, cache):
+    async def test_unbinding_an_anonymous_socket_touches_nothing(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         mocker.patch.object(
             handler.socket_server, "get_session", AsyncMock(return_value={})
@@ -200,7 +219,9 @@ class TestLoginSessionSockets:
 
         assert await cache.smembers("session_sockets:socketio:s1") == {b"sid-1"}
 
-    async def test_closing_a_session_disconnects_its_sockets(self, mocker, cache):
+    async def test_closing_a_session_disconnects_its_sockets(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         disconnect = mocker.patch.object(
             handler.socket_server, "disconnect", AsyncMock()
@@ -212,7 +233,9 @@ class TestLoginSessionSockets:
         assert not await cache.exists("session_sockets:socketio:s1")
         disconnect.assert_awaited_once_with("sid-1", namespace=None)
 
-    async def test_a_broker_failure_moves_on_to_the_next_session(self, mocker, cache):
+    async def test_a_broker_failure_moves_on_to_the_next_session(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         disconnect = mocker.patch.object(
             handler.socket_server,
@@ -226,11 +249,13 @@ class TestLoginSessionSockets:
 
         assert disconnect.await_count == 2
 
-    async def test_each_server_keeps_its_own_sockets(self, mocker, cache):
+    async def test_each_server_keeps_its_own_sockets(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test", channel="netplay")
 
         @asynccontextmanager
-        async def session(sid: str):
+        async def session(sid: str) -> AsyncIterator[dict[str, Any]]:
             yield {}
 
         mocker.patch.object(handler.socket_server, "session", session)
@@ -243,7 +268,9 @@ class TestLoginSessionSockets:
 
 
 class TestTrackedSockets:
-    async def test_tracking_adds_the_socket_and_renews_the_ttl(self, cache):
+    async def test_tracking_adds_the_socket_and_renews_the_ttl(
+        self, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
 
         assert await handler.track("some:key", "sid-1", 90)
@@ -251,14 +278,16 @@ class TestTrackedSockets:
         assert await cache.smembers("some:key") == {b"sid-1"}
         assert 0 < await cache.ttl("some:key") <= 90
 
-    async def test_tracking_while_a_key_is_gone_adds_nothing(self, cache):
+    async def test_tracking_while_a_key_is_gone_adds_nothing(
+        self, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
 
         assert not await handler.track("some:key", "sid-1", 90, while_exists="gone")
 
         assert not await cache.exists("some:key")
 
-    async def test_untracking_drops_the_socket(self, cache):
+    async def test_untracking_drops_the_socket(self, cache: Redis) -> None:
         handler = SocketHandler(path="/test")
 
         await cache.sadd("some:key", "sid-1", "sid-2")
@@ -267,13 +296,17 @@ class TestTrackedSockets:
 
         assert await cache.smembers("some:key") == {b"sid-2"}
 
-    async def test_untracking_swallows_a_broker_failure(self, mocker, cache):
+    async def test_untracking_swallows_a_broker_failure(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         mocker.patch.object(cache, "srem", side_effect=ConnectionError("redis"))
         handler = SocketHandler(path="/test")
 
         await handler.untrack("some:key", "sid-1")
 
-    async def test_closing_disconnects_on_the_given_namespace(self, mocker, cache):
+    async def test_closing_disconnects_on_the_given_namespace(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
         disconnect = mocker.patch.object(
             handler.socket_server, "disconnect", AsyncMock()
@@ -286,8 +319,8 @@ class TestTrackedSockets:
         disconnect.assert_awaited_once_with("sid-1", namespace="/devices")
 
     async def test_a_failed_disconnect_still_closes_the_other_sockets(
-        self, mocker, cache
-    ):
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         handler = SocketHandler(path="/test")
 
         async def fail_for_the_first(sid: str, namespace: str | None = None) -> None:
@@ -308,14 +341,18 @@ class TestTrackedSockets:
 
 
 class TestClientTokenSockets:
-    async def test_closing_a_token_disconnects_its_device_sockets(self, mocker):
+    async def test_closing_a_token_disconnects_its_device_sockets(
+        self, mocker: MockerFixture
+    ) -> None:
         close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
 
         await close_client_token_sockets([42])
 
         close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
 
-    async def test_a_broker_failure_moves_on_to_the_next_token(self, mocker, cache):
+    async def test_a_broker_failure_moves_on_to_the_next_token(
+        self, mocker: MockerFixture, cache: Redis
+    ) -> None:
         await cache.sadd("device_token_sockets:1", "sid-1")
         await cache.sadd("device_token_sockets:2", "sid-2")
         disconnect = mocker.patch.object(
@@ -329,7 +366,9 @@ class TestClientTokenSockets:
         assert disconnect.await_count == 2
 
 
-async def test_revoking_a_session_closes_its_sockets_on_every_server(mocker):
+async def test_revoking_a_session_closes_its_sockets_on_every_server(
+    mocker: MockerFixture,
+) -> None:
     main = mocker.patch.object(socket_handler, "close_login_sessions", AsyncMock())
     netplay = mocker.patch.object(
         netplay_socket_handler, "close_login_sessions", AsyncMock()
@@ -347,7 +386,7 @@ class TestAuthenticate:
         return SocketHandler(path="/test")
 
     @pytest.fixture
-    def bind(self, mocker, handler) -> AsyncMock:
+    def bind(self, mocker: MockerFixture, handler: SocketHandler) -> AsyncMock:
         return cast(
             AsyncMock,
             mocker.patch.object(
@@ -356,39 +395,59 @@ class TestAuthenticate:
         )
 
     @pytest.fixture
-    def user(self, mocker) -> MagicMock:
+    def user(self, mocker: MockerFixture) -> MagicMock:
         user = MagicMock(enabled=True)
         mocker.patch.object(db_user_handler, "get_user_by_username", return_value=user)
         return user
 
-    def _session(self, mocker, **session) -> None:
+    def _session(self, mocker: MockerFixture, **session: Any) -> None:
         mocker.patch.object(
             auth_utils, "get_session_from_environ", AsyncMock(return_value=session)
         )
 
     async def test_resolves_and_binds_a_login_session(
-        self, mocker, handler, bind, user
-    ):
+        self,
+        mocker: MockerFixture,
+        handler: SocketHandler,
+        bind: AsyncMock,
+        user: MagicMock,
+    ) -> None:
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 
         assert await handler.authenticate("sid-1", {}) is user
         bind.assert_awaited_once_with("sid-1", "s1")
 
     async def test_rejects_a_session_revoked_while_binding(
-        self, mocker, handler, bind, user
-    ):
+        self,
+        mocker: MockerFixture,
+        handler: SocketHandler,
+        bind: AsyncMock,
+        user: MagicMock,
+    ) -> None:
         bind.return_value = False
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 
         assert await handler.authenticate("sid-1", {}) is None
 
-    async def test_rejects_a_foreign_issuer(self, mocker, handler, bind, user):
+    async def test_rejects_a_foreign_issuer(
+        self,
+        mocker: MockerFixture,
+        handler: SocketHandler,
+        bind: AsyncMock,
+        user: MagicMock,
+    ) -> None:
         self._session(mocker, iss="other", sub="sam", session_id="s1")
 
         assert await handler.authenticate("sid-1", {}) is None
         bind.assert_not_awaited()
 
-    async def test_rejects_a_disabled_user(self, mocker, handler, bind, user):
+    async def test_rejects_a_disabled_user(
+        self,
+        mocker: MockerFixture,
+        handler: SocketHandler,
+        bind: AsyncMock,
+        user: MagicMock,
+    ) -> None:
         user.enabled = False
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 

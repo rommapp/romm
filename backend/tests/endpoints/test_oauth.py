@@ -3,13 +3,15 @@ import asyncio
 import pytest
 from fastapi import status
 from fastapi.exceptions import HTTPException
+from fastapi.testclient import TestClient
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import EDIT_SCOPES
+from models.user import User
 
 
-def test_refreshing_oauth_token_basic(client, refresh_token):
+def test_refreshing_oauth_token_basic(client: TestClient, refresh_token: str) -> None:
     response = client.post(
         "/api/token",
         data={
@@ -25,7 +27,7 @@ def test_refreshing_oauth_token_basic(client, refresh_token):
     assert body["expires"] == OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 
 
-def test_the_schema_token_url_is_the_token_route(client):
+def test_the_schema_token_url_is_the_token_route(client: TestClient) -> None:
     """Clients such as Swagger UI's Authorize button request tokens from this URL."""
     schemes = client.app.openapi()["components"]["securitySchemes"]
     password_flow = schemes["OAuth2PasswordBearer"]["flows"]["password"]
@@ -33,7 +35,7 @@ def test_the_schema_token_url_is_the_token_route(client):
     assert password_flow["tokenUrl"] == client.app.url_path_for("token")
 
 
-def test_refreshing_oauth_token_without_refresh_token(client):
+def test_refreshing_oauth_token_without_refresh_token(client: TestClient) -> None:
     try:
         client.post(
             "/api/token",
@@ -46,7 +48,7 @@ def test_refreshing_oauth_token_without_refresh_token(client):
         assert e.detail == "Missing refresh token"
 
 
-def test_refreshing_oauth_token_with_invalid_refresh_token(client):
+def test_refreshing_oauth_token_with_invalid_refresh_token(client: TestClient) -> None:
     try:
         client.post(
             "/api/token",
@@ -60,7 +62,9 @@ def test_refreshing_oauth_token_with_invalid_refresh_token(client):
         assert e.detail == "Invalid refresh token"
 
 
-def test_refresh_token_rotation_invalidates_old_token(client, refresh_token):
+def test_refresh_token_rotation_invalidates_old_token(
+    client: TestClient, refresh_token: str
+) -> None:
     first_response = client.post(
         "/api/token",
         data={
@@ -99,7 +103,7 @@ def test_refresh_token_rotation_invalidates_old_token(client, refresh_token):
     assert third_response.status_code == status.HTTP_200_OK
 
 
-def test_auth_via_upass(client, admin_user):
+def test_auth_via_upass(client: TestClient, admin_user: User) -> None:
     response = client.post(
         "/api/token",
         data={
@@ -118,8 +122,8 @@ def test_auth_via_upass(client, admin_user):
 
 
 def test_auth_via_upass_checks_password_off_event_loop(
-    client, admin_user, monkeypatch: pytest.MonkeyPatch
-):
+    client: TestClient, admin_user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
     on_loop: list[bool] = []
     verify_password = auth_handler.verify_password
 
@@ -146,7 +150,9 @@ def test_auth_via_upass_checks_password_off_event_loop(
     assert on_loop == [False]
 
 
-def test_auth_via_upass_with_invalid_credentials(client, admin_user):
+def test_auth_via_upass_with_invalid_credentials(
+    client: TestClient, admin_user: User
+) -> None:
     try:
         client.post(
             "/api/token",
@@ -161,7 +167,9 @@ def test_auth_via_upass_with_invalid_credentials(client, admin_user):
         assert e.detail == "Invalid username or password"
 
 
-def test_auth_via_upass_with_excess_scopes(client, viewer_user):
+def test_auth_via_upass_with_excess_scopes(
+    client: TestClient, viewer_user: User
+) -> None:
     try:
         client.post(
             "/api/token",
@@ -177,7 +185,7 @@ def test_auth_via_upass_with_excess_scopes(client, viewer_user):
         assert e.detail == "Insufficient scope"
 
 
-def test_auth_with_invalid_grant_type(client):
+def test_auth_with_invalid_grant_type(client: TestClient) -> None:
     try:
         client.post(
             "/api/token",
@@ -191,8 +199,8 @@ def test_auth_with_invalid_grant_type(client):
 
 
 def test_refreshing_oauth_token_expired_refresh_token(
-    client, admin_user, expired_refresh_token
-):
+    client: TestClient, admin_user: User, expired_refresh_token: str
+) -> None:
     response = client.post(
         "/api/token",
         data={

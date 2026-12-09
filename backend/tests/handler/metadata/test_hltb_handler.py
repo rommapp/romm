@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -57,7 +58,7 @@ def _response_with_text(text: str) -> MagicMock:
 
 
 @pytest.fixture(autouse=True)
-def acquire():
+def acquire() -> Iterator[AsyncMock]:
     with (
         patch(
             "handler.metadata.hltb_handler._rate_limiter.acquire",
@@ -70,7 +71,9 @@ def acquire():
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_renews_session_and_retries_on_403(mock_ctx_httpx_client):
+async def test_request_renews_session_and_retries_on_403(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.side_effect = [
@@ -100,7 +103,9 @@ async def test_request_renews_session_and_retries_on_403(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_works_with_a_token_only_session(mock_ctx_httpx_client):
+async def test_request_works_with_a_token_only_session(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler_without_session()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response(json_body={"token": "token-1"})
@@ -121,7 +126,9 @@ async def test_request_works_with_a_token_only_session(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_does_not_mutate_caller_payload(mock_ctx_httpx_client):
+async def test_request_does_not_mutate_caller_payload(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.return_value = _response(json_body={"data": []})
@@ -136,8 +143,8 @@ async def test_request_does_not_mutate_caller_payload(mock_ctx_httpx_client):
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_request_uses_session_renewed_while_it_was_paced(
-    mock_ctx_httpx_client, acquire
-):
+    mock_ctx_httpx_client: MagicMock, acquire: AsyncMock
+) -> None:
     # The handler is a shared singleton, so a peer scanning another ROM can renew
     # the session while this call is waiting on the rate limiter.
     handler = _handler()
@@ -162,8 +169,8 @@ async def test_request_uses_session_renewed_while_it_was_paced(
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_request_bails_if_session_is_lost_while_it_was_paced(
-    mock_ctx_httpx_client, acquire
-):
+    mock_ctx_httpx_client: MagicMock, acquire: AsyncMock
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_ctx_httpx_client.get.return_value = mock_client
@@ -179,7 +186,9 @@ async def test_request_bails_if_session_is_lost_while_it_was_paced(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_session_renewal_is_rate_limited_too(mock_ctx_httpx_client, acquire):
+async def test_session_renewal_is_rate_limited_too(
+    mock_ctx_httpx_client: MagicMock, acquire: AsyncMock
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.side_effect = [
@@ -200,8 +209,8 @@ async def test_session_renewal_is_rate_limited_too(mock_ctx_httpx_client, acquir
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_github_endpoint_fetch_is_not_rate_limited(
-    mock_ctx_httpx_client, acquire
-):
+    mock_ctx_httpx_client: MagicMock, acquire: AsyncMock
+) -> None:
     # The endpoint fixture lives on GitHub, so it should not spend HLTB budget.
     handler = HLTBHandler()
     mock_client = AsyncMock()
@@ -215,7 +224,7 @@ async def test_github_endpoint_fetch_is_not_rate_limited(
     acquire.assert_not_awaited()
 
 
-def test_the_bundled_endpoint_is_the_default():
+def test_the_bundled_endpoint_is_the_default() -> None:
     handler = HLTBHandler()
 
     assert handler.search_url == HLTB_API_URL_FIXTURE.read_text().strip()
@@ -226,8 +235,8 @@ def test_the_bundled_endpoint_is_the_default():
 @patch("handler.metadata.hltb_handler.discover_hltb_endpoint")
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_github_endpoint_is_used_without_discovery(
-    mock_ctx_httpx_client, mock_discover
-):
+    mock_ctx_httpx_client: MagicMock, mock_discover: MagicMock
+) -> None:
     handler = HLTBHandler()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response_with_text(
@@ -252,8 +261,10 @@ async def test_github_endpoint_is_used_without_discovery(
 @patch("handler.metadata.hltb_handler.discover_hltb_endpoint")
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_endpoint_is_discovered_from_hltb_when_github_fails(
-    mock_ctx_httpx_client, mock_discover, github_response: MagicMock
-):
+    mock_ctx_httpx_client: MagicMock,
+    mock_discover: MagicMock,
+    github_response: MagicMock,
+) -> None:
     handler = HLTBHandler()
     mock_client = AsyncMock()
     mock_client.get.return_value = github_response
@@ -271,8 +282,8 @@ async def test_endpoint_is_discovered_from_hltb_when_github_fails(
 @patch("handler.metadata.hltb_handler.discover_hltb_endpoint", return_value=None)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_bundled_endpoint_is_kept_when_github_and_discovery_fail(
-    mock_ctx_httpx_client, mock_discover
-):
+    mock_ctx_httpx_client: MagicMock, mock_discover: MagicMock
+) -> None:
     handler = HLTBHandler()
     bundled = handler.search_url
     mock_client = AsyncMock()
@@ -292,8 +303,8 @@ async def test_bundled_endpoint_is_kept_when_github_and_discovery_fail(
 )
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_a_discovery_error_keeps_the_bundled_endpoint(
-    mock_ctx_httpx_client, mock_discover
-):
+    mock_ctx_httpx_client: MagicMock, mock_discover: MagicMock
+) -> None:
     handler = HLTBHandler()
     bundled = handler.search_url
     mock_client = AsyncMock()
@@ -308,7 +319,9 @@ async def test_a_discovery_error_keeps_the_bundled_endpoint(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_debug_log_does_not_leak_session_material(mock_ctx_httpx_client):
+async def test_debug_log_does_not_leak_session_material(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     # Logs are downloadable via /api/logs and routinely pasted into bug reports,
     # and the token decodes to a string containing the host's public IP.
     handler = _handler()
@@ -330,7 +343,9 @@ async def test_debug_log_does_not_leak_session_material(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_backs_off_and_retries_on_429(mock_ctx_httpx_client):
+async def test_request_backs_off_and_retries_on_429(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.side_effect = [
@@ -347,7 +362,9 @@ async def test_request_backs_off_and_retries_on_429(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_gives_up_when_session_renewal_fails(mock_ctx_httpx_client):
+async def test_request_gives_up_when_session_renewal_fails(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.return_value = _response(status.HTTP_403_FORBIDDEN)
@@ -361,8 +378,8 @@ async def test_request_gives_up_when_session_renewal_fails(mock_ctx_httpx_client
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_persistent_403_reports_session_cause_not_connectivity(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.return_value = _response(status.HTTP_403_FORBIDDEN)
@@ -382,7 +399,9 @@ async def test_persistent_403_reports_session_cause_not_connectivity(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_rotated_endpoint_reports_404_cause(mock_ctx_httpx_client):
+async def test_rotated_endpoint_reports_404_cause(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.return_value = _response(status.HTTP_404_NOT_FOUND)
@@ -398,7 +417,9 @@ async def test_rotated_endpoint_reports_404_cause(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_connect_error_still_reports_connectivity(mock_ctx_httpx_client):
+async def test_connect_error_still_reports_connectivity(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     mock_client = AsyncMock()
     mock_client.post.side_effect = httpx2.ConnectError("no route")
@@ -412,7 +433,9 @@ async def test_connect_error_still_reports_connectivity(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_request_returns_empty_without_a_session(mock_ctx_httpx_client):
+async def test_request_returns_empty_without_a_session(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler_without_session()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response(json_body={})
@@ -425,8 +448,8 @@ async def test_request_returns_empty_without_a_session(mock_ctx_httpx_client):
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_request_mints_a_session_a_failed_startup_never_got(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler_without_session()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response(
@@ -446,7 +469,9 @@ async def test_request_mints_a_session_a_failed_startup_never_got(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_a_failed_mint_is_not_retried_by_every_lookup(mock_ctx_httpx_client):
+async def test_a_failed_mint_is_not_retried_by_every_lookup(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler_without_session()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response(json_body={})
@@ -462,13 +487,15 @@ async def test_a_failed_mint_is_not_retried_by_every_lookup(mock_ctx_httpx_clien
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_concurrent_lookups_mint_one_shared_session(mock_ctx_httpx_client):
+async def test_concurrent_lookups_mint_one_shared_session(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler_without_session()
     mock_client = AsyncMock()
     mint_reached = asyncio.Event()
     mint_may_finish = asyncio.Event()
 
-    async def blocking_mint(*args, **kwargs) -> MagicMock:
+    async def blocking_mint(*args: Any, **kwargs: Any) -> MagicMock:
         # Hold /init open so every other lookup reaches _ensure_session meanwhile.
         mint_reached.set()
         await mint_may_finish.wait()
@@ -494,7 +521,9 @@ async def test_concurrent_lookups_mint_one_shared_session(mock_ctx_httpx_client)
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_initialize_fetches_endpoint_then_session(mock_ctx_httpx_client):
+async def test_initialize_fetches_endpoint_then_session(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = HLTBHandler()
     mock_client = AsyncMock()
     mock_client.get.side_effect = [
@@ -517,7 +546,9 @@ async def test_initialize_fetches_endpoint_then_session(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_heartbeat_sends_the_user_agent_hltb_requires(mock_ctx_httpx_client):
+async def test_heartbeat_sends_the_user_agent_hltb_requires(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = HLTBHandler()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response()
@@ -559,7 +590,7 @@ def _game(
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_series_prefix_the_catalogue_omits_still_matches():
+async def test_series_prefix_the_catalogue_omits_still_matches() -> None:
     """ "007: Quantum of Solace" scores 0.838 against "Quantum of Solace",
     under the gate, so the part after the separator has to be searched too."""
     handler = _handler()
@@ -581,7 +612,7 @@ async def test_series_prefix_the_catalogue_omits_still_matches():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_separator_the_catalogue_omits_still_matches():
+async def test_separator_the_catalogue_omits_still_matches() -> None:
     """HowLongToBeat returns nothing for "pokemon: emerald version"."""
     handler = _handler()
     searched: list[str] = []
@@ -600,7 +631,7 @@ async def test_separator_the_catalogue_omits_still_matches():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_full_term_match_does_not_trigger_a_second_search():
+async def test_full_term_match_does_not_trigger_a_second_search() -> None:
     handler = _handler()
     searched: list[str] = []
 
@@ -618,7 +649,7 @@ async def test_full_term_match_does_not_trigger_a_second_search():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_term_without_a_separator_is_not_searched_twice():
+async def test_term_without_a_separator_is_not_searched_twice() -> None:
     handler = _handler()
     searched: list[str] = []
 
@@ -634,7 +665,7 @@ async def test_term_without_a_separator_is_not_searched_twice():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_hyphen_inside_a_word_does_not_trigger_a_retry():
+async def test_hyphen_inside_a_word_does_not_trigger_a_retry() -> None:
     """A retry on "man 2" would invite a match on an unrelated game."""
     handler = _handler()
     searched: list[str] = []
@@ -651,7 +682,7 @@ async def test_hyphen_inside_a_word_does_not_trigger_a_retry():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_retry_still_requires_recorded_times():
+async def test_retry_still_requires_recorded_times() -> None:
     """A catalogue entry nobody has submitted a time for is not a match."""
     handler = _handler()
 
@@ -665,10 +696,10 @@ async def test_retry_still_requires_recorded_times():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_alias_beats_a_near_miss_on_another_game_name():
+async def test_alias_beats_a_near_miss_on_another_game_name() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug):
+    async def search_games(_term, _platform_slug) -> list[Any]:
         return [
             _game(5773, "Mega Man X", alias="Rockman X"),
             _game(59383, "Rockman EXE WS"),
@@ -682,10 +713,10 @@ async def test_alias_beats_a_near_miss_on_another_game_name():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_alias_matches_when_the_name_is_far_off():
+async def test_alias_matches_when_the_name_is_far_off() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug):
+    async def search_games(_term, _platform_slug) -> list[Any]:
         return [_game(9940, "Trials of Mana", alias="Seiken Densetsu 3")]
 
     with patch.object(handler, "search_games", side_effect=search_games):
@@ -696,10 +727,10 @@ async def test_alias_matches_when_the_name_is_far_off():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_each_comma_separated_alias_is_scored():
+async def test_each_comma_separated_alias_is_scored() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug):
+    async def search_games(_term, _platform_slug) -> list[Any]:
         return [_game(9940, "Trials of Mana", alias="Seiken Densetsu 3, SD3")]
 
     with patch.object(handler, "search_games", side_effect=search_games):
@@ -709,10 +740,10 @@ async def test_each_comma_separated_alias_is_scored():
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
-async def test_an_alias_does_not_outrank_another_game_with_that_name():
+async def test_an_alias_does_not_outrank_another_game_with_that_name() -> None:
     handler = _handler()
 
-    async def search_games(_term, _platform_slug):
+    async def search_games(_term, _platform_slug) -> list[Any]:
         return [
             _game(1, "Mega Man X Collection", alias="Mega Man X"),
             _game(5773, "Mega Man X"),
@@ -739,7 +770,9 @@ def _game_page(game: dict[str, Any] | None) -> MagicMock:
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_get_rom_by_id_reads_the_game_page(mock_ctx_httpx_client):
+async def test_get_rom_by_id_reads_the_game_page(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """The by-ID lookup the manual edit form depends on: HLTB has no API for it,
     so the record comes off the game page."""
     handler = _handler()
@@ -761,8 +794,8 @@ async def test_get_rom_by_id_reads_the_game_page(mock_ctx_httpx_client):
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_get_rom_by_id_sends_the_user_agent_hltb_requires(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     client = MagicMock()
     client.get = AsyncMock(return_value=_game_page(_game(7169, "Pokémon")))
@@ -775,7 +808,9 @@ async def test_get_rom_by_id_sends_the_user_agent_hltb_requires(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_get_rom_by_id_reads_the_full_release_date(mock_ctx_httpx_client):
+async def test_get_rom_by_id_reads_the_full_release_date(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """The game page dates a release in full where search returns just the year."""
     handler = _handler()
     game = _game(7169, "Pokémon Red and Blue") | {"release_world": "1996-02-27"}
@@ -791,8 +826,8 @@ async def test_get_rom_by_id_reads_the_full_release_date(mock_ctx_httpx_client):
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_get_rom_by_id_tolerates_a_page_without_popularity(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """The game page omits the popularity search reports, so it must not fail."""
     handler = _handler()
     game = _game(7169, "Pokémon Red and Blue") | {"profile_popular": None}
@@ -808,7 +843,9 @@ async def test_get_rom_by_id_tolerates_a_page_without_popularity(
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_unknown_id_is_not_reported_as_an_outage(mock_ctx_httpx_client):
+async def test_unknown_id_is_not_reported_as_an_outage(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """A mistyped ID is the user's, not HLTB's, so it must not 503 the edit."""
     handler = _handler()
     client = MagicMock()
@@ -822,7 +859,9 @@ async def test_unknown_id_is_not_reported_as_an_outage(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_game_page_outage_reports_service_unavailable(mock_ctx_httpx_client):
+async def test_game_page_outage_reports_service_unavailable(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     handler = _handler()
     client = MagicMock()
     client.get = AsyncMock(
@@ -839,7 +878,9 @@ async def test_game_page_outage_reports_service_unavailable(mock_ctx_httpx_clien
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_game_page_without_a_record_yields_no_match(mock_ctx_httpx_client):
+async def test_game_page_without_a_record_yields_no_match(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """An empty record list is HLTB answering honestly, not a rewrite."""
     handler = _handler()
     client = MagicMock()
@@ -853,7 +894,9 @@ async def test_game_page_without_a_record_yields_no_match(mock_ctx_httpx_client)
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_reshaped_game_page_reports_the_rewrite(mock_ctx_httpx_client):
+async def test_reshaped_game_page_reports_the_rewrite(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """A page RomM can no longer read has to say so: reported as a game with no
     times it is indistinguishable from the bug this lookup exists to fix."""
     handler = _handler()
@@ -873,7 +916,9 @@ async def test_reshaped_game_page_reports_the_rewrite(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_renamed_game_fields_report_the_rewrite(mock_ctx_httpx_client):
+async def test_renamed_game_fields_report_the_rewrite(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """Defaulting every field would quietly turn a rename into an empty match."""
     handler = _handler()
     client = MagicMock()
@@ -888,14 +933,16 @@ async def test_renamed_game_fields_report_the_rewrite(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", False)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_get_rom_by_id_is_skipped_when_hltb_is_disabled(mock_ctx_httpx_client):
+async def test_get_rom_by_id_is_skipped_when_hltb_is_disabled(
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     rom = await _handler().get_rom_by_id(7169)
 
     assert rom["hltb_id"] is None
     mock_ctx_httpx_client.get.assert_not_called()
 
 
-async def test_the_live_page_shape_still_parses():
+async def test_the_live_page_shape_still_parses() -> None:
     """Captured from howlongtobeat.com/game/7169. If HLTB reshapes the page this
     fixture goes stale, but it keeps our own parsing honest in the meantime."""
     fixture = Path(__file__).parent / "hltb_game_page_example.json"
@@ -948,8 +995,8 @@ async def test_the_live_page_shape_still_parses():
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_transport_failures_report_service_unavailable(
-    mock_ctx_httpx_client, transport_error
-):
+    mock_ctx_httpx_client: MagicMock, transport_error
+) -> None:
     """A slow or unreachable HLTB must not surface as a bare 500 on the rom edit."""
     handler = _handler()
     client = MagicMock()
@@ -976,8 +1023,8 @@ async def test_transport_failures_report_service_unavailable(
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_hydration_tag_is_found_however_it_is_marked_up(
-    mock_ctx_httpx_client, label, attributes
-):
+    mock_ctx_httpx_client: MagicMock, label: str, attributes: str
+) -> None:
     """Markup around the payload is not the contract; the id is. Reporting a
     rewrite over an added nonce would be a false alarm."""
     payload = json.dumps(
@@ -998,8 +1045,8 @@ async def test_hydration_tag_is_found_however_it_is_marked_up(
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_a_redirect_is_followed_rather_than_read_as_a_rewrite(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """`raise_for_status` lets a 3xx through, so an unfollowed hop would reach
     the parser as a page with no payload and be blamed on HLTB reshaping it."""
     handler = _handler()
@@ -1015,8 +1062,8 @@ async def test_a_redirect_is_followed_rather_than_read_as_a_rewrite(
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_an_unrelated_json_script_is_not_mistaken_for_the_payload(
-    mock_ctx_httpx_client,
-):
+    mock_ctx_httpx_client: MagicMock,
+) -> None:
     """The looser tag match must not start picking up other JSON blocks."""
     handler = _handler()
     response = MagicMock()
@@ -1035,7 +1082,7 @@ async def test_an_unrelated_json_script_is_not_mistaken_for_the_payload(
 
 
 @pytest.mark.asyncio
-async def test_search_games_propagates_an_unreachable_hltb():
+async def test_search_games_propagates_an_unreachable_hltb() -> None:
     """A failed search has to stay distinguishable from a term with no hits."""
     handler = _handler()
 
@@ -1063,7 +1110,9 @@ async def test_search_games_propagates_an_unreachable_hltb():
         ("not-a-platform", []),
     ],
 )
-async def test_search_games_filters_by_the_roms_platform(platform_slug, values):
+async def test_search_games_filters_by_the_roms_platform(
+    platform_slug: str, values
+) -> None:
     """HowLongToBeat ignores a platform sent as a bare name, so "gran turismo"
     for the PSP came back with the PlayStation game first."""
     handler = _handler()

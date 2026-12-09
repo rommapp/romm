@@ -6,7 +6,7 @@ import pytest
 import sentry_sdk
 from fakeredis import FakeRedis
 from fastapi import HTTPException
-from pytest_mock import MockerFixture
+from pytest_mock import MockerFixture, MockType
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.types import Breadcrumb, BreadcrumbHint
 
@@ -20,14 +20,14 @@ from logger.logger import log, stdout_handler
 
 
 @pytest.fixture(autouse=True)
-def redis(mocker):
+def redis(mocker: MockerFixture) -> FakeRedis:
     fake = FakeRedis(version=7)
     mocker.patch.object(base_handler, "redis_client", fake)
     return fake
 
 
 @pytest.fixture
-def sent(mocker):
+def sent(mocker: MockerFixture) -> MockType:
     mocker.patch.object(base_handler, "EMAIL_ENABLED", True)
     mocker.patch.object(
         base_handler, "get_public_base_url", return_value="https://romm.example.com"
@@ -36,7 +36,7 @@ def sent(mocker):
 
 
 @pytest.fixture
-def logged(mocker):
+def logged(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(base_handler, "log")
 
 
@@ -46,11 +46,13 @@ def _user(email: str | None = "player@example.com") -> MagicMock:
     return user
 
 
-def _logged_link(logged) -> bool:
+def _logged_link(logged: MockType) -> bool:
     return any("Reset link:" in str(c.args[0]) for c in logged.info.call_args_list)
 
 
-def test_emails_a_link_built_from_the_base_url(sent, logged, redis):
+def test_emails_a_link_built_from_the_base_url(
+    sent: MockType, logged: MockType, redis: FakeRedis
+) -> None:
     auth_handler.send_password_reset_link(_user())
 
     to, subject, text = sent.call_args.args
@@ -61,14 +63,18 @@ def test_emails_a_link_built_from_the_base_url(sent, logged, redis):
     assert len(redis.keys("reset-jti:*")) == 1
 
 
-def test_logs_the_link_for_a_user_without_an_address(sent, logged):
+def test_logs_the_link_for_a_user_without_an_address(
+    sent: MockType, logged: MockType
+) -> None:
     auth_handler.send_password_reset_link(_user(email=None))
 
     sent.assert_not_called()
     assert _logged_link(logged)
 
 
-def test_logged_link_stays_out_of_the_log_buffer(sent, logged):
+def test_logged_link_stays_out_of_the_log_buffer(
+    sent: MockType, logged: MockType
+) -> None:
     auth_handler.send_password_reset_link(_user(email=None))
 
     (call,) = [c for c in logged.info.call_args_list if "Reset link:" in str(c.args[0])]
@@ -141,7 +147,9 @@ def test_an_ordinary_token_stays_redacted_on_stdout(stdout: io.StringIO) -> None
     assert "SECRET" not in stdout.getvalue()
 
 
-def test_logs_the_link_without_a_shareable_base_url(sent, logged, mocker):
+def test_logs_the_link_without_a_shareable_base_url(
+    sent: MockType, logged: MockType, mocker: MockerFixture
+) -> None:
     mocker.patch.object(base_handler, "get_public_base_url", return_value=None)
 
     auth_handler.send_password_reset_link(_user())
@@ -150,7 +158,9 @@ def test_logs_the_link_without_a_shareable_base_url(sent, logged, mocker):
     assert _logged_link(logged)
 
 
-def test_logs_the_link_when_the_mail_server_refuses(sent, logged):
+def test_logs_the_link_when_the_mail_server_refuses(
+    sent: MockType, logged: MockType
+) -> None:
     sent.side_effect = EmailError("The SMTP server refused the message")
 
     auth_handler.send_password_reset_link(_user())
@@ -159,7 +169,9 @@ def test_logs_the_link_when_the_mail_server_refuses(sent, logged):
     assert _logged_link(logged)
 
 
-def test_a_second_request_within_a_minute_sends_nothing(sent, logged, redis):
+def test_a_second_request_within_a_minute_sends_nothing(
+    sent: MockType, logged: MockType, redis: FakeRedis
+) -> None:
     auth_handler.send_password_reset_link(_user())
     auth_handler.send_password_reset_link(_user())
 
@@ -167,7 +179,9 @@ def test_a_second_request_within_a_minute_sends_nothing(sent, logged, redis):
     assert len(redis.keys("reset-jti:*")) == 1
 
 
-def test_a_reset_token_is_redeemed_once(redis, mocker):
+def test_a_reset_token_is_redeemed_once(
+    redis: FakeRedis, mocker: MockerFixture
+) -> None:
     from handler.database import db_user_handler
 
     user = _user()

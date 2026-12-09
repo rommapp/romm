@@ -3,6 +3,7 @@
 import os
 import shutil
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,51 +13,53 @@ from handler.filesystem.sync_handler import FSSyncHandler
 
 class TestFSSyncHandler:
     @pytest.fixture
-    def temp_dir(self):
+    def temp_dir(self) -> Iterator[str]:
         temp_dir = tempfile.mkdtemp()
         yield temp_dir
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSSyncHandler:
         return FSSyncHandler.__new__(FSSyncHandler)
 
     @pytest.fixture(autouse=True)
-    def patch_base_path(self, handler: FSSyncHandler, temp_dir):
+    def patch_base_path(self, handler: FSSyncHandler, temp_dir: str) -> None:
         handler.base_path = Path(temp_dir)
 
-    def test_build_incoming_path(self, handler: FSSyncHandler):
+    def test_build_incoming_path(self, handler: FSSyncHandler) -> None:
         path = handler.build_incoming_path("device-1")
         assert path == os.path.join("device-1", "incoming")
 
-    def test_build_incoming_path_with_platform(self, handler):
+    def test_build_incoming_path_with_platform(self, handler: FSSyncHandler) -> None:
         path = handler.build_incoming_path("device-1", "gba")
         assert path == os.path.join("device-1", "incoming", "gba")
 
-    def test_build_outgoing_path(self, handler: FSSyncHandler):
+    def test_build_outgoing_path(self, handler: FSSyncHandler) -> None:
         path = handler.build_outgoing_path("device-1")
         assert path == os.path.join("device-1", "outgoing")
 
-    def test_build_outgoing_path_with_platform(self, handler: FSSyncHandler):
+    def test_build_outgoing_path_with_platform(self, handler: FSSyncHandler) -> None:
         path = handler.build_outgoing_path("device-1", "snes")
         assert path == os.path.join("device-1", "outgoing", "snes")
 
-    def test_build_conflicts_path(self, handler: FSSyncHandler):
+    def test_build_conflicts_path(self, handler: FSSyncHandler) -> None:
         path = handler.build_conflicts_path("device-1", "gba")
         assert path == os.path.join("device-1", "conflicts", "gba")
 
-    def test_ensure_device_directories(self, handler: FSSyncHandler, temp_dir):
+    def test_ensure_device_directories(
+        self, handler: FSSyncHandler, temp_dir: str
+    ) -> None:
         handler.ensure_device_directories("test-device")
         incoming = handler.base_path / handler.build_incoming_path("test-device")
         outgoing = handler.base_path / handler.build_outgoing_path("test-device")
         assert os.path.isdir(incoming)
         assert os.path.isdir(outgoing)
 
-    def test_list_incoming_files_empty(self, handler: FSSyncHandler):
+    def test_list_incoming_files_empty(self, handler: FSSyncHandler) -> None:
         result = handler.list_incoming_files("nonexistent-device")
         assert result == []
 
-    def test_list_incoming_files(self, handler: FSSyncHandler, temp_dir):
+    def test_list_incoming_files(self, handler: FSSyncHandler, temp_dir: str) -> None:
         handler.ensure_device_directories("dev-1")
         incoming_path = str(
             handler.base_path / handler.build_incoming_path("dev-1", "gba")
@@ -72,7 +75,7 @@ class TestFSSyncHandler:
         assert result[0]["file_name"] == "save.sav"
         assert result[0]["file_size"] == 17
 
-    def test_compute_file_hash(self, handler: FSSyncHandler, temp_dir):
+    def test_compute_file_hash(self, handler: FSSyncHandler, temp_dir: str) -> None:
         test_file = os.path.join(temp_dir, "test.bin")
         with open(test_file, "wb") as f:
             f.write(b"hello world")
@@ -84,8 +87,8 @@ class TestFSSyncHandler:
         assert len(hash1) == 32  # MD5 hex length
 
     def test_compute_file_hash_different_content(
-        self, handler: FSSyncHandler, temp_dir
-    ):
+        self, handler: FSSyncHandler, temp_dir: str
+    ) -> None:
         file_a = os.path.join(temp_dir, "a.bin")
         file_b = os.path.join(temp_dir, "b.bin")
         with open(file_a, "wb") as f:
@@ -95,7 +98,7 @@ class TestFSSyncHandler:
 
         assert handler.compute_file_hash(file_a) != handler.compute_file_hash(file_b)
 
-    def test_write_outgoing_file(self, handler: FSSyncHandler, temp_dir):
+    def test_write_outgoing_file(self, handler: FSSyncHandler, temp_dir: str) -> None:
         path = handler.write_outgoing_file(
             device_id="dev-1",
             platform_slug="gba",
@@ -106,7 +109,7 @@ class TestFSSyncHandler:
         with open(path, "rb") as f:
             assert f.read() == b"outgoing save data"
 
-    def test_remove_incoming_file(self, handler: FSSyncHandler, temp_dir):
+    def test_remove_incoming_file(self, handler: FSSyncHandler, temp_dir: str) -> None:
         handler.ensure_device_directories("dev-1")
         incoming = str(handler.base_path / handler.build_incoming_path("dev-1", "gba"))
         os.makedirs(incoming, exist_ok=True)
@@ -119,8 +122,8 @@ class TestFSSyncHandler:
         assert not os.path.exists(test_file)
 
     def test_remove_incoming_file_outside_base_raises(
-        self, handler: FSSyncHandler, temp_dir
-    ):
+        self, handler: FSSyncHandler, temp_dir: str
+    ) -> None:
         outside_file = os.path.join(tempfile.gettempdir(), "outside.txt")
         with open(outside_file, "w") as f:
             f.write("should not be deleted")
@@ -131,6 +134,6 @@ class TestFSSyncHandler:
         # Cleanup
         os.unlink(outside_file)
 
-    def test_remove_incoming_file_nonexistent(self, handler: FSSyncHandler):
+    def test_remove_incoming_file_nonexistent(self, handler: FSSyncHandler) -> None:
         # Should not raise for nonexistent files
         handler.remove_incoming_file("/nonexistent/path/file.sav")

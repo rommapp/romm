@@ -3,22 +3,25 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from pytest_mock import MockerFixture
 
 from adapters.services.rom_converto import resolve_operation
 from config.config_manager import Config, ConvertoConfig
-from models.rom import Rom
+from models.rom import Rom, RomFile
 from utils import conversion_cache
 from utils.conversion_cache import FAILED_FILE, RETRY_AFTER_SECONDS, SERVED_FILE
 
 
 @pytest.fixture
-def conversion(tmp_path: Path, mocker):
+def conversion(tmp_path: Path, mocker: MockerFixture) -> SimpleNamespace:
     """Enable download conversion with every rom-converto step mocked.
 
     Any listed target resolves to a CHD under a temporary cache, and a
@@ -44,7 +47,7 @@ def conversion(tmp_path: Path, mocker):
         conversion_cache, "ROM_CONVERTO_CACHE_PATH", str(final.parent.parent)
     )
 
-    async def convert(*args, **kwargs) -> Path:
+    async def convert(*args: Any, **kwargs: Any) -> Path:
         final.write_bytes(b"x" * 120)
         return final
 
@@ -59,7 +62,7 @@ def conversion(tmp_path: Path, mocker):
 
 
 @pytest.fixture
-def cached_copy(conversion) -> Path:
+def cached_copy(conversion: SimpleNamespace) -> Path:
     final: Path = conversion.final
     final.write_bytes(b"x" * 120)
     served = time.time() - 3600
@@ -71,7 +74,9 @@ def _redirect(response) -> str:
     return unquote(response.headers["X-Accel-Redirect"])
 
 
-def _download(client: TestClient, rom: Rom, *, token: str | None, **params):
+def _download(
+    client: TestClient, rom: Rom, *, token: str | None, **params: Any
+) -> Response:
     return client.get(
         f"/api/roms/{rom.id}/content/test_rom.zip",
         headers={"Authorization": f"Bearer {token}"} if token else {},
@@ -80,14 +85,18 @@ def _download(client: TestClient, rom: Rom, *, token: str | None, **params):
     )
 
 
-def _as_kiosk(mocker) -> None:
+def _as_kiosk(mocker: MockerFixture) -> None:
     mocker.patch("handler.auth.hybrid_auth.KIOSK_MODE", True)
     mocker.patch("handler.auth.permissions.KIOSK_MODE", True)
 
 
 def test_download_is_untouched_without_a_format(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     response = _download(client, rom, token=access_token)
 
     assert response.status_code == status.HTTP_200_OK
@@ -98,8 +107,13 @@ def test_download_is_untouched_without_a_format(
 
 @pytest.mark.parametrize("formats", ["zip", "chd,zip", " ZIP "])
 def test_a_listed_stored_format_serves_the_stored_file(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion, formats
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+    formats: str,
+) -> None:
     response = _download(client, rom, token=access_token, format=formats)
 
     assert response.status_code == status.HTTP_200_OK
@@ -108,8 +122,12 @@ def test_a_listed_stored_format_serves_the_stored_file(
 
 
 def test_a_listed_stored_format_is_served_with_conversion_disabled(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     conversion.converto.download_conversion_enabled = False
 
     response = _download(client, rom, token=access_token, format="zip")
@@ -118,8 +136,13 @@ def test_a_listed_stored_format_is_served_with_conversion_disabled(
 
 
 def test_a_cached_copy_is_served_without_converting(
-    client: TestClient, access_token: str, rom: Rom, rom_file, cached_copy, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    cached_copy: Path,
+    conversion: SimpleNamespace,
+) -> None:
     response = _download(client, rom, token=access_token, format="chd")
 
     assert response.status_code == status.HTTP_200_OK
@@ -129,8 +152,12 @@ def test_a_cached_copy_is_served_without_converting(
 
 
 def test_a_quick_conversion_is_served_by_the_same_request(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     response = _download(client, rom, token=access_token, format="chd")
 
     assert response.status_code == status.HTTP_200_OK
@@ -139,13 +166,18 @@ def test_a_quick_conversion_is_served_by_the_same_request(
 
 
 def test_a_slow_conversion_answers_202_and_keeps_running(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion, mocker
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(conversion_cache, "CONVERSION_WAIT_SECONDS", 0.01)
 
     final: Path = conversion.final
 
-    async def slow_convert(*args, **kwargs) -> Path:
+    async def slow_convert(*args: Any, **kwargs: Any) -> Path:
         await asyncio.sleep(0.2)
         return final
 
@@ -160,8 +192,13 @@ def test_a_slow_conversion_answers_202_and_keeps_running(
 
 
 def test_a_running_conversion_answers_202_without_starting_another(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion, mocker
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(conversion_cache, "_is_converting", return_value=True)
 
     response = _download(client, rom, token=access_token, format="chd")
@@ -171,8 +208,12 @@ def test_a_running_conversion_answers_202_without_starting_another(
 
 
 def test_head_reports_202_or_the_cached_copy_but_never_converts(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     headers = {"Authorization": f"Bearer {access_token}"}
     url = f"/api/roms/{rom.id}/content/test_rom.zip"
 
@@ -186,8 +227,12 @@ def test_head_reports_202_or_the_cached_copy_but_never_converts(
 
 
 def test_a_kiosk_visitor_never_starts_a_conversion(
-    client: TestClient, rom: Rom, rom_file, conversion, mocker
-):
+    client: TestClient,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+    mocker: MockerFixture,
+) -> None:
     _as_kiosk(mocker)
 
     response = _download(client, rom, token=None, format="chd")
@@ -197,8 +242,13 @@ def test_a_kiosk_visitor_never_starts_a_conversion(
 
 
 def test_a_kiosk_visitor_still_gets_a_cached_copy(
-    client: TestClient, rom: Rom, rom_file, cached_copy, conversion, mocker
-):
+    client: TestClient,
+    rom: Rom,
+    rom_file: RomFile,
+    cached_copy: Path,
+    conversion: SimpleNamespace,
+    mocker: MockerFixture,
+) -> None:
     _as_kiosk(mocker)
 
     response = _download(client, rom, token=None, format="chd")
@@ -207,8 +257,12 @@ def test_a_kiosk_visitor_still_gets_a_cached_copy(
 
 
 def test_no_producible_format_answers_406(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     conversion.lookup.return_value = None
 
     response = _download(client, rom, token=access_token, format="rvz,wbfs")
@@ -219,8 +273,12 @@ def test_no_producible_format_answers_406(
 
 
 def test_disabled_conversion_answers_406_for_another_format(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     conversion.converto.download_conversion_enabled = False
 
     response = _download(client, rom, token=access_token, format="chd")
@@ -230,8 +288,12 @@ def test_disabled_conversion_answers_406_for_another_format(
 
 
 def test_a_failed_conversion_is_not_retried(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     (conversion.final.parent / FAILED_FILE).touch()
 
     response = _download(client, rom, token=access_token, format="chd")
@@ -241,8 +303,12 @@ def test_a_failed_conversion_is_not_retried(
 
 
 def test_a_conversion_that_fails_answers_406(
-    client: TestClient, access_token: str, rom: Rom, rom_file, conversion
-):
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
+) -> None:
     conversion.convert.side_effect = None
     conversion.convert.return_value = None
 
@@ -252,8 +318,11 @@ def test_a_conversion_that_fails_answers_406(
 
 
 def test_a_format_needs_a_single_file(
-    client: TestClient, access_token: str, multi_file_rom: Rom, conversion
-):
+    client: TestClient,
+    access_token: str,
+    multi_file_rom: Rom,
+    conversion: SimpleNamespace,
+) -> None:
     response = client.head(
         f"/api/roms/{multi_file_rom.id}/content/test_multi_file_rom.zip",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -276,13 +345,13 @@ def test_get_records_a_serve_but_head_does_not(
     client: TestClient,
     access_token: str,
     rom: Rom,
-    rom_file,
-    conversion,
+    rom_file: RomFile,
+    conversion: SimpleNamespace,
     cached_copy: Path,
-    mocker,
-    method,
-    visitor,
-):
+    mocker: MockerFixture,
+    method: str,
+    visitor: str,
+) -> None:
     headers = {"Authorization": f"Bearer {access_token}"}
     if visitor == "kiosk":
         _as_kiosk(mocker)

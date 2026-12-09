@@ -34,7 +34,9 @@ from utils.datetime import to_utc
 class TestDBSavesHandlerPlatformFiltering:
     """Test suite for platform filtering in DBSavesHandler."""
 
-    def test_get_saves_without_platform_filter(self, admin_user: User, save: Save):
+    def test_get_saves_without_platform_filter(
+        self, admin_user: User, save: Save
+    ) -> None:
         """Test that get_saves returns all saves when no platform filter is applied."""
         saves = db_save_handler.get_saves(
             user_id=admin_user.id, visibility=UNRESTRICTED
@@ -46,7 +48,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_saves_with_platform_filter(
         self, admin_user: User, platform: Platform, save: Save
-    ):
+    ) -> None:
         """Test that get_saves filters correctly by platform_id."""
         saves = db_save_handler.get_saves(
             user_id=admin_user.id, platform_id=platform.id, visibility=UNRESTRICTED
@@ -58,7 +60,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_saves_with_rom_id_and_platform_filter(
         self, admin_user: User, platform: Platform, rom: Rom, save: Save
-    ):
+    ) -> None:
         """Test that get_saves works with both rom_id and platform_id filters."""
         saves = db_save_handler.get_saves(
             user_id=admin_user.id,
@@ -70,7 +72,9 @@ class TestDBSavesHandlerPlatformFiltering:
         assert len(saves) == 1
         assert saves[0].id == save.id
 
-    def test_get_saves_with_nonexistent_platform(self, admin_user: User, save: Save):
+    def test_get_saves_with_nonexistent_platform(
+        self, admin_user: User, save: Save
+    ) -> None:
         """Test that get_saves returns empty list for nonexistent platform."""
         saves = db_save_handler.get_saves(
             user_id=admin_user.id, platform_id=-1, visibility=UNRESTRICTED
@@ -80,7 +84,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_platform_filtering_relationship_integrity(
         self, admin_user: User, platform: Platform, rom: Rom, save: Save
-    ):
+    ) -> None:
         """Test that platform filtering correctly uses the Rom relationship."""
         assert rom.platform_id == platform.id
 
@@ -90,7 +94,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
         assert len(saves_platform) == 1
 
-    def test_multiple_saves_same_platform(self, admin_user: User, rom: Rom):
+    def test_multiple_saves_same_platform(self, admin_user: User, rom: Rom) -> None:
         """Test filtering with multiple saves on the same platform."""
         make_save(
             rom,
@@ -121,7 +125,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_filename_with_platform_filter(
         self, admin_user: User, rom: Rom, save: Save
-    ):
+    ) -> None:
         """Test that get_save_by_filename works correctly with platform filtering."""
         retrieved_save = db_save_handler.get_save_by_filename(
             user_id=admin_user.id,
@@ -137,7 +141,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_filename_slotless_ignores_slotted_save(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """A slot-less lookup must not match a same-named save in a named slot."""
         slotted = make_save(
             rom,
@@ -173,7 +177,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_filename_slotted_ignores_slotless_save(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """A named-slot lookup must not match a same-named null-slot save."""
         slotless = make_save(
             rom,
@@ -207,7 +211,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_filename_ignores_another_emulators_save(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         mgba = make_save(
             rom, admin_user, "shared.sav", emulator="mgba", file_size_bytes=100
         )
@@ -233,7 +237,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_filename_without_emulator_prefers_unfiled_save(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         mgba = make_save(
             rom, admin_user, "shared.sav", emulator="mgba", file_size_bytes=100
         )
@@ -259,7 +263,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_platform_filtering_with_different_emulators(
         self, admin_user: User, platform: Platform, rom: Rom
-    ):
+    ) -> None:
         """Test platform filtering with saves from different emulators."""
         make_save(
             rom,
@@ -290,7 +294,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
     def test_get_save_by_id_with_platform_context(
         self, admin_user: User, platform: Platform, save: Save
-    ):
+    ) -> None:
         """Test that get_save works correctly and maintains platform context."""
         retrieved_save = db_save_handler.get_save(user_id=admin_user.id, id=save.id)
 
@@ -303,7 +307,7 @@ class TestDBSavesHandlerPlatformFiltering:
 
 
 class TestDBSavesHandlerSlotFiltering:
-    def test_get_saves_with_slot_filter(self, admin_user: User, rom: Rom):
+    def test_get_saves_with_slot_filter(self, admin_user: User, rom: Rom) -> None:
         make_save(
             rom,
             admin_user,
@@ -354,7 +358,7 @@ class TestDBSavesHandlerSlotFiltering:
     )
     def test_a_slot_is_matched_exactly(
         self, admin_user: User, rom: Rom, slot: str, sibling: str
-    ):
+    ) -> None:
         """Sync pairs slots in Python, so the database must not fold them."""
         for index, name in enumerate((slot, sibling)):
             make_save(
@@ -399,7 +403,9 @@ class TestDBSavesHandlerSlotFiltering:
                 **overrides,
             )
 
-    def test_a_prune_can_be_scoped_to_a_lineage(self, admin_user: User, rom: Rom):
+    def test_a_prune_can_be_scoped_to_a_lineage(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         self._lineage_versions(admin_user, rom)
 
         db_save_handler.prune_slot(
@@ -421,7 +427,7 @@ class TestDBSavesHandlerSlotFiltering:
 
     def test_lineage_heads_are_the_newest_on_disk_version_per_emulator(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         self._lineage_versions(admin_user, rom)
         make_save(
             rom,
@@ -448,7 +454,7 @@ class TestDBSavesHandlerSlotFiltering:
 
     def test_a_lineage_head_is_the_newest_across_lineages(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         self._lineage_versions(admin_user, rom)
         make_save(
             rom,
@@ -478,7 +484,9 @@ class TestDBSavesHandlerSlotFiltering:
         assert head(SaveLineage(None, "rtc")) is None
         assert head() is None
 
-    def test_get_saves_filters_on_a_set_of_lineages(self, admin_user: User, rom: Rom):
+    def test_get_saves_filters_on_a_set_of_lineages(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         self._lineage_versions(admin_user, rom)
         make_save(rom, admin_user, "unfiled.srm", emulator=None, slot="autosave")
 
@@ -504,7 +512,7 @@ class TestDBSavesHandlerSlotFiltering:
 
     def test_get_saves_at_paths_matches_any_listed_folder(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         for file_path in ("saves/snes9x", "saves/bsnes", "saves/other"):
             make_save(rom, admin_user, "game.srm", file_path=file_path)
         make_save(rom, admin_user, "else.srm", file_path="saves/snes9x")
@@ -521,7 +529,7 @@ class TestDBSavesHandlerSlotFiltering:
             "saves/snes9x",
         ]
 
-    def test_get_saves_at_paths_ignores_case(self, admin_user: User, rom: Rom):
+    def test_get_saves_at_paths_ignores_case(self, admin_user: User, rom: Rom) -> None:
         make_save(rom, admin_user, "Game (Disc 1).srm", file_path="saves/snes9x")
 
         saves = db_save_handler.get_saves_at_paths(
@@ -533,7 +541,7 @@ class TestDBSavesHandlerSlotFiltering:
 
         assert [save.file_name for save in saves] == ["Game (Disc 1).srm"]
 
-    def test_get_saves_with_null_slot_filter(self, admin_user: User, rom: Rom):
+    def test_get_saves_with_null_slot_filter(self, admin_user: User, rom: Rom) -> None:
         make_save(
             rom,
             admin_user,
@@ -558,7 +566,7 @@ class TestDBSavesHandlerSlotFiltering:
 
     def test_get_saves_with_unslotted_widens_the_slot_filter(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         make_save(rom, admin_user, "autosave.srm", slot="autosave")
         make_save(rom, admin_user, "named.srm", slot="Main")
         make_save(rom, admin_user, "unslotted.srm", slot=None)
@@ -573,7 +581,7 @@ class TestDBSavesHandlerSlotFiltering:
 
         assert {save.file_name for save in saves} == {"autosave.srm", "unslotted.srm"}
 
-    def test_get_saves_order_by(self, admin_user: User, rom: Rom):
+    def test_get_saves_order_by(self, admin_user: User, rom: Rom) -> None:
         from datetime import datetime, timedelta, timezone
 
         base_time = datetime.now(timezone.utc)
@@ -629,7 +637,9 @@ class TestDBSavesHandlerSlotFiltering:
 
 
 class TestDBSavesHandlerPromoteToSlotHead:
-    def test_outranks_a_head_from_the_same_second(self, admin_user: User, rom: Rom):
+    def test_outranks_a_head_from_the_same_second(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         same_second = datetime.now(UTC).replace(microsecond=0)
         older = make_save(rom, admin_user, "older.sav", slot="slot1")
         head = make_save(rom, admin_user, "head.sav", slot="slot1")
@@ -647,7 +657,7 @@ class TestDBSavesHandlerPromoteToSlotHead:
             visibility=UNRESTRICTED,
         ) == [older.id, head.id]
 
-    def test_leaves_the_head_as_is(self, admin_user: User, rom: Rom):
+    def test_leaves_the_head_as_is(self, admin_user: User, rom: Rom) -> None:
         head = make_save(rom, admin_user, "head.sav", slot="slot1")
         written_at = datetime(2024, 1, 1, tzinfo=UTC)
         head = db_save_handler.update_save(head.id, {"updated_at": written_at})
@@ -666,7 +676,7 @@ class TestDBSavesHandlerGetSaveByContentHash:
 
     def test_returns_row_matching_slot_when_multiple_slots_share_hash(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """Two rows share (rom_id, user_id, content_hash) but differ in slot.
         A call with a specific slot must return the row with that slot, not
         the other."""
@@ -709,7 +719,9 @@ class TestDBSavesHandlerGetSaveByContentHash:
         assert result_b is not None
         assert result_b.id == slot_b.id
 
-    def test_returns_none_when_slot_does_not_match(self, admin_user: User, rom: Rom):
+    def test_returns_none_when_slot_does_not_match(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         """A single row exists. Querying with a different slot value returns
         None, even though the (rom_id, user_id, content_hash) tuple matches."""
         target_hash = "ffffffffffffffffffffffffffffffff"
@@ -732,7 +744,9 @@ class TestDBSavesHandlerGetSaveByContentHash:
         )
         assert result is None
 
-    def test_slot_none_finds_row_with_concrete_slot(self, admin_user: User, rom: Rom):
+    def test_slot_none_finds_row_with_concrete_slot(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         """Legacy / cross-slot lookup: passing slot=None must not filter by
         slot at all and must still return the row, regardless of the row's
         own slot value."""
@@ -764,7 +778,7 @@ class TestDBSavesHandlerSlotNotNullFilter:
     rows. Sync callsites use slot_not_null=True so the database does the
     filter instead of pulling the whole table into Python."""
 
-    def test_slot_not_null_false_returns_both(self, admin_user: User, rom: Rom):
+    def test_slot_not_null_false_returns_both(self, admin_user: User, rom: Rom) -> None:
         make_save(
             rom,
             admin_user,
@@ -790,7 +804,9 @@ class TestDBSavesHandlerSlotNotNullFilter:
         assert "slotted.sav" in names
         assert "archival.sav" in names
 
-    def test_slot_not_null_true_excludes_null_slot(self, admin_user: User, rom: Rom):
+    def test_slot_not_null_true_excludes_null_slot(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         make_save(
             rom,
             admin_user,
@@ -822,7 +838,7 @@ class TestDBSavesHandlerSlotNotNullFilter:
 
     def test_slot_not_null_true_composes_with_slot_value(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """slot_not_null and slot can both be set; the explicit slot filter
         wins (and is implicitly not-null), so slot_not_null=True is a no-op
         in that case. Pin that behavior so callers don't have to reason
@@ -861,7 +877,9 @@ class TestDBSavesHandlerGetSavesAfterId:
     maintenance task. Per-page bounded reads avoid materializing the full
     saves table on instances with very large libraries."""
 
-    def test_paginates_in_order_and_terminates(self, admin_user: User, rom: Rom):
+    def test_paginates_in_order_and_terminates(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         created_ids = []
         for i in range(5):
             created = make_save(
@@ -889,7 +907,7 @@ class TestDBSavesHandlerGetSavesAfterId:
         # IDs returned monotonically by primary key
         assert seen == sorted(seen)
 
-    def test_after_id_excludes_anchor_row(self, admin_user: User, rom: Rom):
+    def test_after_id_excludes_anchor_row(self, admin_user: User, rom: Rom) -> None:
         created = make_save(
             rom,
             admin_user,
@@ -905,7 +923,7 @@ class TestDBSavesHandlerGetSavesAfterId:
 
 
 class TestDBSavesHandlerSummary:
-    def test_get_saves_summary_basic(self, admin_user: User, rom: Rom):
+    def test_get_saves_summary_basic(self, admin_user: User, rom: Rom) -> None:
         from datetime import datetime, timedelta, timezone
 
         base_time = datetime.now(timezone.utc)
@@ -939,7 +957,9 @@ class TestDBSavesHandlerSummary:
         assert summary["total_count"] == 4
         assert len(summary["slots"]) == 3
 
-    def test_get_saves_summary_latest_per_slot(self, admin_user: User, rom: Rom):
+    def test_get_saves_summary_latest_per_slot(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         from datetime import datetime, timedelta, timezone
 
         base_time = datetime.now(timezone.utc)
@@ -979,7 +999,7 @@ class TestDBSavesHandlerSummary:
         assert latest_slot["count"] == 2
         assert latest_slot["latest"].file_name == "latest_test_new.sav"
 
-    def test_get_saves_summary_empty_rom(self, admin_user: User):
+    def test_get_saves_summary_empty_rom(self, admin_user: User) -> None:
         summary = db_save_handler.get_saves_summary(
             user_id=admin_user.id, rom_id=999999
         )
@@ -987,7 +1007,7 @@ class TestDBSavesHandlerSummary:
         assert summary["total_count"] == 0
         assert summary["slots"] == []
 
-    def test_get_saves_summary_count_accuracy(self, admin_user: User, rom: Rom):
+    def test_get_saves_summary_count_accuracy(self, admin_user: User, rom: Rom) -> None:
         for i in range(5):
             make_save(
                 rom,
@@ -1013,7 +1033,7 @@ class TestDBSavesHandlerGetLatestSavesForRoms:
     """Cover the continue-playing rail's batch lookup of the newest save per
     ROM."""
 
-    def test_returns_newest_save_per_rom(self, admin_user: User, rom: Rom):
+    def test_returns_newest_save_per_rom(self, admin_user: User, rom: Rom) -> None:
         from datetime import datetime, timedelta, timezone
 
         base_time = datetime.now(timezone.utc)
@@ -1046,7 +1066,7 @@ class TestDBSavesHandlerGetLatestSavesForRoms:
         assert set(latest.keys()) == {rom.id}
         assert latest[rom.id].id == newer.id
 
-    def test_empty_rom_ids_returns_empty_dict(self, admin_user: User):
+    def test_empty_rom_ids_returns_empty_dict(self, admin_user: User) -> None:
         assert (
             db_save_handler.get_latest_saves_for_roms(user_id=admin_user.id, rom_ids=[])
             == {}
@@ -1054,7 +1074,7 @@ class TestDBSavesHandlerGetLatestSavesForRoms:
 
     def test_excludes_other_users_saves(
         self, admin_user: User, editor_user: User, rom: Rom
-    ):
+    ) -> None:
         make_save(
             rom,
             editor_user,
@@ -1075,7 +1095,7 @@ class TestGetSavesRomIdsScope:
 
     def test_scopes_to_listed_roms(
         self, admin_user: User, rom: Rom, save: Save, second_save: Save
-    ):
+    ) -> None:
         saves = db_save_handler.get_saves(
             user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
         )
@@ -1089,7 +1109,7 @@ class TestGetSavesRomIdsScope:
         second_rom: Rom,
         save: Save,
         second_save: Save,
-    ):
+    ) -> None:
         saves = db_save_handler.get_saves(
             user_id=admin_user.id,
             rom_ids=[rom.id, second_rom.id],
@@ -1098,7 +1118,7 @@ class TestGetSavesRomIdsScope:
 
         assert {s.id for s in saves} == {save.id, second_save.id}
 
-    def test_empty_scope_returns_nothing(self, admin_user: User, save: Save):
+    def test_empty_scope_returns_nothing(self, admin_user: User, save: Save) -> None:
         assert (
             db_save_handler.get_saves(
                 user_id=admin_user.id, rom_ids=[], visibility=UNRESTRICTED
@@ -1106,7 +1126,9 @@ class TestGetSavesRomIdsScope:
             == []
         )
 
-    def test_omitted_scope_returns_everything(self, admin_user: User, save: Save):
+    def test_omitted_scope_returns_everything(
+        self, admin_user: User, save: Save
+    ) -> None:
         saves = db_save_handler.get_saves(
             user_id=admin_user.id, rom_ids=None, visibility=UNRESTRICTED
         )
@@ -1115,7 +1137,7 @@ class TestGetSavesRomIdsScope:
 
     def test_combines_with_slot_filter(
         self, admin_user: User, rom: Rom, save: Save, archival_save: Save
-    ):
+    ) -> None:
         saves = db_save_handler.get_saves(
             user_id=admin_user.id,
             rom_ids=[rom.id],
@@ -1151,7 +1173,7 @@ class TestDBSavesHandlerRecordsLostVersions:
             )
         }
 
-    def test_a_deleted_version_is_recorded(self, admin_user: User, rom: Rom):
+    def test_a_deleted_version_is_recorded(self, admin_user: User, rom: Rom) -> None:
         save = self._add(admin_user, rom, "deleted", "autosave", "gone")
 
         db_save_handler.delete_save(save.id)
@@ -1160,21 +1182,23 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_deleted_version_never_hashed_takes_the_callers_hash(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "unhashed", "autosave", None)
 
         db_save_handler.delete_save(save.id, content_hash="from_file")
 
         assert self._lost(admin_user, rom) == {"autosave": ["from_file"]}
 
-    def test_a_save_outside_any_slot_is_not_recorded(self, admin_user: User, rom: Rom):
+    def test_a_save_outside_any_slot_is_not_recorded(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         save = self._add(admin_user, rom, "archival", None, "archived")
 
         db_save_handler.delete_save(save.id)
 
         assert self._lost(admin_user, rom) == {}
 
-    def test_pruned_versions_are_recorded(self, admin_user: User, rom: Rom):
+    def test_pruned_versions_are_recorded(self, admin_user: User, rom: Rom) -> None:
         for index in range(3):
             save = self._add(admin_user, rom, f"v{index}", "autosave", f"v{index}")
             db_save_handler.update_save(
@@ -1189,7 +1213,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_prune_hands_back_versions_it_has_no_hash_for(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         for index, content_hash in enumerate([None, "hashed", None]):
             save = self._add(admin_user, rom, f"v{index}", "autosave", content_hash)
             db_save_handler.update_save(
@@ -1223,7 +1247,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_an_overwritten_version_never_hashed_takes_the_callers_hash(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "unhashed", "autosave", None)
 
         db_save_handler.update_save(
@@ -1234,7 +1258,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_version_overwritten_since_it_was_read_is_recorded(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """Two overwrites racing: the second replaces what the first wrote."""
         save = self._add(admin_user, rom, "raced", "autosave", "v0")
         stale = db_save_handler._slot_version(save.id)
@@ -1247,7 +1271,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_version_moved_since_it_was_read_is_retried_in_its_new_slot(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "moved", "autosave", "v0")
         moved_from = SimpleNamespace(
             user_id=admin_user.id, rom_id=rom.id, slot="manual", content_hash="v0"
@@ -1268,7 +1292,9 @@ class TestDBSavesHandlerRecordsLostVersions:
         assert current.content_hash == "v1"
         assert self._lost(admin_user, rom)["autosave"] == ["v0"]
 
-    def test_a_version_that_keeps_moving_gives_up(self, admin_user: User, rom: Rom):
+    def test_a_version_that_keeps_moving_gives_up(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         save = self._add(admin_user, rom, "moving", "autosave", "v0")
         moved_from = SimpleNamespace(
             user_id=admin_user.id, rom_id=rom.id, slot="manual", content_hash="v0"
@@ -1286,7 +1312,9 @@ class TestDBSavesHandlerRecordsLostVersions:
         assert current is not None
         assert current.content_hash == "v0"
 
-    def test_a_prune_that_fails_records_nothing(self, admin_user: User, rom: Rom):
+    def test_a_prune_that_fails_records_nothing(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         """The record commits with the removal, so no negotiation sees one alone."""
         self._add(admin_user, rom, "kept", "autosave", "kept")
 
@@ -1312,7 +1340,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_loss_the_first_read_missed_is_still_recorded(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "missed", "autosave", "old")
         looks_unchanged = SimpleNamespace(
             user_id=admin_user.id, rom_id=rom.id, slot="autosave", content_hash="new"
@@ -1327,7 +1355,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_concurrent_removals_record_every_lost_version(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """One lock order, the slot's record before its rows, so none deadlock."""
         # Five slots against four kinds of write, so every pair races on a slot.
         saves = [
@@ -1372,7 +1400,7 @@ class TestDBSavesHandlerRecordsLostVersions:
     @pytest.mark.parametrize("path", ["delete", "prune", "overwrite"])
     def test_recording_never_checks_out_a_second_connection(
         self, admin_user: User, rom: Rom, path: str
-    ):
+    ) -> None:
         """A second checkout per removal would starve the pool under load."""
         save = self._add(admin_user, rom, "pooled", "autosave", "pooled")
         checked_out: dict[str, int] = {}
@@ -1404,7 +1432,9 @@ class TestDBSavesHandlerRecordsLostVersions:
         # Ensuring runs before the removal holds one; recording joins it.
         assert checked_out == {"ensure": 0, "record": 1}
 
-    def test_an_overwritten_version_is_recorded(self, admin_user: User, rom: Rom):
+    def test_an_overwritten_version_is_recorded(
+        self, admin_user: User, rom: Rom
+    ) -> None:
         save = self._add(admin_user, rom, "overwritten", "autosave", "before")
 
         db_save_handler.update_save(save.id, {"content_hash": "after"})
@@ -1413,7 +1443,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_version_moved_to_another_slot_is_recorded_in_the_first(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "moved", "autosave", "moved")
 
         db_save_handler.update_save(save.id, {"slot": "main_quest"})
@@ -1422,7 +1452,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_recomputed_hash_of_the_same_bytes_records_nothing(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "rehashed", "autosave", "raw_md5")
 
         assert db_save_handler.rehash_save(save.id, "entries_md5", replacing="raw_md5")
@@ -1430,7 +1460,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_recomputed_hash_keeps_the_saves_timestamp(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         """Device sync reads `updated_at` as a write, and the bytes are unchanged."""
         save = self._add(admin_user, rom, "rehashed", "autosave", "raw_md5")
         written = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1446,7 +1476,7 @@ class TestDBSavesHandlerRecordsLostVersions:
 
     def test_a_recomputed_hash_never_replaces_a_newer_one(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "rewritten", "autosave", "newer")
 
         assert not db_save_handler.rehash_save(
@@ -1464,7 +1494,7 @@ class TestDBSavesHandlerRecordsLostVersions:
     )
     def test_an_update_that_keeps_the_version_records_nothing(
         self, admin_user: User, rom: Rom, data: dict[str, Any]
-    ):
+    ) -> None:
         save = self._add(admin_user, rom, "kept", "autosave", "same")
 
         db_save_handler.update_save(save.id, data)
@@ -1486,7 +1516,7 @@ def _writes_save_rows(node: ast.Call) -> bool:
     return isinstance(func, ast.Attribute) and "query(Save)" in ast.unparse(func.value)
 
 
-def test_new_bytes_leave_the_identity_hash_unknown(admin_user: User, rom: Rom):
+def test_new_bytes_leave_the_identity_hash_unknown(admin_user: User, rom: Rom) -> None:
     save = make_save(rom, admin_user, "game.sav", content_hash="old")
     db_save_handler.update_save(save.id, {"identity_hash": "old-identity"})
 
@@ -1497,7 +1527,7 @@ def test_new_bytes_leave_the_identity_hash_unknown(admin_user: User, rom: Rom):
     assert rewritten.identity_hash is None
 
 
-def test_only_the_saves_handler_writes_save_rows():
+def test_only_the_saves_handler_writes_save_rows() -> None:
     """The handler records every version leaving a slot, so nothing may go around it."""
     offenders = []
     for relative, tree in app_sources():

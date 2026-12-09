@@ -5,7 +5,7 @@ import pytest
 from utils.concurrency import gather_all
 
 
-async def test_gather_all_waits_for_every_awaitable_before_raising():
+async def test_gather_all_waits_for_every_awaitable_before_raising() -> None:
     finished = asyncio.Event()
 
     async def failing() -> None:
@@ -21,7 +21,7 @@ async def test_gather_all_waits_for_every_awaitable_before_raising():
     assert finished.is_set()
 
 
-async def test_gather_all_keeps_the_order_of_its_results():
+async def test_gather_all_keeps_the_order_of_its_results() -> None:
     async def value(result: int, delay: float) -> int:
         await asyncio.sleep(delay)
         return result

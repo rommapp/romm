@@ -6,6 +6,7 @@ import shutil
 import struct
 import tempfile
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -13,6 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
+from pytest_mock import MockerFixture
 from tests._zipfile_shim import reload_zipfile
 from tests.factories import make_pkg_header
 
@@ -52,11 +54,11 @@ class TestFSRomsHandler:
     """Test suite for FSRomsHandler class"""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSRomsHandler:
         return FSRomsHandler()
 
     @pytest.fixture
-    def config(self):
+    def config(self) -> Config:
         return Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=["tmp"],
@@ -73,11 +75,11 @@ class TestFSRomsHandler:
         )
 
     @pytest.fixture
-    def platform(self):
+    def platform(self) -> Platform:
         return Platform(name="Nintendo 64", slug="n64", fs_slug="n64")
 
     @pytest.fixture
-    def rom_single(self, platform: Platform):
+    def rom_single(self, platform: Platform) -> Rom:
         return Rom(
             id=1,
             fs_name="Paper Mario (USA).z64",
@@ -88,7 +90,7 @@ class TestFSRomsHandler:
         )
 
     @pytest.fixture
-    def rom_single_nested(self, platform: Platform):
+    def rom_single_nested(self, platform: Platform) -> Rom:
         return Rom(
             id=3,
             fs_name="Sonic (EU) [T]",
@@ -111,7 +113,7 @@ class TestFSRomsHandler:
         )
 
     @pytest.fixture
-    def rom_multi(self, platform: Platform):
+    def rom_multi(self, platform: Platform) -> Rom:
         return Rom(
             id=2,
             fs_name="Super Mario 64 (J) (Rev A)",
@@ -132,7 +134,7 @@ class TestFSRomsHandler:
             ],
         )
 
-    def test_init_uses_library_base_path(self, handler: FSRomsHandler):
+    def test_init_uses_library_base_path(self, handler: FSRomsHandler) -> None:
         """Test that FSRomsHandler initializes with LIBRARY_BASE_PATH"""
         assert handler.base_path == Path(LIBRARY_BASE_PATH).resolve()
 
@@ -144,7 +146,9 @@ class TestFSRomsHandler:
             ("games/all/{platform}/{game}", "games/all/n64"),
         ],
     )
-    def test_get_roms_fs_structure(self, handler: FSRomsHandler, template, expected):
+    def test_get_roms_fs_structure(
+        self, handler: FSRomsHandler, template: str, expected: str
+    ) -> None:
         """The platform folder is whatever the template puts `{platform}` in."""
         cnfg = Config(STRUCTURE_TEMPLATES={"default": template})
 
@@ -153,7 +157,7 @@ class TestFSRomsHandler:
 
             assert handler.get_roms_fs_structure("n64") == expected
 
-    def test_parse_tags_regions_and_languages(self, handler: FSRomsHandler):
+    def test_parse_tags_regions_and_languages(self, handler: FSRomsHandler) -> None:
         """Test parse_tags method with regions and languages"""
         fs_name = "Zelda (USA) (Rev 1) [En,Fr] [Test].n64"
 
@@ -185,8 +189,8 @@ class TestFSRomsHandler:
         ],
     )
     def test_parse_tags_tosec_compound_tags(
-        self, handler: FSRomsHandler, tag, regions, languages, other_tags
-    ):
+        self, handler: FSRomsHandler, tag: str, regions, languages, other_tags
+    ) -> None:
         parsed = handler.parse_tags(f"Game (1986)(Devstudio)({tag}).tap")
 
         assert parsed.regions == regions
@@ -204,14 +208,14 @@ class TestFSRomsHandler:
     )
     def test_parse_tags_full_country_name_is_a_region(
         self, handler: FSRomsHandler, fs_name: str, regions: list[str]
-    ):
+    ) -> None:
         """No-Intro writes full country names, which are regions, not tags."""
         parsed_tags = handler.parse_tags(fs_name)
 
         assert parsed_tags.regions == regions
         assert parsed_tags.other_tags == []
 
-    def test_parse_tags_complex_tags(self, handler: FSRomsHandler):
+    def test_parse_tags_complex_tags(self, handler: FSRomsHandler) -> None:
         """Test parse_tags with complex tag structures"""
         fs_name = "Game (Europe) (En,De,Fr,Es,It) (Rev A) [Reg-PAL] [Beta].rom"
 
@@ -228,7 +232,7 @@ class TestFSRomsHandler:
         assert "Italian" in parsed_tags.languages
         assert "Beta" in parsed_tags.other_tags
 
-    def test_parse_tags_no_tags(self, handler: FSRomsHandler):
+    def test_parse_tags_no_tags(self, handler: FSRomsHandler) -> None:
         """Test parse_tags with no tags"""
         fs_name = "Simple Game.rom"
 
@@ -240,7 +244,7 @@ class TestFSRomsHandler:
         assert parsed_tags.languages == []
         assert parsed_tags.other_tags == []
 
-    def test_parse_tags_version(self, handler: FSRomsHandler):
+    def test_parse_tags_version(self, handler: FSRomsHandler) -> None:
         """Test parse_tags method with version tags"""
         fs_name = "stardew_valley(v1.5.6.1988831614)(53038).exe"
         parsed_tags = handler.parse_tags(fs_name)
@@ -302,7 +306,9 @@ class TestFSRomsHandler:
         parsed_tags = handler.parse_tags(fs_name)
         assert parsed_tags.version == "2"
 
-    def test_parse_tags_revision_without_separator(self, handler: FSRomsHandler):
+    def test_parse_tags_revision_without_separator(
+        self, handler: FSRomsHandler
+    ) -> None:
         """GoodTools writes a revision with no separator, as "(REV01)"."""
         parsed_tags = handler.parse_tags("Sonic The Hedgehog (W) (REV01) [!].gen")
         assert parsed_tags.revision == "01"
@@ -316,7 +322,9 @@ class TestFSRomsHandler:
         assert parsed_tags.revision == ""
         assert parsed_tags.other_tags == ["Revenge", "RevB"]
 
-    def test_parse_tags_non_version_tags_starting_with_v(self, handler: FSRomsHandler):
+    def test_parse_tags_non_version_tags_starting_with_v(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Test parse_tags keeps non-version tags starting with v as generic tags"""
         fs_name = "Rom [2026] [Variation].rom"
         parsed_tags = handler.parse_tags(fs_name)
@@ -329,7 +337,9 @@ class TestFSRomsHandler:
         assert parsed_tags.version == ""
         assert "versionB" in parsed_tags.other_tags
 
-    def test_parse_tags_reg_prefix_resolves_shortcode(self, handler: FSRomsHandler):
+    def test_parse_tags_reg_prefix_resolves_shortcode(
+        self, handler: FSRomsHandler
+    ) -> None:
         """A "Reg-" prefixed shortcode resolves to its full region name."""
         assert "Japan" in handler.parse_tags("Game [Reg-J].rom").regions
         assert "USA" in handler.parse_tags("Game [Reg-U].rom").regions
@@ -349,7 +359,9 @@ class TestFSRomsHandler:
             assert parsed.regions == []
             assert parsed.other_tags == ["Reg-"]
 
-    def test_parse_tags_region_casing_is_normalized(self, handler: FSRomsHandler):
+    def test_parse_tags_region_casing_is_normalized(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Region names collapse to one canonical spelling regardless of casing."""
         for fs_name in ("Game (USA).rom", "Game (usa).rom", "Game (Usa).rom"):
             assert handler.parse_tags(fs_name).regions == ["USA"]
@@ -365,7 +377,7 @@ class TestFSRomsHandler:
 
     def test_parse_tags_region_codes_do_not_shadow_languages(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """Nl/No are languages; NL/NO are regions. Case decides."""
         assert handler.parse_tags("Game (Nl).rom").languages == ["Dutch"]
         assert handler.parse_tags("Game (No).rom").languages == ["Norwegian"]
@@ -376,7 +388,9 @@ class TestFSRomsHandler:
         assert handler.parse_tags("Game (nl).rom").regions == ["Netherlands"]
         assert handler.parse_tags("Game (no).rom").regions == ["Norway"]
 
-    def test_parse_tags_reads_a_goodtools_translation(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_goodtools_translation(
+        self, handler: FSRomsHandler
+    ) -> None:
         """A fan translation is playable in the language it targets, so the tag
         names the language as well as marking the dump."""
         parsed = handler.parse_tags("Final Fantasy V (Japan) [T+Eng1.1_RPGe].sfc")
@@ -385,21 +399,27 @@ class TestFSRomsHandler:
         assert parsed.languages == ["English"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_reads_a_superseded_translation(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_superseded_translation(
+        self, handler: FSRomsHandler
+    ) -> None:
         """GoodTools marks an older patch "T-", which is still a translation."""
         parsed = handler.parse_tags("Bahamut Lagoon (Japan) [T-Eng0.98_DeJap].sfc")
 
         assert parsed.languages == ["English"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_reads_a_two_letter_translation(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_two_letter_translation(
+        self, handler: FSRomsHandler
+    ) -> None:
         """The code may be the two-letter form, "[T-En]" for "[T-Eng]"."""
         parsed = handler.parse_tags("Game (Japan) [T-En].sfc")
 
         assert parsed.languages == ["English"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_reads_brazilian_portuguese(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_brazilian_portuguese(
+        self, handler: FSRomsHandler
+    ) -> None:
         assert handler.parse_tags("Game (USA) (Pt-BR).rom").languages == [
             "Brazilian Portuguese"
         ]
@@ -407,7 +427,9 @@ class TestFSRomsHandler:
             "Brazilian Portuguese"
         ]
 
-    def test_parse_tags_reads_a_regional_translation_code(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_regional_translation_code(
+        self, handler: FSRomsHandler
+    ) -> None:
         """The variant after the code names a different language than the code."""
         parsed = handler.parse_tags("Game (USA) (T-Pt-BR).rom")
 
@@ -416,20 +438,24 @@ class TestFSRomsHandler:
 
     def test_parse_tags_reads_a_versioned_regional_translation(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         parsed = handler.parse_tags("Game (USA) [T+Pt-BR1.1_Grp].rom")
 
         assert parsed.languages == ["Brazilian Portuguese"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_reads_a_non_iso_translation_code(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_non_iso_translation_code(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Ge, Sp, Du, Gr and Jp are not ISO codes but do name a language."""
         parsed = handler.parse_tags("Game (Japan) [T+Ge].sfc")
 
         assert parsed.languages == ["German"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_leaves_a_hyphenated_word_alone(self, handler: FSRomsHandler):
+    def test_parse_tags_leaves_a_hyphenated_word_alone(
+        self, handler: FSRomsHandler
+    ) -> None:
         """A suffixless "T-" tag has to name a language, so "T-Rex" is a tag."""
         parsed = handler.parse_tags("Game (USA) (T-Rex).nes")
 
@@ -438,34 +464,40 @@ class TestFSRomsHandler:
 
     def test_parse_tags_reads_a_superseded_patch_of_an_unnamed_language(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """Carrying a patch version marks it as GoodTools', not a stray word."""
         parsed = handler.parse_tags("Game (Japan) [T-Tha1.0_Grp].gba")
 
         assert parsed.other_tags == ["Translation"]
         assert parsed.languages == []
 
-    def test_parse_tags_reads_a_spaced_translation(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_spaced_translation(
+        self, handler: FSRomsHandler
+    ) -> None:
         """GoodTools also separates with a space, as ScreenScraper spells it."""
         parsed = handler.parse_tags("Super Mario Bros. (W) [T Fre].nes")
 
         assert parsed.languages == ["French"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_spaced_form_needs_a_language(self, handler: FSRomsHandler):
+    def test_parse_tags_spaced_form_needs_a_language(
+        self, handler: FSRomsHandler
+    ) -> None:
         """The word after a spaced "T" has to name a language."""
         parsed = handler.parse_tags("Game (USA) (T Rex).nes")
 
         assert parsed.other_tags == ["T Rex"]
         assert parsed.languages == []
 
-    def test_parse_tags_reads_a_tosec_translation(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_a_tosec_translation(self, handler: FSRomsHandler) -> None:
         parsed = handler.parse_tags("Game (1994)(Konami)(JP)[tr fr].tap")
 
         assert parsed.languages == ["French"]
         assert "Translation" in parsed.other_tags
 
-    def test_parse_tags_translation_without_a_language(self, handler: FSRomsHandler):
+    def test_parse_tags_translation_without_a_language(
+        self, handler: FSRomsHandler
+    ) -> None:
         """ "(Tr)" names no language, so the dump is marked and nothing more."""
         parsed = handler.parse_tags("Game (Japan) (Tr).md")
 
@@ -474,14 +506,16 @@ class TestFSRomsHandler:
 
     def test_parse_tags_translation_does_not_repeat_a_language(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """A file carrying both spellings is filed under the language once."""
         parsed = handler.parse_tags("Seiken Densetsu 3 (Japan) (En) (Translation).sfc")
 
         assert parsed.languages == ["English"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_leaves_other_tr_tags_alone(self, handler: FSRomsHandler):
+    def test_parse_tags_leaves_other_tr_tags_alone(
+        self, handler: FSRomsHandler
+    ) -> None:
         """A tag merely starting with "tr" is not a translation."""
         parsed = handler.parse_tags("Game (USA) (Trainer).nes")
 
@@ -490,14 +524,16 @@ class TestFSRomsHandler:
 
     def test_parse_tags_translation_into_an_unnamed_language(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """An unnamed target language still marks the dump as translated."""
         parsed = handler.parse_tags("Game (Japan) [T+Tha].gba")
 
         assert parsed.languages == []
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_reads_two_letter_region_codes(self, handler: FSRomsHandler):
+    def test_parse_tags_reads_two_letter_region_codes(
+        self, handler: FSRomsHandler
+    ) -> None:
         """TOSEC and similar sets write the provider shortcode, not the GoodTools
         one, so "(US)" has to read as a region rather than land in tags."""
         assert handler.parse_tags("Game (US).rom").regions == ["USA"]
@@ -512,7 +548,7 @@ class TestFSRomsHandler:
 
     def test_parse_tags_leaves_the_ambiguous_codes_to_their_own_tables(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """A two-letter code a language table claims keeps its old meaning, which
         is what issue #3026 turned on."""
         assert handler.parse_tags("Game (De).rom").languages == ["German"]
@@ -525,7 +561,9 @@ class TestFSRomsHandler:
         assert parsed.regions == ["Japan"]
         assert parsed.other_tags == ["Translation"]
 
-    def test_parse_tags_language_casing_is_normalized(self, handler: FSRomsHandler):
+    def test_parse_tags_language_casing_is_normalized(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Language names collapse to one canonical spelling regardless of casing."""
         for fs_name in (
             "Game (English).rom",
@@ -539,7 +577,7 @@ class TestFSRomsHandler:
 
     def test_parse_tags_language_codes_are_case_insensitive(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """A differently-cased language shortcode still resolves."""
         assert handler.parse_tags("Game (en).rom").languages == ["English"]
         assert handler.parse_tags("Game (EN).rom").languages == ["English"]
@@ -549,7 +587,9 @@ class TestFSRomsHandler:
             "French",
         ]
 
-    def test_exclude_multi_roms_filters_excluded(self, handler: FSRomsHandler, config):
+    def test_exclude_multi_roms_filters_excluded(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test exclude_multi_roms filters out excluded multi-file ROMs"""
         roms = ["Game1", "excluded_multi", "Game2", "Game3"]
 
@@ -561,7 +601,7 @@ class TestFSRomsHandler:
 
             assert result == expected
 
-    def test_exclude_multi_roms_no_exclusions(self, handler: FSRomsHandler):
+    def test_exclude_multi_roms_no_exclusions(self, handler: FSRomsHandler) -> None:
         """Test exclude_multi_roms with no exclusions"""
         roms = ["Game1", "Game2", "Game3"]
         config = Config(
@@ -587,7 +627,7 @@ class TestFSRomsHandler:
 
     def test_default_exclusions_skip_esde_media_and_appledouble(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         config = Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=[],
@@ -613,8 +653,8 @@ class TestFSRomsHandler:
             assert not handler.is_excluded_multi_part("track01.bin", config)
 
     def test_exclude_multi_roms_drops_hidden_folders(
-        self, handler: FSRomsHandler, config
-    ):
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """A hidden folder is never a rom, with or without a structure template."""
         roms = ["Game1", ".hidden", "Game2"]
 
@@ -623,7 +663,9 @@ class TestFSRomsHandler:
 
             assert handler.exclude_multi_roms(roms) == ["Game1", "Game2"]
 
-    def test_exclude_multi_roms_case_insensitive(self, handler: FSRomsHandler, config):
+    def test_exclude_multi_roms_case_insensitive(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test exclude_multi_roms ignores case in excluded names"""
         roms = ["Game1", "Manuals", "Game2"]
         config.EXCLUDED_MULTI_FILES = ["manuals"]
@@ -635,8 +677,8 @@ class TestFSRomsHandler:
             assert result == ["Game1", "Game2"]
 
     def test_exclude_multi_roms_ignores_whitespace(
-        self, handler: FSRomsHandler, config
-    ):
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test exclude_multi_roms trims accidental surrounding whitespace"""
         roms = ["Game1", "covers", "Game2"]
         config.EXCLUDED_MULTI_FILES = [" covers "]
@@ -647,7 +689,9 @@ class TestFSRomsHandler:
             result = handler.exclude_multi_roms(roms)
             assert result == ["Game1", "Game2"]
 
-    def test_exclude_multi_roms_wildcard_patterns(self, handler: FSRomsHandler, config):
+    def test_exclude_multi_roms_wildcard_patterns(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test exclude_multi_roms keeps wildcard matching with normalized config"""
         roms = ["Game1", "Manuals", "manuals-fr", "Game2"]
         config.EXCLUDED_MULTI_FILES = ["  manuals* "]
@@ -658,7 +702,9 @@ class TestFSRomsHandler:
             result = handler.exclude_multi_roms(roms)
             assert result == ["Game1", "Game2"]
 
-    def test_build_rom_file_single_file(self, rom_single: Rom, handler: FSRomsHandler):
+    def test_build_rom_file_single_file(
+        self, rom_single: Rom, handler: FSRomsHandler
+    ) -> None:
         """Test _build_rom_file with actual single ROM file"""
         rom_path = Path(rom_single.fs_path)
         file_name = rom_single.fs_name
@@ -683,7 +729,9 @@ class TestFSRomsHandler:
         assert rom_file.last_modified is not None
         assert rom_file.category is None  # No category matching for this path
 
-    def test_build_rom_file_with_category(self, rom_multi: Rom, handler: FSRomsHandler):
+    def test_build_rom_file_with_category(
+        self, rom_multi: Rom, handler: FSRomsHandler
+    ) -> None:
         """Test _build_rom_file with category detection"""
         # Test with DLC category
         rom_path = Path(rom_multi.full_path, "dlc")
@@ -718,7 +766,7 @@ class TestFSRomsHandler:
     @pytest.mark.parametrize("folder", ["", "translations"])
     def test_build_rom_file_files_a_patch_format_as_a_patch(
         self, rom_multi: Rom, handler: FSRomsHandler, folder: str
-    ):
+    ) -> None:
         rom_path = Path(rom_multi.full_path, folder)
         file_name = "Game (T-Es).UPS"
         os.makedirs(handler.base_path / rom_path, exist_ok=True)
@@ -737,7 +785,9 @@ class TestFSRomsHandler:
             test_file.unlink()
 
     @pytest.mark.asyncio
-    async def test_get_roms(self, handler: FSRomsHandler, platform, config):
+    async def test_get_roms(
+        self, handler: FSRomsHandler, platform: Platform, config: Config
+    ) -> None:
         """Test get_roms with actual files in the filesystem"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -805,7 +855,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_no_structure_is_default(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Without a template, only top-level files and folders are surfaced
         (each file a flat rom, each folder a single multi-file rom), and hidden
         folders are skipped as they are under a template."""
@@ -834,7 +884,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_wildcard_level(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A wildcard level descends one folder and the `{game}` terminal takes
         both the files and the folders it finds there; hidden folders are skipped
         and identically-named games in different folders stay distinct."""
@@ -872,7 +922,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_two_wildcard_levels(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Multiple wildcard levels descend depth-first to the terminal."""
         handler = FSRomsHandler()
         handler.base_path = tmp_path
@@ -897,7 +947,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_literal_level(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A literal section matches that exact folder only; sibling folders are
         ignored."""
         handler = FSRomsHandler()
@@ -924,7 +974,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_list_unions_loose_and_grouped(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A list of templates unions their discovery: games in the platform
         folder plus games inside grouping subfolders, the common mixed layout,
         without dropping either, deduplicated by full path."""
@@ -962,7 +1012,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_grouping_folder_is_not_also_a_game(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A `{game}` at the root must not claim a folder another template
         descends into: `Hacks` is a category here, not a multi-file game."""
         handler = FSRomsHandler()
@@ -999,7 +1049,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_default_layout_nested_under_a_category(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """One `{category}/{game}` template reproduces the default scan a level
         down: each file a game, each folder a game."""
         handler = FSRomsHandler()
@@ -1026,7 +1076,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_wildcard_skips_excluded_dirs(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A wildcard level must not descend into folders that are never a game
         (scraper media output, NAS metadata), or their contents read as roms."""
         handler = FSRomsHandler()
@@ -1051,7 +1101,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_roms_structure_literal_level_matches_an_excluded_name(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Naming the folder outright is an explicit opt-in, so the exclusion
         list that guards wildcard levels does not override it."""
         handler = FSRomsHandler()
@@ -1074,7 +1124,7 @@ class TestFSRomsHandler:
 
     def test_upload_path_without_a_structure_is_the_roms_folder(
         self, platform: Platform
-    ):
+    ) -> None:
         handler = FSRomsHandler()
         with patch(
             "handler.filesystem.roms_handler.cm.get_config",
@@ -1086,7 +1136,7 @@ class TestFSRomsHandler:
 
     def test_upload_path_follows_the_literal_levels_of_a_structure(
         self, platform: Platform
-    ):
+    ) -> None:
         """A file dropped at the roms root would not be discovered, so the next
         scan would flag the upload missing."""
         handler = FSRomsHandler()
@@ -1103,7 +1153,7 @@ class TestFSRomsHandler:
 
     def test_upload_path_prefers_a_template_an_upload_can_satisfy(
         self, platform: Platform
-    ):
+    ) -> None:
         """Only literal levels name the folder an upload has to go in, so a
         template with a wildcard is skipped for the next one that pins it down."""
         handler = FSRomsHandler()
@@ -1123,7 +1173,7 @@ class TestFSRomsHandler:
 
     def test_upload_path_refuses_when_only_the_user_can_pick_the_folder(
         self, platform: Platform
-    ):
+    ) -> None:
         handler = FSRomsHandler()
         with patch(
             "handler.filesystem.roms_handler.cm.get_config",
@@ -1136,8 +1186,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_single_rom(
-        self, handler: FSRomsHandler, rom_single, config
-    ):
+        self, handler: FSRomsHandler, rom_single: Rom, config: Config
+    ) -> None:
         """Test get_rom_files with a single ROM file"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -1159,8 +1209,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_multi_rom(
-        self, handler: FSRomsHandler, rom_multi, config
-    ):
+        self, handler: FSRomsHandler, rom_multi: Rom, config: Config
+    ) -> None:
         """Test get_rom_files with a multi-part ROM"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -1181,8 +1231,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_single_rom_hashes_match_its_only_file(
-        self, handler: FSRomsHandler, rom_single, config
-    ):
+        self, handler: FSRomsHandler, rom_single: Rom, config: Config
+    ) -> None:
         """A single-file ROM's hashes are its one file's hashes.
 
         The ROM-level values reuse that file's hashers instead of streaming the
@@ -1202,8 +1252,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_multi_rom_hash_spans_every_part(
-        self, handler: FSRomsHandler, rom_multi, config
-    ):
+        self, handler: FSRomsHandler, rom_multi: Rom, config: Config
+    ) -> None:
         """A multi-file ROM hashes the concatenation of its top-level files.
 
         That composite cannot be derived from the per-file digests, so the parts
@@ -1229,8 +1279,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_multi_rom_multi_dot_exclusion(
-        self, handler: FSRomsHandler, rom_multi
-    ):
+        self, handler: FSRomsHandler, rom_multi: Rom
+    ) -> None:
         """Multi-dot filenames in a multi-part dir are excluded by simple or compound ext rules."""
         multi_dot_file = (
             handler.base_path / "n64/roms/Super Mario 64 (J) (Rev A)/game.n64.hash.txt"
@@ -1289,7 +1339,7 @@ class TestFSRomsHandler:
         finally:
             multi_dot_file.unlink(missing_ok=True)
 
-    async def test_rename_fs_rom_same_name(self, handler: FSRomsHandler):
+    async def test_rename_fs_rom_same_name(self, handler: FSRomsHandler) -> None:
         """Test rename_fs_rom when old and new names are the same"""
         old_name = "test_rom.n64"
         new_name = "test_rom.n64"
@@ -1300,7 +1350,7 @@ class TestFSRomsHandler:
 
     async def test_rename_fs_rom_different_name_target_exists(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         """Test rename_fs_rom when target file already exists"""
         old_name = "Paper Mario (USA).z64"
         new_name = "test_game.n64"  # This file exists
@@ -1311,7 +1361,9 @@ class TestFSRomsHandler:
         with pytest.raises(RomAlreadyExistsException):
             await handler.rename_fs_rom(old_name, new_name, fs_path)
 
-    async def test_rename_fs_rom_successful_rename(self, handler: FSRomsHandler):
+    async def test_rename_fs_rom_successful_rename(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Test successful ROM file rename"""
         # Create a test file to rename
         test_file = handler.base_path / "n64/roms/test_rename.n64"
@@ -1337,7 +1389,9 @@ class TestFSRomsHandler:
             if new_path.exists():
                 new_path.unlink()
 
-    def test_integration_with_base_handler_methods(self, handler: FSRomsHandler):
+    def test_integration_with_base_handler_methods(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Test that FSRomsHandler properly inherits from FSHandler"""
         # Test that handler has base methods
         assert hasattr(handler, "validate_path")
@@ -1349,8 +1403,8 @@ class TestFSRomsHandler:
         assert hasattr(handler, "exclude_single_files")
 
     async def test_exclude_single_files_integration(
-        self, handler: FSRomsHandler, config
-    ):
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test that exclude_single_files works with actual ROM files"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -1367,7 +1421,9 @@ class TestFSRomsHandler:
             assert "excluded_test.tmp" not in filtered_files
             assert "Paper Mario (USA).z64" in filtered_files
 
-    async def test_file_operations_with_actual_structure(self, handler: FSRomsHandler):
+    async def test_file_operations_with_actual_structure(
+        self, handler: FSRomsHandler
+    ) -> None:
         """Test that file operations work with the actual ROM directory structure"""
         # Test that we can list files
         n64_files = await handler.list_files("n64/roms")
@@ -1381,7 +1437,7 @@ class TestFSRomsHandler:
         assert await handler.file_exists("n64/roms/test_game.n64")
         assert not await handler.file_exists("n64/roms/nonexistent.rom")
 
-    async def test_stream_file_with_actual_roms(self, handler: FSRomsHandler):
+    async def test_stream_file_with_actual_roms(self, handler: FSRomsHandler) -> None:
         """Test streaming actual ROM files"""
         async with await handler.stream_file("n64/roms/Paper Mario (USA).z64") as f:
             content = await f.read()
@@ -1392,7 +1448,7 @@ class TestFSRomsHandler:
             assert len(content) > 0
             assert b"Test N64 ROM" in content
 
-    def test_tag_parsing_edge_cases(self, handler: FSRomsHandler):
+    def test_tag_parsing_edge_cases(self, handler: FSRomsHandler) -> None:
         """Test tag parsing with edge cases"""
         # Test with comma-separated tags
         parsed_tags = handler.parse_tags("Game (USA,Europe) [En,Fr,De].rom")
@@ -1413,7 +1469,9 @@ class TestFSRomsHandler:
         assert parsed_tags.revision == "B"
         assert parsed_tags.version == ""
 
-    def test_platform_specific_behavior(self, handler: FSRomsHandler, config):
+    def test_platform_specific_behavior(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test platform-specific behavior differences"""
         # Create mock platforms - one hashable, one non-hashable
         hashable_platform = Mock(spec=Platform)
@@ -1437,7 +1495,9 @@ class TestFSRomsHandler:
             assert hashable_path == f"{hashable_platform.fs_slug}/roms"
             assert non_hashable_path == f"{non_hashable_platform.fs_slug}/roms"
 
-    async def test_multi_rom_directory_handling(self, handler: FSRomsHandler, config):
+    async def test_multi_rom_directory_handling(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test handling of multi-ROM directories with actual structure"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -1454,7 +1514,9 @@ class TestFSRomsHandler:
             assert "Super Mario 64 (J) (Rev A)" in filtered_dirs
             assert "Test Multi Rom [USA]" in filtered_dirs
 
-    def test_rom_fs_structure_consistency(self, handler: FSRomsHandler, config):
+    def test_rom_fs_structure_consistency(
+        self, handler: FSRomsHandler, config: Config
+    ) -> None:
         """Test that ROM filesystem structure is consistent across methods"""
         with pytest.MonkeyPatch.context() as m:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: config)
@@ -1462,7 +1524,7 @@ class TestFSRomsHandler:
             assert handler.get_roms_fs_structure("gba") == "gba/roms"
             assert handler.get_roms_upload_path("gba") == "gba/roms"
 
-    def test_actual_file_hash_calculation(self, handler: FSRomsHandler):
+    def test_actual_file_hash_calculation(self, handler: FSRomsHandler) -> None:
         """Test hash calculation with actual files"""
         # Create a test file with known content for hash verification
         test_content = b"Test ROM content for hashing"
@@ -1500,8 +1562,8 @@ class TestFSRomsHandler:
                 test_file.unlink()
 
     def test_list_rom_dir_sorts_regardless_of_listing_order(
-        self, handler: FSRomsHandler, config, tmp_path
-    ):
+        self, handler: FSRomsHandler, config: Config, tmp_path: Path
+    ) -> None:
         rom_dir = tmp_path / "Order Test (World)"
         (rom_dir / "sub").mkdir(parents=True)
         for name in ("a.bin", "b.bin", "sub/c.bin"):
@@ -1521,7 +1583,9 @@ class TestFSRomsHandler:
         st = (rom_dir / "a.bin").stat()
         assert entries[0][2] == FileStat(st.st_size, st.st_mtime)
 
-    def test_plain_gzip_hashes_its_content(self, handler: FSRomsHandler, tmp_path):
+    def test_plain_gzip_hashes_its_content(
+        self, handler: FSRomsHandler, tmp_path: Path
+    ) -> None:
         content = b"Plain gzip ROM content" * 32
         archive = tmp_path / "game.gb.gz"
         archive.write_bytes(gzip.compress(content))
@@ -1534,8 +1598,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.parametrize("name", ["game.gb", "game.zip", "game.chd"])
     def test_detects_the_mime_type_once(
-        self, handler: FSRomsHandler, tmp_path, name: str
-    ):
+        self, handler: FSRomsHandler, tmp_path: Path, name: str
+    ) -> None:
         rom = tmp_path / name
         rom.write_bytes(b"not really a " + name.encode())
 
@@ -1550,7 +1614,9 @@ class TestFSRomsHandler:
         detect.assert_called_once_with(rom)
         inner_detect.assert_not_called()
 
-    def test_reads_the_embedded_chd_hash(self, handler: FSRomsHandler, tmp_path):
+    def test_reads_the_embedded_chd_hash(
+        self, handler: FSRomsHandler, tmp_path: Path
+    ) -> None:
         rom = tmp_path / "game.chd"
         rom.write_bytes(b"not a real chd")
 
@@ -1561,7 +1627,7 @@ class TestFSRomsHandler:
 
         assert chd_sha1_hash == "ab" * 20
 
-    def test_archive_readers_cover_every_multi_member_suffix(self):
+    def test_archive_readers_cover_every_multi_member_suffix(self) -> None:
         assert set(ARCHIVE_READERS) == {
             ".zip",
             ".tar",
@@ -1575,7 +1641,9 @@ class TestFSRomsHandler:
             ".rar",
         }
 
-    def test_empty_zip_hashes_the_raw_archive(self, handler: FSRomsHandler, tmp_path):
+    def test_empty_zip_hashes_the_raw_archive(
+        self, handler: FSRomsHandler, tmp_path: Path
+    ) -> None:
         reload_zipfile()
         archive = tmp_path / "empty.zip"
         with zipfile.ZipFile(archive, "w"):
@@ -1594,8 +1662,8 @@ class TestFSRomsHandler:
         )
 
     def test_failed_7z_extraction_hashes_only_the_raw_archive(
-        self, handler: FSRomsHandler, tmp_path
-    ):
+        self, handler: FSRomsHandler, tmp_path: Path
+    ) -> None:
         """Bytes streamed before a 7z extraction fails must not leak into the
         raw-archive fallback hash, nor into the ROM-level accumulators."""
         archive_bytes = b"7z\xbc\xaf\x27\x1c raw archive bytes"
@@ -1603,7 +1671,7 @@ class TestFSRomsHandler:
         archive.write_bytes(archive_bytes)
 
         def _partial_then_fail(path):
-            def _chunks():
+            def _chunks() -> Iterator[bytes]:
                 yield b"partial inner member bytes"
                 raise ArchiveReadError(f"Extraction of {path} failed")
 
@@ -1631,7 +1699,7 @@ class TestFSRomsHandler:
             == hashlib.sha1(b"earlier file" + archive_bytes).hexdigest()
         )
 
-    async def test_compressed_file_handling(self, handler: FSRomsHandler):
+    async def test_compressed_file_handling(self, handler: FSRomsHandler) -> None:
         """Test handling of compressed ROM files"""
         # Test with the ZIP file
         psx_files = await handler.list_files("psx/roms")
@@ -1643,8 +1711,8 @@ class TestFSRomsHandler:
             assert len(content) > 0
 
     async def test_top_level_files_only_in_main_hash(
-        self, handler: FSRomsHandler, rom_single_nested
-    ):
+        self, handler: FSRomsHandler, rom_single_nested: Rom
+    ) -> None:
         """Test that only top-level files contribute to main ROM hash calculation"""
         parsed_rom_files = await handler.get_rom_files(rom_single_nested)
 
@@ -1686,8 +1754,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_with_chd_v5_uses_internal_hash(
-        self, handler: FSRomsHandler, platform, tmp_path
-    ):
+        self, handler: FSRomsHandler, platform: Platform, tmp_path: Path
+    ) -> None:
         """Test that a CHD v5 file stores the header SHA1 in chd_sha1_hash.
 
         CHD files are hashed like any other file type (CRC32, MD5, SHA1 from
@@ -1742,7 +1810,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_folder_extracts_chd_hash_per_file(
         self, tmp_path: Path
-    ):
+    ) -> None:
         """Every CHD in a folder-based ROM keeps its own header SHA1."""
         disc_platform = Platform(name="PlayStation", slug="psx", fs_slug="psx")
         roms_path = tmp_path / disc_platform.fs_slug / "roms"
@@ -1806,7 +1874,7 @@ class TestFSRomsHandler:
     )
     async def test_get_rom_files_folder_ra_hash_is_the_arcade_sets(
         self, tmp_path: Path, slug: str, file_sizes: dict[str, int], hashed: str
-    ):
+    ) -> None:
         """An arcade set's RA hash comes from its archive, not the CHD or BIOS beside it."""
         platform = Platform(name=slug, slug=slug, fs_slug=slug)
         game_dir = tmp_path / slug / "roms" / "azumanga"
@@ -1856,7 +1924,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_zip_composite_hash_sorted_order(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Zip member bytes are hashed in ASCII path order regardless of insertion order."""
         import hashlib
         import io
@@ -1914,7 +1982,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_zip_ordering_invariant(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Two zips with the same members in different insertion order hash identically."""
         import io
         import zipfile
@@ -1950,7 +2018,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_tar_gz_composite_hash_compound_ext(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """Compound .tar.gz extension routes through the tar reader and composites members."""
         import hashlib
         import io
@@ -1979,7 +2047,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_malformed_zip_falls_back_to_raw_bytes(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A file with .zip extension that is not a valid zip falls back to raw-file hashing."""
         import hashlib
 
@@ -2001,7 +2069,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_zip_with_only_excluded_entries_falls_back(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A zip whose entries are all default-excluded hashes the archive's raw bytes."""
         import hashlib
         import io
@@ -2034,7 +2102,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_empty_zip_falls_back_to_raw_bytes(
         self, platform: Platform, tmp_path: Path
-    ):
+    ) -> None:
         """A zip with zero entries hashes the archive's raw bytes."""
         import hashlib
         import io
@@ -2065,8 +2133,8 @@ class TestFSRomsHandler:
 
     @pytest.mark.asyncio
     async def test_get_rom_files_with_non_v5_chd_fallback_to_std_hashing(
-        self, handler: FSRomsHandler, platform, tmp_path
-    ):
+        self, handler: FSRomsHandler, platform: Platform, tmp_path: Path
+    ) -> None:
         """Test that non-v5 CHD files fall back to standard file hashing.
 
         This ensures backward compatibility: if a .chd file is not version 5
@@ -2122,7 +2190,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_archive_computes_ra_hash_for_cartridge_platform(
         self, tmp_path: Path
-    ):
+    ) -> None:
         """RA hash is computed for cartridge-platform archives (buffer hashing supported)."""
         import io
         import zipfile
@@ -2153,7 +2221,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_archive_computes_ra_hash_when_member_read_fails(
         self, tmp_path: Path
-    ):
+    ) -> None:
         """A timed-out member read falls back to raw hashing but keeps the RA hash."""
         from utils.archives import ArchiveReadError
 
@@ -2186,7 +2254,7 @@ class TestFSRomsHandler:
     @pytest.mark.asyncio
     async def test_get_rom_files_archive_skips_ra_hash_for_disc_platform(
         self, tmp_path: Path
-    ):
+    ) -> None:
         """RA hash is not computed for disc-platform archives (buffer hashing unsupported)."""
         import io
         import zipfile
@@ -2225,7 +2293,7 @@ VITA_EXTRACTION = SigilExtractionResult(
 
 
 @pytest.fixture
-def sigil_config(monkeypatch):
+def sigil_config(monkeypatch: pytest.MonkeyPatch) -> Config:
     cnfg = Config(
         EXCLUDED_PLATFORMS=[],
         EXCLUDED_SINGLE_EXT=[],
@@ -2246,7 +2314,7 @@ def sigil_config(monkeypatch):
 
 
 @pytest.fixture
-def stub_ra_hasher(monkeypatch):
+def stub_ra_hasher(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the hashable-platform cases off the real RAHasher binary."""
     monkeypatch.setattr(
         "adapters.services.rahasher.RAHasherService.calculate_hash",
@@ -2335,7 +2403,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_single_file_extraction_attaches_values(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, SWITCH_PLATFORM, "Game.nsp")
 
@@ -2361,7 +2429,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_multi_part_extraction_covers_nested_files(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2396,7 +2464,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_content_type_overrides_folder_category(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         # Folder name "dlc" would otherwise derive category DLC, but the binary
         # content type says this is the base application.
@@ -2422,7 +2490,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_folder_category_preserved_when_content_type_absent(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path, SWITCH_PLATFORM, "Zelda", ["dlc/Zelda [addon].nsp"]
@@ -2448,7 +2516,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_non_rom_files_are_not_read(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2473,7 +2541,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_extracted_switch_files_are_not_read(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2500,7 +2568,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_extracted_switch_rom_is_not_reread_on_rescan(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2525,7 +2593,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_romfs_folder_is_read_outside_the_switch_family(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(tmp_path, PS2_PLATFORM, "Game", ["romfs/Game.iso"])
 
@@ -2539,7 +2607,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_sidecar_files_are_not_read(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2573,7 +2641,7 @@ class TestSigilTitleIdExtraction:
         fs_name: str,
         title_id: str,
         expected: str,
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, SWITCH_PLATFORM, fs_name)
 
@@ -2639,7 +2707,7 @@ class TestSigilTitleIdExtraction:
         fs_name: str,
         extraction: SigilExtractionResult,
         expected_layout: SaveTargetLayout,
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, platform, fs_name)
 
@@ -2677,7 +2745,7 @@ class TestSigilTitleIdExtraction:
         fs_name: str,
         calculate_hashes: bool,
         extract_title_ids: bool,
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, platform, fs_name)
 
@@ -2697,7 +2765,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_hashable_zip_rom_is_handed_to_sigil(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         import io
         import zipfile
 
@@ -2729,7 +2797,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_hashable_archive_sigil_cannot_open_skips_extraction(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         import io
         import tarfile
 
@@ -2775,7 +2843,7 @@ class TestSigilTitleIdExtraction:
         sigil_config: Config,
         stub_ra_hasher: None,
         disc_names: list[str],
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(tmp_path, PS2_PLATFORM, "Game", disc_names)
         list_rom_dir = handler._list_rom_dir
@@ -2799,7 +2867,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_top_level_disc_outranks_nested_files(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -2828,7 +2896,7 @@ class TestSigilTitleIdExtraction:
         sigil_config: Config,
         stub_ra_hasher: None,
         changed_file: str | None,
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         file_names = ["Game (Disc 1).chd", "Bonus/Game (Disc 2).chd"]
         rom = make_multi_part_rom(tmp_path, PS2_PLATFORM, "Game", file_names)
@@ -2875,7 +2943,7 @@ class TestSigilTitleIdExtraction:
     )
     def test_sources_sort_by_disc_then_exact_name(
         self, names: list[str], expected: list[str]
-    ):
+    ) -> None:
         sources = [
             _TitleIdSource(Path("/roms/Game") / name, RomFile(file_name=name))
             for name in names
@@ -2888,7 +2956,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_incremental_rescan_rereads_an_unchanged_flat_rom(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, PS2_PLATFORM, "Game (Disc 1).chd")
         path = tmp_path / "ps2/roms/Game (Disc 1).chd"
@@ -2910,7 +2978,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_incremental_rescan_reads_an_unchanged_zip(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, VITA_PLATFORM, "Game.zip")
         path = tmp_path / "psvita/roms/Game.zip"
@@ -2934,7 +3002,7 @@ class TestSigilTitleIdExtraction:
     @pytest.mark.asyncio
     async def test_playlist_rom_is_handed_to_sigil(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, PS2_PLATFORM, "Game.m3u")
         mock_extract = AsyncMock(side_effect=disc_serial_extract)
@@ -2994,7 +3062,7 @@ class TestEmbedSwitchTitleIdInName:
         title_id: str,
         version: int | None,
         expected: str,
-    ):
+    ) -> None:
         src = self._write(handler, name)
 
         new_name = await handler._embed_switch_title_id_in_name(
@@ -3016,7 +3084,7 @@ class TestEmbedSwitchTitleIdInName:
     )
     async def test_file_is_left_alone(
         self, handler: FSRomsHandler, name: str, title_id: str
-    ):
+    ) -> None:
         src = self._write(handler, name)
 
         assert (
@@ -3028,7 +3096,9 @@ class TestEmbedSwitchTitleIdInName:
         assert src.exists()
 
     @pytest.mark.asyncio
-    async def test_collision_skips_and_leaves_both_files(self, handler: FSRomsHandler):
+    async def test_collision_skips_and_leaves_both_files(
+        self, handler: FSRomsHandler
+    ) -> None:
         src = self._write(handler, "Game.nsp", b"original")
         target = self._write(handler, "Game [0100ABCD12340000][v0].nsp", b"existing")
 
@@ -3048,7 +3118,7 @@ class TestSwitchTitleIdEmbedding:
     @pytest.mark.asyncio
     async def test_parsing_alone_leaves_the_file_unchanged(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, SWITCH_PLATFORM, "Game.nsp")
 
@@ -3072,7 +3142,7 @@ class TestSwitchTitleIdEmbedding:
     @pytest.mark.asyncio
     async def test_single_file_renamed_and_reconciled(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, SWITCH_PLATFORM, "Moonlighter.xci")
 
@@ -3097,7 +3167,7 @@ class TestSwitchTitleIdEmbedding:
     @pytest.mark.asyncio
     async def test_non_switch_platform_offers_no_candidates(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
-    ):
+    ) -> None:
         platform = Platform(name="PlayStation Portable", slug="psp", fs_slug="psp")
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, platform, "Game.iso")
@@ -3116,7 +3186,9 @@ class TestSwitchTitleIdEmbedding:
         assert (tmp_path / "psp/roms/Game.iso").exists()
 
     @pytest.mark.asyncio
-    async def test_no_title_id_not_renamed(self, tmp_path: Path, sigil_config: Config):
+    async def test_no_title_id_not_renamed(
+        self, tmp_path: Path, sigil_config: Config
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_single_file_rom(tmp_path, SWITCH_PLATFORM, "Game.nsp")
 
@@ -3131,7 +3203,7 @@ class TestSwitchTitleIdEmbedding:
     @pytest.mark.asyncio
     async def test_multi_part_nested_files_renamed(
         self, tmp_path: Path, sigil_config: Config
-    ):
+    ) -> None:
         handler = make_sigil_handler(tmp_path)
         rom = make_multi_part_rom(
             tmp_path,
@@ -3160,7 +3232,7 @@ class TestSwitchTitleIdEmbedding:
 class TestExtractCHDHash:
     """Test suite for extract_chd_hash function"""
 
-    def test_extract_chd_hash_v5_valid(self, tmp_path):
+    def test_extract_chd_hash_v5_valid(self, tmp_path: Path) -> None:
         """Test extracting hash from a valid CHD v5 file"""
         chd_file = tmp_path / "test_v5.chd"
 
@@ -3183,7 +3255,7 @@ class TestExtractCHDHash:
         assert len(result) == 40  # SHA1 hex is 40 characters
         assert result == "0123456789abcdef0123456789abcdef01234567"
 
-    def test_extract_chd_hash_v1_rejected(self, tmp_path):
+    def test_extract_chd_hash_v1_rejected(self, tmp_path: Path) -> None:
         """Test that CHD v1 files are rejected"""
         chd_file = tmp_path / "test_v1.chd"
 
@@ -3197,7 +3269,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_v2_rejected(self, tmp_path):
+    def test_extract_chd_hash_v2_rejected(self, tmp_path: Path) -> None:
         """Test that CHD v2 files are rejected"""
         chd_file = tmp_path / "test_v2.chd"
 
@@ -3211,7 +3283,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_v3_rejected(self, tmp_path):
+    def test_extract_chd_hash_v3_rejected(self, tmp_path: Path) -> None:
         """Test that CHD v3 files are rejected"""
         chd_file = tmp_path / "test_v3.chd"
 
@@ -3225,7 +3297,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_v4_rejected(self, tmp_path):
+    def test_extract_chd_hash_v4_rejected(self, tmp_path: Path) -> None:
         """Test that CHD v4 files are rejected"""
         chd_file = tmp_path / "test_v4.chd"
 
@@ -3239,7 +3311,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_invalid_magic(self, tmp_path):
+    def test_extract_chd_hash_invalid_magic(self, tmp_path: Path) -> None:
         """Test that files without CHD magic signature are rejected"""
         chd_file = tmp_path / "invalid_magic.bin"
 
@@ -3253,7 +3325,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_truncated_header(self, tmp_path):
+    def test_extract_chd_hash_truncated_header(self, tmp_path: Path) -> None:
         """Test that CHD v5 file with truncated header is rejected"""
         chd_file = tmp_path / "truncated.chd"
 
@@ -3268,7 +3340,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_nonexistent_file(self, tmp_path):
+    def test_extract_chd_hash_nonexistent_file(self, tmp_path: Path) -> None:
         """Test that non-existent files are handled gracefully"""
         nonexistent = tmp_path / "does_not_exist.chd"
 
@@ -3276,7 +3348,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_empty_file(self, tmp_path):
+    def test_extract_chd_hash_empty_file(self, tmp_path: Path) -> None:
         """Test that empty files are rejected"""
         chd_file = tmp_path / "empty.chd"
         chd_file.write_bytes(b"")
@@ -3285,7 +3357,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_sha1_format(self, tmp_path):
+    def test_extract_chd_hash_sha1_format(self, tmp_path: Path) -> None:
         """Test that SHA1 hash is correctly formatted as hex"""
         chd_file = tmp_path / "test_format.chd"
 
@@ -3307,7 +3379,7 @@ class TestExtractCHDHash:
         # Verify it's 40 characters (SHA1 is 20 bytes = 40 hex chars)
         assert len(result) == 40
 
-    def test_extract_chd_hash_unknown_version(self, tmp_path):
+    def test_extract_chd_hash_unknown_version(self, tmp_path: Path) -> None:
         """Test that unknown CHD versions are rejected"""
         chd_file = tmp_path / "test_unknown.chd"
 
@@ -3321,7 +3393,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_multiple_different_hashes(self, tmp_path):
+    def test_extract_chd_hash_multiple_different_hashes(self, tmp_path: Path) -> None:
         """Test that different SHA1 hashes are correctly extracted"""
         test_cases = [
             "0000000000000000000000000000000000000000",
@@ -3344,7 +3416,7 @@ class TestExtractCHDHash:
 
             assert result == test_hash, f"Hash mismatch for test case {i}"
 
-    def test_extract_chd_hash_version_boundary_cases(self, tmp_path):
+    def test_extract_chd_hash_version_boundary_cases(self, tmp_path: Path) -> None:
         """Test version checking at boundaries (0, 1, 4, 5, 6)"""
         test_versions = [
             (0, ""),  # Version 0 should return ""
@@ -3368,7 +3440,7 @@ class TestExtractCHDHash:
 
             assert result == expected, f"Version {version} should return {expected!r}"
 
-    def test_extract_chd_hash_file_too_short_for_magic(self, tmp_path):
+    def test_extract_chd_hash_file_too_short_for_magic(self, tmp_path: Path) -> None:
         """Test file that's too short to even contain magic + version"""
         chd_file = tmp_path / "too_short.chd"
 
@@ -3382,7 +3454,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_permission_error(self, tmp_path):
+    def test_extract_chd_hash_permission_error(self, tmp_path: Path) -> None:
         """Test graceful handling of permission errors"""
         chd_file = tmp_path / "no_read_permission.chd"
 
@@ -3402,7 +3474,7 @@ class TestExtractCHDHash:
 
         assert result == ""
 
-    def test_extract_chd_hash_real_header(self, tmp_path):
+    def test_extract_chd_hash_real_header(self, tmp_path: Path) -> None:
         """Test extracting hash from real Pebble Beach Golf Links CHD v5 header
 
         This uses the actual 128-byte header from:
@@ -3448,7 +3520,7 @@ class TestExtractCHDHash:
         # Verify it matches what's in the header
         assert bytes.fromhex(result) == real_header[84:104]
 
-    def test_extract_chd_hash_with_extra_metadata(self, tmp_path):
+    def test_extract_chd_hash_with_extra_metadata(self, tmp_path: Path) -> None:
         """Test CHD v5 file with additional metadata beyond header
 
         Real CHD files often have map data and metadata after the 124-byte header.
@@ -3473,7 +3545,7 @@ class TestExtractCHDHash:
         assert result == "0167fc76f9e4312e6ab48fe980d2ce5b23f775c2"
         assert bytes.fromhex(result) == test_sha1
 
-    def test_extract_chd_hash_off_by_one_header_sizes(self, tmp_path):
+    def test_extract_chd_hash_off_by_one_header_sizes(self, tmp_path: Path) -> None:
         """Test boundary conditions around minimum required header size (104 bytes)"""
         test_cases = [
             (103, ""),  # 103 bytes - not enough for SHA1 region
@@ -3505,7 +3577,7 @@ class TestExtractCHDHash:
                 result == expected
             ), f"Failed for size {size}: got {result}, expected {expected}"
 
-    def test_extract_chd_hash_corrupted_header_data(self, tmp_path):
+    def test_extract_chd_hash_corrupted_header_data(self, tmp_path: Path) -> None:
         """Test handling of corrupted/invalid data in header fields"""
         chd_file = tmp_path / "corrupted_header.chd"
 
@@ -3521,7 +3593,7 @@ class TestExtractCHDHash:
         # Should return empty string because version is not 5
         assert result == ""
 
-    def test_extract_chd_hash_zero_sha1(self, tmp_path):
+    def test_extract_chd_hash_zero_sha1(self, tmp_path: Path) -> None:
         """Test handling of all-zero SHA1 hash (edge case but valid)"""
         chd_file = tmp_path / "zero_hash.chd"
 
@@ -3539,7 +3611,7 @@ class TestExtractCHDHash:
         assert result == "0" * 40
         assert len(result) == 40
 
-    def test_extract_chd_hash_max_sha1(self, tmp_path):
+    def test_extract_chd_hash_max_sha1(self, tmp_path: Path) -> None:
         """Test handling of maximum SHA1 hash (all 0xFF - edge case but valid)"""
         chd_file = tmp_path / "max_hash.chd"
 
@@ -3571,15 +3643,15 @@ class TestParseTagsProperties:
     handler = FSRomsHandler()
 
     @given(st.text())
-    def test_never_raises_on_arbitrary_input(self, fs_name: str):
+    def test_never_raises_on_arbitrary_input(self, fs_name: str) -> None:
         self.handler.parse_tags(fs_name)
 
     @given(st.text())
-    def test_is_deterministic(self, fs_name: str):
+    def test_is_deterministic(self, fs_name: str) -> None:
         assert self.handler.parse_tags(fs_name) == self.handler.parse_tags(fs_name)
 
     @given(st.lists(region_code), st.lists(language_code))
-    def test_known_codes_map_to_known_names(self, regions, languages):
+    def test_known_codes_map_to_known_names(self, regions, languages) -> None:
         fs_name = "Game"
         for code in regions:
             fs_name += f"({code})"
@@ -3619,7 +3691,7 @@ class TestExtractCHDHashProperties:
     """Property-based tests for extract_chd_hash."""
 
     @given(sha1=st.binary(min_size=20, max_size=20))
-    def test_valid_v5_returns_embedded_sha1(self, sha1: bytes):
+    def test_valid_v5_returns_embedded_sha1(self, sha1: bytes) -> None:
         result = _run_extract(_chd_header_bytes(5, sha1))
         assert result == sha1.hex()
         assert len(result) == 40
@@ -3628,29 +3700,31 @@ class TestExtractCHDHashProperties:
         version=st.integers(min_value=0, max_value=2**32 - 1),
         sha1=st.binary(min_size=20, max_size=20),
     )
-    def test_non_v5_version_returns_empty(self, version: int, sha1: bytes):
+    def test_non_v5_version_returns_empty(self, version: int, sha1: bytes) -> None:
         assume(version != 5)
         assert _run_extract(_chd_header_bytes(version, sha1)) == ""
 
     @given(data=st.binary(min_size=16))
-    def test_wrong_signature_returns_empty(self, data: bytes):
+    def test_wrong_signature_returns_empty(self, data: bytes) -> None:
         assume(data[:8] != b"MComprHD")
         assert _run_extract(data) == ""
 
     @given(data=st.binary(max_size=15))
-    def test_too_short_for_signature_returns_empty(self, data: bytes):
+    def test_too_short_for_signature_returns_empty(self, data: bytes) -> None:
         assert _run_extract(data) == ""
 
     @given(
         sha1=st.binary(min_size=20, max_size=20),
         truncate_len=st.integers(min_value=16, max_value=103),
     )
-    def test_truncated_before_sha1_returns_empty(self, sha1: bytes, truncate_len: int):
+    def test_truncated_before_sha1_returns_empty(
+        self, sha1: bytes, truncate_len: int
+    ) -> None:
         truncated = _chd_header_bytes(5, sha1)[:truncate_len]
         assert _run_extract(truncated) == ""
 
     @given(data=st.binary())
-    def test_never_raises_on_arbitrary_bytes(self, data: bytes):
+    def test_never_raises_on_arbitrary_bytes(self, data: bytes) -> None:
         _run_extract(data)
 
 
@@ -3662,17 +3736,17 @@ class TestIncrementalRomFiles:
     ROM_DIR = "n64/roms/Sonic"
 
     @pytest.fixture
-    def platform(self):
+    def platform(self) -> Platform:
         return Platform(name="Nintendo 64", slug="n64", fs_slug="n64")
 
     @pytest.fixture
-    def handler(self, tmp_path: Path):
+    def handler(self, tmp_path: Path) -> FSRomsHandler:
         handler = FSRomsHandler()
         handler.base_path = tmp_path
         return handler
 
     @pytest.fixture(autouse=True)
-    def patched(self, mocker):
+    def patched(self, mocker: MockerFixture) -> SimpleNamespace:
         config = Config(
             EXCLUDED_PLATFORMS=[],
             EXCLUDED_SINGLE_EXT=[],
@@ -3741,8 +3815,12 @@ class TestIncrementalRomFiles:
         return rom, rows
 
     async def test_unchanged_rows_are_reused_without_hashing(
-        self, handler, platform, patched, mocker
-    ):
+        self,
+        handler: FSRomsHandler,
+        platform: Platform,
+        patched: SimpleNamespace,
+        mocker: MockerFixture,
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         hasher = mocker.spy(handler, "_calculate_rom_hashes")
 
@@ -3760,8 +3838,12 @@ class TestIncrementalRomFiles:
         patched.ra.assert_not_called()
 
     async def test_new_nested_file_is_hashed_alone(
-        self, handler, platform, patched, mocker
-    ):
+        self,
+        handler: FSRomsHandler,
+        platform: Platform,
+        patched: SimpleNamespace,
+        mocker: MockerFixture,
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         self._write(handler, f"{self.ROM_DIR}/hack/v2/new.ips", b"new patch")
         hasher = mocker.spy(handler, "_calculate_rom_hashes")
@@ -3782,8 +3864,12 @@ class TestIncrementalRomFiles:
         patched.ra.assert_not_called()
 
     async def test_top_level_addition_recomputes_rom_hashes(
-        self, handler, platform, patched, mocker
-    ):
+        self,
+        handler: FSRomsHandler,
+        platform: Platform,
+        patched: SimpleNamespace,
+        mocker: MockerFixture,
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         self._write(handler, f"{self.ROM_DIR}/extra.n64", b"extra bytes")
         hasher = mocker.spy(handler, "_calculate_rom_hashes")
@@ -3808,8 +3894,8 @@ class TestIncrementalRomFiles:
         assert hasher.call_count == 2
 
     async def test_removed_top_level_file_recomputes_rom_hashes(
-        self, handler, platform, patched
-    ):
+        self, handler: FSRomsHandler, platform: Platform, patched: SimpleNamespace
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         gone = self._write(handler, f"{self.ROM_DIR}/gone.n64", b"gone")
         rows.append(self._row(rom, self.ROM_DIR, "gone.n64", gone))
@@ -3825,7 +3911,9 @@ class TestIncrementalRomFiles:
         )
 
     @pytest.mark.parametrize("column", ["file_size_bytes", "last_modified"])
-    async def test_changed_file_is_rehashed(self, handler, platform, column):
+    async def test_changed_file_is_rehashed(
+        self, handler: FSRomsHandler, platform: Platform, column: str
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         setattr(rows[1], column, getattr(rows[1], column) + 1)
 
@@ -3839,7 +3927,9 @@ class TestIncrementalRomFiles:
         )
         assert parsed.top_level_changed is False
 
-    async def test_row_without_hashes_is_rehashed(self, handler, platform):
+    async def test_row_without_hashes_is_rehashed(
+        self, handler: FSRomsHandler, platform: Platform
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         rows[1] = self._row(
             rom,
@@ -3859,8 +3949,12 @@ class TestIncrementalRomFiles:
         )
 
     async def test_unchanged_empty_file_is_reused(
-        self, handler, platform, patched, mocker
-    ):
+        self,
+        handler: FSRomsHandler,
+        platform: Platform,
+        patched: SimpleNamespace,
+        mocker: MockerFixture,
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         empty = self._write(handler, f"{self.ROM_DIR}/game.msu", b"")
         rows.append(self._row(rom, self.ROM_DIR, "game.msu", empty, hashed=False))
@@ -3875,8 +3969,8 @@ class TestIncrementalRomFiles:
         patched.ra.assert_not_called()
 
     async def test_row_without_hashes_is_reused_when_hashing_is_disabled(
-        self, handler, platform, mocker
-    ):
+        self, handler: FSRomsHandler, platform: Platform, mocker: MockerFixture
+    ) -> None:
         rom, rows = self._folder_rom(handler, platform)
         rows = [
             self._row(
@@ -3897,7 +3991,13 @@ class TestIncrementalRomFiles:
         assert {id(f) for f in parsed.rom_files} == {id(r) for r in rows}
         hasher.assert_not_called()
 
-    async def test_flat_rom_reuses_its_row(self, handler, platform, patched, mocker):
+    async def test_flat_rom_reuses_its_row(
+        self,
+        handler: FSRomsHandler,
+        platform: Platform,
+        patched: SimpleNamespace,
+        mocker: MockerFixture,
+    ) -> None:
         rom = self._rom(platform, fs_name="Paper Mario (USA).z64", ext="z64")
         st = self._write(handler, "n64/roms/Paper Mario (USA).z64", b"paper mario")
         row = self._row(rom, "n64/roms", "Paper Mario (USA).z64", st)
@@ -3911,7 +4011,9 @@ class TestIncrementalRomFiles:
         hasher.assert_not_called()
         patched.ra.assert_not_called()
 
-    async def test_replaced_flat_rom_is_rehashed(self, handler, platform):
+    async def test_replaced_flat_rom_is_rehashed(
+        self, handler: FSRomsHandler, platform: Platform
+    ) -> None:
         rom = self._rom(platform, fs_name="Paper Mario (USA).z64", ext="z64")
         st = self._write(handler, "n64/roms/Paper Mario (USA).z64", b"paper mario")
         row = self._row(rom, "n64/roms", "Paper Mario (USA).z64", st)
@@ -3926,7 +4028,9 @@ class TestIncrementalRomFiles:
             == hashlib.md5(b"paper mario", usedforsecurity=False).hexdigest()
         )
 
-    async def test_nested_folders_map_to_categories(self, handler, platform):
+    async def test_nested_folders_map_to_categories(
+        self, handler: FSRomsHandler, platform: Platform
+    ) -> None:
         rom = self._rom(platform)
         self._write(handler, f"{self.ROM_DIR}/game.n64", b"game")
         self._write(handler, f"{self.ROM_DIR}/hack/part1 (Hack).bin", b"hack")
@@ -3941,7 +4045,7 @@ class TestIncrementalRomFiles:
 
     async def test_category_comes_from_the_folder_below_the_rom_root(
         self, handler: FSRomsHandler, platform: Platform
-    ):
+    ) -> None:
         rom = self._rom(platform)
         self._write(handler, f"{self.ROM_DIR}/dlc/foo.bin", b"dlc")
         self._write(handler, f"{self.ROM_DIR}/update/content/game/x.bin", b"update")
@@ -3962,7 +4066,7 @@ class TestIncrementalRomFiles:
 
     async def test_reused_row_takes_its_folder_category(
         self, handler: FSRomsHandler, platform: Platform
-    ):
+    ) -> None:
         rom = self._rom(platform)
         rel_dir = f"{self.ROM_DIR}/Sonic [Update]/content/Game"
         st = self._write(handler, f"{rel_dir}/archive.bin", b"stats")
@@ -3976,7 +4080,7 @@ class TestIncrementalRomFiles:
 
     async def test_rom_folder_named_like_a_category_is_not_a_category(
         self, handler: FSRomsHandler
-    ):
+    ) -> None:
         platform = Platform(name="Nintendo 64", slug="n64", fs_slug="n64")
         rom = self._rom(platform, fs_name="Demo")
         self._write(handler, "n64/roms/Demo/game.n64", b"game")
@@ -3999,16 +4103,16 @@ class TestIncrementalRomFiles:
     )
     def test_category_for_path_parts(
         self, parts: list[str], expected: RomFileCategory | None
-    ):
+    ) -> None:
         assert category_for_path_parts(parts) == expected
 
-    def test_category_matches_plural_forms(self):
+    def test_category_matches_plural_forms(self) -> None:
         assert category_matches("patch", ["patches"])
         assert category_matches("hack", ["hacks"])
         assert category_matches("cheat", ["n64", "roms", "game", "cheats"])
         assert not category_matches("patch", ["patched"])
 
-    def test_mtime_matches_accepts_single_precision_rounding(self):
+    def test_mtime_matches_accepts_single_precision_rounding(self) -> None:
         actual = 1724500000.123456
         rounded = struct.unpack("f", struct.pack("f", actual))[0]
 
@@ -4018,7 +4122,7 @@ class TestIncrementalRomFiles:
         assert not mtime_matches(actual + 1, actual)
         assert not mtime_matches(None, actual)
 
-    def test_upload_temp_files_are_excluded_by_default(self):
+    def test_upload_temp_files_are_excluded_by_default(self) -> None:
         assert "assembling" in DEFAULT_EXCLUDED_EXTENSIONS
 
 
@@ -4044,7 +4148,7 @@ class TestIncrementalRomFiles:
 )
 def test_moved_file_location_follows_the_rename_on_disk(
     file_path: str, file_name: str, moved_path: str, moved_name: str
-):
+) -> None:
     file = RomFile(file_path=file_path, file_name=file_name)
     assert FSRomsHandler.moved_file_location(
         file, "n64/roms", "Game.z64", "Renamed.z64"
@@ -4054,7 +4158,7 @@ def test_moved_file_location_follows_the_rename_on_disk(
     }
 
 
-def test_moved_file_location_skips_a_sibling_sharing_the_prefix():
+def test_moved_file_location_skips_a_sibling_sharing_the_prefix() -> None:
     file = RomFile(file_path="n64/roms/Game.z64 Deluxe", file_name="a.bin")
     assert (
         FSRomsHandler.moved_file_location(file, "n64/roms", "Game.z64", "Renamed.z64")
@@ -4062,7 +4166,7 @@ def test_moved_file_location_skips_a_sibling_sharing_the_prefix():
     )
 
 
-def test_moved_file_location_leaves_the_platform_path_alone():
+def test_moved_file_location_leaves_the_platform_path_alone() -> None:
     """A rom named like its platform folder must not rewrite that folder."""
     file = RomFile(file_path="n64/roms", file_name="n64")
     assert FSRomsHandler.moved_file_location(file, "n64/roms", "n64", "N64 Game") == {
@@ -4091,7 +4195,7 @@ def _psn_rom(base: Path, files: dict[str, bytes]) -> Rom:
     )
 
 
-def test_read_package_content_id(psn_handler: FSRomsHandler):
+def test_read_package_content_id(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(
         psn_handler.base_path, {"Flow.pkg": make_pkg_header(FLOW_CONTENT_ID)}
     )
@@ -4099,7 +4203,7 @@ def test_read_package_content_id(psn_handler: FSRomsHandler):
     assert psn_handler.read_package_content_id(rom.files[0]) == FLOW_CONTENT_ID
 
 
-def test_read_package_content_id_skips_other_files(psn_handler: FSRomsHandler):
+def test_read_package_content_id_skips_other_files(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(
         psn_handler.base_path, {"Flow.zip": make_pkg_header(FLOW_CONTENT_ID)}
     )
@@ -4107,7 +4211,7 @@ def test_read_package_content_id_skips_other_files(psn_handler: FSRomsHandler):
     assert psn_handler.read_package_content_id(rom.files[0]) is None
 
 
-def test_find_rap_license_prefers_the_named_license(psn_handler: FSRomsHandler):
+def test_find_rap_license_prefers_the_named_license(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(
         psn_handler.base_path,
         {
@@ -4124,7 +4228,7 @@ def test_find_rap_license_prefers_the_named_license(psn_handler: FSRomsHandler):
     assert key == "000102030405060708090A0B0C0D0E0F"
 
 
-def test_find_rap_license_uses_an_only_license(psn_handler: FSRomsHandler):
+def test_find_rap_license_uses_an_only_license(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(psn_handler.base_path, {"license.rap": bytes(16)})
 
     found = psn_handler.find_rap_license(rom, FLOW_CONTENT_ID)
@@ -4133,7 +4237,7 @@ def test_find_rap_license_uses_an_only_license(psn_handler: FSRomsHandler):
     assert found[0].file_name == "license.rap"
 
 
-def test_find_rap_license_matches_names_in_any_case(psn_handler: FSRomsHandler):
+def test_find_rap_license_matches_names_in_any_case(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(
         psn_handler.base_path,
         {
@@ -4150,7 +4254,7 @@ def test_find_rap_license_matches_names_in_any_case(psn_handler: FSRomsHandler):
 
 def test_find_rap_license_skips_an_only_license_of_other_content(
     psn_handler: FSRomsHandler,
-):
+) -> None:
     rom = _psn_rom(
         psn_handler.base_path, {"UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16)}
     )
@@ -4158,7 +4262,7 @@ def test_find_rap_license_skips_an_only_license_of_other_content(
     assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None
 
 
-def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler):
+def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler) -> None:
     rom = _psn_rom(
         psn_handler.base_path, {"first.rap": bytes(16), "second.rap": bytes(16)}
     )

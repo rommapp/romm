@@ -34,7 +34,7 @@ def _playmatch_answer(igdb_id: int) -> PlaymatchRomMatch:
     )
 
 
-async def test_an_update_keeps_the_stored_igdb_id_over_playmatch():
+async def test_an_update_keeps_the_stored_igdb_id_over_playmatch() -> None:
     platform = add_n64_platform(igdb_id=4)
     rom = add_rom(platform, "Paper Mario (USA).z64", "Paper Mario", igdb_id=1)
     by_id = AsyncMock(return_value=IGDBRom(igdb_id=None))
@@ -58,7 +58,7 @@ async def test_an_update_keeps_the_stored_igdb_id_over_playmatch():
     by_id.assert_awaited_once_with(rom, 1)
 
 
-async def test_an_unmatched_scan_refetches_an_id_without_metadata():
+async def test_an_unmatched_scan_refetches_an_id_without_metadata() -> None:
     platform = add_n64_platform(moby_id=9)
     rom = add_rom(platform, "Paper Mario (USA).z64", "Paper Mario", moby_id=123)
     by_id = AsyncMock(return_value=MobyGamesRom(moby_id=None))
@@ -79,7 +79,7 @@ async def test_an_unmatched_scan_refetches_an_id_without_metadata():
     by_name.assert_not_awaited()
 
 
-async def test_an_update_refetches_the_stored_demozoo_id():
+async def test_an_update_refetches_the_stored_demozoo_id() -> None:
     platform = add_n64_platform()
     rom = add_rom(platform, "Desert Dream.adf", "Desert Dream", demozoo_id=1234)
     by_id = AsyncMock(return_value=DemozooRom(demozoo_id=None))

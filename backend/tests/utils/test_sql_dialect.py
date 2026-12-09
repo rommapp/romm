@@ -55,12 +55,14 @@ class TestDialectCase:
             (sqlite.dialect(), "t.v IS NULL"),
         ],
     )
-    def test_picks_the_branch_for_the_engine(self, dialect: sa.Dialect, expected: str):
+    def test_picks_the_branch_for_the_engine(
+        self, dialect: sa.Dialect, expected: str
+    ) -> None:
         case = DialectCase(postgresql=_T.c.v.is_(None), mysql=_T.c.v.is_not(None))
 
         assert _where_sql(case, dialect) == expected
 
-    def test_an_or_branch_keeps_its_precedence_under_not_and_and(self):
+    def test_an_or_branch_keeps_its_precedence_under_not_and_and(self) -> None:
         case = DialectCase(
             postgresql=sa.or_(_T.c.v == 1, _T.c.v == 2), mysql=_T.c.v == 3
         )
@@ -69,7 +71,7 @@ class TestDialectCase:
             "NOT (t.v = :v_1::INTEGER OR t.v = :v_2::INTEGER) AND t.v != :v_3::INTEGER"
         )
 
-    def test_both_branches_bind_parameters_follow_the_cache(self):
+    def test_both_branches_bind_parameters_follow_the_cache(self) -> None:
         """A cached compile must pick up each execution's own values."""
         with sync_engine.connect() as connection:
             for value in (1, 2):
@@ -78,7 +80,7 @@ class TestDialectCase:
                 )
                 assert connection.scalar(sa.select(case)) == value
 
-    def test_from_inference_sees_the_tables_a_branch_reads(self):
+    def test_from_inference_sees_the_tables_a_branch_reads(self) -> None:
         case = DialectCase(postgresql=_T.c.v.is_(None), mysql=_T.c.v.is_not(None))
 
         assert "FROM t" in compile_sql(
@@ -101,10 +103,10 @@ class TestNullsLastSpelling:
     )
     def test_each_engine_gets_its_own_spelling(
         self, dialect: sa.Dialect, descending: bool, expected: str
-    ):
+    ) -> None:
         assert _order_by_sql(descending, dialect) == expected
 
-    def test_stays_unparenthesised_inside_a_multi_term_branch(self):
+    def test_stays_unparenthesised_inside_a_multi_term_branch(self) -> None:
         """`(t.v IS NULL, t.v ASC)` would be a row value MariaDB cannot parse."""
         ranked: DialectCase[int] = DialectCase(
             postgresql=_T.c.v.asc(),
@@ -116,7 +118,7 @@ class TestNullsLastSpelling:
             "t.v IS NULL, t.v ASC, t.tags DESC"
         )
 
-    def test_direction_is_part_of_the_cache_key(self):
+    def test_direction_is_part_of_the_cache_key(self) -> None:
         """A shared cache key would replay one direction's SQL for the other."""
         ascending = sa.select(_T.c.v).order_by(nulls_last(_T.c.v, False))
         descending = sa.select(_T.c.v).order_by(nulls_last(_T.c.v, True))
@@ -130,7 +132,7 @@ class TestNullsLastOnTheRunningEngine:
     )
     def test_nulls_sort_last_in_both_directions(
         self, descending: bool, expected: list[int | None]
-    ):
+    ) -> None:
         rows = sa.union_all(
             sa.select(sa.literal(2, sa.Integer).label("v")),
             sa.select(sa.cast(sa.null(), sa.Integer).label("v")),
@@ -165,11 +167,11 @@ class TestJsonArrayContainsSpelling:
     )
     def test_each_engine_gets_its_own_operator(
         self, condition: sa.ColumnElement[bool], mariadb: str, postgres: str
-    ):
+    ) -> None:
         assert _where_sql(condition, MARIADB_DIALECT).startswith(mariadb)
         assert _where_sql(condition, POSTGRESQL_DIALECT) == postgres
 
-    def test_no_values_match_nothing(self):
+    def test_no_values_match_nothing(self) -> None:
         assert (
             _where_sql(json_array_contains_any(_T.c.tags, []), POSTGRESQL_DIALECT)
             == "false"
@@ -218,7 +220,7 @@ class TestJsonArrayContainsOnTheRunningEngine:
         tagged: sa.Table,
         build: Callable[[JsonArrayColumn], sa.ColumnElement[bool]],
         expected: list[int],
-    ):
+    ) -> None:
         statement = (
             sa.select(tagged.c.id).where(build(tagged.c.tags)).order_by(tagged.c.id)
         )
@@ -238,15 +240,15 @@ class TestAnalyze:
     )
     def test_each_engine_gets_its_own_spelling(
         self, dialect: sa.Dialect, expected: str
-    ):
+    ) -> None:
         assert str(Analyze("roms").compile(dialect=dialect)) == expected
 
-    def test_quotes_a_reserved_name(self):
+    def test_quotes_a_reserved_name(self) -> None:
         assert str(Analyze("order").compile(dialect=POSTGRESQL_DIALECT)) == (
             'ANALYZE "order"'
         )
 
-    def test_runs_on_the_running_engine(self):
+    def test_runs_on_the_running_engine(self) -> None:
         with sync_engine.begin() as connection:
             connection.execute(Analyze("roms"))
 
@@ -262,19 +264,19 @@ class TestForceIndexOnMysql:
     )
     def test_only_the_mysql_family_gets_the_hint(
         self, dialect: sa.Dialect, expected: str
-    ):
+    ) -> None:
         statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_t_v")
 
         assert compile_sql(statement, dialect).split("\n")[-1] == expected
 
-    def test_lists_every_index_in_one_hint(self):
+    def test_lists_every_index_in_one_hint(self) -> None:
         statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_a", "ix_b")
 
         sql = compile_sql(statement, MARIADB_DIALECT)
 
         assert sql.split("\n")[-1] == "FROM t FORCE INDEX (ix_a, ix_b)"
 
-    def test_runs_on_the_running_engine(self):
+    def test_runs_on_the_running_engine(self) -> None:
         statement = force_index_on_mysql(
             sa.select(Save.id), Save, SAVE_SLOT_VERSIONS_INDEX
         ).with_for_update()
@@ -294,12 +296,12 @@ class TestStraightJoinOnMysql:
     )
     def test_only_the_mysql_family_gets_the_modifier_once(
         self, dialect: sa.Dialect, expected: str
-    ):
+    ) -> None:
         statement = straight_join_on_mysql(sa.select(_T.c.v))
 
         assert compile_sql(statement, dialect).split("\n")[0].rstrip() == expected
 
-    def test_runs_on_the_running_engine(self):
+    def test_runs_on_the_running_engine(self) -> None:
         statement = straight_join_on_mysql(sa.select(Rom.id))
 
         with sync_engine.begin() as connection:
@@ -317,12 +319,12 @@ class TestOptimizerHintOnMysql:
     )
     def test_only_the_mysql_family_gets_the_hint_once(
         self, dialect: sa.Dialect, expected: str
-    ):
+    ) -> None:
         members = optimizer_hint_on_mysql(sa.select(_T.c.v), "NO_SEMIJOIN()")
 
         assert _where_sql(_T.c.v.in_(members), dialect).startswith(expected)
 
-    def test_runs_on_the_running_engine(self):
+    def test_runs_on_the_running_engine(self) -> None:
         members = optimizer_hint_on_mysql(sa.select(Rom.id), "NO_SEMIJOIN()")
 
         with sync_engine.begin() as connection:
@@ -330,14 +332,14 @@ class TestOptimizerHintOnMysql:
 
 
 class TestFulltextMatch:
-    def test_matches_in_boolean_mode(self):
+    def test_matches_in_boolean_mode(self) -> None:
         match = fulltext_match(_T.c.name, boolean_query="+zelda*")
 
         assert _where_sql(match, MARIADB_DIALECT) == (
             "MATCH (t.name) AGAINST (:param_1 IN BOOLEAN MODE)"
         )
 
-    def test_runs_against_the_roms_fulltext_index(self):
+    def test_runs_against_the_roms_fulltext_index(self) -> None:
         """MySQL and MariaDB refuse a column list no FULLTEXT index spans exactly."""
         condition = DialectCase(
             postgresql=sa.true(),

@@ -31,7 +31,7 @@ from models.assets import SaveShape
 )
 def test_a_platforms_neutral_names_pass(
     platform: str, shape: SaveShape, members: list[str]
-):
+) -> None:
     check_neutral_unit(platform, shape, members)
 
 
@@ -60,6 +60,8 @@ def test_a_platforms_neutral_names_pass(
         ("nes", SaveShape.SINGLE, ["Zelda.srm"]),
     ],
 )
-def test_other_names_are_refused(platform: str, shape: SaveShape, members: list[str]):
+def test_other_names_are_refused(
+    platform: str, shape: SaveShape, members: list[str]
+) -> None:
     with pytest.raises(NeutralUnitRejected):
         check_neutral_unit(platform, shape, members)

@@ -35,7 +35,7 @@ def _make_rom(admin_user: User, platform: Platform) -> Rom:
 
 def test_image_file_served_inline(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     file = _add_file(rom, "trailer_thumb.png", RomFileCategory.GAME)
 
@@ -51,7 +51,7 @@ def test_image_file_served_inline(
 
 def test_video_file_served_inline(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     file = _add_file(rom, "trailer.mp4", RomFileCategory.GAME)
 
@@ -67,7 +67,7 @@ def test_video_file_served_inline(
 
 def test_pdf_manual_served_inline(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     file = _add_file(rom, "manual.pdf", RomFileCategory.MANUAL)
 
@@ -84,7 +84,7 @@ def test_pdf_manual_served_inline(
 
 def test_markdown_manual_served_inline(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     file = _add_file(rom, "manual.md", RomFileCategory.MANUAL)
 
@@ -102,7 +102,7 @@ def test_markdown_manual_served_inline(
 
 def test_html_manual_served_under_a_sandboxing_csp(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     # Nothing sanitizes an uploaded HTML document, so this header is all that
     # stands between a crafted one and the session origin.
     rom = _make_rom(admin_user, platform)
@@ -120,7 +120,7 @@ def test_html_manual_served_under_a_sandboxing_csp(
 
 def test_non_manual_document_served_as_attachment(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     # A game/extra file that happens to end in .pdf must still download; only
     # manual-category documents are served inline.
     rom = _make_rom(admin_user, platform)
@@ -138,7 +138,7 @@ def test_non_manual_document_served_as_attachment(
 
 def test_rom_file_served_as_attachment(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     file = _add_file(rom, "game.bin", RomFileCategory.GAME)
 
@@ -154,7 +154,7 @@ def test_rom_file_served_as_attachment(
 
 def test_content_type_derived_from_db_not_path_param(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
-):
+) -> None:
     # A caller must not be able to force an inline image content-type on a
     # non-media file by tacking a fake extension onto the URL path param.
     rom = _make_rom(admin_user, platform)
@@ -204,7 +204,7 @@ def test_delete_rom_file_success(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     (files_fs / "game.bin").write_bytes(b"\x00" * 16)
     rom_file = _add_file(rom, "game.bin", RomFileCategory.GAME)
@@ -225,7 +225,7 @@ def test_delete_rom_file_shrinks_rom_size(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     (files_fs / "game.bin").write_bytes(b"\x00" * 16)
     rom_file = _add_file(rom, "game.bin", RomFileCategory.GAME)
@@ -248,7 +248,7 @@ def test_delete_rom_file_wrong_rom_returns_404(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     rom_a = _make_rom(admin_user, platform)
     # Use the game_folder_rom fixture name to avoid a duplicate fs_name constraint;
     # create a second ROM directly with a distinct slug and fs_name.
@@ -272,7 +272,7 @@ def test_delete_rom_file_unknown_file_returns_404(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
 
     response = client.delete(
@@ -289,7 +289,7 @@ def test_delete_rom_file_tolerates_missing_disk_file(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     """DB row must be dropped even when the on-disk file is already gone."""
     rom = _make_rom(admin_user, platform)
     rom_file = _add_file(rom, "missing.bin", RomFileCategory.GAME)
@@ -309,7 +309,7 @@ def test_delete_rom_file_forbidden_viewer(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     rom = _make_rom(admin_user, platform)
     rom_file = _add_file(rom, "game.bin", RomFileCategory.GAME)
 
@@ -330,7 +330,7 @@ def test_delete_rom_file_forbidden_without_delete_grant(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     """ROMS_WRITE alone must not delete library content.
 
     The editor keeps write (so the coarse scope gate passes) but loses the
@@ -360,7 +360,7 @@ def test_delete_rom_file_allowed_for_editor(
     admin_user: User,
     platform: Platform,
     files_fs: Path,
-):
+) -> None:
     """The legacy Editor group holds ROMS/DELETE, so it must keep working."""
     rom = _make_rom(admin_user, platform)
     (files_fs / "game.bin").write_bytes(b"\x00" * 16)

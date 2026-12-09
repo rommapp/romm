@@ -3,6 +3,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from handler.sync.retroarch import psp
 from handler.sync.retroarch.psp import (
@@ -57,14 +58,14 @@ def _build_fake_sfo(fields: dict[str, str | int]) -> bytes:
 
 
 class TestResolvePspPath:
-    def test_parses_a_savedata_file(self):
+    def test_parses_a_savedata_file(self) -> None:
         assert resolve_psp_path(
             "saves/PPSSPP/PSP/SAVEDATA/ULUS10336DATA0/PARAM.SFO"
         ) == PspFilePath(
             emulator="ppsspp", save_folder="ULUS10336DATA0", file_name="PARAM.SFO"
         )
 
-    def test_parses_a_savedata_file_without_a_core_folder(self):
+    def test_parses_a_savedata_file_without_a_core_folder(self) -> None:
         assert resolve_psp_path(
             "saves/PSP/SAVEDATA/ULUS10336DATA0/PARAM.SFO"
         ) == PspFilePath(
@@ -80,22 +81,22 @@ class TestResolvePspPath:
             "saves/PPSSPP/PSP/SAVEDATA/./PARAM.SFO",
         ],
     )
-    def test_rejects_traversal_segments(self, path):
+    def test_rejects_traversal_segments(self, path: str) -> None:
         assert resolve_psp_path(path) is None
 
-    def test_ignores_system_cache_files(self):
+    def test_ignores_system_cache_files(self) -> None:
         assert resolve_psp_path("saves/PPSSPP/PSP/SYSTEM/CACHE/shader.bin") == "ignore"
 
-    def test_non_psp_save_is_none(self):
+    def test_non_psp_save_is_none(self) -> None:
         assert resolve_psp_path("saves/Snes9x/test_rom.srm") is None
 
-    def test_psp_path_missing_savedata_segment_is_none(self):
+    def test_psp_path_missing_savedata_segment_is_none(self) -> None:
         assert resolve_psp_path("saves/PPSSPP/PSP/SAVEDATA") is None
 
-    def test_unrelated_category_is_none(self):
+    def test_unrelated_category_is_none(self) -> None:
         assert resolve_psp_path("saves/PPSSPP/PSP/OTHER/foo") is None
 
-    def test_core_folder_too_long_to_store_is_none(self):
+    def test_core_folder_too_long_to_store_is_none(self) -> None:
         assert (
             resolve_psp_path(f"saves/{'x' * 51}/PSP/SAVEDATA/ULUS10336DATA0/PARAM.SFO")
             is None
@@ -103,18 +104,18 @@ class TestResolvePspPath:
 
 
 class TestBundleFolder:
-    def test_parses_the_folder_and_its_tagged_names(self):
+    def test_parses_the_folder_and_its_tagged_names(self) -> None:
         assert _bundle_folder("PSP-ULUS10336DATA0.zip") == "ULUS10336DATA0"
         assert (
             _bundle_folder("PSP-ULUS10336DATA0 [2026-01-01 00-00-00].zip")
             == "ULUS10336DATA0"
         )
 
-    def test_keeps_a_longer_folder_name_whole(self):
+    def test_keeps_a_longer_folder_name_whole(self) -> None:
         assert _bundle_folder("PSP-FOO-BAR.zip") == "FOO-BAR"
         assert _bundle_folder("PSP-FOO.BAR.zip") == "FOO.BAR"
 
-    def test_rejects_non_bundles(self):
+    def test_rejects_non_bundles(self) -> None:
         assert _bundle_folder("test_rom.srm") is None
 
 
@@ -125,26 +126,26 @@ def _bundle_file(tmp_path: Path, entries: dict[str, bytes]) -> Path:
 
 
 class TestLoadBundleEntries:
-    def test_round_trips_members(self, tmp_path: Path):
+    def test_round_trips_members(self, tmp_path: Path) -> None:
         entries = {"PARAM.SFO": b"sfo", "DATA.BIN": b"data"}
         assert _load_bundle_entries(_bundle_file(tmp_path, entries)) == entries
 
-    def test_reads_only_the_named_members(self, tmp_path: Path):
+    def test_reads_only_the_named_members(self, tmp_path: Path) -> None:
         path = _bundle_file(tmp_path, {"PARAM.SFO": b"sfo", "DATA.BIN": b"data"})
         assert _load_bundle_entries(path, {"DATA.BIN"}) == {"DATA.BIN": b"data"}
 
-    def test_rejects_too_many_members(self, tmp_path: Path):
+    def test_rejects_too_many_members(self, tmp_path: Path) -> None:
         entries = {f"{i}.BIN": b"" for i in range(_BUNDLE_MAX_MEMBERS + 1)}
         with pytest.raises(zipfile.BadZipFile):
             _load_bundle_entries(_bundle_file(tmp_path, entries))
 
 
 class TestParseSfo:
-    def test_rejects_bad_magic(self):
+    def test_rejects_bad_magic(self) -> None:
         with pytest.raises(ValueError):
             parse_sfo(b"not an sfo file at all")
 
-    def test_parses_title_and_serial(self):
+    def test_parses_title_and_serial(self) -> None:
         sfo = _build_fake_sfo(
             {"DISC_ID": "ULUS10336", "TITLE": "CRISIS CORE -FINAL FANTASY VII-"}
         )
@@ -152,17 +153,17 @@ class TestParseSfo:
         assert parsed["DISC_ID"] == "ULUS10336"
         assert parsed["TITLE"] == "CRISIS CORE -FINAL FANTASY VII-"
 
-    def test_parses_integer_fields(self):
+    def test_parses_integer_fields(self) -> None:
         sfo = _build_fake_sfo({"SAVEDATA_FILE_LIST": 0, "PARENTAL_LEVEL": 3})
         parsed = parse_sfo(sfo)
         assert parsed["PARENTAL_LEVEL"] == 3
 
-    def test_truncated_index_table_is_a_value_error(self):
+    def test_truncated_index_table_is_a_value_error(self) -> None:
         header = b"\x00PSF" + struct.pack("<IIII", 0x0101, 20, 20, 1000)
         with pytest.raises(ValueError):
             parse_sfo(header)
 
-    def test_rejects_an_oversized_file(self):
+    def test_rejects_an_oversized_file(self) -> None:
         sfo = _build_fake_sfo({"TITLE": "x " * _SFO_MAX_BYTES})
         with pytest.raises(ValueError):
             parse_sfo(sfo)
@@ -182,8 +183,8 @@ class TestResolveFolderRom:
         ],
     )
     async def test_searches_only_by_a_title_that_fits_the_field(
-        self, mocker, title: str, expected: str | None
-    ):
+        self, mocker: MockerFixture, title: str, expected: str | None
+    ) -> None:
         rom = object()
         resolve = mocker.patch.object(psp, "_resolve_rom", return_value=rom)
 

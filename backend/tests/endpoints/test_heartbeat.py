@@ -1,19 +1,24 @@
 import asyncio
+from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 from main import app
 
 from endpoints.heartbeat import METADATA_HEARTBEAT_RATE_LIMIT
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.redis_handler import sync_cache
+from models.platform import Platform
+from models.rom import Rom
+from models.user import User
 from utils import get_git_branch, get_version
 
 
-def test_heartbeat(client):
+def test_heartbeat(client: TestClient) -> None:
     response = client.get("/api/heartbeat")
     assert response.status_code == status.HTTP_200_OK
 
@@ -76,7 +81,7 @@ def test_heartbeat(client):
     }
 
 
-def test_heartbeat_maps_folders_to_builtin_slugs(client):
+def test_heartbeat_maps_folders_to_builtin_slugs(client: TestClient) -> None:
     with patch(
         "endpoints.heartbeat.fs_platform_handler.get_platforms",
         AsyncMock(return_value=["gamecube", "N64", "mystery"]),
@@ -94,15 +99,15 @@ def test_heartbeat_maps_folders_to_builtin_slugs(client):
     ["Bearer ", "Foo", "a b c", "Bearer bogus", "Basic not_base64"],
 )
 def test_heartbeat_with_malformed_authorization_header(
-    client, authorization_header: str
-):
+    client: TestClient, authorization_header: str
+) -> None:
     response = client.get(
         "/api/heartbeat", headers={"Authorization": authorization_header}
     )
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_heartbeat_metadata(client):
+def test_heartbeat_metadata(client: TestClient) -> None:
     """LaunchBox is only healthy once its metadata store has been populated."""
     response = client.get("/api/heartbeat/metadata/launchbox")
     assert response.status_code == status.HTTP_200_OK
@@ -121,7 +126,9 @@ def test_heartbeat_metadata(client):
     assert response.json() is True
 
 
-def test_heartbeat_metadata_probes_the_provider_once_per_window(client):
+def test_heartbeat_metadata_probes_the_provider_once_per_window(
+    client: TestClient,
+) -> None:
     """A flood of callers must not become a flood of outbound provider probes."""
     with patch.object(
         LaunchboxHandler, "is_remote_store_populated", new_callable=AsyncMock
@@ -136,7 +143,9 @@ def test_heartbeat_metadata_probes_the_provider_once_per_window(client):
     assert mock_populated.call_count == 1
 
 
-async def test_heartbeat_metadata_concurrent_misses_probe_once(client):
+async def test_heartbeat_metadata_concurrent_misses_probe_once(
+    client: TestClient,
+) -> None:
     """Requests racing an in-flight probe must wait for it, not launch their own."""
 
     async def slow_probe() -> bool:
@@ -163,12 +172,12 @@ async def test_heartbeat_metadata_concurrent_misses_probe_once(client):
     assert mock_populated.call_count == 1
 
 
-def test_heartbeat_metadata_unknown_source(client):
+def test_heartbeat_metadata_unknown_source(client: TestClient) -> None:
     response = client.get("/api/heartbeat/metadata/unknown")
     assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_heartbeat_metadata_rate_limit(client):
+def test_heartbeat_metadata_rate_limit(client: TestClient) -> None:
     for _ in range(METADATA_HEARTBEAT_RATE_LIMIT):
         response = client.get("/api/heartbeat/metadata/launchbox")
         assert response.status_code == status.HTTP_200_OK
@@ -181,14 +190,18 @@ def test_heartbeat_metadata_rate_limit(client):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_heartbeat_metadata_unknown_source_is_not_rate_limited(client):
+def test_heartbeat_metadata_unknown_source_is_not_rate_limited(
+    client: TestClient,
+) -> None:
     """An unparseable source is rejected before the limiter, so it burns no window."""
     for _ in range(METADATA_HEARTBEAT_RATE_LIMIT + 1):
         response = client.get("/api/heartbeat/metadata/unknown")
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_get_setup_library_info_reports_a_ready_library(client, access_token):
+def test_get_setup_library_info_reports_a_ready_library(
+    client: TestClient, access_token: str
+) -> None:
     """Test get_setup_library_info with the platforms folder present"""
     with patch(
         "endpoints.heartbeat.fs_platform_handler.library_structure_exists"
@@ -201,16 +214,16 @@ def test_get_setup_library_info_reports_a_ready_library(client, access_token):
             mock_get_platforms.return_value = ["n64", "psx"]
 
             # Create mock entry objects with .name attribute
-            def create_mock_entry(name):
+            def create_mock_entry(name) -> MagicMock:
                 entry = MagicMock()
                 entry.name = name
                 return entry
 
-            async def mock_iterdir_n64():
+            async def mock_iterdir_n64() -> AsyncIterator[MagicMock]:
                 yield create_mock_entry("game1.z64")
                 yield create_mock_entry("game2.z64")
 
-            async def mock_iterdir_psx():
+            async def mock_iterdir_psx() -> AsyncIterator[MagicMock]:
                 yield create_mock_entry("game1.iso")
 
             with patch("endpoints.heartbeat.AnyioPath") as mock_anyio_path:
@@ -247,7 +260,9 @@ def test_get_setup_library_info_reports_a_ready_library(client, access_token):
                 assert "supported_platforms" in data
 
 
-def test_get_setup_library_info_counts_one_platform(client, admin_user, access_token):
+def test_get_setup_library_info_counts_one_platform(
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test get_setup_library_info reports a single platform's rom count"""
     with patch(
         "endpoints.heartbeat.fs_platform_handler.library_structure_exists"
@@ -260,12 +275,12 @@ def test_get_setup_library_info_counts_one_platform(client, admin_user, access_t
             mock_get_platforms.return_value = ["gba"]
 
             # Create mock entry objects with .name attribute
-            def create_mock_entry(name):
+            def create_mock_entry(name) -> MagicMock:
                 entry = MagicMock()
                 entry.name = name
                 return entry
 
-            async def mock_iterdir_gba():
+            async def mock_iterdir_gba() -> AsyncIterator[MagicMock]:
                 yield create_mock_entry("game1.gba")
                 yield create_mock_entry("game2.gba")
                 yield create_mock_entry("game3.gba")
@@ -292,7 +307,9 @@ def test_get_setup_library_info_counts_one_platform(client, admin_user, access_t
                 ]
 
 
-def test_get_setup_library_info_no_library_yet(client, admin_user, access_token):
+def test_get_setup_library_info_no_library_yet(
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test get_setup_library_info when the platforms folder is absent"""
     with patch(
         "endpoints.heartbeat.fs_platform_handler.library_structure_exists"
@@ -317,7 +334,9 @@ def test_get_setup_library_info_no_library_yet(client, admin_user, access_token)
             assert "supported_platforms" in data
 
 
-def test_get_setup_library_info_handles_errors(client, admin_user, access_token):
+def test_get_setup_library_info_handles_errors(
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test get_setup_library_info handles filesystem errors gracefully"""
     with patch(
         "endpoints.heartbeat.fs_platform_handler.library_structure_exists"
@@ -343,8 +362,8 @@ def test_get_setup_library_info_handles_errors(client, admin_user, access_token)
 
 
 def test_get_setup_library_info_skips_filesystem_walk_when_roms_exist(
-    client, rom, access_token
-):
+    client: TestClient, rom: Rom, access_token: str
+) -> None:
     """A library with scanned ROMs never needs the on-disk hint, so skip the walk."""
     with (
         patch(
@@ -372,8 +391,8 @@ def test_get_setup_library_info_skips_filesystem_walk_when_roms_exist(
 
 
 def test_get_setup_library_info_walks_when_platforms_have_no_roms(
-    client, platform, access_token
-):
+    client: TestClient, platform: Platform, access_token: str
+) -> None:
     """Platform rows without ROMs still need the hint: that is the case it exists for."""
     with (
         patch(
@@ -387,7 +406,7 @@ def test_get_setup_library_info_walks_when_platforms_have_no_roms(
         mock_detect.return_value = True
         mock_get_platforms.return_value = ["n64"]
 
-        async def mock_iterdir():
+        async def mock_iterdir() -> AsyncIterator[MagicMock]:
             entry = MagicMock()
             entry.name = "game1.z64"
             yield entry
@@ -411,8 +430,8 @@ def test_get_setup_library_info_walks_when_platforms_have_no_roms(
 
 
 def test_get_setup_library_info_resolves_folder_aliases(
-    client, admin_user, access_token
-):
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """A folder alias reports the platform slug it resolves to, next to its folder name."""
     with (
         patch(
@@ -426,7 +445,7 @@ def test_get_setup_library_info_resolves_folder_aliases(
         mock_detect.return_value = True
         mock_get_platforms.return_value = ["gamecube", "megadrive", "gba"]
 
-        async def mock_iterdir():
+        async def mock_iterdir() -> AsyncIterator[None]:
             return
             yield
 
@@ -445,7 +464,9 @@ def test_get_setup_library_info_resolves_folder_aliases(
     assert folders == {"gamecube": "ngc", "megadrive": "genesis", "gba": "gba"}
 
 
-def test_create_setup_platforms_success(client, admin_user, access_token):
+def test_create_setup_platforms_success(
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test create_setup_platforms successfully creates platforms"""
     platform_slugs = ["n64", "psx", "gba"]
 
@@ -474,7 +495,9 @@ def test_create_setup_platforms_success(client, admin_user, access_token):
             assert mock_add_platform.call_count == 3
 
 
-def test_create_setup_platforms_empty_list(client, admin_user, access_token):
+def test_create_setup_platforms_empty_list(
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test create_setup_platforms with empty platform list"""
     response = client.post(
         "/api/setup/platforms",
@@ -491,8 +514,8 @@ def test_create_setup_platforms_empty_list(client, admin_user, access_token):
 
 
 def test_create_setup_platforms_creates_the_library_when_absent(
-    client, admin_user, access_token
-):
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test create_setup_platforms creates the platforms folder when absent"""
     platform_slugs = ["n64"]
 
@@ -516,8 +539,8 @@ def test_create_setup_platforms_creates_the_library_when_absent(
 
 
 def test_create_setup_platforms_skips_existing_platforms(
-    client, admin_user, access_token
-):
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test create_setup_platforms skips platforms that already exist"""
     platform_slugs = ["n64", "psx", "gba"]
 
@@ -551,8 +574,8 @@ def test_create_setup_platforms_skips_existing_platforms(
 
 
 def test_create_setup_platforms_handles_permission_errors(
-    client, admin_user, access_token
-):
+    client: TestClient, admin_user: User, access_token: str
+) -> None:
     """Test create_setup_platforms handles permission errors"""
     platform_slugs = ["n64"]
 

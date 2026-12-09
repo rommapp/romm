@@ -1,6 +1,7 @@
 import threading
 import time
 
+from pytest_mock import MockerFixture
 from sqlalchemy import delete, select
 from tests.factories import make_rom
 
@@ -49,26 +50,30 @@ def _chain(platform: Platform) -> tuple[Rom, Rom, Rom]:
 
 
 class TestSiblingGroups:
-    def test_a_rom_with_no_sibling_has_no_group(self, platform: Platform):
+    def test_a_rom_with_no_sibling_has_no_group(self, platform: Platform) -> None:
         rom = make_rom(platform, "Alone", igdb_id=1)
 
         assert rom.id not in _groups()
 
-    def test_a_chain_of_provider_ids_is_one_game(self, platform: Platform):
+    def test_a_chain_of_provider_ids_is_one_game(self, platform: Platform) -> None:
         first, bridge, last = _chain(platform)
 
         assert _groups() == {first.id: first.id, bridge.id: first.id, last.id: first.id}
         assert _siblings(first) == sorted([bridge.id, last.id])
         assert _siblings(last) == sorted([first.id, bridge.id])
 
-    def test_a_partial_match_shares_the_card_of_a_full_one(self, platform: Platform):
+    def test_a_partial_match_shares_the_card_of_a_full_one(
+        self, platform: Platform
+    ) -> None:
         """The first non-null id differs (IGDB vs ScreenScraper), the game does not."""
         make_rom(platform, "Partial (USA)", igdb_id=30, ss_id=40)
         make_rom(platform, "Partial (Japan)", ss_id=40)
 
         assert len(_gallery(platform)) == 1
 
-    def test_the_gallery_card_matches_the_game_page_siblings(self, platform: Platform):
+    def test_the_gallery_card_matches_the_game_page_siblings(
+        self, platform: Platform
+    ) -> None:
         first, bridge, last = _chain(platform)
 
         (card,) = _gallery(platform)
@@ -78,7 +83,7 @@ class TestSiblingGroups:
             [first.id, bridge.id, last.id]
         )
 
-    def test_losing_the_bridging_id_splits_the_group(self, platform: Platform):
+    def test_losing_the_bridging_id_splits_the_group(self, platform: Platform) -> None:
         first, bridge, last = _chain(platform)
 
         db_rom_handler.update_rom(bridge.id, {"ss_id": None})
@@ -86,7 +91,7 @@ class TestSiblingGroups:
         assert _groups() == {first.id: first.id, bridge.id: first.id}
         assert _siblings(last) == []
 
-    def test_gaining_an_id_joins_two_groups(self, platform: Platform):
+    def test_gaining_an_id_joins_two_groups(self, platform: Platform) -> None:
         usa = make_rom(platform, "Join (USA)", igdb_id=50)
         europe = make_rom(platform, "Join (Europe)", igdb_id=50)
         japan = make_rom(platform, "Join (Japan)", ss_id=60)
@@ -99,7 +104,7 @@ class TestSiblingGroups:
 
     def test_moving_platform_leaves_the_group(
         self, platform: Platform, other_platform: Platform
-    ):
+    ) -> None:
         first, bridge, last = _chain(platform)
 
         db_rom_handler.update_rom(bridge.id, {"platform_id": other_platform.id})
@@ -107,7 +112,7 @@ class TestSiblingGroups:
         assert _groups() == {}
         assert _siblings(first) == []
 
-    def test_deleting_the_bridge_splits_the_rest(self, platform: Platform):
+    def test_deleting_the_bridge_splits_the_rest(self, platform: Platform) -> None:
         first, bridge, last = _chain(platform)
 
         db_rom_handler.delete_rom(bridge.id)
@@ -115,7 +120,7 @@ class TestSiblingGroups:
         assert _groups() == {}
         assert sorted(_gallery(platform)) == sorted([first.id, last.id])
 
-    def test_rebuild_repairs_a_stale_group(self, platform: Platform):
+    def test_rebuild_repairs_a_stale_group(self, platform: Platform) -> None:
         first, bridge, last = _chain(platform)
         with sync_session.begin() as session:
             session.execute(
@@ -129,7 +134,7 @@ class TestSiblingGroups:
 
     def test_a_platform_rebuild_leaves_other_platforms_alone(
         self, platform: Platform, other_platform: Platform
-    ):
+    ) -> None:
         first, bridge, last = _chain(platform)
         usa = make_rom(other_platform, "Other (USA)", igdb_id=10)
         japan = make_rom(other_platform, "Other (Japan)", igdb_id=10)
@@ -142,8 +147,8 @@ class TestSiblingGroups:
         assert usa.id not in _groups() and japan.id not in _groups()
 
     def test_re_adding_a_rom_regroups_only_when_its_ids_change(
-        self, platform: Platform, mocker
-    ):
+        self, platform: Platform, mocker: MockerFixture
+    ) -> None:
         rom = make_rom(platform, "Readd (USA)", igdb_id=70)
         regroup = mocker.spy(sibling_groups, "regroup")
 
@@ -153,7 +158,7 @@ class TestSiblingGroups:
         make_rom(platform, "Readd (USA)", id=rom.id, igdb_id=71)
         assert regroup.call_count == 1
 
-    def test_two_writers_grouping_one_rom_both_commit(self, platform: Platform):
+    def test_two_writers_grouping_one_rom_both_commit(self, platform: Platform) -> None:
         """The second writer reads before the first commits, then meets its row."""
         existing = make_rom(platform, "Raced (USA)", igdb_id=90)
         first_grouped = threading.Event()
@@ -203,7 +208,7 @@ class TestSiblingGroups:
 class TestSiblingRepresentatives:
     def test_every_version_maps_to_the_gallery_card(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         first, bridge, last = _chain(platform)
         (card,) = _gallery(platform, admin_user.id)
 
@@ -215,7 +220,9 @@ class TestSiblingRepresentatives:
 
         assert representatives == {first.id: card, bridge.id: card, last.id: card}
 
-    def test_the_users_main_version_wins(self, admin_user: User, platform: Platform):
+    def test_the_users_main_version_wins(
+        self, admin_user: User, platform: Platform
+    ) -> None:
         first, bridge, last = _chain(platform)
         rom_user = db_rom_handler.add_rom_user(rom_id=last.id, user_id=admin_user.id)
         db_rom_handler.update_rom_user(rom_user.id, {"is_main_sibling": True})
@@ -229,7 +236,7 @@ class TestSiblingRepresentatives:
 
     def test_a_version_the_user_hid_does_not_represent(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         first, bridge, last = _chain(platform)
         with sync_session.begin() as session:
             session.add(RomUser(rom_id=first.id, user_id=admin_user.id, hidden=True))
@@ -242,7 +249,7 @@ class TestSiblingRepresentatives:
 
     def test_a_full_tie_goes_to_the_lowest_id(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         """Same stem, same (absent) region: only the id can break the tie."""
         first = make_rom(platform, "Tie", fs_extension="zip", igdb_id=80)
         second = make_rom(platform, "Tie", fs_extension="7z", igdb_id=80)
@@ -254,7 +261,7 @@ class TestSiblingRepresentatives:
 
     def test_a_rom_without_siblings_represents_itself(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         rom = make_rom(platform, "Solo", igdb_id=70)
 
         assert db_rom_handler.get_sibling_representatives(

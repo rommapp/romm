@@ -41,7 +41,9 @@ from utils.age_ratings import compute_min_age, rating_min_age
         ("ESRB", "K-A", 6),
     ],
 )
-def test_known_ratings_map_to_their_minimum_age(board: str, rating: str, age: int):
+def test_known_ratings_map_to_their_minimum_age(
+    board: str, rating: str, age: int
+) -> None:
     assert rating_min_age(board, rating) == age
 
 
@@ -55,11 +57,11 @@ def test_known_ratings_map_to_their_minimum_age(board: str, rating: str, age: in
         ("Unknown", "M"),
     ],
 )
-def test_pending_or_unknown_ratings_set_no_age(board: str, rating: str):
+def test_pending_or_unknown_ratings_set_no_age(board: str, rating: str) -> None:
     assert rating_min_age(board, rating) is None
 
 
-def test_the_strictest_provider_rating_wins():
+def test_the_strictest_provider_rating_wins() -> None:
     metadata = {
         "igdb_metadata": {"age_ratings": [{"category": "ESRB", "rating": "T"}]},
         "ss_metadata": {"age_ratings": [{"category": "PEGI", "rating": "16"}]},
@@ -69,7 +71,7 @@ def test_the_strictest_provider_rating_wins():
     assert compute_min_age(metadata) == 16
 
 
-def test_a_manual_rating_replaces_the_providers():
+def test_a_manual_rating_replaces_the_providers() -> None:
     metadata = {
         "manual_metadata": {"age_ratings": ["ESRB:E10"]},
         "igdb_metadata": {"age_ratings": [{"category": "ESRB", "rating": "M"}]},
@@ -79,7 +81,7 @@ def test_a_manual_rating_replaces_the_providers():
     assert compute_min_age(metadata) == 10
 
 
-def test_a_manual_list_replaces_the_providers_even_when_it_sets_no_age():
+def test_a_manual_list_replaces_the_providers_even_when_it_sets_no_age() -> None:
     igdb = {"age_ratings": [{"category": "ESRB", "rating": "M"}]}
 
     for manual in ([], ["PEGI 18"], ["ESRB:RP"]):
@@ -90,12 +92,12 @@ def test_a_manual_list_replaces_the_providers_even_when_it_sets_no_age():
     assert compute_min_age({"manual_metadata": {}, "igdb_metadata": igdb}) == 17
 
 
-def test_steam_counts_only_a_real_age_gate():
+def test_steam_counts_only_a_real_age_gate() -> None:
     assert compute_min_age({"steam_metadata": {"required_age": 17}}) == 17
     assert compute_min_age({"steam_metadata": {"required_age": 0}}) is None
 
 
-def test_unrated_and_malformed_metadata_set_no_age():
+def test_unrated_and_malformed_metadata_set_no_age() -> None:
     assert compute_min_age({}) is None
     assert compute_min_age({"igdb_metadata": None, "ss_metadata": "oops"}) is None
     assert compute_min_age({"igdb_metadata": {"age_ratings": 7}}) is None

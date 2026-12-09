@@ -187,7 +187,7 @@ def test_grouped_ids_match_a_window_over_every_rom(
     order_dir: str,
     filter_case: str,
     visibility_case: str,
-):
+) -> None:
     filters = FILTER_CASES[filter_case](library)
     visibility = VISIBILITY_CASES[visibility_case](library)
 
@@ -201,7 +201,7 @@ def test_grouped_ids_match_a_window_over_every_rom(
 
 def test_lone_rom_with_an_unset_rating_sorts_with_the_unrated(
     admin_user: User, library: dict[str, Any]
-):
+) -> None:
     # Shadow's rating is the 0 default, which must fold into the NULL tail
     # even though no group aggregate covers it.
     roms = library["roms"]
@@ -220,7 +220,7 @@ def test_lone_rom_with_an_unset_rating_sorts_with_the_unrated(
 
 def test_grouped_search_keeps_its_fulltext_index(
     admin_user: User, library: dict[str, Any]
-):
+) -> None:
     # MariaDB refuses a MATCH when an index hint leaves out the FULLTEXT index.
     filters = RomFilterParams(search_term="sonic")
 

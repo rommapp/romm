@@ -43,7 +43,7 @@ def test_patch_rom_passes_archive_member_and_validation_header(
     rom: Rom,
     rom_file: RomFile,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     patch_file = _patch_file(rom)
     received_member: str | None = None
 
@@ -82,10 +82,10 @@ def test_patch_rom_returns_bad_request_for_invalid_archive(
     rom: Rom,
     rom_file: RomFile,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     patch_file = _patch_file(rom)
 
-    async def reject_patch(*_args, **_kwargs) -> bool:
+    async def reject_patch(*_args: Any, **_kwargs: Any) -> bool:
         raise PatcherInputError("Select which file inside the ROM archive to patch")
 
     monkeypatch.setattr(fs_rom_handler, "validate_path", lambda path: Path(path))
@@ -174,7 +174,7 @@ class TestPatchingALibraryFile:
         library: Path,
         scratch: Scratch,
         node: None,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(library, rom, "translation.bps", b"+patch", RomFileCategory.PATCH)
 
@@ -201,7 +201,7 @@ class TestPatchingALibraryFile:
         library: Path,
         scratch: Scratch,
         node: None,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(library, rom, "translation.bps", b"+patch", RomFileCategory.PATCH)
 
@@ -223,7 +223,7 @@ class TestPatchingALibraryFile:
         library: Path,
         scratch: Scratch,
         node: None,
-    ):
+    ) -> None:
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as zipped:
             zipped.writestr("game.sfc", b"rom")
@@ -252,7 +252,7 @@ class TestPatchingWithAnUpload:
         library: Path,
         scratch: Scratch,
         node: None,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
 
         response = client.post(
@@ -291,7 +291,7 @@ class TestPatchingWithAnUpload:
         name: str,
         content: bytes,
         detail: str,
-    ):
+    ) -> None:
         monkeypatch.setattr(patch_endpoint, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 64)
         game = _file(library, rom, "game.sfc", b"rom")
 
@@ -316,7 +316,7 @@ class TestRejections:
         rom: Rom,
         library: Path,
         both: bool,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(library, rom, "translation.bps", b"+patch", RomFileCategory.PATCH)
 
@@ -334,7 +334,7 @@ class TestRejections:
 
     def test_an_unknown_rom_file_is_not_found(
         self, client: TestClient, access_token: str
-    ):
+    ) -> None:
         response = client.post(
             "/api/roms/999999/patch",
             headers=bearer(access_token),
@@ -346,7 +346,7 @@ class TestRejections:
 
     def test_a_rom_hidden_from_the_caller_is_not_found(
         self, client: TestClient, viewer_user: User, rom: Rom, library: Path
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
@@ -361,7 +361,7 @@ class TestRejections:
 
     def test_a_rom_missing_from_disk_is_not_found(
         self, client: TestClient, access_token: str, rom: Rom, library: Path
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom", missing_from_fs=True)
 
         response = client.post(
@@ -382,7 +382,7 @@ class TestRejections:
         rom: Rom,
         library: Path,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         monkeypatch.setattr(patch_endpoint, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 2)
         game = _file(library, rom, "game.sfc", b"rom")
 
@@ -397,7 +397,7 @@ class TestRejections:
 
     def test_needs_the_roms_read_scope(
         self, client: TestClient, admin_user: User, rom: Rom, library: Path
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         token = oauth_handler.create_access_token(
             data={"sub": admin_user.username, "iss": "romm:oauth", "scopes": ""},
@@ -430,7 +430,7 @@ class TestLibraryPatchRejections:
         rom: Rom,
         library: Path,
         scratch: Scratch,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
 
         response = self._post(client, bearer(access_token), game, 999_999)
@@ -447,7 +447,7 @@ class TestLibraryPatchRejections:
         rom: Rom,
         second_rom: Rom,
         library: Path,
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(
             library, second_rom, "translation.bps", b"+patch", RomFileCategory.PATCH
@@ -461,7 +461,7 @@ class TestLibraryPatchRejections:
 
     def test_a_patch_missing_from_disk_is_not_found(
         self, client: TestClient, access_token: str, rom: Rom, library: Path
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(
             library,
@@ -481,7 +481,7 @@ class TestLibraryPatchRejections:
 
     def test_a_file_that_is_not_a_patch_is_rejected(
         self, client: TestClient, access_token: str, rom: Rom, library: Path
-    ):
+    ) -> None:
         game = _file(library, rom, "game.sfc", b"rom")
         manual = _file(library, rom, "manual.pdf", b"%PDF")
 
@@ -497,7 +497,7 @@ class TestLibraryPatchRejections:
         rom: Rom,
         library: Path,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         monkeypatch.setattr(patch_endpoint, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 4)
         game = _file(library, rom, "game.sfc", b"rom")
         patch = _file(library, rom, "translation.bps", b"+patch", RomFileCategory.PATCH)
@@ -518,7 +518,7 @@ class TestPatcherFailures:
         scratch: Scratch,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         install_fake_node(
             tmp_path,
             monkeypatch,
@@ -549,7 +549,7 @@ class TestPatcherFailures:
         scratch: Scratch,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         install_fake_node(tmp_path, monkeypatch, "sys.exit(3)")
         game = _file(library, rom, "game.sfc", b"rom")
 
@@ -573,7 +573,7 @@ class TestPatcherFailures:
         library: Path,
         scratch: Scratch,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         async def explode(*_args: Any) -> bool:
             raise RuntimeError("disk on fire")
 

@@ -117,7 +117,7 @@ def _url(kind: str) -> str:
 
 
 class TestEveryMediaType:
-    def test_each_type_lands_in_its_field_and_folder(self, config: Config):
+    def test_each_type_lands_in_its_field_and_folder(self, config: Config) -> None:
         kinds = [
             "box-2D-back",
             "bezel-16-9",
@@ -189,7 +189,7 @@ class TestEveryMediaType:
             }
         ]
 
-    def test_a_plain_wheel_is_the_logo_without_an_hd_one(self, config: Config):
+    def test_a_plain_wheel_is_the_logo_without_an_hd_one(self, config: Config) -> None:
         media = extract_media_from_ss_game(_rom(), _game(_media("wheel")))
 
         assert (media["logo_url"], media["logo_path"]) == (
@@ -197,7 +197,7 @@ class TestEveryMediaType:
             "roms/3/7/logo/logo.png",
         )
 
-    def test_media_of_another_parent_are_ignored(self, config: Config):
+    def test_media_of_another_parent_are_ignored(self, config: Config) -> None:
         sibling = _media("box-2D")
         sibling["parent"] = "famille"
 
@@ -205,7 +205,7 @@ class TestEveryMediaType:
 
 
 class TestMetadataEdges:
-    def test_a_null_player_count_reads_as_one(self, config: Config):
+    def test_a_null_player_count_reads_as_one(self, config: Config) -> None:
         game = _game()
         game["joueurs"] = {"text": "null"}
 
@@ -215,7 +215,7 @@ class TestMetadataEdges:
 
     def test_a_missing_preferred_language_falls_back_with_a_warning(
         self, config: Config
-    ):
+    ) -> None:
         game = _game()
         game["synopsis"] = [{"langue": "en", "text": "A quest."}]
         with (
@@ -230,13 +230,15 @@ class TestMetadataEdges:
         assert rom.get("summary") == "A quest."
         log.warning.assert_called_once()
 
-    def test_a_real_player_count_is_kept(self, config: Config):
+    def test_a_real_player_count_is_kept(self, config: Config) -> None:
         game = _game()
         game["joueurs"] = {"text": "1-4"}
 
         assert extract_metadata_from_ss_rom(_rom(), game)["player_count"] == "1-4"
 
-    def test_a_date_from_an_unlisted_region_is_the_fallback(self, config: Config):
+    def test_a_date_from_an_unlisted_region_is_the_fallback(
+        self, config: Config
+    ) -> None:
         game = _game()
         game["dates"] = [
             {"region": "br", "text": "not a date"},
@@ -247,13 +249,13 @@ class TestMetadataEdges:
 
         assert meta["first_release_date"] == 911606400
 
-    def test_no_readable_date_has_none(self, config: Config):
+    def test_no_readable_date_has_none(self, config: Config) -> None:
         game = _game()
         game["dates"] = [{"region": "br", "text": "soon"}]
 
         assert extract_metadata_from_ss_rom(_rom(), game)["first_release_date"] is None
 
-    def test_a_dump_entry_that_is_not_an_object_is_skipped(self):
+    def test_a_dump_entry_that_is_not_an_object_is_skipped(self) -> None:
         # Parsed the way a reply is, so a malformed entry can reach the handler.
         game: SSGame = json.loads(
             json.dumps({**_game(), "roms": ["junk", {"romcrc": "ABC"}]})
@@ -263,7 +265,7 @@ class TestMetadataEdges:
 
         assert dump == {"romcrc": "ABC"}
 
-    def test_no_hashes_find_no_dump(self):
+    def test_no_hashes_find_no_dump(self) -> None:
         assert (
             find_ss_dump(_game(), LookupHashes(crc=None, md5=None, sha1=None)) is None
         )
@@ -281,7 +283,9 @@ def _file(name: str = "Zelda.sfc") -> RomFile:
 
 
 class TestShortCircuits:
-    async def test_disabled_answers_nothing(self, monkeypatch: pytest.MonkeyPatch):
+    async def test_disabled_answers_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_handler, "SCREENSCRAPER_USER", "")
         handler = SSHandler()
         with patch.object(handler.ss_service, "get_game_info") as info:
@@ -296,7 +300,7 @@ class TestShortCircuits:
             assert await handler.get_matched_roms_by_name(_rom(), "Zelda", 4) == []
         info.assert_not_called()
 
-    async def test_no_platform_answers_nothing(self, enabled: SSHandler):
+    async def test_no_platform_answers_nothing(self, enabled: SSHandler) -> None:
         with patch.object(enabled.ss_service, "search_games") as search:
             assert await enabled.lookup_rom(_rom(), 0, [_file()]) == (
                 {"ss_id": None},
@@ -307,7 +311,7 @@ class TestShortCircuits:
             assert await enabled.get_matched_roms_by_name(_rom(), "Zelda", None) == []
         search.assert_not_called()
 
-    async def test_no_lookup_file_answers_nothing(self, enabled: SSHandler):
+    async def test_no_lookup_file_answers_nothing(self, enabled: SSHandler) -> None:
         empty = _file()
         empty.file_size_bytes = 0
 
@@ -327,7 +331,7 @@ class TestHeartbeat:
     )
     async def test_reports_whether_screenscraper_answers(
         self, enabled: SSHandler, reply: object, healthy: bool
-    ):
+    ) -> None:
         effect = reply if isinstance(reply, Exception) else None
         with patch.object(
             enabled.ss_service,
@@ -348,7 +352,7 @@ def _named(game_id: str, *names: str, notgame: bool = False) -> SSGame:
 class TestSearch:
     async def test_skips_notgames_and_keeps_the_oldest_of_a_shared_name(
         self, enabled: SSHandler
-    ):
+    ) -> None:
         results = [
             _named("30", "Zelda"),
             _named("10", "Zelda"),
@@ -362,7 +366,7 @@ class TestSearch:
 
         assert game is not None and game["id"] == "10"
 
-    async def test_no_close_name_is_no_match(self, enabled: SSHandler):
+    async def test_no_close_name_is_no_match(self, enabled: SSHandler) -> None:
         with patch.object(
             enabled.ss_service,
             "search_games",
@@ -372,7 +376,7 @@ class TestSearch:
 
     async def test_matched_roms_keep_ss_region_games_only(
         self, enabled: SSHandler, config: Config
-    ):
+    ) -> None:
         ss_named = _named("1", "Zelda")
         ss_named["noms"] = [{"region": "ss", "text": "Zelda"}]
         results = [ss_named, _named("2", "Zelda"), _named("3", "Zelda", notgame=True)]
@@ -389,19 +393,21 @@ def _exhausted() -> HTTPException:
 
 
 class TestExhausted:
-    async def test_a_manual_match_by_id_moves_on(self, enabled: SSHandler):
+    async def test_a_manual_match_by_id_moves_on(self, enabled: SSHandler) -> None:
         with patch.object(
             enabled.ss_service, "get_game_info", AsyncMock(side_effect=_exhausted())
         ):
             assert await enabled.get_matched_rom_by_id(_rom(), 1) is None
 
-    async def test_a_name_list_has_no_matches(self, enabled: SSHandler):
+    async def test_a_name_list_has_no_matches(self, enabled: SSHandler) -> None:
         with patch.object(
             enabled.ss_service, "search_games", AsyncMock(side_effect=_exhausted())
         ):
             assert await enabled.get_matched_roms_by_name(_rom(), "Zelda", 4) == []
 
-    async def test_another_error_still_fails_the_name_list(self, enabled: SSHandler):
+    async def test_another_error_still_fails_the_name_list(
+        self, enabled: SSHandler
+    ) -> None:
         down = HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
         with (
             patch.object(
@@ -411,7 +417,9 @@ class TestExhausted:
         ):
             await enabled.get_matched_roms_by_name(_rom(), "Zelda", 4)
 
-    async def test_a_search_carries_the_name_it_derived(self, enabled: SSHandler):
+    async def test_a_search_carries_the_name_it_derived(
+        self, enabled: SSHandler
+    ) -> None:
         with (
             patch.object(enabled, "_mame_format", AsyncMock(return_value="Pac-Man")),
             patch.object(
@@ -427,7 +435,7 @@ class TestExhausted:
 class TestById:
     async def test_a_manual_match_returns_the_game(
         self, enabled: SSHandler, config: Config
-    ):
+    ) -> None:
         with patch.object(
             enabled.ss_service,
             "get_game_info",
@@ -439,7 +447,7 @@ class TestById:
 
     async def test_no_lookup_file_attaches_no_dump_tags(
         self, enabled: SSHandler, config: Config
-    ):
+    ) -> None:
         with patch.object(
             enabled.ss_service,
             "get_game_info",
@@ -461,7 +469,7 @@ class TestGetRom:
 
     async def test_a_tag_fetches_the_game_by_id(
         self, enabled: SSHandler, config: Config
-    ):
+    ) -> None:
         with patch.object(
             enabled.ss_service,
             "get_game_info",
@@ -474,7 +482,7 @@ class TestGetRom:
 
     async def test_a_tag_not_found_falls_back_to_the_name(
         self, enabled: SSHandler, config: Config, search: AsyncMock
-    ):
+    ) -> None:
         with patch.object(
             enabled.ss_service, "get_game_info", AsyncMock(return_value=None)
         ):
@@ -486,13 +494,13 @@ class TestGetRom:
 
     async def test_a_name_that_is_only_tags_searches_nothing(
         self, enabled: SSHandler, search: AsyncMock
-    ):
+    ) -> None:
         assert await enabled.get_rom(_rom(), "(USA).sfc", 4) == {"ss_id": None}
         search.assert_not_awaited()
 
     async def test_a_subtitle_retries_with_its_last_part(
         self, enabled: SSHandler, config: Config, search: AsyncMock
-    ):
+    ) -> None:
         search.side_effect = [[], [_named("9", "Ocarina of Time")]]
 
         rom = await enabled.get_rom(
@@ -522,7 +530,7 @@ class TestGetRom:
         slug: str,
         platform_ss_id: int,
         helper: str,
-    ):
+    ) -> None:
         with patch.object(enabled, helper, AsyncMock(return_value="Resolved")):
             rom = await enabled.get_rom(_rom(slug), file_name, platform_ss_id)
 
@@ -532,7 +540,7 @@ class TestGetRom:
 
     async def test_a_scummvm_name_is_resolved(
         self, enabled: SSHandler, search: AsyncMock
-    ):
+    ) -> None:
         scummvm = enabled.get_platform(UPS.SCUMMVM).get("ss_id")
         assert isinstance(scummvm, int)
         with patch.object(
@@ -544,7 +552,7 @@ class TestGetRom:
 
     async def test_a_switch_product_id_names_the_fallback(
         self, enabled: SSHandler, search: AsyncMock
-    ):
+    ) -> None:
         entry = {
             "name": "Celeste",
             "description": "Climb.",

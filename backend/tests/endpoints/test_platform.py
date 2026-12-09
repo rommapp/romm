@@ -1,11 +1,15 @@
 from unittest.mock import patch
 
 from fastapi import status
+from fastapi.testclient import TestClient
 
-from models.platform import CUSTOM_NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH
+from models.firmware import Firmware
+from models.platform import CUSTOM_NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH, Platform
 
 
-def test_get_platforms(client, access_token, platform):
+def test_get_platforms(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.get("/api/platforms")
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
@@ -18,12 +22,14 @@ def test_get_platforms(client, access_token, platform):
     assert len(platforms) == 1
 
 
-def test_get_platforms_with_invalid_bearer_token(client):
+def test_get_platforms_with_invalid_bearer_token(client: TestClient) -> None:
     response = client.get("/api/platforms", headers={"Authorization": "Bearer bogus"})
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_get_filesystem_platforms(client, access_token, platform):
+def test_get_filesystem_platforms(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     with patch(
         "utils.platforms.fs_platform_handler.get_platforms"
     ) as mock_get_platforms:
@@ -50,7 +56,9 @@ def test_get_filesystem_platforms(client, access_token, platform):
     assert segacd["rom_count"] == 0
 
 
-def test_supported_platforms_include_doom(client, access_token):
+def test_supported_platforms_include_doom(
+    client: TestClient, access_token: str
+) -> None:
     # Doom boots in EmulatorJS, so its folder has to be bindable in the picker,
     # which is built from UniversalPlatformSlug rather than from the core map.
     response = client.get(
@@ -63,7 +71,9 @@ def test_supported_platforms_include_doom(client, access_token):
     assert "doom" in slugs
 
 
-def test_update_platform_custom_name(client, access_token, platform):
+def test_update_platform_custom_name(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     # The body is an embedded key, not a bare scalar; sending {"custom_name": ...}
     # must be accepted (regression against the single-body-param 422).
     response = client.put(
@@ -75,7 +85,9 @@ def test_update_platform_custom_name(client, access_token, platform):
     assert response.json()["custom_name"] == "My Custom Name"
 
 
-def test_get_platform_description_defaults_to_empty(client, access_token, platform):
+def test_get_platform_description_defaults_to_empty(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.get(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -84,7 +96,9 @@ def test_get_platform_description_defaults_to_empty(client, access_token, platfo
     assert response.json()["description"] == ""
 
 
-def test_update_platform_description(client, access_token, platform):
+def test_update_platform_description(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.put(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -100,8 +114,8 @@ def test_update_platform_description(client, access_token, platform):
 
 
 def test_update_platform_description_and_custom_name_together(
-    client, access_token, platform
-):
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.put(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -117,8 +131,8 @@ def test_update_platform_description_and_custom_name_together(
 
 
 def test_update_platform_omitted_description_is_preserved(
-    client, access_token, platform
-):
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     # An omitted field must not blank the stored value; the endpoint patches
     # only what the caller sent.
     client.put(
@@ -136,7 +150,9 @@ def test_update_platform_omitted_description_is_preserved(
     assert response.json()["description"] == "Keep me"
 
 
-def test_update_platform_description_can_be_cleared(client, access_token, platform):
+def test_update_platform_description_can_be_cleared(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     client.put(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -153,8 +169,8 @@ def test_update_platform_description_can_be_cleared(client, access_token, platfo
 
 
 def test_update_platform_oversized_description_is_rejected(
-    client, access_token, platform
-):
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     # Without a bound the oversized value reaches the database and surfaces as
     # an unhandled DataError (500); it must be a validation error instead.
     response = client.put(
@@ -166,8 +182,8 @@ def test_update_platform_oversized_description_is_rejected(
 
 
 def test_update_platform_oversized_custom_name_is_rejected(
-    client, access_token, platform
-):
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.put(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -177,8 +193,8 @@ def test_update_platform_oversized_custom_name_is_rejected(
 
 
 def test_update_platform_description_at_max_length_is_accepted(
-    client, access_token, platform
-):
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
     response = client.put(
         f"/api/platforms/{platform.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -188,7 +204,9 @@ def test_update_platform_description_at_max_length_is_accepted(
     assert len(response.json()["description"]) == DESCRIPTION_MAX_LENGTH
 
 
-def test_update_platform_description_requires_write_scope(client, platform):
+def test_update_platform_description_requires_write_scope(
+    client: TestClient, platform: Platform
+) -> None:
     response = client.put(
         f"/api/platforms/{platform.id}",
         json={"description": "Nope"},
@@ -197,8 +215,12 @@ def test_update_platform_description_requires_write_scope(client, platform):
 
 
 def test_firmware_count_matches_the_rows_it_ships(
-    client, access_token, platform, firmware, missing_firmware
-):
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    firmware: Firmware,
+    missing_firmware: Firmware,
+) -> None:
     """`firmware_count` means the same as `rom_count`: every row, missing
     ones included. Deciding what counts as usable BIOS is the caller's job,
     and the rows ship alongside the count so it can."""

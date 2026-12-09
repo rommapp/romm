@@ -74,7 +74,9 @@ def _siblings(rom_id: int, user_id: int) -> list[int]:
 
 
 class TestRomIdentityKeys:
-    def test_insert_writes_one_key_per_matched_provider(self, platform: Platform):
+    def test_insert_writes_one_key_per_matched_provider(
+        self, platform: Platform
+    ) -> None:
         rom = make_rom(platform, "scraped", igdb_id=11, ss_id=22)
 
         assert _keys(rom.id) == {
@@ -84,7 +86,7 @@ class TestRomIdentityKeys:
 
     def test_unscraped_rom_has_no_keys_and_no_siblings(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         first = make_rom(platform, "unscraped_a")
         second = make_rom(platform, "unscraped_b")
 
@@ -95,7 +97,7 @@ class TestRomIdentityKeys:
     @pytest.mark.parametrize("field", IDENTITY_ID_FIELDS)
     def test_each_provider_matches_on_its_own(
         self, admin_user: User, platform: Platform, field: str
-    ):
+    ) -> None:
         """Guards the trigger's provider list against the view's.
 
         Appending to `IDENTITY_ID_FIELDS` without a migration that backfills
@@ -110,7 +112,7 @@ class TestRomIdentityKeys:
 
     def test_ids_from_different_providers_do_not_collide(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         """The provider is part of the key, so `igdb_id = 5` is not `ss_id = 5`."""
         igdb = make_rom(platform, "igdb_five", igdb_id=5)
         ss = make_rom(platform, "ss_five", ss_id=5)
@@ -120,7 +122,7 @@ class TestRomIdentityKeys:
 
     def test_same_id_on_another_platform_is_not_a_sibling(
         self, admin_user: User, platform: Platform, other_platform: Platform
-    ):
+    ) -> None:
         here = make_rom(platform, "here", igdb_id=77)
         there = make_rom(other_platform, "there", igdb_id=77)
 
@@ -129,7 +131,7 @@ class TestRomIdentityKeys:
 
     def test_pair_matching_two_providers_surfaces_once(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         first = make_rom(platform, "twice_a", igdb_id=9, ss_id=9)
         second = make_rom(platform, "twice_b", igdb_id=9, ss_id=9)
 
@@ -142,7 +144,7 @@ class TestRomIdentityKeys:
 
     def test_metadata_refresh_moves_the_keys(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         """`update_rom` is a Core-level UPDATE, so only the trigger covers it."""
         rom = make_rom(platform, "refreshed", igdb_id=100)
         old_match = make_rom(platform, "old_match", igdb_id=100)
@@ -156,7 +158,9 @@ class TestRomIdentityKeys:
         assert _siblings(rom.id, admin_user.id) == [new_match.id]
         assert _siblings(old_match.id, admin_user.id) == []
 
-    def test_clearing_an_id_drops_the_key(self, admin_user: User, platform: Platform):
+    def test_clearing_an_id_drops_the_key(
+        self, admin_user: User, platform: Platform
+    ) -> None:
         rom = make_rom(platform, "cleared", igdb_id=300)
         other = make_rom(platform, "still_matched", igdb_id=300)
 
@@ -168,7 +172,7 @@ class TestRomIdentityKeys:
 
     def test_moving_a_rom_moves_its_keys(
         self, admin_user: User, platform: Platform, other_platform: Platform
-    ):
+    ) -> None:
         rom = make_rom(platform, "moved", igdb_id=400)
         left_behind = make_rom(platform, "left_behind", igdb_id=400)
 
@@ -180,7 +184,7 @@ class TestRomIdentityKeys:
         assert _siblings(rom.id, admin_user.id) == []
         assert _siblings(left_behind.id, admin_user.id) == []
 
-    def test_delete_cascades(self, platform: Platform):
+    def test_delete_cascades(self, platform: Platform) -> None:
         rom = make_rom(platform, "deleted", igdb_id=500)
         rom_id = rom.id
 
@@ -188,7 +192,9 @@ class TestRomIdentityKeys:
 
         assert _keys(rom_id) == set()
 
-    def test_update_touching_no_identity_id_skips_the_resync(self, platform: Platform):
+    def test_update_touching_no_identity_id_skips_the_resync(
+        self, platform: Platform
+    ) -> None:
         """The `<=>` guard: without it every rom write pays a full resync."""
         rom = make_rom(platform, "guarded", igdb_id=600)
         marker = (IDENTITY_ID_FIELDS.index("tgdb_id"), platform.id, "999999")
@@ -208,7 +214,9 @@ class TestRomIdentityKeys:
         db_rom_handler.update_rom(rom.id, {"igdb_id": 601})
         assert marker not in _keys(rom.id)
 
-    def test_hidden_siblings_are_excluded(self, admin_user: User, platform: Platform):
+    def test_hidden_siblings_are_excluded(
+        self, admin_user: User, platform: Platform
+    ) -> None:
         rom = make_rom(platform, "visible", igdb_id=700)
         hidden_rom = make_rom(platform, "hidden_rom", igdb_id=700)
 
@@ -236,7 +244,7 @@ class TestRomIdentityKeys:
 
     def test_is_main_sibling_resolves_per_user(
         self, admin_user: User, platform: Platform
-    ):
+    ) -> None:
         rom = make_rom(platform, "main_a", igdb_id=800)
         sibling = make_rom(platform, "main_b", igdb_id=800)
         rom_user = db_rom_handler.add_rom_user(rom_id=sibling.id, user_id=admin_user.id)
@@ -257,7 +265,7 @@ class TestIdentityKeyStatistics:
     resample, or the optimizer keeps the plan it chose for an empty table.
     """
 
-    def test_resampling_leaves_the_keys_readable(self, platform: Platform):
+    def test_resampling_leaves_the_keys_readable(self, platform: Platform) -> None:
         """Runs the real statement, so each engine's CI leg proves its own syntax."""
         rom = make_rom(platform, "sampled", igdb_id=99)
 

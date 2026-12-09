@@ -30,13 +30,13 @@ async def _unmatched_scan(slug: str) -> AsyncMock:
 
 
 @pytest.mark.parametrize("slug", [UPS.ARCADE, UPS.MAME, UPS.NAOMI, UPS.MODEL2])
-async def test_an_arcade_platform_is_retried_under_arcade(slug: UPS):
+async def test_an_arcade_platform_is_retried_under_arcade(slug: UPS) -> None:
     lookup = await _unmatched_scan(slug)
 
     lookup.assert_awaited_once()
 
 
-async def test_a_platform_igdb_does_not_list_is_skipped():
+async def test_a_platform_igdb_does_not_list_is_skipped() -> None:
     lookup = await _unmatched_scan(UPS.TAITO_X_55)
 
     lookup.assert_not_awaited()

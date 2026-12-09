@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from pytest_mock import MockerFixture
 from tests.factories import make_rom
 
 from adapters.services.retroachievements_types import RAUserCompletionProgressKind
@@ -11,6 +12,7 @@ from handler.database.roms_handler import DBRomsHandler
 from handler.database.users_handler import DBUsersHandler
 from handler.metadata.ra_handler import RAHandler
 from handler.socket_handler import socket_handler
+from models.platform import Platform
 from models.rom import RomUserStatus
 from models.user import User
 from tasks.scheduled.sync_retroachievements_progress import (
@@ -41,7 +43,7 @@ def _progression(*games: tuple[int, str | None]) -> dict[str, Any]:
 
 
 def _mock_sync(
-    mocker,
+    mocker: MockerFixture,
     user: User,
     progression: dict[str, Any],
     roms: list[tuple[int, int]],
@@ -67,7 +69,7 @@ def _mock_sync(
 class TestGetRomUserStatusFromRaAwardKind:
     """Tests for the _get_rom_user_status_from_ra_award_kind helper."""
 
-    def test_mastered_returns_completed_100(self):
+    def test_mastered_returns_completed_100(self) -> None:
         assert (
             _get_rom_user_status_from_ra_award_kind(
                 RAUserCompletionProgressKind.MASTERED
@@ -75,7 +77,7 @@ class TestGetRomUserStatusFromRaAwardKind:
             == RomUserStatus.COMPLETED_100
         )
 
-    def test_completed_returns_completed_100(self):
+    def test_completed_returns_completed_100(self) -> None:
         assert (
             _get_rom_user_status_from_ra_award_kind(
                 RAUserCompletionProgressKind.COMPLETED
@@ -83,7 +85,7 @@ class TestGetRomUserStatusFromRaAwardKind:
             == RomUserStatus.COMPLETED_100
         )
 
-    def test_beaten_hardcore_returns_finished(self):
+    def test_beaten_hardcore_returns_finished(self) -> None:
         assert (
             _get_rom_user_status_from_ra_award_kind(
                 RAUserCompletionProgressKind.BEATEN_HARDCORE
@@ -91,7 +93,7 @@ class TestGetRomUserStatusFromRaAwardKind:
             == RomUserStatus.FINISHED
         )
 
-    def test_beaten_softcore_returns_finished(self):
+    def test_beaten_softcore_returns_finished(self) -> None:
         assert (
             _get_rom_user_status_from_ra_award_kind(
                 RAUserCompletionProgressKind.BEATEN_SOFTCORE
@@ -99,23 +101,25 @@ class TestGetRomUserStatusFromRaAwardKind:
             == RomUserStatus.FINISHED
         )
 
-    def test_none_returns_incomplete(self):
+    def test_none_returns_incomplete(self) -> None:
         assert _get_rom_user_status_from_ra_award_kind(None) == RomUserStatus.INCOMPLETE
 
-    def test_unknown_value_returns_none(self):
+    def test_unknown_value_returns_none(self) -> None:
         assert _get_rom_user_status_from_ra_award_kind("unknown_award") is None
 
 
 class TestSyncRetroAchievementsProgressTask:
     """Test suite for SyncRetroAchievementsProgressTask."""
 
-    def test_task_initialization(self, task):
+    def test_task_initialization(self, task: SyncRetroAchievementsProgressTask) -> None:
         """Test task initialization with correct parameters."""
         assert (
             task.spec.description == "Updates RetroAchievements progress for all users"
         )
 
-    async def test_run_when_retroachievements_api_disabled(self, task, mocker):
+    async def test_run_when_retroachievements_api_disabled(
+        self, task: SyncRetroAchievementsProgressTask, mocker: MockerFixture
+    ) -> None:
         """Test run method when RetroAchievements API is disabled."""
         mocker.patch.object(RAHandler, "is_enabled", return_value=False)
         mock_log = mocker.patch("tasks.scheduled.sync_retroachievements_progress.log")
@@ -126,7 +130,9 @@ class TestSyncRetroAchievementsProgressTask:
             "RetroAchievements API is not enabled, skipping progress sync"
         )
 
-    async def test_run_when_no_users_set(self, task, mocker):
+    async def test_run_when_no_users_set(
+        self, task: SyncRetroAchievementsProgressTask, mocker: MockerFixture
+    ) -> None:
         """Test run method when no users have RetroAchievements usernames set"""
         mock_get_users = mocker.patch.object(
             DBUsersHandler, "get_users", return_value=[]
@@ -140,7 +146,12 @@ class TestSyncRetroAchievementsProgressTask:
         mock_get_users.assert_called_once_with(has_ra_username=True)
         mock_get_user_progression.assert_not_called()
 
-    async def test_run_saves_progress(self, task, viewer_user, mocker):
+    async def test_run_saves_progress(
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """Test run method saves retrieved progress."""
         mocker.patch.object(DBUsersHandler, "get_users", return_value=[viewer_user])
         mock_set_progression = mocker.patch.object(
@@ -158,8 +169,12 @@ class TestSyncRetroAchievementsProgressTask:
         )
 
     async def test_run_is_resilient_to_errors(
-        self, task, viewer_user, editor_user, mocker
-    ):
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        editor_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """Test run method saves retrieved progress for a user even if another user fails."""
         mocker.patch.object(
             DBUsersHandler, "get_users", return_value=[viewer_user, editor_user]
@@ -194,8 +209,13 @@ class TestSyncRetroAchievementsProgressTask:
         ],
     )
     async def test_run_maps_award_to_rom_user_status(
-        self, task, viewer_user, mocker, award_kind, expected_status
-    ):
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        mocker: MockerFixture,
+        award_kind: RAUserCompletionProgressKind | None,
+        expected_status: RomUserStatus,
+    ) -> None:
         _, mock_set_statuses = _mock_sync(
             mocker,
             viewer_user,
@@ -208,8 +228,11 @@ class TestSyncRetroAchievementsProgressTask:
         mock_set_statuses.assert_called_once_with(viewer_user.id, {1: expected_status})
 
     async def test_run_skips_status_update_when_rom_not_found(
-        self, task, viewer_user, mocker
-    ):
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """Test that status update is skipped when the ROM is not in the database."""
         _, mock_set_statuses = _mock_sync(
             mocker,
@@ -222,7 +245,12 @@ class TestSyncRetroAchievementsProgressTask:
 
         mock_set_statuses.assert_called_once_with(viewer_user.id, {})
 
-    async def test_run_skips_unknown_award(self, task, viewer_user, mocker):
+    async def test_run_skips_unknown_award(
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """An unrecognised award kind is skipped without a write."""
         mock_get_roms, mock_set_statuses = _mock_sync(
             mocker,
@@ -237,8 +265,11 @@ class TestSyncRetroAchievementsProgressTask:
         mock_set_statuses.assert_called_once_with(viewer_user.id, {})
 
     async def test_run_batches_one_read_and_one_write_per_user(
-        self, task, viewer_user, mocker
-    ):
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """Regional ROMs sharing an ra_id all get that game's status."""
         mock_get_roms, mock_set_statuses = _mock_sync(
             mocker,
@@ -263,8 +294,12 @@ class TestSyncRetroAchievementsProgressTask:
         )
 
     async def test_run_continues_after_status_sync_error(
-        self, task, viewer_user, editor_user, mocker
-    ):
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        editor_user: User,
+        mocker: MockerFixture,
+    ) -> None:
         """A status-sync failure for one user still syncs the next user."""
         mock_get_roms, mock_set_statuses = _mock_sync(
             mocker,
@@ -286,7 +321,13 @@ class TestSyncRetroAchievementsProgressTask:
             editor_user.id, {1: RomUserStatus.COMPLETED_100}
         )
 
-    async def test_run_syncs_real_rows(self, task, viewer_user, platform, mocker):
+    async def test_run_syncs_real_rows(
+        self,
+        task: SyncRetroAchievementsProgressTask,
+        viewer_user: User,
+        platform: Platform,
+        mocker: MockerFixture,
+    ) -> None:
         """Unmocked getters: every regional ROM is synced and RETIRED is kept."""
         usa_rom = make_rom(platform, "Game USA", ra_id=12345)
         eur_rom = make_rom(platform, "Game Europe", ra_id=12345)
@@ -318,7 +359,9 @@ class TestSyncRetroAchievementsProgressTask:
 
 
 class TestSyncUserProgressJob:
-    async def test_syncs_the_user(self, viewer_user, mocker):
+    async def test_syncs_the_user(
+        self, viewer_user: User, mocker: MockerFixture
+    ) -> None:
         db_user_handler.update_user(viewer_user.id, {"ra_username": "player"})
         progression = {"total": 0, "results": []}
         get_progression = mocker.patch.object(
@@ -335,11 +378,11 @@ class TestSyncUserProgressJob:
         assert synced and synced.ra_progression == progression
 
     async def test_drops_progress_fetched_for_a_profile_unlinked_meanwhile(
-        self, viewer_user, mocker
-    ):
+        self, viewer_user: User, mocker: MockerFixture
+    ) -> None:
         db_user_handler.update_user(viewer_user.id, {"ra_username": "player"})
 
-        async def unlink_during_fetch(*_args, **_kwargs):
+        async def unlink_during_fetch(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
             db_user_handler.update_user(
                 viewer_user.id, {"ra_username": None, "ra_progression": {}}
             )
@@ -356,14 +399,18 @@ class TestSyncUserProgressJob:
         assert unlinked and unlinked.ra_progression == {}
         set_statuses.assert_not_called()
 
-    async def test_skips_a_user_without_an_ra_username(self, viewer_user, mocker):
+    async def test_skips_a_user_without_an_ra_username(
+        self, viewer_user: User, mocker: MockerFixture
+    ) -> None:
         get_progression = mocker.patch.object(RAHandler, "get_user_progression")
 
         await _sync_user_progress_by_id(viewer_user.id)
 
         get_progression.assert_not_called()
 
-    async def test_a_full_refresh_rereads_every_game(self, viewer_user, mocker):
+    async def test_a_full_refresh_rereads_every_game(
+        self, viewer_user: User, mocker: MockerFixture
+    ) -> None:
         stored = {"total": 1, "results": [{"rom_ra_id": 7}]}
         db_user_handler.update_user(
             viewer_user.id, {"ra_username": "player", "ra_progression": stored}
@@ -381,7 +428,9 @@ class TestSyncUserProgressJob:
         )
 
     @pytest.mark.parametrize("fails", [False, True], ids=["synced", "sync_failed"])
-    async def test_the_outcome_reaches_the_users_tabs(self, mocker, fails: bool):
+    async def test_the_outcome_reaches_the_users_tabs(
+        self, mocker: MockerFixture, fails: bool
+    ) -> None:
         mocker.patch(
             f"{JOB_PATH}._sync_user_progress_by_id",
             side_effect=RuntimeError("RetroAchievements is down") if fails else None,

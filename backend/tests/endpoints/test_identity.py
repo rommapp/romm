@@ -4,6 +4,7 @@ import json
 import threading
 from datetime import timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
@@ -13,6 +14,7 @@ from authlib.integrations.base_client.errors import MismatchingStateError, OAuth
 from fastapi import status
 from fastapi.testclient import TestClient
 from joserfc.errors import InvalidClaimError
+from pytest_mock import MockerFixture
 from tests.factories import make_device_token
 from tests.utils.test_images import jxl_image_bytes
 
@@ -35,7 +37,7 @@ from models.notification import NotificationKind
 from models.user import Role, User
 
 
-def test_login_logout(client, admin_user: User):
+def test_login_logout(client: TestClient, admin_user: User) -> None:
     response = client.get("/api/login")
 
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
@@ -55,8 +57,8 @@ def test_login_logout(client, admin_user: User):
 
 @pytest.mark.parametrize("known", [True, False])
 def test_forgot_password_answers_alike_and_sends_the_link_afterwards(
-    client, admin_user: User, known: bool
-):
+    client: TestClient, admin_user: User, known: bool
+) -> None:
     with mock.patch.object(auth_handler, "send_password_reset_link") as send_link:
         response = client.post(
             "/api/forgot-password",
@@ -72,7 +74,7 @@ def test_forgot_password_answers_alike_and_sends_the_link_afterwards(
         send_link.assert_not_called()
 
 
-def test_get_all_users(client, access_token: str):
+def test_get_all_users(client: TestClient, access_token: str) -> None:
     response = client.get(
         "/api/users", headers={"Authorization": f"Bearer {access_token}"}
     )
@@ -83,7 +85,7 @@ def test_get_all_users(client, access_token: str):
     assert users[0]["username"] == "test_admin"
 
 
-def test_get_user(client, access_token: str, editor_user: User):
+def test_get_user(client: TestClient, access_token: str, editor_user: User) -> None:
     response = client.get(
         f"/api/users/{editor_user.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -96,8 +98,12 @@ def test_get_user(client, access_token: str, editor_user: User):
 
 @mock.patch("endpoints.user.fs_asset_handler.validate_path")
 def test_get_user_avatar(
-    mock_validate_path, client, viewer_access_token: str, admin_user: User, tmp_path
-):
+    mock_validate_path: mock.MagicMock,
+    client: TestClient,
+    viewer_access_token: str,
+    admin_user: User,
+    tmp_path: Path,
+) -> None:
     from handler.database import db_user_handler
 
     db_user_handler.update_user(
@@ -119,8 +125,8 @@ def test_get_user_avatar(
 
 
 def test_refresh_ra_for_another_user_is_forbidden(
-    client, viewer_access_token: str, admin_user: User
-):
+    client: TestClient, viewer_access_token: str, admin_user: User
+) -> None:
     # Rejected on ownership before the user is looked up, so it does not depend
     # on the target having a RetroAchievements username set.
     response = client.post(
@@ -130,7 +136,9 @@ def test_refresh_ra_for_another_user_is_forbidden(
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_get_user_avatar_none_set(client, access_token: str, admin_user: User):
+def test_get_user_avatar_none_set(
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     response = client.get(
         f"/api/users/{admin_user.id}/avatar",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -139,7 +147,9 @@ def test_get_user_avatar_none_set(client, access_token: str, admin_user: User):
 
 
 @pytest.mark.parametrize("new_user_role", [Role.USER, Role.ADMIN])
-def test_add_user_from_admin_user(client, access_token: str, new_user_role: Role):
+def test_add_user_from_admin_user(
+    client: TestClient, access_token: str, new_user_role: Role
+) -> None:
     response = client.post(
         "/api/users",
         json={
@@ -167,13 +177,13 @@ def test_add_user_from_admin_user(client, access_token: str, new_user_role: Role
     ],
 )
 def test_add_user_from_unauthorized_user(
-    request,
-    client,
+    request: pytest.FixtureRequest,
+    client: TestClient,
     admin_user: User,
     fixture_requesting_user: User,
     existing_admin_users: list[User],
     expected_status_code: int,
-):
+) -> None:
     requesting_user = request.getfixturevalue(fixture_requesting_user)
 
     data = {
@@ -203,7 +213,9 @@ def test_add_user_from_unauthorized_user(
         assert response.status_code == expected_status_code
 
 
-def test_add_user_with_existing_username(client, access_token: str, admin_user: User):
+def test_add_user_with_existing_username(
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     response = client.post(
         "/api/users",
         json={
@@ -220,7 +232,7 @@ def test_add_user_with_existing_username(client, access_token: str, admin_user: 
     assert response["detail"] == f"Username {admin_user.username} already exists"
 
 
-def test_update_user(client, access_token: str, editor_user: User):
+def test_update_user(client: TestClient, access_token: str, editor_user: User) -> None:
     assert editor_user.role == Role.USER
 
     response = client.put(
@@ -235,8 +247,8 @@ def test_update_user(client, access_token: str, editor_user: User):
 
 
 def test_role_change_notifies_the_user(
-    client, access_token: str, admin_user: User, editor_user: User
-):
+    client: TestClient, access_token: str, admin_user: User, editor_user: User
+) -> None:
     response = client.put(
         f"/api/users/{editor_user.id}",
         data={"role": "admin"},
@@ -251,8 +263,8 @@ def test_role_change_notifies_the_user(
 
 
 def test_resubmitting_the_same_role_notifies_nobody(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     client.put(
         f"/api/users/{editor_user.id}",
         data={"role": "user"},
@@ -263,8 +275,8 @@ def test_resubmitting_the_same_role_notifies_nobody(
 
 
 def test_update_user_rejects_non_image_avatar(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     response = client.put(
         f"/api/users/{editor_user.id}",
         files={"avatar": ("avatar.png", b"<script>alert(1)</script>", "image/png")},
@@ -275,8 +287,8 @@ def test_update_user_rejects_non_image_avatar(
 
 
 def test_update_user_rejects_jpeg_xl_avatar(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     response = client.put(
         f"/api/users/{editor_user.id}",
         files={"avatar": ("avatar.jxl", jxl_image_bytes(), "image/jxl")},
@@ -287,8 +299,12 @@ def test_update_user_rejects_jpeg_xl_avatar(
 
 
 def test_update_user_accepts_png_avatar(
-    client, access_token: str, editor_user: User, tmp_path, monkeypatch
-):
+    client: TestClient,
+    access_token: str,
+    editor_user: User,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Redirect ASSETS_BASE_PATH to a per-test tmp dir so the written avatar
     # doesn't leak into the repo's romm_test/ tree.
     from handler.filesystem import fs_asset_handler
@@ -313,7 +329,7 @@ def test_update_user_accepts_png_avatar(
     assert response.json()["avatar_path"].endswith("avatar.png")
 
 
-def _invite_token(client, access_token: str) -> str:
+def _invite_token(client: TestClient, access_token: str) -> str:
     response = client.post(
         "/api/users/invite-link",
         params={"role": Role.USER.value},
@@ -324,8 +340,8 @@ def _invite_token(client, access_token: str) -> str:
 
 
 def test_register_with_a_bad_token_does_not_disclose_existing_accounts(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """The token is checked first, so the duplicate-account errors below it
     cannot be used to enumerate accounts without a valid invite."""
     response = client.post(
@@ -343,8 +359,8 @@ def test_register_with_a_bad_token_does_not_disclose_existing_accounts(
 
 
 def test_a_rejected_registration_leaves_the_invite_usable(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     token = _invite_token(client, access_token)
 
     # Rejected on the duplicate username, after the token was checked.
@@ -384,7 +400,9 @@ def test_a_rejected_registration_leaves_the_invite_usable(
     assert response.status_code == HTTPStatus.BAD_REQUEST
 
 
-def test_overlapping_registrations_spend_one_invite_once(client, access_token: str):
+def test_overlapping_registrations_spend_one_invite_once(
+    client: TestClient, access_token: str
+) -> None:
     """Two registrations racing on one invite must not both create an account."""
     from handler.database import db_user_handler
 
@@ -395,7 +413,7 @@ def test_overlapping_registrations_spend_one_invite_once(client, access_token: s
     live_redis = redis_client
 
     class _RendezvousRedis:
-        def get(self, key, *args, **kwargs):
+        def get(self, key, *args: Any, **kwargs: Any) -> bytes | str | None:
             value = live_redis.get(key, *args, **kwargs)
             if key.startswith("invite-jti:"):
                 rendezvous.wait(timeout=30)
@@ -457,8 +475,8 @@ def test_overlapping_registrations_spend_one_invite_once(client, access_token: s
     ],
 )
 def test_create_invite_link_url(
-    client, access_token: str, base_url: str, expected_url: str | None
-):
+    client: TestClient, access_token: str, base_url: str, expected_url: str | None
+) -> None:
     with mock.patch("config.ROMM_BASE_URL", base_url):
         response = client.post(
             "/api/users/invite-link",
@@ -474,7 +492,7 @@ def test_create_invite_link_url(
         assert invite["url"] == f"{expected_url}{invite['token']}"
 
 
-def test_delete_user(client, access_token: str, editor_user: User):
+def test_delete_user(client: TestClient, access_token: str, editor_user: User) -> None:
     response = client.delete(
         f"/api/users/{editor_user.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -483,8 +501,8 @@ def test_delete_user(client, access_token: str, editor_user: User):
 
 
 def test_delete_user_closes_their_device_sockets(
-    mocker, client, access_token: str, editor_user: User
-):
+    mocker: MockerFixture, client: TestClient, access_token: str, editor_user: User
+) -> None:
     token, _ = make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
         user_endpoints, "close_client_token_sockets", mock.AsyncMock()
@@ -500,8 +518,8 @@ def test_delete_user_closes_their_device_sockets(
 
 
 def test_delete_user_drops_their_install_requests(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     db_device_handler.add_device(
         Device(id="deleted-user-device", user_id=editor_user.id, name="Handheld")
     )
@@ -524,8 +542,8 @@ def test_delete_user_drops_their_install_requests(
 
 
 def test_disabling_a_user_closes_their_device_sockets(
-    mocker, client, access_token: str, editor_user: User
-):
+    mocker: MockerFixture, client: TestClient, access_token: str, editor_user: User
+) -> None:
     token, _ = make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
         user_endpoints, "close_client_token_sockets", mock.AsyncMock()
@@ -542,8 +560,8 @@ def test_disabling_a_user_closes_their_device_sockets(
 
 
 def test_changing_a_users_role_closes_their_device_sockets(
-    mocker, client, access_token: str, editor_user: User
-):
+    mocker: MockerFixture, client: TestClient, access_token: str, editor_user: User
+) -> None:
     token, _ = make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
         permissions_endpoints, "close_client_token_sockets", mock.AsyncMock()
@@ -561,8 +579,12 @@ def test_changing_a_users_role_closes_their_device_sockets(
 
 @pytest.mark.parametrize("form", [{"ra_username": "someone"}, {"enabled": "true"}])
 def test_other_user_edits_leave_their_device_sockets_open(
-    mocker, client, access_token: str, editor_user: User, form
-):
+    mocker: MockerFixture,
+    client: TestClient,
+    access_token: str,
+    editor_user: User,
+    form: dict[str, str],
+) -> None:
     make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
         user_endpoints, "close_client_token_sockets", mock.AsyncMock()
@@ -580,8 +602,8 @@ def test_other_user_edits_leave_their_device_sockets_open(
 
 @pytest.mark.asyncio
 async def test_admin_password_reset_invalidates_the_target_user_sessions(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """The reason the revocation is not scoped to the caller: an admin resetting
     a compromised account has to end that account's sessions, not their own."""
     basic_auth = base64.b64encode(
@@ -620,8 +642,8 @@ async def test_admin_password_reset_invalidates_the_target_user_sessions(
 
 @pytest.mark.asyncio
 async def test_a_failed_revocation_leaves_the_password_unchanged(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """An unreachable Redis aborts the change instead of committing it."""
     original_hash = editor_user.hashed_password
 
@@ -644,8 +666,8 @@ async def test_a_failed_revocation_leaves_the_password_unchanged(
 
 @pytest.mark.asyncio
 async def test_a_failed_post_write_revocation_does_not_fail_the_change(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """The write has committed by the second pass, so its failure is logged."""
     original_hash = editor_user.hashed_password
     calls: list[str] = []
@@ -674,8 +696,8 @@ async def test_a_failed_post_write_revocation_does_not_fail_the_change(
 
 @pytest.mark.asyncio
 async def test_sessions_are_revoked_on_both_sides_of_the_write(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """The second pass catches a login the old password was still good for."""
     calls: list[str] = []
     real_update = DBUsersHandler.update_user
@@ -709,7 +731,9 @@ async def test_sessions_are_revoked_on_both_sides_of_the_write(
 
 
 @pytest.mark.asyncio
-async def test_password_change_invalidates_sessions(client, admin_user: User):
+async def test_password_change_invalidates_sessions(
+    client: TestClient, admin_user: User
+) -> None:
     # Get the user's session cookie
     basic_auth = base64.b64encode(
         f"{admin_user.username}:test_admin_password".encode("ascii")
@@ -762,7 +786,9 @@ async def test_password_change_invalidates_sessions(client, admin_user: User):
     await RedisSessionMiddleware.clear_user_sessions(admin_user.username)
 
 
-def _password_grant(client, username: str, password: str) -> httpx2.Response:
+def _password_grant(
+    client: TestClient, username: str, password: str
+) -> httpx2.Response:
     response: httpx2.Response = client.post(
         "/api/token",
         data={
@@ -776,8 +802,8 @@ def _password_grant(client, username: str, password: str) -> httpx2.Response:
 
 
 def test_password_change_revokes_oauth_tokens(
-    client, admin_user: User, editor_user: User
-):
+    client: TestClient, admin_user: User, editor_user: User
+) -> None:
     old = _password_grant(client, admin_user.username, "test_admin_password").json()
     other = _password_grant(client, editor_user.username, "test_editor_password")
     other_tokens = other.json()
@@ -835,8 +861,8 @@ def test_password_change_revokes_oauth_tokens(
 
 
 def test_a_rename_revokes_tokens_for_whoever_takes_the_old_username(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     old = _password_grant(client, editor_user.username, "test_editor_password").json()
 
     response = client.put(
@@ -859,8 +885,8 @@ def test_a_rename_revokes_tokens_for_whoever_takes_the_old_username(
 
 
 def test_a_deletion_revokes_tokens_for_whoever_takes_the_username(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     old = _password_grant(client, editor_user.username, "test_editor_password").json()
 
     response = client.delete(
@@ -884,7 +910,7 @@ def test_a_deletion_revokes_tokens_for_whoever_takes_the_username(
 
 
 @pytest.mark.asyncio
-async def test_logout_invalidates_session(client, admin_user: User):
+async def test_logout_invalidates_session(client: TestClient, admin_user: User) -> None:
     # Get the user's session cookie
     basic_auth = base64.b64encode(
         f"{admin_user.username}:test_admin_password".encode("ascii")
@@ -914,7 +940,9 @@ async def test_logout_invalidates_session(client, admin_user: User):
     await RedisSessionMiddleware.clear_user_sessions(admin_user.username)
 
 
-def test_logout_without_oidc_returns_no_body(client, admin_user: User):
+def test_logout_without_oidc_returns_no_body(
+    client: TestClient, admin_user: User
+) -> None:
     """Test that logout without OIDC session returns no OIDC logout URL."""
     basic_auth = base64.b64encode(b"test_admin:test_admin_password").decode("ascii")
     response = client.post(
@@ -929,7 +957,9 @@ def test_logout_without_oidc_returns_no_body(client, admin_user: User):
 
 
 @pytest.mark.asyncio
-async def test_logout_with_oidc_rp_initiated_logout(client, admin_user: User):
+async def test_logout_with_oidc_rp_initiated_logout(
+    client: TestClient, admin_user: User
+) -> None:
     """Test that logout with OIDC RP-Initiated Logout returns the end-session URL."""
     basic_auth = base64.b64encode(b"test_admin:test_admin_password").decode("ascii")
     response = client.post(
@@ -997,7 +1027,7 @@ def _rejected_oidc_callback(
 )
 def test_oidc_callback_rejected_redirects_to_login(
     client: TestClient, error: Exception
-):
+) -> None:
     response = _rejected_oidc_callback(client, error)
 
     assert response.status_code == HTTPStatus.TEMPORARY_REDIRECT
@@ -1006,7 +1036,7 @@ def test_oidc_callback_rejected_redirects_to_login(
 
 def test_oidc_callback_rejected_in_kiosk_mode_redirects_to_login(
     client: TestClient,
-):
+) -> None:
     with mock.patch("handler.auth.hybrid_auth.KIOSK_MODE", True):
         response = _rejected_oidc_callback(client)
 
@@ -1016,7 +1046,7 @@ def test_oidc_callback_rejected_in_kiosk_mode_redirects_to_login(
 
 def test_oidc_callback_with_spent_state_keeps_existing_session(
     client: TestClient, admin_user: User
-):
+) -> None:
     basic_auth = base64.b64encode(b"test_admin:test_admin_password").decode("ascii")
     response = client.post(
         "/api/login", headers={"Authorization": f"Basic {basic_auth}"}
@@ -1035,8 +1065,8 @@ def test_oidc_callback_with_spent_state_keeps_existing_session(
 
 
 def test_update_user_with_valid_ui_settings(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """Test updating a user with valid ui_settings JSON object."""
     valid_ui_settings = {
         "theme": "dark",
@@ -1066,8 +1096,8 @@ def test_update_user_with_valid_ui_settings(
 
 
 def test_update_user_with_invalid_ui_settings_json(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """Test that updating ui_settings with invalid JSON returns 400."""
     invalid_json = '{"theme": "dark", "language": "en"'  # Missing closing brace
 
@@ -1091,8 +1121,8 @@ def test_update_user_with_invalid_ui_settings_json(
     ],
 )
 def test_update_user_with_non_object_ui_settings(
-    client, access_token: str, editor_user: User, non_object_value: str
-):
+    client: TestClient, access_token: str, editor_user: User, non_object_value: str
+) -> None:
     """Test that updating ui_settings with non-object JSON returns 400."""
     response = client.put(
         f"/api/users/{editor_user.id}",
@@ -1104,8 +1134,8 @@ def test_update_user_with_non_object_ui_settings(
 
 
 def test_update_user_ui_settings_empty_object(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """Test that updating ui_settings with an empty object is valid."""
     response = client.put(
         f"/api/users/{editor_user.id}",
@@ -1119,8 +1149,8 @@ def test_update_user_ui_settings_empty_object(
 
 
 def test_update_user_ui_settings_nested_object(
-    client, access_token: str, editor_user: User
-):
+    client: TestClient, access_token: str, editor_user: User
+) -> None:
     """Test that nested objects in ui_settings are properly handled."""
     nested_settings = {
         "theme": {"mode": "dark", "accent": "blue"},
@@ -1139,7 +1169,9 @@ def test_update_user_ui_settings_nested_object(
     assert user["ui_settings"] == nested_settings
 
 
-def test_overlong_ra_username_rejected(client, access_token: str, admin_user: User):
+def test_overlong_ra_username_rejected(
+    client: TestClient, access_token: str, admin_user: User
+) -> None:
     response = client.put(
         f"/api/users/{admin_user.id}",
         data={"ra_username": "x" * 256},

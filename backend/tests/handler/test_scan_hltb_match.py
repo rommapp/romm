@@ -4,6 +4,7 @@ The filename lookup matches fuzzily, so re-running it on a ROM that already
 carries an ID lets a different game outscore a match the user pinned by hand.
 """
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -21,7 +22,7 @@ NO_MATCH = HLTBRom(hltb_id=None)
 
 
 @pytest.fixture
-def lookups():
+def lookups() -> Iterator[SimpleNamespace]:
     """Patch both HowLongToBeat lookups, defaulting each to a miss."""
     with (
         patch(
@@ -55,7 +56,7 @@ async def _scan(
     )
 
 
-async def test_no_stored_id_uses_the_file_name_lookup(lookups):
+async def test_no_stored_id_uses_the_file_name_lookup(lookups: SimpleNamespace) -> None:
     lookups.by_name.return_value = GUESSED
 
     result = await _scan(ScanType.COMPLETE)
@@ -65,7 +66,7 @@ async def test_no_stored_id_uses_the_file_name_lookup(lookups):
     assert result.hltb_id == 9999
 
 
-async def test_complete_rescan_rematches_a_stored_id(lookups):
+async def test_complete_rescan_rematches_a_stored_id(lookups: SimpleNamespace) -> None:
     """A complete rescan wipes external IDs by design, so it re-runs the search."""
     lookups.by_name.return_value = GUESSED
 
@@ -76,7 +77,7 @@ async def test_complete_rescan_rematches_a_stored_id(lookups):
     assert result.hltb_id == 9999
 
 
-async def test_update_scan_refetches_a_stored_id(lookups):
+async def test_update_scan_refetches_a_stored_id(lookups: SimpleNamespace) -> None:
     """A pinned match is refreshed by ID, never re-guessed from the filename."""
     lookups.by_id.return_value = PINNED
 
@@ -89,7 +90,9 @@ async def test_update_scan_refetches_a_stored_id(lookups):
     assert result.hltb_id == 2255
 
 
-async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
+async def test_stored_id_is_not_replaced_by_a_file_name_guess(
+    lookups: SimpleNamespace,
+) -> None:
     """An ID the provider can't resolve stays put rather than being re-guessed."""
     await _scan(ScanType.UPDATE, hltb_id=2255)
 
@@ -97,7 +100,9 @@ async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
     lookups.by_name.assert_not_awaited()
 
 
-async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
+async def test_unmatched_scan_refetches_metadata_for_a_stored_id(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_id.return_value = PINNED
 
     result = await _scan(ScanType.UNMATCHED, hltb_id=2255)
@@ -107,7 +112,9 @@ async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
     assert result.hltb_id == 2255
 
 
-async def test_unmatched_scan_without_a_stored_id_uses_the_file_name_lookup(lookups):
+async def test_unmatched_scan_without_a_stored_id_uses_the_file_name_lookup(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_name.return_value = GUESSED
 
     await _scan(ScanType.UNMATCHED)

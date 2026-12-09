@@ -5,7 +5,7 @@ import pytest
 from utils.rate_limiter import ConcurrencyLimiter, RateLimiter
 
 
-def _record_sleeps(monkeypatch) -> list[float]:
+def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Replace asyncio.sleep with a no-op that records requested delays."""
     sleeps: list[float] = []
 
@@ -17,7 +17,9 @@ def _record_sleeps(monkeypatch) -> list[float]:
 
 
 class TestRateLimiter:
-    async def test_first_acquire_does_not_sleep(self, monkeypatch):
+    async def test_first_acquire_does_not_sleep(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=4)
 
@@ -25,7 +27,9 @@ class TestRateLimiter:
 
         assert sleeps == []
 
-    async def test_slots_advance_by_interval(self, monkeypatch):
+    async def test_slots_advance_by_interval(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=4)
 
@@ -37,7 +41,7 @@ class TestRateLimiter:
         for index, delay in enumerate(sleeps, start=1):
             assert delay == pytest.approx(index * 0.25, abs=0.05)
 
-    async def test_concurrent_callers_are_spaced(self):
+    async def test_concurrent_callers_are_spaced(self) -> None:
         rate = 50
         interval = 1 / rate
         count = 5
@@ -52,11 +56,13 @@ class TestRateLimiter:
         assert elapsed < (count - 1) * interval + 0.5
 
     @pytest.mark.parametrize("rate", [0, -1, -0.5])
-    def test_non_positive_rate_raises(self, rate):
+    def test_non_positive_rate_raises(self, rate: float | int) -> None:
         with pytest.raises(ValueError):
             RateLimiter(requests_per_second=rate)
 
-    async def test_raising_the_rate_shortens_the_interval(self, monkeypatch):
+    async def test_raising_the_rate_shortens_the_interval(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=1)
 
@@ -67,7 +73,9 @@ class TestRateLimiter:
         assert limiter.requests_per_second == pytest.approx(4)
         assert sleeps == [pytest.approx(0.25, abs=0.05)]
 
-    async def test_lowering_the_rate_widens_the_interval(self, monkeypatch):
+    async def test_lowering_the_rate_widens_the_interval(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=4)
 
@@ -77,7 +85,9 @@ class TestRateLimiter:
 
         assert sleeps == [pytest.approx(1.0, abs=0.05)]
 
-    async def test_a_hold_delays_the_next_grant(self, monkeypatch):
+    async def test_a_hold_delays_the_next_grant(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=4)
 
@@ -90,7 +100,9 @@ class TestRateLimiter:
             pytest.approx(3.25, abs=0.05),
         ]
 
-    async def test_a_hold_shorter_than_the_queue_changes_nothing(self, monkeypatch):
+    async def test_a_hold_shorter_than_the_queue_changes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         sleeps = _record_sleeps(monkeypatch)
         limiter = RateLimiter(requests_per_second=1)
 
@@ -101,7 +113,7 @@ class TestRateLimiter:
         assert sleeps == [pytest.approx(1.0, abs=0.05)]
 
     @pytest.mark.parametrize("rate", [0, -1, -0.5])
-    def test_setting_non_positive_rate_raises(self, rate):
+    def test_setting_non_positive_rate_raises(self, rate: float | int) -> None:
         limiter = RateLimiter(requests_per_second=4)
         with pytest.raises(ValueError):
             limiter.set_requests_per_second(rate)
@@ -109,11 +121,11 @@ class TestRateLimiter:
 
 class TestConcurrencyLimiter:
     @pytest.mark.parametrize("value", [0, -1])
-    def test_non_positive_capacity_raises(self, value):
+    def test_non_positive_capacity_raises(self, value: int) -> None:
         with pytest.raises(ValueError):
             ConcurrencyLimiter(max_concurrency=value)
 
-    async def test_acquire_release_tracks_in_flight(self):
+    async def test_acquire_release_tracks_in_flight(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=2)
 
         await limiter.acquire()
@@ -123,14 +135,14 @@ class TestConcurrencyLimiter:
         limiter.release()
         assert limiter.in_flight == 1
 
-    async def test_context_manager_releases(self):
+    async def test_context_manager_releases(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=1)
 
         async with limiter:
             assert limiter.in_flight == 1
         assert limiter.in_flight == 0
 
-    async def test_context_manager_releases_on_error(self):
+    async def test_context_manager_releases_on_error(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=1)
 
         with pytest.raises(RuntimeError):
@@ -139,7 +151,7 @@ class TestConcurrencyLimiter:
 
         assert limiter.in_flight == 0
 
-    async def test_acquire_blocks_until_slot_freed(self):
+    async def test_acquire_blocks_until_slot_freed(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=1)
         await limiter.acquire()
 
@@ -151,7 +163,7 @@ class TestConcurrencyLimiter:
         await asyncio.wait_for(waiter, timeout=1)
         assert limiter.in_flight == 1
 
-    async def test_set_max_concurrency_wakes_waiters(self):
+    async def test_set_max_concurrency_wakes_waiters(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=1)
         await limiter.acquire()
 
@@ -164,7 +176,7 @@ class TestConcurrencyLimiter:
         await asyncio.wait_for(waiter, timeout=1)
         assert limiter.in_flight == 2
 
-    async def test_lowering_capacity_blocks_new_acquirers(self):
+    async def test_lowering_capacity_blocks_new_acquirers(self) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=2)
         await limiter.acquire()
         limiter.set_max_concurrency(1)
@@ -179,7 +191,7 @@ class TestConcurrencyLimiter:
         assert limiter.in_flight == 1
 
     @pytest.mark.parametrize("value", [0, -1])
-    def test_set_non_positive_capacity_raises(self, value):
+    def test_set_non_positive_capacity_raises(self, value: int) -> None:
         limiter = ConcurrencyLimiter(max_concurrency=1)
         with pytest.raises(ValueError):
             limiter.set_max_concurrency(value)

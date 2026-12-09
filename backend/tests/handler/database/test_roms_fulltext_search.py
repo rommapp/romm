@@ -16,7 +16,7 @@ from utils.fulltext import DEFAULT_FULLTEXT_SETTINGS
 )
 def test_search_keeps_the_fulltext_index_for_indexable_words(
     dialect: Dialect, like_count: int, has_match: bool
-):
+) -> None:
     with patch.object(
         roms_handler, "fulltext_settings", return_value=DEFAULT_FULLTEXT_SETTINGS
     ):
@@ -29,7 +29,7 @@ def test_search_keeps_the_fulltext_index_for_indexable_words(
     assert sql.count("LIKE") == like_count
 
 
-def test_search_uses_like_alone_while_the_settings_are_unreadable():
+def test_search_uses_like_alone_while_the_settings_are_unreadable() -> None:
     with patch.object(roms_handler, "fulltext_settings", return_value=None):
         query = db_rom_handler._filter_by_search_term(select(Rom.id), "final fantasy")
 

@@ -16,5 +16,5 @@ from utils import float_or_none
         (float("-inf"), None),
     ],
 )
-def test_float_or_none(value, expected):
+def test_float_or_none(value: object, expected: float | None) -> None:
     assert float_or_none(value) == expected

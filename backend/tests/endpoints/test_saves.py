@@ -9,6 +9,8 @@ from unittest import mock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import update
 from tests.auth_helpers import hide
 from tests.factories import make_device_token, make_save, make_screenshot, make_state
@@ -48,7 +50,7 @@ from utils.validation import MAX_ROM_IDS_PER_QUERY
 
 
 @pytest.fixture
-def device(admin_user: User):
+def device(admin_user: User) -> Device:
     return db_device_handler.add_device(
         Device(
             id="test-sync-device",
@@ -59,7 +61,7 @@ def device(admin_user: User):
 
 
 @pytest.fixture
-def token_without_device_scopes(admin_user: User):
+def token_without_device_scopes(admin_user: User) -> str:
     scopes = [
         s
         for s in admin_user.oauth_scopes
@@ -76,7 +78,9 @@ def token_without_device_scopes(admin_user: User):
 
 
 class TestSaveSyncEndpoints:
-    def test_get_saves_without_device_id(self, client, access_token: str, save: Save):
+    def test_get_saves_without_device_id(
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.get(
             "/api/saves",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -89,8 +93,8 @@ class TestSaveSyncEndpoints:
         assert data[0]["device_syncs"] == []
 
     def test_get_saves_with_device_id_no_sync(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         response = client.get(
             f"/api/saves?device_id={device.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -105,8 +109,8 @@ class TestSaveSyncEndpoints:
         assert data[0]["device_syncs"][0]["is_current"] is False
 
     def test_get_saves_with_device_id_synced(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         db_device_save_sync_handler.upsert_sync(device_id=device.id, save_id=save.id)
 
         response = client.get(
@@ -121,8 +125,13 @@ class TestSaveSyncEndpoints:
         assert data[0]["device_syncs"][0]["is_current"] is True
 
     def test_get_saves_lists_all_device_syncs(
-        self, client, access_token: str, admin_user: User, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        save: Save,
+        device: Device,
+    ) -> None:
         creator = db_device_handler.add_device(
             Device(id="creator-device", user_id=admin_user.id, name="Creator Device")
         )
@@ -155,8 +164,13 @@ class TestSaveSyncEndpoints:
         assert by_id[creator.id]["is_current"] is True
 
     def test_get_saves_without_device_id_omits_device_syncs(
-        self, client, access_token: str, admin_user: User, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        save: Save,
+        device: Device,
+    ) -> None:
         creator = db_device_handler.add_device(
             Device(id="creator-device", user_id=admin_user.id, name="Creator Device")
         )
@@ -177,8 +191,13 @@ class TestSaveSyncEndpoints:
         assert data[0]["device_syncs"] == []
 
     def test_get_single_save_lists_all_device_syncs(
-        self, client, access_token: str, admin_user: User, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        save: Save,
+        device: Device,
+    ) -> None:
         creator = db_device_handler.add_device(
             Device(id="creator-device", user_id=admin_user.id, name="Creator Device")
         )
@@ -202,8 +221,13 @@ class TestSaveSyncEndpoints:
         assert by_id[device.id]["is_current"] is False
 
     def test_device_syncs_surface_per_device_is_untracked(
-        self, client, access_token: str, admin_user: User, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        admin_user: User,
+        save: Save,
+        device: Device,
+    ) -> None:
         other = db_device_handler.add_device(
             Device(id="untracked-other", user_id=admin_user.id, name="Other")
         )
@@ -224,8 +248,8 @@ class TestSaveSyncEndpoints:
         assert by_id[other.id]["is_untracked"] is True
 
     def test_get_single_save_with_device_id(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         response = client.get(
             f"/api/saves/{save.id}?device_id={device.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -237,7 +261,9 @@ class TestSaveSyncEndpoints:
         assert len(data["device_syncs"]) == 1
         assert data["device_syncs"][0]["is_untracked"] is False
 
-    def test_track_save(self, client, access_token: str, save: Save, device: Device):
+    def test_track_save(
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         db_device_save_sync_handler.set_untracked(
             device_id=device.id, save_id=save.id, untracked=True
         )
@@ -253,7 +279,9 @@ class TestSaveSyncEndpoints:
         assert len(data["device_syncs"]) == 1
         assert data["device_syncs"][0]["is_untracked"] is False
 
-    def test_untrack_save(self, client, access_token: str, save: Save, device: Device):
+    def test_untrack_save(
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/untrack",
             json={"device_id": device.id},
@@ -265,7 +293,9 @@ class TestSaveSyncEndpoints:
         assert len(data["device_syncs"]) == 1
         assert data["device_syncs"][0]["is_untracked"] is True
 
-    def test_track_save_not_found(self, client, access_token: str, device: Device):
+    def test_track_save_not_found(
+        self, client: TestClient, access_token: str, device: Device
+    ) -> None:
         response = client.post(
             "/api/saves/99999/track",
             json={"device_id": device.id},
@@ -274,7 +304,9 @@ class TestSaveSyncEndpoints:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_track_save_device_not_found(self, client, access_token: str, save: Save):
+    def test_track_save_device_not_found(
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/track",
             json={"device_id": "nonexistent-device"},
@@ -284,8 +316,8 @@ class TestSaveSyncEndpoints:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_get_saves_with_invalid_device_id_returns_404(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.get(
             "/api/saves?device_id=nonexistent-device",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -295,8 +327,8 @@ class TestSaveSyncEndpoints:
         assert "nonexistent-device" in response.json()["detail"]
 
     def test_get_saves_with_device_id_no_saves(
-        self, client, access_token: str, device: Device
-    ):
+        self, client: TestClient, access_token: str, device: Device
+    ) -> None:
         """Test empty save_ids path in get_syncs_for_device_and_saves."""
         response = client.get(
             f"/api/saves?device_id={device.id}&rom_id=99999",
@@ -307,8 +339,8 @@ class TestSaveSyncEndpoints:
         assert response.json() == []
 
     def test_untrack_save_never_synced_creates_untracked_record(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         """Untracking a save that was never synced creates a new untracked record."""
         sync = db_device_save_sync_handler.get_sync(
             device_id=device.id, save_id=save.id
@@ -333,8 +365,8 @@ class TestSaveSyncEndpoints:
         assert sync.is_untracked is True
 
     def test_track_save_never_synced_is_noop(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         """Tracking a save that was never synced doesn't create a DB record.
 
         The response still includes a synthetic sync entry (is_untracked=False)
@@ -362,8 +394,8 @@ class TestSaveSyncEndpoints:
         assert sync is None
 
     def test_get_single_save_with_invalid_device_id_returns_404(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.get(
             f"/api/saves/{save.id}?device_id=nonexistent-device",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -388,8 +420,12 @@ class TestSaveDeviceTokenBinding:
         return {"Authorization": f"Bearer {raw_token}"}
 
     def test_reads_saves_as_its_own_device(
-        self, client, bound_headers, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        save: Save,
+        device: Device,
+    ) -> None:
         response = client.get(
             f"/api/saves?device_id={device.id}", headers=bound_headers
         )
@@ -397,8 +433,12 @@ class TestSaveDeviceTokenBinding:
         assert response.status_code == status.HTTP_200_OK
 
     def test_cannot_read_saves_as_another_device(
-        self, client, bound_headers, save: Save, other_device: Device
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        save: Save,
+        other_device: Device,
+    ) -> None:
         response = client.get(
             f"/api/saves?device_id={other_device.id}", headers=bound_headers
         )
@@ -406,8 +446,12 @@ class TestSaveDeviceTokenBinding:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_cannot_untrack_for_another_device(
-        self, client, bound_headers, save: Save, other_device: Device
-    ):
+        self,
+        client: TestClient,
+        bound_headers: dict[str, str],
+        save: Save,
+        other_device: Device,
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/untrack",
             json={"device_id": other_device.id},
@@ -426,16 +470,16 @@ class TestSaveDeviceTokenBinding:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_counts_only_its_own_devices_session(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         admin_user: User,
-        bound_headers,
+        bound_headers: dict[str, str],
         save: Save,
         device: Device,
         other_device: Device,
-        tmp_path,
+        tmp_path: Path,
         owner: str,
-    ):
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save file content")
         mock_validate_path.return_value = test_file
@@ -462,14 +506,14 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_save_without_device_id(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="test.sav",
             file_name_no_tags="test",
@@ -503,15 +547,15 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_reupload_under_another_emulator_keeps_both_saves(
         self,
-        mock_scan,
-        _mock_write,
-        mock_remove,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         """A same-named upload for another core is a separate save in that
         core's folder, so the first core's save is left untouched."""
         existing = make_save(
@@ -567,15 +611,15 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_save_with_device_id(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="test.sav",
             file_name_no_tags="test",
@@ -614,15 +658,15 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_origin_device_persists_for_other_caller(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         mock_scan.return_value = Save(
             file_name="origin.sav",
             file_name_no_tags="origin",
@@ -671,16 +715,16 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_origin_device_unchanged_on_update(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
-        def scanned():
+    ) -> None:
+        def scanned() -> Save:
             return Save(
                 file_name="origin.sav",
                 file_name_no_tags="origin",
@@ -727,10 +771,10 @@ class TestSaveUploadWithSync:
 
     def test_upload_save_with_invalid_device_id_returns_404(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         file_content = BytesIO(b"test save data")
         response = client.post(
             f"/api/saves?rom_id={rom.id}&device_id=nonexistent-device",
@@ -747,14 +791,14 @@ class TestSaveUploadWithSync:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_save_with_slot(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="slot1.sav",
             file_name_no_tags="slot1",
@@ -782,7 +826,7 @@ class TestSaveUploadWithSync:
 
 class TestSaveConflictDetection:
     @pytest.fixture
-    def device_b(self, admin_user: User):
+    def device_b(self, admin_user: User) -> Device:
         return db_device_handler.add_device(
             Device(
                 id="test-sync-device-b",
@@ -797,16 +841,16 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_first_upload_from_device_no_sync_exists(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         """Scenario 1: First upload from device (no sync record exists) should succeed."""
         mock_scan.return_value = save
 
@@ -830,16 +874,16 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_sync_equals_updated_at_no_conflict(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         """Scenario 2: Device sync timestamp equals save.updated_at should succeed."""
         db_device_save_sync_handler.upsert_sync(
             device_id=device.id, save_id=save.id, synced_at=save.updated_at
@@ -864,15 +908,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_without_device_id_always_succeeds(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
-    ):
+    ) -> None:
         """Scenario 3: Upload without device_id bypasses conflict detection."""
         mock_scan.return_value = save
 
@@ -895,15 +939,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_new_save_with_device_id_succeeds(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         """Scenario 4: Creating a new save with device_id always succeeds."""
         new_save = Save(
             file_name="brand_new_save.sav",
@@ -940,9 +984,9 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_device_b_downloads_then_uploads_no_conflict(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
@@ -950,7 +994,7 @@ class TestSaveConflictDetection:
         save: Save,
         device: Device,
         device_b: Device,
-    ):
+    ) -> None:
         """Scenario 5: Device A uploads, Device B downloads (syncs), Device B uploads.
 
         Device B should succeed because it has the latest sync timestamp.
@@ -985,9 +1029,9 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_device_b_uploads_without_download_conflict(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
@@ -995,7 +1039,7 @@ class TestSaveConflictDetection:
         archival_save: Save,
         device: Device,
         device_b: Device,
-    ):
+    ) -> None:
         """Scenario 6: Device A uploads, Device B uploads without downloading first.
 
         Device B has an old sync from before Device A's upload, so conflict.
@@ -1039,16 +1083,16 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_web_ui_uploads_then_device_with_old_sync_conflict(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         archival_save: Save,
         device: Device,
-    ):
+    ) -> None:
         """Scenario 7: Web UI uploads (no device_id), device with old sync uploads.
 
         Device A synced the save, then web UI uploaded a new version (without device_id).
@@ -1086,16 +1130,16 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_conflict_bypassed_with_overwrite(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         """Verify overwrite=true bypasses conflict detection."""
         from datetime import datetime, timedelta, timezone
 
@@ -1123,16 +1167,16 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_conflict_response_contains_details(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         archival_save: Save,
         device: Device,
-    ):
+    ) -> None:
         """Verify conflict response contains all necessary details for client handling."""
         from datetime import datetime, timedelta, timezone
 
@@ -1166,15 +1210,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_out_of_sync_response_with_slot(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         """Verify out_of_sync response when uploading with slot (non-destructive).
 
         Slot conflict detection checks if device has synced the latest save in the slot,
@@ -1226,15 +1270,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_first_upload_to_slot_succeeds(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         """First upload to a slot (no existing saves) should succeed."""
         mock_scan.return_value = Save(
             file_name="first_in_slot.sav",
@@ -1271,15 +1315,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_to_slot_with_current_sync_succeeds(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         """Upload to slot succeeds when device has synced the latest save."""
 
         db_slot_save = make_save(
@@ -1325,15 +1369,15 @@ class TestSaveConflictDetection:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_out_of_sync_with_no_prior_device_sync(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         """Device that never synced any save in slot should get out_of_sync."""
 
         make_save(
@@ -1376,8 +1420,12 @@ class TestSaveConflictDetection:
 
 class TestDeviceScopeEnforcement:
     def test_get_saves_with_device_id_requires_scope(
-        self, client, token_without_device_scopes: str, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        token_without_device_scopes: str,
+        save: Save,
+        device: Device,
+    ) -> None:
         response = client.get(
             f"/api/saves?device_id={device.id}",
             headers={"Authorization": f"Bearer {token_without_device_scopes}"},
@@ -1385,8 +1433,12 @@ class TestDeviceScopeEnforcement:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_get_single_save_with_device_id_requires_scope(
-        self, client, token_without_device_scopes: str, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        token_without_device_scopes: str,
+        save: Save,
+        device: Device,
+    ) -> None:
         response = client.get(
             f"/api/saves/{save.id}?device_id={device.id}",
             headers={"Authorization": f"Bearer {token_without_device_scopes}"},
@@ -1399,15 +1451,15 @@ class TestDeviceScopeEnforcement:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_save_with_device_id_requires_scope(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         token_without_device_scopes: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="test.sav",
             file_name_no_tags="test",
@@ -1429,8 +1481,12 @@ class TestDeviceScopeEnforcement:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_track_save_requires_scope(
-        self, client, token_without_device_scopes: str, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        token_without_device_scopes: str,
+        save: Save,
+        device: Device,
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/track",
             json={"device_id": device.id},
@@ -1439,8 +1495,12 @@ class TestDeviceScopeEnforcement:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_untrack_save_requires_scope(
-        self, client, token_without_device_scopes: str, save: Save, device: Device
-    ):
+        self,
+        client: TestClient,
+        token_without_device_scopes: str,
+        save: Save,
+        device: Device,
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/untrack",
             json={"device_id": device.id},
@@ -1463,8 +1523,8 @@ class TestSlotFiltering:
         ]
 
     def test_get_saves_without_slot_filter(
-        self, client, access_token: str, saves_with_slots: list[Save]
-    ):
+        self, client: TestClient, access_token: str, saves_with_slots: list[Save]
+    ) -> None:
         response = client.get(
             "/api/saves",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1479,8 +1539,12 @@ class TestSlotFiltering:
             assert "rom_id" in item
 
     def test_get_saves_with_slot_filter(
-        self, client, access_token: str, rom: Rom, saves_with_slots: list[Save]
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        saves_with_slots: list[Save],
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_id={rom.id}&slot=Slot%201",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1493,8 +1557,12 @@ class TestSlotFiltering:
             assert item["slot"] == "Slot 1"
 
     def test_get_saves_with_nonexistent_slot(
-        self, client, access_token: str, rom: Rom, saves_with_slots: list[Save]
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        saves_with_slots: list[Save],
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_id={rom.id}&slot=NonexistentSlot",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1507,8 +1575,13 @@ class TestSlotFiltering:
 
 class TestRomIdsScope:
     def test_scopes_results_to_listed_roms(
-        self, client, access_token: str, rom: Rom, save: Save, second_save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        save: Save,
+        second_save: Save,
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_ids={rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1519,13 +1592,13 @@ class TestRomIdsScope:
 
     def test_accepts_repeated_ids(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         second_rom: Rom,
         save: Save,
         second_save: Save,
-    ):
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_ids={rom.id}&rom_ids={second_rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1535,8 +1608,8 @@ class TestRomIdsScope:
         assert {item["id"] for item in response.json()} == {save.id, second_save.id}
 
     def test_tolerates_duplicates(
-        self, client, access_token: str, rom: Rom, save: Save
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, save: Save
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_ids={rom.id}&rom_ids={rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1546,8 +1619,8 @@ class TestRomIdsScope:
         assert [item["id"] for item in response.json()] == [save.id]
 
     def test_omitted_returns_all_saves(
-        self, client, access_token: str, save: Save, second_save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save, second_save: Save
+    ) -> None:
         response = client.get(
             "/api/saves",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1557,8 +1630,13 @@ class TestRomIdsScope:
         assert {item["id"] for item in response.json()} == {save.id, second_save.id}
 
     def test_combines_with_slot_filter(
-        self, client, access_token: str, rom: Rom, save: Save, archival_save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        save: Save,
+        archival_save: Save,
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_ids={rom.id}&slot=autosave",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1569,13 +1647,13 @@ class TestRomIdsScope:
 
     def test_narrows_to_the_intersection_with_rom_id(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         second_rom: Rom,
         save: Save,
         second_save: Save,
-    ):
+    ) -> None:
         response = client.get(
             f"/api/saves?rom_id={rom.id}&rom_ids={second_rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1584,7 +1662,9 @@ class TestRomIdsScope:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == []
 
-    def test_rejects_non_integer_ids(self, client, access_token: str):
+    def test_rejects_non_integer_ids(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/saves?rom_ids=1&rom_ids=abc",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1592,7 +1672,9 @@ class TestRomIdsScope:
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_rejects_non_positive_ids(self, client, access_token: str):
+    def test_rejects_non_positive_ids(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/saves?rom_ids=1&rom_ids=0",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -1600,7 +1682,9 @@ class TestRomIdsScope:
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_rejects_scope_over_the_limit(self, client, access_token: str):
+    def test_rejects_scope_over_the_limit(
+        self, client: TestClient, access_token: str
+    ) -> None:
         rom_ids = "&".join(f"rom_ids={i}" for i in range(1, MAX_ROM_IDS_PER_QUERY + 2))
 
         response = client.get(
@@ -1618,14 +1702,14 @@ class TestDatetimeTagging:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_with_slot_applies_datetime_tag(
         self,
-        mock_scan,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
 
         mock_save = Save(
             file_name="test [2026-01-31_12-00-00].sav",
@@ -1660,15 +1744,15 @@ class TestDatetimeTagging:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_with_slot_tags_screenshot_like_the_save(
         self,
-        mock_scan,
-        mock_write,
-        mock_scan_screenshot,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        mock_scan_screenshot: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         from models.assets import Screenshot
 
         mock_scan.return_value = Save(
@@ -1717,14 +1801,14 @@ class TestDatetimeTagging:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_with_slot_rejects_a_screenshot_name_over_255_bytes(
         self,
-        mock_scan,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         # The tagged save fills all 255 bytes; the screenshot takes its stem
         # but keeps its own longer extension.
         save_name = "a" * 229 + ".srm"
@@ -1759,14 +1843,14 @@ class TestDatetimeTagging:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_without_slot_no_datetime_tag(
         self,
-        mock_scan,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="test.sav",
             file_name_no_tags="test",
@@ -1798,14 +1882,14 @@ class TestDatetimeTagging:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_with_existing_datetime_tag_replaces_it(
         self,
-        mock_scan,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
 
         mock_save = Save(
             file_name="test [2026-01-31_12-00-00].sav",
@@ -1844,8 +1928,8 @@ class TestDatetimeTagging:
 
 class TestSlotValidation:
     def test_upload_rejects_slot_longer_than_column(
-        self, client, access_token: str, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         response = client.post(
             f"/api/saves?rom_id={rom.id}&slot={'a' * 256}",
             files={
@@ -1909,16 +1993,16 @@ class TestAutocleanup:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_deletes_old_saves(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         slot_saves: list[Save],
-    ):
+    ) -> None:
         from handler.database import db_save_handler
 
         initial_saves = db_save_handler.get_saves(
@@ -1971,17 +2055,17 @@ class TestAutocleanup:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_records_versions_never_hashed(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        mock_hash,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        mock_hash: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_hash.side_effect = lambda path: f"hash of {path.rsplit('/', 1)[-1]}"
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "new_autosave", "autosave"
@@ -2021,17 +2105,17 @@ class TestAutocleanup:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_records_versions_pushed_past_the_limit_while_hashing(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        mock_hash,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        mock_hash: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         slot_saves: list[Save],
-    ):
+    ) -> None:
         raced: list[Save] = []
 
         def hash_while_another_upload_lands(path: str) -> str:
@@ -2084,17 +2168,17 @@ class TestAutocleanup:
     @pytest.mark.parametrize("requested_limit", [0, -1])
     def test_autocleanup_limit_is_clamped_to_keep_one_save(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         slot_saves: list[Save],
         requested_limit: int,
-    ):
+    ) -> None:
         mock_scan.return_value = Save(
             file_name="new_autosave.sav",
             file_name_no_tags="new_autosave",
@@ -2138,16 +2222,16 @@ class TestAutocleanup:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_disabled_by_default(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="new_save.sav",
             file_name_no_tags="new_save",
@@ -2182,15 +2266,15 @@ class TestAutocleanup:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_without_slot_does_nothing(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         mock_save = Save(
             file_name="noslotsave.sav",
             file_name_no_tags="noslotsave",
@@ -2221,7 +2305,9 @@ class TestSlotRetention:
     def named_slot_saves(self, admin_user: User, rom: Rom) -> list[Save]:
         return _seed_slot_saves(admin_user, rom, "main_quest", 5)
 
-    def _upload(self, client, access_token: str, rom: Rom, query: str = ""):
+    def _upload(
+        self, client: TestClient, access_token: str, rom: Rom, query: str = ""
+    ) -> Response:
         return client.post(
             f"/api/saves?rom_id={rom.id}{query}",
             files={
@@ -2254,16 +2340,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_named_slot_keeps_only_the_newest_versions(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "main_quest_new", "main_quest"
         )
@@ -2287,16 +2373,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_pruning_leaves_other_emulators_and_formats_alone(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         make_save(
             rom, admin_user, "main_quest.srm", emulator="mesen", slot="main_quest"
         )
@@ -2328,14 +2414,14 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_pruning_counts_a_dotted_name_by_its_stored_extension(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
-    ):
+    ) -> None:
         for second in (1, 2):
             make_save(
                 rom,
@@ -2385,16 +2471,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_tighter_client_autocleanup_wins_over_server_cap(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "main_quest_new", "main_quest"
         )
@@ -2419,16 +2505,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_server_cap_bounds_a_looser_client_autocleanup(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "main_quest_new", "main_quest"
         )
@@ -2453,16 +2539,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_zero_cap_keeps_every_version(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "main_quest_new", "main_quest"
         )
@@ -2483,16 +2569,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_duplicate_upload_still_prunes_the_slot(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         newest = named_slot_saves[-1]
         db_save_handler.update_save(newest.id, {"content_hash": "deadbeef"})
         scanned = _slot_save(admin_user, rom, platform, "main_quest_new", "main_quest")
@@ -2517,16 +2603,16 @@ class TestSlotRetention:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_slotless_uploads_are_never_pruned(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         named_slot_saves: list[Save],
-    ):
+    ) -> None:
         mock_scan.return_value = _slot_save(
             admin_user, rom, platform, "main_quest_new", None
         )
@@ -2550,15 +2636,15 @@ class TestAutocleanupScreenshots:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_autocleanup_removes_evicted_screenshots(
         self,
-        mock_scan,
-        mock_remove,
-        mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        mock_remove: mock.AsyncMock,
+        mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         from handler.database import db_save_handler, db_screenshot_handler
 
         base_time = rom.created_at
@@ -2635,7 +2721,7 @@ class TestSaveDeleteThumbnail:
         path.write_bytes(b"PNG")
         return thumbnail, path
 
-    def _delete(self, client, token: str, save_id: int):
+    def _delete(self, client: TestClient, token: str, save_id: int) -> Response:
         return client.post(
             "/api/saves/delete",
             json={"saves": [save_id]},
@@ -2644,14 +2730,14 @@ class TestSaveDeleteThumbnail:
 
     def test_a_thumbnail_a_state_still_shows_stays(
         self,
-        client,
+        client: TestClient,
         access_token: str,
-        _isolated_assets_dir,
+        _isolated_assets_dir: Path,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
-    ):
+    ) -> None:
         # Same stem as the save, so both resolve `test_save.png`.
         make_state(rom, admin_user, "test_save.state", file_size_bytes=1)
         thumbnail, path = self._add_thumbnail(
@@ -2666,13 +2752,13 @@ class TestSaveDeleteThumbnail:
 
     def test_a_thumbnail_a_state_only_matches_by_name_goes(
         self,
-        client,
+        client: TestClient,
         access_token: str,
-        _isolated_assets_dir,
+        _isolated_assets_dir: Path,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         save = make_save(rom, admin_user, "Game.01.srm", file_size_bytes=1)
         make_state(rom, admin_user, "Game.01.p2s", file_size_bytes=1)
         thumbnail, path = self._add_thumbnail(
@@ -2694,7 +2780,9 @@ class TestSaveDeleteThumbnail:
 
 
 class TestUploadSizeLimit:
-    def test_rejects_oversized_save_file(self, client, access_token: str, rom: Rom):
+    def test_rejects_oversized_save_file(
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         with mock.patch.object(uploads, "MAX_ASSET_UPLOAD_SIZE_BYTES", 32):
             response = client.post(
                 f"/api/saves?rom_id={rom.id}",
@@ -2711,8 +2799,8 @@ class TestUploadSizeLimit:
         assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
 
     def test_rejects_oversized_screenshot_file(
-        self, client, access_token: str, rom: Rom
-    ):
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         with mock.patch.object(uploads, "MAX_ASSET_UPLOAD_SIZE_BYTES", 32):
             response = client.post(
                 f"/api/saves?rom_id={rom.id}",
@@ -2731,7 +2819,9 @@ class TestUploadSizeLimit:
 
 
 class TestEmulatorValidation:
-    def _upload(self, client, access_token: str, rom: Rom, emulator: str):
+    def _upload(
+        self, client: TestClient, access_token: str, rom: Rom, emulator: str
+    ) -> Response:
         return client.post(
             "/api/saves",
             params={"rom_id": rom.id, "emulator": emulator},
@@ -2745,8 +2835,8 @@ class TestEmulatorValidation:
         "emulator", ["../../escape", "nested/dir", "back\\slash", "..", ".", " padded"]
     )
     def test_rejects_emulator_that_is_not_one_folder(
-        self, client, access_token: str, rom: Rom, emulator: str
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, emulator: str
+    ) -> None:
         with mock.patch(
             "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
         ) as mock_write:
@@ -2755,7 +2845,9 @@ class TestEmulatorValidation:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         mock_write.assert_not_awaited()
 
-    def test_rejects_overlong_emulator(self, client, access_token: str, rom: Rom):
+    def test_rejects_overlong_emulator(
+        self, client: TestClient, access_token: str, rom: Rom
+    ) -> None:
         response = self._upload(
             client, access_token, rom, "e" * (EMULATOR_MAX_LENGTH + 1)
         )
@@ -2799,8 +2891,8 @@ class TestSavesSummaryEndpoint:
         return saves
 
     def test_get_saves_summary(
-        self, client, access_token: str, rom: Rom, summary_saves: list[Save]
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, summary_saves: list[Save]
+    ) -> None:
         response = client.get(
             f"/api/saves/summary?rom_id={rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2821,8 +2913,8 @@ class TestSavesSummaryEndpoint:
         assert "Slot B" in slot_map
 
     def test_get_saves_summary_validates_response_schema(
-        self, client, access_token: str, rom: Rom, summary_saves: list[Save]
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, summary_saves: list[Save]
+    ) -> None:
         response = client.get(
             f"/api/saves/summary?rom_id={rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2851,8 +2943,8 @@ class TestSavesSummaryEndpoint:
             assert "updated_at" in latest
 
     def test_get_saves_summary_latest_is_most_recent(
-        self, client, access_token: str, rom: Rom, summary_saves: list[Save]
-    ):
+        self, client: TestClient, access_token: str, rom: Rom, summary_saves: list[Save]
+    ) -> None:
         response = client.get(
             f"/api/saves/summary?rom_id={rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2866,7 +2958,9 @@ class TestSavesSummaryEndpoint:
         assert slot_a_info["count"] == 2
         assert "summary_save_4" in slot_a_info["latest"]["file_name"]
 
-    def test_get_saves_summary_requires_rom_id(self, client, access_token: str):
+    def test_get_saves_summary_requires_rom_id(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/saves/summary",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2877,7 +2971,9 @@ class TestSavesSummaryEndpoint:
         assert "detail" in data
         assert any("rom_id" in str(err).lower() for err in data["detail"])
 
-    def test_get_saves_summary_empty_rom(self, client, access_token: str):
+    def test_get_saves_summary_empty_rom(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/saves/summary?rom_id=999999",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2888,7 +2984,9 @@ class TestSavesSummaryEndpoint:
         assert data["total_count"] == 0
         assert data["slots"] == []
 
-    def test_get_saves_summary_requires_auth(self, client, rom: Rom):
+    def test_get_saves_summary_requires_auth(
+        self, client: TestClient, rom: Rom
+    ) -> None:
         response = client.get(f"/api/saves/summary?rom_id={rom.id}")
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -2898,12 +2996,12 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_without_device_returns_file(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save file content")
         mock_validate_path.return_value = test_file
@@ -2922,12 +3020,12 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_through_its_download_path(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save file content")
         mock_validate_path.return_value = test_file
@@ -2945,13 +3043,13 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_with_device_returns_file(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save file content")
         mock_validate_path.return_value = test_file
@@ -2964,7 +3062,9 @@ class TestSaveDownload:
         assert response.status_code == status.HTTP_200_OK
         assert response.content == b"save file content"
 
-    def test_download_save_not_found(self, client, access_token: str):
+    def test_download_save_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.get(
             "/api/saves/99999/content",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -2976,12 +3076,12 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_other_user_downloads_public_save_on_visible_rom(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         viewer_access_token: str,
         save: Save,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         # Sanity: public sharing still works when the ROM is visible.
         db_save_handler.update_save(save.id, {"is_public": True})
         test_file = tmp_path / "test.sav"
@@ -2998,12 +3098,12 @@ class TestSaveDownload:
 
     def test_hidden_rom_masks_public_save_download(
         self,
-        client,
+        client: TestClient,
         viewer_access_token: str,
         viewer_user: User,
         save: Save,
         rom: Rom,
-    ):
+    ) -> None:
         # A public save on a ROM hidden from the caller must stay 404-masked;
         # sharing cannot override the hidden-resource boundary.
         db_save_handler.update_save(save.id, {"is_public": True})
@@ -3017,8 +3117,8 @@ class TestSaveDownload:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_another_users_detached_public_save_is_not_served(
-        self, client, viewer_access_token: str, save: Save
-    ):
+        self, client: TestClient, viewer_access_token: str, save: Save
+    ) -> None:
         db_save_handler.update_save(save.id, {"is_public": True, "rom_id": None})
 
         response = client.get(
@@ -3030,12 +3130,12 @@ class TestSaveDownload:
 
     def test_hidden_platform_masks_public_save_download(
         self,
-        client,
+        client: TestClient,
         viewer_access_token: str,
         viewer_user: User,
         save: Save,
         platform: Platform,
-    ):
+    ) -> None:
         # Hiding the parent platform cascades to its saves as well.
         db_save_handler.update_save(save.id, {"is_public": True})
         hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
@@ -3050,12 +3150,12 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_file_missing_on_disk(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         missing_file = tmp_path / "nonexistent.sav"
         mock_validate_path.return_value = missing_file
 
@@ -3070,11 +3170,11 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_save_validate_path_raises(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
-    ):
+    ) -> None:
         mock_validate_path.side_effect = ValueError("Invalid path")
 
         response = client.get(
@@ -3088,13 +3188,13 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_with_device_id_optimistic_true_updates_sync(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save content")
         mock_validate_path.return_value = test_file
@@ -3122,13 +3222,13 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_with_device_id_optimistic_false_no_sync_update(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save content")
         mock_validate_path.return_value = test_file
@@ -3148,12 +3248,12 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_with_invalid_device_id_returns_404(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save content")
         mock_validate_path.return_value = test_file
@@ -3169,13 +3269,13 @@ class TestSaveDownload:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_download_without_device_scope_forbidden(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         token_without_device_scopes: str,
         save: Save,
         device: Device,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save content")
         mock_validate_path.return_value = test_file
@@ -3191,11 +3291,11 @@ class TestSaveDownload:
 class TestConfirmDownload:
     def test_confirm_download_creates_sync_record(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         sync_before = db_device_save_sync_handler.get_sync(
             device_id=device.id, save_id=save.id
         )
@@ -3222,11 +3322,11 @@ class TestConfirmDownload:
 
     def test_confirm_download_updates_existing_sync(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         from datetime import datetime, timedelta, timezone
 
         old_sync_time = datetime.now(timezone.utc) - timedelta(hours=5)
@@ -3256,11 +3356,11 @@ class TestConfirmDownload:
 
     def test_confirm_download_updates_device_last_seen(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         original_last_seen = device.last_seen
 
         response = client.post(
@@ -3282,10 +3382,10 @@ class TestConfirmDownload:
 
     def test_confirm_download_save_not_found(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         device: Device,
-    ):
+    ) -> None:
         response = client.post(
             "/api/saves/99999/downloaded",
             json={"device_id": device.id},
@@ -3297,10 +3397,10 @@ class TestConfirmDownload:
 
     def test_confirm_download_device_not_found(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
-    ):
+    ) -> None:
         response = client.post(
             f"/api/saves/{save.id}/downloaded",
             json={"device_id": "nonexistent-device"},
@@ -3318,12 +3418,12 @@ class TestContentHashDeduplication:
     @mock.patch("endpoints.saves.scan_save")
     def test_slot_upload_includes_content_hash(
         self,
-        mock_scan_save,
-        mock_write_file,
-        client,
+        mock_scan_save: mock.MagicMock,
+        mock_write_file: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-    ):
+    ) -> None:
         from models.assets import Save as SaveModel
 
         mock_save = SaveModel(
@@ -3367,14 +3467,14 @@ class TestContentHashDeduplication:
     @mock.patch("endpoints.saves.scan_save")
     def test_duplicate_hash_returns_existing_save(
         self,
-        mock_scan_save,
-        mock_remove_file,
-        mock_write_file,
-        client,
+        mock_scan_save: mock.MagicMock,
+        mock_remove_file: mock.AsyncMock,
+        mock_write_file: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         save: Save,
-    ):
+    ) -> None:
         from handler.database import db_save_handler
 
         db_save_handler.update_save(
@@ -3425,13 +3525,13 @@ class TestContentHashDeduplication:
     @mock.patch("endpoints.saves.scan_save")
     def test_duplicate_hash_with_overwrite_succeeds(
         self,
-        mock_scan_save,
-        mock_write_file,
-        client,
+        mock_scan_save: mock.MagicMock,
+        mock_write_file: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         save: Save,
-    ):
+    ) -> None:
         from handler.database import db_save_handler
 
         db_save_handler.update_save(
@@ -3475,13 +3575,13 @@ class TestContentHashDeduplication:
     @mock.patch("endpoints.saves.scan_save")
     def test_non_slot_upload_no_dedup_block(
         self,
-        mock_scan_save,
-        mock_write_file,
-        client,
+        mock_scan_save: mock.MagicMock,
+        mock_write_file: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         save: Save,
-    ):
+    ) -> None:
         from handler.database import db_save_handler
 
         db_save_handler.update_save(
@@ -3522,7 +3622,9 @@ class TestContentHashDeduplication:
 
 class TestContentHashComputation:
     @mock.patch("handler.filesystem.fs_asset_handler.validate_path")
-    async def test_compute_file_hash(self, mock_validate_path, tmp_path):
+    async def test_compute_file_hash(
+        self, mock_validate_path: mock.MagicMock, tmp_path: Path
+    ) -> None:
         from handler.filesystem import fs_asset_handler
 
         test_file = tmp_path / "test.sav"
@@ -3538,7 +3640,9 @@ class TestContentHashComputation:
         assert hash_result == hash_result2
 
     @mock.patch("handler.filesystem.fs_asset_handler.validate_path")
-    async def test_same_content_produces_same_hash(self, mock_validate_path, tmp_path):
+    async def test_same_content_produces_same_hash(
+        self, mock_validate_path: mock.MagicMock, tmp_path: Path
+    ) -> None:
         from handler.filesystem import fs_asset_handler
 
         file1 = tmp_path / "save1.sav"
@@ -3554,8 +3658,8 @@ class TestContentHashComputation:
 
     @mock.patch("handler.filesystem.fs_asset_handler.validate_path")
     async def test_different_content_produces_different_hash(
-        self, mock_validate_path, tmp_path
-    ):
+        self, mock_validate_path: mock.MagicMock, tmp_path: Path
+    ) -> None:
         from handler.filesystem import fs_asset_handler
 
         file1 = tmp_path / "save1.sav"
@@ -3639,13 +3743,13 @@ class TestUploadHashContract:
 
     def _upload(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         payload: bytes,
         filename: str,
         slot: str = "autosave",
-    ):
+    ) -> Response:
         return client.post(
             f"/api/saves?rom_id={rom.id}&slot={slot}&emulator=test_emulator",
             files={
@@ -3656,11 +3760,11 @@ class TestUploadHashContract:
 
     def test_fixture_a_round_trip_pins_hash(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
         response = self._upload(client, access_token, rom, payload, "fixture_a.zip")
 
@@ -3669,11 +3773,11 @@ class TestUploadHashContract:
 
     def test_fixture_b_round_trip_pins_hash(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_b_zip()
         response = self._upload(client, access_token, rom, payload, "fixture_b.zip")
 
@@ -3682,11 +3786,11 @@ class TestUploadHashContract:
 
     def test_fixture_c_round_trip_pins_hash(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_c_zip()
         response = self._upload(client, access_token, rom, payload, "fixture_c.zip")
 
@@ -3695,11 +3799,11 @@ class TestUploadHashContract:
 
     def test_identical_repost_to_same_slot_dedupes_to_first_id(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         """Second upload of identical bytes to the same slot should return the
         first record's id (server-side dedupe via content_hash)."""
         payload = _build_fixture_a_zip()
@@ -3724,13 +3828,13 @@ class TestSlotScopedDedupeMatrix:
 
     def _upload(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         payload: bytes,
         slot: str,
         filename: str = "matrix.zip",
-    ):
+    ) -> Response:
         return client.post(
             f"/api/saves?rom_id={rom.id}&slot={slot}&emulator=test_emulator",
             files={
@@ -3741,11 +3845,11 @@ class TestSlotScopedDedupeMatrix:
 
     def test_same_bytes_same_slot_dedupes(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
 
         first = self._upload(client, access_token, rom, payload, slot="slot1")
@@ -3757,15 +3861,15 @@ class TestSlotScopedDedupeMatrix:
 
     def test_a_deduplicated_device_upload_records_the_device_sync(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         device: Device,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
 
-        def upload(client_hash: str):
+        def upload(client_hash: str) -> Response:
             return client.post(
                 f"/api/saves?rom_id={rom.id}&slot=slot1&emulator=test_emulator"
                 f"&device_id={device.id}&content_hash={client_hash}",
@@ -3791,14 +3895,14 @@ class TestSlotScopedDedupeMatrix:
 
     def _device_upload(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         device: Device,
         payload: bytes,
         filename: str,
         extra: str = "",
-    ):
+    ) -> Response:
         return client.post(
             f"/api/saves?rom_id={rom.id}&slot=slot1&emulator=test_emulator"
             f"&device_id={device.id}&content_hash=client_hash{extra}",
@@ -3809,7 +3913,12 @@ class TestSlotScopedDedupeMatrix:
         )
 
     def _upload_then_supersede(
-        self, client, access_token: str, rom: Rom, device: Device, payload: bytes
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        device: Device,
+        payload: bytes,
     ) -> tuple[int, int]:
         """Upload ``payload`` then newer bytes, both backdated so a bump is visible."""
         old = self._device_upload(client, access_token, rom, device, payload, "old.sav")
@@ -3826,12 +3935,12 @@ class TestSlotScopedDedupeMatrix:
 
     def test_a_deduplicated_upload_of_an_older_version_makes_it_the_slot_head(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         device: Device,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
         old_id, _ = self._upload_then_supersede(
             client, access_token, rom, device, payload
@@ -3859,12 +3968,12 @@ class TestSlotScopedDedupeMatrix:
 
     def test_a_deduplicated_retry_of_the_slot_head_keeps_its_timestamp(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         device: Device,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
         first = self._device_upload(
             client, access_token, rom, device, payload, "head.sav"
@@ -3883,12 +3992,12 @@ class TestSlotScopedDedupeMatrix:
 
     def test_a_deduplicated_upload_survives_the_prune_it_triggers(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         device: Device,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         payload = _build_fixture_a_zip()
         old_id, new_id = self._upload_then_supersede(
             client, access_token, rom, device, payload
@@ -3911,11 +4020,11 @@ class TestSlotScopedDedupeMatrix:
 
     def test_same_bytes_different_slots_creates_distinct_records(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         """Clone-save-to-new-slot must yield a separate DB row.
 
         Pre-fix this case incorrectly returned the first slot's id because the
@@ -3934,11 +4043,11 @@ class TestSlotScopedDedupeMatrix:
 
     def test_slotless_upload_over_named_slot_file_refreshes_that_row(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         """A slot-less upload that lands on a named slot's file (same emulator
         and filename) must not leave that row reporting a stale hash.
 
@@ -3981,12 +4090,12 @@ class TestSlotScopedDedupeMatrix:
 
     def test_overwriting_a_colliding_save_never_hashed_records_its_bytes(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         slotted = self._upload(
             client, access_token, rom, _build_fixture_a_zip(), slot="slot1"
         )
@@ -4020,12 +4129,12 @@ class TestSlotScopedDedupeMatrix:
 
     def test_updating_a_save_never_hashed_records_its_bytes(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         slotted = self._upload(
             client, access_token, rom, _build_fixture_a_zip(), slot="slot1"
         )
@@ -4059,11 +4168,11 @@ class TestSlotScopedDedupeMatrix:
 
     def test_different_bytes_same_slot_creates_distinct_records(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         """No false-positive dedupe across distinct content within one slot."""
         import zipfile
 
@@ -4096,13 +4205,13 @@ class TestSaveVisibilityPropagation:
 
     def test_sharing_save_syncs_thumbnail_visibility(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
         rom: Rom,
         platform: Platform,
         admin_user: User,
-    ):
+    ) -> None:
         from handler.database import db_screenshot_handler
 
         # Thumbnail whose filename stem matches the save (how Save.screenshot links).
@@ -4132,12 +4241,12 @@ class TestSaveVisibilityPropagation:
 
     def test_a_screenshot_sent_with_a_shared_save_is_shared(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         editor_access_token: str,
         rom: Rom,
-        _isolated_assets_dir,
-    ):
+        _isolated_assets_dir: Path,
+    ) -> None:
         owner = {"Authorization": f"Bearer {access_token}"}
         created = client.post(
             f"/api/saves?rom_id={rom.id}",
@@ -4172,8 +4281,8 @@ class TestSaveFavoritesAndLabels:
     """Owner-only annotations on a save: the star and the free-text labels."""
 
     def test_starring_and_unstarring_a_save_persists(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.put(
             f"/api/saves/{save.id}/favorite",
             json={"is_favorite": True},
@@ -4193,7 +4302,9 @@ class TestSaveFavoritesAndLabels:
         refreshed = db_save_handler.get_save_by_id(save.id)
         assert refreshed is not None and refreshed.is_favorite is False
 
-    def test_setting_save_labels_persists(self, client, access_token: str, save: Save):
+    def test_setting_save_labels_persists(
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.put(
             f"/api/saves/{save.id}/labels",
             json={"labels": ["100% run", "before the boss"]},
@@ -4207,8 +4318,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed.labels == ["100% run", "before the boss"]
 
     def test_setting_save_labels_replaces_the_previous_set(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         headers = {"Authorization": f"Bearer {access_token}"}
         client.put(
             f"/api/saves/{save.id}/labels",
@@ -4234,8 +4345,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == []
 
     def test_save_labels_are_trimmed_and_blanks_dropped(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.put(
             f"/api/saves/{save.id}/labels",
             json={"labels": ["  100% run  ", "   ", "", "seed 42"]},
@@ -4248,8 +4359,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["100% run", "seed 42"]
 
     def test_save_labels_are_deduplicated_case_insensitively(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         response = client.put(
             f"/api/saves/{save.id}/labels",
             json={"labels": ["Run", "run", "RUN", "Seed"]},
@@ -4263,8 +4374,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["Run", "Seed"]
 
     def test_overlong_save_label_is_rejected(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         headers = {"Authorization": f"Bearer {access_token}"}
         client.put(
             f"/api/saves/{save.id}/labels",
@@ -4284,8 +4395,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["seed 42"]
 
     def test_too_many_save_labels_are_rejected(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         headers = {"Authorization": f"Bearer {access_token}"}
         client.put(
             f"/api/saves/{save.id}/labels",
@@ -4304,8 +4415,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.labels == ["seed 42"]
 
     def test_annotating_a_save_leaves_updated_at_untouched(
-        self, client, access_token: str, save: Save
-    ):
+        self, client: TestClient, access_token: str, save: Save
+    ) -> None:
         headers = {"Authorization": f"Bearer {access_token}"}
         # Backdate the row: the column has second precision, so a stray touch
         # would otherwise be invisible within the same second.
@@ -4342,8 +4453,8 @@ class TestSaveFavoritesAndLabels:
         assert refreshed.is_public is True
 
     def test_non_owner_cannot_star_a_save(
-        self, client, viewer_access_token: str, save: Save
-    ):
+        self, client: TestClient, viewer_access_token: str, save: Save
+    ) -> None:
         response = client.put(
             f"/api/saves/{save.id}/favorite",
             json={"is_favorite": True},
@@ -4355,8 +4466,12 @@ class TestSaveFavoritesAndLabels:
         assert refreshed is not None and refreshed.is_favorite is False
 
     def test_non_owner_cannot_label_a_save(
-        self, client, access_token: str, viewer_access_token: str, save: Save
-    ):
+        self,
+        client: TestClient,
+        access_token: str,
+        viewer_access_token: str,
+        save: Save,
+    ) -> None:
         client.put(
             f"/api/saves/{save.id}/labels",
             json={"labels": ["mine"]},
@@ -4373,7 +4488,9 @@ class TestSaveFavoritesAndLabels:
         refreshed = db_save_handler.get_save_by_id(save.id)
         assert refreshed is not None and refreshed.labels == ["mine"]
 
-    def test_starring_a_missing_save_returns_not_found(self, client, access_token: str):
+    def test_starring_a_missing_save_returns_not_found(
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.put(
             "/api/saves/99999/favorite",
             json={"is_favorite": True},
@@ -4382,8 +4499,8 @@ class TestSaveFavoritesAndLabels:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_labelling_a_missing_save_returns_not_found(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         response = client.put(
             "/api/saves/99999/labels",
             json={"labels": ["ghost"]},
@@ -4393,12 +4510,12 @@ class TestSaveFavoritesAndLabels:
 
     def test_a_shared_save_hides_its_owners_annotations(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         viewer_access_token: str,
         rom: Rom,
         save: Save,
-    ):
+    ) -> None:
         owner = {"Authorization": f"Bearer {access_token}"}
         client.put(
             f"/api/saves/{save.id}/labels",
@@ -4432,13 +4549,15 @@ class TestSaveRename:
     """Renaming a save moves its file and keeps its screenshot bound."""
 
     @pytest.fixture
-    def save_file(self, _isolated_assets_dir, save: Save):
+    def save_file(self, _isolated_assets_dir: Path, save: Save) -> Path:
         path = _isolated_assets_dir / save.full_path
         path.parent.mkdir(parents=True)
         path.write_bytes(b"SAVE_DATA")
         return path
 
-    def _rename(self, client, token: str, save_id: int, file_name: str):
+    def _rename(
+        self, client: TestClient, token: str, save_id: int, file_name: str
+    ) -> Response:
         return client.put(
             f"/api/saves/{save_id}/file-name",
             json={"file_name": file_name},
@@ -4447,15 +4566,15 @@ class TestSaveRename:
 
     def test_renaming_moves_the_file_and_its_screenshot(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
-        save_file,
-        _isolated_assets_dir,
-    ):
+        save_file: Path,
+        _isolated_assets_dir: Path,
+    ) -> None:
         thumbnail = make_screenshot(rom, admin_user, "test_save.png", file_size_bytes=3)
         screenshots_dir = _isolated_assets_dir / thumbnail.file_path
         screenshots_dir.mkdir(parents=True)
@@ -4476,14 +4595,14 @@ class TestSaveRename:
 
     def test_name_a_save_in_another_slot_holds_is_a_conflict(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         save: Save,
-        save_file,
-    ):
+        save_file: Path,
+    ) -> None:
         # Slots share a folder on disk, so the name has to be free across them.
         make_save(
             rom,
@@ -4505,15 +4624,15 @@ class TestSaveRename:
     @pytest.mark.parametrize("shared", [False, True], ids=["moved", "copied"])
     def test_name_over_255_bytes_is_rejected_before_any_move(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         admin_user: User,
         save: Save,
-        save_file,
-        _isolated_assets_dir,
+        save_file: Path,
+        _isolated_assets_dir: Path,
         shared: bool,
-    ):
+    ) -> None:
         # The save's name fits, but the screenshot keeps its longer extension.
         thumbnail = make_screenshot(rom, admin_user, "test_save.jpeg")
         if shared:
@@ -4531,8 +4650,8 @@ class TestSaveRename:
         assert (screenshots_dir / "test_save.jpeg").read_bytes() == b"JPG"
 
     def test_unchanged_name_is_a_no_op(
-        self, client, access_token: str, save: Save, save_file
-    ):
+        self, client: TestClient, access_token: str, save: Save, save_file: Path
+    ) -> None:
         response = self._rename(client, access_token, save.id, "test_save.sav")
 
         assert response.status_code == status.HTTP_200_OK
@@ -4549,13 +4668,13 @@ class TestSaveRename:
     )
     def test_broker_archive_keeps_its_suffix_through_a_rename(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
-        save_file,
+        save_file: Path,
         new_name: str,
         stored_name: str,
-    ):
+    ) -> None:
         broker_name = "test_save [eden 2026-11-22 10-00-00].saves.zip"
         save_file.rename(save_file.with_name(broker_name))
         db_save_handler.update_save(save.id, {"file_name": broker_name})
@@ -4566,8 +4685,8 @@ class TestSaveRename:
         assert response.json()["file_name"] == stored_name
 
     def test_non_owner_cannot_rename_a_save(
-        self, client, viewer_access_token: str, save: Save, save_file
-    ):
+        self, client: TestClient, viewer_access_token: str, save: Save, save_file: Path
+    ) -> None:
         db_save_handler.update_save(save.id, {"is_public": True})
 
         response = self._rename(client, viewer_access_token, save.id, "mine.sav")
@@ -4586,12 +4705,12 @@ class TestApplyDatetimeTag:
         time.tzset()
 
     @pytest.mark.usefixtures("sao_paulo_tz")
-    def test_stamps_the_server_local_time(self):
+    def test_stamps_the_server_local_time(self) -> None:
         captured_at = datetime(2026, 9, 22, 22, 10, 13, tzinfo=timezone.utc)
 
         class FrozenDatetime(datetime):
             @classmethod
-            def now(cls, tz=None):
+            def now(cls, tz=None) -> datetime:
                 return datetime.fromtimestamp(captured_at.timestamp(), tz)
 
         with mock.patch("utils.uploads.datetime", FrozenDatetime):
@@ -4599,7 +4718,7 @@ class TestApplyDatetimeTag:
 
         assert tagged == "suikoden [2026-09-22_19-10-13-000].srm"
 
-    def test_replaces_a_millisecond_tag(self):
+    def test_replaces_a_millisecond_tag(self) -> None:
         tagged = apply_datetime_tag("suikoden [2020-01-01_00-00-00-123].srm")
 
         assert tagged.count("[") == 1
@@ -4607,7 +4726,7 @@ class TestApplyDatetimeTag:
 
     async def test_a_taken_or_claimed_name_moves_on_a_second(
         self, admin_user: User, rom: Rom
-    ):
+    ) -> None:
         saves_path = f"reserve-test-{uuid.uuid4().hex}"
         frozen = datetime(2026, 1, 1, 12, 0, 0)
         make_save(
@@ -4647,13 +4766,13 @@ class TestSyncBaselineWriteSites:
     @mock.patch("endpoints.saves.fs_asset_handler.validate_path")
     def test_optimistic_download_records_only_the_server_hash(
         self,
-        mock_validate_path,
-        client,
+        mock_validate_path: mock.MagicMock,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-        tmp_path,
-    ):
+        tmp_path: Path,
+    ) -> None:
         db_save_handler.update_save(save.id, {"content_hash": "server_hash"})
         test_file = tmp_path / "test.sav"
         test_file.write_bytes(b"save file content")
@@ -4670,8 +4789,8 @@ class TestSyncBaselineWriteSites:
         assert sync.last_sync_server_hash == "server_hash"
 
     def test_confirm_download_pins_the_served_version(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         """A server write between download and confirm must still reach the device."""
         served_at = datetime(2026, 1, 5, tzinfo=timezone.utc)
         db_device_save_sync_handler.upsert_sync(
@@ -4705,8 +4824,8 @@ class TestSyncBaselineWriteSites:
         assert result.action == "download"
 
     def test_confirm_download_records_a_client_hash_equal_to_the_server(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         db_save_handler.update_save(save.id, {"content_hash": "server_hash"})
 
         response = client.post(
@@ -4723,12 +4842,12 @@ class TestSyncBaselineWriteSites:
     @pytest.mark.parametrize("client_hash", ["client_hash", None])
     def test_confirm_download_without_a_served_version_records_no_hashes(
         self,
-        client,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
         client_hash: str | None,
-    ):
+    ) -> None:
         db_save_handler.update_save(save.id, {"content_hash": "server_hash"})
 
         response = client.post(
@@ -4748,15 +4867,15 @@ class TestSyncBaselineWriteSites:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_records_the_client_hash(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         mock_scan.return_value = Save(
             file_name="baseline.sav",
             file_name_no_tags="baseline",
@@ -4793,15 +4912,15 @@ class TestSyncBaselineWriteSites:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_upload_with_an_empty_hash_records_only_the_server_hash(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         rom: Rom,
         platform: Platform,
         admin_user: User,
         device: Device,
-    ):
+    ) -> None:
         mock_scan.return_value = Save(
             file_name="blank_hash.sav",
             file_name_no_tags="blank_hash",
@@ -4837,13 +4956,13 @@ class TestSyncBaselineWriteSites:
     @mock.patch("endpoints.saves.scan_save", new_callable=mock.AsyncMock)
     def test_update_save_records_the_client_hash(
         self,
-        mock_scan,
-        _mock_write,
-        client,
+        mock_scan: mock.AsyncMock,
+        _mock_write: mock.AsyncMock,
+        client: TestClient,
         access_token: str,
         save: Save,
         device: Device,
-    ):
+    ) -> None:
         mock_scan.return_value = Save(file_size_bytes=100, content_hash="server_hash")
 
         response = client.put(
@@ -4858,8 +4977,8 @@ class TestSyncBaselineWriteSites:
         assert sync.last_sync_server_hash == "server_hash"
 
     def test_update_save_without_a_save_file_records_no_client_hash(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         """A metadata-only update must not mark the device's unsent save as synced."""
         db_save_handler.update_save(save.id, {"content_hash": "server_hash"})
 
@@ -4874,8 +4993,8 @@ class TestSyncBaselineWriteSites:
         assert sync.last_sync_server_hash == "server_hash"
 
     def test_untrack_clears_the_baseline_and_retrack_leaves_it_empty(
-        self, client, access_token: str, save: Save, device: Device
-    ):
+        self, client: TestClient, access_token: str, save: Save, device: Device
+    ) -> None:
         db_device_save_sync_handler.upsert_sync(
             device_id=device.id,
             save_id=save.id,
@@ -4915,8 +5034,8 @@ class TestSyncBaselineWriteSites:
     ids=["plain", "tagged"],
 )
 def test_upload_save_over_255_bytes_rejected(
-    client, access_token: str, rom: Rom, params: dict[str, str], name: str
-):
+    client: TestClient, access_token: str, rom: Rom, params: dict[str, str], name: str
+) -> None:
     response = client.post(
         "/api/saves",
         params={"rom_id": rom.id, **params},
@@ -4929,8 +5048,8 @@ def test_upload_save_over_255_bytes_rejected(
 
 @mock.patch("endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock)
 def test_update_save_rejects_a_screenshot_name_over_255_bytes_before_writing(
-    mock_write, client, access_token: str, save: Save
-):
+    mock_write: mock.AsyncMock, client: TestClient, access_token: str, save: Save
+) -> None:
     response = client.put(
         f"/api/saves/{save.id}",
         files={
@@ -4947,8 +5066,12 @@ def test_update_save_rejects_a_screenshot_name_over_255_bytes_before_writing(
 
 @mock.patch("endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock)
 def test_hidden_rom_masks_save_upload(
-    mock_write, client, viewer_access_token: str, viewer_user: User, rom: Rom
-):
+    mock_write: mock.AsyncMock,
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
     response = client.post(

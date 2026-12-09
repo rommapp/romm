@@ -1,15 +1,17 @@
 import smtplib
+from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import pytest
+from pytest_mock import MockerFixture
 
 import config
 from handler.email_handler import EmailError, build_message, send_email
 
 
 @pytest.fixture
-def smtp_settings(mocker):
-    def configure(security: str = "starttls", username: str = "romm"):
+def smtp_settings(mocker: MockerFixture) -> Callable[..., None]:
+    def configure(security: str = "starttls", username: str = "romm") -> None:
         for name, value in {
             "EMAIL_ENABLED": True,
             "SMTP_HOST": "smtp.example.com",
@@ -24,7 +26,7 @@ def smtp_settings(mocker):
     return configure
 
 
-def test_a_subject_is_kept_to_one_line(smtp_settings):
+def test_a_subject_is_kept_to_one_line(smtp_settings: Callable[..., None]) -> None:
     smtp_settings()
 
     message = build_message("a@example.com", "Scan\r\nfailed", "body")
@@ -38,8 +40,12 @@ def test_a_subject_is_kept_to_one_line(smtp_settings):
     [("starttls", "SMTP", True), ("none", "SMTP", False), ("tls", "SMTP_SSL", False)],
 )
 def test_speaks_the_configured_security(
-    mocker, smtp_settings, security, client, starttls
-):
+    mocker: MockerFixture,
+    smtp_settings: Callable[..., None],
+    security: str,
+    client: str,
+    starttls: bool,
+) -> None:
     smtp_settings(security=security)
     server = MagicMock()
     connect = mocker.patch.object(smtplib, client, return_value=server)
@@ -52,7 +58,9 @@ def test_speaks_the_configured_security(
     server.send_message.assert_called_once()
 
 
-def test_logs_in_only_with_a_username(mocker, smtp_settings):
+def test_logs_in_only_with_a_username(
+    mocker: MockerFixture, smtp_settings: Callable[..., None]
+) -> None:
     smtp_settings(username="")
     server = MagicMock()
     mocker.patch.object(smtplib, "SMTP", return_value=server)
@@ -62,7 +70,9 @@ def test_logs_in_only_with_a_username(mocker, smtp_settings):
     server.login.assert_not_called()
 
 
-def test_a_refused_message_is_an_email_error(mocker, smtp_settings):
+def test_a_refused_message_is_an_email_error(
+    mocker: MockerFixture, smtp_settings: Callable[..., None]
+) -> None:
     smtp_settings()
     mocker.patch.object(smtplib, "SMTP", side_effect=ConnectionRefusedError("refused"))
 
@@ -70,14 +80,16 @@ def test_a_refused_message_is_an_email_error(mocker, smtp_settings):
         send_email("a@example.com", "Hi", "There")
 
 
-def test_nothing_goes_out_without_a_server(mocker):
+def test_nothing_goes_out_without_a_server(mocker: MockerFixture) -> None:
     mocker.patch.object(config, "EMAIL_ENABLED", False)
 
     with pytest.raises(EmailError, match="isn't set up"):
         send_email("a@example.com", "Hi", "There")
 
 
-def test_an_unknown_security_is_refused_not_sent_in_the_clear(mocker, smtp_settings):
+def test_an_unknown_security_is_refused_not_sent_in_the_clear(
+    mocker: MockerFixture, smtp_settings: Callable[..., None]
+) -> None:
     smtp_settings(security="ssl")
     connect = mocker.patch.object(smtplib, "SMTP")
 

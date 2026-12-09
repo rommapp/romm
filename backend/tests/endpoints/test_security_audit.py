@@ -1,17 +1,19 @@
 import base64
 import uuid
 from typing import cast
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.audit_events import recorded_events
 from tests.auth_helpers import bearer
 
 from endpoints import auth as auth_endpoints
 from endpoints import permissions as permission_endpoints
 from handler.auth.base_handler import auth_handler
+from models.rom import Rom
 from models.user import User
 from tasks.tasks import TaskSpec, TaskType
 
@@ -24,7 +26,7 @@ def _basic(username: str, password: str) -> dict[str, str]:
 class TestLogin:
     def test_a_session_login_names_its_device(
         self, client: TestClient, admin_user: User
-    ):
+    ) -> None:
         response = client.post(
             "/api/login", headers=_basic("test_admin", "test_admin_password")
         )
@@ -38,7 +40,7 @@ class TestLogin:
 
     def test_repeated_failures_from_one_address_are_one_attempt(
         self, client: TestClient, admin_user: User
-    ):
+    ) -> None:
         for _ in range(3):
             response = client.post("/api/login", headers=_basic("test_admin", "wrong"))
             assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -48,7 +50,9 @@ class TestLogin:
         assert event.actor_id == admin_user.id
         assert event.data["reason"] == "credentials"
 
-    def test_a_failure_for_an_unknown_name_keeps_no_name(self, client: TestClient):
+    def test_a_failure_for_an_unknown_name_keeps_no_name(
+        self, client: TestClient
+    ) -> None:
         client.post("/api/login", headers=_basic("hunter2", "wrong"))
 
         [event] = recorded_events()
@@ -56,8 +60,8 @@ class TestLogin:
         assert event.data["username"] is None
 
     def test_every_failure_logs_the_account_name(
-        self, client: TestClient, admin_user: User, mocker
-    ):
+        self, client: TestClient, admin_user: User, mocker: MockerFixture
+    ) -> None:
         log = mocker.patch.object(auth_endpoints, "log")
 
         for _ in range(3):
@@ -74,8 +78,8 @@ class TestLogin:
         )
 
     def test_a_disabled_account_logs_its_reason(
-        self, client: TestClient, admin_user: User, mocker
-    ):
+        self, client: TestClient, admin_user: User, mocker: MockerFixture
+    ) -> None:
         log = mocker.patch.object(auth_endpoints, "log")
         mocker.patch.object(
             auth_handler, "authenticate_user", return_value=Mock(enabled=False)
@@ -87,8 +91,8 @@ class TestLogin:
         assert "reason=disabled username=test_admin " in line
 
     def test_an_unknown_name_is_logged_as_a_stable_hash(
-        self, client: TestClient, mocker
-    ):
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
         log = mocker.patch.object(auth_endpoints, "log")
 
         client.post("/api/login", headers=_basic("hunter2", "wrong"))
@@ -102,8 +106,8 @@ class TestLogin:
         assert names[0].startswith("unknown:")
 
     def test_a_token_grant_failure_logs_its_method(
-        self, client: TestClient, admin_user: User, mocker
-    ):
+        self, client: TestClient, admin_user: User, mocker: MockerFixture
+    ) -> None:
         log = mocker.patch.object(auth_endpoints, "log")
 
         client.post(
@@ -118,10 +122,12 @@ class TestLogin:
         [line] = [c.args[0] for c in log.warning.call_args_list]
         assert line.startswith("auth.login_failed method=token reason=credentials ")
 
-    def test_log_safe_keeps_a_name_on_one_token(self):
+    def test_log_safe_keeps_a_name_on_one_token(self) -> None:
         assert auth_endpoints._log_safe("a b\nc\x1bd") == "a\\x20b\\x0ac\\x1bd"
 
-    def test_one_address_cycling_usernames_is_capped(self, client: TestClient, mocker):
+    def test_one_address_cycling_usernames_is_capped(
+        self, client: TestClient, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(auth_endpoints, "LOGIN_FAILURES_PER_ADDRESS", 3)
 
         for i in range(6):
@@ -130,8 +136,8 @@ class TestLogin:
         assert len(recorded_events()) == 3
 
     def test_repeated_reset_requests_are_one(
-        self, client: TestClient, admin_user: User, mocker
-    ):
+        self, client: TestClient, admin_user: User, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(auth_handler, "send_password_reset_link")
 
         for _ in range(2):
@@ -142,8 +148,8 @@ class TestLogin:
         assert (event.actor_kind, event.target_name) == ("anonymous", "test_admin")
 
     def test_a_reset_request_is_recorded_when_its_link_fails(
-        self, client: TestClient, admin_user: User, mocker
-    ):
+        self, client: TestClient, admin_user: User, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             auth_handler, "send_password_reset_link", side_effect=RuntimeError("smtp")
         )
@@ -154,7 +160,9 @@ class TestLogin:
         [event] = recorded_events()
         assert event.action == "auth.password_reset_request"
 
-    def test_a_token_grant_is_a_login(self, client: TestClient, admin_user: User):
+    def test_a_token_grant_is_a_login(
+        self, client: TestClient, admin_user: User
+    ) -> None:
         response = client.post(
             "/api/token",
             data={
@@ -172,7 +180,7 @@ class TestLogin:
 class TestUsers:
     def test_a_role_change_records_both_roles(
         self, client: TestClient, access_token: str, viewer_user: User
-    ):
+    ) -> None:
         client.put(
             f"/api/users/{viewer_user.id}",
             data={"role": "admin"},
@@ -187,7 +195,7 @@ class TestUsers:
 
     def test_saving_ui_settings_is_not_an_edit(
         self, client: TestClient, access_token: str, admin_user: User
-    ):
+    ) -> None:
         client.put(
             f"/api/users/{admin_user.id}",
             data={"ui_settings": '{"theme": "dark"}'},
@@ -198,7 +206,7 @@ class TestUsers:
 
     def test_a_deleted_user_keeps_their_name(
         self, client: TestClient, access_token: str, viewer_user: User
-    ):
+    ) -> None:
         client.delete(f"/api/users/{viewer_user.id}", headers=bearer(access_token))
 
         [event] = recorded_events()
@@ -216,8 +224,8 @@ class TestUsers:
     ),
 )
 def test_a_manual_task_run_is_recorded(
-    _enqueue, _worker, client: TestClient, access_token: str
-):
+    _enqueue: MagicMock, _worker: MagicMock, client: TestClient, access_token: str
+) -> None:
     task = Mock(spec=TaskSpec)
     task.title = "Cleanup"
     task.task_type = TaskType.CLEANUP
@@ -244,7 +252,7 @@ class TestClientTokens:
 
     def test_creating_and_revoking_are_recorded(
         self, client: TestClient, access_token: str, token_id: int
-    ):
+    ) -> None:
         client.delete(f"/api/client-tokens/{token_id}", headers=bearer(access_token))
 
         revoke, create = recorded_events()
@@ -255,8 +263,12 @@ class TestClientTokens:
 
 
 def test_a_hide_succeeds_when_naming_it_for_the_log_fails(
-    client: TestClient, access_token: str, viewer_user: User, rom, mocker
-):
+    client: TestClient,
+    access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(
         permission_endpoints, "_principal", side_effect=RuntimeError("db gone")
     )
@@ -271,7 +283,9 @@ def test_a_hide_succeeds_when_naming_it_for_the_log_fails(
     assert recorded_events() == []
 
 
-def test_a_new_permission_group_is_recorded(client: TestClient, access_token: str):
+def test_a_new_permission_group_is_recorded(
+    client: TestClient, access_token: str
+) -> None:
     # Groups outlive a test, so the name has to be one no earlier run left behind.
     name = f"Kids {uuid.uuid4().hex[:8]}"
     client.post(

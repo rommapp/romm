@@ -17,13 +17,13 @@ def _perms(*, is_admin: bool) -> ResolvedPermissions:
     )
 
 
-def test_unrestricted_adds_no_clauses():
+def test_unrestricted_adds_no_clauses() -> None:
     assert UNRESTRICTED.is_unrestricted
     assert UNRESTRICTED.clauses() == []
     assert UNRESTRICTED.allows(RomVisibility(id=99, platform_id=5, min_age=None))
 
 
-def test_hides_by_platform_and_by_rom():
+def test_hides_by_platform_and_by_rom() -> None:
     visibility = RomVisibilityFilter(
         hidden_platform_ids=frozenset({5}), hidden_rom_ids=frozenset({99})
     )
@@ -34,7 +34,7 @@ def test_hides_by_platform_and_by_rom():
     assert visibility.allows(RomVisibility(id=1, platform_id=6, min_age=None))
 
 
-def test_clauses_filter_the_given_columns():
+def test_clauses_filter_the_given_columns() -> None:
     visibility = RomVisibilityFilter(
         hidden_platform_ids=frozenset({5}), hidden_rom_ids=frozenset({99})
     )
@@ -49,7 +49,7 @@ def test_clauses_filter_the_given_columns():
     ]
 
 
-def test_row_hidden_clause_matches_the_rows_its_rules_keep_out():
+def test_row_hidden_clause_matches_the_rows_its_rules_keep_out() -> None:
     visibility = RomVisibilityFilter(
         hidden_platform_ids=frozenset({5}), hidden_rom_ids=frozenset({99})
     )
@@ -62,14 +62,14 @@ def test_row_hidden_clause_matches_the_rows_its_rules_keep_out():
     )
 
 
-def test_direct_hides_alone_need_no_row_clause():
+def test_direct_hides_alone_need_no_row_clause() -> None:
     assert (
         RomVisibilityFilter(hidden_rom_ids=frozenset({99})).row_hidden_clause() is None
     )
     assert UNRESTRICTED.row_hidden_clause() is None
 
 
-def test_hidden_on_visible_platforms_clause_skips_hidden_platforms():
+def test_hidden_on_visible_platforms_clause_skips_hidden_platforms() -> None:
     visibility = RomVisibilityFilter(
         hidden_platform_ids=frozenset({5}), hidden_rom_ids=frozenset({99})
     )
@@ -86,7 +86,7 @@ def test_hidden_on_visible_platforms_clause_skips_hidden_platforms():
     )
 
 
-def test_the_hidden_age_clause_is_a_range_per_setting():
+def test_the_hidden_age_clause_is_a_range_per_setting() -> None:
     def sql(visibility: RomVisibilityFilter) -> str:
         hidden = visibility.hidden_on_visible_platforms_clause()
         assert hidden is not None
@@ -99,11 +99,11 @@ def test_the_hidden_age_clause_is_a_range_per_setting():
     assert sql(RomVisibilityFilter(hide_unrated_roms=True)) == "roms.min_age IS NULL"
 
 
-def test_admin_permissions_are_unrestricted():
+def test_admin_permissions_are_unrestricted() -> None:
     assert _perms(is_admin=True).rom_visibility is UNRESTRICTED
 
 
-def test_user_permissions_carry_their_hides():
+def test_user_permissions_carry_their_hides() -> None:
     perms = _perms(is_admin=False)
 
     assert perms.rom_visibility == RomVisibilityFilter(
@@ -116,7 +116,7 @@ def _rom(rom_id: int, min_age: int | None, platform_id: int = 1) -> RomVisibilit
     return RomVisibility(id=rom_id, platform_id=platform_id, min_age=min_age)
 
 
-def test_an_age_limit_hides_roms_rated_above_it():
+def test_an_age_limit_hides_roms_rated_above_it() -> None:
     visibility = RomVisibilityFilter(age_limit=12)
 
     assert not visibility.is_unrestricted
@@ -126,7 +126,7 @@ def test_an_age_limit_hides_roms_rated_above_it():
     assert visibility.allows(_rom(3, None))
 
 
-def test_hide_unrated_hides_roms_no_rating_covers():
+def test_hide_unrated_hides_roms_no_rating_covers() -> None:
     with_limit = RomVisibilityFilter(age_limit=12, hide_unrated_roms=True)
     alone = RomVisibilityFilter(hide_unrated_roms=True)
 
@@ -136,7 +136,7 @@ def test_hide_unrated_hides_roms_no_rating_covers():
     assert alone.allows(_rom(2, 18))
 
 
-def test_the_age_clause_compiles_per_setting():
+def test_the_age_clause_compiles_per_setting() -> None:
     def sql(visibility: RomVisibilityFilter) -> list[str]:
         return [compile_sql(c, MARIADB_DIALECT) for c in visibility.clauses()]
 
@@ -151,7 +151,7 @@ def test_the_age_clause_compiles_per_setting():
     ]
 
 
-def test_the_age_rule_reads_the_facets_mirror_when_asked():
+def test_the_age_rule_reads_the_facets_mirror_when_asked() -> None:
     clauses = RomVisibilityFilter(age_limit=12, hidden_rom_ids=frozenset({7})).clauses(
         platform_id_col=RomFacets.platform_id,
         rom_id_col=RomFacets.rom_id,
@@ -164,7 +164,7 @@ def test_the_age_rule_reads_the_facets_mirror_when_asked():
     ]
 
 
-def test_user_permissions_carry_their_age_settings():
+def test_user_permissions_carry_their_age_settings() -> None:
     perms = ResolvedPermissions(
         is_admin=False,
         user_id=1,

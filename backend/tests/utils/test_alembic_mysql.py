@@ -46,11 +46,11 @@ def _columns(ops: Operations) -> set[str]:
     return {c["name"] for c in sa.inspect(ops.get_bind()).get_columns(CHILD)}
 
 
-def test_the_mysql_dialect_gets_the_guarded_implementation():
+def test_the_mysql_dialect_gets_the_guarded_implementation() -> None:
     assert DefaultImpl.get_by_dialect(mysql.dialect()) is GuardedMySQLImpl
 
 
-def test_guarded_index_ddl_runs_twice(operations: Operations):
+def test_guarded_index_ddl_runs_twice(operations: Operations) -> None:
     for _ in range(2):
         operations.create_index("ix_guard_name", CHILD, ["name"], if_not_exists=True)
     assert "ix_guard_name" in _indexes(operations)
@@ -60,7 +60,7 @@ def test_guarded_index_ddl_runs_twice(operations: Operations):
     assert "ix_guard_name" not in _indexes(operations)
 
 
-def test_guarded_column_ddl_runs_twice(operations: Operations):
+def test_guarded_column_ddl_runs_twice(operations: Operations) -> None:
     for _ in range(2):
         operations.add_column(CHILD, sa.Column("extra", sa.Integer), if_not_exists=True)
     assert "extra" in _columns(operations)
@@ -72,7 +72,7 @@ def test_guarded_column_ddl_runs_twice(operations: Operations):
 
 def test_an_index_backing_a_foreign_key_drops_and_keeps_the_key(
     operations: Operations,
-):
+) -> None:
     operations.create_index("ix_guard_parent_name", CHILD, ["parent_id", "name"])
 
     drop_index_backing_foreign_keys(CHILD, "ix_guard_parent_name")
@@ -84,5 +84,5 @@ def test_an_index_backing_a_foreign_key_drops_and_keeps_the_key(
     assert key["options"].get("ondelete") == "CASCADE"
 
 
-def test_dropping_a_missing_index_does_nothing(operations: Operations):
+def test_dropping_a_missing_index_does_nothing(operations: Operations) -> None:
     drop_index_backing_foreign_keys(CHILD, "ix_guard_missing")

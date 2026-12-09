@@ -1,8 +1,12 @@
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from pytest_mock import MockerFixture
 from tests.auth_helpers import hide
 from tests.factories import make_device_token, make_platform, make_rom
 
@@ -21,7 +25,7 @@ REMOTE_INSTALL = {"remote_install": True}
 
 
 @pytest.fixture(autouse=True)
-def emits(mocker):
+def emits(mocker: MockerFixture) -> dict[str, Any]:
     return {
         "queued": mocker.patch.object(
             device_install, "emit_install_queued", AsyncMock()
@@ -107,7 +111,9 @@ def rom_files(rom: Rom) -> dict[str, RomFile]:
     }
 
 
-def _create(client, headers, rom_id: int, device_id: str = "dev-1"):
+def _create(
+    client: TestClient, headers: dict[str, str], rom_id: int, device_id: str = "dev-1"
+) -> Response:
     return client.post(
         f"/api/devices/{device_id}/installs",
         json={"rom_id": rom_id},
@@ -115,11 +121,19 @@ def _create(client, headers, rom_id: int, device_id: str = "dev-1"):
     )
 
 
-def _claim(client, headers, device_id: str = "dev-1"):
+def _claim(
+    client: TestClient, headers: dict[str, str], device_id: str = "dev-1"
+) -> Response:
     return client.post(f"/api/devices/{device_id}/installs/claim", headers=headers)
 
 
-def _report(client, device_headers, request_id: str, new_status: str, **body):
+def _report(
+    client: TestClient,
+    device_headers: dict[str, str],
+    request_id: str,
+    new_status: str,
+    **body: Any,
+) -> Response:
     return client.put(
         f"/api/devices/dev-1/installs/{request_id}",
         json={"status": new_status, **body},
@@ -127,7 +141,12 @@ def _report(client, device_headers, request_id: str, new_status: str, **body):
     )
 
 
-def _cancel(client, headers, request_id: str, device_id: str = "dev-1"):
+def _cancel(
+    client: TestClient,
+    headers: dict[str, str],
+    request_id: str,
+    device_id: str = "dev-1",
+) -> Response:
     return client.delete(
         f"/api/devices/{device_id}/installs/{request_id}", headers=headers
     )
@@ -141,7 +160,12 @@ def _live_on_device(device_id: str = "dev-1") -> list[InstallRequestSchema]:
     return asyncio.run(device_install_handler.list_for_device(device_id))
 
 
-def _taken(client, headers, device_headers, rom_id: int) -> str:
+def _taken(
+    client: TestClient,
+    headers: dict[str, str],
+    device_headers: dict[str, str],
+    rom_id: int,
+) -> str:
     request_id = str(_create(client, headers, rom_id).json()["id"])
     assert _claim(client, device_headers).status_code == status.HTTP_200_OK
     return request_id
@@ -149,8 +173,14 @@ def _taken(client, headers, device_headers, rom_id: int) -> str:
 
 class TestCreate:
     def test_queues_the_installable_files_and_signals_the_device(
-        self, client, headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         response = _create(client, headers, rom.id)
 
         assert response.status_code == status.HTTP_201_CREATED
@@ -164,8 +194,14 @@ class TestCreate:
         assert emits["queued"].await_args.args[0].id == body["id"]
 
     def test_a_second_tick_returns_the_request_already_queued(
-        self, client, headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         first = _create(client, headers, rom.id).json()
 
         response = _create(client, headers, rom.id)
@@ -174,7 +210,9 @@ class TestCreate:
         assert response.json()["id"] == first["id"]
         emits["queued"].assert_awaited_once()
 
-    def test_rejects_a_rom_with_nothing_installable(self, client, headers, device, rom):
+    def test_rejects_a_rom_with_nothing_installable(
+        self, client: TestClient, headers: dict[str, str], device: Device, rom: Rom
+    ) -> None:
         _add_file(rom, "ost.flac", RomFileCategory.SOUNDTRACK)
         _add_file(rom, "gone.bin", RomFileCategory.GAME, missing=True)
 
@@ -183,8 +221,14 @@ class TestCreate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_rejects_a_rom_missing_from_the_filesystem(
-        self, client, headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         db_rom_handler.update_rom(rom.id, {"missing_from_fs": True})
 
         response = _create(client, headers, rom.id)
@@ -192,7 +236,9 @@ class TestCreate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         emits["queued"].assert_not_awaited()
 
-    def test_rejects_an_excluded_platform(self, client, headers, device):
+    def test_rejects_an_excluded_platform(
+        self, client: TestClient, headers: dict[str, str], device: Device
+    ) -> None:
         platform = make_platform("win", name="Windows")
         rom = make_rom(platform, "setup", fs_extension="exe")
         _add_file(rom, "setup.exe", RomFileCategory.GAME)
@@ -202,8 +248,15 @@ class TestCreate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_a_hidden_rom_is_not_found(
-        self, client, editor_headers, editor_device, editor_user, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        editor_headers: dict[str, str],
+        editor_device: Device,
+        editor_user: User,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
         response = _create(client, editor_headers, rom.id, device_id=editor_device.id)
@@ -212,8 +265,13 @@ class TestCreate:
         emits["queued"].assert_not_awaited()
 
     def test_another_users_device_is_not_found(
-        self, client, editor_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        editor_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         response = _create(client, editor_headers, rom.id)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -222,8 +280,15 @@ class TestCreate:
         "capabilities", [None, {}, {"remote_install": False}, {"sync": True}]
     )
     def test_rejects_a_device_that_does_not_accept_remote_installs(
-        self, client, headers, admin_user, rom, rom_files, emits, capabilities
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+        capabilities,
+    ) -> None:
         db_device_handler.add_device(
             Device(
                 id="dev-sync",
@@ -239,8 +304,16 @@ class TestCreate:
         emits["queued"].assert_not_awaited()
 
     def test_a_device_deleted_during_the_create_keeps_no_request(
-        self, mocker, client, headers, admin_user, device, rom, rom_files, emits
-    ):
+        self,
+        mocker: MockerFixture,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         real_create = device_install_handler.create
 
         async def create_then_delete_device(
@@ -263,8 +336,14 @@ class TestCreate:
         emits["queued"].assert_not_awaited()
 
     def test_is_not_found_while_disabled(
-        self, mocker, client, headers, device, rom, rom_files
-    ):
+        self,
+        mocker: MockerFixture,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         mocker.patch.object(device_install, "DEVICE_INSTALL_ENABLED", False)
 
         response = _create(client, headers, rom.id)
@@ -274,8 +353,12 @@ class TestCreate:
 
 class TestOnline:
     def test_lists_the_callers_devices_holding_a_socket(
-        self, client, headers, admin_user: User, editor_user: User
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        editor_user: User,
+    ) -> None:
         for device_id, user in (
             ("dev-online", admin_user),
             ("dev-offline", admin_user),
@@ -291,8 +374,12 @@ class TestOnline:
         assert response.json() == ["dev-online"]
 
     def test_a_device_that_just_claimed_is_online_without_a_socket(
-        self, client, headers, device_headers, device
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+    ) -> None:
         _claim(client, device_headers)
 
         response = client.get("/api/devices/online", headers=headers)
@@ -300,8 +387,12 @@ class TestOnline:
         assert response.json() == ["dev-1"]
 
     def test_a_bound_token_sees_only_its_own_device(
-        self, client, device_headers, device: Device, other_device: Device
-    ):
+        self,
+        client: TestClient,
+        device_headers: dict[str, str],
+        device: Device,
+        other_device: Device,
+    ) -> None:
         sync_cache.sadd(f"device_presence:{device.id}", "sid-1")
         sync_cache.sadd(f"device_presence:{other_device.id}", "sid-2")
 
@@ -310,7 +401,9 @@ class TestOnline:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == [device.id]
 
-    def test_is_not_found_while_disabled(self, mocker, client, headers):
+    def test_is_not_found_while_disabled(
+        self, mocker: MockerFixture, client: TestClient, headers: dict[str, str]
+    ) -> None:
         mocker.patch.object(device_install, "DEVICE_INSTALL_ENABLED", False)
 
         response = client.get("/api/devices/online", headers=headers)
@@ -320,8 +413,15 @@ class TestOnline:
 
 class TestList:
     def test_the_device_reads_its_live_requests(
-        self, client, headers, device_headers, device, rom, second_rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        second_rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         taken = _taken(client, headers, device_headers, rom.id)
         _add_file(second_rom, "other.bin", RomFileCategory.GAME)
         pending = _create(client, headers, second_rom.id).json()["id"]
@@ -335,8 +435,8 @@ class TestList:
         ]
 
     def test_a_device_token_cannot_read_another_device(
-        self, client, device_headers, other_device
-    ):
+        self, client: TestClient, device_headers: dict[str, str], other_device: Device
+    ) -> None:
         response = client.get("/api/devices/dev-2/installs", headers=device_headers)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -344,8 +444,15 @@ class TestList:
 
 class TestClaim:
     def test_takes_and_returns_the_pending_requests(
-        self, client, headers, device_headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         created = _create(client, headers, rom.id).json()
 
         response = _claim(client, device_headers)
@@ -359,8 +466,15 @@ class TestClaim:
         assert emits["updated"].await_args.args[0].status == "taken"
 
     def test_a_second_claim_returns_the_taken_request_without_signalling_it(
-        self, client, headers, device_headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         request_id = _create(client, headers, rom.id).json()["id"]
         _claim(client, device_headers)
         emits["updated"].reset_mock()
@@ -374,8 +488,14 @@ class TestClaim:
         emits["updated"].assert_not_awaited()
 
     def test_a_reported_request_is_not_claimed_again(
-        self, client, headers, device_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
         _report(client, device_headers, request_id, "done")
 
@@ -385,8 +505,14 @@ class TestClaim:
         assert response.json() == []
 
     def test_a_cancelled_request_is_never_claimed(
-        self, client, headers, device_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _create(client, headers, rom.id).json()["id"]
         _cancel(client, headers, request_id)
 
@@ -396,15 +522,29 @@ class TestClaim:
         assert response.json() == []
 
     def test_another_devices_token_is_refused(
-        self, client, headers, device_headers, device, other_device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        other_device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         _create(client, headers, rom.id, device_id="dev-2")
 
         response = _claim(client, device_headers, device_id="dev-2")
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_the_web_ui_cannot_claim(self, client, headers, device, rom, rom_files):
+    def test_the_web_ui_cannot_claim(
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         _create(client, headers, rom.id)
 
         response = _claim(client, headers)
@@ -412,8 +552,14 @@ class TestClaim:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_a_token_that_cannot_download_leaves_requests_pending(
-        self, client, headers, admin_user, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        admin_user: User,
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _create(client, headers, rom.id).json()["id"]
         _, raw = make_device_token(
             admin_user, device.id, scopes="devices.read devices.write"
@@ -428,8 +574,16 @@ class TestClaim:
 
 class TestDeviceReport:
     def test_a_failure_ends_the_request_and_notifies_the_owner(
-        self, client, headers, device_headers, admin_user, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        admin_user: User,
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
 
         response = _report(
@@ -453,8 +607,16 @@ class TestDeviceReport:
 
     @pytest.mark.parametrize("outcome", ["done", "already_installed"])
     def test_a_completion_notifies_the_owner(
-        self, client, headers, device_headers, device, rom, rom_files, emits, outcome
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+        outcome: str,
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
 
         _report(client, device_headers, request_id, outcome)
@@ -465,15 +627,29 @@ class TestDeviceReport:
         assert data["status"] == outcome
 
     def test_claiming_a_request_notifies_nobody(
-        self, client, headers, device_headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         _taken(client, headers, device_headers, rom.id)
 
         emits["notify"].assert_not_awaited()
 
     def test_a_repeated_report_is_not_found_and_notifies_once(
-        self, client, headers, device_headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
 
         first = _report(client, device_headers, request_id, "done")
@@ -484,8 +660,15 @@ class TestDeviceReport:
         emits["notify"].assert_awaited_once()
 
     def test_a_pending_request_is_a_conflict(
-        self, client, headers, device_headers, device, rom, rom_files, emits
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+    ) -> None:
         request_id = _create(client, headers, rom.id).json()["id"]
 
         response = _report(client, device_headers, request_id, "done")
@@ -496,8 +679,14 @@ class TestDeviceReport:
         emits["notify"].assert_not_awaited()
 
     def test_the_web_ui_cannot_report(
-        self, client, headers, device_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
 
         response = _report(client, headers, request_id, "done")
@@ -506,8 +695,15 @@ class TestDeviceReport:
 
     @pytest.mark.parametrize("reported", ["pending", "taken", "cancelled"])
     def test_a_device_cannot_report_a_status_it_does_not_own(
-        self, client, headers, device_headers, device, rom, rom_files, reported
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        reported: str,
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
 
         response = _report(client, device_headers, request_id, reported)
@@ -518,8 +714,16 @@ class TestDeviceReport:
 class TestCancel:
     @pytest.mark.parametrize("claim", [False, True])
     def test_cancels_a_live_request_and_deletes_it(
-        self, client, headers, device_headers, device, rom, rom_files, emits, claim
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+        emits: dict[str, Any],
+        claim: bool,
+    ) -> None:
         request_id = (
             _taken(client, headers, device_headers, rom.id)
             if claim
@@ -539,8 +743,14 @@ class TestCancel:
         emits["notify"].assert_not_awaited()
 
     def test_the_device_report_after_a_cancel_is_not_found(
-        self, client, headers, device_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
         _cancel(client, headers, request_id)
 
@@ -549,8 +759,14 @@ class TestCancel:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_an_ended_request_cannot_be_cancelled(
-        self, client, headers, device_headers, device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device_headers: dict[str, str],
+        device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _taken(client, headers, device_headers, rom.id)
         _report(client, device_headers, request_id, "done")
 
@@ -559,8 +775,14 @@ class TestCancel:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_a_request_on_another_device_path_is_not_found(
-        self, client, headers, device, other_device, rom, rom_files
-    ):
+        self,
+        client: TestClient,
+        headers: dict[str, str],
+        device: Device,
+        other_device: Device,
+        rom: Rom,
+        rom_files: dict[str, RomFile],
+    ) -> None:
         request_id = _create(client, headers, rom.id).json()["id"]
 
         response = _cancel(client, headers, request_id, device_id="dev-2")

@@ -87,7 +87,7 @@ def test_save_routes_404_on_a_hidden_rom(
     method: str,
     path: str,
     body: dict[str, Any] | None,
-):
+) -> None:
     save = make_save(rom, editor_user, "hidden.sav")
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
@@ -105,7 +105,7 @@ def test_state_routes_404_on_a_hidden_rom(
     method: str,
     path: str,
     body: dict[str, Any] | None,
-):
+) -> None:
     state = make_state(rom, editor_user, "hidden.state")
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
@@ -130,7 +130,7 @@ def test_a_batch_delete_with_a_hidden_asset_removes_nothing(
     path: str,
     key: str,
     make: Any,
-):
+) -> None:
     shown = make(second_rom, editor_user, "shown.bin")
     hidden = make(rom, editor_user, "hidden.bin")
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
@@ -146,7 +146,7 @@ def test_a_batch_delete_with_a_hidden_asset_removes_nothing(
 
 def test_a_save_on_a_visible_rom_still_updates(
     client: TestClient, editor_user: User, rom: Rom
-):
+) -> None:
     save = make_save(rom, editor_user, "visible.sav")
 
     response = client.put(
@@ -160,7 +160,7 @@ def test_a_save_on_a_visible_rom_still_updates(
 
 def test_a_save_on_a_hidden_platform_is_404(
     client: TestClient, editor_user: User, platform: Platform, rom: Rom
-):
+) -> None:
     save = make_save(rom, editor_user, "hidden.sav")
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 
@@ -171,7 +171,7 @@ def test_a_save_on_a_hidden_platform_is_404(
 
 def test_a_save_above_the_age_limit_is_404_and_left_out(
     client: TestClient, editor_user: User, platform: Platform
-):
+) -> None:
     mature = make_esrb_rated_rom(platform, "Mature", "M")
     everyone = make_esrb_rated_rom(platform, "Everyone", "E")
     hidden = make_save(mature, editor_user, "mature.sav")
@@ -187,7 +187,7 @@ def test_a_save_above_the_age_limit_is_404_and_left_out(
 
 def test_save_lists_leave_out_hidden_roms(
     client: TestClient, editor_user: User, platform: Platform, rom: Rom
-):
+) -> None:
     hidden_rom = make_rom(platform, "hidden")
     kept = [make_save(rom, editor_user, f"kept{i}.sav") for i in range(2)]
     hidden = make_save(hidden_rom, editor_user, "hidden.sav")
@@ -209,7 +209,7 @@ def test_save_lists_leave_out_hidden_roms(
 
 def test_saves_summary_on_a_hidden_rom_matches_a_missing_one(
     client: TestClient, editor_user: User, rom: Rom
-):
+) -> None:
     make_save(rom, editor_user, "hidden.sav")
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
@@ -226,7 +226,7 @@ def test_saves_summary_on_a_hidden_rom_matches_a_missing_one(
 
 def test_state_lists_leave_out_hidden_platforms(
     client: TestClient, editor_user: User, rom: Rom
-):
+) -> None:
     hidden_platform = make_platform("snes")
     hidden_rom = make_rom(hidden_platform, "hidden")
     kept = make_state(rom, editor_user, "kept.state")
@@ -244,7 +244,7 @@ def test_state_lists_leave_out_hidden_platforms(
 
 def test_admin_lists_are_unrestricted(
     client: TestClient, admin_user: User, platform: Platform, rom: Rom
-):
+) -> None:
     save = make_save(rom, admin_user, "admin.sav")
     hide(PermEntity.PLATFORMS, platform.id, user_id=admin_user.id)
 
@@ -256,7 +256,7 @@ def test_admin_lists_are_unrestricted(
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
 def test_screenshot_writes_404_on_a_hidden_rom(
     client: TestClient, editor_user: User, rom: Rom, method: str
-):
+) -> None:
     screenshot = make_screenshot(rom, editor_user, "hidden.png")
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
@@ -272,7 +272,7 @@ def test_screenshot_writes_404_on_a_hidden_rom(
 
 def test_memory_card_create_on_a_hidden_platform_is_404(
     client: TestClient, editor_user: User, platform: Platform
-):
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 
     response = client.post(
@@ -287,7 +287,7 @@ def test_memory_card_create_on_a_hidden_platform_is_404(
 
 def test_memory_card_lists_leave_out_hidden_platforms(
     client: TestClient, editor_user: User, admin_user: User, platform: Platform
-):
+) -> None:
     hidden_platform = make_platform("snes")
     own = _make_card(editor_user, platform.id, name="own")
     loose = _make_card(editor_user, None, name="loose")
@@ -323,7 +323,7 @@ def test_memory_card_routes_404_on_a_hidden_platform(
     method: str,
     path: str,
     body: dict[str, Any] | None,
-):
+) -> None:
     card = _make_card(editor_user, platform.id)
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 
@@ -335,7 +335,7 @@ def test_memory_card_routes_404_on_a_hidden_platform(
 
 def test_a_platformless_memory_card_stays_readable(
     client: TestClient, editor_user: User, platform: Platform
-):
+) -> None:
     card = _make_card(editor_user, None)
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 

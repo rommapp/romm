@@ -7,7 +7,7 @@ from handler.database.base_handler import sync_session
 from models.platform import Platform
 
 
-def test_lookup_finds_a_folder_renamed_only_in_case():
+def test_lookup_finds_a_folder_renamed_only_in_case() -> None:
     """A rescan must reuse the row, not add a second platform beside it."""
     stored = make_platform("n64", fs_slug="nintendo 64")
 
@@ -17,7 +17,7 @@ def test_lookup_finds_a_folder_renamed_only_in_case():
     assert found.id == stored.id
 
 
-def test_lookup_returns_the_exactly_named_folder_when_one_exists():
+def test_lookup_returns_the_exactly_named_folder_when_one_exists() -> None:
     """The exact spelling is tried first, for backends that can tell them apart.
 
     MariaDB and MySQL match case-insensitively by collation, so only the
@@ -31,7 +31,7 @@ def test_lookup_returns_the_exactly_named_folder_when_one_exists():
     assert found.id == exact.id
 
 
-def test_rescan_preserves_user_authored_fields(platform):
+def test_rescan_preserves_user_authored_fields(platform: Platform) -> None:
     """A rescan merges a freshly built Platform over the existing row.
 
     The scan pipeline never populates `custom_name` or `description`, so both
@@ -69,11 +69,11 @@ def _pegi(rating: str) -> dict[str, list[dict[str, str]]]:
 PEGI_18 = _pegi("18")
 
 
-def _totals(platform):
+def _totals(platform: Platform):
     return platform.rom_count, platform.fs_size_bytes
 
 
-def test_totals_count_only_the_roms_the_visibility_shows():
+def test_totals_count_only_the_roms_the_visibility_shows() -> None:
     platform_a = make_platform("platform_a")
     platform_b = make_platform("platform_b")
     make_rom(platform_a, "a1", fs_size_bytes=10)
@@ -92,7 +92,7 @@ def test_totals_count_only_the_roms_the_visibility_shows():
     assert detail is not None and _totals(detail) == (1, 10)
 
 
-def test_totals_leave_out_roms_above_the_age_limit():
+def test_totals_leave_out_roms_above_the_age_limit() -> None:
     platform = make_platform("platform_a")
     make_rom(platform, "a1", fs_size_bytes=10)
     make_rom(platform, "a2", fs_size_bytes=5, igdb_metadata=PEGI_18)
@@ -104,7 +104,7 @@ def test_totals_leave_out_roms_above_the_age_limit():
     assert found is not None and _totals(found) == (1, 10)
 
 
-def test_a_rom_hidden_both_ways_is_left_out_once():
+def test_a_rom_hidden_both_ways_is_left_out_once() -> None:
     platform = make_platform("platform_a")
     make_rom(platform, "a1", fs_size_bytes=10)
     hidden = make_rom(platform, "a2", fs_size_bytes=5, igdb_metadata=PEGI_18)
@@ -119,7 +119,7 @@ def test_a_rom_hidden_both_ways_is_left_out_once():
     assert found is not None and _totals(found) == (1, 10)
 
 
-def test_a_shared_session_rereads_the_totals():
+def test_a_shared_session_rereads_the_totals() -> None:
     platform = make_platform("platform_a")
     make_rom(platform, "a1", fs_size_bytes=10)
     hidden = make_rom(platform, "a2", fs_size_bytes=5)
@@ -138,7 +138,7 @@ def test_a_shared_session_rereads_the_totals():
     assert reads == [(1, 10), (1, 10), (2, 15)]
 
 
-def test_totals_are_whole_without_a_visibility():
+def test_totals_are_whole_without_a_visibility() -> None:
     platform = make_platform("platform_a")
     make_rom(platform, "a1", fs_size_bytes=10)
     make_rom(platform, "a2", fs_size_bytes=5)
@@ -158,7 +158,7 @@ def test_totals_are_whole_without_a_visibility():
     ],
     ids=["limit", "unrated", "limit-and-unrated", "limit-and-hides"],
 )
-def test_totals_agree_with_the_visibility_rule(visibility: RomVisibilityFilter):
+def test_totals_agree_with_the_visibility_rule(visibility: RomVisibilityFilter) -> None:
     platform = make_platform("platform_a")
     roms = [
         make_rom(platform, "unrated", fs_size_bytes=1),

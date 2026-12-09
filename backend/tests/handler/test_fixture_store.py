@@ -27,25 +27,25 @@ def isolated_fixture_store(
     fixture_store.fixture_store.cache_clear()
 
 
-def test_every_index_is_read_from_the_shipped_json():
+def test_every_index_is_read_from_the_shipped_json() -> None:
     for table, path in FIXTURE_SOURCES.items():
         with path.open() as f:
             key, value = next(iter(json.load(f).items()))
         assert fixture_get(table, key) == value, table
 
 
-def test_a_serial_lookup_resolves_its_title():
+def test_a_serial_lookup_resolves_its_title() -> None:
     with FIXTURE_SOURCES[PS1_SERIAL_TABLE].open() as f:
         serial, entry = next(iter(json.load(f).items()))
 
     assert fixture_get(PS1_SERIAL_TABLE, serial)["title"] == entry["title"]
 
 
-def test_an_unknown_key_reads_as_none():
+def test_an_unknown_key_reads_as_none() -> None:
     assert fixture_get(MAME_TABLE, "not-a-real-set") is None
 
 
-def test_a_known_bios_verifies_by_name_against_the_store():
+def test_a_known_bios_verifies_by_name_against_the_store() -> None:
     with KNOWN_BIOS_FILE.open() as f:
         dump = json.load(f)["gb:gb_bios.bin"]
 
@@ -61,7 +61,7 @@ def test_a_known_bios_verifies_by_name_against_the_store():
 
 def test_the_store_is_built_once_and_named_after_its_sources(
     isolated_fixture_store: Path,
-):
+) -> None:
     store = fixture_store.fixture_store()
 
     assert store.path.parent == isolated_fixture_store
@@ -71,7 +71,7 @@ def test_the_store_is_built_once_and_named_after_its_sources(
 
 def test_a_store_deleted_after_its_build_is_rebuilt_on_read(
     isolated_fixture_store: Path,
-):
+) -> None:
     fixture_store.fixture_store().path.unlink()
     with FIXTURE_SOURCES[MAME_TABLE].open() as f:
         key, value = next(iter(json.load(f).items()))
@@ -81,7 +81,7 @@ def test_a_store_deleted_after_its_build_is_rebuilt_on_read(
 
 def test_changed_sources_get_a_store_of_their_own(
     isolated_fixture_store: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
+) -> None:
     first = fixture_store.fixture_store()
 
     edited = tmp_path / "mame_index.json"

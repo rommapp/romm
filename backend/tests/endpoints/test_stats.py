@@ -1,15 +1,18 @@
 from fastapi import status
+from fastapi.testclient import TestClient
 
 from models.rom import Rom
 
 
-def test_stats_require_authentication(client, rom: Rom):
+def test_stats_require_authentication(client: TestClient, rom: Rom) -> None:
     response = client.get("/api/stats")
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_stats_for_a_viewer(client, viewer_access_token: str, rom: Rom):
+def test_stats_for_a_viewer(
+    client: TestClient, viewer_access_token: str, rom: Rom
+) -> None:
     response = client.get(
         "/api/stats",
         params={"include_platform_stats": True},

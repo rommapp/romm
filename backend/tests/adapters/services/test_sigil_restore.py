@@ -235,7 +235,9 @@ def rom_game(
 
 
 @pytest.mark.asyncio
-async def test_a_per_game_ps1_card_is_built_from_nothing(binding, tmp_path: Path):
+async def test_a_per_game_ps1_card_is_built_from_nothing(
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = cross(binding)
     card = ps1_card([("BASLUSP01041CROSS", 2)], {1: 0x11})
     unit = collected(
@@ -257,7 +259,7 @@ async def test_a_per_game_ps1_card_is_built_from_nothing(binding, tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_a_ds_save_restores_in_each_cores_form(binding):
+async def test_a_ds_save_restores_in_each_cores_form(binding: ModuleType) -> None:
     """DeSmuME keeps the save then a 122-byte footer, melonDS the save alone."""
     game = rom_game(binding, UPS.NDS)
     save = bytes(range(256)) * 32
@@ -273,7 +275,9 @@ async def test_a_ds_save_restores_in_each_cores_form(binding):
 
 
 @pytest.mark.asyncio
-async def test_a_shared_card_target_names_the_container(binding, tmp_path: Path):
+async def test_a_shared_card_target_names_the_container(
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = cross(binding)
     unit = collected(
         binding,
@@ -295,7 +299,7 @@ async def test_a_shared_card_target_names_the_container(binding, tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_a_gba_save_restores_at_each_cores_size(binding):
+async def test_a_gba_save_restores_at_each_cores_size(binding: ModuleType) -> None:
     """gpSP keeps 128 KiB and VBA Next 136 KiB for every chip; mGBA keeps the chip."""
     game = rom_game(binding, UPS.GBA)
     sram = bytes(range(256)) * 128
@@ -313,8 +317,8 @@ async def test_a_gba_save_restores_at_each_cores_size(binding):
 
 @pytest.mark.asyncio
 async def test_a_ps1_shared_card_merge_keeps_another_games_save(
-    binding, tmp_path: Path
-):
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = cross(binding)
     unit = collected(
         binding,
@@ -347,8 +351,8 @@ async def test_a_ps1_shared_card_merge_keeps_another_games_save(
 
 @pytest.mark.asyncio
 async def test_a_segacd_volume_merge_replaces_only_the_games_save(
-    binding, tmp_path: Path
-):
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = lunar(binding)
     unit = collected(
         binding,
@@ -383,8 +387,8 @@ async def test_a_segacd_volume_merge_replaces_only_the_games_save(
     ],
 )
 async def test_a_sega_cart_save_restores_in_the_cores_form(
-    binding, slug: str, core: str
-):
+    binding: ModuleType, slug: str, core: str
+) -> None:
     """genesis_plus_gx saves up to the last byte that isn't 0xFF; picodrive keeps a
     Master System or Game Gear cart's 32 KiB, padded here with 0xFF."""
     game = rom_game(binding, slug)
@@ -399,7 +403,9 @@ async def test_a_sega_cart_save_restores_in_the_cores_form(
 
 
 @pytest.mark.asyncio
-async def test_a_segacd_volume_of_another_region_is_refused(binding, tmp_path: Path):
+async def test_a_segacd_volume_of_another_region_is_refused(
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = lunar(binding)
     unit = collected(
         binding,
@@ -442,8 +448,8 @@ def saturn_game(binding: ModuleType, *game_ids: str) -> SigilGame:
 
 @pytest.mark.asyncio
 async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
-    binding, tmp_path: Path
-):
+    binding: ModuleType, tmp_path: Path
+) -> None:
     per_game = {"beetle_saturn_save_method": "mednafen"}
     rayman = saturn_game(binding)
     unit = collected(
@@ -509,8 +515,8 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
     ],
 )
 async def test_a_wii_unit_is_restored_under_its_title_category(
-    binding, core: str, save_id: str, written: str
-):
+    binding: ModuleType, core: str, save_id: str, written: str
+) -> None:
     code = save_id.rpartition("/")[2]
     reload_zipfile()
     buffer = io.BytesIO()
@@ -526,7 +532,7 @@ async def test_a_wii_unit_is_restored_under_its_title_category(
     assert restored == {written: b"wii save"}
 
 
-def test_layouts_name_the_region_option(binding):
+def test_layouts_name_the_region_option(binding: ModuleType) -> None:
     rows = restore_layouts("segacd")
 
     assert rows[0].id == "libretro"
@@ -550,8 +556,8 @@ def gb_clock_game(binding: ModuleType) -> SigilGame:
     ],
 )
 async def test_a_gb_clock_is_written_in_the_cores_format(
-    binding, tmp_path: Path, core: str, sizes: dict[str, int]
-):
+    binding: ModuleType, tmp_path: Path, core: str, sizes: dict[str, int]
+) -> None:
     game = gb_clock_game(binding)
     ram = b"s" * 32768
     unit = collected(
@@ -571,7 +577,9 @@ async def test_a_gb_clock_is_written_in_the_cores_format(
 
 
 @pytest.mark.asyncio
-async def test_companions_on_a_cartridge_are_refused(binding, tmp_path: Path):
+async def test_companions_on_a_cartridge_are_refused(
+    binding: ModuleType, tmp_path: Path
+) -> None:
     game = gb_clock_game(binding)
     unit = collected(
         binding,
@@ -594,7 +602,7 @@ async def test_companions_on_a_cartridge_are_refused(binding, tmp_path: Path):
     assert "memory cards and volumes" in str(excinfo.value)
 
 
-def test_a_zip_unit_lists_each_volume(binding, tmp_path: Path):
+def test_a_zip_unit_lists_each_volume(binding: ModuleType, tmp_path: Path) -> None:
     from adapters.services.sigil_restore import _unit_save_names
 
     reload_zipfile()
@@ -611,8 +619,8 @@ def test_a_zip_unit_lists_each_volume(binding, tmp_path: Path):
 
 
 def test_a_zip_unit_skips_a_volume_over_the_card_cap(
-    binding, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    binding: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from adapters.services import sigil_restore
 
     reload_zipfile()

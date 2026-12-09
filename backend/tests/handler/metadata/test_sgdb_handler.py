@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Iterable
 from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
 
@@ -19,7 +19,7 @@ from handler.metadata.base_handler import CoverResult
 from handler.metadata.sgdb_handler import SGDBBaseHandler
 
 
-def _make_grid(**overrides):
+def _make_grid(**overrides: Any) -> dict[str, object]:
     grid = {
         "id": 1,
         "score": 42,
@@ -37,14 +37,14 @@ def _make_grid(**overrides):
     return grid
 
 
-async def _aiter(items):
+async def _aiter(items: Iterable[Any]) -> AsyncIterator[Any]:
     for item in items:
         yield item
 
 
 class TestGetGameCoversMapping:
     @pytest.mark.asyncio
-    async def test_maps_rich_fields_onto_resource(self):
+    async def test_maps_rich_fields_onto_resource(self) -> None:
         handler = SGDBBaseHandler()
         with patch.object(
             handler.sgdb_service,
@@ -65,7 +65,7 @@ class TestGetGameCoversMapping:
         assert resource["type"] == "static"
 
     @pytest.mark.asyncio
-    async def test_missing_optional_fields_default_safely(self):
+    async def test_missing_optional_fields_default_safely(self) -> None:
         handler = SGDBBaseHandler()
         # A grid stripped of the optional metadata SGDB may omit.
         bare_grid = {
@@ -93,7 +93,7 @@ class TestGetGameCoversMapping:
         assert resource["type"] == "animated"
 
     @pytest.mark.asyncio
-    async def test_skips_dmca_locked_grids(self):
+    async def test_skips_dmca_locked_grids(self) -> None:
         handler = SGDBBaseHandler()
         grids = [
             _make_grid(id=1, lock=True, url="https://cdn.example.com/grid/locked.png?"),
@@ -111,7 +111,7 @@ class TestGetGameCoversMapping:
         assert all("locked" not in resource["url"] for resource in result["resources"])
 
     @pytest.mark.asyncio
-    async def test_all_locked_grids_yield_no_resources(self):
+    async def test_all_locked_grids_yield_no_resources(self) -> None:
         handler = SGDBBaseHandler()
         with patch.object(
             handler.sgdb_service,
@@ -125,7 +125,7 @@ class TestGetGameCoversMapping:
 
 class TestGetDetailsContentFilters:
     @pytest.mark.asyncio
-    async def test_requests_all_content_variants(self):
+    async def test_requests_all_content_variants(self) -> None:
         handler = SGDBBaseHandler()
         covers_mock = AsyncMock(
             return_value={"name": "Test Game", "resources": [_make_grid()]}
@@ -152,7 +152,7 @@ class TestGetDetailsContentFilters:
 
 class TestLookupFailures:
     @pytest.mark.asyncio
-    async def test_get_details_by_names_propagates_an_unreachable_sgdb(self):
+    async def test_get_details_by_names_propagates_an_unreachable_sgdb(self) -> None:
         """A failed lookup has to stay distinguishable from a name with no art."""
         handler = SGDBBaseHandler()
 
@@ -168,7 +168,7 @@ class TestLookupFailures:
             await handler.get_details_by_names(["Test Game"])
 
     @pytest.mark.asyncio
-    async def test_get_rom_by_id_propagates_an_unreachable_sgdb(self):
+    async def test_get_rom_by_id_propagates_an_unreachable_sgdb(self) -> None:
         handler = SGDBBaseHandler()
 
         with (
@@ -251,20 +251,22 @@ SAFE_STATIC = {
 class TestHeartbeat:
     async def test_a_known_game_is_healthy(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.games[1] = _game(1, "Half-Life")
 
         assert await handler.heartbeat() is True
 
-    async def test_no_game_is_unhealthy(self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]):
+    async def test_no_game_is_unhealthy(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
+    ) -> None:
         handler, _ = sgdb
 
         assert await handler.heartbeat() is False
 
     async def test_an_error_is_unhealthy(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, fake = sgdb
         monkeypatch.setattr(
             fake, "get_game_by_id", AsyncMock(side_effect=RuntimeError("down"))
@@ -274,7 +276,7 @@ class TestHeartbeat:
 
     async def test_without_a_key_nothing_is_asked(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         handler, fake = sgdb
         monkeypatch.setattr(sgdb_handler, "STEAMGRIDDB_API_KEY", "")
         lookup = AsyncMock()
@@ -291,7 +293,7 @@ class TestHeartbeat:
 class TestGetRomById:
     async def test_takes_the_first_cover_with_a_url(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.games[7] = _game(7, "Half-Life")
         fake.grids[7] = [_make_grid(url=""), _make_grid(id=2, url="https://g/2.png")]
@@ -305,7 +307,7 @@ class TestGetRomById:
 
     async def test_a_game_without_covers_has_no_cover(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.games[7] = _game(7, "Half-Life")
 
@@ -313,7 +315,7 @@ class TestGetRomById:
 
     async def test_an_unknown_game_is_no_match(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, _ = sgdb
 
         assert await handler.get_rom_by_id(7) == {"sgdb_id": None}
@@ -322,7 +324,7 @@ class TestGetRomById:
 class TestGetDetails:
     async def test_lists_each_found_games_covers(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["half"] = [_game(1, "Half-Life"), _game(2, "Half-Life 2")]
         fake.grids[1] = [_make_grid()]
@@ -334,14 +336,16 @@ class TestGetDetails:
             ("Half-Life 2", 0),
         ]
 
-    async def test_nothing_found_is_empty(self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]):
+    async def test_nothing_found_is_empty(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
+    ) -> None:
         handler, _ = sgdb
 
         assert await handler.get_details("nothing") == []
 
     async def test_asks_for_every_content_variant(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["half"] = [_game(1, "Half-Life")]
 
@@ -352,7 +356,7 @@ class TestGetDetails:
 
     async def test_sfw_only_leaves_out_nsfw_grids(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["half"] = [_game(1, "Half-Life")]
 
@@ -365,7 +369,7 @@ class TestGetDetails:
 class TestGetDetailsByNames:
     async def test_matches_the_first_name_found(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["half life 2"] = [_game(2, "Half-Life 2")]
         fake.grids[2] = [_make_grid(url="https://g/hl2.png")]
@@ -380,7 +384,7 @@ class TestGetDetailsByNames:
 
     async def test_tries_the_next_name_when_one_finds_nothing(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["the game"] = [_game(3, "The Game")]
         fake.grids[3] = [_make_grid(url="https://g/3.png")]
@@ -393,7 +397,7 @@ class TestGetDetailsByNames:
 
     async def test_of_games_sharing_a_name_the_oldest_wins(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["doom"] = [_game(9, "Doom"), _game(4, "Doom"), _game(6, "Doom")]
         fake.grids[4] = [_make_grid(url="https://g/4.png")]
@@ -402,7 +406,7 @@ class TestGetDetailsByNames:
 
     async def test_a_match_without_covers_moves_on(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["doom"] = [_game(4, "Doom")]
         fake.searches["doom ii"] = [_game(5, "Doom II")]
@@ -414,7 +418,7 @@ class TestGetDetailsByNames:
 
     async def test_a_loose_match_is_no_match(
         self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
-    ):
+    ) -> None:
         handler, fake = sgdb
         fake.searches["doom"] = [_game(4, "Doom Eternal")]
         fake.grids[4] = [_make_grid()]

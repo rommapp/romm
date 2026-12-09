@@ -1,9 +1,11 @@
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 from socketio import exceptions as socketio_exceptions
 from tests.factories import make_device_token
 
@@ -25,11 +27,13 @@ async def _members(key: str) -> set[str]:
 
 
 @pytest.fixture
-def socket_session(mocker) -> dict[str, Any]:
+def socket_session(mocker: MockerFixture) -> dict[str, Any]:
     stored: dict[str, Any] = {}
 
     @asynccontextmanager
-    async def session(sid: str, namespace: str | None = None):
+    async def session(
+        sid: str, namespace: str | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
         yield stored
 
     mocker.patch.object(socket_handler.socket_server, "session", session)
@@ -37,14 +41,14 @@ def socket_session(mocker) -> dict[str, Any]:
 
 
 @pytest.fixture
-def fire_and_forget(mocker) -> MagicMock:
+def fire_and_forget(mocker: MockerFixture) -> MagicMock:
     schedule = MagicMock()
     mocker.patch.object(devices, "fire_and_forget", schedule)
     return schedule
 
 
 @pytest.fixture
-def background(mocker, fire_and_forget) -> MagicMock:
+def background(mocker: MockerFixture, fire_and_forget: MagicMock) -> MagicMock:
     """The ``_keep_tracked`` a connect schedules, without running it."""
     keep_tracked = MagicMock()
     mocker.patch.object(devices, "_keep_tracked", keep_tracked)
@@ -52,7 +56,9 @@ def background(mocker, fire_and_forget) -> MagicMock:
 
 
 @pytest.fixture
-def enter_room(mocker, socket_session, background):
+def enter_room(
+    mocker: MockerFixture, socket_session: dict[str, Any], background: MagicMock
+) -> MockType:
     return mocker.patch.object(socket_handler.socket_server, "enter_room", AsyncMock())
 
 
@@ -61,7 +67,7 @@ def device_token():
     """A token for a new ``dev-socket`` device, or an unbound one."""
 
     def _make(
-        user: User, *, device_bound: bool = True, **kwargs
+        user: User, *, device_bound: bool = True, **kwargs: Any
     ) -> tuple[ClientToken, str]:
         device_id = None
         if device_bound:
@@ -75,8 +81,12 @@ def device_token():
 
 class TestConnect:
     async def test_joins_the_devices_room_from_the_auth_payload(
-        self, enter_room, socket_session, admin_user, device_token
-    ):
+        self,
+        enter_room: MockType,
+        socket_session: dict[str, Any],
+        admin_user: User,
+        device_token,
+    ) -> None:
         token, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {}, {"token": raw})
@@ -89,7 +99,9 @@ class TestConnect:
             devices.DEVICE_ID_KEY: "dev-socket",
         }
 
-    async def test_accepts_a_bearer_header(self, enter_room, admin_user, device_token):
+    async def test_accepts_a_bearer_header(
+        self, enter_room: MockType, admin_user: User, device_token
+    ) -> None:
         _, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {"HTTP_AUTHORIZATION": f"Bearer {raw}"}, None)
@@ -97,8 +109,8 @@ class TestConnect:
         enter_room.assert_awaited_once()
 
     async def test_tracks_the_socket_for_revocation_and_presence(
-        self, enter_room, admin_user, device_token
-    ):
+        self, enter_room: MockType, admin_user: User, device_token
+    ) -> None:
         token, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {}, {"token": raw})
@@ -113,8 +125,12 @@ class TestConnect:
         assert 0 < await async_cache.ttl(presence_key) <= devices.PRESENCE_TTL_SECONDS
 
     async def test_refuses_a_token_revoked_before_the_socket_was_tracked(
-        self, mocker, enter_room, admin_user, device_token
-    ):
+        self,
+        mocker: MockerFixture,
+        enter_room: MockType,
+        admin_user: User,
+        device_token,
+    ) -> None:
         token, raw = device_token(admin_user)
         mocker.patch.object(
             devices,
@@ -130,8 +146,13 @@ class TestConnect:
         enter_room.assert_not_awaited()
 
     async def test_keeps_the_tracking_fresh_while_connected(
-        self, enter_room, background, fire_and_forget, admin_user, device_token
-    ):
+        self,
+        enter_room: MockType,
+        background: MagicMock,
+        fire_and_forget: MagicMock,
+        admin_user: User,
+        device_token,
+    ) -> None:
         token, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {}, {"token": raw})
@@ -142,8 +163,8 @@ class TestConnect:
         fire_and_forget.assert_called_once_with(background.return_value)
 
     async def test_bumps_the_tokens_last_use(
-        self, enter_room, admin_user, device_token
-    ):
+        self, enter_room: MockType, admin_user: User, device_token
+    ) -> None:
         token, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {}, {"token": raw})
@@ -153,8 +174,8 @@ class TestConnect:
         assert stored.last_used_at is not None
 
     async def test_never_writes_the_devices_capabilities(
-        self, enter_room, admin_user, device_token
-    ):
+        self, enter_room: MockType, admin_user: User, device_token
+    ) -> None:
         _, raw = device_token(admin_user)
 
         await devices.connect(
@@ -176,8 +197,8 @@ class TestConnect:
         ],
     )
     async def test_refuses_a_token_that_does_not_speak_for_a_device(
-        self, enter_room, admin_user, device_token, token_kwargs
-    ):
+        self, enter_room: MockType, admin_user: User, device_token, token_kwargs
+    ) -> None:
         _, raw = device_token(admin_user, **token_kwargs)
 
         with pytest.raises(socketio_exceptions.ConnectionRefusedError):
@@ -186,21 +207,27 @@ class TestConnect:
         enter_room.assert_not_awaited()
 
     @pytest.mark.parametrize("auth", [None, {"token": "rmm_unknown"}, {"token": "x"}])
-    async def test_refuses_a_missing_or_unknown_token(self, enter_room, auth):
+    async def test_refuses_a_missing_or_unknown_token(
+        self, enter_room: MockType, auth: dict[str, str] | None
+    ) -> None:
         with pytest.raises(socketio_exceptions.ConnectionRefusedError):
             await devices.connect("sid-1", {}, auth)
 
         enter_room.assert_not_awaited()
 
-    async def test_never_accepts_a_browser_session(self, enter_room):
+    async def test_never_accepts_a_browser_session(self, enter_room: MockType) -> None:
         environ = {"HTTP_COOKIE": "romm_session=abc"}
 
         with pytest.raises(socketio_exceptions.ConnectionRefusedError):
             await devices.connect("sid-1", environ, None)
 
     async def test_refuses_every_device_while_install_is_disabled(
-        self, mocker, enter_room, admin_user, device_token
-    ):
+        self,
+        mocker: MockerFixture,
+        enter_room: MockType,
+        admin_user: User,
+        device_token,
+    ) -> None:
         _, raw = device_token(admin_user)
         mocker.patch.object(devices, "DEVICE_INSTALL_ENABLED", False)
 
@@ -215,12 +242,14 @@ BOUND = devices.BoundToken(42, "dev-1", None)
 
 class TestKeepTracked:
     @pytest.fixture(autouse=True)
-    def sleep(self, mocker) -> AsyncMock:
+    def sleep(self, mocker: MockerFixture) -> AsyncMock:
         sleep = AsyncMock()
         mocker.patch.object(socket_handler.socket_server, "sleep", sleep)
         return sleep
 
-    async def test_refreshes_while_the_socket_is_connected(self, mocker):
+    async def test_refreshes_while_the_socket_is_connected(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             socket_handler.socket_server.manager,
             "is_connected",
@@ -232,7 +261,9 @@ class TestKeepTracked:
         assert await _members("device_presence:dev-1") == {"sid-1"}
         assert 0 < await async_cache.ttl("device_presence:dev-1")
 
-    async def test_keeps_a_long_lived_socket_revocable(self, mocker):
+    async def test_keeps_a_long_lived_socket_revocable(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             socket_handler.socket_server.manager,
             "is_connected",
@@ -249,7 +280,7 @@ class TestKeepTracked:
             > devices.SOCKET_TRACKING_TTL_SECONDS - 60
         )
 
-    async def test_stops_once_the_socket_is_gone(self, mocker):
+    async def test_stops_once_the_socket_is_gone(self, mocker: MockerFixture) -> None:
         mocker.patch.object(
             socket_handler.socket_server.manager, "is_connected", return_value=False
         )
@@ -259,7 +290,9 @@ class TestKeepTracked:
         assert not await async_cache.exists("device_presence:dev-1")
         assert not await async_cache.exists("device_token_sockets:42")
 
-    async def test_closes_the_socket_once_its_token_expires(self, mocker):
+    async def test_closes_the_socket_once_its_token_expires(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             socket_handler.socket_server.manager,
             "is_connected",
@@ -277,7 +310,9 @@ class TestKeepTracked:
         disconnect.assert_awaited_once_with("sid-1", namespace=NAMESPACE)
         assert not await async_cache.exists("device_presence:dev-1")
 
-    async def test_keeps_a_socket_whose_token_has_not_expired(self, mocker):
+    async def test_keeps_a_socket_whose_token_has_not_expired(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(
             socket_handler.socket_server.manager,
             "is_connected",
@@ -297,7 +332,9 @@ class TestKeepTracked:
 
 
 class TestEmitToDevice:
-    async def test_cancelled_goes_to_the_devices_room(self, mocker):
+    async def test_cancelled_goes_to_the_devices_room(
+        self, mocker: MockerFixture
+    ) -> None:
         emit = AsyncMock()
         mocker.patch.object(
             socket_handler, "write_manager", return_value=MagicMock(emit=emit)
@@ -325,7 +362,7 @@ class TestEmitToDevice:
 
 
 class TestDisconnect:
-    async def test_forgets_the_socket(self, mocker):
+    async def test_forgets_the_socket(self, mocker: MockerFixture) -> None:
         await async_cache.sadd("device_token_sockets:42", "sid-1", "sid-2")
         await async_cache.sadd("device_presence:dev-1", "sid-1")
         mocker.patch.object(
@@ -344,7 +381,7 @@ class TestDisconnect:
         assert await _members("device_token_sockets:42") == {"sid-2"}
         assert await devices.online_device_ids(["dev-1"]) == []
 
-    def test_is_registered_on_the_devices_namespace_only(self):
+    def test_is_registered_on_the_devices_namespace_only(self) -> None:
         handlers = socket_handler.socket_server.handlers
         assert handlers[NAMESPACE]["disconnect"] is devices.disconnect
         assert handlers[NAMESPACE]["connect"] is devices.connect
@@ -352,12 +389,12 @@ class TestDisconnect:
 
 
 class TestPresence:
-    async def test_a_device_with_a_fresh_presence_is_online(self):
+    async def test_a_device_with_a_fresh_presence_is_online(self) -> None:
         await async_cache.sadd("device_presence:dev-1", "sid-1")
 
         assert await devices.online_device_ids(["dev-1", "dev-2"]) == ["dev-1"]
 
-    async def test_keeps_the_callers_order(self):
+    async def test_keeps_the_callers_order(self) -> None:
         await async_cache.sadd("device_presence:dev-1", "sid-1")
         await async_cache.sadd("device_presence:dev-2", "sid-2")
 
@@ -366,32 +403,34 @@ class TestPresence:
             "dev-1",
         ]
 
-    async def test_a_recent_claim_is_presence(self):
+    async def test_a_recent_claim_is_presence(self) -> None:
         await devices.mark_claimed("dev-1")
 
         assert await devices.online_device_ids(["dev-1", "dev-2"]) == ["dev-1"]
         ttl = await async_cache.ttl("device_claim_presence:dev-1")
         assert 0 < ttl <= devices.PRESENCE_TTL_SECONDS
 
-    async def test_a_failed_claim_record_is_only_logged(self, mocker):
+    async def test_a_failed_claim_record_is_only_logged(
+        self, mocker: MockerFixture
+    ) -> None:
         mocker.patch.object(async_cache, "set", AsyncMock(side_effect=OSError))
 
         await devices.mark_claimed("dev-1")
 
         assert await devices.online_device_ids(["dev-1"]) == []
 
-    async def test_a_revocation_entry_alone_is_not_presence(self):
+    async def test_a_revocation_entry_alone_is_not_presence(self) -> None:
         await async_cache.sadd("device_token_sockets:42", "sid-1")
 
         assert await devices.online_device_ids(["dev-1"]) == []
 
-    async def test_no_devices_asks_nothing(self):
+    async def test_no_devices_asks_nothing(self) -> None:
         assert await devices.online_device_ids([]) == []
 
 
 class TestEmit:
     @pytest.fixture
-    def manager(self, mocker) -> MagicMock:
+    def manager(self, mocker: MockerFixture) -> MagicMock:
         manager = MagicMock(emit=AsyncMock())
         mocker.patch.object(socket_handler, "write_manager", return_value=manager)
         return manager
@@ -410,7 +449,9 @@ class TestEmit:
             updated_at=now,
         )
 
-    async def test_queued_reaches_only_the_devices_room_on_its_namespace(self, manager):
+    async def test_queued_reaches_only_the_devices_room_on_its_namespace(
+        self, manager: MagicMock
+    ) -> None:
         await devices.emit_install_queued(self._request())
 
         manager.emit.assert_awaited_once_with(
@@ -420,7 +461,7 @@ class TestEmit:
             room="device:dev-1",
         )
 
-    async def test_updated_reaches_the_owners_tabs(self, manager):
+    async def test_updated_reaches_the_owners_tabs(self, manager: MagicMock) -> None:
         await devices.emit_install_updated(self._request())
 
         event, payload = manager.emit.await_args.args

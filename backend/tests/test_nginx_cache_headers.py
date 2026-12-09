@@ -58,7 +58,7 @@ class Location:
     """A parsed nginx ``location``: modifier, match, and the Cache-Control it
     sets (a quoted literal, or a ``$variable`` resolved through a map)."""
 
-    def __init__(self, modifier: str, match: str, body: str):
+    def __init__(self, modifier: str, match: str, body: str) -> None:
         self.modifier = modifier
         self.match = match
         self.body = body
@@ -168,7 +168,9 @@ def config() -> tuple[list[Location], dict[str, tuple[str, dict[str, str]]]]:
     return _parse_locations(text), _parse_maps(text)
 
 
-def _cache_control_for(config, url: str) -> str | None:
+def _cache_control_for(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]], url: str
+) -> str | None:
     locations, maps = config
     loc = _resolve(locations, url.split("?", 1)[0])
     assert loc is not None, f"no location matched {url}"
@@ -226,7 +228,9 @@ ROOT_REVALIDATING_URLS = [
 
 
 @pytest.mark.parametrize("url", IMMUTABLE_URLS)
-def test_fingerprinted_assets_are_immutable(config, url):
+def test_fingerprinted_assets_are_immutable(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]], url: str
+) -> None:
     cc = _cache_control_for(config, url)
     assert cc is not None, f"{url} has no Cache-Control"
     assert "immutable" in cc, f"{url} should be immutable, got: {cc!r}"
@@ -237,7 +241,9 @@ def test_fingerprinted_assets_are_immutable(config, url):
 
 
 @pytest.mark.parametrize("url", REVALIDATING_URLS)
-def test_non_fingerprinted_assets_revalidate(config, url):
+def test_non_fingerprinted_assets_revalidate(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]], url: str
+) -> None:
     cc = _cache_control_for(config, url)
     assert cc is not None, f"{url} should still be cacheable, got no Cache-Control"
     assert (
@@ -252,7 +258,9 @@ def test_non_fingerprinted_assets_revalidate(config, url):
     ), f"{url} cache window is too long to catch an upgrade: {cc!r}"
 
 
-def test_resources_freeze_only_when_cache_busted(config):
+def test_resources_freeze_only_when_cache_busted(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]],
+) -> None:
     # Same resource tree: only a recognized version param (ts/v) freezes a
     # resource. A stable name with no query, or with an unrelated query, must
     # revalidate. This is why the resources bucket can't be a blanket immutable
@@ -277,7 +285,9 @@ def test_resources_freeze_only_when_cache_busted(config):
 
 
 @pytest.mark.parametrize("url", ROOT_REVALIDATING_URLS)
-def test_root_files_revalidate(config, url):
+def test_root_files_revalidate(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]], url: str
+) -> None:
     cc = _cache_control_for(config, url)
     assert cc is not None, f"{url} should carry a revalidating Cache-Control"
     assert "immutable" not in cc, f"{url} must not be immutable, got: {cc!r}"
@@ -295,7 +305,9 @@ def test_root_files_revalidate(config, url):
         "/assets/romm/resources/Metadata/launchbox.v1.sqlite",
     ],
 )
-def test_metadata_dumps_are_never_served(config, url):
+def test_metadata_dumps_are_never_served(
+    config: tuple[list[Location], dict[str, tuple[str, dict[str, str]]]], url: str
+) -> None:
     locations, _ = config
     loc = _resolve(locations, url)
     assert loc is not None and re.search(r"\breturn\s+404\b", loc.body), url

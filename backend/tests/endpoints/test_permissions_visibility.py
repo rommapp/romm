@@ -6,10 +6,13 @@ to its roms, admins are unaffected, and delete requires a delete grant even when
 the coarse write scope is present.
 """
 
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_platform, make_rom, make_save, make_state
 
@@ -33,13 +36,15 @@ from models.permission import (
     PermissionGroup,
     PermissionGroupGrant,
 )
+from models.platform import Platform
 from models.play_session import PlaySession
-from models.rom import RomFile, RomFileCategory
+from models.rom import Rom, RomFile, RomFileCategory
+from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
 
 
-def _make_group(name, grants):
+def _make_group(name, grants) -> int:
     with sync_session.begin() as s:
         group = PermissionGroup(name=name)
         s.add(group)
@@ -55,7 +60,7 @@ def _make_group(name, grants):
 
 
 @pytest.fixture(autouse=True)
-def _cleanup_non_system_groups():
+def _cleanup_non_system_groups() -> Iterator[None]:
     # HiddenEntity user rows cascade when clear_database deletes users; only the
     # non-system groups created here need explicit cleanup.
     yield
@@ -66,8 +71,8 @@ def _cleanup_non_system_groups():
 
 
 def test_hidden_platform_excluded_from_list_but_visible_to_admin(
-    client, viewer_user, admin_user, platform
-):
+    client: TestClient, viewer_user: User, admin_user: User, platform: Platform
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
 
     viewer_ids = [
@@ -83,7 +88,9 @@ def test_hidden_platform_excluded_from_list_but_visible_to_admin(
     assert platform.id in admin_ids
 
 
-def test_a_hide_reaches_the_cached_gallery(client, admin_user, viewer_user, rom):
+def test_a_hide_reaches_the_cached_gallery(
+    client: TestClient, admin_user: User, viewer_user: User, rom: Rom
+) -> None:
     # The unscoped listing caches the user's id index.
     listing = client.get("/api/roms", headers=user_headers(viewer_user)).json()
     assert rom.id in listing["rom_id_index"]
@@ -99,7 +106,9 @@ def test_a_hide_reaches_the_cached_gallery(client, admin_user, viewer_user, rom)
     assert rom.id not in listing["rom_id_index"]
 
 
-def test_hidden_platform_detail_is_404_masked(client, viewer_user, platform):
+def test_hidden_platform_detail_is_404_masked(
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     resp = client.get(
         f"/api/platforms/{platform.id}", headers=user_headers(viewer_user)
@@ -107,7 +116,9 @@ def test_hidden_platform_detail_is_404_masked(client, viewer_user, platform):
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_excluded_and_detail_404(client, viewer_user, rom):
+def test_hidden_rom_excluded_and_detail_404(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
     listing = client.get("/api/roms", headers=user_headers(viewer_user)).json()
@@ -118,8 +129,8 @@ def test_hidden_rom_excluded_and_detail_404(client, viewer_user, rom):
 
 
 def test_hidden_rom_is_dropped_from_a_smart_collection_and_its_count(
-    client, viewer_user, admin_user, rom, second_rom
-):
+    client: TestClient, viewer_user: User, admin_user: User, rom: Rom, second_rom: Rom
+) -> None:
     smart = db_collection_handler.add_smart_collection(
         SmartCollection(
             name="Everything",
@@ -143,8 +154,8 @@ def test_hidden_rom_is_dropped_from_a_smart_collection_and_its_count(
 
 
 def test_hidden_rom_is_left_out_of_its_platforms_counts(
-    client, viewer_user, admin_user, platform
-):
+    client: TestClient, viewer_user: User, admin_user: User, platform: Platform
+) -> None:
     make_rom(platform, "shown", fs_size_bytes=100)
     hidden = make_rom(platform, "hidden", fs_size_bytes=50)
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
@@ -166,7 +177,9 @@ def test_hidden_rom_is_left_out_of_its_platforms_counts(
     assert (admin["rom_count"], admin["fs_size_bytes"]) == (2, 150)
 
 
-def test_platform_update_answers_with_the_editors_counts(client, editor_user, platform):
+def test_platform_update_answers_with_the_editors_counts(
+    client: TestClient, editor_user: User, platform: Platform
+) -> None:
     make_rom(platform, "shown", fs_size_bytes=100)
     hidden = make_rom(platform, "hidden", fs_size_bytes=50)
     hide(PermEntity.ROMS, hidden.id, user_id=editor_user.id)
@@ -182,7 +195,9 @@ def test_platform_update_answers_with_the_editors_counts(client, editor_user, pl
     assert (body["rom_count"], body["fs_size_bytes"]) == (1, 100)
 
 
-def test_supported_platforms_count_only_visible_roms(client, viewer_user):
+def test_supported_platforms_count_only_visible_roms(
+    client: TestClient, viewer_user: User
+) -> None:
     shown = make_platform("n64")
     make_rom(shown, "shown", fs_size_bytes=100)
     hide(
@@ -209,8 +224,8 @@ def test_supported_platforms_count_only_visible_roms(client, viewer_user):
 
 
 def test_retroarch_skips_a_platform_whose_roms_are_all_hidden(
-    client, editor_user, rom, platform
-):
+    client: TestClient, editor_user: User, rom: Rom, platform: Platform
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
     auth = ("test_editor", "test_editor_password")
 
@@ -224,7 +239,9 @@ def test_retroarch_skips_a_platform_whose_roms_are_all_hidden(
     assert folder.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_platform_with_only_hidden_roms_counts_none(client, viewer_user, platform):
+def test_platform_with_only_hidden_roms_counts_none(
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     hidden = make_rom(platform, "hidden", fs_size_bytes=50)
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
@@ -235,7 +252,7 @@ def test_platform_with_only_hidden_roms_counts_none(client, viewer_user, platfor
     assert (body["rom_count"], body["fs_size_bytes"]) == (0, 0)
 
 
-def _rom_with_cover(platform, name, **overrides):
+def _rom_with_cover(platform: Platform, name, **overrides: Any) -> Rom:
     rom = make_rom(platform, name, **overrides)
     return db_rom_handler.update_rom(
         rom.id,
@@ -246,7 +263,7 @@ def _rom_with_cover(platform, name, **overrides):
     )
 
 
-def _cover_rom_ids(body):
+def _cover_rom_ids(body) -> tuple[Any, ...]:
     """The rom ids in a collection's small and large cover URLs, sorted."""
     return tuple(
         sorted(int(url.split("/")[-3]) for url in body[key])
@@ -255,8 +272,8 @@ def _cover_rom_ids(body):
 
 
 def test_hidden_rom_is_dropped_from_a_collections_covers(
-    client, viewer_user, admin_user, platform
-):
+    client: TestClient, viewer_user: User, admin_user: User, platform: Platform
+) -> None:
     shown = _rom_with_cover(platform, "shown")
     hidden = _rom_with_cover(platform, "hidden")
     collection = db_collection_handler.add_collection(
@@ -284,8 +301,8 @@ def test_hidden_rom_is_dropped_from_a_collections_covers(
 
 
 def test_hidden_rom_is_dropped_from_a_smart_collections_covers(
-    client, viewer_user, admin_user, platform
-):
+    client: TestClient, viewer_user: User, admin_user: User, platform: Platform
+) -> None:
     shown = _rom_with_cover(platform, "shown")
     hidden = _rom_with_cover(platform, "hidden")
     smart = db_collection_handler.add_smart_collection(
@@ -308,8 +325,8 @@ def test_hidden_rom_is_dropped_from_a_smart_collections_covers(
 
 
 def test_hidden_rom_is_dropped_from_a_virtual_collections_covers(
-    client, viewer_user, platform
-):
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     roms = [
         _rom_with_cover(platform, name, manual_metadata={"franchises": ["Grow"]})
         for name in ("first", "second", "third")
@@ -328,7 +345,7 @@ def test_hidden_rom_is_dropped_from_a_virtual_collections_covers(
     assert _cover_rom_ids(body) == (visible, visible)
 
 
-def _member_ids(collection_id):
+def _member_ids(collection_id) -> set[Any]:
     collection = db_collection_handler.get_collection(
         collection_id, visibility=UNRESTRICTED
     )
@@ -336,7 +353,9 @@ def _member_ids(collection_id):
     return set(collection.rom_ids)
 
 
-def test_hidden_rom_cannot_be_added_to_a_collection(client, viewer_user, platform):
+def test_hidden_rom_cannot_be_added_to_a_collection(
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     hidden = _rom_with_cover(platform, "hidden")
     own = db_collection_handler.add_collection(
         Collection(name="Mine", description="", user_id=viewer_user.id),
@@ -355,7 +374,9 @@ def test_hidden_rom_cannot_be_added_to_a_collection(client, viewer_user, platfor
     assert _member_ids(own.id) == set()
 
 
-def test_hidden_member_survives_a_collection_update(client, viewer_user, rom, platform):
+def test_hidden_member_survives_a_collection_update(
+    client: TestClient, viewer_user: User, rom: Rom, platform: Platform
+) -> None:
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
         Collection(name="Mine", description="", user_id=viewer_user.id),
@@ -376,7 +397,9 @@ def test_hidden_member_survives_a_collection_update(client, viewer_user, rom, pl
     assert _member_ids(own.id) == {rom.id, hidden.id}
 
 
-def test_hidden_rom_cannot_be_put_into_a_collection(client, viewer_user, platform):
+def test_hidden_rom_cannot_be_put_into_a_collection(
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
         Collection(name="Mine", description="", user_id=viewer_user.id),
@@ -393,13 +416,17 @@ def test_hidden_rom_cannot_be_put_into_a_collection(client, viewer_user, platfor
     assert _member_ids(own.id) == set()
 
 
-def test_hidden_platform_cascades_to_its_roms(client, viewer_user, rom, platform):
+def test_hidden_platform_cascades_to_its_roms(
+    client: TestClient, viewer_user: User, rom: Rom, platform: Platform
+) -> None:
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     listing = client.get("/api/roms", headers=user_headers(viewer_user)).json()
     assert rom.id not in listing["rom_id_index"]
 
 
-def test_hidden_rom_cannot_be_downloaded_by_id(client, viewer_user, rom):
+def test_hidden_rom_cannot_be_downloaded_by_id(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     # Zip download of a hidden rom is masked as not-found.
     zip_resp = client.get(
@@ -413,7 +440,9 @@ def test_hidden_rom_cannot_be_downloaded_by_id(client, viewer_user, rom):
     assert content_resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_update_is_404_masked(client, editor_user, rom):
+def test_hidden_rom_update_is_404_masked(
+    client: TestClient, editor_user: User, rom: Rom
+) -> None:
     # Editor holds library-wide roms write (passes the coarse gate), so the
     # hidden rom must be 404-masked instead of being editable.
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
@@ -424,13 +453,16 @@ def test_hidden_rom_update_is_404_masked(client, editor_user, rom):
 
 
 def test_physical_game_create_on_hidden_platform_is_404_masked(
-    client, editor_user, platform, monkeypatch
-):
+    client: TestClient,
+    editor_user: User,
+    platform: Platform,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Editor holds library-wide roms write, so the coarse gate passes. The
     # platform hide must mask the write before it reaches any side effect.
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 
-    def _unreachable(*args, **kwargs):
+    def _unreachable(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("scanned a rom onto a hidden platform")
 
     monkeypatch.setattr(rom_endpoints, "scan_rom", _unreachable)
@@ -444,7 +476,9 @@ def test_physical_game_create_on_hidden_platform_is_404_masked(
     assert db_rom_handler.get_roms_scalar(platform_ids=[platform.id]) == []
 
 
-def test_chunked_upload_to_hidden_platform_is_masked(client, editor_user, platform):
+def test_chunked_upload_to_hidden_platform_is_masked(
+    client: TestClient, editor_user: User, platform: Platform
+) -> None:
     # Editor has library-wide ROM write access, but hidden platforms must answer
     # exactly like missing ones to prevent enumeration.
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
@@ -476,13 +510,18 @@ def test_chunked_upload_to_hidden_platform_is_masked(client, editor_user, platfo
     ],
 )
 def test_export_of_hidden_platform_is_404_masked(
-    client, editor_user, platform, monkeypatch, path, exporter
-):
+    client: TestClient,
+    editor_user: User,
+    platform: Platform,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    exporter,
+) -> None:
     # Editor holds platforms write, so the coarse gate passes. The hide must
     # mask the export before it reads or rewrites the platform's metadata file.
     hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
 
-    async def _unreachable(*args, **kwargs):
+    async def _unreachable(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("exported a hidden platform")
 
     monkeypatch.setattr(exporter, "export_platform_to_file", _unreachable)
@@ -493,7 +532,9 @@ def test_export_of_hidden_platform_is_404_masked(
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_props_update_is_404_masked(client, viewer_user, rom):
+def test_hidden_rom_props_update_is_404_masked(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     # ROMS_USER_WRITE is a self-service scope every user holds, so the coarse
     # gate passes; the hidden rom must still be masked, not confirmed.
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
@@ -505,7 +546,9 @@ def test_hidden_rom_props_update_is_404_masked(client, viewer_user, rom):
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_patch_is_404_masked(client, viewer_user, rom, rom_file):
+def test_hidden_rom_patch_is_404_masked(
+    client: TestClient, viewer_user: User, rom: Rom, rom_file: RomFile
+) -> None:
     # patch_rom streams file bytes back; a hidden rom's bytes must not leak.
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     resp = client.post(
@@ -528,8 +571,8 @@ def test_hidden_rom_patch_is_404_masked(client, viewer_user, rom, rom_file):
     ],
 )
 def test_hidden_rom_child_upload_routes_are_404_masked(
-    client, editor_user, rom, path, headers
-):
+    client: TestClient, editor_user: User, rom: Rom, path: str, headers: dict[str, str]
+) -> None:
     # Editor holds library-wide roms write, so the coarse scope gate passes; the
     # child media routes must still mask the hidden rom instead of writing to it.
     hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
@@ -549,8 +592,8 @@ def test_hidden_rom_child_upload_routes_are_404_masked(
     ],
 )
 def test_hidden_rom_child_delete_routes_are_404_masked(
-    client, editor_user, rom, path, category
-):
+    client: TestClient, editor_user: User, rom: Rom, path: str, category
+) -> None:
     # The child file must match the route's category, otherwise the route 404s
     # on the category check and the visibility gate is never exercised.
     child = db_rom_handler.add_rom_file(
@@ -574,11 +617,11 @@ def test_hidden_rom_child_delete_routes_are_404_masked(
 
 
 def test_hidden_rom_gamefaqs_walkthrough_is_404_masked(
-    client, editor_user, rom, monkeypatch
-):
+    client: TestClient, editor_user: User, rom: Rom, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The visibility gate must run before the outbound fetch, so a hidden rom
     # can't be used to make the server reach GameFAQs.
-    def _unreachable(*_args, **_kwargs):
+    def _unreachable(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("fetched a guide for a hidden rom")
 
     monkeypatch.setattr(walkthrough_endpoints, "fetch_gamefaqs_guide", _unreachable)
@@ -592,7 +635,9 @@ def test_hidden_rom_gamefaqs_walkthrough_is_404_masked(
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_manual_delete_is_404_masked(client, editor_user, rom, monkeypatch):
+def test_hidden_rom_manual_delete_is_404_masked(
+    client: TestClient, editor_user: User, rom: Rom, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Without a manual on disk the route 404s before the visibility gate, so
     # force the existence check to pass.
     monkeypatch.setattr(fs_resource_handler, "manual_exists", lambda _rom: True)
@@ -607,13 +652,17 @@ def test_hidden_rom_manual_delete_is_404_masked(client, editor_user, rom, monkey
 @pytest.mark.parametrize(
     "path", ["/soundtracks/metadata", "/notes", "/notes/identifiers"]
 )
-def test_hidden_rom_child_read_routes_are_404_masked(client, viewer_user, rom, path):
+def test_hidden_rom_child_read_routes_are_404_masked(
+    client: TestClient, viewer_user: User, rom: Rom, path: str
+) -> None:
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     resp = client.get(f"/api/roms/{rom.id}{path}", headers=user_headers(viewer_user))
     assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_hidden_rom_note_write_routes_are_404_masked(client, viewer_user, rom):
+def test_hidden_rom_note_write_routes_are_404_masked(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     # ROMS_USER_WRITE is self-service, so only the entity check can mask these.
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     headers = user_headers(viewer_user)
@@ -633,8 +682,8 @@ def test_hidden_rom_note_write_routes_are_404_masked(client, viewer_user, rom):
 
 
 def test_note_on_hidden_rom_not_reachable_via_visible_rom_path(
-    client, viewer_user, rom, platform
-):
+    client: TestClient, viewer_user: User, rom: Rom, platform: Platform
+) -> None:
     # The path rom only authorizes itself: a note belonging to a hidden rom must
     # not be reachable by pairing its id with a visible rom in the path.
     hidden = make_rom(platform, "hidden_rom")
@@ -656,15 +705,17 @@ def test_note_on_hidden_rom_not_reachable_via_visible_rom_path(
     assert [n.title for n in surviving] == ["secret"]
 
 
-def test_visible_rom_child_route_is_not_masked(client, viewer_user, rom):
+def test_visible_rom_child_route_is_not_masked(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     # Control: the same route reaches its handler when the rom isn't hidden.
     resp = client.get(f"/api/roms/{rom.id}/notes", headers=user_headers(viewer_user))
     assert resp.status_code == status.HTTP_200_OK
 
 
 def test_delete_requires_delete_grant_even_with_write_scope(
-    client, viewer_user, platform
-):
+    client: TestClient, viewer_user: User, platform: Platform
+) -> None:
     # Group can read+write platforms but NOT delete them.
     gid = _make_group(
         "platform-writers",
@@ -684,14 +735,18 @@ def test_delete_requires_delete_grant_even_with_write_scope(
     assert resp.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_admin_can_delete_platform(client, admin_user, platform):
+def test_admin_can_delete_platform(
+    client: TestClient, admin_user: User, platform: Platform
+) -> None:
     resp = client.delete(
         f"/api/platforms/{platform.id}", headers=user_headers(admin_user)
     )
     assert resp.status_code == status.HTTP_200_OK
 
 
-def test_rom_filters_leave_out_hidden_platforms(client, viewer_user, platform, rom):
+def test_rom_filters_leave_out_hidden_platforms(
+    client: TestClient, viewer_user: User, platform: Platform, rom: Rom
+) -> None:
     hidden_platform = make_platform("snes")
     make_rom(hidden_platform, "on a hidden platform")
     hide(PermEntity.PLATFORMS, hidden_platform.id, user_id=viewer_user.id)
@@ -702,7 +757,9 @@ def test_rom_filters_leave_out_hidden_platforms(client, viewer_user, platform, r
     assert response.json()["platforms"] == [platform.id]
 
 
-def test_own_save_on_a_hidden_rom_is_404(client, viewer_user, rom):
+def test_own_save_on_a_hidden_rom_is_404(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     save = make_save(rom, viewer_user, "hidden.sav")
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
@@ -711,7 +768,9 @@ def test_own_save_on_a_hidden_rom_is_404(client, viewer_user, rom):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_own_state_on_a_hidden_rom_is_404(client, viewer_user, rom):
+def test_own_state_on_a_hidden_rom_is_404(
+    client: TestClient, viewer_user: User, rom: Rom
+) -> None:
     state = make_state(rom, viewer_user, "hidden.state")
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
@@ -720,7 +779,9 @@ def test_own_state_on_a_hidden_rom_is_404(client, viewer_user, rom):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_play_sessions_on_hidden_roms_are_left_out(client, viewer_user, platform, rom):
+def test_play_sessions_on_hidden_roms_are_left_out(
+    client: TestClient, viewer_user: User, platform: Platform, rom: Rom
+) -> None:
     hidden = make_rom(platform, "hidden")
     start = datetime.now(timezone.utc) - timedelta(hours=2)
     db_play_session_handler.add_sessions(
@@ -745,8 +806,8 @@ def test_play_sessions_on_hidden_roms_are_left_out(client, viewer_user, platform
 
 @pytest.mark.parametrize("by", ["rom_id", "device_id"])
 def test_filtered_play_sessions_skip_hidden_roms(
-    client, viewer_user, platform, rom, by
-):
+    client: TestClient, viewer_user: User, platform: Platform, rom: Rom, by: str
+) -> None:
     hidden = make_rom(platform, "hidden")
     device = db_device_handler.add_device(
         Device(id="handheld", user_id=viewer_user.id, name="Handheld")
@@ -776,7 +837,9 @@ def test_filtered_play_sessions_skip_hidden_roms(
     assert [s["rom_id"] for s in response.json()] == [rom.id]
 
 
-def test_hidden_play_sessions_do_not_shorten_a_page(client, viewer_user, platform, rom):
+def test_hidden_play_sessions_do_not_shorten_a_page(
+    client: TestClient, viewer_user: User, platform: Platform, rom: Rom
+) -> None:
     hidden = make_rom(platform, "hidden")
     now = datetime.now(timezone.utc)
     # The newest session is on the hidden ROM, so a slice taken first comes back empty.
@@ -802,7 +865,9 @@ def test_hidden_play_sessions_do_not_shorten_a_page(client, viewer_user, platfor
     assert [s["rom_id"] for s in response.json()] == [rom.id]
 
 
-def test_hidden_member_survives_a_removal(client, viewer_user, rom, platform):
+def test_hidden_member_survives_a_removal(
+    client: TestClient, viewer_user: User, rom: Rom, platform: Platform
+) -> None:
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
         Collection(name="Mine", description="", user_id=viewer_user.id),

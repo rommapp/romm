@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from fastapi import status
@@ -71,7 +71,7 @@ def _make_untagged_track(admin_id: int, platform: Platform, file_name: str) -> N
 
 
 @pytest.fixture
-def music_library(admin_user: User):
+def music_library(admin_user: User) -> dict[str, Any]:
     pa = make_platform("genesis")
     pb = make_platform("nes")
     sonic = _make_track(
@@ -118,7 +118,9 @@ def music_library(admin_user: User):
 # ---------- /api/music/tracks ----------
 
 
-def test_tracks_lists_all(client: TestClient, access_token: str, music_library):
+def test_tracks_lists_all(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/tracks", headers=bearer(access_token))
     assert r.status_code == status.HTTP_200_OK
     body = r.json()
@@ -132,14 +134,14 @@ def test_tracks_lists_all(client: TestClient, access_token: str, music_library):
 
 
 def test_tracks_cover_falls_back_to_game(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/tracks?artist=koshiro", headers=bearer(access_token))
     item = r.json()["items"][0]
     assert item["cover_url"].endswith("/cover/big.png")
 
 
-def test_cover_url_for_priority():
+def test_cover_url_for_priority() -> None:
     base = FRONTEND_RESOURCES_PATH
     assert (
         MusicTrackSchema.cover_url_for("track.jpg", "game.png") == f"{base}/track.jpg"
@@ -149,21 +151,26 @@ def test_cover_url_for_priority():
 
 
 def test_tracks_artist_exact_case_insensitive(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/tracks?artist=nakamura", headers=bearer(access_token))
     items = r.json()["items"]
     assert len(items) == 1 and items[0]["artist"] == "Nakamura"
 
 
-def test_tracks_search_substring(client: TestClient, access_token: str, music_library):
+def test_tracks_search_substring(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/tracks?search=hill", headers=bearer(access_token))
     assert [i["title"] for i in r.json()["items"]] == ["Green Hill"]
 
 
 def test_tracks_search_matches_an_untagged_file_by_name(
-    client: TestClient, access_token: str, music_library, admin_user: User
-):
+    client: TestClient,
+    access_token: str,
+    music_library: dict[str, Any],
+    admin_user: User,
+) -> None:
     _make_untagged_track(admin_user.id, music_library["platform_a"], "05 Beach.spc")
 
     r = client.get("/api/music/tracks?search=beach", headers=bearer(access_token))
@@ -175,8 +182,11 @@ def test_tracks_search_matches_an_untagged_file_by_name(
 
 
 def test_tracks_sort_an_untagged_file_by_its_name(
-    client: TestClient, access_token: str, music_library, admin_user: User
-):
+    client: TestClient,
+    access_token: str,
+    music_library: dict[str, Any],
+    admin_user: User,
+) -> None:
     _make_untagged_track(admin_user.id, music_library["platform_a"], "Ice.spc")
 
     r = client.get(
@@ -192,15 +202,17 @@ def test_tracks_sort_an_untagged_file_by_its_name(
 
 
 def test_tracks_search_escapes_like_wildcards(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     wild = client.get("/api/music/tracks?search=hi_l", headers=bearer(access_token))
     assert wild.json()["total"] == 0
     literal = client.get("/api/music/tracks?search=hill", headers=bearer(access_token))
     assert [i["title"] for i in literal.json()["items"]] == ["Green Hill"]
 
 
-def test_tracks_year_and_duration(client: TestClient, access_token: str, music_library):
+def test_tracks_year_and_duration(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     assert (
         client.get("/api/music/tracks?year=1992", headers=bearer(access_token)).json()[
             "total"
@@ -215,7 +227,9 @@ def test_tracks_year_and_duration(client: TestClient, access_token: str, music_l
     assert all(i["duration_seconds"] >= 60 for i in body["items"])
 
 
-def test_tracks_rom_id_filter(client: TestClient, access_token: str, music_library):
+def test_tracks_rom_id_filter(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     rid = music_library["sonic"].id
     body = client.get(
         f"/api/music/tracks?rom_id={rid}", headers=bearer(access_token)
@@ -223,7 +237,9 @@ def test_tracks_rom_id_filter(client: TestClient, access_token: str, music_libra
     assert body["total"] == 1 and body["items"][0]["rom_id"] == rid
 
 
-def test_tracks_platform_filter(client: TestClient, access_token: str, music_library):
+def test_tracks_platform_filter(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     pid = music_library["platform_b"].id
     body = client.get(
         f"/api/music/tracks?platform_ids={pid}", headers=bearer(access_token)
@@ -232,8 +248,8 @@ def test_tracks_platform_filter(client: TestClient, access_token: str, music_lib
 
 
 def test_tracks_order_and_paginate(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     body = client.get(
         "/api/music/tracks?order_by=duration&order_dir=asc&limit=2",
         headers=bearer(access_token),
@@ -251,7 +267,7 @@ def test_tracks_order_and_paginate(
 )
 def test_tracks_page_size_ceiling(
     client: TestClient, access_token: str, limit: int, expected: int
-):
+) -> None:
     response = client.get(
         f"/api/music/tracks?limit={limit}", headers=bearer(access_token)
     )
@@ -263,9 +279,9 @@ def test_tracks_sort_null_keys_last(
     client: TestClient,
     access_token: str,
     admin_user: User,
-    music_library,
+    music_library: dict[str, Any],
     order_dir: str,
-):
+) -> None:
     """An untagged track (NULL duration) trails both sort directions."""
     pa = music_library["platform_a"]
     rom = make_rom(pa, "Untagged")
@@ -300,22 +316,26 @@ def test_tracks_sort_null_keys_last(
 
 
 def test_facet_artists_distinct_and_counts(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     body = client.get("/api/music/artists", headers=bearer(access_token)).json()
     assert body["total"] == 3
     assert {i["value"] for i in body["items"]} == {"Nakamura", "Koshiro", "Kondo"}
     assert all(i["count"] == 1 for i in body["items"])
 
 
-def test_facet_artists_typeahead(client: TestClient, access_token: str, music_library):
+def test_facet_artists_typeahead(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     body = client.get(
         "/api/music/artists?search=ko", headers=bearer(access_token)
     ).json()
     assert {i["value"] for i in body["items"]} == {"Koshiro", "Kondo"}
 
 
-def test_facet_artists_contextual(client: TestClient, access_token: str, music_library):
+def test_facet_artists_contextual(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     pid = music_library["platform_b"].id
     body = client.get(
         f"/api/music/artists?platform_ids={pid}", headers=bearer(access_token)
@@ -323,13 +343,17 @@ def test_facet_artists_contextual(client: TestClient, access_token: str, music_l
     assert [i["value"] for i in body["items"]] == ["Kondo"]
 
 
-def test_facet_years_are_ints(client: TestClient, access_token: str, music_library):
+def test_facet_years_are_ints(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     body = client.get("/api/music/years", headers=bearer(access_token)).json()
     assert {i["value"] for i in body["items"]} == {1991, 1992, 1985}
     assert all(isinstance(i["value"], int) for i in body["items"])
 
 
-def test_facet_years_typeahead(client: TestClient, access_token: str, music_library):
+def test_facet_years_typeahead(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     body = client.get(
         "/api/music/years?search=199", headers=bearer(access_token)
     ).json()
@@ -354,7 +378,7 @@ def test_facet_search_matches_wildcards_literally(
     wildcard: str,
     literal: str,
     expected: set[str | int],
-):
+) -> None:
     wild = client.get(path, params={"search": wildcard}, headers=bearer(access_token))
     assert wild.json()["total"] == 0
     found = client.get(path, params={"search": literal}, headers=bearer(access_token))
@@ -367,14 +391,14 @@ def test_facet_search_matches_wildcards_literally(
 @pytest.mark.parametrize("query", ["limit=0", "limit=1001", "offset=-1"])
 def test_page_params_out_of_bounds_422(
     client: TestClient, access_token: str, path: str, query: str
-):
+) -> None:
     response = client.get(f"{path}?{query}", headers=bearer(access_token))
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_facet_page_applies_limit_and_offset(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     url = "/api/music/artists?order_by=value&order_dir=asc"
     everything = client.get(url, headers=bearer(access_token)).json()
     page = client.get(f"{url}&limit=1&offset=1", headers=bearer(access_token)).json()
@@ -387,7 +411,7 @@ def test_facet_page_applies_limit_and_offset(
 # ---------- visibility (handler level) ----------
 
 
-def test_tracks_excludes_hidden_platform(music_library):
+def test_tracks_excludes_hidden_platform(music_library: dict[str, Any]) -> None:
     pb = music_library["platform_b"].id
     rows, total = db_rom_handler.get_music_tracks(
         visibility=RomVisibilityFilter(hidden_platform_ids=frozenset({pb}))
@@ -396,7 +420,7 @@ def test_tracks_excludes_hidden_platform(music_library):
     assert all(r.platform_id != pb for r in rows)
 
 
-def test_facet_excludes_hidden_platform(music_library):
+def test_facet_excludes_hidden_platform(music_library: dict[str, Any]) -> None:
     pb = music_library["platform_b"].id
     rows, total = db_rom_handler.get_music_facet(
         field="artists",
@@ -417,8 +441,8 @@ def _track_id(client: TestClient, token: str, title: str) -> int:
 
 
 def test_favorites_add_list_remove(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     rf_id = _track_id(client, access_token, "Green Hill")
 
     r = client.post(
@@ -463,8 +487,8 @@ def test_favorites_are_per_user(
     client: TestClient,
     access_token: str,
     editor_access_token: str,
-    music_library,
-):
+    music_library: dict[str, Any],
+) -> None:
     rf_id = _track_id(client, access_token, "Green Hill")
     client.post(
         "/api/music/favorites",
@@ -479,8 +503,8 @@ def test_favorites_are_per_user(
 
 
 def test_favorites_survive_a_rescan(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     """Rescans reconcile rom_files in place, so favorites keep resolving."""
     rf_id = _track_id(client, access_token, "Green Hill")
     client.post(
@@ -512,8 +536,8 @@ def test_favorites_survive_a_rescan(
 
 
 def test_favorites_reject_non_track_and_unknown_ids(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     non_track = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=music_library["sonic"].id,
@@ -544,8 +568,8 @@ def test_favorites_reject_non_track_and_unknown_ids(
 
 
 def test_roms_has_soundtrack_filter(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     with_st = client.get(
         "/api/roms?has_soundtrack=true", headers=bearer(access_token)
     ).json()
@@ -568,14 +592,16 @@ def _set_game_genres(rom_id: int, genres: list[str]) -> None:
 
 
 @pytest.fixture
-def music_library_with_game_genres(music_library):
+def music_library_with_game_genres(music_library: dict[str, Any]) -> dict[str, Any]:
     _set_game_genres(music_library["sonic"].id, ["Platform", "Action"])
     return music_library
 
 
 def test_game_genres_facet_counts_tracks_per_genre(
-    client: TestClient, access_token: str, music_library_with_game_genres
-):
+    client: TestClient,
+    access_token: str,
+    music_library_with_game_genres: dict[str, Any],
+) -> None:
     r = client.get("/api/music/game-genres", headers=bearer(access_token))
     assert r.status_code == status.HTTP_200_OK
     by_value = {i["value"]: i["count"] for i in r.json()["items"]}
@@ -583,8 +609,10 @@ def test_game_genres_facet_counts_tracks_per_genre(
 
 
 def test_game_genres_facet_typeahead(
-    client: TestClient, access_token: str, music_library_with_game_genres
-):
+    client: TestClient,
+    access_token: str,
+    music_library_with_game_genres: dict[str, Any],
+) -> None:
     r = client.get(
         "/api/music/game-genres",
         params={"search": "plat"},
@@ -594,8 +622,10 @@ def test_game_genres_facet_typeahead(
 
 
 def test_tracks_filter_by_game_genre(
-    client: TestClient, access_token: str, music_library_with_game_genres
-):
+    client: TestClient,
+    access_token: str,
+    music_library_with_game_genres: dict[str, Any],
+) -> None:
     r = client.get(
         "/api/music/tracks",
         params={"game_genre": "Platform"},
@@ -607,8 +637,8 @@ def test_tracks_filter_by_game_genre(
 
 
 def test_tracks_filter_by_year_range(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get(
         "/api/music/tracks",
         params={"min_year": 1990, "max_year": 1999},
@@ -620,8 +650,8 @@ def test_tracks_filter_by_year_range(
 
 
 def test_platforms_facet_lists_only_platforms_with_tracks(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/platforms", headers=bearer(access_token))
     assert r.status_code == status.HTTP_200_OK
     items = r.json()["items"]
@@ -631,8 +661,8 @@ def test_platforms_facet_lists_only_platforms_with_tracks(
 
 
 def test_games_facet_is_the_album_list(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/games", headers=bearer(access_token))
     assert r.status_code == status.HTTP_200_OK
     items = r.json()["items"]
@@ -646,8 +676,8 @@ def test_games_facet_is_the_album_list(
 
 
 def test_games_facet_search_matches_game_and_track_fields(
-    client: TestClient, access_token: str, music_library
-):
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     by_game = client.get(
         "/api/music/games", params={"search": "sonic"}, headers=bearer(access_token)
     ).json()
@@ -660,8 +690,11 @@ def test_games_facet_search_matches_game_and_track_fields(
 
 
 def test_games_facet_search_matches_an_untagged_file_by_name(
-    client: TestClient, access_token: str, music_library, admin_user: User
-):
+    client: TestClient,
+    access_token: str,
+    music_library: dict[str, Any],
+    admin_user: User,
+) -> None:
     _make_untagged_track(admin_user.id, music_library["platform_a"], "05 Beach.spc")
 
     r = client.get(
@@ -671,7 +704,7 @@ def test_games_facet_search_matches_an_untagged_file_by_name(
     assert [i["name"] for i in r.json()["items"]] == ["Plok"]
 
 
-def test_games_facet_excludes_hidden_platform(music_library):
+def test_games_facet_excludes_hidden_platform(music_library: dict[str, Any]) -> None:
     pa = music_library["platform_a"].id
     rows, total = db_rom_handler.get_music_game_facet(
         visibility=RomVisibilityFilter(hidden_platform_ids=frozenset({pa}))
@@ -680,7 +713,7 @@ def test_games_facet_excludes_hidden_platform(music_library):
     assert [r.name for r in rows] == ["Mario"]
 
 
-def test_platform_facet_excludes_hidden_platform(music_library):
+def test_platform_facet_excludes_hidden_platform(music_library: dict[str, Any]) -> None:
     pa = music_library["platform_a"].id
     rows, total = db_rom_handler.get_music_platform_facet(
         visibility=RomVisibilityFilter(hidden_platform_ids=frozenset({pa}))
@@ -689,7 +722,9 @@ def test_platform_facet_excludes_hidden_platform(music_library):
     assert [r.slug for r in rows] == ["nes"]
 
 
-def test_stats_reports_totals(client: TestClient, access_token: str, music_library):
+def test_stats_reports_totals(
+    client: TestClient, access_token: str, music_library: dict[str, Any]
+) -> None:
     r = client.get("/api/music/stats", headers=bearer(access_token))
     assert r.status_code == status.HTTP_200_OK
     body = r.json()
@@ -697,7 +732,7 @@ def test_stats_reports_totals(client: TestClient, access_token: str, music_libra
     assert body["total_duration_seconds"] == pytest.approx(230.0)
 
 
-def test_stats_excludes_hidden_platform(music_library):
+def test_stats_excludes_hidden_platform(music_library: dict[str, Any]) -> None:
     pa = music_library["platform_a"].id
     total, duration = db_rom_handler.get_music_stats(
         visibility=RomVisibilityFilter(hidden_platform_ids=frozenset({pa}))

@@ -3,9 +3,11 @@ import os
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from typing import Any, Sequence
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from tests._zipfile_shim import reload_zipfile
@@ -24,49 +26,49 @@ from models.assets import Save
 from models.device import Device, SyncMode
 from models.platform import Platform
 from models.rom import Rom
-from models.sync_session import SyncSessionStatus
+from models.sync_session import SyncSession, SyncSessionStatus
 from models.user import User
 
 
 class TestExtractDeviceAndPlatform:
     @pytest.fixture
-    def temp_dir(self):
+    def temp_dir(self) -> Iterator[str]:
         d = tempfile.mkdtemp()
         yield d
         shutil.rmtree(d, ignore_errors=True)
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSSyncHandler:
         return FSSyncHandler.__new__(FSSyncHandler)
 
     @pytest.fixture(autouse=True)
-    def patch_base_path(self, handler: FSSyncHandler, temp_dir):
+    def patch_base_path(self, handler: FSSyncHandler, temp_dir: str) -> Iterator[None]:
         handler.base_path = Path(temp_dir)
         with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
             yield
 
-    def test_extract_valid_incoming_path(self, temp_dir):
+    def test_extract_valid_incoming_path(self, temp_dir: str) -> None:
         from sync_watcher import _extract_device_and_platform
 
         path = os.path.join(temp_dir, "device-1", "incoming", "gba", "save.sav")
         result = _extract_device_and_platform(path)
         assert result == ("device-1", "gba", "save.sav")
 
-    def test_extract_non_incoming_path_returns_none(self, temp_dir):
+    def test_extract_non_incoming_path_returns_none(self, temp_dir: str) -> None:
         from sync_watcher import _extract_device_and_platform
 
         path = os.path.join(temp_dir, "device-1", "outgoing", "gba", "save.sav")
         result = _extract_device_and_platform(path)
         assert result is None
 
-    def test_extract_too_few_parts_returns_none(self, temp_dir):
+    def test_extract_too_few_parts_returns_none(self, temp_dir: str) -> None:
         from sync_watcher import _extract_device_and_platform
 
         path = os.path.join(temp_dir, "device-1", "incoming")
         result = _extract_device_and_platform(path)
         assert result is None
 
-    def test_extract_deeply_nested_returns_leaf_filename(self, temp_dir):
+    def test_extract_deeply_nested_returns_leaf_filename(self, temp_dir: str) -> None:
         from sync_watcher import _extract_device_and_platform
 
         path = os.path.join(
@@ -75,7 +77,7 @@ class TestExtractDeviceAndPlatform:
         result = _extract_device_and_platform(path)
         assert result == ("device-1", "gba", "save.sav")
 
-    def test_extract_path_outside_base_returns_none(self):
+    def test_extract_path_outside_base_returns_none(self) -> None:
         from sync_watcher import _extract_device_and_platform
 
         result = _extract_device_and_platform("/totally/different/path")
@@ -84,22 +86,22 @@ class TestExtractDeviceAndPlatform:
 
 class TestEnsureConflictsDir:
     @pytest.fixture
-    def temp_dir(self):
+    def temp_dir(self) -> Iterator[str]:
         d = tempfile.mkdtemp()
         yield d
         shutil.rmtree(d, ignore_errors=True)
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> FSSyncHandler:
         return FSSyncHandler.__new__(FSSyncHandler)
 
     @pytest.fixture(autouse=True)
-    def patch_base_path(self, handler: FSSyncHandler, temp_dir):
+    def patch_base_path(self, handler: FSSyncHandler, temp_dir: str) -> Iterator[None]:
         handler.base_path = Path(temp_dir)
         with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
             yield
 
-    def test_creates_directory_and_returns_path(self, temp_dir):
+    def test_creates_directory_and_returns_path(self, temp_dir: str) -> None:
         from sync_watcher import _ensure_conflicts_dir
 
         result = _ensure_conflicts_dir("device-1", "gba")
@@ -107,7 +109,7 @@ class TestEnsureConflictsDir:
         assert result == expected
         assert os.path.isdir(expected)
 
-    def test_idempotent_no_error_on_second_call(self, temp_dir):
+    def test_idempotent_no_error_on_second_call(self, temp_dir: str) -> None:
         from sync_watcher import _ensure_conflicts_dir
 
         _ensure_conflicts_dir("device-1", "gba")
@@ -118,13 +120,13 @@ class TestEnsureConflictsDir:
 
 
 class TestProcessSyncChanges:
-    def test_empty_changes_returns_immediately(self):
+    def test_empty_changes_returns_immediately(self) -> None:
         with patch("sync_watcher.ENABLE_SYNC_FOLDER_WATCHER", True):
             from sync_watcher import process_sync_changes
 
             process_sync_changes([])
 
-    def test_disabled_watcher_returns_immediately(self):
+    def test_disabled_watcher_returns_immediately(self) -> None:
         with patch("sync_watcher.ENABLE_SYNC_FOLDER_WATCHER", False):
             from sync_watcher import process_sync_changes
 
@@ -138,13 +140,13 @@ class TestProcessIncomingFileFilenameOnlyMatching:
     """
 
     @pytest.fixture
-    def temp_dir(self):
+    def temp_dir(self) -> Iterator[str]:
         d = tempfile.mkdtemp()
         yield d
         shutil.rmtree(d, ignore_errors=True)
 
     @pytest.fixture(autouse=True)
-    def patch_fs_sync_handler(self, temp_dir):
+    def patch_fs_sync_handler(self, temp_dir: str) -> Iterator[FSSyncHandler]:
         handler = FSSyncHandler.__new__(FSSyncHandler)
         handler.base_path = Path(temp_dir)
         with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
@@ -162,7 +164,7 @@ class TestProcessIncomingFileFilenameOnlyMatching:
         )
 
     @pytest.fixture
-    def incoming_file(self, temp_dir, device: Device, platform: Platform):
+    def incoming_file(self, temp_dir: str, device: Device, platform: Platform) -> str:
         """Create a real incoming file the watcher will hash and stat."""
         incoming_dir = Path(temp_dir) / device.id / "incoming" / platform.fs_slug
         incoming_dir.mkdir(parents=True, exist_ok=True)
@@ -177,7 +179,7 @@ class TestProcessIncomingFileFilenameOnlyMatching:
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         """Only an archival (null-slot) save exists with the colliding name.
         A device push of a file with that name must NOT overwrite the archival
         row's bytes, hash, or size — there is no slotted save to match.
@@ -226,7 +228,7 @@ class TestProcessIncomingFileFilenameOnlyMatching:
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         """When both an archival and a slotted save share the filename, the
         watcher must pick the slotted save (the device-uploaded shape). The
         bug picks the first row returned, which can be the archival.
@@ -291,7 +293,7 @@ class TestProcessIncomingFileFilenameOnlyMatching:
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         make_save(
@@ -325,13 +327,13 @@ class TestProcessIncomingFileBaseline:
     """The watcher must record the boundary it proves and consult it next time."""
 
     @pytest.fixture
-    def temp_dir(self):
+    def temp_dir(self) -> Iterator[str]:
         d = tempfile.mkdtemp()
         yield d
         shutil.rmtree(d, ignore_errors=True)
 
     @pytest.fixture(autouse=True)
-    def patch_fs_sync_handler(self, temp_dir):
+    def patch_fs_sync_handler(self, temp_dir: str) -> Iterator[FSSyncHandler]:
         handler = FSSyncHandler.__new__(FSSyncHandler)
         handler.base_path = Path(temp_dir)
         with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
@@ -354,8 +356,8 @@ class TestProcessIncomingFileBaseline:
 
     @pytest.fixture
     def incoming_file(
-        self, temp_dir, device: Device, platform: Platform, incoming_bytes
-    ):
+        self, temp_dir: str, device: Device, platform: Platform, incoming_bytes: bytes
+    ) -> str:
         incoming_dir = Path(temp_dir) / device.id / "incoming" / platform.fs_slug
         incoming_dir.mkdir(parents=True, exist_ok=True)
         path = incoming_dir / "baseline.sav"
@@ -389,7 +391,7 @@ class TestProcessIncomingFileBaseline:
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         save = self._save(admin_user, rom, platform, "server_old")
@@ -423,7 +425,7 @@ class TestProcessIncomingFileBaseline:
         platform: Platform,
         incoming_file: str,
         incoming_bytes: bytes,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         save = self._save(admin_user, rom, platform, "server_old")
@@ -451,13 +453,13 @@ class TestProcessIncomingFileBaseline:
 
     def test_download_records_only_the_server_half(
         self,
-        temp_dir,
+        temp_dir: str,
         device: Device,
         admin_user: User,
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         save = self._save(admin_user, rom, platform, "server_new")
@@ -490,7 +492,7 @@ class TestProcessIncomingFileBaseline:
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         save = self._save(admin_user, rom, platform, "server_old")
@@ -520,14 +522,14 @@ class TestProcessIncomingFileBaseline:
 
     def test_an_unchanged_device_file_downloads_instead_of_conflicting(
         self,
-        temp_dir,
+        temp_dir: str,
         device: Device,
         admin_user: User,
         rom: Rom,
         platform: Platform,
         incoming_file: str,
         incoming_bytes: bytes,
-    ):
+    ) -> None:
         """A rewritten-but-identical device file must not be read as a change."""
         from sync_watcher import _process_incoming_file
 
@@ -576,13 +578,13 @@ class TestProcessIncomingFileBaseline:
 
     def test_a_repacked_zip_with_the_same_entries_is_already_in_sync(
         self,
-        temp_dir,
+        temp_dir: str,
         device: Device,
         admin_user: User,
         rom: Rom,
         platform: Platform,
         incoming_file: str,
-    ):
+    ) -> None:
         """Device and server zips differing only in packing must match by content."""
         from sync_watcher import _process_incoming_file
 
@@ -628,7 +630,7 @@ class TestProcessIncomingFileBaseline:
 
 
 @pytest.fixture
-def sync_root(tmp_path: Path):
+def sync_root(tmp_path: Path) -> Iterator[Path]:
     handler = FSSyncHandler.__new__(FSSyncHandler)
     handler.base_path = tmp_path
     with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
@@ -643,7 +645,7 @@ def _incoming(root: Path, device_id: str, platform_slug: str, name: str) -> str:
 
 
 class TestProcessSyncChangesGrouping:
-    def test_groups_incoming_files_by_device(self, sync_root: Path):
+    def test_groups_incoming_files_by_device(self, sync_root: Path) -> None:
         from sync_watcher import process_sync_changes
 
         deck_a = _incoming(sync_root, "deck", "gba", "a.srm")
@@ -673,7 +675,9 @@ class TestProcessSyncChangesGrouping:
             "handheld": [("gba", "c.srm", handheld)],
         }
 
-    def test_changes_outside_any_incoming_folder_do_nothing(self, sync_root: Path):
+    def test_changes_outside_any_incoming_folder_do_nothing(
+        self, sync_root: Path
+    ) -> None:
         from sync_watcher import process_sync_changes
 
         stray = sync_root / "deck" / "notes.txt"
@@ -693,7 +697,7 @@ class TestProcessDeviceIncoming:
     FILES = [("gba", "a.srm", "/sync/deck/incoming/gba/a.srm")]
 
     @pytest.fixture
-    def emitted(self):
+    def emitted(self) -> Iterator[dict[str, Any]]:
         with (
             patch("endpoints.sockets.sync.emit_sync_started") as started,
             patch("endpoints.sockets.sync.emit_sync_completed") as completed,
@@ -702,7 +706,7 @@ class TestProcessDeviceIncoming:
             yield {"started": started, "completed": completed, "error": error}
 
     @pytest.fixture
-    def process_file(self):
+    def process_file(self) -> Iterator[MagicMock | AsyncMock]:
         with patch("sync_watcher._process_incoming_file") as process:
             yield process
 
@@ -722,14 +726,17 @@ class TestProcessDeviceIncoming:
         )
 
     @staticmethod
-    def _sessions(device: Device):
+    def _sessions(device: Device) -> Sequence[SyncSession]:
         return db_sync_session_handler.get_sessions(
             user_id=device.user_id, device_id=device.id
         )
 
     def test_processes_each_file_in_one_session(
-        self, admin_user: User, emitted, process_file
-    ):
+        self,
+        admin_user: User,
+        emitted: dict[str, Any],
+        process_file: MagicMock | AsyncMock,
+    ) -> None:
         from sync_watcher import _process_device_incoming
 
         device = self._device(admin_user)
@@ -749,8 +756,11 @@ class TestProcessDeviceIncoming:
         emitted["error"].assert_not_called()
 
     def test_a_failing_file_is_counted_and_reported(
-        self, admin_user: User, emitted, process_file
-    ):
+        self,
+        admin_user: User,
+        emitted: dict[str, Any],
+        process_file: MagicMock | AsyncMock,
+    ) -> None:
         from sync_watcher import _process_device_incoming
 
         device = self._device(admin_user)
@@ -779,11 +789,11 @@ class TestProcessDeviceIncoming:
     def test_a_device_not_syncing_by_file_transfer_is_ignored(
         self,
         admin_user: User,
-        emitted,
-        process_file,
+        emitted: dict[str, Any],
+        process_file: MagicMock | AsyncMock,
         sync_mode: SyncMode,
         sync_enabled: bool,
-    ):
+    ) -> None:
         from sync_watcher import _process_device_incoming
 
         device = self._device(admin_user, sync_mode, sync_enabled)
@@ -793,7 +803,9 @@ class TestProcessDeviceIncoming:
         process_file.assert_not_called()
         assert self._sessions(device) == []
 
-    def test_an_unknown_device_is_ignored(self, emitted, process_file):
+    def test_an_unknown_device_is_ignored(
+        self, emitted: dict[str, Any], process_file: MagicMock | AsyncMock
+    ) -> None:
         from sync_watcher import _process_device_incoming
 
         _process_device_incoming("no-such-device", self.FILES)
@@ -821,7 +833,7 @@ class TestProcessIncomingFileOutcomes:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         incoming = _incoming(sync_root, device.id, platform.fs_slug, "clash.sav")
@@ -864,7 +876,7 @@ class TestProcessIncomingFileOutcomes:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         incoming = _incoming(sync_root, device.id, platform.fs_slug, "held.sav")
@@ -907,7 +919,7 @@ class TestProcessIncomingFileOutcomes:
 
     def test_an_unknown_platform_leaves_the_file_alone(
         self, sync_root: Path, device: Device
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         incoming = _incoming(sync_root, device.id, "not-a-platform", "a.sav")
@@ -926,7 +938,7 @@ class TestProcessIncomingFileOutcomes:
 
     def test_a_file_without_a_matching_save_is_left_alone(
         self, sync_root: Path, device: Device, platform: Platform
-    ):
+    ) -> None:
         from sync_watcher import _process_incoming_file
 
         incoming = _incoming(sync_root, device.id, platform.fs_slug, "new.sav")

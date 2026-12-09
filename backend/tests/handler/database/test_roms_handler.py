@@ -53,13 +53,13 @@ from utils.database import ROMS_FS_NAME_NO_EXT_LOWER_INDEX
 
 
 class TestUpdateRomDerivedColumns:
-    def test_update_name_resyncs_name_sort_key(self, rom: Rom):
+    def test_update_name_resyncs_name_sort_key(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"name": "The New Name 2"})
 
         assert updated.name == "The New Name 2"
         assert updated.name_sort_key == "new name 000000000002"
 
-    def test_update_fs_name_resyncs_all_parts(self, rom: Rom):
+    def test_update_fs_name_resyncs_all_parts(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"fs_name": "Sonic (Europe).md"})
 
         assert updated.fs_name == "Sonic (Europe).md"
@@ -68,7 +68,7 @@ class TestUpdateRomDerivedColumns:
         # The extension is resynced too; the rename endpoint used to omit it.
         assert updated.fs_extension == "md"
 
-    def test_update_either_path_half_resyncs_the_digest(self, rom: Rom):
+    def test_update_either_path_half_resyncs_the_digest(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"fs_name": "Sonic (Europe).md"})
         assert updated.full_path_hash == compute_full_path_hash(
             rom.fs_path, "Sonic (Europe).md"
@@ -80,7 +80,7 @@ class TestUpdateRomDerivedColumns:
             "test/roms/Hacks", "Sonic (Europe).md"
         )
 
-    def test_update_unrelated_field_leaves_derived_columns(self, rom: Rom):
+    def test_update_unrelated_field_leaves_derived_columns(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"summary": "just a summary"})
 
         assert updated.summary == "just a summary"
@@ -88,12 +88,12 @@ class TestUpdateRomDerivedColumns:
         assert updated.fs_extension == "zip"
         assert updated.name_sort_key == "test_rom"
 
-    def test_explicit_name_sort_key_marks_custom(self, rom: Rom):
+    def test_explicit_name_sort_key_marks_custom(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"name_sort_key": "zelda"})
 
         assert updated.name_sort_key == "zelda"
 
-    def test_update_name_keeps_custom_sort_key(self, rom: Rom):
+    def test_update_name_keeps_custom_sort_key(self, rom: Rom) -> None:
         db_rom_handler.update_rom(rom.id, {"name_sort_key": "pinned"})
         updated = db_rom_handler.update_rom(rom.id, {"name": "The New Name 2"})
 
@@ -101,7 +101,7 @@ class TestUpdateRomDerivedColumns:
         assert updated.name == "The New Name 2"
         assert updated.name_sort_key == "pinned"
 
-    def test_renaming_rederives_a_stale_key_that_is_not_custom(self, rom: Rom):
+    def test_renaming_rederives_a_stale_key_that_is_not_custom(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id, {"name_sort_key": "hard arcade", "name_sort_key_custom": False}
         )
@@ -110,12 +110,12 @@ class TestUpdateRomDerivedColumns:
 
         assert updated.name_sort_key == "die hard trilogy"
 
-    def test_an_explicit_key_is_custom(self, rom: Rom):
+    def test_an_explicit_key_is_custom(self, rom: Rom) -> None:
         updated = db_rom_handler.update_rom(rom.id, {"name_sort_key": "zelda"})
 
         assert updated.name_sort_key_custom
 
-    def test_update_metadata_resyncs_min_age(self, rom: Rom):
+    def test_update_metadata_resyncs_min_age(self, rom: Rom) -> None:
         rated = db_rom_handler.update_rom(
             rom.id,
             {"ss_metadata": {"age_ratings": [{"category": "PEGI", "rating": "16"}]}},
@@ -128,7 +128,9 @@ class TestUpdateRomDerivedColumns:
         )
         assert overridden.min_age == 10
 
-    def test_min_age_is_set_on_insert_and_on_orm_update(self, platform: Platform):
+    def test_min_age_is_set_on_insert_and_on_orm_update(
+        self, platform: Platform
+    ) -> None:
         rom = make_rom(
             platform,
             "Rated",
@@ -164,7 +166,7 @@ class TestAddRomMergesScannedTags:
             tags=["Proto"],
         )
 
-    def test_tag_columns_are_persisted(self, rom: Rom):
+    def test_tag_columns_are_persisted(self, rom: Rom) -> None:
         db_rom_handler.update_rom(
             rom.id,
             {
@@ -186,7 +188,7 @@ class TestAddRomMergesScannedTags:
         assert stored.revision == "A"
         assert stored.version == "1.1"
 
-    def test_columns_the_scan_omits_are_left_alone(self, rom: Rom):
+    def test_columns_the_scan_omits_are_left_alone(self, rom: Rom) -> None:
         db_rom_handler.update_rom(rom.id, {"summary": "kept", "slug": "kept-slug"})
 
         db_rom_handler.add_rom(self._scanned(rom))  # noqa: TID251
@@ -203,13 +205,13 @@ class TestUniquePlatformFullPath:
     stops racing scans (e.g. after the patcher uploads a patched ROM) from
     creating duplicate library entries."""
 
-    def test_duplicate_platform_full_path_rejected(self, platform: Platform):
+    def test_duplicate_platform_full_path_rejected(self, platform: Platform) -> None:
         make_rom(platform, "Patched Game", fs_extension="gba")
 
         with pytest.raises(IntegrityError):
             make_rom(platform, "Patched Game", fs_extension="gba")
 
-    def test_same_fs_name_in_another_folder_allowed(self, platform: Platform):
+    def test_same_fs_name_in_another_folder_allowed(self, platform: Platform) -> None:
         """What a custom library structure makes ordinary, and what the old
         (platform_id, fs_name) index forbade."""
         root = make_rom(platform, "Patched Game", fs_extension="gba")
@@ -222,7 +224,9 @@ class TestUniquePlatformFullPath:
 
         assert nested.id != root.id
 
-    def test_moving_a_rom_onto_an_occupied_path_is_rejected(self, platform: Platform):
+    def test_moving_a_rom_onto_an_occupied_path_is_rejected(
+        self, platform: Platform
+    ) -> None:
         """`update_rom` bypasses the ORM, so it has to resync the digest the
         unique index reads or the collision goes unnoticed."""
         make_rom(platform, "Patched Game", fs_extension="gba")
@@ -239,7 +243,7 @@ class TestUniquePlatformFullPath:
                 {"fs_path": f"{platform.slug}/roms", "fs_name": "Patched Game.gba"},
             )
 
-    def test_same_fs_name_other_platform_allowed(self, platform: Platform):
+    def test_same_fs_name_other_platform_allowed(self, platform: Platform) -> None:
         other = make_platform("other_slug", name="other")
 
         first = make_rom(platform, "Patched Game", fs_extension="gba")
@@ -249,7 +253,9 @@ class TestUniquePlatformFullPath:
 
 
 class TestGetRomsByFileNamePrefixes:
-    def test_matches_a_prefix_in_another_case(self, rom: Rom, rom_file: RomFile):
+    def test_matches_a_prefix_in_another_case(
+        self, rom: Rom, rom_file: RomFile
+    ) -> None:
         assert [
             (file_name, owner.id)
             for file_name, owner in db_rom_handler.get_roms_by_file_name_prefixes(
@@ -257,19 +263,19 @@ class TestGetRomsByFileNamePrefixes:
             )
         ] == [("test_rom.zip", rom.id)]
 
-    def test_treats_like_wildcards_literally(self, rom: Rom, rom_file: RomFile):
+    def test_treats_like_wildcards_literally(self, rom: Rom, rom_file: RomFile) -> None:
         assert (
             db_rom_handler.get_roms_by_file_name_prefixes(["test%", "test_rom_"]) == []
         )
 
 
 class TestGetRomsByFsNamesNoExt:
-    def test_matches_a_name_in_another_case(self, rom: Rom):
+    def test_matches_a_name_in_another_case(self, rom: Rom) -> None:
         assert [
             r.id for r in db_rom_handler.get_roms_by_fs_names_no_ext(["TEST_ROM"])
         ] == [rom.id]
 
-    def test_lowercased_index_exists_only_on_postgresql(self):
+    def test_lowercased_index_exists_only_on_postgresql(self) -> None:
         """The drift check exempts it, so nothing else would notice it missing."""
         with sync_engine.connect() as connection:
             names = {i["name"] for i in sa_inspect(connection).get_indexes("roms")}
@@ -302,30 +308,30 @@ class TestHasSavesStatesFilter:
             is_public=is_public,
         )
 
-    def _rom_ids(self, **kwargs) -> set[int]:
+    def _rom_ids(self, **kwargs: Any) -> set[int]:
         return {r.id for r in db_rom_handler.get_roms_scalar(**kwargs)}
 
     # ---- saves ----
 
-    def test_own_save_matches(self, rom: Rom, admin_user: User):
+    def test_own_save_matches(self, rom: Rom, admin_user: User) -> None:
         self._add_save(rom, admin_user, is_public=False)
         assert rom.id in self._rom_ids(user_id=admin_user.id, has_saves=True)
 
     def test_other_users_private_save_does_not_match(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         self._add_save(rom, editor_user, is_public=False)
         assert rom.id not in self._rom_ids(user_id=admin_user.id, has_saves=True)
 
     def test_other_users_public_save_matches(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         self._add_save(rom, editor_user, is_public=True)
         assert rom.id in self._rom_ids(user_id=admin_user.id, has_saves=True)
 
     def test_has_saves_false_excludes_public(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         self._add_save(rom, editor_user, is_public=True)
         assert rom.id not in self._rom_ids(user_id=admin_user.id, has_saves=False)
 
@@ -333,13 +339,13 @@ class TestHasSavesStatesFilter:
 
     def test_other_users_public_state_matches(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         self._add_state(rom, editor_user, is_public=True)
         assert rom.id in self._rom_ids(user_id=admin_user.id, has_states=True)
 
     def test_other_users_private_state_does_not_match(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         self._add_state(rom, editor_user, is_public=False)
         assert rom.id not in self._rom_ids(user_id=admin_user.id, has_states=True)
 
@@ -386,7 +392,7 @@ class TestHasSoundtrackFilter:
 
     def test_has_soundtrack_true_matches_only_roms_with_tracks(
         self, rom: Rom, platform: Platform
-    ):
+    ) -> None:
         other = make_rom(platform, "No Music", fs_extension="gba")
         self._with_soundtrack(rom)
 
@@ -397,7 +403,7 @@ class TestHasSoundtrackFilter:
 
     def test_has_soundtrack_false_excludes_roms_with_tracks(
         self, rom: Rom, platform: Platform
-    ):
+    ) -> None:
         other = make_rom(platform, "No Music", fs_extension="gba")
         self._with_soundtrack(rom)
 
@@ -539,13 +545,13 @@ class TestSyncRomFiles:
     keyed on a file id (track metadata, persisted soundtrack covers) stays
     valid instead of being orphaned by a purge-and-reinsert."""
 
-    def test_unchanged_file_keeps_its_id(self, rom: Rom):
+    def test_unchanged_file_keeps_its_id(self, rom: Rom) -> None:
         first = _sync(rom, [_scanned_file(rom, "a.bin")])
         second = _sync(rom, [_scanned_file(rom, "a.bin")])
 
         assert [f.id for f in second] == [f.id for f in first]
 
-    def test_changed_metadata_updates_in_place(self, rom: Rom):
+    def test_changed_metadata_updates_in_place(self, rom: Rom) -> None:
         (first,) = _sync(rom, [_scanned_file(rom, "a.bin")])
         (second,) = _sync(rom, [_scanned_file(rom, "a.bin", size=200, sha1="new-sha1")])
 
@@ -588,7 +594,7 @@ class TestSyncRomFiles:
         mtime: float,
         sigil_title_id: str | None,
         keep_metadata: bool,
-    ):
+    ) -> None:
         metadata = {"title_id": "0100ABCD12340000", "title_version": 65536}
         (first,) = _sync(rom, [_scanned_file(rom, "a.bin")])
         scanned = _scanned_file(rom, "a.bin", size=200)
@@ -639,7 +645,7 @@ class TestSyncRomFiles:
         stored_mtime: float,
         scanned_mtime: float,
         matching_hashes: bool,
-    ):
+    ) -> None:
         metadata = {"title_id": "SCUS-94163", "title_version": 1}
         scanned = _scanned_file(
             rom, "game.chd", sha1="sha1" if matching_hashes else None
@@ -678,7 +684,7 @@ class TestSyncRomFiles:
         inspected: bool,
         sigil_read: tuple[str, int] | None,
         expected: tuple[str | None, int | None],
-    ):
+    ) -> None:
         scanned = _scanned_file(rom, "game.iso", size=200, sha1=None)
         scanned.last_modified = 1000.0
         scanned.raw_serial, scanned.sigil_features = "SLUS_200.01", 1
@@ -701,7 +707,7 @@ class TestSyncRomFiles:
     )
     def test_the_n64_and_playlist_reads_track_content(
         self, rom: Rom, size: int, kept: bool
-    ):
+    ) -> None:
         read = {
             "n64_header": "1080 SNOWBOARDING",
             "n64_md5": "FA27089C425DBAB99F19245C5C997613",
@@ -724,7 +730,9 @@ class TestSyncRomFiles:
             read if kept else dict.fromkeys(read)
         )
 
-    def test_new_hashes_clear_unread_title_ids_despite_a_kept_mtime(self, rom: Rom):
+    def test_new_hashes_clear_unread_title_ids_despite_a_kept_mtime(
+        self, rom: Rom
+    ) -> None:
         scanned = _scanned_file(rom, "game.chd")
         scanned.last_modified = 1000.0
         scanned.title_id = "SCUS-94163"
@@ -738,7 +746,7 @@ class TestSyncRomFiles:
         assert stored is not None
         assert stored.title_id is None
 
-    def test_retagged_track_meta_is_updated_in_place(self, rom: Rom):
+    def test_retagged_track_meta_is_updated_in_place(self, rom: Rom) -> None:
         def scanned(title: str, year: int) -> RomFile:
             return _scanned_file(
                 rom,
@@ -756,7 +764,7 @@ class TestSyncRomFiles:
         assert reloaded.track_meta.title == "Green Hill Zone"
         assert reloaded.track_meta.year == 1992
 
-    def test_unset_columns_do_not_overwrite_not_null_values(self, rom: Rom):
+    def test_unset_columns_do_not_overwrite_not_null_values(self, rom: Rom) -> None:
         """A scanned row leaves unset columns as None, and the model defaults
         only apply on insert. The update path has to skip them rather than
         write NULL into a NOT NULL column."""
@@ -769,14 +777,14 @@ class TestSyncRomFiles:
 
         assert updated.file_size_bytes == 200
 
-    def test_renamed_file_is_matched_by_content(self, rom: Rom):
+    def test_renamed_file_is_matched_by_content(self, rom: Rom) -> None:
         (first,) = _sync(rom, [_scanned_file(rom, "a.bin")])
         (second,) = _sync(rom, [_scanned_file(rom, "b.bin")])
 
         assert second.id == first.id
         assert second.file_name == "b.bin"
 
-    def test_renamed_reused_row_keeps_its_id(self, rom: Rom):
+    def test_renamed_reused_row_keeps_its_id(self, rom: Rom) -> None:
         (first,) = _sync(rom, [_scanned_file(rom, "old.nsp")])
         first.file_name = "new.nsp"
 
@@ -787,7 +795,7 @@ class TestSyncRomFiles:
         assert synced.files[0].id == first.id
         assert stored.file_name == "new.nsp"
 
-    def test_moved_file_is_matched_by_content(self, rom: Rom):
+    def test_moved_file_is_matched_by_content(self, rom: Rom) -> None:
         (first,) = _sync(rom, [_scanned_file(rom, "a.bin")])
         (second,) = _sync(
             rom, [_scanned_file(rom, "a.bin", file_path=f"{rom.fs_path}/disc1")]
@@ -796,21 +804,21 @@ class TestSyncRomFiles:
         assert second.id == first.id
         assert second.file_path == f"{rom.fs_path}/disc1"
 
-    def test_partial_hashes_do_not_match_by_content(self, rom: Rom):
+    def test_partial_hashes_do_not_match_by_content(self, rom: Rom) -> None:
         (first,) = _sync(rom, [_scanned_file(rom, "a.bin", sha1=None)])
         (second,) = _sync(rom, [_scanned_file(rom, "b.bin", sha1=None)])
 
         # Without all three hashes the rename can't be proven, so a new row wins.
         assert second.id != first.id
 
-    def test_identical_copies_are_not_paired_arbitrarily(self, rom: Rom):
+    def test_identical_copies_are_not_paired_arbitrarily(self, rom: Rom) -> None:
         _sync(rom, [_scanned_file(rom, "a.bin"), _scanned_file(rom, "b.bin")])
         renamed = _sync(rom, [_scanned_file(rom, "c.bin"), _scanned_file(rom, "d.bin")])
 
         assert {f.file_name for f in renamed} == {"c.bin", "d.bin"}
         assert len(db_rom_handler.rom_files_for_rom_id(rom.id)) == 2
 
-    def test_new_file_is_inserted_and_vanished_file_deleted(self, rom: Rom):
+    def test_new_file_is_inserted_and_vanished_file_deleted(self, rom: Rom) -> None:
         _sync(
             rom,
             [
@@ -831,7 +839,7 @@ class TestSyncRomFiles:
             "c.bin",
         }
 
-    def test_track_meta_survives_a_rescan(self, rom: Rom):
+    def test_track_meta_survives_a_rescan(self, rom: Rom) -> None:
         def scanned() -> RomFile:
             return _scanned_file(
                 rom,
@@ -859,7 +867,7 @@ class TestSyncRomFiles:
         # The scanner never reports the cover path, so the persisted one stands.
         assert reloaded.track_meta.cover_path == "covers/track01.png"
 
-    def test_track_meta_dropped_when_file_no_longer_has_tags(self, rom: Rom):
+    def test_track_meta_dropped_when_file_no_longer_has_tags(self, rom: Rom) -> None:
         (first,) = _sync(
             rom,
             [
@@ -886,7 +894,7 @@ class TestSyncRomFiles:
         assert reloaded is not None
         assert reloaded.track_meta is None
 
-    def test_vanished_soundtrack_reports_its_orphaned_cover(self, rom: Rom):
+    def test_vanished_soundtrack_reports_its_orphaned_cover(self, rom: Rom) -> None:
         (first,) = _sync(
             rom,
             [
@@ -916,14 +924,14 @@ class TestScanFileLoaders:
 
     def test_get_roms_by_fs_name_leaves_files_unloaded(
         self, multi_file_rom: Rom, platform: Platform
-    ):
+    ) -> None:
         rom = db_rom_handler.get_roms_by_fs_name(
             platform_id=platform.id, fs_names={multi_file_rom.fs_name}
         )[multi_file_rom.full_path]
 
         assert "files" in sa_inspect(rom).unloaded
 
-    def test_rom_files_for_rom_id_loads_track_meta(self, multi_file_rom: Rom):
+    def test_rom_files_for_rom_id_loads_track_meta(self, multi_file_rom: Rom) -> None:
         files = db_rom_handler.rom_files_for_rom_id(multi_file_rom.id)
 
         assert len(files) == 2
@@ -931,7 +939,7 @@ class TestScanFileLoaders:
 
     def test_rom_files_for_rom_id_reads_every_page(
         self, multi_file_rom: Rom, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr("handler.database.roms_handler._ROM_FILES_PAGE_SIZE", 1)
 
         files = db_rom_handler.rom_files_for_rom_id(multi_file_rom.id)
@@ -941,7 +949,7 @@ class TestScanFileLoaders:
 
 
 class TestSyncRomFilesWithReusedRows:
-    def test_rows_handed_back_are_a_noop(self, rom: Rom):
+    def test_rows_handed_back_are_a_noop(self, rom: Rom) -> None:
         first = _sync(rom, [_scanned_file(rom, "a.bin")])
 
         second = db_rom_handler.sync_rom_files(rom.id, first).files
@@ -977,14 +985,14 @@ class TestRomFileSizeTotal:
         assert stored is not None
         return stored.fs_size_bytes
 
-    def test_add_counts_every_category(self, rom: Rom):
+    def test_add_counts_every_category(self, rom: Rom) -> None:
         _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
         _add_rom_file(rom, "manual.pdf", 200, RomFileCategory.MANUAL)
         _add_rom_file(rom, "guide.txt", 30, RomFileCategory.WALKTHROUGH)
 
         assert self._size(rom) == 1230
 
-    def test_delete_subtracts_the_file(self, rom: Rom):
+    def test_delete_subtracts_the_file(self, rom: Rom) -> None:
         _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
         manual = _add_rom_file(rom, "manual.pdf", 200, RomFileCategory.MANUAL)
 
@@ -992,21 +1000,21 @@ class TestRomFileSizeTotal:
 
         assert self._size(rom) == 1000
 
-    def test_deleting_the_last_file_leaves_zero(self, rom: Rom):
+    def test_deleting_the_last_file_leaves_zero(self, rom: Rom) -> None:
         game = _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
 
         db_rom_handler.delete_rom_file(game.id)
 
         assert self._size(rom) == 0
 
-    def test_resized_file_updates_the_total(self, rom: Rom):
+    def test_resized_file_updates_the_total(self, rom: Rom) -> None:
         game = _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
 
         db_rom_handler.update_rom_file(game.id, {"file_size_bytes": 4000})
 
         assert self._size(rom) == 4000
 
-    def test_other_roms_keep_their_total(self, rom: Rom, second_rom: Rom):
+    def test_other_roms_keep_their_total(self, rom: Rom, second_rom: Rom) -> None:
         _add_rom_file(second_rom, "other.bin", 500, RomFileCategory.GAME)
         game = _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
 
@@ -1014,14 +1022,14 @@ class TestRomFileSizeTotal:
 
         assert self._size(second_rom) == 500
 
-    def test_deleting_an_unknown_file_is_a_no_op(self, rom: Rom):
+    def test_deleting_an_unknown_file_is_a_no_op(self, rom: Rom) -> None:
         _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
 
         db_rom_handler.delete_rom_file(999_999)
 
         assert self._size(rom) == 1000
 
-    def test_moving_a_file_updates_both_roms(self, rom: Rom, second_rom: Rom):
+    def test_moving_a_file_updates_both_roms(self, rom: Rom, second_rom: Rom) -> None:
         _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
         manual = _add_rom_file(rom, "manual.pdf", 200, RomFileCategory.MANUAL)
 
@@ -1032,7 +1040,7 @@ class TestRomFileSizeTotal:
 
     def test_merging_a_file_under_another_rom_updates_both(
         self, rom: Rom, second_rom: Rom
-    ):
+    ) -> None:
         _add_rom_file(rom, "game.bin", 1000, RomFileCategory.GAME)
         manual = _add_rom_file(rom, "manual.pdf", 200, RomFileCategory.MANUAL)
 
@@ -1055,14 +1063,14 @@ class TestRomFileSizeSidecarInvalidation:
     """The size-sorted rom-id and char indexes are cached under the filter
     values version, so a size recompute has to move it once it commits."""
 
-    def test_add_moves_the_version(self, rom: Rom):
+    def test_add_moves_the_version(self, rom: Rom) -> None:
         before = _filter_values_cache_version()
 
         _add_rom_file(rom)
 
         assert _filter_values_cache_version() != before
 
-    def test_delete_moves_the_version(self, rom: Rom):
+    def test_delete_moves_the_version(self, rom: Rom) -> None:
         game = _add_rom_file(rom)
         before = _filter_values_cache_version()
 
@@ -1070,7 +1078,7 @@ class TestRomFileSizeSidecarInvalidation:
 
         assert _filter_values_cache_version() != before
 
-    def test_resize_moves_the_version(self, rom: Rom):
+    def test_resize_moves_the_version(self, rom: Rom) -> None:
         game = _add_rom_file(rom)
         before = _filter_values_cache_version()
 
@@ -1078,7 +1086,7 @@ class TestRomFileSizeSidecarInvalidation:
 
         assert _filter_values_cache_version() != before
 
-    def test_rename_leaves_the_version(self, rom: Rom):
+    def test_rename_leaves_the_version(self, rom: Rom) -> None:
         game = _add_rom_file(rom)
         before = _filter_values_cache_version()
 
@@ -1086,14 +1094,14 @@ class TestRomFileSizeSidecarInvalidation:
 
         assert _filter_values_cache_version() == before
 
-    def test_unknown_delete_leaves_the_version(self, rom: Rom):
+    def test_unknown_delete_leaves_the_version(self, rom: Rom) -> None:
         before = _filter_values_cache_version()
 
         db_rom_handler.delete_rom_file(999_999)
 
         assert _filter_values_cache_version() == before
 
-    def test_rolled_back_write_leaves_the_version(self, rom: Rom):
+    def test_rolled_back_write_leaves_the_version(self, rom: Rom) -> None:
         before = _filter_values_cache_version()
 
         with pytest.raises(RuntimeError), sync_session.begin() as session:
@@ -1103,7 +1111,7 @@ class TestRomFileSizeSidecarInvalidation:
         assert _filter_values_cache_version() == before
         assert db_rom_handler.rom_files_for_rom_id(rom.id) == []
 
-    def test_one_transaction_moves_the_version_once(self, rom: Rom):
+    def test_one_transaction_moves_the_version_once(self, rom: Rom) -> None:
         before = int(_filter_values_cache_version())
 
         with sync_session.begin() as session:
@@ -1143,12 +1151,12 @@ class TestRomFileSizeLocking:
             statements, "UPDATE roms SET fs_size_bytes"
         )
 
-    def test_add_locks_the_rom_first(self, rom: Rom, statements: list[str]):
+    def test_add_locks_the_rom_first(self, rom: Rom, statements: list[str]) -> None:
         _add_rom_file(rom)
 
         self._assert_locked_before(statements, "INSERT INTO rom_files")
 
-    def test_delete_locks_the_rom_first(self, rom: Rom, statements: list[str]):
+    def test_delete_locks_the_rom_first(self, rom: Rom, statements: list[str]) -> None:
         game = _add_rom_file(rom)
         statements.clear()
 
@@ -1156,7 +1164,7 @@ class TestRomFileSizeLocking:
 
         self._assert_locked_before(statements, "DELETE FROM rom_files")
 
-    def test_resize_locks_the_rom_first(self, rom: Rom, statements: list[str]):
+    def test_resize_locks_the_rom_first(self, rom: Rom, statements: list[str]) -> None:
         game = _add_rom_file(rom)
         statements.clear()
 
@@ -1166,7 +1174,7 @@ class TestRomFileSizeLocking:
 
     def test_move_locks_its_roms_before_the_file(
         self, rom: Rom, second_rom: Rom, statements: list[str]
-    ):
+    ) -> None:
         # Folder conversion writes the rom row before its file rows, so file
         # writes lock in the same order.
         game = _add_rom_file(rom)
@@ -1187,7 +1195,7 @@ class TestRomFileSizeLocking:
         assert len(rom_locks) == 2
         assert max(rom_locks) < file_lock
 
-    def test_an_owner_changed_meanwhile_fails_the_write(self):
+    def test_an_owner_changed_meanwhile_fails_the_write(self) -> None:
         session = MagicMock()
         # The file moved from rom 1 to rom 2 before this transaction locked rom 1.
         session.scalar.side_effect = [1, 2]
@@ -1195,7 +1203,7 @@ class TestRomFileSizeLocking:
         with pytest.raises(RomFileOwnerChangedError):
             db_rom_handler._lock_rom_file_and_roms(10, [3], session)
 
-    def test_a_move_into_a_locked_rom_needs_no_more_locks(self):
+    def test_a_move_into_a_locked_rom_needs_no_more_locks(self) -> None:
         session = MagicMock()
         session.scalar.side_effect = [1, 3]
 
@@ -1204,7 +1212,7 @@ class TestRomFileSizeLocking:
         assert locked == {1, 3}
         assert session.execute.call_count == 2
 
-    def test_a_vanished_file_locks_nothing_more(self):
+    def test_a_vanished_file_locks_nothing_more(self) -> None:
         session = MagicMock()
         session.scalar.side_effect = [None]
 
@@ -1215,7 +1223,7 @@ class TestRomFileSizeLocking:
         ("dialect", "clause"),
         [(MARIADB_DIALECT, "FOR UPDATE"), (POSTGRESQL_DIALECT, "FOR NO KEY UPDATE")],
     )
-    def test_lock_spelling(self, dialect: Dialect, clause: str):
+    def test_lock_spelling(self, dialect: Dialect, clause: str) -> None:
         # NO KEY UPDATE leaves other tables' foreign key checks on the row free.
         session = MagicMock()
 
@@ -1224,7 +1232,7 @@ class TestRomFileSizeLocking:
         (statement,) = session.execute.call_args.args
         assert compile_sql(statement, dialect).endswith(clause)
 
-    def test_move_locks_both_roms_in_id_order(self, rom: Rom, second_rom: Rom):
+    def test_move_locks_both_roms_in_id_order(self, rom: Rom, second_rom: Rom) -> None:
         # Two opposite moves take the locks in the same order, so they cannot
         # deadlock.
         session = MagicMock()
@@ -1241,7 +1249,7 @@ class TestRomFileSizeLocking:
 class TestRaBatchReads:
     """Direct coverage for the RetroAchievements sync's batched getters."""
 
-    def test_get_roms_by_ra_ids_returns_every_match(self, platform: Platform):
+    def test_get_roms_by_ra_ids_returns_every_match(self, platform: Platform) -> None:
         usa_rom = make_rom(platform, "Game USA", ra_id=12345)
         eur_rom = make_rom(platform, "Game Europe", ra_id=12345)
         make_rom(platform, "Other Game", ra_id=67890)
@@ -1250,7 +1258,7 @@ class TestRaBatchReads:
 
         assert {row.id for row in rows} == {usa_rom.id, eur_rom.id}
 
-    def test_get_roms_by_ra_ids_empty_input_short_circuits(self):
+    def test_get_roms_by_ra_ids_empty_input_short_circuits(self) -> None:
         assert db_rom_handler.get_roms_by_ra_ids([]) == []
 
 
@@ -1289,7 +1297,7 @@ class TestRomUserStatusWrites:
         new: RomUserStatus,
         expected: RomUserStatus,
         changed: int,
-    ):
+    ) -> None:
         # The `rom` fixture already links this ROM to the admin user.
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
@@ -1303,7 +1311,7 @@ class TestRomUserStatusWrites:
 
     def test_set_rom_user_statuses_creates_missing_rows(
         self, platform: Platform, viewer_user: User
-    ):
+    ) -> None:
         new_rom = make_rom(platform, "Fresh Game", ra_id=12345)
 
         assert (
@@ -1317,7 +1325,7 @@ class TestRomUserStatusWrites:
 
     def test_set_rom_user_statuses_scopes_to_user(
         self, rom: Rom, admin_user: User, editor_user: User
-    ):
+    ) -> None:
         db_rom_handler.set_rom_user_statuses(
             editor_user.id, {rom.id: RomUserStatus.FINISHED}
         )
@@ -1326,7 +1334,7 @@ class TestRomUserStatusWrites:
 
     def test_set_rom_user_statuses_writes_in_batches(
         self, platform: Platform, viewer_user: User, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(
             "handler.database.roms_handler._ROM_USER_WRITE_BATCH_SIZE", 1
         )
@@ -1347,12 +1355,12 @@ class TestRomUserStatusWrites:
         ):
             assert _rom_user_status(synced.id, viewer_user.id) == status
 
-    def test_set_rom_user_statuses_empty_input(self, viewer_user: User):
+    def test_set_rom_user_statuses_empty_input(self, viewer_user: User) -> None:
         assert db_rom_handler.set_rom_user_statuses(viewer_user.id, {}) == 0
 
     def test_set_rom_user_statuses_survives_a_concurrent_insert(
         self, platform: Platform, admin_user: User
-    ):
+    ) -> None:
         new_rom = make_rom(platform, "Fresh Game", ra_id=12345)
         before = int(user_sort_cache_version(admin_user.id))
         raced = False
@@ -1384,7 +1392,9 @@ class TestRomUserStatusWrites:
         assert _rom_user_status(new_rom.id, admin_user.id) == RomUserStatus.FINISHED
         assert int(user_sort_cache_version(admin_user.id)) == before + 1
 
-    def test_add_rom_user_returns_the_existing_row(self, rom: Rom, admin_user: User):
+    def test_add_rom_user_returns_the_existing_row(
+        self, rom: Rom, admin_user: User
+    ) -> None:
         existing = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert existing is not None
 

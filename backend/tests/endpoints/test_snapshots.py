@@ -33,7 +33,7 @@ from handler.snapshots.write import (
     state_part,
     write_snapshot,
 )
-from models.assets import SaveFormat, SaveShape
+from models.assets import Save, SaveFormat, SaveShape
 from models.device import Device
 from models.device_channel_sync import DeviceChannelSync
 from models.platform import Platform
@@ -120,7 +120,7 @@ def first_push(
 
 def test_a_push_creates_the_channel_and_returns_the_snapshot(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     body = first_push(client, headers, game_file, device_id=device.id)
 
     assert body["digest"].startswith("sha256:")
@@ -147,7 +147,7 @@ def test_a_push_creates_the_channel_and_returns_the_snapshot(
 
 def test_the_saved_content_downloads(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     response = client.get(body["save"]["download_path"], headers=headers)
@@ -158,7 +158,7 @@ def test_the_saved_content_downloads(
 
 def test_a_push_without_needed_parts_lists_them(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     response = post(
         client,
         headers,
@@ -176,7 +176,7 @@ def test_a_push_without_needed_parts_lists_them(
 
 def test_pushing_current_again_returns_it_unchanged(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     response = post(
@@ -193,7 +193,7 @@ def test_pushing_current_again_returns_it_unchanged(
 
 def test_a_stale_push_is_a_conflict_kept_as_a_branch(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
     channel_id = body["channel_id"]
     newer = b"newer"
@@ -233,7 +233,7 @@ def test_a_stale_push_is_a_conflict_kept_as_a_branch(
 
 def test_a_softcore_push_over_hardcore_asks_for_approval(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     hardcore = post(
         client,
         headers,
@@ -263,7 +263,7 @@ def test_a_push_from_another_file_is_unprocessable(
     headers: dict[str, str],
     game_file: RomFile,
     rom_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     response = post(
@@ -295,8 +295,10 @@ def _neutral_unit(sram: bytes, clock: bytes) -> tuple[bytes, str]:
 
 def test_a_clock_only_push_is_unchanged_and_progress_keeps_its_bytes(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
-    def push_unit(archive: bytes, content_hash: str, expected: int | None, **extra):
+) -> None:
+    def push_unit(
+        archive: bytes, content_hash: str, expected: int | None, **extra: Any
+    ) -> Response:
         return post(
             client,
             headers,
@@ -329,7 +331,7 @@ def test_a_neutral_save_with_foreign_member_names_is_unprocessable(
     game_file: RomFile,
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     from handler.snapshots import neutral
 
     monkeypatch.setitem(
@@ -362,7 +364,7 @@ def test_a_neutral_single_unit_named_as_sigil_names_it_is_written(
     game_file: RomFile,
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     from handler.snapshots import neutral
 
     monkeypatch.setitem(
@@ -381,7 +383,7 @@ def test_a_neutral_single_unit_named_as_sigil_names_it_is_written(
 
 def test_an_archive_escaping_its_folder_is_unprocessable(
     client: TestClient, headers: dict[str, str], game_file: RomFile, rom: Rom
-):
+) -> None:
     reload_zipfile()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
@@ -416,7 +418,7 @@ def test_an_archive_escaping_its_folder_is_unprocessable(
 
 def test_a_save_whose_bytes_do_not_fit_its_shape_is_unprocessable(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     reload_zipfile()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
@@ -439,7 +441,7 @@ def test_a_save_whose_bytes_do_not_fit_its_shape_is_unprocessable(
 
 def test_a_shape_outside_the_three_is_refused(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     response = post(
         client,
         headers,
@@ -456,7 +458,7 @@ def test_a_shape_outside_the_three_is_refused(
 
 def test_a_parent_retention_removed_is_named_in_the_refusal(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     response = post(
         client,
         headers,
@@ -476,7 +478,7 @@ def test_a_device_must_be_the_callers_own(
     editor_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     response = post(
         client,
         editor_headers,
@@ -490,7 +492,7 @@ def test_a_device_must_be_the_callers_own(
 
 def test_the_channel_listing_returns_each_current_on_the_file(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
     second = post(
         client,
@@ -512,7 +514,7 @@ def test_the_channel_listing_returns_each_current_on_the_file(
 
 def test_history_lists_newest_first_and_pages(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     second = post(
@@ -545,7 +547,7 @@ def test_another_user_sees_a_private_channel_as_missing(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     snapshot = client.get(f"/api/snapshots/{body['id']}", headers=editor_headers)
@@ -565,7 +567,7 @@ def test_a_public_channel_masks_the_owners_device_and_serves_its_content(
     editor_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     body = first_push(client, headers, game_file, device_id=device.id)
     shared = client.patch(
         f"/api/channels/{body['channel_id']}",
@@ -594,7 +596,7 @@ def test_sharing_a_channel_serves_its_thumbnails_until_it_is_unshared(
     editor_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     body = first_push(client, headers, game_file, device_id=device.id)
     channel_url = f"/api/channels/{body['channel_id']}"
 
@@ -615,7 +617,7 @@ def test_a_screenshot_added_to_shared_content_is_served_to_others(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
     client.patch(
         f"/api/channels/{body['channel_id']}",
@@ -647,7 +649,7 @@ def test_a_screenshot_alone_attaches_to_a_held_neutral_save(
     game_file: RomFile,
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     from handler.snapshots import neutral
 
     monkeypatch.setitem(
@@ -680,7 +682,7 @@ def test_a_screenshot_alone_attaches_to_a_held_neutral_save(
 
 def test_a_push_that_expects_nothing_of_a_channel_lands_as_a_branch(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
     other = b"other sram"
 
@@ -705,7 +707,7 @@ def test_a_push_that_expects_nothing_of_a_channel_lands_as_a_branch(
 @pytest.mark.parametrize("kind", ["saves", "states"])
 def test_a_row_a_channel_holds_is_shared_with_the_channel(
     client: TestClient, headers: dict[str, str], game_file: RomFile, kind: str
-):
+) -> None:
     body = first_push(client, headers, game_file)
     row_id = (
         body["save"]["id"]
@@ -725,7 +727,7 @@ def test_only_the_owner_renames_or_shares_a_channel(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
     path = f"/api/channels/{body['channel_id']}"
 
@@ -738,7 +740,7 @@ def test_only_the_owner_renames_or_shares_a_channel(
 
 def test_deleting_a_channel_keeps_its_current_and_pins_as_backups(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     second = post(
@@ -780,7 +782,7 @@ def test_deleting_a_channel_keeps_its_current_and_pins_as_backups(
 
 def test_a_channel_snapshot_cannot_be_shared_on_its_own(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     response = client.patch(
@@ -792,7 +794,7 @@ def test_a_channel_snapshot_cannot_be_shared_on_its_own(
 
 def test_a_managed_save_is_flagged_and_refuses_direct_changes(
     client: TestClient, headers: dict[str, str], game_file: RomFile, rom: Rom
-):
+) -> None:
     body = first_push(client, headers, game_file)
     save_id = body["save"]["id"]
     state_id = body["states"]["snes9x"]["auto"]["id"]
@@ -857,7 +859,7 @@ async def test_a_backup_is_replaced_and_deleted_with_its_archival_snapshot(
     admin_user: User,
     rom: Rom,
     game_file: RomFile,
-):
+) -> None:
     archived = await archive(
         admin_user,
         rom,
@@ -891,7 +893,7 @@ async def test_a_backup_is_replaced_and_deleted_with_its_archival_snapshot(
 
 async def test_any_writer_of_a_backups_bytes_refreshes_its_archival_digest(
     admin_user: User, rom: Rom, game_file: RomFile
-):
+) -> None:
     archived = await archive(
         admin_user,
         rom,
@@ -929,7 +931,7 @@ async def test_deleting_a_backup_removes_its_linked_screenshot(
     admin_user: User,
     rom: Rom,
     game_file: RomFile,
-):
+) -> None:
     archived = await archive(
         admin_user,
         rom,
@@ -968,7 +970,7 @@ async def test_deleting_a_backup_state_removes_its_linked_screenshot(
     admin_user: User,
     rom: Rom,
     game_file: RomFile,
-):
+) -> None:
     part = state_part("snes9x", "0")
     archived = await archive(
         admin_user,
@@ -999,7 +1001,7 @@ async def test_deleting_a_backup_state_removes_its_linked_screenshot(
 
 def test_deleting_the_rom_detaches_its_channel_and_keeps_the_saves(
     client: TestClient, headers: dict[str, str], game_file: RomFile, rom: Rom
-):
+) -> None:
     body = first_push(client, headers, game_file)
     channel_id = body["channel_id"]
 
@@ -1023,7 +1025,7 @@ def test_a_detached_channel_is_listed_and_attached_to_a_file_by_hand(
     editor_headers: dict[str, str],
     game_file: RomFile,
     rom: Rom,
-):
+) -> None:
     from tests.factories import make_platform, make_rom
 
     body = first_push(client, headers, game_file)
@@ -1082,7 +1084,7 @@ def test_a_detached_channel_is_listed_and_attached_to_a_file_by_hand(
 
 def test_the_rom_names_the_file_its_channels_key_to(
     client: TestClient, headers: dict[str, str], rom: Rom
-):
+) -> None:
     added = {
         name: db_rom_handler.add_rom_file(
             RomFile(
@@ -1104,7 +1106,7 @@ def test_the_rom_names_the_file_its_channels_key_to(
 @pytest.mark.usefixtures("save")
 def test_the_rom_names_the_saves_its_snapshots_hold(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     detail = client.get(f"/api/roms/{game_file.rom_id}", headers=headers).json()
@@ -1120,7 +1122,7 @@ def test_fetching_a_snapshot_for_a_device_records_it_only_to_hold(
     device: Device,
     hold: bool,
     recorded: bool,
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     fetched = client.get(
@@ -1140,7 +1142,7 @@ def test_fetching_a_snapshot_for_a_device_records_it_only_to_hold(
 
 def test_a_push_or_hold_for_a_device_marks_it_seen(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     body = first_push(client, headers, game_file, device_id=device.id)
     pushed = db_device_handler.get_device(device_id=device.id, user_id=device.user_id)
     assert pushed is not None and pushed.last_seen is not None
@@ -1158,7 +1160,7 @@ def test_a_push_or_hold_for_a_device_marks_it_seen(
 
 def test_an_empty_channel_is_created_and_listed(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     client_id = str(uuid.uuid4())
 
     created = client.post(
@@ -1190,7 +1192,7 @@ def test_an_empty_channel_is_created_and_listed(
 
 def test_the_first_push_lands_in_a_precreated_channel(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     channel = client.post(
         "/api/channels",
         json={"rom_file_id": game_file.id, "label": "New game"},
@@ -1214,7 +1216,7 @@ def test_the_rom_detail_lists_own_and_public_channels(
     editor_headers: dict[str, str],
     game_file: RomFile,
     rom: Rom,
-):
+) -> None:
     mine = first_push(client, headers, game_file)
     client.patch(
         f"/api/channels/{mine['channel_id']}",
@@ -1244,7 +1246,7 @@ def test_the_rom_detail_lists_own_and_public_channels(
 
 def test_a_snapshot_falls_back_to_its_auto_state_screenshot(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = first_push(client, headers, game_file)
 
     assert body["save"]["screenshot"] is None
@@ -1258,7 +1260,7 @@ def _legacy_save_on_disk(
     data: bytes,
     file_name: str = "Game [2026-01-01_00-00-00].srm",
     **fields: Any,
-):
+) -> Save:
     from tests.factories import make_save
 
     from handler.filesystem import fs_asset_handler
@@ -1277,7 +1279,7 @@ def test_a_backup_is_copied_into_a_channel_keeping_its_device(
     rom: Rom,
     admin_user: User,
     device: Device,
-):
+) -> None:
     legacy = _legacy_save_on_disk(
         rom, admin_user, b"legacy", origin_device_id=device.id
     )
@@ -1307,7 +1309,7 @@ def test_a_copy_keeps_its_source_emulator_unless_the_push_names_one(
     game_file: RomFile,
     rom: Rom,
     admin_user: User,
-):
+) -> None:
     legacy = _legacy_save_on_disk(
         rom,
         admin_user,
@@ -1352,7 +1354,7 @@ def test_a_copy_keeps_its_source_emulator_unless_the_push_names_one(
 
 def test_a_push_records_its_core_on_the_save_and_that_cores_states(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     body = post(
         client,
         headers,
@@ -1388,7 +1390,7 @@ def test_a_copy_with_no_device_belongs_to_the_web_ui(
     game_file: RomFile,
     rom: Rom,
     admin_user: User,
-):
+) -> None:
     legacy = _legacy_save_on_disk(rom, admin_user, b"browser upload")
 
     body = post(
@@ -1403,7 +1405,7 @@ def test_a_copy_with_no_device_belongs_to_the_web_ui(
 
 def test_restoring_from_the_web_keeps_the_source_device(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
     channel_id = first["channel_id"]
     second = post(
@@ -1438,7 +1440,7 @@ def test_restoring_from_the_web_keeps_the_source_device(
 
 def test_attributing_a_push_to_a_device_takes_devices_write(
     client: TestClient, game_file: RomFile, device: Device, admin_user: User
-):
+) -> None:
     from handler.auth.base_handler import oauth_handler
 
     token = oauth_handler.create_access_token(
@@ -1474,7 +1476,7 @@ def test_a_fork_of_another_users_snapshot_holds_copies(
     editor_headers: dict[str, str],
     game_file: RomFile,
     admin_user: User,
-):
+) -> None:
     from handler.database import db_user_handler
 
     shared = first_push(client, headers, game_file)
@@ -1502,7 +1504,7 @@ def test_each_reader_pins_a_shared_snapshot_for_themselves(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
     _share(client, headers, body)
     path = f"/api/snapshots/{body['id']}"
@@ -1520,7 +1522,7 @@ def test_only_the_owner_shares_an_archival_snapshot(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
     _share(client, headers, body)
     client.delete(f"/api/channels/{body['channel_id']}", headers=headers)
@@ -1536,7 +1538,7 @@ def test_unsharing_a_channel_drops_every_pin_but_the_owners(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     body = first_push(client, headers, game_file)
     _share(client, headers, body)
     path = f"/api/snapshots/{body['id']}"
@@ -1562,7 +1564,7 @@ def test_unsharing_a_channel_cuts_off_what_another_user_pushed_into_it(
     editor_headers: dict[str, str],
     game_file: RomFile,
     rom: Rom,
-):
+) -> None:
     shared = first_push(client, headers, game_file)
     _share(client, headers, shared)
     pushed = post(
@@ -1596,7 +1598,7 @@ def test_a_push_into_a_shared_channel_cannot_name_the_owners_private_content(
     headers: dict[str, str],
     editor_headers: dict[str, str],
     game_file: RomFile,
-):
+) -> None:
     secret = b"private sram"
     post(
         client,
@@ -1629,7 +1631,7 @@ def test_a_shared_channel_on_a_hidden_rom_stays_hidden(
     game_file: RomFile,
     rom: Rom,
     editor_user: User,
-):
+) -> None:
     from handler.database.base_handler import sync_session
     from models.permission import HiddenEntity, PermEntity
 
@@ -1661,7 +1663,7 @@ def test_a_fork_from_a_shared_snapshot_on_a_hidden_rom_is_not_found(
     rom: Rom,
     editor_user: User,
     platform: Platform,
-):
+) -> None:
     from models.permission import HiddenEntity, PermEntity
 
     shared = first_push(client, headers, game_file)
@@ -1701,7 +1703,7 @@ def test_a_push_into_a_shared_channel_on_a_hidden_rom_is_not_found(
     rom: Rom,
     editor_user: User,
     platform: Platform,
-):
+) -> None:
     from models.permission import HiddenEntity, PermEntity
 
     shared = first_push(client, headers, game_file)
@@ -1744,7 +1746,7 @@ def test_an_own_channel_on_a_hidden_rom_answers_like_a_missing_one(
     game_file: RomFile,
     rom: Rom,
     editor_user: User,
-):
+) -> None:
     from models.permission import HiddenEntity, PermEntity
 
     body = first_push(client, editor_headers, game_file)
@@ -1766,7 +1768,7 @@ def test_an_own_channel_on_a_hidden_rom_answers_like_a_missing_one(
 
 def test_a_save_names_exactly_one_source(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     response = post(
         client,
         headers,
@@ -1850,7 +1852,7 @@ def held_by(client: TestClient, headers: dict[str, str], id: int) -> list[str]:
 
 def test_a_push_without_expected_on_the_current_lands_on_top(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = push_save(
@@ -1869,7 +1871,7 @@ def test_a_push_without_expected_on_the_current_lands_on_top(
 
 def test_a_push_without_expected_parent_or_device_branches(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = push_save(
@@ -1882,7 +1884,7 @@ def test_a_push_without_expected_parent_or_device_branches(
 
 def test_a_device_fed_since_the_current_pushes_on_top(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     feed(client, headers, channel_id, device.id)
@@ -1897,7 +1899,7 @@ def test_a_device_fed_since_the_current_pushes_on_top(
 
 def test_a_push_after_another_devices_unseen_push_branches(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
     channel_id = first["channel_id"]
     feed(client, headers, channel_id, device.id)
@@ -1951,7 +1953,7 @@ def hold(client: TestClient, headers: dict[str, str], id: int, device_id: str) -
 
 def test_the_parent_defaults_to_the_held_snapshot(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
 
     response = push_save(
@@ -1969,7 +1971,7 @@ def test_the_parent_defaults_to_the_held_snapshot(
 
 def test_an_older_held_snapshot_overrides_the_known_current(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first, second = chain(client, headers, game_file, 2)
     channel_id = first["channel_id"]
     feed(client, headers, channel_id, device.id)
@@ -1989,7 +1991,7 @@ def test_an_older_held_snapshot_overrides_the_known_current(
 
 def test_an_older_held_snapshot_after_the_channel_moved_branches_from_older(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first, second = chain(client, headers, game_file, 2)
     channel_id = first["channel_id"]
     feed(client, headers, channel_id, device.id)
@@ -2014,7 +2016,7 @@ def test_an_older_held_snapshot_after_the_channel_moved_branches_from_older(
 
 def test_an_explicit_expected_with_an_older_parent_after_a_move_branches_from_older(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first, second, _ = chain(client, headers, game_file, 3)
 
     response = push_save(
@@ -2033,7 +2035,7 @@ def test_an_explicit_expected_with_an_older_parent_after_a_move_branches_from_ol
 
 def test_after_a_conflict_the_next_inferred_push_lands_on_top(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
     channel_id = first["channel_id"]
     push_save(
@@ -2069,7 +2071,7 @@ def test_a_feed_fetch_records_the_known_current_and_keeps_what_is_held(
     game_file: RomFile,
     device: Device,
     current: bool,
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
     channel_id = first["channel_id"]
     backdate_sync(device.id, channel_id)
@@ -2108,7 +2110,7 @@ def test_a_feed_fetch_records_the_known_current_and_keeps_what_is_held(
 
 def test_a_history_page_after_a_cursor_records_no_sync(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     branch = push_save(
@@ -2128,7 +2130,7 @@ def test_a_history_page_after_a_cursor_records_no_sync(
 
 def test_listing_channels_for_a_device_records_a_sync(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = client.get(
@@ -2150,7 +2152,7 @@ def test_a_bound_token_feeds_and_pushes_on_top_as_its_device(
     device_token_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     feed(client, device_token_headers, channel_id)
@@ -2172,7 +2174,7 @@ def test_a_bound_token_push_after_an_unseen_push_branches(
     device_token_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     feed(client, device_token_headers, channel_id)
@@ -2195,7 +2197,7 @@ def test_a_bound_token_push_after_an_unseen_push_branches(
 
 def test_an_explicit_null_expected_on_a_channel_with_a_current_branches(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     feed(client, headers, channel_id, device.id)
@@ -2215,7 +2217,7 @@ def test_an_explicit_null_expected_on_a_channel_with_a_current_branches(
 
 def test_an_explicit_stale_expected_beats_a_fresh_device_sync(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     push_save(
@@ -2243,7 +2245,7 @@ def test_an_explicit_stale_expected_beats_a_fresh_device_sync(
 
 def test_an_explicit_expected_with_an_older_parent_lands_on_top(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
     channel_id = first["channel_id"]
     second = push_save(
@@ -2271,7 +2273,7 @@ def test_an_explicit_expected_with_an_older_parent_lands_on_top(
 
 def test_a_push_without_expected_on_another_channels_parent_branches(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
     other = push_save(
         client, headers, game_file, b"other", label="other", expected_current_id=None
@@ -2296,7 +2298,7 @@ def test_fetching_a_snapshot_with_a_bound_token_records_nothing(
     device_token_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = client.get(f"/api/snapshots/{first['id']}", headers=device_token_headers)
@@ -2312,7 +2314,7 @@ def test_holding_with_a_bound_token_records_its_device(
     device_token_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = client.get(
@@ -2331,7 +2333,7 @@ def test_holding_with_a_bound_token_records_its_device(
 
 def test_holding_without_a_device_is_a_bad_request(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = client.get(
@@ -2343,7 +2345,7 @@ def test_holding_without_a_device_is_a_bad_request(
 
 def test_holding_the_current_then_an_older_one_overrides_on_top(
     client: TestClient, headers: dict[str, str], game_file: RomFile, device: Device
-):
+) -> None:
     first, second = chain(client, headers, game_file, 2)
     hold(client, headers, second["id"], device.id)
     hold(client, headers, first["id"], device.id)
@@ -2367,7 +2369,7 @@ def test_clearing_what_a_device_holds_falls_back_to_the_parent(
     device_token_headers: dict[str, str],
     game_file: RomFile,
     device: Device,
-):
+) -> None:
     first = first_push(client, headers, game_file, device_id=device.id)
     channel_id = first["channel_id"]
 
@@ -2390,7 +2392,7 @@ def test_clearing_what_a_device_holds_falls_back_to_the_parent(
 
 def test_clearing_without_a_device_is_a_bad_request(
     client: TestClient, headers: dict[str, str], game_file: RomFile
-):
+) -> None:
     first = first_push(client, headers, game_file)
 
     response = client.delete(
@@ -2405,7 +2407,7 @@ def test_clearing_on_another_users_private_channel_is_not_found(
     headers: dict[str, str],
     game_file: RomFile,
     editor_user: User,
-):
+) -> None:
     first = first_push(client, headers, game_file)
     editor_device = db_device_handler.add_device(
         Device(id="editor-handheld", user_id=editor_user.id, name="Handheld")

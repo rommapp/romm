@@ -56,8 +56,9 @@ from handler.database.base_handler import sync_engine
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from logger.formatter import SENSITIVE_KEYS
 from models import load_all_models
-from models.assets import MemoryCard, MemoryCardVersion
+from models.assets import MemoryCard, MemoryCardVersion, Save, Screenshot, State
 from models.base import BaseModel
+from models.firmware import Firmware
 from models.permission import PermissionGroup, PermissionGroupGrant, SystemGroupKey
 from models.platform import Platform
 from models.rom import Rom, RomFile
@@ -410,7 +411,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_database(request: pytest.FixtureRequest):
+def setup_database(request: pytest.FixtureRequest) -> Iterator[None]:
     _ensure_database_exists()
     template = getattr(request.config, "workerinput", {}).get(_TEMPLATE_INPUT)
     try:
@@ -455,7 +456,7 @@ def _clear_tables() -> None:
 
 
 @pytest.fixture(autouse=True)
-def clear_database():
+def clear_database() -> None:
     _clear_tables()
     # Drop any cached gallery filter values to keep tests isolated.
     db_rom_handler.invalidate_filter_values_cache()
@@ -522,7 +523,7 @@ def _scrub_response_body(response: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.fixture(scope="module")
-def vcr_config():
+def vcr_config() -> dict[str, Any]:
     """Fixture to configure VCR.py settings."""
     return {
         # Default `match_on`, plus raw_body.
@@ -534,29 +535,29 @@ def vcr_config():
 
 
 @pytest.fixture
-def platform():
+def platform() -> Platform:
     return make_platform("test_platform_slug", name="test_platform")
 
 
 @pytest.fixture
-def other_platform():
+def other_platform() -> Platform:
     return make_platform("other_slug", name="other")
 
 
 @pytest.fixture
-def firmware(platform: Platform):
+def firmware(platform: Platform) -> Firmware:
     """Firmware whose file is still on disk."""
     return make_firmware(platform, "present.bin")
 
 
 @pytest.fixture
-def missing_firmware(platform: Platform):
+def missing_firmware(platform: Platform) -> Firmware:
     """Firmware flagged by a scan as gone from the filesystem."""
     return make_firmware(platform, "gone.bin", missing=True)
 
 
 @pytest.fixture
-def rom(admin_user: User, platform: Platform):
+def rom(admin_user: User, platform: Platform) -> Rom:
     rom = make_rom(platform, "test_rom", slug="test_rom_slug")
     db_rom_handler.add_rom_user(rom_id=rom.id, user_id=admin_user.id)
 
@@ -564,7 +565,7 @@ def rom(admin_user: User, platform: Platform):
 
 
 @pytest.fixture
-def second_rom(admin_user: User, platform: Platform):
+def second_rom(admin_user: User, platform: Platform) -> Rom:
     """A second ROM on the same platform, for tests that scope by ROM."""
     rom = make_rom(platform, "test_rom_2", slug="test_rom_slug_2")
     db_rom_handler.add_rom_user(rom_id=rom.id, user_id=admin_user.id)
@@ -573,7 +574,7 @@ def second_rom(admin_user: User, platform: Platform):
 
 
 @pytest.fixture
-def rom_file(rom: Rom):
+def rom_file(rom: Rom) -> RomFile:
     """A single content file attached to the `rom` fixture."""
     rom_file = RomFile(
         rom_id=rom.id,
@@ -585,7 +586,7 @@ def rom_file(rom: Rom):
 
 
 @pytest.fixture
-def multi_file_rom(admin_user: User, platform: Platform):
+def multi_file_rom(admin_user: User, platform: Platform) -> Rom | None:
     """A ROM stored as a game folder with multiple files (e.g. multi-disc).
 
     Exercises the multi-file download path, where each entry's download name is
@@ -615,7 +616,7 @@ def multi_file_rom(admin_user: User, platform: Platform):
 
 
 @pytest.fixture
-def save(rom: Rom, platform: Platform, admin_user: User):
+def save(rom: Rom, platform: Platform, admin_user: User) -> Save:
     """Slot-bound save (the canonical device-uploaded shape).
 
     Sync negotiation only considers saves with a non-null slot — null-slot
@@ -634,7 +635,7 @@ def save(rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def second_save(second_rom: Rom, platform: Platform, admin_user: User):
+def second_save(second_rom: Rom, platform: Platform, admin_user: User) -> Save:
     """Slot-bound save on `second_rom`, to check ROM-scoped queries exclude it."""
     return make_save(
         second_rom,
@@ -648,7 +649,7 @@ def second_save(second_rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def archival_save(rom: Rom, platform: Platform, admin_user: User):
+def archival_save(rom: Rom, platform: Platform, admin_user: User) -> Save:
     """Null-slot save representing a web-UI / archival upload.
 
     These should never appear in negotiate plans.
@@ -665,7 +666,7 @@ def archival_save(rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def state(rom: Rom, platform: Platform, admin_user: User):
+def state(rom: Rom, platform: Platform, admin_user: User) -> State:
     return make_state(
         rom,
         admin_user,
@@ -677,7 +678,7 @@ def state(rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def second_state(second_rom: Rom, platform: Platform, admin_user: User):
+def second_state(second_rom: Rom, platform: Platform, admin_user: User) -> State:
     """State on `second_rom`, to check ROM-scoped queries exclude it."""
     return make_state(
         second_rom,
@@ -690,7 +691,7 @@ def second_state(second_rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def screenshot(rom: Rom, platform: Platform, admin_user: User):
+def screenshot(rom: Rom, platform: Platform, admin_user: User) -> Screenshot:
     return make_screenshot(
         rom,
         admin_user,
@@ -700,7 +701,7 @@ def screenshot(rom: Rom, platform: Platform, admin_user: User):
 
 
 @pytest.fixture
-def memory_card(admin_user: User, platform: Platform):
+def memory_card(admin_user: User, platform: Platform) -> MemoryCard:
     """A private PCSX2 memory card owned by the admin user, no versions yet."""
     card = MemoryCard(
         user_id=admin_user.id,
@@ -714,7 +715,9 @@ def memory_card(admin_user: User, platform: Platform):
 
 
 @pytest.fixture
-def memory_card_version(memory_card: MemoryCard, platform: Platform):
+def memory_card_version(
+    memory_card: MemoryCard, platform: Platform
+) -> MemoryCardVersion:
     """A single snapshot attached to the `memory_card` fixture."""
     version = MemoryCardVersion(
         memory_card_id=memory_card.id,
@@ -737,7 +740,7 @@ def _password_hash(password: str) -> str:
 
 
 @pytest.fixture
-def admin_user():
+def admin_user() -> User:
     user = User(
         username="test_admin",
         hashed_password=_password_hash("test_admin_password"),
@@ -747,7 +750,7 @@ def admin_user():
 
 
 @pytest.fixture
-def editor_user():
+def editor_user() -> User:
     # role collapses to `user`; editor-level access now comes from the group.
     group = db_permission_handler.get_system_group(SystemGroupKey.EDITOR)
     user = User(
@@ -760,7 +763,7 @@ def editor_user():
 
 
 @pytest.fixture
-def viewer_user():
+def viewer_user() -> User:
     group = db_permission_handler.get_system_group(SystemGroupKey.VIEWER)
     user = User(
         username="test_viewer",

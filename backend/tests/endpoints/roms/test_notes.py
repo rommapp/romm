@@ -10,7 +10,7 @@ from models.user import User
 
 def test_note_responses_carry_author_identity(
     client: TestClient, access_token: str, rom: Rom, admin_user: User
-):
+) -> None:
     created = client.post(
         f"/api/roms/{rom.id}/notes",
         headers=bearer(access_token),
@@ -38,7 +38,9 @@ def test_note_responses_carry_author_identity(
     assert all_user_notes[0]["username"] == admin_user.username
 
 
-def test_delete_note_removes_it_once(client: TestClient, access_token: str, rom: Rom):
+def test_delete_note_removes_it_once(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     created = client.post(
         f"/api/roms/{rom.id}/notes",
         headers=bearer(access_token),
@@ -59,7 +61,7 @@ def test_delete_note_removes_it_once(client: TestClient, access_token: str, rom:
 
 def test_note_search_matches_wildcards_literally(
     client: TestClient, access_token: str, rom: Rom
-):
+) -> None:
     for title in ("100% run", "1000 coins"):
         client.post(
             f"/api/roms/{rom.id}/notes",

@@ -1,5 +1,6 @@
 """Every source `Rom.is_identified` counts must keep a scan past its no-match exit."""
 
+from collections.abc import Iterator
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -13,7 +14,7 @@ FS_NAME = "Mario Kart 64 (USA).z64"
 
 
 @pytest.fixture
-def sgdb_lookup():
+def sgdb_lookup() -> Iterator[AsyncMock]:
     with patch(
         "handler.scan.lookups.meta_sgdb_handler.get_details_by_names",
         new=AsyncMock(return_value=SGDBRom(sgdb_id=None)),
@@ -21,7 +22,7 @@ def sgdb_lookup():
         yield lookup
 
 
-async def test_libretro_only_match_counts_as_identified(sgdb_lookup):
+async def test_libretro_only_match_counts_as_identified(sgdb_lookup: AsyncMock) -> None:
     platform = add_n64_platform()
     rom = add_rom(platform, FS_NAME, "Mario Kart 64")
 
@@ -46,7 +47,7 @@ async def test_libretro_only_match_counts_as_identified(sgdb_lookup):
     sgdb_lookup.assert_awaited_once()
 
 
-async def test_unmatched_rom_skips_the_sgdb_lookup(sgdb_lookup):
+async def test_unmatched_rom_skips_the_sgdb_lookup(sgdb_lookup: AsyncMock) -> None:
     platform = add_n64_platform()
     rom = add_rom(platform, FS_NAME, "Mario Kart 64")
 

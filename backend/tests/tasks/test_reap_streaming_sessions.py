@@ -38,12 +38,12 @@ PSX = {
 
 
 @pytest.fixture(autouse=True)
-async def clear_streaming_sessions():
+async def clear_streaming_sessions() -> None:
     await async_cache.flushall()
 
 
 @pytest.fixture(autouse=True)
-def exit_pull_queue():
+def exit_pull_queue() -> Iterator[MagicMock]:
     with exit_pulls_spawned_inline() as queue:
         yield queue
 
@@ -102,34 +102,34 @@ async def _stored(entry: dict[str, Any]) -> session_store.StreamingSession | Non
 STALE = session_store._STREAMING_SESSION_STALE_SECONDS + 60
 
 
-def test_the_reaper_runs_every_minute():
+def test_the_reaper_runs_every_minute() -> None:
     assert SCHEDULED_TASKS["reap_streaming_sessions"] is REAP_STREAMING_SESSIONS_SPEC
     assert reap_streaming_sessions_task.spec is REAP_STREAMING_SESSIONS_SPEC
     assert REAP_STREAMING_SESSIONS_SPEC.cron_string == "* * * * *"
 
 
-def test_the_reaper_is_scheduled_only_with_streaming_on():
+def test_the_reaper_is_scheduled_only_with_streaming_on() -> None:
     assert REAP_STREAMING_SESSIONS_SPEC.enabled is streaming_enabled()
 
 
-def test_the_job_outlives_a_slow_teardown():
+def test_the_job_outlives_a_slow_teardown() -> None:
     """RQ kills a job at its timeout, and a teardown may hold its marker right
     up to the ceiling."""
     assert reap_streaming_sessions_task.spec.timeout >= HOLD_CEILING_SECONDS
 
 
-def test_the_reaper_has_a_worker_of_its_own():
+def test_the_reaper_has_a_worker_of_its_own() -> None:
     """A teardown can hold its job for minutes, and the shared worker would
     make every other task wait behind it."""
     assert reap_streaming_sessions_task.spec.queue_name == STREAMING_QUEUE_NAME
 
 
-def test_a_run_keeps_no_job_history():
+def test_a_run_keeps_no_job_history() -> None:
     """At one run a minute, a day of kept results would bury every other task."""
     assert reap_streaming_sessions_task.spec.result_ttl == 0
 
 
-async def test_a_stale_session_goes_through_the_abandoned_teardown():
+async def test_a_stale_session_goes_through_the_abandoned_teardown() -> None:
     with _streaming(N64):
         session = await _hold(N64, idle_seconds=STALE)
         with _stub_teardown() as teardown:
@@ -140,7 +140,7 @@ async def test_a_stale_session_goes_through_the_abandoned_teardown():
     )
 
 
-async def test_fresh_sessions_and_drain_markers_are_left_alone():
+async def test_fresh_sessions_and_drain_markers_are_left_alone() -> None:
     with _streaming(N64, PSX):
         await _hold(N64, idle_seconds=10)
         await async_cache.set(
@@ -153,7 +153,7 @@ async def test_fresh_sessions_and_drain_markers_are_left_alone():
     teardown.assert_not_awaited()
 
 
-async def test_a_shared_container_tears_down_under_the_sessions_own_platform():
+async def test_a_shared_container_tears_down_under_the_sessions_own_platform() -> None:
     """Records sharing a key differ in emulator and card sync, so the session's
     saves have to go out under the platform it was claimed for."""
     shared = {
@@ -171,7 +171,7 @@ async def test_a_shared_container_tears_down_under_the_sessions_own_platform():
     assert record.platform == "psx"
 
 
-async def test_one_failing_container_does_not_cut_the_others_short():
+async def test_one_failing_container_does_not_cut_the_others_short() -> None:
     """The job's event loop stops when the run returns, so a sibling teardown
     still in flight would be frozen partway."""
     finished: list[str] = []
@@ -192,7 +192,7 @@ async def test_one_failing_container_does_not_cut_the_others_short():
     assert finished == ["psx"]
 
 
-async def test_nothing_runs_while_streaming_is_disabled():
+async def test_nothing_runs_while_streaming_is_disabled() -> None:
     with _streaming(N64, enabled=False):
         await _hold(N64, idle_seconds=STALE)
         with _stub_teardown() as teardown:
@@ -201,7 +201,7 @@ async def test_nothing_runs_while_streaming_is_disabled():
     teardown.assert_not_awaited()
 
 
-async def test_nothing_is_reaped_right_after_a_backend_restart():
+async def test_nothing_is_reaped_right_after_a_backend_restart() -> None:
     """No heartbeat lands while the backend is down, though the stream plays on."""
     with _streaming(N64):
         await _hold(N64, idle_seconds=STALE)
@@ -212,7 +212,7 @@ async def test_nothing_is_reaped_right_after_a_backend_restart():
     teardown.assert_not_awaited()
 
 
-async def test_reaping_resumes_once_the_restart_grace_lapses():
+async def test_reaping_resumes_once_the_restart_grace_lapses() -> None:
     with _streaming(N64):
         await _hold(N64, idle_seconds=STALE)
         await session_store.start_restart_grace()
@@ -223,14 +223,14 @@ async def test_reaping_resumes_once_the_restart_grace_lapses():
     teardown.assert_awaited_once()
 
 
-async def test_the_restart_grace_lasts_one_stale_window():
+async def test_the_restart_grace_lasts_one_stale_window() -> None:
     await session_store.start_restart_grace()
 
     ttl = await async_cache.ttl(session_store._RESTART_GRACE_KEY)
     assert 0 < ttl <= session_store._STREAMING_SESSION_STALE_SECONDS
 
 
-async def test_a_reaped_session_frees_its_container_and_leaves_a_notice():
+async def test_a_reaped_session_frees_its_container_and_leaves_a_notice() -> None:
     with _streaming(N64):
         session = await _hold(N64, idle_seconds=STALE)
         with (
@@ -249,7 +249,7 @@ async def test_a_reaped_session_frees_its_container_and_leaves_a_notice():
     assert notice is not None and notice["reason"] == "abandoned"
 
 
-async def test_a_failure_before_the_stop_leaves_the_session_for_the_next_run():
+async def test_a_failure_before_the_stop_leaves_the_session_for_the_next_run() -> None:
     """Freeing the container then would let a claim launch over an emulator still
     running on a card nobody evacuated."""
     with _streaming(N64):
@@ -275,7 +275,9 @@ async def test_a_failure_before_the_stop_leaves_the_session_for_the_next_run():
     assert await _stored(N64) is None
 
 
-async def test_a_reaped_session_queues_its_exit_save_pull(exit_pull_queue: MagicMock):
+async def test_a_reaped_session_queues_its_exit_save_pull(
+    exit_pull_queue: MagicMock,
+) -> None:
     exit_pull_queue.enqueue.side_effect = None
     with _streaming(N64):
         await _hold(N64, idle_seconds=STALE, rom_id=7)
@@ -292,7 +294,7 @@ async def test_a_reaped_session_queues_its_exit_save_pull(exit_pull_queue: Magic
     assert exit_pull_queue.enqueue.call_args.kwargs["kwargs"]["rom_id"] == 7
 
 
-async def test_overlapping_runs_tear_a_session_down_once():
+async def test_overlapping_runs_tear_a_session_down_once() -> None:
     """Two workers can both see the same stale session; the drain marker's
     compare-and-set lets only one of them stop the emulator."""
     stops = 0

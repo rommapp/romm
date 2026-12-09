@@ -38,7 +38,7 @@ def present_rom(platform: Platform) -> Rom:
 
 
 class TestMissingFromFsIndex:
-    def test_migrations_create_composite_index(self):
+    def test_migrations_create_composite_index(self) -> None:
         indexes = [
             index["column_names"] for index in inspect(engine).get_indexes("roms")
         ]
@@ -48,7 +48,9 @@ class TestMissingFromFsIndex:
 
 class TestMissingFromFsPredicate:
     @pytest.mark.parametrize(("missing", "literal"), [(True, "true"), (False, "false")])
-    def test_predicate_is_an_indexable_equality(self, missing: bool, literal: str):
+    def test_predicate_is_an_indexable_equality(
+        self, missing: bool, literal: str
+    ) -> None:
         query, _ = db_rom_handler.get_roms_query()
         filtered = db_rom_handler.filter_roms(
             query=query, filters=RomFilterParams(missing=missing)
@@ -60,14 +62,14 @@ class TestMissingFromFsPredicate:
 
     def test_missing_true_returns_only_missing_roms(
         self, admin_user: User, missing_rom: Rom, present_rom: Rom
-    ):
+    ) -> None:
         roms = db_rom_handler.get_roms_scalar(user_id=admin_user.id, missing=True)
 
         assert [r.id for r in roms] == [missing_rom.id]
 
     def test_missing_false_returns_only_present_roms(
         self, admin_user: User, missing_rom: Rom, present_rom: Rom
-    ):
+    ) -> None:
         roms = db_rom_handler.get_roms_scalar(user_id=admin_user.id, missing=False)
 
         assert [r.id for r in roms] == [present_rom.id]

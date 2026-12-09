@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,11 +18,11 @@ from tasks.tasks import RemoteFilePullTask
 
 class TestUpdateSwitchTitleDBTask:
     @pytest.fixture
-    def task(self):
+    def task(self) -> UpdateSwitchTitleDBTask:
         return UpdateSwitchTitleDBTask()
 
     @pytest.fixture
-    def sample_titledb_data(self):
+    def sample_titledb_data(self) -> dict[str, Any]:
         # The dump keys entries by title id and carries the application id as
         # `id`, so the two indexes are keyed differently.
         return {
@@ -54,10 +55,10 @@ class TestUpdateSwitchTitleDBTask:
         }
 
     @pytest.fixture
-    def sample_json_content(self, sample_titledb_data):
+    def sample_json_content(self, sample_titledb_data: dict[str, Any]) -> bytes:
         return json.dumps(sample_titledb_data).encode("utf-8")
 
-    def test_init(self, task):
+    def test_init(self, task: UpdateSwitchTitleDBTask) -> None:
         """Test task initialization"""
         assert task.spec.description == "Updates the Nintendo Switch TitleDB file"
         assert (
@@ -67,8 +68,12 @@ class TestUpdateSwitchTitleDBTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_run_builds_the_store(
-        self, mock_super_run, task, sample_titledb_data, sample_json_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_titledb_data: dict[str, Any],
+        sample_json_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_json_content
 
         await task.run()
@@ -81,8 +86,11 @@ class TestUpdateSwitchTitleDBTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_run_filters_empty_data(
-        self, mock_super_run, task, sample_json_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_json_content: bytes,
+    ) -> None:
         """Empty keys and None values are left out."""
         mock_super_run.return_value = sample_json_content
 
@@ -96,7 +104,9 @@ class TestUpdateSwitchTitleDBTask:
         )
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_run_writes_more_than_one_batch(self, mock_super_run, task):
+    async def test_run_writes_more_than_one_batch(
+        self, mock_super_run: MagicMock, task: UpdateSwitchTitleDBTask
+    ) -> None:
         large_dataset = {
             f"010000000{i:07d}": {"id": f"010000000{i:07d}", "name": f"Game {i}"}
             for i in range(5000)
@@ -109,14 +119,18 @@ class TestUpdateSwitchTitleDBTask:
             assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, title_id) is not None
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_a_failed_download_fails_the_run(self, mock_super_run, task):
+    async def test_a_failed_download_fails_the_run(
+        self, mock_super_run: MagicMock, task: UpdateSwitchTitleDBTask
+    ) -> None:
         mock_super_run.side_effect = RuntimeError("Could not reach the TitleDB")
 
         with pytest.raises(RuntimeError, match="Could not reach the TitleDB"):
             await task.run()
 
     @patch.object(RemoteFilePullTask, "run")
-    async def test_run_invalid_json(self, mock_super_run, task):
+    async def test_run_invalid_json(
+        self, mock_super_run: MagicMock, task: UpdateSwitchTitleDBTask
+    ) -> None:
         mock_super_run.return_value = b"invalid json content"
 
         with pytest.raises(json.JSONDecodeError):
@@ -126,8 +140,11 @@ class TestUpdateSwitchTitleDBTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_an_empty_dump_keeps_the_previous_store(
-        self, mock_super_run, task, sample_json_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_json_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_json_content
         await task.run()
 
@@ -139,8 +156,11 @@ class TestUpdateSwitchTitleDBTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_a_refresh_replaces_the_previous_store(
-        self, mock_super_run, task, sample_json_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_json_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_json_content
         await task.run()
 
@@ -157,8 +177,12 @@ class TestUpdateSwitchTitleDBTask:
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_product_id_mapping(
-        self, mock_super_run, task, sample_titledb_data, sample_json_content
-    ):
+        self,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_titledb_data: dict[str, Any],
+        sample_json_content: bytes,
+    ) -> None:
         """The product id index points at its titleID index entry."""
         mock_super_run.return_value = sample_json_content
 
@@ -174,19 +198,25 @@ class TestUpdateSwitchTitleDBTask:
     @patch.object(RemoteFilePullTask, "run")
     @patch("tasks.scheduled.update_switch_titledb.log")
     async def test_completion_log(
-        self, mock_log, mock_super_run, task, sample_json_content
-    ):
+        self,
+        mock_log: MagicMock,
+        mock_super_run: MagicMock,
+        task: UpdateSwitchTitleDBTask,
+        sample_json_content: bytes,
+    ) -> None:
         mock_super_run.return_value = sample_json_content
 
         await task.run()
 
         mock_log.info.assert_called_with("Scheduled switch titledb update completed!")
 
-    def test_runnable_with_the_scheduled_update_off(self, task):
+    def test_runnable_with_the_scheduled_update_off(
+        self, task: UpdateSwitchTitleDBTask
+    ) -> None:
         """The setting ships false, and a failed rebuild is not queued again."""
         assert replace(task.spec, enabled=False).can_run_manually is True
 
-    def test_task_instance(self):
+    def test_task_instance(self) -> None:
         """Test that the module-level task instance is created correctly"""
         assert isinstance(update_switch_titledb_task, UpdateSwitchTitleDBTask)
         assert (

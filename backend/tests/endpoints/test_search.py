@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException, status
+from fastapi.testclient import TestClient
+from httpx2 import Response
 
 from exceptions.endpoint_exceptions import SGDBInvalidAPIKeyException
 from handler.auth.rom_visibility import RomVisibilityFilter
@@ -18,6 +20,7 @@ from handler.metadata.moby_handler import MobyGamesRom
 from handler.metadata.ss_handler import SSRom
 from handler.metadata.steam_handler import SteamRom
 from handler.scan.sources import MetadataSource
+from models.rom import Rom
 
 DOWN = HTTPException(status_code=503, detail="provider is down")
 
@@ -35,7 +38,9 @@ _BY_NAME = {
 }
 
 
-def _search(client, access_token, rom, failing: str | None):
+def _search(
+    client: TestClient, access_token: str, rom: Rom, failing: str | None
+) -> Response:
     """Search by name with every provider enabled, failing the named one."""
     patches = [
         patch(
@@ -60,7 +65,9 @@ def _search(client, access_token, rom, failing: str | None):
                 p.stop()
 
 
-def test_a_failing_provider_costs_only_its_own_matches(client, access_token, rom):
+def test_a_failing_provider_costs_only_its_own_matches(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     response = _search(client, access_token, rom, failing="meta_igdb_handler")
 
     assert response.status_code == status.HTTP_200_OK
@@ -71,14 +78,16 @@ def test_a_failing_provider_costs_only_its_own_matches(client, access_token, rom
 
 @pytest.mark.parametrize("failing", sorted(_BY_NAME))
 def test_no_single_provider_can_take_the_search_down(
-    client, access_token, rom, failing
-):
+    client: TestClient, access_token: str, rom: Rom, failing
+) -> None:
     response = _search(client, access_token, rom, failing=failing)
 
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_steam_matches_carry_their_id_and_cover(client, access_token, rom):
+def test_steam_matches_carry_their_id_and_cover(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """Steam joins the picker, so a PC library can be matched to the store."""
     response = _search(client, access_token, rom, failing=None)
 
@@ -91,8 +100,8 @@ def test_steam_matches_carry_their_id_and_cover(client, access_token, rom):
 
 
 def test_a_failing_provider_costs_only_its_own_match_when_searching_by_id(
-    client, access_token, rom
-):
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     with (
         patch("endpoints.search.meta_igdb_handler.is_enabled", return_value=True),
         patch(
@@ -129,7 +138,9 @@ def test_a_failing_provider_costs_only_its_own_match_when_searching_by_id(
     assert [match["name"] for match in response.json()] == ["From ScreenScraper"]
 
 
-def test_a_non_numeric_id_is_still_a_client_error(client, access_token, rom):
+def test_a_non_numeric_id_is_still_a_client_error(
+    client: TestClient, access_token: str, rom: Rom
+) -> None:
     """return_exceptions must not swallow the ValueError from int(search_term):
     the gather never starts, so the endpoint still reports the bad input."""
     response = client.get(
@@ -162,8 +173,14 @@ def _cover(name: str, url: str) -> CoverResult:
 
 
 def _search_covers(
-    client, access_token, *, sgdb, steam, cover_priority=None, sgdb_enabled=True
-):
+    client: TestClient,
+    access_token: str,
+    *,
+    sgdb,
+    steam,
+    cover_priority=None,
+    sgdb_enabled=True,
+) -> Response:
     """Search covers with the providers answering as given: a result list,
     or an exception (instance or class) the handler raises."""
     with ExitStack() as stack:
@@ -200,7 +217,9 @@ def _search_covers(
         )
 
 
-def test_cover_search_merges_every_provider_tagged_by_source(client, access_token):
+def test_cover_search_merges_every_provider_tagged_by_source(
+    client: TestClient, access_token: str
+) -> None:
     response = _search_covers(
         client,
         access_token,
@@ -215,7 +234,9 @@ def test_cover_search_merges_every_provider_tagged_by_source(client, access_toke
     ]
 
 
-def test_cover_search_follows_the_configured_cover_priority(client, access_token):
+def test_cover_search_follows_the_configured_cover_priority(
+    client: TestClient, access_token: str
+) -> None:
     response = _search_covers(
         client,
         access_token,
@@ -227,7 +248,9 @@ def test_cover_search_follows_the_configured_cover_priority(client, access_token
     assert [c["provider"] for c in response.json()] == ["steam", "sgdb"]
 
 
-def test_a_failing_cover_provider_costs_only_its_own_covers(client, access_token):
+def test_a_failing_cover_provider_costs_only_its_own_covers(
+    client: TestClient, access_token: str
+) -> None:
     response = _search_covers(
         client, access_token, sgdb=DOWN, steam=[_cover("Blur", "https://steam/1.jpg")]
     )
@@ -236,7 +259,9 @@ def test_a_failing_cover_provider_costs_only_its_own_covers(client, access_token
     assert [c["provider"] for c in response.json()] == ["steam"]
 
 
-def test_an_invalid_sgdb_key_is_still_reported(client, access_token):
+def test_an_invalid_sgdb_key_is_still_reported(
+    client: TestClient, access_token: str
+) -> None:
     """The adapter raises the class itself, whose constructor surfaces the 401."""
     response = _search_covers(
         client, access_token, sgdb=SGDBInvalidAPIKeyException, steam=[]
@@ -245,7 +270,9 @@ def test_an_invalid_sgdb_key_is_still_reported(client, access_token):
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_steam_alone_keeps_the_cover_search_open(client, access_token):
+def test_steam_alone_keeps_the_cover_search_open(
+    client: TestClient, access_token: str
+) -> None:
     response = _search_covers(
         client,
         access_token,
@@ -258,7 +285,9 @@ def test_steam_alone_keeps_the_cover_search_open(client, access_token):
     assert [c["provider"] for c in response.json()] == ["steam"]
 
 
-def test_cover_search_needs_one_cover_provider(client, access_token):
+def test_cover_search_needs_one_cover_provider(
+    client: TestClient, access_token: str
+) -> None:
     with (
         patch("endpoints.search.meta_sgdb_handler.is_enabled", return_value=False),
         patch("endpoints.search.meta_steam_handler.is_enabled", return_value=False),
@@ -280,8 +309,8 @@ def test_cover_search_needs_one_cover_provider(client, access_token):
     ],
 )
 def test_an_age_rule_keeps_nsfw_covers_out_of_the_search(
-    client, access_token, visibility, sfw_only
-):
+    client: TestClient, access_token: str, visibility, sfw_only: bool
+) -> None:
     sgdb_details = AsyncMock(return_value=[])
     with (
         patch("endpoints.search.meta_sgdb_handler.is_enabled", return_value=True),

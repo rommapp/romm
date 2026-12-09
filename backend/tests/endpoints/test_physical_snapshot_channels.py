@@ -64,7 +64,7 @@ def first_push(client: TestClient, headers: dict[str, str], rom: Rom) -> dict[st
 
 def test_a_physical_game_takes_a_push_and_answers_a_repeat_as_unchanged(
     client: TestClient, headers: dict[str, str], physical: Rom
-):
+) -> None:
     first = first_push(client, headers, physical)
 
     again = push(
@@ -96,7 +96,7 @@ def test_a_push_is_refused_into_a_channel_of_the_same_name_on_another_platform(
     other_platform: Platform,
     admin_user: User,
     physical: Rom,
-):
+) -> None:
     first = first_push(client, headers, physical)
     namesake = make_physical_rom(other_platform, admin_user)
 
@@ -117,7 +117,7 @@ def test_a_push_is_refused_into_a_channel_of_the_same_name_on_another_platform(
 
 def test_a_physical_game_gets_a_channel_made_ahead_of_its_first_push(
     client: TestClient, headers: dict[str, str], physical: Rom
-):
+) -> None:
     created = client.post(
         "/api/channels",
         json={"rom_id": physical.id, "label": "Cloud"},
@@ -132,7 +132,7 @@ def test_a_physical_game_gets_a_channel_made_ahead_of_its_first_push(
 
 def test_rom_id_is_refused_for_a_game_with_files_and_with_a_rom_file_id(
     client: TestClient, headers: dict[str, str], rom: Rom, physical: Rom
-):
+) -> None:
     game_file = db_rom_handler.add_rom_file(
         RomFile(
             rom_id=rom.id,
@@ -162,7 +162,7 @@ def test_a_hidden_physical_game_answers_like_a_missing_one(
     editor_headers: dict[str, str],
     editor_user: User,
     physical: Rom,
-):
+) -> None:
     with sync_session.begin() as session:
         session.add(
             HiddenEntity(
@@ -184,7 +184,7 @@ def test_a_hidden_physical_game_answers_like_a_missing_one(
 
 def test_a_deleted_physical_game_comes_back_with_its_channel_when_added_again(
     client: TestClient, headers: dict[str, str], platform: Platform, physical: Rom
-):
+) -> None:
     first = first_push(client, headers, physical)
     db_rom_handler.delete_rom(physical.id)
     detached = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
@@ -219,7 +219,7 @@ def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
     platform: Platform,
     admin_user: User,
     physical: Rom,
-):
+) -> None:
     first = first_push(client, headers, physical)
     db_rom_handler.delete_rom(physical.id)
     renamed = make_physical_rom(platform, admin_user, "Hades II")
@@ -238,7 +238,7 @@ def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
 
 def test_renaming_a_physical_games_file_name_keeps_its_channels(
     client: TestClient, headers: dict[str, str], physical: Rom
-):
+) -> None:
     first = first_push(client, headers, physical)
 
     renamed = db_rom_handler.update_rom(physical.id, {"fs_name": "Hades (2020)"})
@@ -258,7 +258,7 @@ def test_renaming_a_physical_game_to_a_deleted_ones_name_takes_its_channels(
     platform: Platform,
     admin_user: User,
     physical: Rom,
-):
+) -> None:
     sequel = make_physical_rom(platform, admin_user, "Hades II")
     first = first_push(client, headers, sequel)
     db_rom_handler.delete_rom(sequel.id)
@@ -279,7 +279,7 @@ def zipped(members: dict[str, bytes]) -> bytes:
 
 def test_a_physical_games_folder_save_changed_only_in_an_rtc_file_is_new(
     client: TestClient, headers: dict[str, str], physical: Rom
-):
+) -> None:
     def push_folder(rtc: bytes, **fields: Any) -> Response:
         reload_zipfile()
         folder = zipped({"profile.sav": SRAM, "world.rtc": rtc})
@@ -310,7 +310,7 @@ def test_a_physical_games_folder_save_changed_only_in_an_rtc_file_is_new(
 
 def test_a_physical_game_shares_no_channel_with_an_empty_file_of_its_name(
     rom: Rom, physical: Rom
-):
+) -> None:
     empty = RomFile(rom_id=rom.id, file_name=physical.fs_name, file_size_bytes=0)
 
     assert not FileKey.of_physical(physical).matches(FileKey.of_file(empty))
@@ -322,7 +322,7 @@ def test_physical_games_whose_names_differ_only_in_case_keep_their_own_channels(
     platform: Platform,
     admin_user: User,
     physical: Rom,
-):
+) -> None:
     shouting = make_physical_rom(platform, admin_user, "HADES")
     first_push(client, headers, physical)
 
@@ -333,6 +333,6 @@ def test_physical_games_whose_names_differ_only_in_case_keep_their_own_channels(
     assert listed == []
 
 
-def test_a_game_with_files_has_no_physical_key(rom: Rom):
+def test_a_game_with_files_has_no_physical_key(rom: Rom) -> None:
     with pytest.raises(ValueError, match="not a physical game"):
         FileKey.of_physical(rom)

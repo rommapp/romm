@@ -14,7 +14,9 @@ from config import _get_env_list, _get_env_set, parse_oidc_auth_params
         ("b,a,b", ["b", "a", "b"]),
     ],
 )
-def test_get_env_list(monkeypatch, value, expected):
+def test_get_env_list(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: list[str]
+) -> None:
     if value is None:
         monkeypatch.delenv("ROMM_TEST_LIST", raising=False)
     else:
@@ -35,7 +37,9 @@ def test_get_env_list(monkeypatch, value, expected):
         ),
     ],
 )
-def test_get_env_set(monkeypatch, value, expected):
+def test_get_env_set(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: frozenset[str]
+) -> None:
     if value is None:
         monkeypatch.delenv("ROMM_TEST_SET", raising=False)
     else:
@@ -51,7 +55,9 @@ def test_get_env_set(monkeypatch, value, expected):
         ("n64", frozenset({"n64"})),
     ],
 )
-def test_get_env_set_fallback(monkeypatch, value, expected):
+def test_get_env_set_fallback(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: frozenset[str]
+) -> None:
     if value is None:
         monkeypatch.delenv("ROMM_TEST_SET", raising=False)
     else:
@@ -70,7 +76,7 @@ def test_get_env_set_fallback(monkeypatch, value, expected):
         ),
     ],
 )
-def test_parse_oidc_auth_params(raw, expected):
+def test_parse_oidc_auth_params(raw: str, expected: dict[str, str]) -> None:
     assert parse_oidc_auth_params(raw) == expected
 
 
@@ -85,6 +91,6 @@ def test_parse_oidc_auth_params(raw, expected):
         ('{"claims": {"id_token": {}}}', "strings or integers: claims"),
     ],
 )
-def test_parse_oidc_auth_params_rejects(raw, message):
+def test_parse_oidc_auth_params_rejects(raw: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         parse_oidc_auth_params(raw)

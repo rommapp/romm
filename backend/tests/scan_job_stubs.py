@@ -1,10 +1,12 @@
 """Job stubs and Redis patching shared by the scan job discovery tests."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from itertools import count
 from typing import Any
 from unittest.mock import MagicMock
 
+from pytest_mock import MockerFixture
 from rq import Worker
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
@@ -27,7 +29,7 @@ def make_job(
     task_name: str | None = None,
     task_type: TaskType | None = None,
     meta: dict[str, Any] | None = None,
-):
+) -> MagicMock:
     """An RQ job stub that scan job discovery will accept."""
     job = MagicMock(spec=Job)
     job.id = f"job-{next(_job_ids)}"
@@ -44,12 +46,12 @@ def make_job(
     return job
 
 
-def make_task_job(**kwargs):
+def make_task_job(**kwargs: Any) -> MagicMock:
     """A scan that runs through the task runner, as the scheduled rescan does."""
     return make_job(TASK_RUNNER_FUNC, task_type=TaskType.SCAN, **kwargs)
 
 
-def make_scoped_job():
+def make_scoped_job() -> MagicMock:
     """A scan of named roms, which the metadata refresh dialog asks for."""
     job = make_job(scan_jobs_module.SCAN_PLATFORMS_FUNC)
     job.kwargs = {"platform_ids": [1], "roms_ids": [7]}
@@ -57,7 +59,7 @@ def make_scoped_job():
 
 
 def patch_scan_jobs(
-    mocker,
+    mocker: MockerFixture,
     *,
     running=None,
     scan_queued=(),
@@ -116,11 +118,11 @@ def patch_scan_jobs(
     return registry
 
 
-def patch_held_scan_request_lock(mocker):
+def patch_held_scan_request_lock(mocker: MockerFixture) -> None:
     """Make the library scan request lock look held by another web worker."""
 
     @asynccontextmanager
-    async def held_lock(*args, **kwargs):
+    async def held_lock(*args: Any, **kwargs: Any) -> AsyncIterator[None]:
         raise TimeoutError
         yield
 

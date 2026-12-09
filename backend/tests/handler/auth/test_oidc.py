@@ -1,3 +1,4 @@
+from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 
@@ -5,6 +6,7 @@ import pytest
 from authlib.integrations.starlette_client.apps import StarletteOAuth2App
 from fastapi import HTTPException, status
 from joserfc.jwt import Token
+from pytest_mock import MockerFixture
 
 from decorators.auth import oauth
 from handler.auth.base_handler import OpenIDHandler, auth_handler
@@ -18,27 +20,27 @@ OIDC_ENABLED = True
 
 
 @pytest.fixture
-def mock_oidc_disabled(mocker):
+def mock_oidc_disabled(mocker: MockerFixture) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_ENABLED", False)
 
 
 @pytest.fixture
-def mock_oidc_enabled(mocker):
+def mock_oidc_enabled(mocker: MockerFixture) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_ENABLED", True)
 
 
 @pytest.fixture
-def mock_oidc_allow_registration_enabled(mocker):
+def mock_oidc_allow_registration_enabled(mocker: MockerFixture) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_ALLOW_REGISTRATION", True)
 
 
 @pytest.fixture
-def mock_oidc_allow_registration_disabled(mocker):
+def mock_oidc_allow_registration_disabled(mocker: MockerFixture) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_ALLOW_REGISTRATION", False)
 
 
 @pytest.fixture
-def mock_token():
+def mock_token() -> dict[str, Any]:
     return {
         "access_token": "",
         "token_type": "Bearer",
@@ -68,7 +70,7 @@ def mock_token():
 
 
 @pytest.fixture
-def mock_openid_configuration():
+def mock_openid_configuration() -> dict[str, Any]:
     return {
         "issuer": "https://authentik.example.com/application/o/romm/",
         "authorization_endpoint": "https://authentik.example.com/application/o/authorize/",
@@ -128,7 +130,9 @@ def mock_openid_configuration():
     }
 
 
-async def test_oidc_disabled(mock_oidc_disabled, mock_token):
+async def test_oidc_disabled(
+    mock_oidc_disabled: None, mock_token: dict[str, Any]
+) -> None:
     """Test that OIDC is disabled."""
     oidc_handler = OpenIDHandler()
     user, userinfo = await oidc_handler.get_current_active_user_from_openid_token(
@@ -139,8 +143,11 @@ async def test_oidc_disabled(mock_oidc_disabled, mock_token):
 
 
 async def test_oidc_valid_token_decoding(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test token decoding with valid RSA key and token."""
     mock_jwt_payload = Token(
         header={"alg": "RS256"},
@@ -205,15 +212,15 @@ async def test_oidc_valid_token_decoding(
     ],
 )
 async def test_oidc_valid_add_user(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-    config_override,
-    token_roles,
-    romm_role,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+    config_override: dict[str, Any],
+    token_roles: list[str],
+    romm_role: Role,
+) -> None:
     """Test user creation & role assignment on login."""
     mocker.patch(
         "handler.auth.base_handler.OIDC_CLAIM_ROLES",
@@ -256,12 +263,12 @@ async def test_oidc_valid_add_user(
 
 
 async def test_oidc_registration_disabled_rejects_unknown_user(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_disabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_disabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test that a login from an unknown email is rejected when registration is disabled."""
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=None
@@ -281,12 +288,12 @@ async def test_oidc_registration_disabled_rejects_unknown_user(
 
 
 async def test_oidc_registration_enabled_creates_unknown_user(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test that a login from an unknown email creates a new user when registration is enabled."""
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=None
@@ -309,12 +316,12 @@ async def test_oidc_registration_enabled_creates_unknown_user(
 
 
 async def test_oidc_registration_rewrites_a_username_romm_would_reject(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """A provider name like `first.last` used to be stored verbatim, and the
     resulting account could not be edited afterwards."""
     mock_token["userinfo"]["preferred_username"] = "first.last"
@@ -341,12 +348,12 @@ async def test_oidc_registration_rewrites_a_username_romm_would_reject(
 
 
 async def test_oidc_registration_rejects_a_taken_username(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Two providers' `a.user` and `a-user` sanitize to the same name, and the
     column is unique."""
     mock_token["userinfo"]["preferred_username"] = "a.user"
@@ -376,12 +383,12 @@ async def test_oidc_registration_rejects_a_taken_username(
 
 
 async def test_oidc_registration_keeps_a_long_username_inside_the_column(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """A provider is free to hand out a name longer than the column."""
     mock_token["userinfo"]["preferred_username"] = "b" * (TEXT_FIELD_LENGTH + 10)
     mocker.patch(
@@ -409,12 +416,12 @@ async def test_oidc_registration_keeps_a_long_username_inside_the_column(
 
 
 async def test_oidc_registration_falls_back_to_the_email_local_part(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Nothing survives sanitizing a name written in another script."""
     mock_token["userinfo"]["preferred_username"] = "ユーザー"
     mocker.patch(
@@ -440,12 +447,12 @@ async def test_oidc_registration_falls_back_to_the_email_local_part(
 
 
 async def test_oidc_registration_disabled_allows_existing_user(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_disabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_disabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test that an existing user can still log in when registration is disabled."""
     mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
     mocker.patch(
@@ -466,11 +473,11 @@ async def test_oidc_registration_disabled_allows_existing_user(
 
 
 async def test_oidc_valid_edit_user_role(
-    mocker,
-    mock_oidc_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test role change for existing user on login based on OIDC role mapping."""
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
@@ -497,11 +504,11 @@ async def test_oidc_valid_edit_user_role(
 
 
 async def test_oidc_valid_no_edit_user_role_if_mapping_disabled(
-    mocker,
-    mock_oidc_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test that role is not changed for existing user on login if OIDC role mapping is disabled."""
     mock_token["userinfo"]["roles"] = ["admin"]
     mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
@@ -529,12 +536,12 @@ async def test_oidc_valid_no_edit_user_role_if_mapping_disabled(
     ids=["unmapped-group", "string-claim-substring"],
 )
 async def test_oidc_invalid_user_no_roles(
-    mocker,
-    mock_oidc_enabled,
-    mock_token,
-    mock_openid_configuration,
-    token_roles,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+    token_roles: list[str] | str,
+) -> None:
     """Test valid token response for user with no roles/access to this application."""
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
@@ -553,8 +560,11 @@ async def test_oidc_invalid_user_no_roles(
 
 
 async def test_oidc_token_unverified_email(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test token decoding for unverified email."""
     mocker.patch.object(
         StarletteOAuth2App,
@@ -571,8 +581,11 @@ async def test_oidc_token_unverified_email(
 
 
 async def test_oidc_token_without_email_verified_claim(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test token decoding with server not supporting email_verified claim."""
     mock_jwt_payload = Token(
         header={"alg": "RS256"},
@@ -607,11 +620,11 @@ async def test_oidc_token_without_email_verified_claim(
 
 
 async def test_oidc_valid_no_edit_user_role_if_claim_not_in_userinfo(
-    mocker,
-    mock_oidc_enabled,
-    mock_token,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     """Test that role is not changed for existing user on login if OIDC role claim is configured but not provided by the OIDC provider."""
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
@@ -639,7 +652,7 @@ async def test_oidc_valid_no_edit_user_role_if_claim_not_in_userinfo(
     assert user.role == Role.ADMIN
 
 
-async def test_oidc_invalid_token_signature(mock_oidc_enabled):
+async def test_oidc_invalid_token_signature(mock_oidc_enabled: None) -> None:
     """Test token decoding raises exception for invalid signature."""
     oidc_handler = OpenIDHandler()
     token = {"id_token": "invalid_signature_token"}
@@ -648,7 +661,7 @@ async def test_oidc_invalid_token_signature(mock_oidc_enabled):
 
 
 @pytest.fixture
-def mock_id_token_only_standard_claims(mock_token):
+def mock_id_token_only_standard_claims(mock_token: dict[str, Any]) -> dict[str, Any]:
     """A token whose ID token carries only the standard claims, as Authelia sends it."""
     mock_token["access_token"] = "access-token"
     mock_token["userinfo"] = {
@@ -663,12 +676,12 @@ def mock_id_token_only_standard_claims(mock_token):
 
 
 async def test_oidc_fetches_missing_claims_from_userinfo_endpoint(
-    mocker,
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_id_token_only_standard_claims,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_id_token_only_standard_claims: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "groups")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admins"}))
     mocker.patch.object(
@@ -712,8 +725,11 @@ async def test_oidc_fetches_missing_claims_from_userinfo_endpoint(
 
 
 async def test_oidc_skips_userinfo_endpoint_when_id_token_has_the_claims(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mock_token["access_token"] = "access-token"
     mock_token["userinfo"]["picture"] = "https://idp.example/me.png"
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "")
@@ -735,11 +751,11 @@ async def test_oidc_skips_userinfo_endpoint_when_id_token_has_the_claims(
 
 
 async def test_oidc_ignores_userinfo_response_with_another_subject(
-    mocker,
-    mock_oidc_enabled,
-    mock_id_token_only_standard_claims,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_id_token_only_standard_claims: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -759,11 +775,11 @@ async def test_oidc_ignores_userinfo_response_with_another_subject(
 
 
 async def test_oidc_userinfo_endpoint_failure_falls_back_to_id_token(
-    mocker,
-    mock_oidc_enabled,
-    mock_id_token_only_standard_claims,
-    mock_openid_configuration,
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_id_token_only_standard_claims: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -783,8 +799,11 @@ async def test_oidc_userinfo_endpoint_failure_falls_back_to_id_token(
 
 
 async def test_oidc_userinfo_verification_does_not_vouch_for_another_email(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mock_token["access_token"] = "access-token"
     del mock_token["userinfo"]["email_verified"]
     mocker.patch.object(
@@ -811,8 +830,11 @@ async def test_oidc_userinfo_verification_does_not_vouch_for_another_email(
 
 
 async def test_oidc_userinfo_endpoint_supplies_a_missing_picture(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_openid_configuration: dict[str, Any],
+) -> None:
     mock_token["access_token"] = "access-token"
     mock_token["userinfo"].pop("picture", None)
     mocker.patch.object(
@@ -837,8 +859,10 @@ async def test_oidc_userinfo_endpoint_supplies_a_missing_picture(
 
 
 async def test_oidc_discovery_failure_falls_back_to_id_token(
-    mocker, mock_oidc_enabled, mock_id_token_only_standard_claims
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_id_token_only_standard_claims: dict[str, Any],
+) -> None:
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -880,7 +904,9 @@ def _add_user(
 
 
 @pytest.fixture
-def mock_discovery(mocker, mock_openid_configuration):
+def mock_discovery(
+    mocker: MockerFixture, mock_openid_configuration: dict[str, Any]
+) -> None:
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -889,8 +915,8 @@ def mock_discovery(mocker, mock_openid_configuration):
 
 
 async def test_oidc_login_links_the_identity_to_the_user_matched_by_email(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user("testuser", "test@example.com")
     mock_token["userinfo"]["sub"] = "sub-1"
 
@@ -904,8 +930,11 @@ async def test_oidc_login_links_the_identity_to_the_user_matched_by_email(
 
 
 async def test_oidc_login_refuses_to_link_a_password_account_by_email(
-    mocker, mock_oidc_enabled, mock_token, mock_discovery
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_discovery: None,
+) -> None:
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
     mock_token["userinfo"]["roles"] = ["admin"]
@@ -923,8 +952,8 @@ async def test_oidc_login_refuses_to_link_a_password_account_by_email(
 
 
 async def test_oidc_login_signs_in_a_linked_password_account(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user(
         "testuser", "test@example.com", oidc_sub="sub-1", password="hunter22"
     )
@@ -939,11 +968,11 @@ async def test_oidc_login_signs_in_a_linked_password_account(
 
 
 async def test_oidc_login_follows_an_email_change_at_the_provider(
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_disabled,
-    mock_token,
-    mock_discovery,
-):
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_disabled: None,
+    mock_token: dict[str, Any],
+    mock_discovery: None,
+) -> None:
     existing = _add_user("testuser", "old@example.com", oidc_sub="sub-1")
     mock_token["userinfo"]["sub"] = "sub-1"
     mock_token["userinfo"]["email"] = "new@example.com"
@@ -958,8 +987,8 @@ async def test_oidc_login_follows_an_email_change_at_the_provider(
 
 
 async def test_oidc_login_keeps_the_email_when_another_user_holds_the_new_one(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user("testuser", "old@example.com", oidc_sub="sub-1")
     _add_user("other", "new@example.com")
     mock_token["userinfo"]["sub"] = "sub-1"
@@ -975,8 +1004,11 @@ async def test_oidc_login_keeps_the_email_when_another_user_holds_the_new_one(
 
 
 async def test_oidc_login_keeps_the_email_when_it_is_claimed_during_login(
-    mocker, mock_oidc_enabled, mock_token, mock_discovery
-):
+    mocker: MockerFixture,
+    mock_oidc_enabled: None,
+    mock_token: dict[str, Any],
+    mock_discovery: None,
+) -> None:
     existing = _add_user("testuser", "old@example.com", oidc_sub="sub-1")
     mock_token["userinfo"]["sub"] = "sub-1"
     mock_token["userinfo"]["email"] = "new@example.com"
@@ -996,8 +1028,8 @@ async def test_oidc_login_keeps_the_email_when_it_is_claimed_during_login(
 
 
 async def test_oidc_login_refuses_an_email_linked_to_another_subject(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user("testuser", "test@example.com", oidc_sub="sub-1")
     mock_token["userinfo"]["sub"] = "sub-2"
 
@@ -1011,8 +1043,8 @@ async def test_oidc_login_refuses_an_email_linked_to_another_subject(
 
 
 async def test_oidc_login_relinks_an_account_after_a_provider_switch(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user(
         "testuser",
         "test@example.com",
@@ -1031,11 +1063,11 @@ async def test_oidc_login_relinks_an_account_after_a_provider_switch(
 
 
 async def test_oidc_login_matches_subjects_exactly(
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_disabled,
-    mock_token,
-    mock_discovery,
-):
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_disabled: None,
+    mock_token: dict[str, Any],
+    mock_discovery: None,
+) -> None:
     _add_user("testuser", "old@example.com", oidc_sub="abc")
     mock_token["userinfo"]["sub"] = "ABC"
     mock_token["userinfo"]["email"] = "unknown@example.com"
@@ -1045,8 +1077,8 @@ async def test_oidc_login_matches_subjects_exactly(
 
 
 async def test_oidc_login_does_not_relink_a_disabled_account(
-    mock_oidc_enabled, mock_token, mock_discovery
-):
+    mock_oidc_enabled: None, mock_token: dict[str, Any], mock_discovery: None
+) -> None:
     existing = _add_user("testuser", "test@example.com", enabled=False)
     mock_token["userinfo"]["sub"] = "sub-1"
 
@@ -1059,11 +1091,11 @@ async def test_oidc_login_does_not_relink_a_disabled_account(
 
 
 async def test_oidc_registration_stores_the_identity(
-    mock_oidc_enabled,
-    mock_oidc_allow_registration_enabled,
-    mock_token,
-    mock_discovery,
-):
+    mock_oidc_enabled: None,
+    mock_oidc_allow_registration_enabled: None,
+    mock_token: dict[str, Any],
+    mock_discovery: None,
+) -> None:
     mock_token["userinfo"]["sub"] = "sub-1"
 
     user, _ = await OpenIDHandler().get_current_active_user_from_openid_token(
@@ -1075,7 +1107,9 @@ async def test_oidc_registration_stores_the_identity(
     assert db_user_handler.get_user_by_oidc_identity(ISSUER, "sub-1") is not None
 
 
-async def test_authorize_url_carries_extra_auth_params(mocker, mock_discovery):
+async def test_authorize_url_carries_extra_auth_params(
+    mocker: MockerFixture, mock_discovery: None
+) -> None:
     mocker.patch.object(oauth.openid, "authorize_params", {"prompt": "select_account"})
 
     first = await oauth.openid.create_authorization_url("https://romm.test/cb")

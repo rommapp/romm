@@ -31,7 +31,7 @@ def test_get_progress_defaults_to_zero(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_file: RomFile,
-):
+) -> None:
     response = client.get(
         f"/api/roms/{game_folder_rom.id}/files/{walkthrough_file.id}/progress",
         headers=bearer(access_token),
@@ -47,7 +47,7 @@ def test_put_then_get_progress_roundtrip(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_file: RomFile,
-):
+) -> None:
     put = client.put(
         f"/api/roms/{game_folder_rom.id}/files/{walkthrough_file.id}/progress",
         headers=bearer(access_token),
@@ -70,7 +70,7 @@ def test_put_progress_clamps_out_of_range(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_file: RomFile,
-):
+) -> None:
     put = client.put(
         f"/api/roms/{game_folder_rom.id}/files/{walkthrough_file.id}/progress",
         headers=bearer(access_token),
@@ -85,7 +85,7 @@ def test_put_progress_rejects_oversized_last_page(
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_file: RomFile,
-):
+) -> None:
     """Out of range must be a 400, not an integer-column overflow at insert."""
     put = client.put(
         f"/api/roms/{game_folder_rom.id}/files/{walkthrough_file.id}/progress",
@@ -100,7 +100,7 @@ def test_put_progress_requires_the_self_service_write_scope(
     admin_user: User,
     game_folder_rom: Rom,
     walkthrough_file: RomFile,
-):
+) -> None:
     """Writing progress needs ROMS_USER_WRITE, which a read-only token lacks.
 
     Every signed-in user holds it (it is self-service, like notes), but the
@@ -134,7 +134,7 @@ def test_progress_rejects_non_document_file(
     client: TestClient,
     access_token: str,
     game_folder_rom: Rom,
-):
+) -> None:
     game_file = db_rom_handler.get_rom_files_by_category(
         game_folder_rom.id, RomFileCategory.GAME
     )[0]

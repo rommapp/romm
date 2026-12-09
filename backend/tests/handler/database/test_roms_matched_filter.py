@@ -27,7 +27,9 @@ def _matched_ids(user: User, matched: bool) -> set[int]:
 
 
 @pytest.mark.parametrize("source", sorted(METADATA_SOURCE_COLUMNS))
-def test_every_source_identifies_in_both_views(source: str, rom: Rom, admin_user: User):
+def test_every_source_identifies_in_both_views(
+    source: str, rom: Rom, admin_user: User
+) -> None:
     column = METADATA_SOURCE_COLUMNS[source]
     stored = db_rom_handler.update_rom(rom.id, {column.key: _match_value(column)})
 
@@ -39,7 +41,7 @@ def test_every_source_identifies_in_both_views(source: str, rom: Rom, admin_user
 @pytest.mark.parametrize("source", sorted(METADATA_SOURCE_COLUMNS))
 def test_blank_id_is_unidentified_in_both_views(
     source: str, rom: Rom, admin_user: User
-):
+) -> None:
     column = METADATA_SOURCE_COLUMNS[source]
     stored = db_rom_handler.update_rom(rom.id, {column.key: _blank_value(column)})
 
@@ -48,7 +50,9 @@ def test_blank_id_is_unidentified_in_both_views(
     assert rom.id not in _matched_ids(admin_user, matched=True)
 
 
-def test_rom_without_ids_is_unidentified_in_both_views(rom: Rom, admin_user: User):
+def test_rom_without_ids_is_unidentified_in_both_views(
+    rom: Rom, admin_user: User
+) -> None:
     stored = db_rom_handler.get_rom(rom.id)
     assert stored is not None
 
@@ -57,7 +61,7 @@ def test_rom_without_ids_is_unidentified_in_both_views(rom: Rom, admin_user: Use
     assert rom.id not in _matched_ids(admin_user, matched=True)
 
 
-def test_artwork_only_sgdb_does_not_identify(rom: Rom, admin_user: User):
+def test_artwork_only_sgdb_does_not_identify(rom: Rom, admin_user: User) -> None:
     stored = db_rom_handler.update_rom(rom.id, {"sgdb_id": 42})
 
     assert stored.is_unidentified is True
@@ -76,7 +80,7 @@ def _provider_ids(user: User, source: str) -> set[int]:
 @pytest.mark.parametrize("source", sorted(METADATA_SOURCE_COLUMNS))
 def test_provider_filter_agrees_with_matched_filter(
     source: str, rom: Rom, admin_user: User
-):
+) -> None:
     column = METADATA_SOURCE_COLUMNS[source]
 
     db_rom_handler.update_rom(rom.id, {column.key: _blank_value(column)})

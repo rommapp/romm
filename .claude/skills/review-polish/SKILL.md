@@ -40,7 +40,10 @@ the identifiers a user already knows a platform by" (defending the obvious),
   the original sorts on `name` where the UI shows `display_name`. Fix the
   original.
 
-**Tests.** mypy covers `backend/tests/`, and `vue-tsc` covers frontend tests.
+**Tests.** mypy covers `backend/tests/` with the same strict settings as the
+app, so every test, fixture and helper is fully annotated: `-> None` on tests,
+`Iterator[T]` on yielding fixtures, `MagicMock`/`AsyncMock` on patched mocks.
+`vue-tsc` covers frontend tests.
 
 - Vue component mocks use the object `props` form, since ESLint's Vue rules
   reject the array shorthand: `props: { label: { type: String, default: "" } }`.

@@ -2,6 +2,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 
 from endpoints.sockets import activity
 from handler.activity_handler import activity_handler
@@ -12,7 +13,7 @@ SID = "sid-1"
 
 
 @pytest.fixture
-def sessions(mocker) -> dict[str, dict[str, Any]]:
+def sessions(mocker: MockerFixture) -> dict[str, dict[str, Any]]:
     stored: dict[str, dict[str, Any]] = {}
 
     async def get_session(sid: str) -> dict[str, Any]:
@@ -34,31 +35,36 @@ def entry() -> MagicMock:
 
 
 @pytest.fixture
-def build_entry(mocker, entry: MagicMock):
+def build_entry(mocker: MockerFixture, entry: MagicMock) -> MockType:
     return mocker.patch.object(
         activity_handler, "build_entry", AsyncMock(return_value=entry)
     )
 
 
 @pytest.fixture
-def publish_active(mocker):
+def publish_active(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(activity_handler, "publish_active", AsyncMock())
 
 
 @pytest.fixture
-def publish_clear(mocker):
+def publish_clear(mocker: MockerFixture) -> MockType:
     return mocker.patch.object(activity_handler, "publish_clear", AsyncMock())
 
 
 @pytest.fixture
-async def signed_in(sessions) -> None:
+async def signed_in(sessions: dict[str, dict[str, Any]]) -> None:
     await activity.store_authenticated_user(SID, 7)
 
 
 class TestStart:
     async def test_publishes_for_the_socket_user_not_the_payload(
-        self, signed_in, build_entry, publish_active, entry, sessions
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        entry: MagicMock,
+        sessions: dict[str, dict[str, Any]],
+    ) -> None:
         await activity.activity_start(
             SID, {"rom_id": 42, "device_id": "deck", "user_id": 99}  # type: ignore[typeddict-unknown-key]
         )
@@ -71,8 +77,11 @@ class TestStart:
         assert sessions[SID]["activity_device_id"] == "deck"
 
     async def test_an_unauthenticated_socket_is_ignored(
-        self, sessions, build_entry, publish_active
-    ):
+        self,
+        sessions: dict[str, dict[str, Any]],
+        build_entry: MockType,
+        publish_active: MockType,
+    ) -> None:
         await activity.activity_start(SID, {"rom_id": 42, "device_id": "deck"})
 
         build_entry.assert_not_awaited()
@@ -102,16 +111,20 @@ class TestStart:
         ],
     )
     async def test_an_invalid_payload_is_ignored(
-        self, signed_in, build_entry, publish_active, payload: Any
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        payload: Any,
+    ) -> None:
         await activity.activity_start(SID, payload)
 
         build_entry.assert_not_awaited()
         publish_active.assert_not_awaited()
 
     async def test_a_numeric_string_rom_id_is_accepted(
-        self, signed_in, build_entry, publish_active
-    ):
+        self, signed_in: None, build_entry: MockType, publish_active: MockType
+    ) -> None:
         await activity.activity_start(SID, {"rom_id": "42", "device_id": "deck"})  # type: ignore[typeddict-item]
 
         call = build_entry.await_args
@@ -119,8 +132,12 @@ class TestStart:
         assert call.kwargs["rom_id"] == 42
 
     async def test_a_missing_rom_or_user_publishes_nothing(
-        self, signed_in, build_entry, publish_active, sessions
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        sessions: dict[str, dict[str, Any]],
+    ) -> None:
         build_entry.return_value = None
 
         await activity.activity_start(SID, {"rom_id": 42, "device_id": "deck"})
@@ -131,8 +148,12 @@ class TestStart:
 
 class TestHeartbeat:
     async def test_keeps_the_original_start_time(
-        self, signed_in, build_entry, publish_active, entry
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        entry: MagicMock,
+    ) -> None:
         await activity.activity_heartbeat(SID, {"rom_id": 42, "device_id": "deck"})
 
         build_entry.assert_awaited_once_with(
@@ -141,15 +162,18 @@ class TestHeartbeat:
         publish_active.assert_awaited_once_with(entry)
 
     async def test_an_unauthenticated_socket_is_ignored(
-        self, sessions, build_entry, publish_active
-    ):
+        self,
+        sessions: dict[str, dict[str, Any]],
+        build_entry: MockType,
+        publish_active: MockType,
+    ) -> None:
         await activity.activity_heartbeat(SID, {"rom_id": 42, "device_id": "deck"})
 
         build_entry.assert_not_awaited()
 
     async def test_a_missing_rom_or_user_publishes_nothing(
-        self, signed_in, build_entry, publish_active
-    ):
+        self, signed_in: None, build_entry: MockType, publish_active: MockType
+    ) -> None:
         build_entry.return_value = None
 
         await activity.activity_heartbeat(SID, {"rom_id": 42, "device_id": "deck"})
@@ -158,26 +182,36 @@ class TestHeartbeat:
 
 
 class TestStop:
-    async def test_clears_the_named_device(self, signed_in, publish_clear):
+    async def test_clears_the_named_device(
+        self, signed_in: None, publish_clear: MockType
+    ) -> None:
         await activity.activity_stop(SID, {"device_id": "deck"})
 
         publish_clear.assert_awaited_once_with(7, "deck")
 
     async def test_falls_back_to_the_device_it_started_on(
-        self, signed_in, build_entry, publish_active, publish_clear
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        publish_clear: MockType,
+    ) -> None:
         await activity.activity_start(SID, {"rom_id": 42, "device_id": "deck"})
 
         await activity.activity_stop(SID)
 
         publish_clear.assert_awaited_once_with(7, "deck")
 
-    async def test_without_any_device_does_nothing(self, signed_in, publish_clear):
+    async def test_without_any_device_does_nothing(
+        self, signed_in: None, publish_clear: MockType
+    ) -> None:
         await activity.activity_stop(SID, {})
 
         publish_clear.assert_not_awaited()
 
-    async def test_an_unauthenticated_socket_is_ignored(self, sessions, publish_clear):
+    async def test_an_unauthenticated_socket_is_ignored(
+        self, sessions: dict[str, dict[str, Any]], publish_clear: MockType
+    ) -> None:
         await activity.activity_stop(SID, {"device_id": "deck"})
 
         publish_clear.assert_not_awaited()
@@ -185,8 +219,12 @@ class TestStop:
 
 class TestDisconnect:
     async def test_clears_the_activity_the_socket_started(
-        self, signed_in, build_entry, publish_active, publish_clear
-    ):
+        self,
+        signed_in: None,
+        build_entry: MockType,
+        publish_active: MockType,
+        publish_clear: MockType,
+    ) -> None:
         await activity.activity_start(SID, {"rom_id": 42, "device_id": "deck"})
 
         await activity.activity_on_disconnect(SID)
@@ -194,19 +232,23 @@ class TestDisconnect:
         publish_clear.assert_awaited_once_with(7, "deck")
 
     async def test_a_socket_that_never_played_clears_nothing(
-        self, signed_in, publish_clear
-    ):
+        self, signed_in: None, publish_clear: MockType
+    ) -> None:
         await activity.activity_on_disconnect(SID)
 
         publish_clear.assert_not_awaited()
 
-    async def test_an_unknown_socket_clears_nothing(self, sessions, publish_clear):
+    async def test_an_unknown_socket_clears_nothing(
+        self, sessions: dict[str, dict[str, Any]], publish_clear: MockType
+    ) -> None:
         await activity.activity_on_disconnect("gone")
 
         publish_clear.assert_not_awaited()
 
 
-async def test_the_authenticated_user_is_looked_up_from_the_session(signed_in, mocker):
+async def test_the_authenticated_user_is_looked_up_from_the_session(
+    signed_in: None, mocker: MockerFixture
+) -> None:
     user = MagicMock(id=7)
     get_user = mocker.patch.object(db_user_handler, "get_user", return_value=user)
 
@@ -214,7 +256,9 @@ async def test_the_authenticated_user_is_looked_up_from_the_session(signed_in, m
     get_user.assert_called_once_with(7)
 
 
-async def test_an_unauthenticated_socket_has_no_user(sessions, mocker):
+async def test_an_unauthenticated_socket_has_no_user(
+    sessions: dict[str, dict[str, Any]], mocker: MockerFixture
+) -> None:
     get_user = mocker.patch.object(db_user_handler, "get_user")
 
     assert await activity.get_authenticated_user(SID) is None

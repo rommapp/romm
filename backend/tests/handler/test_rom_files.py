@@ -2,9 +2,11 @@ import hashlib
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 from tests.factories import make_platform, make_rom
 
 from adapters.services.rom_converto import (
@@ -90,7 +92,9 @@ def _files_by_name(rom_id: int) -> dict[str, RomFile]:
     return {f.file_name: f for f in _reload(rom_id).files}
 
 
-async def test_registers_new_nested_file(platform, admin_user, library):
+async def test_registers_new_nested_file(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(
         platform, admin_user, library, {"game.bin": b"game", "readme.txt": b"readme"}
     )
@@ -110,8 +114,8 @@ async def test_registers_new_nested_file(platform, admin_user, library):
 
 
 async def test_top_level_addition_updates_rom_hashes_and_size(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     _write(library, f"{rom.fs_path}/{FOLDER}/extra.bin", b"extra")
 
@@ -131,7 +135,9 @@ async def test_top_level_addition_updates_rom_hashes_and_size(
     )
 
 
-async def test_unchanged_rom_writes_nothing(platform, admin_user, library, mocker):
+async def test_unchanged_rom_writes_nothing(
+    platform: Platform, admin_user: User, library: Path, mocker: MockerFixture
+) -> None:
     rom = _folder_rom(
         platform, admin_user, library, {"game.bin": b"game", "hack/x.bin": b"hack"}
     )
@@ -145,7 +151,9 @@ async def test_unchanged_rom_writes_nothing(platform, admin_user, library, mocke
     update.assert_not_called()
 
 
-async def test_removes_rows_for_vanished_files(platform, admin_user, library):
+async def test_removes_rows_for_vanished_files(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(
         platform, admin_user, library, {"game.bin": b"game", "hack/old.bin": b"old"}
     )
@@ -159,7 +167,9 @@ async def test_removes_rows_for_vanished_files(platform, admin_user, library):
     assert _reload(rom.id).md5_hash == "stored-md5"
 
 
-async def test_clears_missing_flag(platform, admin_user, library):
+async def test_clears_missing_flag(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     db_rom_handler.update_rom(rom.id, {"missing_from_fs": True})
     rom = _reload(rom.id)
@@ -170,7 +180,9 @@ async def test_clears_missing_flag(platform, admin_user, library):
     assert _reload(rom.id).missing_from_fs is False
 
 
-async def test_empty_folder_keeps_recorded_rows(platform, admin_user, library):
+async def test_empty_folder_keeps_recorded_rows(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     (library / rom.fs_path / FOLDER / "game.bin").unlink()
 
@@ -180,7 +192,9 @@ async def test_empty_folder_keeps_recorded_rows(platform, admin_user, library):
     assert set(_files_by_name(rom.id)) == {"game.bin"}
 
 
-async def test_edited_file_is_rehashed_in_place(platform, admin_user, library):
+async def test_edited_file_is_rehashed_in_place(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"stale"})
     row_id = rom.files[0].id
     _write(library, f"{rom.fs_path}/{FOLDER}/game.bin", b"game")
@@ -197,7 +211,9 @@ async def test_edited_file_is_rehashed_in_place(platform, admin_user, library):
     assert after.md5_hash == hashlib.md5(b"game", usedforsecurity=False).hexdigest()
 
 
-async def test_loads_files_when_relationship_is_unloaded(platform, admin_user, library):
+async def test_loads_files_when_relationship_is_unloaded(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     lean = db_rom_handler.get_roms_by_fs_name(
         platform_id=platform.id, fs_names={FOLDER}
@@ -211,8 +227,8 @@ async def test_loads_files_when_relationship_is_unloaded(platform, admin_user, l
 
 
 async def test_disabled_hashing_keeps_stored_rom_hashes(
-    platform, admin_user, library, mocker
-):
+    platform: Platform, admin_user: User, library: Path, mocker: MockerFixture
+) -> None:
     from config.config_manager import config_manager as cm
 
     config = cm.get_config()
@@ -234,8 +250,8 @@ async def test_disabled_hashing_keeps_stored_rom_hashes(
 
 
 async def test_disabled_title_id_extraction_is_passed_through(
-    platform, admin_user, library, mocker
-):
+    platform: Platform, admin_user: User, library: Path, mocker: MockerFixture
+) -> None:
     from config.config_manager import config_manager as cm
 
     config = cm.get_config()
@@ -262,7 +278,9 @@ def _unchanged_parse(rom: Rom, identity: RomIdentity) -> ParsedRomFiles:
     )
 
 
-async def test_a_newly_read_identity_is_persisted(platform, admin_user, library):
+async def test_a_newly_read_identity_is_persisted(
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     """The refresh pays for the parse, so the id it reads has to land somewhere."""
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     identity = RomIdentity(
@@ -286,8 +304,8 @@ async def test_a_newly_read_identity_is_persisted(platform, admin_user, library)
 
 
 async def test_a_stored_identity_survives_a_parse_that_read_none(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     db_rom_handler.update_rom(rom.id, {"title_id": "ULUS-10041"})
     rom = _reload(rom.id)
@@ -303,12 +321,12 @@ async def test_a_stored_identity_survives_a_parse_that_read_none(
 
 
 async def test_a_category_settled_on_a_reused_row_is_persisted(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     """Extraction settles a Switch file's category on the row it reused."""
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
 
-    async def settle_category(*_args, **_kwargs) -> ParsedRomFiles:
+    async def settle_category(*_args: Any, **_kwargs: Any) -> ParsedRomFiles:
         parsed = _unchanged_parse(rom, RomIdentity())
         parsed.rom_files[0].category = RomFileCategory.DLC
         return parsed
@@ -321,12 +339,12 @@ async def test_a_category_settled_on_a_reused_row_is_persisted(
 
 
 async def test_a_title_id_read_off_a_reused_row_is_persisted(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     """Extraction writes a file's title id onto the row it reused."""
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
 
-    async def read_title_id(*_args, **_kwargs) -> ParsedRomFiles:
+    async def read_title_id(*_args: Any, **_kwargs: Any) -> ParsedRomFiles:
         parsed = _unchanged_parse(rom, RomIdentity())
         parsed.rom_files[0].title_id = "ULUS-10041"
         parsed.rom_files[0].title_version = 1
@@ -341,12 +359,12 @@ async def test_a_title_id_read_off_a_reused_row_is_persisted(
 
 
 async def test_a_serial_read_off_a_reused_row_is_persisted(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     """A rescan fills the serial onto rows written before sigil's was stored."""
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
 
-    async def read_serial(*_args, **_kwargs) -> ParsedRomFiles:
+    async def read_serial(*_args: Any, **_kwargs: Any) -> ParsedRomFiles:
         parsed = _unchanged_parse(rom, RomIdentity())
         parsed.rom_files[0].raw_serial = "SLUS_200.01"
         parsed.rom_files[0].sigil_features = 0
@@ -365,11 +383,11 @@ async def test_a_serial_read_off_a_reused_row_is_persisted(
 
 
 async def test_a_read_that_confirms_a_reused_rows_title_id_is_persisted(
-    platform, admin_user, library
-):
+    platform: Platform, admin_user: User, library: Path
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
 
-    async def confirm_title_id(*_args, **_kwargs) -> ParsedRomFiles:
+    async def confirm_title_id(*_args: Any, **_kwargs: Any) -> ParsedRomFiles:
         parsed = _unchanged_parse(rom, RomIdentity())
         parsed.rom_files[0].converto_read_at = datetime.now(timezone.utc)
         return parsed
@@ -382,8 +400,8 @@ async def test_a_read_that_confirms_a_reused_rows_title_id_is_persisted(
 
 
 async def test_refresh_writes_a_fresh_rom_converto_read(
-    platform, admin_user, library, mocker
-):
+    platform: Platform, admin_user: User, library: Path, mocker: MockerFixture
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
     stored_file = rom.files[0]
     scanned_file = RomFile(
@@ -415,7 +433,9 @@ async def test_refresh_writes_a_fresh_rom_converto_read(
     assert stored.converto_read_at is not None
 
 
-async def test_failed_info_run_keeps_stored_title_ids(platform, library, mocker):
+async def test_failed_info_run_keeps_stored_title_ids(
+    platform: Platform, library: Path, mocker: MockerFixture
+) -> None:
     file_path = f"{platform.fs_slug}/roms/{FOLDER}"
     st = _write(library, f"{file_path}/game.iso", b"game")
     metadata = {"title_id": "ULUS-10041", "title_version": 1}
@@ -455,7 +475,7 @@ async def test_failed_info_run_keeps_stored_title_ids(platform, library, mocker)
 
 
 @pytest.fixture
-def extract_title_id(mocker):
+def extract_title_id(mocker: MockerFixture) -> MockType:
     mocker.patch.object(
         fs_rom_handler, "converto_active", AsyncMock(return_value=False)
     )
@@ -491,8 +511,8 @@ def _sigil_rom(
 
 
 async def test_unchanged_rom_with_a_title_id_is_not_parsed_again(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("psx", admin_user, library, title_id="SLUS-00001")
 
     result = await refresh_rom_files(rom)
@@ -503,8 +523,8 @@ async def test_unchanged_rom_with_a_title_id_is_not_parsed_again(
 
 
 async def test_unchanged_rom_without_a_title_id_is_parsed(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("psx", admin_user, library)
 
     await refresh_rom_files(rom)
@@ -513,8 +533,8 @@ async def test_unchanged_rom_without_a_title_id_is_parsed(
 
 
 async def test_a_title_id_sigil_never_read_is_parsed(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("psx", admin_user, library, title_id="SLUS-00001", layout=None)
 
     await refresh_rom_files(rom)
@@ -523,8 +543,8 @@ async def test_a_title_id_sigil_never_read_is_parsed(
 
 
 async def test_a_parse_outside_a_refresh_still_reads_unchanged_files(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("switch", admin_user, library, title_id="0100ABCD12340000")
 
     parsed = await fs_rom_handler.get_rom_files(rom, existing_files=list(rom.files))
@@ -533,7 +553,9 @@ async def test_a_parse_outside_a_refresh_still_reads_unchanged_files(
     assert parsed.embed_candidates
 
 
-async def test_a_changed_rom_is_parsed_again(admin_user, library, extract_title_id):
+async def test_a_changed_rom_is_parsed_again(
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("psx", admin_user, library, title_id="SLUS-00001")
     _write(library, f"{rom.fs_path}/{FOLDER}/c.nsp", b"c")
 
@@ -543,8 +565,8 @@ async def test_a_changed_rom_is_parsed_again(admin_user, library, extract_title_
 
 
 async def test_unchanged_switch_rom_keeps_its_settled_categories(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("switch", admin_user, library, title_id="0100ABCD12340000")
     for rom_file in rom.files:
         db_rom_handler.update_rom_file(
@@ -561,8 +583,8 @@ async def test_unchanged_switch_rom_keeps_its_settled_categories(
 
 
 async def test_a_file_rom_converto_did_not_recognize_is_not_sent_again(
-    platform, admin_user, library, mocker
-):
+    platform: Platform, admin_user: User, library: Path, mocker: MockerFixture
+) -> None:
     rom = _folder_rom(platform, admin_user, library, {"game.iso": b"game"})
     mocker.patch.object(fs_rom_handler, "converto_active", AsyncMock(return_value=True))
     mocker.patch.object(rom_converto_service, "_info_extensions", frozenset({".iso"}))
@@ -583,8 +605,8 @@ async def test_a_file_rom_converto_did_not_recognize_is_not_sent_again(
 
 
 async def test_a_switch_file_sigil_left_without_an_id_is_parsed(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("switch", admin_user, library, title_id="0100ABCD12340000")
     db_rom_handler.update_rom_file(rom.files[0].id, {"title_id": "0100ABCD12340000"})
 
@@ -594,8 +616,8 @@ async def test_a_switch_file_sigil_left_without_an_id_is_parsed(
 
 
 async def test_a_fresh_rom_converto_id_is_reconciled(
-    admin_user, library, extract_title_id, mocker
-):
+    admin_user: User, library: Path, extract_title_id: MockType, mocker: MockerFixture
+) -> None:
     rom = _sigil_rom("psx", admin_user, library, title_id="SLUS-00001")
     mocker.patch.object(fs_rom_handler, "converto_active", AsyncMock(return_value=True))
     mocker.patch.object(rom_converto_service, "_info_extensions", frozenset({".nsp"}))
@@ -616,8 +638,8 @@ async def test_a_fresh_rom_converto_id_is_reconciled(
 
 
 async def test_a_switch_file_sigil_cannot_read_keeps_its_stored_category(
-    admin_user, library, extract_title_id
-):
+    admin_user: User, library: Path, extract_title_id: MockType
+) -> None:
     rom = _sigil_rom("switch", admin_user, library, title_id="0100ABCD12340000")
     for rom_file in rom.files:
         db_rom_handler.update_rom_file(rom_file.id, {"category": RomFileCategory.DLC})

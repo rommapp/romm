@@ -29,16 +29,16 @@ def _config(
     )
 
 
-def test_alias_keys_are_not_slugs():
+def test_alias_keys_are_not_slugs() -> None:
     """An alias for a folder name that already is a slug could never be reached."""
     assert not [k for k in PLATFORM_FS_ALIASES if k in UPS]
 
 
-def test_alias_keys_are_lowercase():
+def test_alias_keys_are_lowercase() -> None:
     assert all(k == k.lower() for k in PLATFORM_FS_ALIASES)
 
 
-def test_resolves_frontend_folder_names():
+def test_resolves_frontend_folder_names() -> None:
     config = _config()
     assert resolve_platform_slug("gamecube", config) == "ngc"
     assert resolve_platform_slug("megadrive", config) == "genesis"
@@ -46,7 +46,7 @@ def test_resolves_frontend_folder_names():
     assert resolve_platform_slug("GameCube", config) == "ngc"
 
 
-def test_folder_without_alias_passes_through():
+def test_folder_without_alias_passes_through() -> None:
     config = _config()
     # atari800 is a Batocera folder name that is also a RomM slug, so it can
     # only be remapped through a config binding.
@@ -54,7 +54,7 @@ def test_folder_without_alias_passes_through():
     assert resolve_platform_slug("my-custom-folder", config) == "my-custom-folder"
 
 
-def test_resolves_zc_folders_to_zelda_classic():
+def test_resolves_zc_folders_to_zelda_classic() -> None:
     """zc210 (Batocera/libretro 2.10) and zc250 (2.50) both map to Zelda Classic."""
     assert resolve_platform_slug("zc210", _config()) == UPS.ZELDA_CLASSIC.value
     assert resolve_platform_slug("zc250", _config()) == UPS.ZELDA_CLASSIC.value
@@ -62,14 +62,14 @@ def test_resolves_zc_folders_to_zelda_classic():
     assert resolve_fs_slug(UPS.ZELDA_CLASSIC.value, _config()) is None
 
 
-def test_resolves_easyrpg_to_rpg_maker():
+def test_resolves_easyrpg_to_rpg_maker() -> None:
     """Batocera, RetroBat and ES-DE all name the RPG Maker folder after the engine."""
     assert resolve_platform_slug("easyrpg", _config()) == UPS.RPG_MAKER.value
     assert resolve_fs_slug(UPS.RPG_MAKER.value, _config()) == "easyrpg"
 
 
 @pytest.mark.parametrize("folder", ["sgb", "sgb-msu1"])
-def test_super_game_boy_folders_stay_unidentified(folder: str):
+def test_super_game_boy_folders_stay_unidentified(folder: str) -> None:
     """ES-DE and Batocera use sgb for the Super Game Boy, which has no RomM slug."""
     assert resolve_builtin_platform_slug(folder) is None
     assert resolve_platform_slug(folder, _config()) == folder
@@ -92,12 +92,12 @@ def test_super_game_boy_folders_stay_unidentified(folder: str):
         ("teknoparrot", UPS.TEKNOPARROT),
     ],
 )
-def test_arcade_folders_resolve_by_emulator(folder: str, slug: UPS):
+def test_arcade_folders_resolve_by_emulator(folder: str, slug: UPS) -> None:
     """Emulator families and boards with their own emulator keep a slug; MAME-only boards are Arcade."""
     assert resolve_platform_slug(folder, _config()) == slug.value
 
 
-def test_a_binding_to_an_alias_resolves_to_its_platform():
+def test_a_binding_to_an_alias_resolves_to_its_platform() -> None:
     config = _config(bindings={"capcom": "cps2"}, versions={"sega": "Mastersystem"})
 
     assert resolve_platform_slug("capcom", config) == UPS.ARCADE.value
@@ -105,7 +105,7 @@ def test_a_binding_to_an_alias_resolves_to_its_platform():
     assert resolve_fs_slug(UPS.SMS.value, config) == "sega"
 
 
-def test_binding_and_version_win_over_alias():
+def test_binding_and_version_win_over_alias() -> None:
     bound = _config(bindings={"gamecube": "arcade"})
     assert resolve_platform_slug("gamecube", bound) == "arcade"
 
@@ -116,7 +116,7 @@ def test_binding_and_version_win_over_alias():
     assert resolve_platform_slug("gamecube", both) == "arcade"
 
 
-def test_warns_about_a_binding_to_an_unknown_name():
+def test_warns_about_a_binding_to_an_unknown_name() -> None:
     config = _config(bindings={"snes-test": "snse"})
 
     warning = unknown_binding_warning("SNES-Test", config)
@@ -126,7 +126,7 @@ def test_warns_about_a_binding_to_an_unknown_name():
     assert warning.endswith("Did you mean snes, singe?")
 
 
-def test_warns_about_a_version_to_an_unknown_name():
+def test_warns_about_a_version_to_an_unknown_name() -> None:
     warning = unknown_binding_warning("cube", _config(versions={"cube": "gamcube"}))
 
     assert warning is not None
@@ -134,7 +134,7 @@ def test_warns_about_a_version_to_an_unknown_name():
     assert "gamecube" in warning
 
 
-def test_leaves_out_the_suggestion_when_nothing_is_close():
+def test_leaves_out_the_suggestion_when_nothing_is_close() -> None:
     warning = unknown_binding_warning("mine", _config(bindings={"mine": "qqqqqq"}))
 
     assert warning is not None
@@ -155,11 +155,11 @@ def test_leaves_out_the_suggestion_when_nothing_is_close():
 )
 def test_no_warning_for_known_names_or_unbound_folders(
     bindings: dict[str, str], versions: dict[str, str], folder: str
-):
+) -> None:
     assert unknown_binding_warning(folder, _config(bindings, versions)) is None
 
 
-def test_lists_a_warning_for_each_unknown_binding():
+def test_lists_a_warning_for_each_unknown_binding() -> None:
     config = _config(
         bindings={"snes-test": "snse", "nintendo-snes": "snes"},
         versions={"cube": "gamcube"},
@@ -172,34 +172,34 @@ def test_lists_a_warning_for_each_unknown_binding():
     assert "system.platforms.snes-test" in warnings[1]
 
 
-def test_resolution_is_case_insensitive():
+def test_resolution_is_case_insensitive() -> None:
     config = _config(bindings={"gamecube": "arcade"})
     assert resolve_platform_slug("GameCube", config) == "arcade"
     assert resolve_platform_slug("SNES", _config()) == "snes"
 
 
-def test_resolves_slug_back_to_folder_name():
+def test_resolves_slug_back_to_folder_name() -> None:
     assert resolve_fs_slug("dc", _config()) == "dreamcast"
     assert resolve_fs_slug("wii", _config(bindings={"wiiware": "wii"})) == "wiiware"
 
 
-def test_slug_reached_by_several_folders_has_no_reverse():
+def test_slug_reached_by_several_folders_has_no_reverse() -> None:
     """amiga500, amiga600 and amiga1200 all resolve to amiga, so none is canonical."""
     assert resolve_fs_slug("amiga", _config()) is None
     assert resolve_fs_slug("ngc", _config()) is None
     assert resolve_fs_slug("my-custom-slug", _config()) is None
 
 
-def test_resolves_a_config_key_to_the_folder_on_disk():
+def test_resolves_a_config_key_to_the_folder_on_disk() -> None:
     """Config keys are lowercased; paths need the folder's own casing."""
     assert resolve_fs_folder("nintendo 64", ["Nintendo 64", "psx"]) == "Nintendo 64"
 
 
-def test_resolves_a_folder_that_is_not_on_disk_to_nothing():
+def test_resolves_a_folder_that_is_not_on_disk_to_nothing() -> None:
     assert resolve_fs_folder("nintendo 64", ["psx"]) is None
 
 
-def test_two_folders_differing_only_by_case_each_resolve_to_themselves():
+def test_two_folders_differing_only_by_case_each_resolve_to_themselves() -> None:
     """A case-sensitive filesystem allows both; neither may claim the other."""
     folders = ["PSX", "psx"]
 
@@ -207,13 +207,13 @@ def test_two_folders_differing_only_by_case_each_resolve_to_themselves():
     assert resolve_fs_folder("PSX", folders) == "PSX"
 
 
-def test_reverse_map_agrees_with_alias_table():
+def test_reverse_map_agrees_with_alias_table() -> None:
     for slug, fs_slug in PLATFORM_SLUG_FOLDERS.items():
         assert PLATFORM_FS_ALIASES[fs_slug].value == slug
 
 
 @pytest.mark.parametrize("config_file", EXAMPLE_CONFIGS, ids=lambda p: p.name)
-def test_example_configs_list_only_needed_overrides(config_file: Path):
+def test_example_configs_list_only_needed_overrides(config_file: Path) -> None:
     """Every example entry must be one the alias table cannot resolve on its own."""
     raw = yaml.safe_load(config_file.read_text()) or {}
     platforms = (raw.get("system") or {}).get("platforms") or {}
@@ -231,5 +231,5 @@ def test_example_configs_list_only_needed_overrides(config_file: Path):
     ("folder", "slug"),
     [("gamecube", "ngc"), ("MegaDrive", "genesis"), ("N64", "n64"), ("mystery", None)],
 )
-def test_resolves_builtin_slug_without_config(folder: str, slug: str | None):
+def test_resolves_builtin_slug_without_config(folder: str, slug: str | None) -> None:
     assert resolve_builtin_platform_slug(folder) == slug

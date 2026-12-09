@@ -59,7 +59,7 @@ async def test_a_rom_reaches_only_the_users_who_can_see_it(
     socket_manager: AsyncMock,
     rom: RomVisibility,
     audience_ids: set[int],
-):
+) -> None:
     await audience.emit_rom("scan:scanning_rom", {"id": rom.id}, rom)
 
     assert _sent(socket_manager) == [
@@ -75,7 +75,7 @@ async def test_an_identifying_rom_waits_for_its_rating_for_age_ruled_users(
     socket_manager: AsyncMock,
     rated_min_age: int,
     teen_sees_rated: bool,
-):
+) -> None:
     """Users without an age rule get both events; the TEEN user gets only a rated one in range."""
     await audience.emit_rom(
         "scan:scanning_rom",
@@ -102,7 +102,7 @@ async def test_an_identifying_rom_waits_for_its_rating_for_age_ruled_users(
 
 async def test_a_pending_rating_already_known_is_routed_by_it(
     audience: ScanAudience, socket_manager: AsyncMock
-):
+) -> None:
     await audience.emit_rom(
         "scan:scanning_rom",
         {},
@@ -116,7 +116,7 @@ async def test_a_pending_rating_already_known_is_routed_by_it(
 
 async def test_a_platform_skips_the_users_it_is_hidden_from(
     audience: ScanAudience, socket_manager: AsyncMock
-):
+) -> None:
     await audience.emit_platform("scan:scanning_platform", {}, HIDDEN_PLATFORM_ID)
     await audience.emit_platform("scan:scanning_platform", {}, 1)
 
@@ -128,7 +128,7 @@ async def test_a_platform_skips_the_users_it_is_hidden_from(
 
 async def test_a_summary_is_redacted_for_users_with_hidden_entries(
     audience: ScanAudience, socket_manager: AsyncMock
-):
+) -> None:
     await audience.emit_summary("scan:done", {"new_roms": 3}, {"new_roms": 0})
 
     assert _sent(socket_manager) == [
@@ -141,7 +141,9 @@ async def test_a_summary_is_redacted_for_users_with_hidden_entries(
     ]
 
 
-async def test_an_event_nobody_may_see_is_not_broadcast(socket_manager: AsyncMock):
+async def test_an_event_nobody_may_see_is_not_broadcast(
+    socket_manager: AsyncMock,
+) -> None:
     """An emit with an empty room list would reach every socket."""
     audience = ScanAudience(
         socket_manager,
@@ -164,7 +166,7 @@ async def test_reload_picks_up_a_hide_added_mid_scan(
     platform: Platform,
     rom: Rom,
     socket_manager: AsyncMock,
-):
+) -> None:
     audience = ScanAudience.load(socket_manager)
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 

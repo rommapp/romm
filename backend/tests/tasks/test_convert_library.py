@@ -2,10 +2,11 @@ import hashlib
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from pytest_mock import MockerFixture
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from tests.factories import make_platform, make_rom, make_state
@@ -21,7 +22,7 @@ from handler.database import db_rom_handler, db_snapshot_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
-from handler.rom_files import refresh_rom_files
+from handler.rom_files import RomFilesRefresh, refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
 from handler.snapshots.manifest import Manifest
@@ -43,7 +44,7 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def converto(mocker) -> ConvertoConfig:
+def converto(mocker: MockerFixture) -> ConvertoConfig:
     config = ConvertoConfig(platform_formats={"psp": "chd", "psx": "chd"})
     # The file refresh after a conversion reads the rest of the same config.
     real = cm.get_config()
@@ -53,7 +54,7 @@ def converto(mocker) -> ConvertoConfig:
 
 
 @pytest.fixture
-def converted(mocker) -> list[tuple[str, Path]]:
+def converted(mocker: MockerFixture) -> list[tuple[str, Path]]:
     """Fake rom-converto: each conversion writes a small output and is recorded."""
     calls: list[tuple[str, Path]] = []
 
@@ -152,8 +153,11 @@ def _listed(user: User, rom: Rom, file_name: str) -> list[str]:
 
 
 async def test_a_single_file_rom_is_replaced_and_keeps_its_id(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psp = make_platform("psp")
     rom = _rom(library, admin_user, psp, {"game.iso": b"x" * 100})
     folder = library / rom.fs_path
@@ -170,8 +174,11 @@ async def test_a_single_file_rom_is_replaced_and_keeps_its_id(
 
 
 async def test_a_conversion_runs_from_the_platform_firmware_dir(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psp = make_platform("psp", fs_slug="sony-psp")
     _rom(library, admin_user, psp, {"game.iso": b"x" * 100})
 
@@ -183,8 +190,11 @@ async def test_a_conversion_runs_from_the_platform_firmware_dir(
 
 
 async def test_a_cue_folder_becomes_one_chd_and_its_playlist_follows(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psx = make_platform("psx")
     cue = 'FILE "game (Track 1).bin" BINARY\nFILE "game (Track 2).bin" BINARY\n'
     rom = _rom(
@@ -212,8 +222,11 @@ async def test_a_cue_folder_becomes_one_chd_and_its_playlist_follows(
 
 
 async def test_a_bom_cue_and_playlist_still_follow_the_conversion(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     bom = "\ufeff".encode()
     rom = _rom(
         library,
@@ -237,13 +250,17 @@ async def test_a_bom_cue_and_playlist_still_follow_the_conversion(
 
 
 async def test_one_roms_failure_does_not_stop_the_run(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     psp_rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     _rom(library, admin_user, make_platform("psx"), {"game.cue": b""}, folder=True)
     real_refresh = refresh_rom_files
 
-    async def refresh(rom: Rom, **kwargs):
+    async def refresh(rom: Rom, **kwargs: Any) -> RomFilesRefresh:
         if rom.id == psp_rom.id:
             raise RuntimeError("lock timeout")
         return await real_refresh(rom, **kwargs)
@@ -262,8 +279,11 @@ async def test_one_roms_failure_does_not_stop_the_run(
 
 
 async def test_a_file_already_in_the_library_format_is_left_alone(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     _rom(library, admin_user, make_platform("psp"), {"game.chd": b"x"})
 
     stats = await _run()
@@ -273,8 +293,11 @@ async def test_a_file_already_in_the_library_format_is_left_alone(
 
 
 async def test_an_unmatched_rom_is_not_converted(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(
         library, admin_user, make_platform("psp"), {"game.iso": b"x"}, matched=False
     )
@@ -287,8 +310,11 @@ async def test_an_unmatched_rom_is_not_converted(
 
 
 async def test_a_platform_without_a_library_format_is_skipped(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     converto.platform_formats = {}
     _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
 
@@ -299,8 +325,11 @@ async def test_a_platform_without_a_library_format_is_skipped(
 
 
 async def test_only_the_requested_platform_is_converted(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psp = make_platform("psp")
     _rom(library, admin_user, psp, {"game.iso": b"x" * 10})
     _rom(library, admin_user, make_platform("psx"), {"game.cue": b""}, folder=True)
@@ -311,8 +340,12 @@ async def test_only_the_requested_platform_is_converted(
 
 
 async def test_a_failed_conversion_leaves_the_original_and_no_staged_output(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     mocker.patch.object(
         rom_converto_service,
@@ -328,8 +361,11 @@ async def test_a_failed_conversion_leaves_the_original_and_no_staged_output(
 
 
 async def test_an_existing_output_is_never_overwritten(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     (library / rom.fs_path / "game.chd").write_bytes(b"theirs")
 
@@ -342,8 +378,12 @@ async def test_an_existing_output_is_never_overwritten(
 
 
 async def test_an_output_appearing_during_conversion_is_never_overwritten(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     theirs = library / rom.fs_path / "game.chd"
 
@@ -363,8 +403,12 @@ async def test_an_output_appearing_during_conversion_is_never_overwritten(
 
 
 async def test_a_failed_rom_update_keeps_the_original(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     mocker.patch.object(
         db_rom_handler, "update_rom", side_effect=SQLAlchemyError("conflict")
@@ -377,8 +421,11 @@ async def test_a_failed_rom_update_keeps_the_original(
 
 
 async def test_a_cue_track_held_by_another_rom_is_not_deleted(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psx = make_platform("psx")
     rom = _rom(library, admin_user, psx, {"game.cue": b'FILE "game.bin" BINARY\n'})
     (library / rom.fs_path / "game.bin").write_bytes(b"x")
@@ -392,8 +439,11 @@ async def test_a_cue_track_held_by_another_rom_is_not_deleted(
 
 
 async def test_a_track_another_cue_shares_is_refused(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     track = b'FILE "game.bin" BINARY\n'
     rom = _rom(
         library,
@@ -411,8 +461,11 @@ async def test_a_track_another_cue_shares_is_refused(
 
 
 async def test_a_stage_left_by_a_killed_conversion_is_removed(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     stale = library / rom.fs_path / ".romm_tmp_convert_old"
     stale.mkdir()
@@ -424,8 +477,11 @@ async def test_a_stage_left_by_a_killed_conversion_is_removed(
 
 
 async def test_a_rom_row_already_holding_the_output_name_is_left_alone(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psp = make_platform("psp")
     rom = _rom(library, admin_user, psp, {"game.iso": b"x"})
     make_rom(psp, "other", fs_stem="game", fs_extension="chd")
@@ -438,8 +494,11 @@ async def test_a_rom_row_already_holding_the_output_name_is_left_alone(
 
 
 async def test_a_cue_pointing_outside_its_folder_is_refused(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(
         library,
         admin_user,
@@ -456,8 +515,12 @@ async def test_a_cue_pointing_outside_its_folder_is_refused(
 
 
 async def test_nothing_runs_without_rom_converto(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     mocker.patch.object(
         rom_converto_service, "is_enabled", AsyncMock(return_value=False)
     )
@@ -470,8 +533,12 @@ async def test_nothing_runs_without_rom_converto(
 
 
 async def test_every_users_channels_follow_a_converted_file(
-    library: Path, admin_user: User, editor_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    editor_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
     ours = _channel(admin_user, rom, "game.iso")
     theirs = _channel(editor_user, rom, "game.iso", "Second run")
@@ -493,8 +560,13 @@ async def test_every_users_channels_follow_a_converted_file(
 
 
 async def test_a_push_into_a_converted_games_channel_is_accepted(
-    library: Path, tmp_path: Path, admin_user: User, converto, converted, monkeypatch
-):
+    library: Path,
+    tmp_path: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assets = tmp_path / "assets"
     assets.mkdir()
     monkeypatch.setattr(fs_asset_handler, "base_path", assets.resolve())
@@ -522,8 +594,12 @@ async def test_a_push_into_a_converted_games_channel_is_accepted(
 
 
 async def test_each_disc_and_playlist_channel_follows_its_own_file(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     def convert(
         operation, src: Path, out: Path, firmware_dir: Path | None = None
     ) -> None:
@@ -563,8 +639,11 @@ async def test_each_disc_and_playlist_channel_follows_its_own_file(
 
 
 async def test_a_channel_on_the_sync_file_moves_to_the_roms_new_sync_file(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     # With the cue gone, the first file by name is the sync file, and this playlist sorts first.
     rom = _rom(
         library,
@@ -587,8 +666,11 @@ async def test_a_channel_on_the_sync_file_moves_to_the_roms_new_sync_file(
 
 
 async def test_a_copy_of_the_file_in_another_rom_keeps_its_channels(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     psp = make_platform("psp")
     rom = _rom(library, admin_user, psp, {"game.iso": b"x" * 100})
     copy = make_rom(psp, "copy", fs_extension="iso")
@@ -610,8 +692,12 @@ async def test_a_copy_of_the_file_in_another_rom_keeps_its_channels(
 
 
 async def test_a_failed_conversion_leaves_the_channels_on_the_original(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x"})
     channel = _channel(admin_user, rom, "game.iso")
     mocker.patch.object(
@@ -641,7 +727,7 @@ def _discs(library: Path, admin_user: User) -> Rom:
     )
 
 
-def _distinct_outputs(mocker, fail: str | None = None) -> None:
+def _distinct_outputs(mocker: MockerFixture, fail: str | None = None) -> None:
     """Fake rom-converto writing each output from its source's name, failing on `fail`."""
 
     def convert(
@@ -655,8 +741,12 @@ def _distinct_outputs(mocker, fail: str | None = None) -> None:
 
 
 async def test_a_disc_left_unconverted_does_not_take_the_converted_discs_channels(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     _distinct_outputs(mocker, fail="game (Disc 2).cue")
     rom = _discs(library, admin_user)
     _channel(admin_user, rom, "game (Disc 1).cue", "Disc 1 run")
@@ -671,8 +761,11 @@ async def test_a_disc_left_unconverted_does_not_take_the_converted_discs_channel
 
 
 async def test_a_sync_file_channel_keeps_its_disc_when_its_label_is_taken(
-    library: Path, admin_user: User, converto, converted
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+) -> None:
     rom = _rom(
         library,
         admin_user,
@@ -695,14 +788,18 @@ async def test_a_sync_file_channel_keeps_its_disc_when_its_label_is_taken(
 
 
 async def test_channels_move_before_the_originals_are_deleted(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
     channel = _channel(admin_user, rom, "game.iso")
     original = library / rom.full_path
     real_refresh = refresh_rom_files
 
-    async def refresh(rom: Rom, **kwargs):
+    async def refresh(rom: Rom, **kwargs: Any) -> RomFilesRefresh:
         if not original.exists():
             raise RuntimeError("lock timeout")
         return await real_refresh(rom, **kwargs)
@@ -718,8 +815,12 @@ async def test_channels_move_before_the_originals_are_deleted(
 
 
 async def test_a_refresh_missing_the_output_keeps_the_originals_and_channels(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
     channel = _channel(admin_user, rom, "game.iso")
     # A refresh that keeps the old rows, as one does when the mount drops out.
@@ -734,8 +835,13 @@ async def test_a_refresh_missing_the_output_keeps_the_originals_and_channels(
 
 
 async def test_snapshots_take_the_converted_files_hash(
-    library: Path, tmp_path: Path, admin_user: User, converto, converted, monkeypatch
-):
+    library: Path,
+    tmp_path: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assets = tmp_path / "assets"
     assets.mkdir()
     monkeypatch.setattr(fs_asset_handler, "base_path", assets.resolve())
@@ -750,8 +856,12 @@ async def test_snapshots_take_the_converted_files_hash(
 
 
 async def test_a_state_keeps_the_disc_it_was_captured_on(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     _distinct_outputs(mocker)
     rom = _discs(library, admin_user)
     state = make_state(
@@ -766,8 +876,12 @@ async def test_a_state_keeps_the_disc_it_was_captured_on(
 
 
 async def test_a_failed_playlist_rewrite_removes_the_outputs(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     rom = _discs(library, admin_user)
     folder = library / rom.full_path
     before = sorted(p.name for p in folder.iterdir())
@@ -787,8 +901,12 @@ async def test_a_failed_playlist_rewrite_removes_the_outputs(
 
 
 async def test_the_originals_are_not_reread_and_the_rom_hash_covers_the_outputs(
-    library: Path, admin_user: User, converto, converted, mocker
-):
+    library: Path,
+    admin_user: User,
+    converto: ConvertoConfig,
+    converted: list[tuple[str, Path]],
+    mocker: MockerFixture,
+) -> None:
     _distinct_outputs(mocker)
     rom = _discs(library, admin_user)
     hashed = mocker.spy(fs_rom_handler, "_calculate_rom_hashes")

@@ -137,7 +137,7 @@ def library(platform: Platform) -> dict[str, Rom]:
     }
 
 
-def test_build_creates_edges_for_related_games(library: dict[str, Rom]):
+def test_build_creates_edges_for_related_games(library: dict[str, Rom]) -> None:
     # Counts are >= rather than ==: the builder indexes the whole library, so
     # ROMs left behind by other tests in this worker's database count too.
     stats = SimilarityBuilder().build()
@@ -149,7 +149,7 @@ def test_build_creates_edges_for_related_games(library: dict[str, Rom]):
     assert [edge.rom_id for edge in edges]
 
 
-def test_same_franchise_outranks_same_genre(library: dict[str, Rom]):
+def test_same_franchise_outranks_same_genre(library: dict[str, Rom]) -> None:
     SimilarityBuilder().build()
 
     edges = db_recommendation_handler.get_similar_rom_edges(library["metroid"].id)
@@ -167,7 +167,7 @@ def test_same_franchise_outranks_same_genre(library: dict[str, Rom]):
         )
 
 
-def test_unrelated_game_scores_below_a_franchise_match(library: dict[str, Rom]):
+def test_unrelated_game_scores_below_a_franchise_match(library: dict[str, Rom]) -> None:
     SimilarityBuilder().build()
 
     by_rom = {
@@ -180,7 +180,7 @@ def test_unrelated_game_scores_below_a_franchise_match(library: dict[str, Rom]):
     assert by_rom[library["metroid_2"].id] > by_rom.get(library["puzzle"].id, 0.0)
 
 
-def test_edges_carry_a_human_readable_reason(library: dict[str, Rom]):
+def test_edges_carry_a_human_readable_reason(library: dict[str, Rom]) -> None:
     SimilarityBuilder().build()
 
     edges = db_recommendation_handler.get_similar_rom_edges(library["metroid"].id)
@@ -189,7 +189,7 @@ def test_edges_carry_a_human_readable_reason(library: dict[str, Rom]):
     assert {"facet": "franchise", "value": "Metroid"} in match.reasons
 
 
-def test_a_rom_is_never_similar_to_itself(library: dict[str, Rom]):
+def test_a_rom_is_never_similar_to_itself(library: dict[str, Rom]) -> None:
     SimilarityBuilder().build()
 
     for rom in library.values():
@@ -197,7 +197,7 @@ def test_a_rom_is_never_similar_to_itself(library: dict[str, Rom]):
         assert rom.id not in {edge.rom_id for edge in neighbours}
 
 
-def test_region_duplicates_are_not_recommendations(platform: Platform):
+def test_region_duplicates_are_not_recommendations(platform: Platform) -> None:
     """Two files of the same game must never recommend each other."""
     usa = make_rom(
         platform,
@@ -222,7 +222,7 @@ def test_region_duplicates_are_not_recommendations(platform: Platform):
 
 def test_storefront_copies_of_one_game_are_not_recommendations(
     platform: Platform, library: dict[str, Rom]
-):
+) -> None:
     """Two copies of one Steam game share a steam_id and may have no IGDB match."""
     bundle = make_rom(
         platform,
@@ -250,7 +250,7 @@ def test_storefront_copies_of_one_game_are_not_recommendations(
 
 def test_one_users_play_history_does_not_relate_unrelated_games(
     platform: Platform, admin_user: User
-):
+) -> None:
     """Most servers have one user, whose every played pair is a perfect cosine."""
     tetris = make_rom(platform, "Tetris", igdb_id=3001, genres=["Puzzle"])
     madden = make_rom(platform, "Madden NFL", igdb_id=3002, genres=["Sport"])
@@ -270,7 +270,7 @@ def test_one_users_play_history_does_not_relate_unrelated_games(
     assert madden.id not in neighbours
 
 
-def test_steam_only_games_are_indexed(platform: Platform):
+def test_steam_only_games_are_indexed(platform: Platform) -> None:
     """Steam feeds the same generated facet columns every other provider does."""
     knight = make_rom(
         platform,
@@ -298,7 +298,7 @@ def test_steam_only_games_are_indexed(platform: Platform):
     assert silksong.id in neighbours
 
 
-def test_ports_of_one_game_take_a_single_slot(platform: Platform):
+def test_ports_of_one_game_take_a_single_slot(platform: Platform) -> None:
     """Regression: the title check only compared candidates to the source.
 
     IGDB gives each port its own id, so two ports of one game clear the
@@ -326,7 +326,7 @@ def test_ports_of_one_game_take_a_single_slot(platform: Platform):
     assert len({port_a.id, port_b.id} & recommended) == 1
 
 
-def test_igdb_similar_games_link_owned_roms(platform: Platform):
+def test_igdb_similar_games_link_owned_roms(platform: Platform) -> None:
     """IGDB's prior should create an edge even without shared metadata."""
     source = make_rom(
         platform,
@@ -344,7 +344,7 @@ def test_igdb_similar_games_link_owned_roms(platform: Platform):
     assert target.id in {edge.rom_id for edge in neighbours}
 
 
-def test_a_port_relation_is_not_a_recommendation(platform: Platform):
+def test_a_port_relation_is_not_a_recommendation(platform: Platform) -> None:
     """A port is the same product on other hardware, not a suggestion.
 
     IGDB's other related buckets feed the prior; `ports` must not, or a game
@@ -368,7 +368,9 @@ def test_a_port_relation_is_not_a_recommendation(platform: Platform):
     assert port.id not in {edge.rom_id for edge in neighbours}
 
 
-def test_rebuild_replaces_edges_rather_than_duplicating(library: dict[str, Rom]):
+def test_rebuild_replaces_edges_rather_than_duplicating(
+    library: dict[str, Rom],
+) -> None:
     first = SimilarityBuilder().build()
     second = SimilarityBuilder().build()
 
@@ -376,7 +378,7 @@ def test_rebuild_replaces_edges_rather_than_duplicating(library: dict[str, Rom])
     assert db_recommendation_handler.count_similarity_edges() == second.edges_written
 
 
-def test_unidentified_roms_are_not_related_to_each_other(platform: Platform):
+def test_unidentified_roms_are_not_related_to_each_other(platform: Platform) -> None:
     """Sharing only a platform is not similarity.
 
     Two files that never matched a provider carry nothing but platform (and
@@ -393,7 +395,9 @@ def test_unidentified_roms_are_not_related_to_each_other(platform: Platform):
     assert db_recommendation_handler.get_similar_rom_edges(second.id) == []
 
 
-def test_an_identified_rom_is_not_related_to_an_unidentified_one(platform: Platform):
+def test_an_identified_rom_is_not_related_to_an_unidentified_one(
+    platform: Platform,
+) -> None:
     identified = make_rom(
         platform, "Known Game", igdb_id=4001, genres=["RPG"], franchises=["Saga"]
     )
@@ -405,7 +409,9 @@ def test_an_identified_rom_is_not_related_to_an_unidentified_one(platform: Platf
     assert unidentified.id not in {edge.rom_id for edge in neighbours}
 
 
-def test_deleting_a_rom_clears_its_edges_in_both_directions(library: dict[str, Rom]):
+def test_deleting_a_rom_clears_its_edges_in_both_directions(
+    library: dict[str, Rom],
+) -> None:
     """Edges are cleaned up by the foreign keys, not by an ORM cascade.
 
     ROMs are removed with a bulk delete, which never triggers an ORM-level
@@ -425,7 +431,7 @@ def test_deleting_a_rom_clears_its_edges_in_both_directions(library: dict[str, R
     assert deleted_id not in {edge.rom_id for edge in survivors}
 
 
-def test_build_on_an_empty_library_is_a_no_op():
+def test_build_on_an_empty_library_is_a_no_op() -> None:
     stats = SimilarityBuilder().build()
 
     assert stats.roms_indexed == 0
@@ -434,7 +440,7 @@ def test_build_on_an_empty_library_is_a_no_op():
 
 def test_cold_start_prefers_a_well_voted_rating_over_a_lone_perfect_one(
     platform: Platform,
-):
+) -> None:
     """Regression: the cold-start feed used to be topped by obscure games.
 
     A single provider scoring something 100 is not evidence it is a great
@@ -478,7 +484,7 @@ def test_cold_start_prefers_a_well_voted_rating_over_a_lone_perfect_one(
     assert ranked.index(broadly_loved.id) < ranked.index(lone_perfect.id)
 
 
-def test_cold_start_still_returns_games_with_no_vote_count(platform: Platform):
+def test_cold_start_still_returns_games_with_no_vote_count(platform: Platform) -> None:
     """Most providers report no count at all; those games must not vanish."""
     unvoted = make_rom(
         platform, "Unvoted Game", igdb_id=7003, genres=["RPG"], average_rating=88.0
@@ -487,7 +493,9 @@ def test_cold_start_still_returns_games_with_no_vote_count(platform: Platform):
     assert unvoted.id in db_recommendation_handler.get_fallback_rom_ids(limit=25)
 
 
-def test_edges_are_written_for_both_directions_of_a_pair(library: dict[str, Rom]):
+def test_edges_are_written_for_both_directions_of_a_pair(
+    library: dict[str, Rom],
+) -> None:
     """Each pair is scored once, from its lower id, but stores both edges."""
     SimilarityBuilder().build()
 
@@ -498,7 +506,7 @@ def test_edges_are_written_for_both_directions_of_a_pair(library: dict[str, Rom]
     assert library["metroid"].id in {edge.rom_id for edge in backward}
 
 
-def test_buffer_keeps_only_the_strongest_offers():
+def test_buffer_keeps_only_the_strongest_offers() -> None:
     buffer: list[tuple[float, int]] = []
     for rom_id in range(builder.MAX_BUFFERED_NEIGHBOURS + 20):
         builder._offer(buffer, rom_id / 100, rom_id)
@@ -510,7 +518,7 @@ def test_buffer_keeps_only_the_strongest_offers():
 
 def test_a_duplicate_matched_only_by_mobygames_is_suppressed(
     platform: Platform, library: dict[str, Rom]
-):
+) -> None:
     """Identity is the list `sibling_roms` matches on, not just IGDB and Steam."""
     original = make_rom(
         platform, "Shinobi", moby_id=5100, genres=["Action"], franchises=["Shinobi"]
@@ -545,7 +553,7 @@ class TestTopUp:
 
     def test_a_new_rom_gets_edges_without_a_rebuild(
         self, platform: Platform, library: dict[str, Rom]
-    ):
+    ) -> None:
         SimilarityBuilder().build()
 
         newcomer = make_rom(
@@ -570,7 +578,7 @@ class TestTopUp:
 
     def test_a_new_rom_reaches_the_games_it_matched(
         self, platform: Platform, library: dict[str, Rom]
-    ):
+    ) -> None:
         """Without the reverse edge the newcomer stays out of everyone's feed."""
         SimilarityBuilder().build()
 
@@ -594,7 +602,7 @@ class TestTopUp:
 
     def test_neighbours_keep_the_edges_they_already_had(
         self, platform: Platform, library: dict[str, Rom]
-    ):
+    ) -> None:
         SimilarityBuilder().build()
 
         newcomer = make_rom(
@@ -617,7 +625,7 @@ class TestTopUp:
 
     def test_two_new_roms_do_not_offer_each_other_twice(
         self, platform: Platform, library: dict[str, Rom]
-    ):
+    ) -> None:
         """Both directions of a pair of targets are scored once, not once per side."""
         SimilarityBuilder().build()
 
@@ -649,7 +657,7 @@ class TestTopUp:
 
     def test_a_rom_with_no_taste_signal_is_counted_not_indexed(
         self, platform: Platform, library: dict[str, Rom]
-    ):
+    ) -> None:
         SimilarityBuilder().build()
 
         bare = make_rom(platform, "Unknown Dump")
@@ -659,7 +667,7 @@ class TestTopUp:
         assert stats.roms_indexed == 0
         assert stats.roms_without_metadata == 1
 
-    def test_an_empty_top_up_reads_nothing(self):
+    def test_an_empty_top_up_reads_nothing(self) -> None:
         stats = SimilarityBuilder().build_for([])
 
         assert stats.total == 0
@@ -667,7 +675,9 @@ class TestTopUp:
 
 
 class TestTopUpPolicy:
-    def test_a_scan_that_touched_the_library_defers_to_a_rebuild(self, monkeypatch):
+    def test_a_scan_that_touched_the_library_defers_to_a_rebuild(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         enqueued: list[tuple[str, dict[str, Any]]] = []
         monkeypatch.setattr(builder, "MAX_TOP_UP_ROMS", 2)
         monkeypatch.setattr(
@@ -684,7 +694,9 @@ class TestTopUpPolicy:
 
         assert enqueued == [("build_recommendations", {"task_kwargs": {"force": True}})]
 
-    def test_nothing_scanned_touches_neither_path(self, monkeypatch):
+    def test_nothing_scanned_touches_neither_path(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             builder.SimilarityBuilder,
             "build_for",
@@ -695,7 +707,7 @@ class TestTopUpPolicy:
 
     def test_a_top_up_that_wrote_edges_drops_the_cached_feeds(
         self, platform: Platform, library: dict[str, Rom], admin_user: User
-    ):
+    ) -> None:
         """Every cached ranking was computed against the graph the top-up moved."""
         SimilarityBuilder().build()
         newcomer = make_rom(

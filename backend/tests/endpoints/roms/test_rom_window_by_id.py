@@ -26,7 +26,7 @@ def _ids(page: dict[str, Any]) -> list[int]:
 
 def test_a_window_by_id_keeps_the_order_given(
     client: TestClient, headers: dict[str, str], platform: Platform
-):
+) -> None:
     # Arrange
     roms = [make_rom(platform, name) for name in ("alpha", "bravo", "charlie")]
     wanted = [roms[2].id, roms[0].id, roms[1].id]
@@ -45,7 +45,7 @@ def test_a_window_by_id_keeps_the_order_given(
 
 def test_a_repeated_id_is_loaded_once(
     client: TestClient, headers: dict[str, str], platform: Platform
-):
+) -> None:
     # Arrange
     first, second = make_rom(platform, "india"), make_rom(platform, "juliett")
 
@@ -65,7 +65,7 @@ def test_a_window_by_id_skips_the_grouped_page_cache(
     headers: dict[str, str],
     platform: Platform,
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     # Arrange
     rom = make_rom(platform, "kilo")
     calls: list[str] = []
@@ -90,7 +90,7 @@ def test_a_window_by_id_skips_the_grouped_page_cache(
 
 def test_a_window_by_id_matches_the_window_by_offset(
     client: TestClient, headers: dict[str, str], platform: Platform
-):
+) -> None:
     # Arrange
     for name in ("delta", "echo", "foxtrot", "golf", "hotel"):
         make_rom(platform, name)
@@ -116,7 +116,7 @@ def test_a_window_by_id_matches_the_window_by_offset(
 
 def test_a_hidden_rom_is_left_out_of_a_window_by_id(
     client: TestClient, viewer_user: User, platform: Platform
-):
+) -> None:
     # Arrange
     shown = make_rom(platform, "shown")
     hidden = make_rom(platform, "hidden")
@@ -132,7 +132,7 @@ def test_a_hidden_rom_is_left_out_of_a_window_by_id(
 
 def test_a_rom_on_a_hidden_platform_is_left_out_of_a_window_by_id(
     client: TestClient, viewer_user: User, platform: Platform
-):
+) -> None:
     # Arrange
     shown = make_rom(platform, "shown")
     hidden_platform = make_platform("hidden-platform")
@@ -148,7 +148,7 @@ def test_a_rom_on_a_hidden_platform_is_left_out_of_a_window_by_id(
 
 def test_a_deleted_rom_is_left_out_of_a_window_by_id(
     client: TestClient, headers: dict[str, str], platform: Platform
-):
+) -> None:
     # Arrange
     kept = make_rom(platform, "kept")
     gone = make_rom(platform, "gone")
@@ -167,7 +167,7 @@ def test_a_deleted_rom_is_left_out_of_a_window_by_id(
 
 def test_the_window_holds_up_to_the_cap_whatever_the_limit(
     client: TestClient, headers: dict[str, str], platform: Platform
-):
+) -> None:
     # Arrange
     rom = make_rom(platform, "only")
     wanted = [rom.id, *range(10_000_000, 10_000_000 + MAX_ROM_IDS_PER_QUERY - 1)]
@@ -192,7 +192,7 @@ def test_the_window_holds_up_to_the_cap_whatever_the_limit(
 )
 def test_an_invalid_window_is_refused(
     client: TestClient, headers: dict[str, str], rom_ids: list[Any]
-):
+) -> None:
     # Act
     code, body = _get(client, headers, rom_ids=rom_ids)
 

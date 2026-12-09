@@ -84,8 +84,8 @@ async def _scan(
     ],
 )
 async def test_a_lower_ranked_source_does_not_rename_a_game(
-    lookups, launchbox_metadata
-):
+    lookups: SimpleNamespace, launchbox_metadata
+) -> None:
     result = await _scan(
         TITLE,
         ScanType.UNMATCHED,
@@ -98,7 +98,9 @@ async def test_a_lower_ranked_source_does_not_rename_a_game(
     assert result.name == TITLE
 
 
-async def test_a_higher_ranked_source_replaces_a_lower_ranked_title(lookups):
+async def test_a_higher_ranked_source_replaces_a_lower_ranked_title(
+    lookups: SimpleNamespace,
+) -> None:
     """The order is the other way round: HowLongToBeat named it first."""
     result = await _scan(
         HLTB_TITLE,
@@ -121,7 +123,9 @@ async def test_a_higher_ranked_source_replaces_a_lower_ranked_title(lookups):
         pytest.param(HLTB_BLOB, id="stored-before-titles-were-kept"),
     ],
 )
-async def test_an_update_settles_on_the_higher_ranked_title(lookups, hltb_metadata):
+async def test_an_update_settles_on_the_higher_ranked_title(
+    lookups: SimpleNamespace, hltb_metadata
+) -> None:
     result = await _scan(
         HLTB_TITLE,
         ScanType.UPDATE,
@@ -135,7 +139,7 @@ async def test_an_update_settles_on_the_higher_ranked_title(lookups, hltb_metada
     assert result.name == TITLE
 
 
-async def test_each_answering_source_keeps_its_title(lookups):
+async def test_each_answering_source_keeps_its_title(lookups: SimpleNamespace) -> None:
     result = await _scan(TITLE, ScanType.UNMATCHED, [MetadataSource.HLTB])
 
     assert result.hltb_metadata is not None
@@ -145,7 +149,7 @@ async def test_each_answering_source_keeps_its_title(lookups):
     }
 
 
-async def test_a_name_the_user_typed_is_kept(lookups):
+async def test_a_name_the_user_typed_is_kept(lookups: SimpleNamespace) -> None:
     result = await _scan(
         "MK64",
         ScanType.UPDATE,
@@ -159,13 +163,15 @@ async def test_a_name_the_user_typed_is_kept(lookups):
     assert result.name == "MK64"
 
 
-async def test_a_lone_source_still_replaces_the_placeholder(lookups):
+async def test_a_lone_source_still_replaces_the_placeholder(
+    lookups: SimpleNamespace,
+) -> None:
     result = await _scan(FS_NAME, ScanType.UNMATCHED, [MetadataSource.HLTB])
 
     assert result.name == HLTB_TITLE
 
 
-async def test_a_match_without_metadata_gets_no_blob(lookups):
+async def test_a_match_without_metadata_gets_no_blob(lookups: SimpleNamespace) -> None:
     """An unmatched scan retries a source whose blob is empty, so none is made."""
     lookups.hltb_by_name.return_value = HLTBRom(hltb_id=9999, name=HLTB_TITLE)
     result = await _scan(TITLE, ScanType.UNMATCHED, [MetadataSource.HLTB])
@@ -198,14 +204,14 @@ async def _scan_hasheous(igdb_game: HasheousRom) -> Rom:
         )
 
 
-async def test_an_igdb_id_hasheous_gives_doesnt_hold_the_placeholder():
+async def test_an_igdb_id_hasheous_gives_doesnt_hold_the_placeholder() -> None:
     result = await _scan_hasheous(HASHEOUS_HIT)
 
     assert result.igdb_id == 1234
     assert result.name == TITLE
 
 
-async def test_igdb_metadata_hasheous_gives_keeps_its_title():
+async def test_igdb_metadata_hasheous_gives_keeps_its_title() -> None:
     igdb_metadata = cast(IGDBMetadata, {"total_rating": "90"})
     result = await _scan_hasheous(
         HasheousRom({**HASHEOUS_HIT, "igdb_metadata": igdb_metadata})
@@ -216,7 +222,9 @@ async def test_igdb_metadata_hasheous_gives_keeps_its_title():
     assert result.igdb_metadata["scan_claims"]["name"] == TITLE
 
 
-async def test_a_hand_edited_title_that_isnt_text_is_ignored(lookups):
+async def test_a_hand_edited_title_that_isnt_text_is_ignored(
+    lookups: SimpleNamespace,
+) -> None:
     """The raw metadata editor stores any JSON, so a title may not be a string."""
     result = await _scan(
         TITLE,
@@ -229,7 +237,9 @@ async def test_a_hand_edited_title_that_isnt_text_is_ignored(lookups):
     assert result.name == TITLE
 
 
-async def test_a_lower_ranked_source_does_not_replace_the_artwork(lookups):
+async def test_a_lower_ranked_source_does_not_replace_the_artwork(
+    lookups: SimpleNamespace,
+) -> None:
     result = await _scan(
         TITLE,
         ScanType.UNMATCHED,
@@ -252,7 +262,9 @@ async def test_a_lower_ranked_source_does_not_replace_the_artwork(lookups):
     assert result.url_screenshots == LAUNCHBOX_SHOTS
 
 
-async def test_a_higher_ranked_source_replaces_a_lower_ranked_cover(lookups):
+async def test_a_higher_ranked_source_replaces_a_lower_ranked_cover(
+    lookups: SimpleNamespace,
+) -> None:
     result = await _scan(
         HLTB_TITLE,
         ScanType.UNMATCHED,
@@ -269,7 +281,9 @@ async def test_a_higher_ranked_source_replaces_a_lower_ranked_cover(lookups):
     assert result.url_screenshots == LAUNCHBOX_SHOTS
 
 
-async def test_a_lower_ranked_source_fills_artwork_the_higher_one_lacks(lookups):
+async def test_a_lower_ranked_source_fills_artwork_the_higher_one_lacks(
+    lookups: SimpleNamespace,
+) -> None:
     result = await _scan(
         TITLE,
         ScanType.UNMATCHED,
@@ -282,7 +296,9 @@ async def test_a_lower_ranked_source_fills_artwork_the_higher_one_lacks(lookups)
     assert result.url_cover == HLTB_COVER
 
 
-async def test_a_match_without_claims_on_record_holds_only_a_stored_value(lookups):
+async def test_a_match_without_claims_on_record_holds_only_a_stored_value(
+    lookups: SimpleNamespace,
+) -> None:
     """An older match keeps the stored cover, but an empty slot still fills."""
     result = await _scan(
         TITLE,

@@ -6,7 +6,7 @@ from tools.route_errors import UNREADABLE_STATUS, stale, undocumented
 HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head")
 
 
-def test_every_operation_has_a_description():
+def test_every_operation_has_a_description() -> None:
     # Arrange
     spec = app.openapi()
 
@@ -25,7 +25,7 @@ def test_every_operation_has_a_description():
     ), f"{len(problems)} operations without a description:\n" + "\n".join(problems)
 
 
-def test_raised_statuses_are_documented():
+def test_raised_statuses_are_documented() -> None:
     # Act
     gaps = undocumented(app.routes)
 
@@ -40,7 +40,7 @@ def test_raised_statuses_are_documented():
     )
 
 
-def test_documented_statuses_are_raised():
+def test_documented_statuses_are_raised() -> None:
     # Act
     gaps = stale(app.routes)
 

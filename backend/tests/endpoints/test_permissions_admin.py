@@ -3,6 +3,8 @@ end-to-end effect on a member's /permissions/me."""
 
 from unittest.mock import AsyncMock
 
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.auth_helpers import bearer, user_headers
 from tests.factories import make_device_token
 
@@ -11,28 +13,29 @@ from handler.database import db_user_handler
 from handler.database.base_handler import sync_session
 from handler.database.permissions_handler import DBPermissionsHandler
 from models.permission import PermissionGroup
+from models.user import User
 
 
-def _fresh_user_auth(user_id):
+def _fresh_user_auth(user_id) -> dict[str, str]:
     # Reload the user so the token carries the post-change projected scopes.
     user = db_user_handler.get_user(user_id)
     assert user is not None
     return user_headers(user)
 
 
-def _me_actions(client, user_id):
+def _me_actions(client: TestClient, user_id):
     body = client.get("/api/permissions/me", headers=_fresh_user_auth(user_id)).json()
     return {g["action"] for g in body["grants"]}, body
 
 
-def _cleanup():
+def _cleanup() -> None:
     with sync_session.begin() as s:
         s.query(PermissionGroup).filter(PermissionGroup.system_key.is_(None)).delete(
             synchronize_session="evaluate"
         )
 
 
-def test_non_admin_forbidden(client, viewer_access_token):
+def test_non_admin_forbidden(client: TestClient, viewer_access_token: str) -> None:
     h = bearer(viewer_access_token)
     assert client.get("/api/permissions/groups", headers=h).status_code == 403
     assert client.get("/api/permissions/catalog", headers=h).status_code == 403
@@ -44,19 +47,23 @@ def test_non_admin_forbidden(client, viewer_access_token):
     )
 
 
-def test_catalog_lists_vocabulary(client, access_token):
+def test_catalog_lists_vocabulary(client: TestClient, access_token: str) -> None:
     body = client.get("/api/permissions/catalog", headers=bearer(access_token)).json()
     assert "roms" in body["entities"] and "platforms" in body["entities"]
     assert set(body["actions"]) == {"read", "write", "delete"}
 
 
-def test_catalog_lists_the_ownable_entities(client, access_token):
+def test_catalog_lists_the_ownable_entities(
+    client: TestClient, access_token: str
+) -> None:
     body = client.get("/api/permissions/catalog", headers=bearer(access_token)).json()
     assert "collections" in body["ownable_entities"]
     assert not {"users", "tasks", "logs", "roms"} & set(body["ownable_entities"])
 
 
-def test_own_only_is_rejected_on_an_entity_without_owners(client, access_token):
+def test_own_only_is_rejected_on_an_entity_without_owners(
+    client: TestClient, access_token: str
+) -> None:
     h = bearer(access_token)
     own_users = {"entity": "users", "action": "write", "own_only": True}
     try:
@@ -86,8 +93,8 @@ def test_own_only_is_rejected_on_an_entity_without_owners(client, access_token):
 
 
 def test_own_only_override_is_rejected_on_an_entity_without_owners(
-    client, access_token, viewer_user
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/permissions/users/{viewer_user.id}",
         headers=bearer(access_token),
@@ -106,8 +113,8 @@ def test_own_only_override_is_rejected_on_an_entity_without_owners(
 
 
 def test_own_only_revoke_override_is_accepted_on_an_entity_without_owners(
-    client, access_token, viewer_user
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     response = client.put(
         f"/api/permissions/users/{viewer_user.id}",
         headers=bearer(access_token),
@@ -125,7 +132,7 @@ def test_own_only_revoke_override_is_accepted_on_an_entity_without_owners(
     assert response.status_code == 200
 
 
-def test_groups_expose_the_system_key(client, access_token):
+def test_groups_expose_the_system_key(client: TestClient, access_token: str) -> None:
     groups = client.get("/api/permissions/groups", headers=bearer(access_token)).json()
     keys = {g["name"]: g["system_key"] for g in groups}
     assert keys["Viewer"] == "viewer"
@@ -134,8 +141,8 @@ def test_groups_expose_the_system_key(client, access_token):
 
 
 def test_group_create_assign_and_effective_permissions(
-    client, access_token, viewer_user
-):
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     try:
         created = client.post(
             "/api/permissions/groups",
@@ -176,7 +183,9 @@ def test_group_create_assign_and_effective_permissions(
         _cleanup()
 
 
-def test_user_override_adds_capability(client, access_token, viewer_user):
+def test_user_override_adds_capability(
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     try:
         gid = client.post(
             "/api/permissions/groups",
@@ -199,8 +208,8 @@ def test_user_override_adds_capability(client, access_token, viewer_user):
 
 
 def test_a_permission_change_closes_the_users_device_sockets(
-    mocker, client, access_token, viewer_user
-):
+    mocker: MockerFixture, client: TestClient, access_token: str, viewer_user: User
+) -> None:
     token, _ = make_device_token(viewer_user, None, scopes="devices.read")
     close = mocker.patch.object(
         permissions_endpoints, "close_client_token_sockets", AsyncMock()
@@ -217,8 +226,12 @@ def test_a_permission_change_closes_the_users_device_sockets(
 
 
 def test_a_group_edit_closes_every_members_device_sockets_at_once(
-    mocker, client, access_token, viewer_user, editor_user
-):
+    mocker: MockerFixture,
+    client: TestClient,
+    access_token: str,
+    viewer_user: User,
+    editor_user: User,
+) -> None:
     try:
         gid = client.post(
             "/api/permissions/groups",
@@ -253,7 +266,9 @@ def test_a_group_edit_closes_every_members_device_sockets_at_once(
         _cleanup()
 
 
-def test_hide_entity_for_user(client, access_token, viewer_user):
+def test_hide_entity_for_user(
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     resp = client.post(
         "/api/permissions/hidden",
         headers=bearer(access_token),
@@ -281,7 +296,9 @@ def test_hide_entity_for_user(client, access_token, viewer_user):
     assert body["hidden"]["platforms"] == []
 
 
-def test_hidden_requires_exactly_one_principal(client, access_token):
+def test_hidden_requires_exactly_one_principal(
+    client: TestClient, access_token: str
+) -> None:
     resp = client.post(
         "/api/permissions/hidden",
         headers=bearer(access_token),
@@ -290,7 +307,7 @@ def test_hidden_requires_exactly_one_principal(client, access_token):
     assert resp.status_code == 400
 
 
-def test_cannot_delete_default_group(client, access_token):
+def test_cannot_delete_default_group(client: TestClient, access_token: str) -> None:
     groups = client.get("/api/permissions/groups", headers=bearer(access_token)).json()
     default = next(g for g in groups if g["is_default"])
     resp = client.delete(
@@ -299,7 +316,9 @@ def test_cannot_delete_default_group(client, access_token):
     assert resp.status_code == 400
 
 
-def test_update_group_deleted_mid_update_returns_404(client, access_token, mocker):
+def test_update_group_deleted_mid_update_returns_404(
+    client: TestClient, access_token: str, mocker: MockerFixture
+) -> None:
     try:
         gid = client.post(
             "/api/permissions/groups",
@@ -318,7 +337,9 @@ def test_update_group_deleted_mid_update_returns_404(client, access_token, mocke
         _cleanup()
 
 
-def test_delete_group_falls_members_back(client, access_token, viewer_user):
+def test_delete_group_falls_members_back(
+    client: TestClient, access_token: str, viewer_user: User
+) -> None:
     gid = client.post(
         "/api/permissions/groups",
         headers=bearer(access_token),

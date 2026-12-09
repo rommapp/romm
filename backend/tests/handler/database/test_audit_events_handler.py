@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_audit_event_handler, db_device_handler
@@ -10,7 +11,7 @@ from models.rom import Rom
 from models.user import User
 
 
-def _add(minutes_ago: int = 0, **overrides) -> AuditEvent:
+def _add(minutes_ago: int = 0, **overrides: Any) -> AuditEvent:
     event = AuditEvent(
         **{
             "occurred_at": datetime.now(timezone.utc) - timedelta(minutes=minutes_ago),
@@ -30,7 +31,7 @@ def _ids(filters: AuditEventFilters) -> list[int]:
 
 
 class TestHiddenTargets:
-    def test_drops_events_on_roms_of_a_hidden_platform(self, rom: Rom):
+    def test_drops_events_on_roms_of_a_hidden_platform(self, rom: Rom) -> None:
         on_hidden = _add(target_type="rom", target_id=str(rom.id))
         elsewhere = _add(target_type="rom", target_id="999999")
 
@@ -45,7 +46,7 @@ class TestHiddenTargets:
         assert on_hidden.id not in ids
         assert elsewhere.id in ids
 
-    def test_drops_events_on_hidden_roms_and_platforms_only(self):
+    def test_drops_events_on_hidden_roms_and_platforms_only(self) -> None:
         hidden_rom = _add(target_type="rom", target_id="7")
         visible_rom = _add(target_type="rom", target_id="8")
         hidden_platform = _add(target_type="platform", target_id="7")
@@ -63,7 +64,9 @@ class TestHiddenTargets:
         assert hidden_platform.id not in ids
         assert set(ids) == {visible_rom.id, no_target.id}
 
-    def test_drops_events_on_firmware_of_a_hidden_platform(self, firmware: Firmware):
+    def test_drops_events_on_firmware_of_a_hidden_platform(
+        self, firmware: Firmware
+    ) -> None:
         on_hidden = _add(target_type="firmware", target_id=str(firmware.id))
         elsewhere = _add(target_type="firmware", target_id="999999")
 
@@ -78,7 +81,9 @@ class TestHiddenTargets:
         assert on_hidden.id not in ids
         assert elsewhere.id in ids
 
-    def test_an_age_rule_drops_events_on_roms_it_can_no_longer_rate(self, rom: Rom):
+    def test_an_age_rule_drops_events_on_roms_it_can_no_longer_rate(
+        self, rom: Rom
+    ) -> None:
         shown = _add(target_type="rom", target_id=str(rom.id))
         deleted = _add(target_type="rom", target_id="999999")
         no_target = _add()
@@ -91,7 +96,7 @@ class TestHiddenTargets:
 
 
 class TestCategories:
-    def test_a_category_stands_for_its_actions(self):
+    def test_a_category_stands_for_its_actions(self) -> None:
         login = _add(action=AuditAction.AUTH_LOGIN)
         _add(action=AuditAction.ROM_EDIT)
 
@@ -99,7 +104,7 @@ class TestCategories:
             login.id
         ]
 
-    def test_actions_outside_the_category_match_nothing(self):
+    def test_actions_outside_the_category_match_nothing(self) -> None:
         _add(action=AuditAction.ROM_EDIT)
 
         filters = AuditEventFilters(
@@ -108,7 +113,7 @@ class TestCategories:
         assert _ids(filters) == []
 
 
-def test_joins_the_device_name(admin_user: User):
+def test_joins_the_device_name(admin_user: User) -> None:
     db_device_handler.add_device(
         Device(id="dev-1", user_id=admin_user.id, name="Steam Deck")
     )
@@ -124,7 +129,7 @@ def test_joins_the_device_name(admin_user: User):
 
 
 class TestDeleteBatchBefore:
-    def test_deletes_only_older_events_up_to_the_batch_size(self):
+    def test_deletes_only_older_events_up_to_the_batch_size(self) -> None:
         old = [_add(minutes_ago=60 * 24 * 100) for _ in range(3)]
         recent = _add(minutes_ago=5)
         cutoff = datetime.now(timezone.utc) - timedelta(days=90)

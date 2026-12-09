@@ -25,13 +25,17 @@ def _basic(username: str, password: str) -> dict[str, str]:
     return {"Authorization": f"Basic {encoded}"}
 
 
-def _reset_password(client, token: str, new_password: str = "a_new_password"):
+def _reset_password(
+    client: TestClient, token: str, new_password: str = "a_new_password"
+) -> httpx2.Response:
     return client.post(
         "/api/reset-password", json={"token": token, "new_password": new_password}
     )
 
 
-def test_reset_password_with_a_valid_token(client, admin_user: User):
+def test_reset_password_with_a_valid_token(
+    client: TestClient, admin_user: User
+) -> None:
     token = auth_handler.generate_password_reset_token(admin_user)
 
     response = _reset_password(client, token)
@@ -44,7 +48,7 @@ def test_reset_password_with_a_valid_token(client, admin_user: User):
     assert "auth.password_reset" in [event.action for event in recorded_events()]
 
 
-def test_reset_password_token_works_once(client, admin_user: User):
+def test_reset_password_token_works_once(client: TestClient, admin_user: User) -> None:
     token = auth_handler.generate_password_reset_token(admin_user)
     assert _reset_password(client, token).status_code == status.HTTP_200_OK
 
@@ -58,8 +62,8 @@ def test_reset_password_token_works_once(client, admin_user: User):
 
 @pytest.mark.parametrize("new_password", ["", "short", "pässword"])
 def test_reset_password_rejects_an_invalid_password_and_keeps_the_link(
-    client, admin_user: User, new_password: str
-):
+    client: TestClient, admin_user: User, new_password: str
+) -> None:
     token = auth_handler.generate_password_reset_token(admin_user)
 
     response = _reset_password(client, token, new_password)
@@ -71,15 +75,15 @@ def test_reset_password_rejects_an_invalid_password_and_keeps_the_link(
     assert _reset_password(client, token).status_code == status.HTTP_200_OK
 
 
-def test_reset_password_rejects_a_malformed_token(client):
+def test_reset_password_rejects_a_malformed_token(client: TestClient) -> None:
     assert _reset_password(client, "not-a-jwt").status_code == (
         status.HTTP_400_BAD_REQUEST
     )
 
 
 def test_reset_password_rejects_a_token_signed_with_another_key(
-    client, admin_user: User
-):
+    client: TestClient, admin_user: User
+) -> None:
     forged = jwt.encode(
         {"alg": ALGORITHM},
         {"sub": admin_user.username, "type": "reset", "jti": "forged"},
@@ -90,7 +94,9 @@ def test_reset_password_rejects_a_token_signed_with_another_key(
     assert _reset_password(client, forged).status_code == (status.HTTP_400_BAD_REQUEST)
 
 
-def test_reset_password_rejects_a_token_for_another_purpose(client, admin_user: User):
+def test_reset_password_rejects_a_token_for_another_purpose(
+    client: TestClient, admin_user: User
+) -> None:
     invite = jwt.encode(
         {"alg": ALGORITHM},
         {
@@ -109,7 +115,9 @@ def test_reset_password_rejects_a_token_for_another_purpose(client, admin_user: 
     assert response.json()["detail"] == "Invalid token purpose"
 
 
-def test_reset_password_rejects_an_expired_token(client, admin_user: User):
+def test_reset_password_rejects_an_expired_token(
+    client: TestClient, admin_user: User
+) -> None:
     expired = jwt.encode(
         {"alg": ALGORITHM},
         {
@@ -128,7 +136,9 @@ def test_reset_password_rejects_an_expired_token(client, admin_user: User):
     assert response.json()["detail"] == "Token has expired"
 
 
-def test_reset_password_revokes_oauth_tokens(client, admin_user: User):
+def test_reset_password_revokes_oauth_tokens(
+    client: TestClient, admin_user: User
+) -> None:
     old = client.post(
         "/api/token",
         data={
@@ -154,8 +164,8 @@ def test_reset_password_revokes_oauth_tokens(client, admin_user: User):
 
 
 def test_a_revocation_during_the_password_check_covers_the_login(
-    client, admin_user: User
-):
+    client: TestClient, admin_user: User
+) -> None:
     check = auth_handler.authenticate_user
 
     def check_then_revoke(username: str, password: str) -> User | None:
@@ -188,7 +198,9 @@ def test_a_revocation_during_the_password_check_covers_the_login(
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_reset_password_for_a_deleted_user_is_not_found(client, viewer_user: User):
+def test_reset_password_for_a_deleted_user_is_not_found(
+    client: TestClient, viewer_user: User
+) -> None:
     token = auth_handler.generate_password_reset_token(viewer_user)
     db_user_handler.delete_user(viewer_user.id)
 
@@ -215,7 +227,7 @@ def _oidc_callback(
         return client.get("/api/oauth/openid?code=c&state=s", follow_redirects=False)
 
 
-def test_oidc_callback_logs_the_user_in(client: TestClient, admin_user: User):
+def test_oidc_callback_logs_the_user_in(client: TestClient, admin_user: User) -> None:
     response = _oidc_callback(client, admin_user)
 
     assert response.status_code == HTTPStatus.TEMPORARY_REDIRECT
@@ -243,7 +255,9 @@ def test_oidc_callback_logs_the_user_in(client: TestClient, admin_user: User):
     assert "id_token_hint=provider-id-token" in logout.json()["oidc_logout_url"]
 
 
-def test_oidc_callback_syncs_the_picture_claim(client: TestClient, admin_user: User):
+def test_oidc_callback_syncs_the_picture_claim(
+    client: TestClient, admin_user: User
+) -> None:
     userinfo = {"picture": "https://idp.example/me.png"}
     with mock.patch("endpoints.auth.sync_oidc_avatar") as sync:
         response = _oidc_callback(client, admin_user, userinfo)
@@ -255,7 +269,7 @@ def test_oidc_callback_syncs_the_picture_claim(client: TestClient, admin_user: U
     assert await_args.args[1] == userinfo
 
 
-def test_oidc_callback_for_an_unknown_user_is_unauthorized(client: TestClient):
+def test_oidc_callback_for_an_unknown_user_is_unauthorized(client: TestClient) -> None:
     response = _oidc_callback(client, None)
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -266,7 +280,7 @@ def test_oidc_callback_for_an_unknown_user_is_unauthorized(client: TestClient):
 
 def test_oidc_callback_for_a_disabled_user_is_unauthorized(
     client: TestClient, viewer_user: User
-):
+) -> None:
     db_user_handler.update_user(viewer_user.id, {"enabled": False})
     disabled = db_user_handler.get_user(viewer_user.id)
 
@@ -278,7 +292,9 @@ def test_oidc_callback_for_a_disabled_user_is_unauthorized(
     assert (event.action, event.data["reason"]) == ("auth.login_failed", "disabled")
 
 
-def test_oidc_login_survives_an_unreachable_discovery_document(client: TestClient):
+def test_oidc_login_survives_an_unreachable_discovery_document(
+    client: TestClient,
+) -> None:
     fake_oauth = mock.MagicMock()
     fake_oauth.openid.authorize_redirect = mock.AsyncMock(
         side_effect=httpx2.HTTPStatusError(
@@ -299,7 +315,9 @@ def test_oidc_login_survives_an_unreachable_discovery_document(client: TestClien
 
 
 @pytest.mark.parametrize("path", ["/api/login/openid", "/api/oauth/openid"])
-def test_oidc_endpoints_refuse_when_oidc_is_disabled(client: TestClient, path: str):
+def test_oidc_endpoints_refuse_when_oidc_is_disabled(
+    client: TestClient, path: str
+) -> None:
     with mock.patch("endpoints.auth.OIDC_ENABLED", False):
         response = client.get(path, follow_redirects=False)
 

@@ -41,7 +41,7 @@ def _columns_of(connection: sa.Connection, name: str) -> list[str]:
     return indexes.get(name, [])
 
 
-def test_every_range_filter_reads_a_column_the_indexes_carry():
+def test_every_range_filter_reads_a_column_the_indexes_carry() -> None:
     """A new range filter on another column has to widen the indexes first."""
     for bound, column in RANGE_BOUNDS.items():
         query, _ = db_rom_handler.get_roms_query()
@@ -64,27 +64,27 @@ def test_every_range_filter_reads_a_column_the_indexes_carry():
         "idx_roms_platform_name_sort_key",
     ],
 )
-def test_the_wide_indexes_carry_every_range_column(index: str):
+def test_the_wide_indexes_carry_every_range_column(index: str) -> None:
     assert set(ROM_RANGE_COLUMNS) <= set(_declared(index))
 
 
-def test_the_name_index_keeps_the_gallery_sort_order():
+def test_the_name_index_keeps_the_gallery_sort_order() -> None:
     """With `id` after the sort key, the index serves the name sort and its tiebreak."""
     assert _declared("idx_roms_name_sort_key")[:2] == ["name_sort_key", "id"]
 
 
-def test_the_name_index_carries_the_platform():
+def test_the_name_index_carries_the_platform() -> None:
     """A name sort over several platforms filters on `platform_id` inside the index."""
     assert "platform_id" in _declared("idx_roms_name_sort_key")
 
 
-def test_the_flag_and_id_indexes_end_in_the_name_sort():
+def test_the_flag_and_id_indexes_end_in_the_name_sort() -> None:
     """Each filter reads its index and sorts by name without touching the rows."""
     assert _declared("idx_roms_is_physical") == ["is_physical", "name_sort_key", "id"]
     assert _declared("idx_roms_ra_id") == ["ra_id", "id", "name_sort_key"]
 
 
-def test_each_value_index_keeps_the_value_then_id_order():
+def test_each_value_index_keeps_the_value_then_id_order() -> None:
     """A sort by the value follows this order; a column before `id` forces a full sort."""
     for column in ROM_RANGE_COLUMNS:
         name = next(n for n, columns, _ in ROM_SEARCH_INDEXES if columns[0] == column)
@@ -92,14 +92,14 @@ def test_each_value_index_keeps_the_value_then_id_order():
         assert _declared(name) == [column, "id", "name_sort_key"]
 
 
-def test_the_migrated_schema_has_the_declared_indexes():
+def test_the_migrated_schema_has_the_declared_indexes() -> None:
     with sync_engine.connect() as connection:
         for name, columns, _ in ROM_SEARCH_INDEXES:
             assert _columns_of(connection, name) == columns, name
             assert _declared(name) == columns, name
 
 
-def test_a_rebuild_of_a_range_column_widens_the_indexes_again():
+def test_a_rebuild_of_a_range_column_widens_the_indexes_again() -> None:
     """Dropping the column narrows (MariaDB) or drops (PostgreSQL) what spans it."""
     column = "generated_hltb_main_story"
     with sync_engine.begin() as connection:
@@ -118,7 +118,7 @@ def test_a_rebuild_of_a_range_column_widens_the_indexes_again():
         } == before
 
 
-def test_the_revision_reverses_and_replays():
+def test_the_revision_reverses_and_replays() -> None:
     migration = _load_migration("0163_roms_widen_search_indexes.py")
     reverted = [
         "idx_roms_name_sort_key",

@@ -1,6 +1,8 @@
 import json
+from collections.abc import Iterator
 
 import pytest
+from pytest_mock import MockerFixture
 from rq.job import JOB_ID_PATTERN
 from tests.factories import make_rom
 
@@ -24,17 +26,17 @@ def stored_sort_key(rom_id: int) -> str | None:
 
 
 @pytest.fixture(autouse=True)
-def clear_applied_articles():
+def clear_applied_articles() -> Iterator[None]:
     sync_cache.delete(APPLIED_SORT_ARTICLES_KEY)
     yield
     sync_cache.delete(APPLIED_SORT_ARTICLES_KEY)
 
 
-def test_no_articles_are_recorded_until_a_recompute_runs():
+def test_no_articles_are_recorded_until_a_recompute_runs() -> None:
     assert applied_sort_articles() is None
 
 
-async def test_derived_keys_follow_the_configured_articles(platform: Platform):
+async def test_derived_keys_follow_the_configured_articles(platform: Platform) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(
         rom.id, {"name_sort_key": "hard arcade", "name_sort_key_custom": False}
@@ -49,7 +51,7 @@ async def test_derived_keys_follow_the_configured_articles(platform: Platform):
     assert json.loads(applied) == ["the", "a", "an"]
 
 
-async def test_a_custom_sort_key_is_kept(platform: Platform):
+async def test_a_custom_sort_key_is_kept(platform: Platform) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(rom.id, {"name_sort_key": "hard arcade"})
 
@@ -59,8 +61,8 @@ async def test_a_custom_sort_key_is_kept(platform: Platform):
 
 
 async def test_a_changed_articles_list_rederives_derived_keys(
-    platform: Platform, mocker
-):
+    platform: Platform, mocker: MockerFixture
+) -> None:
     rom = make_rom(platform, "Die Siedler")
     assert stored_sort_key(rom.id) == "die siedler"
     mocker.patch.object(cm.config, "SORT_ARTICLES", ["der", "die", "das"])
@@ -70,7 +72,7 @@ async def test_a_changed_articles_list_rederives_derived_keys(
     assert stored_sort_key(rom.id) == "siedler"
 
 
-def test_a_key_is_not_replaced_once_its_name_changed(platform: Platform):
+def test_a_key_is_not_replaced_once_its_name_changed(platform: Platform) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(rom.id, {"name": "Die Hard Trilogy"})
 
@@ -83,8 +85,8 @@ def test_a_key_is_not_replaced_once_its_name_changed(platform: Platform):
 
 
 async def test_replacing_keys_drops_the_cached_gallery_order(
-    platform: Platform, mocker
-):
+    platform: Platform, mocker: MockerFixture
+) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(
         rom.id, {"name_sort_key": "hard arcade", "name_sort_key_custom": False}
@@ -96,7 +98,7 @@ async def test_replacing_keys_drops_the_cached_gallery_order(
     invalidate.assert_called_once()
 
 
-def test_an_accent_only_rename_still_blocks_the_replacement(platform: Platform):
+def test_an_accent_only_rename_still_blocks_the_replacement(platform: Platform) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(rom.id, {"name": "Díe Hard Arcade"})
 
@@ -108,8 +110,8 @@ def test_an_accent_only_rename_still_blocks_the_replacement(platform: Platform):
 
 
 async def test_a_run_that_fails_partway_leaves_no_articles_recorded(
-    platform: Platform, mocker
-):
+    platform: Platform, mocker: MockerFixture
+) -> None:
     rom = make_rom(platform, "Die Hard Arcade")
     db_rom_handler.update_rom(
         rom.id, {"name_sort_key": "hard arcade", "name_sort_key_custom": False}
@@ -125,7 +127,7 @@ async def test_a_run_that_fails_partway_leaves_no_articles_recorded(
     assert applied_sort_articles() is None
 
 
-def test_each_articles_list_gets_its_own_valid_job_id():
+def test_each_articles_list_gets_its_own_valid_job_id() -> None:
     english = articles_digest(("the", "a", "an"))
     german = articles_digest(("der", "die", "das"))
 

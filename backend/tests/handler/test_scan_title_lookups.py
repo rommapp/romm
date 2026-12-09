@@ -18,7 +18,7 @@ MATCH = HLTBRom(hltb_id=4821, name="Aero Fighters 2")
 NO_MATCH = HLTBRom(hltb_id=None)
 
 
-async def test_a_match_on_the_full_name_stands():
+async def test_a_match_on_the_full_name_stands() -> None:
     lookup = AsyncMock(return_value=MATCH)
 
     result = await lookup_by_file_name(MetadataSource.HLTB, FS_NAME, lookup)
@@ -27,7 +27,7 @@ async def test_a_match_on_the_full_name_stands():
     assert result == MATCH
 
 
-async def test_each_title_is_looked_up_until_one_matches():
+async def test_each_title_is_looked_up_until_one_matches() -> None:
     lookup = AsyncMock(side_effect=[NO_MATCH, MATCH])
 
     result = await lookup_by_file_name(MetadataSource.HLTB, FS_NAME, lookup)
@@ -36,7 +36,7 @@ async def test_each_title_is_looked_up_until_one_matches():
     assert result == MATCH
 
 
-async def test_a_miss_on_every_title_keeps_the_full_name_answer():
+async def test_a_miss_on_every_title_keeps_the_full_name_answer() -> None:
     full_name_miss = HLTBRom(hltb_id=None, name="Sonic Wings 2 ~ Aero Fighters 2")
     lookup = AsyncMock(side_effect=[full_name_miss, NO_MATCH, NO_MATCH])
 
@@ -50,7 +50,7 @@ async def test_a_miss_on_every_title_keeps_the_full_name_answer():
     assert result is full_name_miss
 
 
-async def test_a_single_title_is_looked_up_once():
+async def test_a_single_title_is_looked_up_once() -> None:
     lookup = AsyncMock(return_value=NO_MATCH)
 
     await lookup_by_file_name(MetadataSource.HLTB, SECOND_TITLE, lookup)
@@ -58,7 +58,7 @@ async def test_a_single_title_is_looked_up_once():
     lookup.assert_awaited_once_with(SECOND_TITLE)
 
 
-async def test_a_scan_matches_igdb_by_the_second_title():
+async def test_a_scan_matches_igdb_by_the_second_title() -> None:
     platform = make_platform("neo-geo-cd", id=1, igdb_id=136)
     rom = add_rom(platform, FS_NAME, "Sonic Wings 2 ~ Aero Fighters 2")
     lookup = AsyncMock(
@@ -86,7 +86,7 @@ async def test_a_scan_matches_igdb_by_the_second_title():
     assert result.name == "Aero Fighters 2"
 
 
-async def test_steamgriddb_searches_each_title_once():
+async def test_steamgriddb_searches_each_title_once() -> None:
     platform = make_platform("neo-geo-cd", id=1, igdb_id=136)
     rom = add_rom(platform, FS_NAME, "Sonic Wings 2 ~ Aero Fighters 2")
     igdb_lookup = AsyncMock(

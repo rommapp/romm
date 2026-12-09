@@ -4,12 +4,14 @@ import os
 import resource
 import stat
 import threading
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import anyio
 import pytest
+from pytest_mock import MockerFixture
 
 from adapters.services import rom_converto
 from adapters.services.rom_converto import (
@@ -43,7 +45,7 @@ class FakeProc:
         stdout: bytes = b"",
         stderr: bytes = b"",
         delay: float = 0.0,
-    ):
+    ) -> None:
         self._stdout = stdout
         self._stderr = stderr
         self._delay = delay
@@ -99,18 +101,20 @@ class TestRun:
 
 
 class TestIsEnabled:
-    async def test_disabled_when_config_disabled(self, service: RomConvertoService):
+    async def test_disabled_when_config_disabled(
+        self, service: RomConvertoService
+    ) -> None:
         with (
             patch.object(rom_converto, "ROM_CONVERTO_ENABLED", False),
             patch("shutil.which", return_value="/usr/bin/rom-converto"),
         ):
             assert await service.is_enabled() is False
 
-    async def test_probe_fail_cached_false(self, service: RomConvertoService):
+    async def test_probe_fail_cached_false(self, service: RomConvertoService) -> None:
         proc = FakeProc(returncode=1)
         spawn_count = 0
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
             nonlocal spawn_count
             spawn_count += 1
             return proc
@@ -130,10 +134,10 @@ class TestIsEnabled:
     )
     async def test_probe_that_cannot_run_is_cached_false(
         self, service: RomConvertoService, error: Exception
-    ):
+    ) -> None:
         spawn_count = 0
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> None:
             nonlocal spawn_count
             spawn_count += 1
             raise error
@@ -147,7 +151,9 @@ class TestIsEnabled:
             assert await service.is_enabled() is False
         assert spawn_count == 1
 
-    async def test_probe_ok_logs_version(self, service: RomConvertoService, mocker):
+    async def test_probe_ok_logs_version(
+        self, service: RomConvertoService, mocker: MockerFixture
+    ) -> None:
         log_info = mocker.patch("adapters.services.rom_converto.log.info")
         proc = FakeProc(stdout=b'{"version": "0.21.0"}')
         with (
@@ -158,7 +164,7 @@ class TestIsEnabled:
             assert await service.is_enabled() is True
         assert log_info.call_count == 1
 
-    async def test_missing_binary_not_cached(self, service: RomConvertoService):
+    async def test_missing_binary_not_cached(self, service: RomConvertoService) -> None:
         with (
             patch.object(rom_converto, "ROM_CONVERTO_ENABLED", True),
             patch("shutil.which", return_value=None),
@@ -174,8 +180,10 @@ class TestIsEnabled:
             assert await service.is_enabled() is True
 
 
-def _capture_spawn(proc: FakeProc, calls: list[tuple[str, ...]]):
-    async def spawn(*args, **kwargs):
+def _capture_spawn(
+    proc: FakeProc, calls: list[tuple[str, ...]]
+) -> Callable[..., Awaitable[FakeProc]]:
+    async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
         calls.append(args)
         return proc
 
@@ -185,7 +193,7 @@ def _capture_spawn(proc: FakeProc, calls: list[tuple[str, ...]]):
 class TestReadInfos:
     async def test_batches_paths_and_keys_recognized_files(
         self, service: RomConvertoService
-    ):
+    ) -> None:
         records = [
             {
                 "path": "/roms/game.nsp",
@@ -204,7 +212,7 @@ class TestReadInfos:
         listed: list[str] = []
         proc = FakeProc(stdout=json.dumps(records).encode())
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
             calls.append(args)
             paths_file = anyio.Path(args[args.index("--paths-file") + 1])
             listed.extend((await paths_file.read_text()).split())
@@ -229,10 +237,10 @@ class TestReadInfos:
 
     async def test_splits_paths_into_runs_of_the_run_limit(
         self, service: RomConvertoService
-    ):
+    ) -> None:
         runs: list[list[str]] = []
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
             paths_file = anyio.Path(args[args.index("--paths-file") + 1])
             listed = (await paths_file.read_text()).split()
             runs.append(listed)
@@ -253,7 +261,7 @@ class TestReadInfos:
         assert runs == [["/roms/a.chd", "/roms/b.chd"], ["/roms/c.chd"]]
         assert set(infos) == set(paths)
 
-    async def test_paths_file_is_removed(self, service: RomConvertoService):
+    async def test_paths_file_is_removed(self, service: RomConvertoService) -> None:
         calls: list[tuple[str, ...]] = []
         with (
             patch("shutil.which", return_value="rc"),
@@ -269,10 +277,10 @@ class TestReadInfos:
 
     async def test_runs_from_the_firmware_dir(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         cwds: list[Path] = []
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             cwds.append(Path(cwd))
             return FakeProc(stdout=b"[]")
 
@@ -284,7 +292,7 @@ class TestReadInfos:
 
         assert cwds == [tmp_path]
 
-    async def test_nonzero_returns_empty(self, service: RomConvertoService):
+    async def test_nonzero_returns_empty(self, service: RomConvertoService) -> None:
         proc = FakeProc(returncode=2, stderr=b"error: bad arguments")
         with (
             patch("shutil.which", return_value="rc"),
@@ -302,7 +310,7 @@ class TestReadInfos:
     )
     async def test_invalid_output_returns_empty(
         self, service: RomConvertoService, stdout: bytes
-    ):
+    ) -> None:
         proc = FakeProc(stdout=stdout)
         with (
             patch("shutil.which", return_value="rc"),
@@ -310,7 +318,9 @@ class TestReadInfos:
         ):
             assert await service.read_infos([Path("/roms/game.iso")]) == {}
 
-    async def test_unrecognized_files_map_to_none(self, service: RomConvertoService):
+    async def test_unrecognized_files_map_to_none(
+        self, service: RomConvertoService
+    ) -> None:
         records = [{"path": "/roms/game.iso", "ok": False, "error": "could not detect"}]
         with patch.object(
             rom_converto, "_run", return_value=(0, json.dumps(records), "")
@@ -328,7 +338,7 @@ class TestReadInfos:
     )
     async def test_malformed_records_are_left_out(
         self, service: RomConvertoService, record: dict[str, Any]
-    ):
+    ) -> None:
         with patch.object(
             rom_converto, "_run", return_value=(0, json.dumps([record]), "")
         ):
@@ -344,21 +354,21 @@ class TestReadInfos:
     )
     async def test_no_listable_paths_skips_the_subprocess(
         self, service: RomConvertoService, path: Path
-    ):
+    ) -> None:
         with patch("asyncio.create_subprocess_exec") as spawn:
             assert await service.read_infos([path]) == {}
         spawn.assert_not_called()
 
     async def test_a_cue_reaching_outside_its_folder_is_not_listed(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         unsafe = tmp_path / "unsafe.cue"
         unsafe.write_text('FILE "../secret.bin" BINARY\n')
         safe = tmp_path / "safe.cue"
         safe.write_text('FILE "safe.bin" BINARY\n')
         listed: list[str] = []
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
             paths_file = anyio.Path(args[args.index("--paths-file") + 1])
             listed.extend((await paths_file.read_text()).split())
             return FakeProc(stdout=b"[]")
@@ -383,13 +393,13 @@ class TestReadInfosFailures:
     )
     async def test_run_failure_returns_empty(
         self, service: RomConvertoService, error: Exception
-    ):
+    ) -> None:
         with patch.object(rom_converto, "_run", side_effect=error):
             assert await service.read_infos([Path("/roms/game.iso")]) == {}
 
 
 class TestIsolation:
-    async def test_every_run_skips_the_update_check_config_and_cache(self):
+    async def test_every_run_skips_the_update_check_config_and_cache(self) -> None:
         calls: list[tuple[str, ...]] = []
         with (
             patch("shutil.which", return_value="/usr/bin/rom-converto"),
@@ -403,14 +413,14 @@ class TestIsolation:
         assert subcommand == "capabilities"
         assert Path(config).name == "config.toml"
 
-    async def test_runs_from_an_empty_dir_it_removes_after(self):
+    async def test_runs_from_an_empty_dir_it_removes_after(self) -> None:
         seen: list[tuple[Path, list[str], int]] = []
 
         def record(cwd: Path, config: str) -> None:
             assert Path(config).parent == cwd
             seen.append((cwd, os.listdir(cwd), Path(config).stat().st_size))
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             record(Path(cwd), args[args.index("--config") + 1])
             return FakeProc()
 
@@ -427,12 +437,12 @@ class TestIsolation:
 
     async def test_runs_from_the_firmware_dir_with_the_config_in_a_sandbox(
         self, tmp_path: Path
-    ):
+    ) -> None:
         firmware_dir = tmp_path / "bios"
         firmware_dir.mkdir()
         seen: list[tuple[Path, Path]] = []
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             config = Path(args[args.index("--config") + 1])
             assert os.listdir(config.parent) == ["config.toml"]
             assert await asyncio.to_thread(os.path.getsize, config) == 0
@@ -460,13 +470,13 @@ class TestIsolation:
     )
     async def test_no_existing_firmware_dir_runs_from_the_sandbox(
         self, tmp_path: Path, firmware_dir_name: str | None
-    ):
+    ) -> None:
         firmware_dir = (
             None if firmware_dir_name is None else tmp_path / firmware_dir_name
         )
         seen: list[tuple[Path, Path]] = []
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             config = Path(args[args.index("--config") + 1])
             seen.append((Path(cwd), config.parent))
             return FakeProc()
@@ -484,10 +494,10 @@ class TestIsolation:
 
     async def test_a_firmware_dir_it_cannot_enter_runs_from_the_sandbox(
         self, tmp_path: Path
-    ):
+    ) -> None:
         seen: list[tuple[Path, Path]] = []
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             config = Path(args[args.index("--config") + 1])
             seen.append((Path(cwd), config.parent))
             return FakeProc()
@@ -514,13 +524,13 @@ class TestIsolation:
     )
     async def test_a_dotenv_the_cli_would_load_runs_it_from_the_sandbox(
         self, tmp_path: Path, dotenv_dir: str, runs_from_firmware_dir: bool
-    ):
+    ) -> None:
         firmware_dir = tmp_path / "library" / "bios" / "psp"
         firmware_dir.mkdir(parents=True)
         (tmp_path / dotenv_dir / ".env").write_text("RUST_LOG=trace\n")
         seen: list[tuple[Path, Path]] = []
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             config = Path(args[args.index("--config") + 1])
             seen.append((Path(cwd), config.parent))
             return FakeProc()
@@ -540,14 +550,14 @@ class TestIsolation:
         [(cwd, sandbox)] = seen
         assert cwd == (firmware_dir if runs_from_firmware_dir else sandbox)
 
-    async def test_the_cli_runs_without_core_dumps(self):
+    async def test_the_cli_runs_without_core_dumps(self) -> None:
         soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
         if hard == 0:
             pytest.skip("core dumps are already off for this process")
         resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
         limits: list[int] = []
 
-        async def spawn(*args, **kwargs):
+        async def spawn(*args: Any, **kwargs: Any) -> FakeProc:
             limits.append(resource.getrlimit(resource.RLIMIT_CORE)[0])
             return FakeProc()
 
@@ -562,7 +572,7 @@ class TestIsolation:
 
         assert limits == [0]
 
-    async def test_a_run_cancelled_while_making_its_dir_still_removes_it(self):
+    async def test_a_run_cancelled_while_making_its_dir_still_removes_it(self) -> None:
         made: list[Path] = []
         release = threading.Event()
 
@@ -597,7 +607,7 @@ class TestIsolation:
 class TestCanInspect:
     async def test_manifest_extensions_gate_inspection(
         self, service: RomConvertoService
-    ):
+    ) -> None:
         proc = FakeProc(
             stdout=b'{"version": "0.21.0", "info_extensions": ["ISO", "nsp"]}'
         )
@@ -612,7 +622,9 @@ class TestCanInspect:
         assert service.can_inspect(Path("/roms/game.NSP")) is True
         assert service.can_inspect(Path("/roms/readme.nfo")) is False
 
-    def test_unknown_manifest_inspects_everything(self, service: RomConvertoService):
+    def test_unknown_manifest_inspects_everything(
+        self, service: RomConvertoService
+    ) -> None:
         assert service.can_inspect(Path("/roms/anything.xyz")) is True
 
 
@@ -985,7 +997,9 @@ class TestParseInfo:
             ),
         ],
     )
-    def test_parse_info(self, payload: dict[str, Any], expected: RomConvertoInfo):
+    def test_parse_info(
+        self, payload: dict[str, Any], expected: RomConvertoInfo
+    ) -> None:
         assert rom_converto._parse_info(payload) == expected
 
 
@@ -1001,7 +1015,7 @@ class TestConvert:
 
     async def test_argv_is_operation_argv_plus_src_and_out(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         recorded: list[list[str]] = []
 
         src = tmp_path / "game.iso"
@@ -1010,7 +1024,7 @@ class TestConvert:
 
         async def fake_run(
             argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
-        ):
+        ) -> tuple[int, str, str]:
             recorded.append(argv)
             out.write_bytes(b"converted")
             return 0, "", ""
@@ -1022,14 +1036,14 @@ class TestConvert:
 
     async def test_runs_from_the_firmware_dir(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         firmware_dir = tmp_path / "bios"
         firmware_dir.mkdir()
         cwds: list[Path] = []
         out = tmp_path / "stage" / "game.chd"
         out.parent.mkdir()
 
-        async def spawn(*args, cwd, **kwargs):
+        async def spawn(*args: Any, cwd: str | Path, **kwargs: Any) -> FakeProc:
             cwds.append(Path(cwd))
             out.write_bytes(b"converted")
             return FakeProc()
@@ -1049,12 +1063,12 @@ class TestConvert:
 
     async def test_an_owner_only_output_is_made_readable_for_nginx(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         out = tmp_path / "game.chd"
 
         async def fake_run(
             argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
-        ):
+        ) -> tuple[int, str, str]:
             out.write_bytes(b"converted")
             out.chmod(0o600)
             return 0, "", ""
@@ -1073,10 +1087,10 @@ class TestConvert:
     )
     async def test_output_other_than_out_raises_operation_error(
         self, service: RomConvertoService, tmp_path: Path, written: list[str]
-    ):
+    ) -> None:
         async def fake_run(
             argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
-        ):
+        ) -> tuple[int, str, str]:
             for name in written:
                 (tmp_path / name).write_bytes(b"x")
             return 0, "", ""
@@ -1089,10 +1103,10 @@ class TestConvert:
 
     async def test_nonzero_raises_operation_error_with_diagnostic(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         async def fake_run(
             argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
-        ):
+        ) -> tuple[int, str, str]:
             return 1, "", "error: bad disc key"
 
         src = tmp_path / "game.iso"
@@ -1107,13 +1121,13 @@ class TestConvert:
 
     async def test_a_cue_reaching_outside_its_folder_never_runs(
         self, service: RomConvertoService, tmp_path: Path
-    ):
+    ) -> None:
         cue = tmp_path / "game.cue"
         cue.write_text('FILE "/romm/config/config.yml" BINARY\n')
 
         async def fake_run(
             argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
-        ):
+        ) -> None:
             raise AssertionError("rom-converto must not run")
 
         with (
@@ -1132,7 +1146,7 @@ class TestCueTracks:
             pytest.param('  file "track.bin" BINARY', id="lowercase-indented"),
         ],
     )
-    def test_reads_a_track_beside_the_cue(self, tmp_path: Path, line: str):
+    def test_reads_a_track_beside_the_cue(self, tmp_path: Path, line: str) -> None:
         cue = tmp_path / "game.cue"
         cue.write_text(f'REM FILE "../ignored.bin" BINARY\n{line}\n  TRACK 01 AUDIO\n')
 
@@ -1155,7 +1169,9 @@ class TestCueTracks:
             pytest.param('FILE "a.bin" "/../../etc/passwd" BINARY', id="two-quoted"),
         ],
     )
-    def test_refuses_a_track_outside_the_cue_folder(self, tmp_path: Path, line: str):
+    def test_refuses_a_track_outside_the_cue_folder(
+        self, tmp_path: Path, line: str
+    ) -> None:
         cue = tmp_path / "game.cue"
         cue.write_text(f"{line}\n")
 
@@ -1176,7 +1192,7 @@ class TestFileFormat:
             pytest.param("README", "", id="no-extension"),
         ],
     )
-    def test_names_the_format(self, file_name: str, expected: str):
+    def test_names_the_format(self, file_name: str, expected: str) -> None:
         assert file_format(file_name) == expected
 
     @pytest.mark.parametrize(
@@ -1188,7 +1204,7 @@ class TestFileFormat:
             pytest.param("nkit-iso", "nkit-iso", id="compound-not-iso"),
         ],
     )
-    def test_canonical_format_reads_aliases(self, name: str, expected: str):
+    def test_canonical_format_reads_aliases(self, name: str, expected: str) -> None:
         assert canonical_format(name) == expected
 
 
@@ -1219,7 +1235,7 @@ class TestResolveOperation:
         argv: tuple[str, ...],
         input_ext: str,
         output_name: str,
-    ):
+    ) -> None:
         resolved = resolve_operation(platform, target, file_name)
 
         assert resolved is not None
@@ -1240,7 +1256,7 @@ class TestResolveOperation:
     )
     def test_returns_none_when_nothing_applies(
         self, platform: str, target: str, file_name: str
-    ):
+    ) -> None:
         assert resolve_operation(platform, target, file_name) is None
 
     @pytest.mark.parametrize(
@@ -1250,7 +1266,7 @@ class TestResolveOperation:
             pytest.param("ps2", id="ps2"),
         ],
     )
-    def test_dvd_cue_still_converts_to_iso(self, platform: str):
+    def test_dvd_cue_still_converts_to_iso(self, platform: str) -> None:
         resolved = resolve_operation(platform, "iso", "Game.cue")
 
         assert resolved is not None
@@ -1260,14 +1276,14 @@ class TestResolveOperation:
 
 
 class TestLibraryTargetsByPlatform:
-    def test_psp_targets(self):
+    def test_psp_targets(self) -> None:
         assert LIBRARY_TARGETS_BY_PLATFORM["psp"] == {"chd", "cso", "iso", "zso"}
 
-    def test_platforms_without_format_conversions(self):
+    def test_platforms_without_format_conversions(self) -> None:
         for slug in ("wiiu", "psvita", "nds", "ps3"):
             assert slug not in LIBRARY_TARGETS_BY_PLATFORM
 
-    def test_a_lossy_conversion_is_no_library_target(self):
+    def test_a_lossy_conversion_is_no_library_target(self) -> None:
         assert "xbox" not in LIBRARY_TARGETS_BY_PLATFORM
         assert resolve_operation("xbox", "xiso", "game.iso") is not None
         assert resolve_operation("xbox", "xiso", "game.iso", lossless=True) is None
@@ -1286,13 +1302,13 @@ class TestDownloadTargets:
     )
     def test_lists_the_targets_a_file_converts_to(
         self, platform_slug: str, file_name: str, expected: list[str]
-    ):
+    ) -> None:
         assert download_targets(platform_slug, file_name) == expected
 
-    def test_leaves_out_the_stored_format(self):
+    def test_leaves_out_the_stored_format(self) -> None:
         assert "iso" not in download_targets("psp", "GAME.ISO")
 
-    def test_no_decrypt_or_encrypt_targets(self):
+    def test_no_decrypt_or_encrypt_targets(self) -> None:
         targets = {
             target
             for op in OPERATIONS

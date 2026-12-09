@@ -27,20 +27,20 @@ WORKING_STONE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def test_extract_csdb_id_from_filename():
+def test_extract_csdb_id_from_filename() -> None:
     assert extract_csdb_id_from_filename("Working Stone +2P (csdb-75330).zip") == 75330
     assert extract_csdb_id_from_filename("Foo (demozoo-2)(CSDB-9).d64") == 9
     assert extract_csdb_id_from_filename("untagged.zip") is None
 
 
-def test_csdb_id_from_url():
+def test_csdb_id_from_url() -> None:
     assert csdb_id_from_url("https://csdb.dk/release/?id=75330") == 75330
     assert csdb_id_from_url("https://csdb.dk/release/?id=75330&x=1") == 75330
     assert csdb_id_from_url("http://www.csdb.dk/release/75330") == 75330
     assert csdb_id_from_url("https://demozoo.org/productions/1/") is None
 
 
-def test_production_from_xml_cover():
+def test_production_from_xml_cover() -> None:
     rom = production_from_xml(WORKING_STONE_XML)
     assert rom["csdb_id"] == 75330
     assert rom["name"] == "Working Stone +2P"
@@ -51,13 +51,13 @@ def test_production_from_xml_cover():
     assert "Fairlight" in (rom.get("summary") or "")
 
 
-def test_production_from_xml_empty():
+def test_production_from_xml_empty() -> None:
     assert production_from_xml("<CSDbData/>")["csdb_id"] is None
     assert production_from_xml("not xml")["csdb_id"] is None
     assert production_from_xml("<CSDbData><Release>")["csdb_id"] is None
 
 
-def test_production_from_xml_rejects_non_http_screenshot():
+def test_production_from_xml_rejects_non_http_screenshot() -> None:
     xml = WORKING_STONE_XML.replace(
         "https://csdb.dk/gfx/releases/75000/75330.png",
         "javascript:alert(1)",
@@ -68,7 +68,7 @@ def test_production_from_xml_rejects_non_http_screenshot():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_disabled():
+async def test_get_rom_disabled() -> None:
     handler = CsdbHandler()
     with patch.object(CsdbHandler, "is_enabled", return_value=False):
         result = await handler.get_rom("Working Stone +2P (csdb-75330).zip", "c64")
@@ -76,7 +76,7 @@ async def test_get_rom_disabled():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_uses_filename_tag():
+async def test_get_rom_uses_filename_tag() -> None:
     handler = CsdbHandler()
     with (
         patch.object(CsdbHandler, "is_enabled", return_value=True),
@@ -89,7 +89,7 @@ async def test_get_rom_uses_filename_tag():
 
 
 @pytest.mark.asyncio
-async def test_get_rom_no_tag_does_not_search():
+async def test_get_rom_no_tag_does_not_search() -> None:
     handler = CsdbHandler()
     with (
         patch.object(CsdbHandler, "is_enabled", return_value=True),
@@ -100,7 +100,7 @@ async def test_get_rom_no_tag_does_not_search():
     assert result["csdb_id"] is None
 
 
-def test_production_from_xml_rejects_entity_declarations():
+def test_production_from_xml_rejects_entity_declarations() -> None:
     """defusedxml refuses entities with a ValueError, not a ParseError."""
     xxe = """<?xml version="1.0"?>
 <!DOCTYPE CSDbData [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
@@ -110,7 +110,7 @@ def test_production_from_xml_rejects_entity_declarations():
 
 
 @pytest.mark.asyncio
-async def test_request_returns_empty_when_over_the_cap():
+async def test_request_returns_empty_when_over_the_cap() -> None:
     handler = CsdbHandler()
     with patch.object(CsdbHandler, "_fetch_capped", AsyncMock(return_value=None)):
         assert await handler._request("https://csdb.dk/webservice/?id=1") == ""
@@ -130,7 +130,7 @@ async def test_request_returns_empty_when_over_the_cap():
 @pytest.mark.asyncio
 async def test_a_failed_request_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, reply: httpx2.Response | Exception
-):
+) -> None:
     def answer(request: httpx2.Request) -> httpx2.Response:
         if isinstance(reply, Exception):
             raise reply
@@ -150,7 +150,7 @@ async def test_a_failed_request_is_unavailable(
 
 
 @pytest.mark.asyncio
-async def test_get_rom_by_id_propagates_an_unreachable_csdb():
+async def test_get_rom_by_id_propagates_an_unreachable_csdb() -> None:
     """A dead connection has to stay distinguishable from a missing release."""
     handler = CsdbHandler()
     with (

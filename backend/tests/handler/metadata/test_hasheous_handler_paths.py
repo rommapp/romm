@@ -66,7 +66,7 @@ def _rom_file(sha1: str = "disc1") -> RomFile:
 class TestRequest:
     async def test_posts_the_hashes_with_the_client_key(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [_json({"id": 1})]
 
@@ -83,7 +83,7 @@ class TestRequest:
 
     async def test_a_get_sends_no_body(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [_json({"id": 1})]
 
@@ -93,7 +93,7 @@ class TestRequest:
 
     async def test_an_unsupported_method_is_refused(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
 
         with pytest.raises(ValueError):
@@ -108,7 +108,7 @@ class TestRequest:
     )
     async def test_an_empty_answer_is_empty(
         self, hasheous: tuple[HasheousHandler, HasheousStub], reply: httpx2.Response
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [reply]
 
@@ -128,7 +128,7 @@ class TestRequest:
         self,
         hasheous: tuple[HasheousHandler, HasheousStub],
         reply: httpx2.Response | Exception,
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [reply]
 
@@ -153,7 +153,7 @@ class TestHeartbeat:
         hasheous: tuple[HasheousHandler, HasheousStub],
         reply: httpx2.Response | Exception,
         healthy: bool,
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [reply]
 
@@ -164,7 +164,7 @@ class TestHeartbeat:
         self,
         hasheous: tuple[HasheousHandler, HasheousStub],
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         handler, stub = hasheous
         monkeypatch.setattr(hasheous_handler, "HASHEOUS_API_ENABLED", False)
         rom = HasheousRom(hasheous_id=1, igdb_id=427, tgdb_id=None)
@@ -192,7 +192,7 @@ IGDB_GAME = {
 class TestIgdbGame:
     async def test_fills_the_rom_from_the_proxy(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [_json(IGDB_GAME)]
         rom = HasheousRom(hasheous_id=1, igdb_id=427, tgdb_id=None, name="FF7")
@@ -214,7 +214,7 @@ class TestIgdbGame:
 
     async def test_keeps_the_rom_without_an_igdb_id_or_a_game(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [_json({}, status_code=404)]
         without_id = HasheousRom(hasheous_id=1, igdb_id=None, tgdb_id=None)
@@ -232,7 +232,7 @@ def _match(**fields: Any) -> dict[str, Any]:
 class TestLookupShapes:
     async def test_an_igdb_slug_and_a_logo_are_read(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [
             _json(
@@ -254,7 +254,7 @@ class TestLookupShapes:
 
     async def test_an_unreadable_entry_keeps_an_id_read_before_it(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [
             _json(
@@ -287,7 +287,7 @@ class TestLookupShapes:
         self,
         hasheous: tuple[HasheousHandler, HasheousStub],
         fields: dict[str, Any],
-    ):
+    ) -> None:
         handler, stub = hasheous
         stub.replies = [_json(_match(**fields))]
 
@@ -300,20 +300,20 @@ class TestLookupShapes:
 
 def test_an_invalid_base_url_leaves_cover_links_relative(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(hasheous_handler, "HASHEOUS_API_URL", "http://[bad")
 
     assert HasheousHandler().BASE_ORIGIN == ""
 
 
-def test_an_unknown_platform_has_no_hasheous_id():
+def test_an_unknown_platform_has_no_hasheous_id() -> None:
     assert HasheousHandler().get_platform("not-a-platform") == {
         "hasheous_id": None,
         "slug": "not-a-platform",
     }
 
 
-def test_a_known_platform_carries_its_provider_ids():
+def test_a_known_platform_carries_its_provider_ids() -> None:
     platform = HasheousHandler().get_platform("3do")
 
     assert (platform["hasheous_id"], platform.get("igdb_id")) == (161825, 50)
@@ -321,7 +321,7 @@ def test_a_known_platform_carries_its_provider_ids():
 
 async def test_files_without_hashes_ask_nothing(
     hasheous: tuple[HasheousHandler, HasheousStub],
-):
+) -> None:
     handler, stub = hasheous
     unhashed = _rom_file("")
 

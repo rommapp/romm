@@ -647,7 +647,9 @@ class TestCalculateGamecubeRaHash:
             COMPRESSION_ZSTD,
         ],
     )
-    def test_rvz_matches_reference_hash_for_each_codec(self, tmp_path, compression):
+    def test_rvz_matches_reference_hash_for_each_codec(
+        self, tmp_path: Path, compression: int
+    ) -> None:
         disc = build_gamecube_disc()
         path = tmp_path / "game.rvz"
         path.write_bytes(
@@ -658,7 +660,7 @@ class TestCalculateGamecubeRaHash:
             bytes(disc)
         )
 
-    def test_wia_container_matches_reference_hash(self, tmp_path):
+    def test_wia_container_matches_reference_hash(self, tmp_path: Path) -> None:
         """WIA (chunk >= 2 MiB, 8-byte group entries) hashes like its RVZ twin."""
         disc = build_gamecube_disc()
         path = tmp_path / "game.wia"
@@ -676,7 +678,7 @@ class TestCalculateGamecubeRaHash:
             bytes(disc)
         )
 
-    def test_groups_stored_raw_despite_compressed_codec(self, tmp_path):
+    def test_groups_stored_raw_despite_compressed_codec(self, tmp_path: Path) -> None:
         """RVZ groups without the MSB flag are stored raw even in a zstd file."""
         disc = build_gamecube_disc()
         path = tmp_path / "game.rvz"
@@ -693,7 +695,7 @@ class TestCalculateGamecubeRaHash:
             bytes(disc)
         )
 
-    def test_zero_groups_decode_as_zeroes(self, tmp_path):
+    def test_zero_groups_decode_as_zeroes(self, tmp_path: Path) -> None:
         """An all-zero chunk is stored with data_size 0 and must read as zeroes."""
         disc = build_gamecube_disc()
         # Zero a whole chunk inside data segment 0 (0x2A000 + 0x800).
@@ -705,7 +707,7 @@ class TestCalculateGamecubeRaHash:
             bytes(disc)
         )
 
-    def test_rvz_packed_junk_regenerates_original_bytes(self, tmp_path):
+    def test_rvz_packed_junk_regenerates_original_bytes(self, tmp_path: Path) -> None:
         """A junk-packed run must regenerate the PRNG bytes the disc held."""
         disc = build_gamecube_disc()
         seed = bytes((i * 17 + 3) & 0xFF for i in range(68))
@@ -731,7 +733,7 @@ class TestCalculateGamecubeRaHash:
             bytes(disc)
         )
 
-    def test_returns_empty_for_non_gamecube_disc(self, tmp_path):
+    def test_returns_empty_for_non_gamecube_disc(self, tmp_path: Path) -> None:
         """A Wii disc in the GameCube hasher fails the magic check."""
         _, rvz = build_wii_disc_and_rvz()
         path = tmp_path / "game.rvz"
@@ -739,16 +741,16 @@ class TestCalculateGamecubeRaHash:
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_unknown_magic(self, tmp_path):
+    def test_returns_empty_for_unknown_magic(self, tmp_path: Path) -> None:
         path = tmp_path / "game.rvz"
         path.write_bytes(b"NOPE" + b"\x00" * 0x100)
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_missing_file(self, tmp_path):
+    def test_returns_empty_for_missing_file(self, tmp_path: Path) -> None:
         assert calculate_gamecube_ra_hash(str(tmp_path / "missing.rvz")) == ""
 
-    def test_returns_empty_for_truncated_container(self, tmp_path):
+    def test_returns_empty_for_truncated_container(self, tmp_path: Path) -> None:
         disc = build_gamecube_disc()
         rvz = RvzBuilder(bytes(disc), disc_type=1).build()
         path = tmp_path / "game.rvz"
@@ -756,7 +758,7 @@ class TestCalculateGamecubeRaHash:
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_corrupt_zstd_group(self, tmp_path):
+    def test_returns_empty_for_corrupt_zstd_group(self, tmp_path: Path) -> None:
         """A corrupted compressed group must fail softly, not raise."""
         disc = build_gamecube_disc()
         rvz = bytearray(RvzBuilder(bytes(disc), disc_type=1).build())
@@ -769,7 +771,7 @@ class TestCalculateGamecubeRaHash:
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_oversized_chunk_size(self, tmp_path):
+    def test_returns_empty_for_oversized_chunk_size(self, tmp_path: Path) -> None:
         """A crafted chunk size is rejected before any buffer allocation."""
         disc = build_gamecube_disc()
         rvz = bytearray(RvzBuilder(bytes(disc), disc_type=1).build())
@@ -779,7 +781,7 @@ class TestCalculateGamecubeRaHash:
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
 
-    def test_returns_empty_for_dol_segment_past_disc_end(self, tmp_path):
+    def test_returns_empty_for_dol_segment_past_disc_end(self, tmp_path: Path) -> None:
         """A corrupt main.dol segment size must not stall the scan."""
         disc = build_gamecube_disc()
         struct.pack_into(">I", disc, 0x10000 + 0x90, 0xFFFFFF00)
@@ -797,21 +799,21 @@ class TestCalculateGamecubeRaHash:
 class TestCalculateWiiRaHash:
     """Native hashing of Wii .rvz images: hash tree + AES re-encryption."""
 
-    def test_uncompressed_rvz_matches_reference_hash(self, tmp_path):
+    def test_uncompressed_rvz_matches_reference_hash(self, tmp_path: Path) -> None:
         iso, rvz = build_wii_disc_and_rvz(compression=COMPRESSION_NONE)
         path = tmp_path / "game.rvz"
         path.write_bytes(rvz)
 
         assert calculate_wii_ra_hash(str(path)) == reference_wii_hash(iso)
 
-    def test_zstd_rvz_matches_reference_hash(self, tmp_path):
+    def test_zstd_rvz_matches_reference_hash(self, tmp_path: Path) -> None:
         iso, rvz = build_wii_disc_and_rvz(compression=COMPRESSION_ZSTD)
         path = tmp_path / "game.rvz"
         path.write_bytes(rvz)
 
         assert calculate_wii_ra_hash(str(path)) == reference_wii_hash(iso)
 
-    def test_small_chunk_zstd_rvz_matches_reference_hash(self, tmp_path):
+    def test_small_chunk_zstd_rvz_matches_reference_hash(self, tmp_path: Path) -> None:
         """32 KiB chunks: one hash group spans many groups, one list each."""
         iso, rvz = build_wii_disc_and_rvz(
             compression=COMPRESSION_ZSTD, chunk_size=0x8000
@@ -821,7 +823,9 @@ class TestCalculateWiiRaHash:
 
         assert calculate_wii_ra_hash(str(path)) == reference_wii_hash(iso)
 
-    def test_hash_exceptions_are_applied_before_encryption(self, tmp_path):
+    def test_hash_exceptions_are_applied_before_encryption(
+        self, tmp_path: Path
+    ) -> None:
         """Stored hash exceptions must replace the recalculated tree bytes."""
         exceptions = [
             (0, 0x10, b"\xab" * 20),  # sector 0, inside its H0 table
@@ -838,7 +842,7 @@ class TestCalculateWiiRaHash:
         assert expected != reference_wii_hash(baseline_iso)
         assert calculate_wii_ra_hash(str(path)) == expected
 
-    def test_tmd_size_is_capped_like_rcheevos(self, tmp_path):
+    def test_tmd_size_is_capped_like_rcheevos(self, tmp_path: Path) -> None:
         """A TMD size field above 0x7C00 hashes only the first 0x7C00 bytes."""
         iso, rvz = build_wii_disc_and_rvz(tmd_size=0x9000)
         path = tmp_path / "game.rvz"
@@ -846,7 +850,7 @@ class TestCalculateWiiRaHash:
 
         assert calculate_wii_ra_hash(str(path)) == reference_wii_hash(iso)
 
-    def test_returns_empty_for_non_wii_disc(self, tmp_path):
+    def test_returns_empty_for_non_wii_disc(self, tmp_path: Path) -> None:
         """A GameCube disc in the Wii hasher fails the magic check."""
         disc = build_gamecube_disc()
         path = tmp_path / "game.rvz"
@@ -863,7 +867,7 @@ class TestCalculateWiiRaHash:
 class TestLaggedFibonacci:
     """The production junk-data PRNG against an independent spec port."""
 
-    def test_stream_matches_spec_implementation(self):
+    def test_stream_matches_spec_implementation(self) -> None:
         seed = bytes((i * 41 + 5) & 0xFF for i in range(68))
         spec = SpecLfg(seed)
         prod = _LaggedFibonacci(seed)
@@ -871,7 +875,7 @@ class TestLaggedFibonacci:
         # Cross several 2084-byte buffer refills to exercise the advance step.
         assert prod.get_bytes(9000) == spec.get_bytes(9000)
 
-    def test_forward_matches_spec_implementation(self):
+    def test_forward_matches_spec_implementation(self) -> None:
         seed = bytes((i * 7 + 1) & 0xFF for i in range(68))
         spec = SpecLfg(seed)
         prod = _LaggedFibonacci(seed)
@@ -899,7 +903,7 @@ class TestZstdGroupDecompression:
         return reader
 
     @pytest.mark.parametrize("frame", LEGACY_FRAMES.values(), ids=LEGACY_FRAMES)
-    def test_decodes_a_frame_from_another_encoder(self, frame: str):
+    def test_decodes_a_frame_from_another_encoder(self, frame: str) -> None:
         reader = self._zstd_reader()
 
         assert reader._decompress(bytes.fromhex(frame), len(self.PAYLOAD)) == (
@@ -907,7 +911,7 @@ class TestZstdGroupDecompression:
         )
 
     @pytest.mark.parametrize("frame", LEGACY_FRAMES.values(), ids=LEGACY_FRAMES)
-    def test_caps_output_at_max_output(self, frame: str):
+    def test_caps_output_at_max_output(self, frame: str) -> None:
         reader = self._zstd_reader()
 
         assert reader._decompress(bytes.fromhex(frame), 100) == self.PAYLOAD[:100]
@@ -925,7 +929,7 @@ _REAL_WII_RVZ = _MOCK_ROMS / "wii" / "Super Mario Galaxy (USA) (En,Fr,Es).rvz"
 
 
 @pytest.mark.skipif(not _REAL_NGC_RVZ.exists(), reason="mock GameCube RVZ not present")
-def test_real_gamecube_rvz_matches_retroachievements_hash():
+def test_real_gamecube_rvz_matches_retroachievements_hash() -> None:
     """Mario Kart: Double Dash!! (USA), RetroAchievements game 7693."""
     assert (
         calculate_gamecube_ra_hash(str(_REAL_NGC_RVZ))
@@ -934,7 +938,7 @@ def test_real_gamecube_rvz_matches_retroachievements_hash():
 
 
 @pytest.mark.skipif(not _REAL_WII_RVZ.exists(), reason="mock Wii RVZ not present")
-def test_real_wii_rvz_matches_retroachievements_hash():
+def test_real_wii_rvz_matches_retroachievements_hash() -> None:
     """Super Mario Galaxy (USA), RetroAchievements game 189."""
     assert (
         calculate_wii_ra_hash(str(_REAL_WII_RVZ)) == "4e0d0d2f2c5d3c13d758b027bbcc059f"
@@ -942,12 +946,12 @@ def test_real_wii_rvz_matches_retroachievements_hash():
 
 
 class TestIsRvzNativeHashFile:
-    def test_recognizes_native_extensions(self):
+    def test_recognizes_native_extensions(self) -> None:
         for ext in RVZ_NATIVE_HASH_EXTENSIONS:
             assert is_rvz_native_hash_file(f"/roms/ngc/game{ext}")
             assert is_rvz_native_hash_file(f"/roms/wii/game{ext.upper()}")
 
-    def test_rejects_other_extensions(self):
+    def test_rejects_other_extensions(self) -> None:
         assert not is_rvz_native_hash_file("/roms/ngc/game.iso")
         assert not is_rvz_native_hash_file("/roms/ngc/game.gcm")
         assert not is_rvz_native_hash_file("/roms/wii/game.wbfs")

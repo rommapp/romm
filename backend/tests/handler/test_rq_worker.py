@@ -5,11 +5,13 @@ import sys
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import pytest
 import rq.scheduler
 from fakeredis import FakeRedis
+from pytest_mock import MockerFixture, MockType
 from rq import Queue, Worker
 from rq.exceptions import AbandonedJobError
 from rq.worker import WorkerStatus
@@ -24,7 +26,7 @@ from handler.rq_worker import (
     _DropPeriodicNoiseFilter,
 )
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC
-from tasks.tasks import report_task_failure
+from tasks.tasks import TaskSpec, report_task_failure
 
 scheduler_log = logging.getLogger(rq.scheduler.__name__)
 
@@ -90,7 +92,7 @@ def test_worker_reports_failed_tasks() -> None:
 
 
 @pytest.fixture
-def engine(mocker):
+def engine(mocker: MockerFixture) -> MockType:
     """Patches the real module, so these tests fail if the engine moves or is renamed."""
     return mocker.patch(f"{_DATABASE_MODULE}.sync_engine")
 
@@ -102,7 +104,9 @@ def _job_outcome(job_error: Exception | None) -> AbstractContextManager[object]:
 
 
 @pytest.mark.parametrize("job_error", [None, RuntimeError("job failed")])
-def test_job_disposes_database_pool(mocker, engine, job_error) -> None:
+def test_job_disposes_database_pool(
+    mocker: MockerFixture, engine: MockType, job_error: Exception | None
+) -> None:
     perform = mocker.patch(
         "rq.Worker.perform_job", return_value=True, side_effect=job_error
     )
@@ -116,7 +120,9 @@ def test_job_disposes_database_pool(mocker, engine, job_error) -> None:
     assert engine.dispose.call_args_list == [call(close=False), call()]
 
 
-def test_job_closes_only_the_connections_it_opened(mocker, tmp_path) -> None:
+def test_job_closes_only_the_connections_it_opened(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'romm.db'}")
     mocker.patch(f"{_DATABASE_MODULE}.sync_engine", engine)
     connections: list[sqlite3.Connection] = []
@@ -124,7 +130,7 @@ def test_job_closes_only_the_connections_it_opened(mocker, tmp_path) -> None:
     # Pooled by the worker before the fork, as a failure callback does.
     engine.connect().close()
 
-    def perform_job(job, queue, execution) -> bool:
+    def perform_job(job: object, queue: object, execution: object) -> bool:
         engine.connect().close()
         return True
 
@@ -140,7 +146,9 @@ def test_job_closes_only_the_connections_it_opened(mocker, tmp_path) -> None:
     inherited.close()
 
 
-def test_job_without_database_does_not_import_it(mocker, monkeypatch) -> None:
+def test_job_without_database_does_not_import_it(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delitem(sys.modules, _DATABASE_MODULE, raising=False)
     mocker.patch("rq.Worker.perform_job", return_value=True)
     worker = RomMWorker(["default"], connection=FakeRedis(version=7))
@@ -152,7 +160,7 @@ def test_job_without_database_does_not_import_it(mocker, monkeypatch) -> None:
 
 @pytest.mark.parametrize("job_error", [None, RuntimeError("job failed")])
 def test_cleanup_failure_does_not_replace_job_outcome(
-    mocker, engine, job_error
+    mocker: MockerFixture, engine: MockType, job_error: Exception | None
 ) -> None:
     engine.dispose.side_effect = [None, RuntimeError("cleanup failed")]
     mocker.patch("rq.Worker.perform_job", return_value=True, side_effect=job_error)
@@ -165,7 +173,7 @@ def test_cleanup_failure_does_not_replace_job_outcome(
     log.assert_called_once_with("Could not close the work horse database pool")
 
 
-def test_a_killed_horse_is_reported_like_a_dead_worker(mocker) -> None:
+def test_a_killed_horse_is_reported_like_a_dead_worker(mocker: MockerFixture) -> None:
     worker = RomMWorker(["default"], connection=FakeRedis(version=7))
     handle_exception = mocker.patch.object(worker, "handle_exception")
     callback = mocker.patch("handler.rq_worker.execute_failure_callback")
@@ -181,7 +189,7 @@ def test_a_killed_horse_is_reported_like_a_dead_worker(mocker) -> None:
     assert exception_args[1] is AbandonedJobError
 
 
-def test_a_failing_callback_still_reaches_the_handlers(mocker) -> None:
+def test_a_failing_callback_still_reaches_the_handlers(mocker: MockerFixture) -> None:
     worker = RomMWorker(["default"], connection=FakeRedis(version=7))
     handle_exception = mocker.patch.object(worker, "handle_exception")
     mocker.patch(
@@ -196,8 +204,8 @@ def test_a_failing_callback_still_reaches_the_handlers(mocker) -> None:
 
 class TestPreloadingWorker:
     @pytest.fixture
-    def get_task(self, mocker):
-        def spec(queue_name: str, enabled: bool):
+    def get_task(self, mocker: MockerFixture) -> MockType:
+        def spec(queue_name: str, enabled: bool) -> TaskSpec:
             return replace(
                 REAP_STREAMING_SESSIONS_SPEC, queue_name=queue_name, enabled=enabled
             )
@@ -212,12 +220,14 @@ class TestPreloadingWorker:
         )
         return mocker.patch("tasks.registry.get_task")
 
-    def test_imports_the_enabled_tasks_of_its_queues(self, get_task) -> None:
+    def test_imports_the_enabled_tasks_of_its_queues(self, get_task: MockType) -> None:
         PreloadingWorker(["streaming"], connection=FakeRedis(version=7))
 
         get_task.assert_called_once_with("on")
 
-    def test_imports_nothing_for_a_queue_without_tasks(self, get_task) -> None:
+    def test_imports_nothing_for_a_queue_without_tasks(
+        self, get_task: MockType
+    ) -> None:
         PreloadingWorker(["scans"], connection=FakeRedis(version=7))
 
         get_task.assert_not_called()
@@ -257,7 +267,7 @@ class TestRegistrationRecovery:
         assert worker.connection.ttl(worker.key) > 0
 
     def test_a_registered_worker_is_left_alone(
-        self, worker: RomMWorker, mocker
+        self, worker: RomMWorker, mocker: MockerFixture
     ) -> None:
         register_again = mocker.patch.object(worker, "_register_again")
 

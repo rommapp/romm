@@ -5,6 +5,7 @@ Playmatch answers with a LaunchBox ID for nearly every ROM on some platforms
 platforms with no LaunchBox metadata at all while a manual match still works.
 """
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -39,7 +40,7 @@ def _playmatch(launchbox_id: int | None) -> PlaymatchRomMatch:
 
 def _rom(
     launchbox_id: int | None = None, launchbox_metadata: dict[str, Any] | None = None
-):
+) -> SimpleNamespace:
     return SimpleNamespace(
         launchbox_id=launchbox_id,
         launchbox_metadata=launchbox_metadata or {},
@@ -47,7 +48,7 @@ def _rom(
 
 
 @pytest.fixture
-def lookups():
+def lookups() -> Iterator[SimpleNamespace]:
     """Patch both LaunchBox lookups, defaulting each to a miss."""
     with (
         patch(
@@ -62,7 +63,9 @@ def lookups():
         yield SimpleNamespace(by_id=by_id, by_name=by_name)
 
 
-async def test_unresolved_playmatch_id_falls_back_to_file_name(lookups):
+async def test_unresolved_playmatch_id_falls_back_to_file_name(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_name.return_value = MATCH
 
     result = await resolve_launchbox_rom(
@@ -81,7 +84,9 @@ async def test_unresolved_playmatch_id_falls_back_to_file_name(lookups):
     assert result["launchbox_id"] == 266
 
 
-async def test_resolved_playmatch_id_skips_the_file_name_lookup(lookups):
+async def test_resolved_playmatch_id_skips_the_file_name_lookup(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_id.return_value = MATCH
 
     result = await resolve_launchbox_rom(
@@ -97,7 +102,9 @@ async def test_resolved_playmatch_id_skips_the_file_name_lookup(lookups):
     assert result["launchbox_id"] == 266
 
 
-async def test_no_playmatch_id_uses_the_file_name_lookup(lookups):
+async def test_no_playmatch_id_uses_the_file_name_lookup(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_name.return_value = MATCH
 
     result = await resolve_launchbox_rom(
@@ -113,7 +120,9 @@ async def test_no_playmatch_id_uses_the_file_name_lookup(lookups):
     assert result["launchbox_id"] == 266
 
 
-async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
+async def test_stored_id_is_not_replaced_by_a_file_name_guess(
+    lookups: SimpleNamespace,
+) -> None:
     """An ID the store can't resolve stays put rather than being re-guessed."""
     result = await resolve_launchbox_rom(
         rom=_rom(launchbox_id=999),
@@ -129,7 +138,9 @@ async def test_stored_id_is_not_replaced_by_a_file_name_guess(lookups):
     assert result["launchbox_id"] is None
 
 
-async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
+async def test_unmatched_scan_refetches_metadata_for_a_stored_id(
+    lookups: SimpleNamespace,
+) -> None:
     lookups.by_id.return_value = MATCH
 
     result = await resolve_launchbox_rom(
@@ -146,7 +157,9 @@ async def test_unmatched_scan_refetches_metadata_for_a_stored_id(lookups):
     assert result["launchbox_id"] == 266
 
 
-async def test_local_only_never_calls_the_remote_id_lookup(lookups):
+async def test_local_only_never_calls_the_remote_id_lookup(
+    lookups: SimpleNamespace,
+) -> None:
     """With the remote store off, only the local filename lookup may run."""
     await resolve_launchbox_rom(
         rom=_rom(launchbox_id=266),

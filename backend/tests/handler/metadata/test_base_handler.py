@@ -51,63 +51,63 @@ class ExampleMetadataHandler(MetadataHandler):
 class TestNormalizeSearchTerm:
     """Test the _normalize_search_term function."""
 
-    def test_basic_normalization(self):
+    def test_basic_normalization(self) -> None:
         """Test basic string normalization."""
         result = _normalize_search_term("Test Game")
         assert result == "test game"
 
-    def test_underscore_replacement(self):
+    def test_underscore_replacement(self) -> None:
         """Test underscore replacement with spaces."""
         result = _normalize_search_term("Test_Game_Name")
         assert result == "test game name"
 
-    def test_remove_leading_articles(self):
+    def test_remove_leading_articles(self) -> None:
         """Test removal of leading articles."""
         assert _normalize_search_term("The Legend of Zelda") == "legend of zelda"
         assert _normalize_search_term("A New Hope") == "new hope"
         assert _normalize_search_term("An Adventure") == "adventure"
 
-    def test_remove_trailing_articles(self):
+    def test_remove_trailing_articles(self) -> None:
         """Test removal of trailing articles."""
         assert _normalize_search_term("Game, The") == "game"
         assert _normalize_search_term("Hope, A") == "hope"
 
-    def test_remove_punctuation(self):
+    def test_remove_punctuation(self) -> None:
         """Test punctuation removal."""
         result = _normalize_search_term("Mario's Adventure: The Game!")
         assert result == "mario s adventure the game"
 
-    def test_normalize_spaces(self):
+    def test_normalize_spaces(self) -> None:
         """Test space normalization."""
         result = _normalize_search_term("Game   with    multiple     spaces")
         assert result == "game with multiple spaces"
 
-    def test_unicode_normalization(self):
+    def test_unicode_normalization(self) -> None:
         """Test Unicode character normalization."""
         result = _normalize_search_term("Pokémon")
         assert result == "pokemon"
 
-    def test_preserve_articles_flag(self):
+    def test_preserve_articles_flag(self) -> None:
         """Test keeping articles when remove_articles=False."""
         result = _normalize_search_term("The Legend of Zelda", remove_articles=False)
         assert result == "the legend of zelda"
 
-    def test_preserve_punctuation_flag(self):
+    def test_preserve_punctuation_flag(self) -> None:
         """Test keeping punctuation when remove_punctuation=False."""
         result = _normalize_search_term("Mario's Adventure!", remove_punctuation=False)
         assert result == "mario's adventure!"
 
-    def test_empty_string(self):
+    def test_empty_string(self) -> None:
         """Test empty string input."""
         result = _normalize_search_term("")
         assert result == ""
 
-    def test_whitespace_only(self):
+    def test_whitespace_only(self) -> None:
         """Test whitespace-only input."""
         result = _normalize_search_term("   \t\n   ")
         assert result == ""
 
-    def test_caching_behavior(self):
+    def test_caching_behavior(self) -> None:
         """Test that results are cached."""
         _normalize_search_term.cache_clear()
 
@@ -125,27 +125,27 @@ class TestMetadataHandlerMethods:
     """Test MetadataHandler instance methods."""
 
     @pytest.fixture
-    def handler(self):
+    def handler(self) -> ExampleMetadataHandler:
         return ExampleMetadataHandler()
 
-    def test_normalize_cover_url_with_url(self, handler: MetadataHandler):
+    def test_normalize_cover_url_with_url(self, handler: MetadataHandler) -> None:
         """Test URL normalization with valid URL."""
         url = "//images.example.com/cover.jpg"
         result = handler.normalize_cover_url(url)
         assert result == "https://images.example.com/cover.jpg"
 
-    def test_normalize_cover_url_with_https(self, handler: MetadataHandler):
+    def test_normalize_cover_url_with_https(self, handler: MetadataHandler) -> None:
         """Test URL normalization with existing https."""
         url = "https://images.example.com/cover.jpg"
         result = handler.normalize_cover_url(url)
         assert result == "https://images.example.com/cover.jpg"
 
-    def test_normalize_cover_url_empty(self, handler: MetadataHandler):
+    def test_normalize_cover_url_empty(self, handler: MetadataHandler) -> None:
         """Test URL normalization with empty string."""
         result = handler.normalize_cover_url("")
         assert result == ""
 
-    def test_normalize_search_term_delegates(self, handler: MetadataHandler):
+    def test_normalize_search_term_delegates(self, handler: MetadataHandler) -> None:
         """Test that normalize_search_term delegates to the cached function."""
         with patch("handler.metadata.base_handler._normalize_search_term") as mock_func:
             mock_func.return_value = "normalized"
@@ -156,7 +156,7 @@ class TestMetadataHandlerMethods:
             assert result == "normalized"
 
     @pytest.mark.asyncio
-    async def test_ps2_opl_format_found(self, handler: MetadataHandler):
+    async def test_ps2_opl_format_found(self, handler: MetadataHandler) -> None:
         """Test PS2 OPL format when serial is found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = {"Name": "Test Game Name"}
@@ -169,7 +169,7 @@ class TestMetadataHandlerMethods:
             assert result == "Test Game Name"
 
     @pytest.mark.asyncio
-    async def test_ps2_opl_format_not_found(self, handler: MetadataHandler):
+    async def test_ps2_opl_format_not_found(self, handler: MetadataHandler) -> None:
         """Test PS2 OPL format when serial is not found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = None
@@ -181,7 +181,7 @@ class TestMetadataHandlerMethods:
             assert result == "original_name"
 
     @pytest.mark.asyncio
-    async def test_sony_serial_format_found(self, handler: MetadataHandler):
+    async def test_sony_serial_format_found(self, handler: MetadataHandler) -> None:
         """Test Sony serial format when found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = {"title": "Found Game Title"}
@@ -192,7 +192,7 @@ class TestMetadataHandlerMethods:
             assert result == "Found Game Title"
 
     @pytest.mark.asyncio
-    async def test_sony_serial_format_not_found(self, handler: MetadataHandler):
+    async def test_sony_serial_format_not_found(self, handler: MetadataHandler) -> None:
         """Test Sony serial format when not found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = None
@@ -202,7 +202,9 @@ class TestMetadataHandlerMethods:
             assert result is None
 
     @pytest.mark.asyncio
-    async def test_sony_serial_format_normalizes_casing(self, handler: MetadataHandler):
+    async def test_sony_serial_format_normalizes_casing(
+        self, handler: MetadataHandler
+    ) -> None:
         """Test Sony serial format uppercases the serial before lookup."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = {"title": "Found Game Title"}
@@ -213,7 +215,7 @@ class TestMetadataHandlerMethods:
             assert result == "Found Game Title"
 
     @pytest.mark.asyncio
-    async def test_ps1_serial_format(self, handler: MetadataHandler):
+    async def test_ps1_serial_format(self, handler: MetadataHandler) -> None:
         """Test PS1 serial format."""
         with patch.object(
             handler, "_sony_serial_format", new_callable=AsyncMock
@@ -228,7 +230,7 @@ class TestMetadataHandlerMethods:
             assert result == "PS1 Game Title"
 
     @pytest.mark.asyncio
-    async def test_ps1_serial_format_fallback(self, handler: MetadataHandler):
+    async def test_ps1_serial_format_fallback(self, handler: MetadataHandler) -> None:
         """Test PS1 serial format fallback to original."""
         with patch.object(
             handler, "_sony_serial_format", new_callable=AsyncMock
@@ -242,7 +244,7 @@ class TestMetadataHandlerMethods:
             assert result == "original"
 
     @pytest.mark.asyncio
-    async def test_ps2_serial_format(self, handler: MetadataHandler):
+    async def test_ps2_serial_format(self, handler: MetadataHandler) -> None:
         """Test PS2 serial format."""
         with patch.object(
             handler, "_sony_serial_format", new_callable=AsyncMock
@@ -257,7 +259,7 @@ class TestMetadataHandlerMethods:
                 assert result == "PS2 Game Title"
 
     @pytest.mark.asyncio
-    async def test_psp_serial_format(self, handler: MetadataHandler):
+    async def test_psp_serial_format(self, handler: MetadataHandler) -> None:
         """Test PSP serial format."""
         with patch.object(
             handler, "_sony_serial_format", new_callable=AsyncMock
@@ -272,7 +274,9 @@ class TestMetadataHandlerMethods:
                 assert result == "PSP Game Title"
 
     @pytest.mark.asyncio
-    async def test_switch_titledb_format_cache_exists(self, handler: MetadataHandler):
+    async def test_switch_titledb_format_cache_exists(
+        self, handler: MetadataHandler
+    ) -> None:
         """Test Switch TitleDB format when cache exists."""
         with (
             patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
@@ -292,7 +296,9 @@ class TestMetadataHandlerMethods:
             assert index_entry["publisher"] == "Nintendo"
 
     @pytest.mark.asyncio
-    async def test_switch_titledb_format_not_found(self, handler: MetadataHandler):
+    async def test_switch_titledb_format_not_found(
+        self, handler: MetadataHandler
+    ) -> None:
         """Test Switch TitleDB format when title ID not found."""
         with (
             patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
@@ -320,7 +326,7 @@ class TestMetadataHandlerMethods:
     )
     async def test_switch_productid_format_found(
         self, handler: MetadataHandler, product_id: str
-    ):
+    ) -> None:
         """Only the base application has a titledb entry, so updates and DLC
         are resolved to it before the lookup."""
         with (
@@ -363,7 +369,7 @@ class TestMetadataHandlerMethods:
         title_id: str | None,
         fs_name: str,
         expected: str | None,
-    ):
+    ) -> None:
         rom = Rom(fs_name=fs_name, title_id=title_id)
 
         with (
@@ -380,7 +386,7 @@ class TestMetadataHandlerMethods:
                 mock_get.assert_called_once_with(SWITCH_PRODUCT_ID_TABLE, expected)
 
     @pytest.mark.asyncio
-    async def test_mame_format_found(self, handler: MetadataHandler):
+    async def test_mame_format_found(self, handler: MetadataHandler) -> None:
         """Test MAME format when entry is found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = {"description": "Test MAME Game (Version 1.0)"}
@@ -400,7 +406,7 @@ class TestMetadataHandlerMethods:
                 assert result == "Test MAME Game"
 
     @pytest.mark.asyncio
-    async def test_mame_format_not_found(self, handler: MetadataHandler):
+    async def test_mame_format_not_found(self, handler: MetadataHandler) -> None:
         """Test MAME format when entry is not found."""
         with patch.object(base_handler, "fixture_get") as mock_get:
             mock_get.return_value = None
@@ -409,13 +415,15 @@ class TestMetadataHandlerMethods:
 
             assert result == "test_rom"
 
-    def test_mask_sensitive_values_authorization_bearer(self, handler: MetadataHandler):
+    def test_mask_sensitive_values_authorization_bearer(
+        self, handler: MetadataHandler
+    ) -> None:
         """Test masking Bearer token in Authorization header."""
         values = {"Authorization": "Bearer abc123def456ghi789"}
         result = handler._mask_sensitive_values(values)
         assert result["Authorization"] == "Bearer ab***89"
 
-    def test_mask_sensitive_values_client_keys(self, handler: MetadataHandler):
+    def test_mask_sensitive_values_client_keys(self, handler: MetadataHandler) -> None:
         """Test masking client keys and secrets."""
         values = {
             "Client-ID": "abcdef123456",
@@ -434,7 +442,7 @@ class TestMetadataHandlerMethods:
 
     def test_mask_sensitive_values_retroachievements_keys(
         self, handler: MetadataHandler
-    ):
+    ) -> None:
         """Test masking RetroAchievements specific keys."""
         values = {
             "ssid": "sessionid123",
@@ -451,7 +459,9 @@ class TestMetadataHandlerMethods:
         assert result["devpassword"] == "de***23"
         assert result["y"] == "ra***23"
 
-    def test_mask_sensitive_values_preserves_other_keys(self, handler: MetadataHandler):
+    def test_mask_sensitive_values_preserves_other_keys(
+        self, handler: MetadataHandler
+    ) -> None:
         """Test that non-sensitive keys are preserved."""
         values = {
             "regular_key": "regular_value",
@@ -464,7 +474,7 @@ class TestMetadataHandlerMethods:
         assert result["another_key"] == "another_value"
         assert result["api_key"] == "se***23"
 
-    def test_mask_sensitive_values_short_values(self, handler: MetadataHandler):
+    def test_mask_sensitive_values_short_values(self, handler: MetadataHandler) -> None:
         """Test masking of short values."""
         values = {"api_key": "ab"}
         result = handler._mask_sensitive_values(values)
@@ -511,7 +521,7 @@ class TestResolveIndexedTitle:
     @pytest.mark.asyncio
     async def test_named_index_sets_term_and_fallback_name(
         self, handler: MetadataHandler, fs_name: str, platform_id: int, method: str
-    ):
+    ) -> None:
         with patch.object(handler, method, AsyncMock(return_value="Indexed Title")):
             term, fallback_rom = await self._resolve(handler, fs_name, platform_id)
 
@@ -522,7 +532,7 @@ class TestResolveIndexedTitle:
     @pytest.mark.asyncio
     async def test_a_mame_shortname_platform_resolves_the_set_title(
         self, handler: MetadataHandler, slug: str
-    ):
+    ) -> None:
         with patch.object(handler, "_mame_format", AsyncMock(return_value="Pac-Man")):
             term, fallback_rom = await self._resolve(
                 handler, "pacman.zip", 99, slug=slug
@@ -537,7 +547,7 @@ class TestResolveIndexedTitle:
     @pytest.mark.asyncio
     async def test_an_arcade_platform_with_its_own_set_names_is_left_alone(
         self, handler: MetadataHandler, slug: str
-    ):
+    ) -> None:
         with patch.object(handler, "_mame_format", new_callable=AsyncMock) as fmt:
             term, _ = await self._resolve(handler, "ace.zip", 99, slug=slug)
 
@@ -545,7 +555,9 @@ class TestResolveIndexedTitle:
         assert term == "original"
 
     @pytest.mark.asyncio
-    async def test_switch_entry_fills_the_fallback(self, handler: MetadataHandler):
+    async def test_switch_entry_fills_the_fallback(
+        self, handler: MetadataHandler
+    ) -> None:
         entry = {
             "name": "Celeste",
             "description": "Climb",
@@ -577,7 +589,7 @@ class TestResolveIndexedTitle:
         )
 
     @pytest.mark.asyncio
-    async def test_other_platform_is_left_alone(self, handler: MetadataHandler):
+    async def test_other_platform_is_left_alone(self, handler: MetadataHandler) -> None:
         with patch.object(base_handler, "fixture_get") as mock_get:
             term, fallback_rom = await self._resolve(handler, "SLUS-12345.bin", 99)
 
@@ -586,7 +598,9 @@ class TestResolveIndexedTitle:
         assert fallback_rom == BaseRom()
 
     @pytest.mark.asyncio
-    async def test_provider_without_scummvm_skips_it(self, handler: MetadataHandler):
+    async def test_provider_without_scummvm_skips_it(
+        self, handler: MetadataHandler
+    ) -> None:
         platforms = IndexedFormatPlatforms(ps1=1, ps2=2, psp=3, switch=4)
         with patch.object(handler, "_scummvm_format", new_callable=AsyncMock) as fmt:
             term, _ = await self._resolve(handler, "monkey1", 7, platforms)
@@ -611,7 +625,9 @@ class TestProviderTags:
         ],
         ids=["tagged", "any_case", "other_provider", "no_id", "untagged", "too_long"],
     )
-    def test_reads_the_id_from_the_tag(self, fs_name: str, expected: int | None):
+    def test_reads_the_id_from_the_tag(
+        self, fs_name: str, expected: int | None
+    ) -> None:
         assert tag_id_from_filename(self.TAG, fs_name) == expected
 
 
@@ -626,13 +642,13 @@ class _HeartbeatHandler(MetadataHandler):
 class TestHeartbeat:
     @pytest.mark.parametrize("answer", [True, False])
     @pytest.mark.asyncio
-    async def test_reports_what_the_probe_finds(self, answer: bool):
+    async def test_reports_what_the_probe_finds(self, answer: bool) -> None:
         probe = AsyncMock(return_value=answer)
 
         assert await _HeartbeatHandler()._heartbeat("Test API", probe) is answer
 
     @pytest.mark.asyncio
-    async def test_a_failing_probe_is_down(self):
+    async def test_a_failing_probe_is_down(self) -> None:
         probe = AsyncMock(side_effect=RuntimeError("down"))
 
         assert await _HeartbeatHandler()._heartbeat("Test API", probe) is False
@@ -640,7 +656,7 @@ class TestHeartbeat:
     @pytest.mark.asyncio
     async def test_a_disabled_provider_is_not_probed(
         self, monkeypatch: pytest.MonkeyPatch
-    ):
+    ) -> None:
         monkeypatch.setattr(_HeartbeatHandler, "enabled", False)
         probe = AsyncMock(return_value=True)
 
@@ -651,7 +667,7 @@ class TestHeartbeat:
 class TestStripSensitiveQueryParams:
     """Test the strip_sensitive_query_params function."""
 
-    def test_removes_known_sensitive_keys(self):
+    def test_removes_known_sensitive_keys(self) -> None:
         """ssid and sspassword should be stripped from the query string."""
         url = "https://api.example.com/media?ssid=user&sspassword=secret&crc=abc"
         result = strip_sensitive_query_params(url)
@@ -659,7 +675,7 @@ class TestStripSensitiveQueryParams:
         assert "sspassword=" not in result
         assert "crc=abc" in result
 
-    def test_preserves_non_sensitive_params(self):
+    def test_preserves_non_sensitive_params(self) -> None:
         """Non-sensitive params should keep their values and ordering."""
         url = "https://api.example.com/media?systemeid=1&ssid=user&romnom=Game.zip"
         result = strip_sensitive_query_params(url)
@@ -669,7 +685,7 @@ class TestStripSensitiveQueryParams:
         assert ("romnom", "Game.zip") in parsed
         assert all(k != "ssid" for k, _ in parsed)
 
-    def test_case_insensitive_key_matching(self):
+    def test_case_insensitive_key_matching(self) -> None:
         """Keys should match regardless of case (SSID, SsId, etc.)."""
         url = "https://api.example.com/media?SSID=user&SSPassword=secret&crc=abc"
         result = strip_sensitive_query_params(url)
@@ -677,13 +693,13 @@ class TestStripSensitiveQueryParams:
         assert "SSPassword=" not in result
         assert "crc=abc" in result
 
-    def test_url_with_no_query(self):
+    def test_url_with_no_query(self) -> None:
         """URLs without a query string should pass through unchanged in shape."""
         url = "https://api.example.com/media"
         result = strip_sensitive_query_params(url)
         assert result == "https://api.example.com/media"
 
-    def test_url_with_no_sensitive_params(self):
+    def test_url_with_no_sensitive_params(self) -> None:
         """URLs whose params are all non-sensitive should be preserved."""
         url = "https://api.example.com/media?systemeid=1&romnom=Game.zip"
         result = strip_sensitive_query_params(url)
@@ -691,7 +707,7 @@ class TestStripSensitiveQueryParams:
         assert ("systemeid", "1") in parsed
         assert ("romnom", "Game.zip") in parsed
 
-    def test_preserves_other_url_components(self):
+    def test_preserves_other_url_components(self) -> None:
         """Scheme, host, path, and fragment should be preserved."""
         url = "https://api.example.com:8080/path/to/media?ssid=u&keep=1#frag"
         result = strip_sensitive_query_params(url)
@@ -702,7 +718,7 @@ class TestStripSensitiveQueryParams:
         assert parsed.fragment == "frag"
         assert "ssid" not in parsed.query
 
-    def test_custom_sensitive_keys_override(self):
+    def test_custom_sensitive_keys_override(self) -> None:
         """A caller-supplied sensitive_keys set should override the default."""
         url = "https://api.example.com/m?ssid=user&token=tk&keep=1"
         result = strip_sensitive_query_params(url, sensitive_keys={"token"})
@@ -712,7 +728,7 @@ class TestStripSensitiveQueryParams:
         assert ("keep", "1") in parsed
         assert all(k != "token" for k, _ in parsed)
 
-    def test_blank_values_preserved(self):
+    def test_blank_values_preserved(self) -> None:
         """Blank values for non-sensitive keys should not be dropped."""
         url = "https://api.example.com/m?empty=&keep=1&ssid=user"
         result = strip_sensitive_query_params(url)
@@ -724,7 +740,7 @@ class TestStripSensitiveQueryParams:
 class TestRestoreSensitiveQueryParams:
     """Test the restore_sensitive_query_params function."""
 
-    def test_appends_to_url_with_no_query(self):
+    def test_appends_to_url_with_no_query(self) -> None:
         """Restoring onto a URL with no query should produce a valid query."""
         url = "https://api.example.com/media"
         result = restore_sensitive_query_params(
@@ -734,7 +750,7 @@ class TestRestoreSensitiveQueryParams:
         assert ("ssid", "user") in parsed
         assert ("sspassword", "secret") in parsed
 
-    def test_preserves_existing_non_conflicting_params(self):
+    def test_preserves_existing_non_conflicting_params(self) -> None:
         """Other params present on the URL must be kept alongside restored ones."""
         url = "https://api.example.com/m?systemeid=1&romnom=Game.zip"
         result = restore_sensitive_query_params(url, {"ssid": "user"})
@@ -743,7 +759,7 @@ class TestRestoreSensitiveQueryParams:
         assert ("romnom", "Game.zip") in parsed
         assert ("ssid", "user") in parsed
 
-    def test_overwrites_existing_same_key_no_duplicates(self):
+    def test_overwrites_existing_same_key_no_duplicates(self) -> None:
         """If the URL already has the key, it should be replaced, not duplicated."""
         url = "https://api.example.com/m?ssid=old&keep=1"
         result = restore_sensitive_query_params(url, {"ssid": "new"})
@@ -752,7 +768,7 @@ class TestRestoreSensitiveQueryParams:
         assert ssid_values == ["new"]
         assert ("keep", "1") in parsed
 
-    def test_overwrite_is_case_insensitive(self):
+    def test_overwrite_is_case_insensitive(self) -> None:
         """Existing keys differing only in case should still be replaced."""
         url = "https://api.example.com/m?SSID=old&keep=1"
         result = restore_sensitive_query_params(url, {"ssid": "new"})
@@ -761,7 +777,7 @@ class TestRestoreSensitiveQueryParams:
         ssid_values = [v for k, v in parsed if k.lower() == "ssid"]
         assert ssid_values == ["new"]
 
-    def test_encodes_special_characters_in_values(self):
+    def test_encodes_special_characters_in_values(self) -> None:
         """Values with reserved URL characters must be percent-encoded."""
         url = "https://api.example.com/m"
         result = restore_sensitive_query_params(url, {"sspassword": "p@ss w&rd=!"})
@@ -771,7 +787,7 @@ class TestRestoreSensitiveQueryParams:
         parsed = parse_qsl(urlparse(result).query, keep_blank_values=True)
         assert ("sspassword", "p@ss w&rd=!") in parsed
 
-    def test_preserves_other_url_components(self):
+    def test_preserves_other_url_components(self) -> None:
         """Scheme, host, path, and fragment should be preserved."""
         url = "https://api.example.com:8080/path?keep=1#frag"
         result = restore_sensitive_query_params(url, {"ssid": "u"})
@@ -781,7 +797,7 @@ class TestRestoreSensitiveQueryParams:
         assert parsed.path == "/path"
         assert parsed.fragment == "frag"
 
-    def test_strip_then_restore_roundtrip(self):
+    def test_strip_then_restore_roundtrip(self) -> None:
         """strip → restore should recover an equivalent URL for the credential keys."""
         original = "https://api.example.com/m?ssid=user&sspassword=secret&crc=abc"
         stripped = strip_sensitive_query_params(original)
@@ -797,7 +813,7 @@ class TestRestoreSensitiveQueryParams:
 class TestRegexPatterns:
     """Test regex patterns used in the metadata handler."""
 
-    def test_switch_titledb_regex(self):
+    def test_switch_titledb_regex(self) -> None:
         """Test Switch TitleDB regex pattern."""
         # Valid title IDs (70 followed by exactly 12 digits)
         assert SWITCH_TITLEDB_REGEX.match("70123456789012")
@@ -817,7 +833,7 @@ class TestRegexPatterns:
             "Game [7012345678901].nsp"
         )  # Too short in filename
 
-    def test_switch_product_id_regex(self):
+    def test_switch_product_id_regex(self) -> None:
         """Test Switch Product ID regex pattern."""
         # Valid product IDs (0100 followed by exactly 12 hex chars)
         assert SWITCH_PRODUCT_ID_REGEX.match("0100ABC123456789")
@@ -827,7 +843,7 @@ class TestRegexPatterns:
         assert not SWITCH_PRODUCT_ID_REGEX.match("0200ABC123456789")  # Wrong prefix
         assert not SWITCH_PRODUCT_ID_REGEX.match("0100ABC12345678")  # Too short
 
-    def test_ps2_opl_regex(self):
+    def test_ps2_opl_regex(self) -> None:
         """Test PS2 OPL regex pattern."""
         # Valid OPL codes
         match = PS2_OPL_REGEX.match("SLUS_123.45.iso")
@@ -840,7 +856,7 @@ class TestRegexPatterns:
         assert not PS2_OPL_REGEX.match("SLUS123.45.iso")  # Missing underscore
         assert not PS2_OPL_REGEX.match("SLU_123.45.iso")  # Wrong length
 
-    def test_sony_serial_regex(self):
+    def test_sony_serial_regex(self) -> None:
         """Test Sony serial regex pattern."""
         # Valid serials
         match = SONY_SERIAL_REGEX.match("SLUS-12345")
@@ -853,7 +869,7 @@ class TestRegexPatterns:
         assert not SONY_SERIAL_REGEX.match("SLU-12345")  # Wrong length
         assert not SONY_SERIAL_REGEX.match("SLUS_12345")  # Wrong separator
 
-    def test_article_patterns(self):
+    def test_article_patterns(self) -> None:
         """Test article removal patterns."""
         # Leading articles (should match at start of string - pattern expects lowercase)
         assert LEADING_ARTICLE_PATTERN.match("the game")
@@ -863,7 +879,7 @@ class TestRegexPatterns:
         # Should not match when not at start
         assert not LEADING_ARTICLE_PATTERN.match("game the")
 
-    def test_space_patterns(self):
+    def test_space_patterns(self) -> None:
         """Test space normalization patterns."""
         # Non-word space pattern (should find punctuation)
         assert NON_WORD_SPACE_PATTERN.search("Game's Adventure!")
@@ -881,13 +897,13 @@ class TestRegexPatterns:
 class TestUniversalPlatformSlug:
     """Test UniversalPlatformSlug enum."""
 
-    def test_enum_values_are_strings(self):
+    def test_enum_values_are_strings(self) -> None:
         """Test that all enum values are strings."""
         for slug in UniversalPlatformSlug:
             assert isinstance(slug.value, str)
             assert slug.value  # Not empty
 
-    def test_specific_platform_slugs(self):
+    def test_specific_platform_slugs(self) -> None:
         """Test specific platform slug values."""
         assert UniversalPlatformSlug.N64.value == "n64"
         assert UniversalPlatformSlug.PSX.value == "psx"
@@ -895,7 +911,7 @@ class TestUniversalPlatformSlug:
         assert UniversalPlatformSlug.SWITCH.value == "switch"
         assert UniversalPlatformSlug.ARCADE.value == "arcade"
 
-    def test_enum_contains_expected_platforms(self):
+    def test_enum_contains_expected_platforms(self) -> None:
         """Test that enum contains major gaming platforms."""
         expected_platforms = [
             "n64",
@@ -930,7 +946,7 @@ class TestUniversalPlatformSlug:
 class TestBaseRomTypedDict:
     """Test BaseRom TypedDict structure."""
 
-    def test_baserom_optional_fields(self):
+    def test_baserom_optional_fields(self) -> None:
         """Test that BaseRom allows optional fields."""
         # Empty dict should be valid
         rom: BaseRom = {}
@@ -958,7 +974,9 @@ class _CappedHandler(base_handler.MetadataHandler):
 
 
 @pytest.mark.asyncio
-async def test_fetch_capped_abandons_an_oversized_body_mid_stream(monkeypatch):
+async def test_fetch_capped_abandons_an_oversized_body_mid_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Providers are third parties: the read stops instead of buffering it all."""
     monkeypatch.setattr(base_handler, "MAX_RESPONSE_BYTES", 1024)
     sent = 0

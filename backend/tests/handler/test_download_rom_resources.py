@@ -65,7 +65,9 @@ async def _download(rom: Rom, metadata_sources: list[str]) -> None:
 
 
 @pytest.mark.asyncio
-async def test_downloads_every_file_of_a_rom_together(resources: SimpleNamespace):
+async def test_downloads_every_file_of_a_rom_together(
+    resources: SimpleNamespace,
+) -> None:
     tracker = InFlight()
     resources.get_cover.side_effect = tracker.returning(("small.png", "big.png"))
     resources.get_manual.side_effect = tracker.returning("manual.pdf")
@@ -93,7 +95,7 @@ async def test_downloads_every_file_of_a_rom_together(resources: SimpleNamespace
 @pytest.mark.asyncio
 async def test_provider_media_dicts_take_turns_in_priority_order(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     rom.launchbox_metadata = {"video_path": "roms/1/7/video/video.mp4"}
     tracker = InFlight()
@@ -117,7 +119,7 @@ async def test_provider_media_dicts_take_turns_in_priority_order(
 @pytest.mark.asyncio
 async def test_stale_media_is_compared_across_providers_before_any_stores(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     previous_ss = {"fanart_path": "roms/1/7/fanart/fanart.png", "fanart_url": "old"}
     calls: list[str] = []
@@ -152,7 +154,7 @@ async def test_stale_media_is_compared_across_providers_before_any_stores(
 @pytest.mark.asyncio
 async def test_a_provider_outside_the_scan_still_counts_toward_stale_media(
     resources: SimpleNamespace,
-):
+) -> None:
     # Gamelist isn't rescanned, but its files still sit in paths it shares.
     rom = _rom()
     previous = {
@@ -177,7 +179,7 @@ async def test_a_provider_outside_the_scan_still_counts_toward_stale_media(
 
 
 @pytest.mark.asyncio
-async def test_a_new_rom_has_no_stale_media(resources: SimpleNamespace):
+async def test_a_new_rom_has_no_stale_media(resources: SimpleNamespace) -> None:
     await _download(_rom(), [MetadataSource.SS])
 
     resources.remove_stale_media.assert_not_awaited()
@@ -186,7 +188,7 @@ async def test_a_new_rom_has_no_stale_media(resources: SimpleNamespace):
 @pytest.mark.asyncio
 async def test_screenshots_past_the_list_go_after_the_paths_are_saved(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     rom.url_screenshots = ["http://x/a.jpg"]
     calls: list[str] = []
@@ -202,7 +204,7 @@ async def test_screenshots_past_the_list_go_after_the_paths_are_saved(
 @pytest.mark.asyncio
 async def test_screenshots_stay_when_the_paths_are_not_saved(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     rom.url_screenshots = ["http://x/a.jpg"]
     resources.get_cover.side_effect = OSError("cover")
@@ -225,7 +227,7 @@ async def test_screenshots_stay_when_the_paths_are_not_saved(
 @pytest.mark.asyncio
 async def test_screenshots_are_redownloaded_when_their_order_changes(
     resources: SimpleNamespace, previous: list[str], expected: bool
-):
+) -> None:
     rom = _rom()
     rom.url_screenshots = ["http://x/a.jpg", "http://x/b.jpg"]
 
@@ -245,7 +247,7 @@ async def test_screenshots_are_redownloaded_when_their_order_changes(
 @pytest.mark.asyncio
 async def test_writes_back_only_the_provider_media_that_changed(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     resources.store_metadata_media.side_effect = (
         lambda metadata, *_args: metadata is rom.gamelist_metadata
@@ -259,7 +261,9 @@ async def test_writes_back_only_the_provider_media_that_changed(
 
 
 @pytest.mark.asyncio
-async def test_a_failed_download_leaves_none_running(resources: SimpleNamespace):
+async def test_a_failed_download_leaves_none_running(
+    resources: SimpleNamespace,
+) -> None:
     finished = MagicMock()
 
     async def manual(*_args: Any, **_kwargs: Any) -> None:
@@ -279,7 +283,7 @@ async def test_a_failed_download_leaves_none_running(resources: SimpleNamespace)
 @pytest.mark.asyncio
 async def test_a_failed_provider_download_still_saves_the_paths_that_landed(
     resources: SimpleNamespace,
-):
+) -> None:
     resources.get_cover.return_value = ("small.png", "big.png")
     resources.store_achievement_image.side_effect = OSError("disk full")
 
@@ -293,7 +297,7 @@ async def test_a_failed_provider_download_still_saves_the_paths_that_landed(
 @pytest.mark.asyncio
 async def test_a_failed_badge_download_still_saves_changed_provider_media(
     resources: SimpleNamespace,
-):
+) -> None:
     rom = _rom()
     resources.store_metadata_media.side_effect = (
         lambda metadata, *_args: metadata is rom.gamelist_metadata
@@ -328,7 +332,7 @@ def _steam_rom() -> Rom:
 @pytest.mark.asyncio
 async def test_steam_achievement_icons_are_stored_when_steam_is_a_source(
     resources: SimpleNamespace,
-):
+) -> None:
     await _download(_steam_rom(), [MetadataSource.STEAM])
 
     assert sorted(
@@ -348,7 +352,7 @@ async def test_steam_achievement_icons_are_stored_when_steam_is_a_source(
 @pytest.mark.asyncio
 async def test_steam_achievement_icons_are_skipped_when_steam_is_not_a_source(
     resources: SimpleNamespace,
-):
+) -> None:
     await _download(_steam_rom(), [MetadataSource.IGDB])
 
     resources.store_achievement_image.assert_not_awaited()

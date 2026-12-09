@@ -29,7 +29,7 @@ from utils.html_text import html_to_text
         ("Non&nbsp;breaking", "Non breaking"),
     ],
 )
-def test_html_to_text(value: str | None, expected: str):
+def test_html_to_text(value: str | None, expected: str) -> None:
     assert html_to_text(value) == expected
 
 
@@ -42,5 +42,5 @@ def test_html_to_text(value: str | None, expected: str):
         "Ends with <unterminated",
     ],
 )
-def test_html_to_text_keeps_literal_angle_brackets(value: str):
+def test_html_to_text_keeps_literal_angle_brackets(value: str) -> None:
     assert html_to_text(value) == value

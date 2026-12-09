@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -25,7 +26,7 @@ def _channel(rom: Rom, user: User) -> Channel:
     )
 
 
-def _snapshot(channel: Channel, **fields) -> Snapshot:
+def _snapshot(channel: Channel, **fields: Any) -> Snapshot:
     return Snapshot(
         user_id=channel.user_id,
         rom_id=channel.rom_id,
@@ -36,7 +37,7 @@ def _snapshot(channel: Channel, **fields) -> Snapshot:
     )
 
 
-def test_a_server_created_channel_gets_a_v7_id(rom: Rom, admin_user: User):
+def test_a_server_created_channel_gets_a_v7_id(rom: Rom, admin_user: User) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -44,7 +45,7 @@ def test_a_server_created_channel_gets_a_v7_id(rom: Rom, admin_user: User):
     assert channel.id.version == 7
 
 
-def test_a_client_supplied_channel_id_is_kept(rom: Rom, admin_user: User):
+def test_a_client_supplied_channel_id_is_kept(rom: Rom, admin_user: User) -> None:
     client_id = uuid.uuid4()
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
@@ -55,7 +56,7 @@ def test_a_client_supplied_channel_id_is_kept(rom: Rom, admin_user: User):
         assert session.get(Channel, client_id) is not None
 
 
-def test_a_channel_points_at_its_current_snapshot(rom: Rom, admin_user: User):
+def test_a_channel_points_at_its_current_snapshot(rom: Rom, admin_user: User) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -72,7 +73,7 @@ def test_a_channel_points_at_its_current_snapshot(rom: Rom, admin_user: User):
 
 def test_deleting_a_channel_takes_its_snapshots_and_bank(
     rom: Rom, admin_user: User, state: State
-):
+) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -92,7 +93,7 @@ def test_deleting_a_channel_takes_its_snapshots_and_bank(
         assert session.get(State, state.id) is not None
 
 
-def test_pruning_a_parent_keeps_the_child(rom: Rom, admin_user: User):
+def test_pruning_a_parent_keeps_the_child(rom: Rom, admin_user: User) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -112,7 +113,7 @@ def test_pruning_a_parent_keeps_the_child(rom: Rom, admin_user: User):
 
 def test_a_save_a_snapshot_references_cannot_be_deleted(
     rom: Rom, admin_user: User, save: Save
-):
+) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -126,7 +127,7 @@ def test_a_save_a_snapshot_references_cannot_be_deleted(
 
 def test_a_state_a_bank_references_cannot_be_deleted(
     rom: Rom, admin_user: User, state: State
-):
+) -> None:
     with sync_session.begin() as session:
         channel = _channel(rom, admin_user)
         session.add(channel)
@@ -140,7 +141,9 @@ def test_a_state_a_bank_references_cannot_be_deleted(
             session.delete(session.get_one(State, state.id))
 
 
-def test_deleting_a_save_takes_its_thumbnail(save: Save, screenshot: Screenshot):
+def test_deleting_a_save_takes_its_thumbnail(
+    save: Save, screenshot: Screenshot
+) -> None:
     with sync_session.begin() as session:
         session.get_one(Screenshot, screenshot.id).save_id = save.id
 
@@ -153,7 +156,7 @@ def test_deleting_a_save_takes_its_thumbnail(save: Save, screenshot: Screenshot)
 
 def test_a_save_holds_one_thumbnail(
     save: Save, screenshot: Screenshot, rom: Rom, admin_user: User
-):
+) -> None:
     with sync_session.begin() as session:
         session.get_one(Screenshot, screenshot.id).save_id = save.id
 

@@ -1,11 +1,13 @@
 import logging
 import re
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
-from unittest.mock import ANY, AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException, status
+from pytest_mock import MockerFixture
 from tests.factories import make_platform, make_rom
 from tests.handler.scan_stubs import add_n64_platform, add_rom
 
@@ -54,7 +56,7 @@ from utils.context import initialize_context
 
 
 @pytest.mark.vcr
-async def test_scan_platform():
+async def test_scan_platform() -> None:
     with patch.object(
         meta_igdb_handler,
         "get_platform_discovery",
@@ -92,7 +94,7 @@ async def test_scan_platform():
 )
 async def test_scan_platform_keeps_missing_folder_unless_alias_exists(
     fs_platforms: list[str], expected_fs_slug: str
-):
+) -> None:
     make_platform("gbc")
     with patch.object(
         meta_igdb_handler,
@@ -106,7 +108,9 @@ async def test_scan_platform_keeps_missing_folder_unless_alias_exists(
     assert platform.fs_slug == expected_fs_slug
 
 
-async def test_scan_platform_warns_about_a_binding_to_an_unknown_name(caplog):
+async def test_scan_platform_warns_about_a_binding_to_an_unknown_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     config = Config(PLATFORMS_BINDING={"snes-test": "snse"}, PLATFORMS_VERSIONS={})
     with (
         patch.object(config_manager, "get_config", return_value=config),
@@ -126,7 +130,7 @@ async def test_scan_platform_warns_about_a_binding_to_an_unknown_name(caplog):
 
 
 @pytest.mark.vcr
-async def test_scan_rom():
+async def test_scan_rom() -> None:
     platform = make_platform("n64", id=1, name="Nintendo 64", igdb_id=4, hasheous_id=64)
 
     rom = Rom(
@@ -188,8 +192,8 @@ async def test_scan_rom():
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_complete_clears_unselected_metadata(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """COMPLETE rescan with newly_added=False must clear id and *_metadata
     fields for sources that are no longer in metadata_sources."""
     hasheous_result = HasheousRom(
@@ -259,10 +263,10 @@ async def test_scan_rom_complete_clears_unselected_metadata(
 )
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 async def test_scan_rom_folds_extracted_title_id_values(
-    mock_playmatch_enabled,
+    mock_playmatch_enabled: MagicMock,
     stored_title_id: str | None,
     extracted_title_id: str | None,
-):
+) -> None:
     platform = make_platform("switch", id=1, name="Nintendo Switch")
 
     rom = make_rom(
@@ -320,8 +324,10 @@ async def test_scan_rom_folds_extracted_title_id_values(
 @patch.object(meta_ra_handler, "get_rom_by_id", new_callable=AsyncMock)
 @patch.object(meta_ra_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_unmatched_fetches_ra_when_id_set_but_no_metadata(
-    mock_get_rom, mock_get_rom_by_id, mock_playmatch_enabled
-):
+    mock_get_rom: AsyncMock,
+    mock_get_rom_by_id: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """UNMATCHED scan must fetch RA metadata when ra_id is set manually but
     ra_metadata is empty (the user manually set the ID)."""
     ra_result = RAGameRom(
@@ -375,8 +381,10 @@ async def test_scan_rom_unmatched_fetches_ra_when_id_set_but_no_metadata(
 @patch.object(meta_ra_handler, "get_rom_by_id", new_callable=AsyncMock)
 @patch.object(meta_ra_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_unmatched_skips_ra_when_id_and_metadata_exist(
-    mock_get_rom, mock_get_rom_by_id, mock_playmatch_enabled
-):
+    mock_get_rom: AsyncMock,
+    mock_get_rom_by_id: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """UNMATCHED scan must NOT re-fetch RA metadata when both ra_id and
     ra_metadata are already populated."""
     mock_get_rom_by_id.return_value = RAGameRom(ra_id=None)
@@ -426,8 +434,8 @@ async def test_scan_rom_unmatched_skips_ra_when_id_and_metadata_exist(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_unmatched_replaces_placeholder_name(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """UNMATCHED scan must replace the placeholder name (the raw filename set
     when the ROM is first created) with a freshly matched provider name,
     instead of keeping the filename (extension included) as the title."""
@@ -481,8 +489,8 @@ async def test_scan_rom_unmatched_replaces_placeholder_name(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_unmatched_preserves_custom_name(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """UNMATCHED scan must keep a user-set name (one that differs from the raw
     filename) rather than overwriting it with a provider name."""
     hasheous_result = HasheousRom(
@@ -535,8 +543,8 @@ async def test_scan_rom_unmatched_preserves_custom_name(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_unmatched_no_match_uses_parsed_name(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """UNMATCHED scan that still finds no provider match must heal a raw-filename
     placeholder into the parsed name (tags and extension stripped), so the title
     is clean and a follow-up search uses the parsed name."""
@@ -581,7 +589,7 @@ async def test_scan_rom_unmatched_no_match_uses_parsed_name(
     assert result.name == "Snow Brothers"
 
 
-def _scraped_cover_rom(platform: Platform, **overrides) -> Rom:
+def _scraped_cover_rom(platform: Platform, **overrides: Any) -> Rom:
     attrs: dict[str, Any] = {
         "fs_path": "snes",
         "tags": [],
@@ -619,8 +627,8 @@ async def _update_scan(platform: Platform, rom: Rom) -> Rom:
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_replaces_scraped_cover_url(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """A cover that carries a source url came from a provider, so an UPDATE scan
     hands the freshly resolved url downstream. Pinning it to the stored value is
     what kept a changed source priority from ever reaching the download step."""
@@ -637,8 +645,8 @@ async def test_update_scan_replaces_scraped_cover_url(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_keeps_uploaded_cover(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """Uploading artwork locks the cover, so the provider url must not be adopted
     over it."""
     _ss_returns_new_cover(mock_ss_get_by_id)
@@ -655,8 +663,8 @@ async def test_update_scan_keeps_uploaded_cover(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_keeps_locked_cover_with_no_stored_path(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """The lock has to outlive path_cover_s. That column tracks the filesystem and
     a scan clears it whenever the file is unreadable, so inferring the lock from it
     meant one scan against unavailable storage handed the cover to the provider."""
@@ -679,8 +687,8 @@ async def test_update_scan_keeps_locked_cover_with_no_stored_path(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_replaces_screenshot_urls(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """Screenshots have no upload path, so a stored set is always provider-written
     and the fresh set wins."""
     mock_ss_get_by_id.return_value = SSRom(
@@ -704,8 +712,8 @@ async def test_update_scan_replaces_screenshot_urls(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_keeps_name_summary_and_manual(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """Text fields and manuals stay pinned. Neither can yet tell a hand-edited
     value from a provider-written one, so freeing the artwork urls must not free
     these too."""
@@ -744,8 +752,10 @@ async def test_update_scan_keeps_name_summary_and_manual(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_keeps_uploaded_manual_with_no_source_url(
-    mock_ss_get_by_id, mock_playmatch_enabled, overrides
-):
+    mock_ss_get_by_id: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+    overrides: dict[str, list[str] | str] | dict[str, str],
+) -> None:
     """A manual uploaded to a rom with no scraped one has no url to pin, so the
     provider's url would otherwise win and its download overwrite the upload."""
     mock_ss_get_by_id.return_value = SSRom(
@@ -785,8 +795,8 @@ async def test_update_scan_keeps_uploaded_manual_with_no_source_url(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_adopts_manual_url_when_rom_has_no_manual(
-    mock_ss_get_by_id, mock_playmatch_enabled
-):
+    mock_ss_get_by_id: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     mock_ss_get_by_id.return_value = SSRom(
         ss_id=321, name="Game", url_manual="https://www.screenscraper.fr/manual?id=1"
     )
@@ -803,8 +813,8 @@ async def test_update_scan_adopts_manual_url_when_rom_has_no_manual(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_hashes_rematches_hasheous(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """A HASHES rescan must re-run the Hasheous hash lookup, so a ROM whose
     hashes were wrong picks up its signature matches (the verified flags)
     without needing a complete rescan."""
@@ -894,8 +904,8 @@ def _stale_hasheous_rom(platform: Platform) -> Rom:
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_hashes_clears_stale_hasheous_match(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """A HASHES rescan whose new hashes no longer match must drop the previous
     Hasheous match, so the ROM stops reporting verification flags it earned with
     hashes it no longer has."""
@@ -934,8 +944,8 @@ async def test_scan_rom_hashes_clears_stale_hasheous_match(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_hashes_keeps_match_when_hasheous_unreachable(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled
-):
+    mock_lookup: AsyncMock, mock_get_igdb: AsyncMock, mock_playmatch_enabled: MagicMock
+) -> None:
     """An inconclusive lookup (Hasheous down, no hashes to send) must leave the
     existing match alone, so an outage can't silently de-verify a library."""
     no_match = HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)
@@ -977,12 +987,12 @@ async def test_scan_rom_hashes_keeps_match_when_hasheous_unreachable(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_marks_an_ra_hash_match_hasheous_cannot_see(
-    mock_lookup,
-    mock_get_igdb,
-    mock_ra_details,
-    mock_ra_search,
-    mock_playmatch_enabled,
-):
+    mock_lookup: AsyncMock,
+    mock_get_igdb: AsyncMock,
+    mock_ra_details: AsyncMock,
+    mock_ra_search: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """RA hashes only part of an NDS ROM, so Hasheous never flags `ra_match` for
     its file hashes; the scan-time RA hash lookup has to count instead."""
     hasheous_match = HasheousRom(
@@ -1059,14 +1069,14 @@ BANJO_REV1_MATCH = {
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
 async def test_scan_rom_ignores_the_ra_id_hasheous_maps_the_game_to(
-    mock_hasheous_enabled,
-    mock_hasheous_request,
-    mock_ra_details,
-    mock_ra_search,
-    mock_playmatch_enabled,
+    mock_hasheous_enabled: MagicMock,
+    mock_hasheous_request: AsyncMock,
+    mock_ra_details: AsyncMock,
+    mock_ra_search: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
     metadata_sources,
-    ra_searched,
-):
+    ra_searched: bool,
+) -> None:
     """Hasheous maps an RA game to every dump of a title, so a dump whose hash RA
     doesn't list must lose the RA match Hasheous names, RA selected or not."""
     mock_hasheous_request.return_value = BANJO_REV1_MATCH
@@ -1120,8 +1130,11 @@ async def test_scan_rom_ignores_the_ra_id_hasheous_maps_the_game_to(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ra_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_hashes_drops_an_ra_hash_match_the_new_hash_lost(
-    mock_get_rom, mock_playmatch_enabled, ra_result, expected
-):
+    mock_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+    ra_result,
+    expected: bool,
+) -> None:
     """Only an RA lookup that answered clears the flag; a failed one keeps it."""
     mock_get_rom.side_effect = [ra_result]
 
@@ -1164,7 +1177,7 @@ async def test_scan_rom_hashes_drops_an_ra_hash_match_the_new_hash_lost(
 
 
 @contextmanager
-def _capture_romm_logs(caplog):
+def _capture_romm_logs(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
     """The "romm" logger has propagate=False, so caplog's handler has to be
     attached to it directly rather than to the root."""
     romm_logger = logging.getLogger("romm")
@@ -1218,12 +1231,12 @@ async def _scan_unmatched_rom(platform: Platform, metadata_sources: list[str]) -
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_says_an_unanswered_miss_is_not_confirmed(
-    mock_lookup,
-    mock_get_igdb,
-    mock_hasheous_enabled,
-    mock_playmatch_enabled,
-    caplog,
-):
+    mock_lookup: AsyncMock,
+    mock_get_igdb: AsyncMock,
+    mock_hasheous_enabled: MagicMock,
+    mock_playmatch_enabled: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A provider that never answered has ruled nothing out, so the outcome
     must not read as a coverage gap the provider confirmed."""
     no_match = HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)
@@ -1245,8 +1258,11 @@ async def test_scan_rom_says_an_unanswered_miss_is_not_confirmed(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_still_reports_a_confirmed_miss_plainly(
-    mock_lookup, mock_get_igdb, mock_playmatch_enabled, caplog
-):
+    mock_lookup: AsyncMock,
+    mock_get_igdb: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Hasheous answering "I don't know these hashes" is a real coverage gap."""
     no_match = HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)
     mock_lookup.return_value = (no_match, True)
@@ -1267,12 +1283,12 @@ async def test_scan_rom_still_reports_a_confirmed_miss_plainly(
 @patch.object(meta_hasheous_handler, "get_igdb_game", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_does_not_blame_a_disabled_hasheous(
-    mock_lookup,
-    mock_get_igdb,
-    mock_hasheous_enabled,
-    mock_playmatch_enabled,
-    caplog,
-):
+    mock_lookup: AsyncMock,
+    mock_get_igdb: AsyncMock,
+    mock_hasheous_enabled: MagicMock,
+    mock_playmatch_enabled: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A disabled Hasheous reports the same flag as an outage, but it was never
     consulted, so the miss is not waiting on it."""
     no_match = HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)
@@ -1293,8 +1309,11 @@ async def test_scan_rom_does_not_blame_a_disabled_hasheous(
 @patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_says_a_screenscraper_outage_is_not_confirmed(
-    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled, caplog
-):
+    mock_ss_lookup: AsyncMock,
+    mock_ss_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """ScreenScraper catches its own rate limit and breaker, so the outcome sees
     an empty match rather than the exception the generic path reports."""
     reset_rate_limited_roms()
@@ -1313,7 +1332,7 @@ async def test_scan_rom_says_a_screenscraper_outage_is_not_confirmed(
     reset_rate_limited_roms()
 
 
-def _top_level_rom_file(**kwargs) -> RomFile:
+def _top_level_rom_file(**kwargs: Any) -> RomFile:
     """Build a RomFile whose `is_top_level` cached_property is pre-seeded to
     True, so it passes lookup_rom's filtering without a persisted rom."""
     file = RomFile(file_path="n64/Game", **kwargs)
@@ -1324,8 +1343,8 @@ def _top_level_rom_file(**kwargs) -> RomFile:
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
 async def test_lookup_rom_sends_all_top_level_file_hashes(
-    mock_is_enabled, mock_request
-):
+    mock_is_enabled: MagicMock, mock_request: AsyncMock
+) -> None:
     """lookup_rom must send the hashes of every top-level file as a list,
     using chd_sha1_hash (and only it) for files that have one, and skipping
     files with no hashes or zero size."""
@@ -1375,8 +1394,8 @@ async def test_lookup_rom_sends_all_top_level_file_hashes(
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
 async def test_lookup_rom_sends_the_largest_archive_member_hashes(
-    mock_is_enabled, mock_request
-):
+    mock_is_enabled: MagicMock, mock_request: AsyncMock
+) -> None:
     """Hasheous indexes a multi-file archive by the ROM inside it, so the
     archive's composite hash must not be what we ask about."""
     mock_request.return_value = {}
@@ -1416,8 +1435,8 @@ async def test_lookup_rom_sends_the_largest_archive_member_hashes(
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
 async def test_lookup_rom_maps_every_hasheous_signature_source(
-    mock_is_enabled, mock_request
-):
+    mock_is_enabled: MagicMock, mock_request: AsyncMock
+) -> None:
     """Each match flag reads a Hasheous SignatureSourceType name verbatim, so a
     typo silently pins that flag to False."""
     mock_request.return_value = {
@@ -1448,8 +1467,8 @@ async def test_lookup_rom_maps_every_hasheous_signature_source(
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
 async def test_lookup_rom_marks_a_chd_matched_by_mameredump_as_verified(
-    mock_is_enabled, mock_request
-):
+    mock_is_enabled: MagicMock, mock_request: AsyncMock
+) -> None:
     """Hasheous indexes CHD conversions under MAMERedump, not Redump, so a CHD
     match sets no other flag and the ROM would otherwise never read as
     verified."""
@@ -1468,7 +1487,9 @@ async def test_lookup_rom_marks_a_chd_matched_by_mameredump_as_verified(
 
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_hasheous_handler, "is_enabled", return_value=True)
-async def test_lookup_rom_skips_request_when_no_hashes(mock_is_enabled, mock_request):
+async def test_lookup_rom_skips_request_when_no_hashes(
+    mock_is_enabled: MagicMock, mock_request: AsyncMock
+) -> None:
     """lookup_rom must not hit the API when no file has any usable hash."""
     files = [_top_level_rom_file(file_name="nohash.bin", file_size_bytes=50)]
 
@@ -1501,8 +1522,10 @@ def _ss_quota_fs_rom(fs_name: str, fs_path: str = "n64/roms") -> FSRom:
 @patch.object(meta_moby_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_provider_error_does_not_discard_others(
-    mock_ss_lookup, mock_moby_get_rom, mock_playmatch_enabled
-):
+    mock_ss_lookup: AsyncMock,
+    mock_moby_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """An unexpected error from one provider must not wipe the others' results."""
     mock_moby_get_rom.side_effect = ValueError("boom")
     mock_ss_lookup.return_value = (SSRom(ss_id=321, name="Match"), False)
@@ -1530,8 +1553,11 @@ async def test_scan_rom_provider_error_does_not_discard_others(
 @patch.object(meta_sgdb_handler.sgdb_service, "search_games", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_sgdb_error_does_not_abort_scan(
-    mock_ss_lookup, mock_sgdb_search, mock_sgdb_enabled, mock_playmatch_enabled
-):
+    mock_ss_lookup: AsyncMock,
+    mock_sgdb_search: AsyncMock,
+    mock_sgdb_enabled: MagicMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """SteamGridDB runs after the other providers; a failure there (issue #2236)
     must resolve to an empty match in the handler instead of aborting the scan
     or discarding the metadata already gathered."""
@@ -1563,11 +1589,11 @@ async def test_scan_rom_sgdb_error_does_not_abort_scan(
 @patch.object(meta_hasheous_handler, "_request", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_hash_match_error_does_not_abort_scan(
-    mock_ss_lookup,
-    mock_hasheous_request,
-    mock_hasheous_enabled,
-    mock_playmatch_enabled,
-):
+    mock_ss_lookup: AsyncMock,
+    mock_hasheous_request: AsyncMock,
+    mock_hasheous_enabled: MagicMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """A failure in the concurrent hash-match step (e.g. Hasheous unreachable,
     issue #2236) must resolve to an empty match in the handler instead of
     aborting the scan for the ROM."""
@@ -1611,8 +1637,10 @@ async def test_scan_rom_hash_match_error_does_not_abort_scan(
 @patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_ss_rate_limit_skips_the_rom_without_further_lookups(
-    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled
-):
+    mock_ss_lookup: AsyncMock,
+    mock_ss_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """The per-minute budget is already spent, so the name-search fallback would
     only burn another retried request. Record the ROM and move on."""
     reset_rate_limited_roms()
@@ -1643,8 +1671,10 @@ async def test_scan_rom_ss_rate_limit_skips_the_rom_without_further_lookups(
 @patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_records_a_rom_the_ss_breaker_answered_for(
-    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled
-):
+    mock_ss_lookup: AsyncMock,
+    mock_ss_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     _scan_state.reset()
     mock_ss_lookup.side_effect = ScreenScraperExhaustedError(SSRom(ss_id=None))
     mock_ss_get_rom.side_effect = ScreenScraperExhaustedError(SSRom(ss_id=None))
@@ -1672,8 +1702,10 @@ async def test_scan_rom_records_a_rom_the_ss_breaker_answered_for(
 @patch.object(meta_ss_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_scan_rom_does_not_record_a_rom_ss_answered_by_name(
-    mock_ss_lookup, mock_ss_get_rom, mock_playmatch_enabled
-):
+    mock_ss_lookup: AsyncMock,
+    mock_ss_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """The breaker can clear between the hash and name lookups, and a ROM
     ScreenScraper did answer for must not be listed as skipped."""
     _scan_state.reset()
@@ -1708,8 +1740,11 @@ def _amiga_platform() -> Platform:
 @patch.object(meta_igdb_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_demozoo_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_scene_match_ignores_similar_game_cover(
-    mock_demozoo_get_rom, mock_igdb_get_rom, mock_sgdb_names, mock_playmatch_enabled
-):
+    mock_demozoo_get_rom: AsyncMock,
+    mock_igdb_get_rom: AsyncMock,
+    mock_sgdb_names: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """A Demozoo hit must not pick up IGDB/SGDB art for a similarly named game."""
     mock_demozoo_get_rom.return_value = DemozooRom(
         demozoo_id=2,
@@ -1767,8 +1802,10 @@ async def test_scan_rom_scene_match_ignores_similar_game_cover(
 @patch.object(meta_igdb_handler, "get_rom", new_callable=AsyncMock)
 @patch.object(meta_demozoo_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_games_still_use_fuzzy_catalog_covers(
-    mock_demozoo_get_rom, mock_igdb_get_rom, mock_playmatch_enabled
-):
+    mock_demozoo_get_rom: AsyncMock,
+    mock_igdb_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
+) -> None:
     """Retail games with no scene id keep IGDB-style similar-title covers."""
     mock_demozoo_get_rom.return_value = DemozooRom(demozoo_id=None)
     mock_igdb_get_rom.return_value = IGDBRom(
@@ -1806,8 +1843,8 @@ async def test_scan_rom_games_still_use_fuzzy_catalog_covers(
 
 @pytest.mark.parametrize("newly_added", [True, False])
 async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
-    newly_added: bool, mocker
-):
+    newly_added: bool, mocker: MockerFixture
+) -> None:
     """Clients count a ROM off `is_new`, and only an existing one is written first."""
     platform = make_platform("n64", id=1, name="Nintendo 64")
     rom = make_rom(platform, "Game", fs_extension="z64", fs_path="n64", tags=[])
@@ -1851,12 +1888,12 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_libretro_handler, "get_rom", new_callable=AsyncMock)
 async def test_scan_rom_libretro_only_match_still_names_the_rom(
-    mock_get_rom,
-    mock_playmatch_enabled,
+    mock_get_rom: AsyncMock,
+    mock_playmatch_enabled: MagicMock,
     scan_type: ScanType,
     newly_added: bool,
     expected_name: str,
-):
+) -> None:
     """Libretro matches by filename and supplies no name, so a ROM it alone
     identifies takes its name from the row or the filename."""
     mock_get_rom.return_value = LibretroRom(

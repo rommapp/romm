@@ -28,7 +28,7 @@ def _app() -> FastAPI:
     return app
 
 
-def test_payload_and_its_nested_models_join_route_schemas():
+def test_payload_and_its_nested_models_join_route_schemas() -> None:
     schemas = _app().openapi()["components"]["schemas"]
 
     assert "_Route" in schemas
@@ -38,13 +38,13 @@ def test_payload_and_its_nested_models_join_route_schemas():
     assert "_Inner" in schemas
 
 
-def test_schema_is_built_once():
+def test_schema_is_built_once() -> None:
     app = _app()
 
     assert app.openapi() is app.openapi()
 
 
-def test_app_without_routes_still_gets_the_payloads():
+def test_app_without_routes_still_gets_the_payloads() -> None:
     app = FastAPI()
     publish_socket_payloads(app, [_Payload])
 

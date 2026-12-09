@@ -2,7 +2,7 @@ import asyncio
 import http
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -69,19 +69,19 @@ GAME_URL = "https://api.screenscraper.fr/api2/jeuInfos.php"
 
 
 @pytest.fixture
-def service():
+def service() -> ScreenScraperService:
     return ScreenScraperService()
 
 
 @pytest.fixture
-def mock_log(monkeypatch):
+def mock_log(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Capture what the module logs, so one-shot advisories can be counted."""
     log = MagicMock()
     monkeypatch.setattr(ss_module, "log", log)
     return log
 
 
-def _session(*responses) -> tuple[AsyncMock, MagicMock]:
+def _session(*responses: Any) -> tuple[AsyncMock, MagicMock]:
     """Patch the shared client to answer with the given responses in order.
 
     A single response is returned on every call. An exception is raised once.
@@ -126,14 +126,14 @@ def _client_error(status_code: int) -> httpx2.HTTPStatusError:
     return status_error(status_code)
 
 
-def _rendered(mock_call) -> str:
+def _rendered(mock_call: Any) -> str:
     """Render a lazily-formatted log call into the message it would emit."""
     template, *args = mock_call.args
     return template % tuple(args) if args else str(template)
 
 
 @pytest.fixture(autouse=True)
-def _isolate_module_state(monkeypatch):
+def _isolate_module_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Pacing, thread allowance and account limits all live at module level, so
     isolate them: without this, learned limits leak between tests and the real
     per-minute pacing would sleep between requests."""
@@ -151,7 +151,7 @@ def _isolate_module_state(monkeypatch):
 class TestScreenScraperConstants:
     """Test ScreenScraper constants and configuration."""
 
-    def test_login_error_check_constant(self):
+    def test_login_error_check_constant(self) -> None:
         """Test that LOGIN_ERROR_CHECK constant is defined."""
         assert LOGIN_ERROR_CHECK == "Erreur de login"
 
@@ -161,7 +161,7 @@ class TestScreenScraperAuth:
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_PASSWORD", "dev_pass")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_USER", "test_user")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_PASSWORD", "test_pass")
-    def test_adds_the_auth_params(self):
+    def test_adds_the_auth_params(self) -> None:
         request = httpx2.Request("GET", f"{GAME_URL}?gameid=1")
 
         sent = next(ScreenScraperAuth().auth_flow(request))
@@ -180,7 +180,7 @@ class TestScreenScraperAuth:
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_PASSWORD", None)
     @patch("adapters.services.screenscraper.SCREENSCRAPER_USER", "")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_PASSWORD", "")
-    def test_adds_empty_credentials_when_none_are_configured(self):
+    def test_adds_empty_credentials_when_none_are_configured(self) -> None:
         request = httpx2.Request("GET", GAME_URL)
 
         sent = next(ScreenScraperAuth().auth_flow(request))
@@ -199,7 +199,7 @@ class TestScreenScraperServiceUnit:
     """Unit tests with mocked dependencies."""
 
     @pytest.fixture(autouse=True)
-    def _reset_daily_quota(self):
+    def _reset_daily_quota(self) -> Iterator[None]:
         """The daily-quota breaker is module-level state; reset it around each
         test so a tripped breaker can't leak into unrelated tests."""
         reset_daily_quota()
@@ -207,25 +207,25 @@ class TestScreenScraperServiceUnit:
         reset_daily_quota()
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> ScreenScraperService:
         """Create a ScreenScraperService instance for testing."""
         return ScreenScraperService()
 
     @pytest.fixture
-    def service_custom_url(self):
+    def service_custom_url(self) -> ScreenScraperService:
         """Create a ScreenScraperService instance with custom URL."""
         return ScreenScraperService("https://custom.api.com")
 
-    def test_init_default_url(self, service):
+    def test_init_default_url(self, service: ScreenScraperService) -> None:
         """Test service initialization with default URL."""
         assert str(service.url) == "https://api.screenscraper.fr/api2"
 
-    def test_init_custom_url(self, service_custom_url):
+    def test_init_custom_url(self, service_custom_url: ScreenScraperService) -> None:
         """Test service initialization with custom URL."""
         assert str(service_custom_url.url) == "https://custom.api.com"
 
     @pytest.mark.asyncio
-    async def test_request_success(self, service):
+    async def test_request_success(self, service: ScreenScraperService) -> None:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -246,7 +246,9 @@ class TestScreenScraperServiceUnit:
         mock_response.raise_for_status.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_request_holds_concurrency_slot(self, service, monkeypatch):
+    async def test_request_holds_concurrency_slot(
+        self, service: ScreenScraperService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test that the request acquires and releases a concurrency slot."""
         import adapters.services.screenscraper as ss_module
 
@@ -273,7 +275,9 @@ class TestScreenScraperServiceUnit:
         release_mock.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_request_updates_thread_allowance_from_ssuser(self, service):
+    async def test_request_updates_thread_allowance_from_ssuser(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that `ssuser.maxthreads` raises the concurrency cap (donor perk)."""
         import adapters.services.screenscraper as ss_module
 
@@ -297,7 +301,9 @@ class TestScreenScraperServiceUnit:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("lenient")
-    async def test_request_reads_a_body_of_the_wrong_shape_as_none(self, service):
+    async def test_request_reads_a_body_of_the_wrong_shape_as_none(
+        self, service: ScreenScraperService
+    ) -> None:
         response = _ok_response({})
         response.text = json.dumps([{"jeu": {}}])
         _, context = _session(response)
@@ -311,7 +317,9 @@ class TestScreenScraperServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_ignores_invalid_maxthreads(self, service):
+    async def test_request_ignores_invalid_maxthreads(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that a missing or unparsable `maxthreads` leaves the cap untouched."""
         import adapters.services.screenscraper as ss_module
 
@@ -334,7 +342,7 @@ class TestScreenScraperServiceUnit:
         assert ss_module._concurrency_limiter.max_concurrency == 1
 
     @pytest.mark.asyncio
-    async def test_request_login_error(self, service):
+    async def test_request_login_error(self, service: ScreenScraperService) -> None:
         """Test request with login error in response text."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -355,7 +363,9 @@ class TestScreenScraperServiceUnit:
         assert "RomM developer credentials" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_connection_error(self, service):
+    async def test_request_connection_error(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test request with connection error."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
@@ -372,7 +382,9 @@ class TestScreenScraperServiceUnit:
         assert "Can't connect to ScreenScraper" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_timeout_with_retry(self, service):
+    async def test_request_timeout_with_retry(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test request timeout with successful retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -397,7 +409,9 @@ class TestScreenScraperServiceUnit:
         assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_request_rate_limit_with_retry(self, service):
+    async def test_request_rate_limit_with_retry(
+        self, service: ScreenScraperService
+    ) -> None:
         """A single rate-limit refusal backs off and the retry succeeds."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -421,7 +435,9 @@ class TestScreenScraperServiceUnit:
         assert any(call.args == (2,) for call in mock_sleep.call_args_list)
 
     @pytest.mark.asyncio
-    async def test_repeated_rate_limit_raises_rate_limit_error(self, service):
+    async def test_repeated_rate_limit_raises_rate_limit_error(
+        self, service: ScreenScraperService
+    ) -> None:
         """A refusal that survives the retry must surface, not be swallowed into
         an empty response that saves the ROM with no ScreenScraper data."""
         mock_session = AsyncMock()
@@ -447,7 +463,9 @@ class TestScreenScraperServiceUnit:
         assert is_daily_quota_exhausted() is False
 
     @pytest.mark.asyncio
-    async def test_request_paces_against_the_rate_limiter(self, service, monkeypatch):
+    async def test_request_paces_against_the_rate_limiter(
+        self, service: ScreenScraperService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Every request reserves a per-minute slot, not just a thread slot."""
         acquire_mock = AsyncMock()
         monkeypatch.setattr(ss_module._rate_limiter, "acquire", acquire_mock)
@@ -469,7 +487,9 @@ class TestScreenScraperServiceUnit:
         acquire_mock.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_request_unauthorized_returns_empty_dict(self, service):
+    async def test_request_unauthorized_returns_empty_dict(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that unauthorized error in retry returns empty dict."""
         mock_session = AsyncMock()
 
@@ -489,7 +509,9 @@ class TestScreenScraperServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_json_decode_error(self, service):
+    async def test_request_json_decode_error(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test handling of JSON decode error."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -508,7 +530,9 @@ class TestScreenScraperServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_other_client_error(self, service):
+    async def test_request_other_client_error(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test handling of other client errors."""
         mock_session = AsyncMock()
         client_error = status_error(http.HTTPStatus.BAD_REQUEST)
@@ -525,7 +549,9 @@ class TestScreenScraperServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_request_blacklisted_raises_403(self, service):
+    async def test_request_blacklisted_raises_403(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that HTTP 426 (blacklisted version) raises HTTP 403."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = status_error(426)
@@ -542,7 +568,9 @@ class TestScreenScraperServiceUnit:
         assert "blacklisted" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_daily_quota_exhausted_raises_429(self, service):
+    async def test_request_daily_quota_exhausted_raises_429(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that HTTP 430 (daily scrape quota) raises HTTP 429."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = status_error(430)
@@ -559,7 +587,9 @@ class TestScreenScraperServiceUnit:
         assert "daily scrape quota" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_submission_limit_is_an_empty_response(self, service):
+    async def test_request_submission_limit_is_an_empty_response(
+        self, service: ScreenScraperService
+    ) -> None:
         """HTTP 431 means this ROM did not match and the daily cap on proposing
         unknown ROMs is reached. Scraping is unaffected, so it is a not-found."""
         mock_session = AsyncMock()
@@ -576,7 +606,9 @@ class TestScreenScraperServiceUnit:
         assert is_daily_quota_exhausted() is False
 
     @pytest.mark.asyncio
-    async def test_request_daily_quota_exhausted_on_retry_raises_429(self, service):
+    async def test_request_daily_quota_exhausted_on_retry_raises_429(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that HTTP 430 on the retry attempt still raises HTTP 429."""
         mock_session = AsyncMock()
         # First call times out, retry hits the daily quota.
@@ -597,7 +629,9 @@ class TestScreenScraperServiceUnit:
         assert "daily scrape quota" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_daily_quota_trips_breaker_and_short_circuits(self, service):
+    async def test_request_daily_quota_trips_breaker_and_short_circuits(
+        self, service: ScreenScraperService
+    ) -> None:
         """Repeated 430s (daily quota) trip the breaker; subsequent requests
         short-circuit without hitting the API, but still raise 429 so callers see
         the message."""
@@ -628,7 +662,9 @@ class TestScreenScraperServiceUnit:
         assert mock_session.request.call_count == SS_QUOTA_TRIP_THRESHOLD
 
     @pytest.mark.asyncio
-    async def test_reset_daily_quota_clears_breaker(self, service):
+    async def test_reset_daily_quota_clears_breaker(
+        self, service: ScreenScraperService
+    ) -> None:
         """reset_daily_quota() re-enables requests after the breaker tripped."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = status_error(430)
@@ -662,7 +698,9 @@ class TestScreenScraperServiceUnit:
         assert result == {"response": {"jeu": {"id": "1"}}}
 
     @pytest.mark.asyncio
-    async def test_request_api_offline_raises_503(self, service):
+    async def test_request_api_offline_raises_503(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that HTTP 423 (API offline) raises HTTP 503."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = status_error(423)
@@ -679,7 +717,9 @@ class TestScreenScraperServiceUnit:
         assert "offline" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_request_cpu_throttle_returns_empty_dict(self, service):
+    async def test_request_cpu_throttle_returns_empty_dict(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test that HTTP 401 (server CPU throttle) returns empty dict without retrying."""
         mock_session = AsyncMock()
         mock_session.request.side_effect = status_error(http.HTTPStatus.UNAUTHORIZED)
@@ -695,7 +735,7 @@ class TestScreenScraperServiceUnit:
         assert mock_session.request.call_count == 1
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_crc(self, service):
+    async def test_get_game_info_with_crc(self, service: ScreenScraperService) -> None:
         """Test get_game_info with CRC parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -710,7 +750,7 @@ class TestScreenScraperServiceUnit:
         assert "crc=ABC123" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_md5(self, service):
+    async def test_get_game_info_with_md5(self, service: ScreenScraperService) -> None:
         """Test get_game_info with MD5 parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -724,7 +764,7 @@ class TestScreenScraperServiceUnit:
         assert "md5=abc123def456" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_sha1(self, service):
+    async def test_get_game_info_with_sha1(self, service: ScreenScraperService) -> None:
         """Test get_game_info with SHA1 parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -738,7 +778,9 @@ class TestScreenScraperServiceUnit:
         assert "sha1=abc123def456789" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_system_id(self, service):
+    async def test_get_game_info_with_system_id(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with system ID parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -752,7 +794,9 @@ class TestScreenScraperServiceUnit:
         assert "systemeid=1" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_rom_type(self, service):
+    async def test_get_game_info_with_rom_type(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with ROM type parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -766,7 +810,9 @@ class TestScreenScraperServiceUnit:
         assert "romtype=rom" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_rom_name(self, service):
+    async def test_get_game_info_with_rom_name(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with ROM name parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -782,7 +828,9 @@ class TestScreenScraperServiceUnit:
         )
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_rom_size(self, service):
+    async def test_get_game_info_with_rom_size(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with ROM size parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -796,7 +844,9 @@ class TestScreenScraperServiceUnit:
         assert "romtaille=32768" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_serial_number(self, service):
+    async def test_get_game_info_with_serial_number(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with serial number parameter."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -810,7 +860,9 @@ class TestScreenScraperServiceUnit:
         assert "serialnum=NES-ABC-USA" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_game_id(self, service):
+    async def test_get_game_info_with_game_id(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with game ID parameter."""
         mock_response = {"response": {"jeu": {**GAME, "id": "123"}}}
 
@@ -825,7 +877,9 @@ class TestScreenScraperServiceUnit:
         assert "gameid=123" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_all_parameters(self, service):
+    async def test_get_game_info_with_all_parameters(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with all parameters."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -856,7 +910,9 @@ class TestScreenScraperServiceUnit:
         assert "gameid=123" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_no_game_found(self, service):
+    async def test_get_game_info_no_game_found(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info when no game is found."""
         mock_response: dict[str, dict[str, Any]] = {"response": {}}
 
@@ -867,13 +923,17 @@ class TestScreenScraperServiceUnit:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("reply", [{}, {"response": None}])
-    async def test_a_reply_without_its_envelope_is_no_match(self, service, reply):
+    async def test_a_reply_without_its_envelope_is_no_match(
+        self, service: ScreenScraperService, reply: dict[str, Any]
+    ) -> None:
         with patch.object(service, "_request", AsyncMock(return_value=reply)):
             assert await service.get_game_info(game_id=1) is None
             assert await service.search_games(term="x") == []
 
     @pytest.mark.asyncio
-    async def test_get_game_info_empty_jeu_data(self, service):
+    async def test_get_game_info_empty_jeu_data(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info when jeu data is empty."""
         mock_response: dict[str, dict[str, Any]] = {"response": {"jeu": {}}}
 
@@ -883,7 +943,7 @@ class TestScreenScraperServiceUnit:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_search_games_basic(self, service):
+    async def test_search_games_basic(self, service: ScreenScraperService) -> None:
         """Test search_games with basic term."""
         mock_response = {
             "response": {
@@ -906,7 +966,9 @@ class TestScreenScraperServiceUnit:
         assert "recherche=Sonic" in call_args
 
     @pytest.mark.asyncio
-    async def test_search_games_with_system_id(self, service):
+    async def test_search_games_with_system_id(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test search_games with system ID filter."""
         mock_response = {"response": {"jeux": [GAME]}}
 
@@ -921,7 +983,7 @@ class TestScreenScraperServiceUnit:
         assert "systemeid=7" in call_args
 
     @pytest.mark.asyncio
-    async def test_search_games_no_results(self, service):
+    async def test_search_games_no_results(self, service: ScreenScraperService) -> None:
         """Test search_games when no games are found."""
         mock_response: dict[str, dict[str, Any]] = {"response": {"jeux": []}}
 
@@ -931,7 +993,9 @@ class TestScreenScraperServiceUnit:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_search_games_empty_response(self, service):
+    async def test_search_games_empty_response(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test search_games with empty response."""
         mock_response: dict[str, dict[str, Any]] = {"response": {}}
 
@@ -941,7 +1005,9 @@ class TestScreenScraperServiceUnit:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_search_games_special_characters(self, service):
+    async def test_search_games_special_characters(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test search_games with special characters in term."""
         mock_response: dict[str, dict[str, Any]] = {"response": {"jeux": []}}
 
@@ -959,12 +1025,12 @@ class TestScreenScraperServiceIntegration:
     """Integration tests with real API calls using VCR cassettes."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> ScreenScraperService:
         """Create a ScreenScraperService instance for integration testing."""
         return ScreenScraperService()
 
     @pytest.fixture(autouse=True)
-    def dev_credentials(self, monkeypatch):
+    def dev_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Send developer credentials, as the cassettes were recorded with them."""
         # VCR drops a blank `devid=` when matching, so unset credentials never match.
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_DEV_ID", "devid")
@@ -972,7 +1038,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_by_crc_real_api(self, service, real_httpx_client):
+    async def test_get_game_info_by_crc_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_info with CRC using real API call."""
         result = await service.get_game_info(crc="abc123", system_id=1)
 
@@ -983,7 +1051,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_by_game_id_real_api(self, service, real_httpx_client):
+    async def test_get_game_info_by_game_id_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_info with game ID using real API call."""
         result = await service.get_game_info(game_id=1)
 
@@ -995,7 +1065,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_real_api(self, service, real_httpx_client):
+    async def test_search_games_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test search_games with real API call."""
         result = await service.search_games(term="Mario")
 
@@ -1009,8 +1081,8 @@ class TestScreenScraperServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_search_games_with_system_filter_real_api(
-        self, service, real_httpx_client
-    ):
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test search_games with system filter using real API call."""
         result = await service.search_games(term="Sonic", system_id=1)
 
@@ -1023,7 +1095,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, real_httpx_client):
+    async def test_error_handling_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test error handling with real API calls."""
         with patch(
             "adapters.services.screenscraper.SCREENSCRAPER_USER", "invalid_user"
@@ -1043,7 +1117,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_not_found_real_api(self, service, real_httpx_client):
+    async def test_get_game_info_not_found_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test get_game_info with non-existent game using real API call."""
         result = await service.get_game_info(
             crc="FFFFFFFFFFFFFFFF", system_id=INVALID_SYSTEM_ID
@@ -1054,7 +1130,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_no_results_real_api(self, service, real_httpx_client):
+    async def test_search_games_no_results_real_api(
+        self, service: ScreenScraperService, real_httpx_client: httpx2.AsyncClient
+    ) -> None:
         """Test search_games with term that returns no results using real API call."""
         result = await service.search_games(term="ZZZNonexistentGameZZZ")
 
@@ -1067,12 +1145,12 @@ class TestScreenScraperServicePerformance:
     """Performance tests for ScreenScraper service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> ScreenScraperService:
         """Create a ScreenScraperService instance for performance testing."""
         return ScreenScraperService()
 
     @pytest.mark.asyncio
-    async def test_concurrent_requests(self, service):
+    async def test_concurrent_requests(self, service: ScreenScraperService) -> None:
         """Test multiple concurrent API requests."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -1089,7 +1167,9 @@ class TestScreenScraperServicePerformance:
         assert mock_request.call_count == 5
 
     @pytest.mark.asyncio
-    async def test_request_timeout_handling(self, service):
+    async def test_request_timeout_handling(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test handling of request timeouts."""
         mock_session = AsyncMock()
 
@@ -1115,7 +1195,9 @@ class TestScreenScraperServicePerformance:
         assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_concurrent_search_requests(self, service):
+    async def test_concurrent_search_requests(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test multiple concurrent search requests."""
         mock_response = {"response": {"jeux": [GAME]}}
 
@@ -1141,12 +1223,14 @@ class TestScreenScraperServiceEdgeCases:
     """Edge case tests for ScreenScraper service."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> ScreenScraperService:
         """Create a ScreenScraperService instance for edge case testing."""
         return ScreenScraperService()
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_zero_values(self, service):
+    async def test_get_game_info_with_zero_values(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with zero values."""
         mock_response = {"response": {"jeu": {**GAME, "id": "0"}}}
 
@@ -1166,7 +1250,7 @@ class TestScreenScraperServiceEdgeCases:
         assert "gameid=0" in call_args
 
     @pytest.mark.asyncio
-    async def test_search_games_empty_term(self, service):
+    async def test_search_games_empty_term(self, service: ScreenScraperService) -> None:
         """Test search_games with empty term."""
         mock_response: dict[str, dict[str, Any]] = {"response": {"jeux": []}}
 
@@ -1180,7 +1264,9 @@ class TestScreenScraperServiceEdgeCases:
         assert "recherche=" in call_args
 
     @pytest.mark.asyncio
-    async def test_get_game_info_with_special_characters(self, service):
+    async def test_get_game_info_with_special_characters(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test get_game_info with special characters in parameters."""
         mock_response = {"response": {"jeu": GAME}}
 
@@ -1199,7 +1285,9 @@ class TestScreenScraperServiceEdgeCases:
         assert "serialnum=" in call_args
 
     @pytest.mark.asyncio
-    async def test_request_with_custom_timeout(self, service):
+    async def test_request_with_custom_timeout(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
@@ -1223,7 +1311,9 @@ class TestScreenScraperServiceEdgeCases:
         assert call_kwargs["timeout"] == 30
 
     @pytest.mark.asyncio
-    async def test_login_error_in_retry_attempt(self, service):
+    async def test_login_error_in_retry_attempt(
+        self, service: ScreenScraperService
+    ) -> None:
         """Test login error detection in retry attempt."""
         mock_session = AsyncMock()
 
@@ -1259,7 +1349,9 @@ class TestCredentialErrors:
     happens to say."""
 
     @pytest.mark.asyncio
-    async def test_the_account_endpoint_reports_the_account_sign_in(self, service):
+    async def test_the_account_endpoint_reports_the_account_sign_in(
+        self, service: ScreenScraperService
+    ) -> None:
         _, context = _session(_forbidden_response())
 
         with patch("adapters.services.provider_http.ctx_httpx_client", context):
@@ -1272,7 +1364,9 @@ class TestCredentialErrors:
         assert "SCREENSCRAPER_PASSWORD" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_a_scraping_endpoint_reports_romms_own_credentials(self, service):
+    async def test_a_scraping_endpoint_reports_romms_own_credentials(
+        self, service: ScreenScraperService
+    ) -> None:
         _, context = _session(_forbidden_response(SS_DEV_ERROR_BODY))
 
         with patch("adapters.services.provider_http.ctx_httpx_client", context):
@@ -1285,7 +1379,9 @@ class TestCredentialErrors:
         assert "RomM developer credentials" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_the_developer_credentials_are_never_named(self, service):
+    async def test_the_developer_credentials_are_never_named(
+        self, service: ScreenScraperService
+    ) -> None:
         """Their values are only semi-protected, so nothing sends an end user
         looking for them."""
         _, context = _session(_forbidden_response(SS_DEV_ERROR_BODY))
@@ -1300,7 +1396,9 @@ class TestCredentialErrors:
         assert "SCREENSCRAPER_DEV_PASSWORD" not in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_a_scraping_refusal_is_not_blamed_on_the_account(self, service):
+    async def test_a_scraping_refusal_is_not_blamed_on_the_account(
+        self, service: ScreenScraperService
+    ) -> None:
         """ScreenScraper says "utilisateurs" from endpoints that never check the
         account password, so the endpoint settles it rather than the wording."""
         _, context = _session(_forbidden_response())
@@ -1314,7 +1412,9 @@ class TestCredentialErrors:
         assert exc_info.value.credential_set is SSCredentialSet.DEVELOPER
 
     @pytest.mark.asyncio
-    async def test_the_body_is_read_before_the_status_is_raised(self, service):
+    async def test_the_body_is_read_before_the_status_is_raised(
+        self, service: ScreenScraperService
+    ) -> None:
         """The regression: the login-error check sat after raise_for_status(), so
         it could never match the 403 it was written for."""
         response = _forbidden_response()
@@ -1327,7 +1427,9 @@ class TestCredentialErrors:
         assert "identifiants utilisateurs" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_credentials_are_masked_in_the_reported_message(self, service):
+    async def test_credentials_are_masked_in_the_reported_message(
+        self, service: ScreenScraperService
+    ) -> None:
         """The message reaches the caller, and the credentials ride in the query
         string ScreenScraper is free to quote back."""
         _, context = _session(
@@ -1346,7 +1448,9 @@ class TestCredentialErrors:
         assert "s3cret" not in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_forbidden_without_a_body_still_names_a_set(self, service):
+    async def test_forbidden_without_a_body_still_names_a_set(
+        self, service: ScreenScraperService
+    ) -> None:
         _, context = _session(_forbidden_response(""))
 
         with patch("adapters.services.provider_http.ctx_httpx_client", context):
@@ -1356,7 +1460,9 @@ class TestCredentialErrors:
         assert "SCREENSCRAPER_USER" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_rejected_credentials_are_not_retried(self, service):
+    async def test_rejected_credentials_are_not_retried(
+        self, service: ScreenScraperService
+    ) -> None:
         """Nothing about a wrong password clears on a second attempt."""
         session, context = _session(_forbidden_response())
 
@@ -1369,7 +1475,9 @@ class TestCredentialErrors:
         assert session.request.call_count == 1
 
     @pytest.mark.asyncio
-    async def test_forbidden_on_the_retry_attempt_is_reported(self, service):
+    async def test_forbidden_on_the_retry_attempt_is_reported(
+        self, service: ScreenScraperService
+    ) -> None:
         session, context = _session(
             httpx2.ReadTimeout("Timeout"), _forbidden_response()
         )
@@ -1383,7 +1491,9 @@ class TestCredentialErrors:
         assert session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_later_requests_short_circuit(self, service):
+    async def test_later_requests_short_circuit(
+        self, service: ScreenScraperService
+    ) -> None:
         """Every remaining ROM would be refused the same way, so stop asking."""
         session, context = _session(_forbidden_response())
 
@@ -1400,7 +1510,9 @@ class TestCredentialErrors:
         assert session.request.call_count == 1
 
     @pytest.mark.asyncio
-    async def test_the_failure_is_logged_once(self, service, monkeypatch):
+    async def test_the_failure_is_logged_once(
+        self, service: ScreenScraperService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
         _, context = _session(_forbidden_response())
@@ -1416,7 +1528,7 @@ class TestCredentialErrors:
         assert "RomM developer credentials" in _rendered(mock_log.error.call_args)
 
     @pytest.mark.asyncio
-    async def test_a_new_scan_asks_again(self, service):
+    async def test_a_new_scan_asks_again(self, service: ScreenScraperService) -> None:
         """Credentials are read at startup, so a restart is what clears this."""
         _, context = _session(_forbidden_response())
 
@@ -1455,7 +1567,9 @@ class TestSubmissionLimit:
         return _ok_response({"response": {"jeu": {"id": "1"}}})
 
     @pytest.mark.asyncio
-    async def test_the_next_rom_still_scrapes(self, service):
+    async def test_the_next_rom_still_scrapes(
+        self, service: ScreenScraperService
+    ) -> None:
         """The whole defect in one test: an unmatched ROM must not cost the scan
         every ROM that would have matched."""
         session, context = _session(self._refused(), self._matched())
@@ -1470,7 +1584,9 @@ class TestSubmissionLimit:
         assert ss_module.is_breaker_tripped() is False
 
     @pytest.mark.asyncio
-    async def test_the_lost_contribution_is_reported_once(self, service, mock_log):
+    async def test_the_lost_contribution_is_reported_once(
+        self, service: ScreenScraperService, mock_log: MagicMock
+    ) -> None:
         """Every unmatched ROM in a scan gets the same 431, so say it once."""
         session, context = _session(*(self._refused() for _ in range(4)))
 
@@ -1484,7 +1600,9 @@ class TestSubmissionLimit:
         assert "submitting unknown ROMs" in _rendered(mock_log.info.call_args)
 
     @pytest.mark.asyncio
-    async def test_a_new_scan_reports_it_again(self, service, mock_log):
+    async def test_a_new_scan_reports_it_again(
+        self, service: ScreenScraperService, mock_log: MagicMock
+    ) -> None:
         _, context = _session(self._refused(), self._refused())
 
         with patch("adapters.services.provider_http.ctx_httpx_client", context):
@@ -1495,7 +1613,9 @@ class TestSubmissionLimit:
         assert mock_log.info.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_the_submission_limit_never_counts_toward_the_breaker(self, service):
+    async def test_the_submission_limit_never_counts_toward_the_breaker(
+        self, service: ScreenScraperService
+    ) -> None:
         """A library of unmatched ROMs would otherwise arm the scrape breaker."""
         _, context = _session(*(self._refused() for _ in range(5)))
 
@@ -1521,7 +1641,7 @@ class TestDailyQuotaBreaker:
     def _due_for_a_recheck() -> None:
         ss_module._state.quota_recheck_at = time.monotonic() - 1
 
-    async def _arm(self, service) -> None:
+    async def _arm(self, service: ScreenScraperService) -> None:
         """Spend the threshold on refusals, leaving the breaker armed."""
         _, context = _session(
             *(self._refused() for _ in range(SS_QUOTA_TRIP_THRESHOLD))
@@ -1535,7 +1655,9 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is True
 
     @pytest.mark.asyncio
-    async def test_one_refusal_is_not_enough(self, service):
+    async def test_one_refusal_is_not_enough(
+        self, service: ScreenScraperService
+    ) -> None:
         """ScreenScraper answers 430 for reasons that do not survive a retry, and
         one of them must not cost the scan the provider."""
         session, context = _session(self._refused(), _account())
@@ -1551,7 +1673,9 @@ class TestDailyQuotaBreaker:
         assert session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_a_response_in_between_clears_the_count(self, service):
+    async def test_a_response_in_between_clears_the_count(
+        self, service: ScreenScraperService
+    ) -> None:
         _, context = _session(self._refused(), _account(), self._refused())
 
         with patch("adapters.services.provider_http.ctx_httpx_client", context):
@@ -1564,7 +1688,9 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is False
 
     @pytest.mark.asyncio
-    async def test_the_submission_limit_does_not_count(self, service):
+    async def test_the_submission_limit_does_not_count(
+        self, service: ScreenScraperService
+    ) -> None:
         """A scan interleaves unmatched ROMs with refused ones; only the refusals
         of the scrape allowance may arm the breaker."""
         _, context = _session(self._refused(), _client_error(431), self._refused())
@@ -1579,7 +1705,9 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is True
 
     @pytest.mark.asyncio
-    async def test_a_refusal_on_the_retry_leg_counts(self, service):
+    async def test_a_refusal_on_the_retry_leg_counts(
+        self, service: ScreenScraperService
+    ) -> None:
         """The first attempt can time out, and the retry is where the wall shows."""
         _, context = _session(
             httpx2.ReadTimeout("Timeout"),
@@ -1596,7 +1724,9 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is True
 
     @pytest.mark.asyncio
-    async def test_simultaneous_refusals_are_one_wall(self, service, monkeypatch):
+    async def test_simultaneous_refusals_are_one_wall(
+        self, service: ScreenScraperService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """An account with a thread allowance has that many requests in flight when
         the quota runs out: the same refusal seen N times, not N walls."""
         in_flight = SS_QUOTA_TRIP_THRESHOLD + 2
@@ -1609,7 +1739,7 @@ class TestDailyQuotaBreaker:
         all_sent = asyncio.Event()
         sent = 0
 
-        async def refuse_once(*args, **kwargs):
+        async def refuse_once(*args: Any, **kwargs: Any) -> None:
             nonlocal sent
             sent += 1
             if sent == in_flight:
@@ -1633,7 +1763,9 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is False
 
     @pytest.mark.asyncio
-    async def test_it_is_reported_once(self, service, mock_log):
+    async def test_it_is_reported_once(
+        self, service: ScreenScraperService, mock_log: MagicMock
+    ) -> None:
         await self._arm(service)
         _, context = _session()
 
@@ -1645,7 +1777,9 @@ class TestDailyQuotaBreaker:
         assert sum("pausing ScreenScraper" in message for message in messages) == 1
 
     @pytest.mark.asyncio
-    async def test_it_recovers_once_the_account_has_room_again(self, service):
+    async def test_it_recovers_once_the_account_has_room_again(
+        self, service: ScreenScraperService
+    ) -> None:
         """The web process never starts a scan, so nothing else will ever clear
         this. The account endpoint costs no quota, which makes the probe affordable."""
         await self._arm(service)
@@ -1668,8 +1802,8 @@ class TestDailyQuotaBreaker:
 
     @pytest.mark.asyncio
     async def test_it_stays_armed_while_the_allowance_is_still_spent(
-        self, service, mock_log
-    ):
+        self, service: ScreenScraperService, mock_log: MagicMock
+    ) -> None:
         await self._arm(service)
 
         session, context = _session(
@@ -1687,7 +1821,9 @@ class TestDailyQuotaBreaker:
         assert sum("pausing ScreenScraper" in message for message in messages) == 1
 
     @pytest.mark.asyncio
-    async def test_a_re_check_is_claimed_before_it_is_made(self, service):
+    async def test_a_re_check_is_claimed_before_it_is_made(
+        self, service: ScreenScraperService
+    ) -> None:
         """Concurrent short-circuiting requests must not all probe at once."""
         await self._arm(service)
 
@@ -1711,7 +1847,9 @@ class TestDailyQuotaBreaker:
         (httpx2.ReadTimeout("Timeout"), httpx2.ConnectError("nope")),
         ids=("timeout", "connection-error"),
     )
-    async def test_a_failed_re_check_never_reaches_the_caller(self, service, failure):
+    async def test_a_failed_re_check_never_reaches_the_caller(
+        self, service: ScreenScraperService, failure: httpx2.HTTPError
+    ) -> None:
         """A probe that cannot complete must not turn a short-circuit into a crash,
         and must not wedge the breaker either."""
         await self._arm(service)
@@ -1733,7 +1871,9 @@ class TestDailyQuotaBreaker:
         (lambda: _ok_response({"response": {}}), lambda: _account()),
         ids=("no-ssuser-block", "no-usable-counters"),
     )
-    async def test_a_re_check_without_a_reading_stays_armed(self, service, probe):
+    async def test_a_re_check_without_a_reading_stays_armed(
+        self, service: ScreenScraperService, probe: Callable[[], MagicMock]
+    ) -> None:
         """The limits left behind are the ones from before the wall, so they still
         show headroom: resuming on them would claim a recovery that never happened."""
         _, context = _session(
@@ -1760,8 +1900,8 @@ class TestDailyQuotaBreaker:
 
     @pytest.mark.asyncio
     async def test_a_refusal_that_keeps_not_sticking_is_reported_once(
-        self, service, mock_log
-    ):
+        self, service: ScreenScraperService, mock_log: MagicMock
+    ) -> None:
         """A response clears the count, so a 430 that never survives a retry would
         otherwise warn on every ROM in the library."""
         responses = []
@@ -1780,7 +1920,9 @@ class TestDailyQuotaBreaker:
         assert sum("refused a request" in message for message in messages) == 1
 
     @pytest.mark.asyncio
-    async def test_a_refused_re_check_never_arms_the_credentials_breaker(self, service):
+    async def test_a_refused_re_check_never_arms_the_credentials_breaker(
+        self, service: ScreenScraperService
+    ) -> None:
         """Nothing outside a scan clears the credentials breaker, so a probe that
         armed it would wedge the provider harder than the quota breaker it checks."""
         await self._arm(service)
@@ -1810,7 +1952,9 @@ class TestDailyQuotaBreaker:
         assert session.request.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_a_refused_credential_set_is_not_re_checked(self, service):
+    async def test_a_refused_credential_set_is_not_re_checked(
+        self, service: ScreenScraperService
+    ) -> None:
         """A probe cannot tell a refused set anything, so the credentials guard
         runs first and the re-check spends no request on one."""
         await self._arm(service)
@@ -1828,7 +1972,9 @@ class TestDailyQuotaBreaker:
         session.request.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_the_credentials_breaker_still_stands_on_its_own(self, service):
+    async def test_the_credentials_breaker_still_stands_on_its_own(
+        self, service: ScreenScraperService
+    ) -> None:
         """Clearing the quota breaker must not hand a refused credential set a
         second chance: nothing but a restart fixes that one."""
         await self._arm(service)
@@ -1839,7 +1985,7 @@ class TestDailyQuotaBreaker:
         assert is_daily_quota_exhausted() is False
         assert ss_module.is_breaker_tripped() is True
 
-    def test_a_new_scan_clears_everything_the_breaker_tracks(self):
+    def test_a_new_scan_clears_everything_the_breaker_tracks(self) -> None:
         ss_module._state.daily_quota_errors = 1
         ss_module._state.daily_quota_exhausted = True
         ss_module._state.quota_recheck_at = time.monotonic()
@@ -1864,7 +2010,7 @@ class TestApiClosedForAccount:
     sends the reader looking in the wrong place."""
 
     @pytest.fixture
-    def service(self):
+    def service(self) -> ScreenScraperService:
         return ScreenScraperService()
 
     def _unauthorized_session(self) -> MagicMock:
@@ -1875,7 +2021,9 @@ class TestApiClosedForAccount:
         return context
 
     @pytest.mark.asyncio
-    async def test_unauthorized_describes_a_closed_account(self, service, monkeypatch):
+    async def test_unauthorized_describes_a_closed_account(
+        self, service: ScreenScraperService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
 
@@ -1897,13 +2045,13 @@ class TestApiClosedForAccount:
 class TestParseLenient:
     """Test tolerant parsing of ScreenScraper's occasionally malformed JSON."""
 
-    def test_parses_valid_json(self):
+    def test_parses_valid_json(self) -> None:
         assert _parse_lenient(object, '{"a": 1, "b": "x"}', source="test") == {
             "a": 1,
             "b": "x",
         }
 
-    def test_repairs_invalid_backslash_escape(self):
+    def test_repairs_invalid_backslash_escape(self) -> None:
         # ScreenScraper sometimes emits raw backslashes in text fields, which the
         # strict parser rejects with "Invalid \escape".
         raw = '{"synopsis": "path C:\\emu\\games"}'
@@ -1913,7 +2061,7 @@ class TestParseLenient:
             "synopsis": "path C:\\emu\\games"
         }
 
-    def test_preserves_valid_escapes(self):
+    def test_preserves_valid_escapes(self) -> None:
         assert _parse_lenient(
             object, '{"s": "line\\nbreak \\"quoted\\" \\u00e9"}', source="test"
         ) == {"s": 'line\nbreak "quoted" é'}
@@ -1923,7 +2071,7 @@ class TestAccountLimits:
     """ScreenScraper reports the account's allowances on every response; they
     drive pacing, the quota readout and the configuration advisories."""
 
-    def test_parses_every_reported_limit(self):
+    def test_parses_every_reported_limit(self) -> None:
         ss_module._update_account_limits(
             _ssuser_response(
                 maxthreads="5",
@@ -1948,7 +2096,7 @@ class TestAccountLimits:
         assert limits.remaining_requests == 18500
         assert limits.remaining_ko_requests == 1700
 
-    def test_remaining_is_unknown_without_both_counters(self):
+    def test_remaining_is_unknown_without_both_counters(self) -> None:
         ss_module._update_account_limits(_ssuser_response(requeststoday="1500"))
 
         limits = get_account_limits()
@@ -1956,7 +2104,7 @@ class TestAccountLimits:
         assert limits.remaining_requests is None
         assert limits.remaining_ko_requests is None
 
-    def test_remaining_never_goes_negative(self):
+    def test_remaining_never_goes_negative(self) -> None:
         ss_module._update_account_limits(
             _ssuser_response(maxrequestsperday="20000", requeststoday="20500")
         )
@@ -1965,7 +2113,7 @@ class TestAccountLimits:
         assert limits is not None
         assert limits.remaining_requests == 0
 
-    def test_leaves_pacing_alone_when_no_budget_is_reported(self):
+    def test_leaves_pacing_alone_when_no_budget_is_reported(self) -> None:
         """The thread count says nothing about the budget: ScreenScraper's
         `threads x 50` documentation is stale, so there is nothing to derive."""
         ss_module._update_account_limits(_ssuser_response(maxthreads="3"))
@@ -1974,7 +2122,7 @@ class TestAccountLimits:
             UNTHROTTLED_RATE
         )
 
-    def test_uses_a_reported_limit_above_the_documented_budget(self):
+    def test_uses_a_reported_limit_above_the_documented_budget(self) -> None:
         """maxrequestspermin comes back as 1024 x (threads + 1), far above the
         `threads x 50` the FAQ still documents. ScreenScraper confirmed the API
         changed without the docs following, so the reported figure is the one to
@@ -1985,7 +2133,7 @@ class TestAccountLimits:
 
         assert ss_module._rate_limiter.requests_per_second == pytest.approx(10240 / 60)
 
-    def test_honours_a_reported_limit_that_is_low(self):
+    def test_honours_a_reported_limit_that_is_low(self) -> None:
         """A stricter account limit is still respected."""
         ss_module._update_account_limits(
             _ssuser_response(maxthreads="9", maxrequestspermin="100")
@@ -1993,12 +2141,12 @@ class TestAccountLimits:
 
         assert ss_module._rate_limiter.requests_per_second == pytest.approx(100 / 60)
 
-    def test_uses_the_reported_limit_when_threads_are_unknown(self):
+    def test_uses_the_reported_limit_when_threads_are_unknown(self) -> None:
         ss_module._update_account_limits(_ssuser_response(maxrequestspermin="600"))
 
         assert ss_module._rate_limiter.requests_per_second == pytest.approx(600 / 60)
 
-    def test_ignores_unparsable_limits(self):
+    def test_ignores_unparsable_limits(self) -> None:
         ss_module._update_account_limits(
             _ssuser_response(maxthreads="0", maxrequestspermin="not-a-number")
         )
@@ -2012,12 +2160,12 @@ class TestAccountLimits:
             UNTHROTTLED_RATE
         )
 
-    def test_ignores_a_response_without_account_info(self):
+    def test_ignores_a_response_without_account_info(self) -> None:
         ss_module._update_account_limits({"response": {"jeu": {"id": "1"}}})
 
         assert get_account_limits() is None
 
-    def test_describes_both_daily_quotas(self):
+    def test_describes_both_daily_quotas(self) -> None:
         ss_module._update_account_limits(
             _ssuser_response(
                 maxrequestsperday="20000",
@@ -2035,7 +2183,7 @@ class TestAccountLimits:
         assert "1700" in description
         assert "2000" in description
 
-    def test_scan_state_reset_returns_pacing_to_the_defaults(self):
+    def test_scan_state_reset_returns_pacing_to_the_defaults(self) -> None:
         """Priming re-reads the account moments later; until it does, the single
         thread is the guard for whatever account is configured now."""
         ss_module._update_account_limits(
@@ -2050,7 +2198,7 @@ class TestAccountLimits:
             SS_UNPACED_REQUESTS_PER_SECOND
         )
 
-    def test_scan_state_reset_drops_stale_quota_counters(self):
+    def test_scan_state_reset_drops_stale_quota_counters(self) -> None:
         """Daily counters reset overnight, so a new scan must not report
         yesterday's numbers before the first response arrives."""
         ss_module._update_account_limits(
@@ -2069,7 +2217,7 @@ class TestPrimingAccountLimits:
     ssuserInfos.php reports them up front and costs no quota."""
 
     @pytest.fixture(autouse=True)
-    def _credentials(self, monkeypatch):
+    def _credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_USER", "user1")
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_PASSWORD", "pw1")
 
@@ -2085,7 +2233,7 @@ class TestPrimingAccountLimits:
         return session, context
 
     @pytest.mark.asyncio
-    async def test_get_user_info_hits_the_account_endpoint(self):
+    async def test_get_user_info_hits_the_account_endpoint(self) -> None:
         service = ScreenScraperService()
         with patch.object(
             service, "_request", return_value={"response": {}}
@@ -2095,7 +2243,7 @@ class TestPrimingAccountLimits:
         assert mock_request.call_args[0][0].endswith("ssuserInfos.php")
 
     @pytest.mark.asyncio
-    async def test_priming_applies_the_limits_before_any_rom_is_scraped(self):
+    async def test_priming_applies_the_limits_before_any_rom_is_scraped(self) -> None:
         session, context = self._mock_session(
             _ssuser_response(
                 maxthreads="5",
@@ -2116,7 +2264,9 @@ class TestPrimingAccountLimits:
         session.request.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_priming_is_skipped_without_credentials(self, monkeypatch):
+    async def test_priming_is_skipped_without_credentials(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_USER", "")
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_PASSWORD", "")
         session, context = self._mock_session(_ssuser_response(maxthreads="5"))
@@ -2127,7 +2277,9 @@ class TestPrimingAccountLimits:
         session.request.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_priming_never_fails_the_scan(self, monkeypatch):
+    async def test_priming_never_fails_the_scan(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A scan must still run when the account lookup is refused."""
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
@@ -2143,7 +2295,9 @@ class TestPrimingAccountLimits:
         assert mock_log.warning.called
 
     @pytest.mark.asyncio
-    async def test_priming_warns_when_the_lookup_answers_nothing(self, monkeypatch):
+    async def test_priming_warns_when_the_lookup_answers_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The errors that are swallowed into an empty response left the scan with
         no limits and no warning: complete silence."""
         mock_log = MagicMock()
@@ -2160,7 +2314,9 @@ class TestPrimingAccountLimits:
         assert mock_log.warning.called
 
     @pytest.mark.asyncio
-    async def test_priming_reports_rejected_credentials(self, monkeypatch):
+    async def test_priming_reports_rejected_credentials(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
 
@@ -2183,7 +2339,9 @@ class TestPrimingAccountLimits:
 
     @pytest.mark.parametrize("refused_with", (430, 431))
     @pytest.mark.asyncio
-    async def test_priming_never_arms_the_quota_breaker(self, refused_with):
+    async def test_priming_never_arms_the_quota_breaker(
+        self, refused_with: int
+    ) -> None:
         """The account check reports; only a request the scan actually needs may
         take the provider out. A scan that starts with the breaker already armed
         scrapes nothing at all."""
@@ -2199,7 +2357,7 @@ class TestPrimingAccountLimits:
         assert ss_module._state.daily_quota_errors == 0
 
     @pytest.mark.asyncio
-    async def test_priming_never_takes_the_provider_out(self):
+    async def test_priming_never_takes_the_provider_out(self) -> None:
         """ScreenScraper refuses a developer id it accepted a minute earlier while
         the scraping endpoints keep answering, so a scan whose scraping still works
         must not lose it to the account check."""
@@ -2230,12 +2388,14 @@ class TestPrimingAccountLimits:
 
 class TestQuotaWarnings:
     @pytest.fixture
-    def mock_log(self, monkeypatch):
+    def mock_log(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
         return mock_log
 
-    def test_warns_when_the_daily_quota_is_nearly_exhausted(self, mock_log):
+    def test_warns_when_the_daily_quota_is_nearly_exhausted(
+        self, mock_log: MagicMock
+    ) -> None:
         ss_module._update_account_limits(
             _ssuser_response(maxrequestsperday="20000", requeststoday="19500")
         )
@@ -2243,7 +2403,9 @@ class TestQuotaWarnings:
         messages = [_rendered(call) for call in mock_log.warning.call_args_list]
         assert any("500" in message for message in messages)
 
-    def test_notes_the_unrecognized_rom_quota_without_warning(self, mock_log):
+    def test_notes_the_unrecognized_rom_quota_without_warning(
+        self, mock_log: MagicMock
+    ) -> None:
         """Running out of the submission allowance costs a contribution, not any
         metadata, so it is news rather than a problem."""
         ss_module._update_account_limits(
@@ -2255,8 +2417,8 @@ class TestQuotaWarnings:
         assert any("unrecognized" in message.lower() for message in messages)
 
     def test_the_submission_allowance_does_not_silence_the_scrape_warning(
-        self, mock_log
-    ):
+        self, mock_log: MagicMock
+    ) -> None:
         """The submission allowance is an order of magnitude smaller, so it runs
         out first; its notice must not consume the one-shot the scrape quota needs."""
         ss_module._update_account_limits(
@@ -2276,7 +2438,7 @@ class TestQuotaWarnings:
         messages = [_rendered(call) for call in mock_log.warning.call_args_list]
         assert any("500" in message for message in messages)
 
-    def test_does_not_warn_with_quota_to_spare(self, mock_log):
+    def test_does_not_warn_with_quota_to_spare(self, mock_log: MagicMock) -> None:
         ss_module._update_account_limits(
             _ssuser_response(
                 maxrequestsperday="20000",
@@ -2288,7 +2450,7 @@ class TestQuotaWarnings:
 
         assert mock_log.warning.call_count == 0
 
-    def test_warns_once_per_scan(self, mock_log):
+    def test_warns_once_per_scan(self, mock_log: MagicMock) -> None:
         payload = _ssuser_response(maxrequestsperday="20000", requeststoday="19500")
 
         ss_module._update_account_limits(payload)
@@ -2305,12 +2467,14 @@ class TestWorkerAdvisory:
     mismatch with the account's thread allowance is worth pointing out."""
 
     @pytest.fixture
-    def mock_log(self, monkeypatch):
+    def mock_log(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         mock_log = MagicMock()
         monkeypatch.setattr(ss_module, "log", mock_log)
         return mock_log
 
-    def test_hints_when_scan_workers_wastes_the_allowance(self, mock_log, monkeypatch):
+    def test_hints_when_scan_workers_wastes_the_allowance(
+        self, mock_log: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_module, "SCAN_WORKERS", 1)
 
         ss_module._update_account_limits(_ssuser_response(maxthreads="5"))
@@ -2318,7 +2482,9 @@ class TestWorkerAdvisory:
         messages = [_rendered(call) for call in mock_log.info.call_args_list]
         assert any("SCAN_WORKERS" in message and "5" in message for message in messages)
 
-    def test_notes_when_scan_workers_exceeds_the_allowance(self, mock_log, monkeypatch):
+    def test_notes_when_scan_workers_exceeds_the_allowance(
+        self, mock_log: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_module, "SCAN_WORKERS", 8)
 
         ss_module._update_account_limits(_ssuser_response(maxthreads="2"))
@@ -2327,8 +2493,8 @@ class TestWorkerAdvisory:
         assert any("queue" in message for message in messages)
 
     def test_silent_when_scan_workers_matches_the_allowance(
-        self, mock_log, monkeypatch
-    ):
+        self, mock_log: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_module, "SCAN_WORKERS", 4)
 
         ss_module._update_account_limits(_ssuser_response(maxthreads="4"))
@@ -2336,7 +2502,9 @@ class TestWorkerAdvisory:
         messages = [_rendered(call) for call in mock_log.info.call_args_list]
         assert not any("SCAN_WORKERS" in message for message in messages)
 
-    def test_advised_once_per_scan(self, mock_log, monkeypatch):
+    def test_advised_once_per_scan(
+        self, mock_log: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(ss_module, "SCAN_WORKERS", 1)
         payload = _ssuser_response(maxthreads="5")
 
@@ -2377,11 +2545,13 @@ class TestMediaDownloads:
             (None, False),
         ],
     )
-    def test_recognizes_screenscraper_urls(self, url, expected):
+    def test_recognizes_screenscraper_urls(
+        self, url: str | None, expected: bool
+    ) -> None:
         assert is_screenscraper_url(url) is expected
 
     @pytest.mark.asyncio
-    async def test_holds_a_thread_slot_for_screenscraper_media(self):
+    async def test_holds_a_thread_slot_for_screenscraper_media(self) -> None:
         async with media_download_slot(
             "https://www.screenscraper.fr/image.php?gameid=1"
         ) as timeout:
@@ -2391,7 +2561,7 @@ class TestMediaDownloads:
         assert ss_module._concurrency_limiter.in_flight == 0
 
     @pytest.mark.asyncio
-    async def test_releases_the_slot_when_the_download_fails(self):
+    async def test_releases_the_slot_when_the_download_fails(self) -> None:
         with pytest.raises(RuntimeError):
             async with media_download_slot("https://www.screenscraper.fr/image.php"):
                 raise RuntimeError("connection reset")
@@ -2399,7 +2569,9 @@ class TestMediaDownloads:
         assert ss_module._concurrency_limiter.in_flight == 0
 
     @pytest.mark.asyncio
-    async def test_paces_screenscraper_media_downloads(self, monkeypatch):
+    async def test_paces_screenscraper_media_downloads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         acquire_mock = AsyncMock()
         monkeypatch.setattr(ss_module._rate_limiter, "acquire", acquire_mock)
 
@@ -2409,7 +2581,9 @@ class TestMediaDownloads:
         acquire_mock.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_leaves_other_hosts_alone(self, monkeypatch):
+    async def test_leaves_other_hosts_alone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         acquire_mock = AsyncMock()
         monkeypatch.setattr(ss_module._rate_limiter, "acquire", acquire_mock)
 
@@ -2419,21 +2593,21 @@ class TestMediaDownloads:
 
         acquire_mock.assert_not_awaited()
 
-    def test_timeout_defaults_without_a_reported_speed(self):
+    def test_timeout_defaults_without_a_reported_speed(self) -> None:
         assert media_download_timeout() == SS_DEFAULT_MEDIA_TIMEOUT
 
-    def test_timeout_grows_for_a_throttled_account(self):
+    def test_timeout_grows_for_a_throttled_account(self) -> None:
         ss_module._update_account_limits(_ssuser_response(maxdownloadspeed="128"))
 
         timeout = media_download_timeout()
         assert SS_DEFAULT_MEDIA_TIMEOUT < timeout <= SS_MAX_MEDIA_TIMEOUT
 
-    def test_timeout_is_capped_for_the_slowest_accounts(self):
+    def test_timeout_is_capped_for_the_slowest_accounts(self) -> None:
         ss_module._update_account_limits(_ssuser_response(maxdownloadspeed="16"))
 
         assert media_download_timeout() == SS_MAX_MEDIA_TIMEOUT
 
-    def test_timeout_stays_at_the_floor_for_fast_accounts(self):
+    def test_timeout_stays_at_the_floor_for_fast_accounts(self) -> None:
         ss_module._update_account_limits(_ssuser_response(maxdownloadspeed="40000"))
 
         assert media_download_timeout() == SS_DEFAULT_MEDIA_TIMEOUT
@@ -2468,7 +2642,7 @@ class TestAgainstAServer:
 
     async def test_sends_the_credentials_and_a_romm_user_agent(
         self, ss_server: tuple[ScriptedServer, ScreenScraperService]
-    ):
+    ) -> None:
         fake, service = ss_server
         fake.replies["ssinfraInfos.php"] = [(200, INFRA)]
 
@@ -2481,7 +2655,7 @@ class TestAgainstAServer:
 
     async def test_a_timed_out_request_is_retried_once(
         self, ss_server: tuple[ScriptedServer, ScreenScraperService]
-    ):
+    ) -> None:
         fake, service = ss_server
         fake.replies["ssinfraInfos.php"] = [5.0, (200, INFRA)]
 
@@ -2490,7 +2664,7 @@ class TestAgainstAServer:
 
     async def test_two_timeouts_are_no_answer(
         self, ss_server: tuple[ScriptedServer, ScreenScraperService]
-    ):
+    ) -> None:
         fake, service = ss_server
         fake.replies["ssinfraInfos.php"] = [5.0, 5.0]
 
@@ -2500,7 +2674,7 @@ class TestAgainstAServer:
         self,
         ss_server: tuple[ScriptedServer, ScreenScraperService],
         no_backoff: AsyncMock,
-    ):
+    ) -> None:
         fake, service = ss_server
         fake.replies["ssinfraInfos.php"] = [(429, {}), (200, b"<html>")]
 
@@ -2513,7 +2687,7 @@ class TestAgainstAServer:
         ss_server: tuple[ScriptedServer, ScreenScraperService],
         no_backoff: AsyncMock,
         first: Reply,
-    ):
+    ) -> None:
         fake, service = ss_server
         # send_request resends a GET once on a dropped connection.
         fake.replies["ssinfraInfos.php"] = [first, DISCONNECT, DISCONNECT]

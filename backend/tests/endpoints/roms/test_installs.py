@@ -1,6 +1,8 @@
 import asyncio
 
 from fastapi import status
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from tests.auth_helpers import hide
 
 from endpoints.responses.device.install import InstallRequestSchema
@@ -22,8 +24,8 @@ def _queue(user: User, rom: Rom, device_id: str) -> InstallRequestSchema:
 
 class TestRomInstalls:
     def test_lists_the_callers_requests_for_the_rom(
-        self, client, headers, admin_user, rom
-    ):
+        self, client: TestClient, headers: dict[str, str], admin_user: User, rom: Rom
+    ) -> None:
         first = _queue(admin_user, rom, "dev-1")
         second = _queue(admin_user, rom, "dev-2")
 
@@ -33,8 +35,12 @@ class TestRomInstalls:
         assert [r["id"] for r in response.json()] == [first.id, second.id]
 
     def test_another_users_requests_are_not_listed(
-        self, client, editor_headers, admin_user, rom
-    ):
+        self,
+        client: TestClient,
+        editor_headers: dict[str, str],
+        admin_user: User,
+        rom: Rom,
+    ) -> None:
         _queue(admin_user, rom, "dev-1")
 
         response = client.get(f"/api/roms/{rom.id}/installs", headers=editor_headers)
@@ -42,7 +48,9 @@ class TestRomInstalls:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == []
 
-    def test_an_ended_request_is_not_listed(self, client, headers, admin_user, rom):
+    def test_an_ended_request_is_not_listed(
+        self, client: TestClient, headers: dict[str, str], admin_user: User, rom: Rom
+    ) -> None:
         request = _queue(admin_user, rom, "dev-1")
         asyncio.run(device_install_handler.cancel(request.id))
 
@@ -51,14 +59,26 @@ class TestRomInstalls:
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == []
 
-    def test_a_hidden_rom_is_not_found(self, client, editor_headers, editor_user, rom):
+    def test_a_hidden_rom_is_not_found(
+        self,
+        client: TestClient,
+        editor_headers: dict[str, str],
+        editor_user: User,
+        rom: Rom,
+    ) -> None:
         hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
 
         response = client.get(f"/api/roms/{rom.id}/installs", headers=editor_headers)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_is_not_found_while_disabled(self, mocker, client, headers, rom):
+    def test_is_not_found_while_disabled(
+        self,
+        mocker: MockerFixture,
+        client: TestClient,
+        headers: dict[str, str],
+        rom: Rom,
+    ) -> None:
         mocker.patch.object(installs, "DEVICE_INSTALL_ENABLED", False)
 
         response = client.get(f"/api/roms/{rom.id}/installs", headers=headers)

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 from fakeredis import FakeRedis
+from pytest_mock import MockerFixture
 
 from handler import redis_handler
 from logger.formatter import STDOUT_ONLY
@@ -11,7 +12,7 @@ from logger.log_stream_handler import LOG_BUFFER_KEY, LogStreamHandler
 
 
 @pytest.fixture
-def redis(mocker) -> FakeRedis:
+def redis(mocker: MockerFixture) -> FakeRedis:
     fake = FakeRedis(version=7)
     mocker.patch.object(redis_handler, "redis_client", fake)
     return fake

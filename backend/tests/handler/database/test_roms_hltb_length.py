@@ -23,14 +23,14 @@ MEDIUM_SECONDS = 10 * 3600
 LONG_SECONDS = 40 * 3600
 
 
-def _make_rom(platform: Platform, fs_name: str, **metadata) -> Rom:
+def _make_rom(platform: Platform, fs_name: str, **metadata: Any) -> Rom:
     rom = make_rom(platform, fs_name)
     if metadata:
         rom = db_rom_handler.update_rom(rom.id, metadata)
     return rom
 
 
-def _filtered_names(**kwargs) -> set[str]:
+def _filtered_names(**kwargs: Any) -> set[str]:
     return {rom.name or "" for rom in db_rom_handler.get_roms_scalar(**kwargs)}
 
 
@@ -56,7 +56,7 @@ class TestGeneratedColumn:
     )
     def test_derives_the_main_story_seconds(
         self, platform: Platform, metadata: dict[str, Any], expected: int | None
-    ):
+    ) -> None:
         rom = _make_rom(platform, "derived", hltb_metadata=metadata)
 
         reloaded = db_rom_handler.get_rom(rom.id)
@@ -66,7 +66,7 @@ class TestGeneratedColumn:
 
 class TestLengthSort:
     @pytest.mark.parametrize("order_dir", ["asc", "desc"])
-    def test_breaks_ties_on_the_primary_key(self, order_dir: str):
+    def test_breaks_ties_on_the_primary_key(self, order_dir: str) -> None:
         """Length ties are common (every rom without a HowLongToBeat time is
         NULL), and the gallery pages by offset, so the order has to be total."""
         query, _ = db_rom_handler.get_roms_query(
@@ -77,7 +77,7 @@ class TestLengthSort:
 
     def test_paging_a_tie_block_neither_repeats_nor_drops_a_rom(
         self, platform: Platform
-    ):
+    ) -> None:
         for index in range(10):
             _make_rom(
                 platform, f"tied-{index}", hltb_metadata={"main_story": MEDIUM_SECONDS}
@@ -92,7 +92,7 @@ class TestLengthSort:
 
         assert sorted(paged) == sorted(f"tied-{i}" for i in range(10))
 
-    def test_ascending(self, length_roms: None):
+    def test_ascending(self, length_roms: None) -> None:
         ordered = [
             rom.name
             for rom in db_rom_handler.get_roms_scalar(order_by="hltb_main_story")
@@ -100,7 +100,7 @@ class TestLengthSort:
 
         assert ordered == ["short", "medium", "long", "unknown"]
 
-    def test_descending(self, length_roms: None):
+    def test_descending(self, length_roms: None) -> None:
         ordered = [
             rom.name
             for rom in db_rom_handler.get_roms_scalar(
@@ -112,35 +112,37 @@ class TestLengthSort:
 
 
 class TestLengthFilter:
-    def test_minimum_only(self, length_roms: None):
+    def test_minimum_only(self, length_roms: None) -> None:
         assert _filtered_names(hltb_main_story_min=MEDIUM_SECONDS) == {
             "medium",
             "long",
         }
 
-    def test_maximum_only(self, length_roms: None):
+    def test_maximum_only(self, length_roms: None) -> None:
         assert _filtered_names(hltb_main_story_max=MEDIUM_SECONDS) == {
             "short",
             "medium",
         }
 
-    def test_both_bounds(self, length_roms: None):
+    def test_both_bounds(self, length_roms: None) -> None:
         assert _filtered_names(
             hltb_main_story_min=SHORT_SECONDS + 1,
             hltb_main_story_max=LONG_SECONDS - 1,
         ) == {"medium"}
 
-    def test_unset_bounds_filter_nothing(self, length_roms: None):
+    def test_unset_bounds_filter_nothing(self, length_roms: None) -> None:
         assert _filtered_names() == {"short", "medium", "long", "unknown"}
 
-    def test_a_zero_minimum_still_hides_roms_without_a_length(self, length_roms: None):
+    def test_a_zero_minimum_still_hides_roms_without_a_length(
+        self, length_roms: None
+    ) -> None:
         assert _filtered_names(hltb_main_story_min=0) == {"short", "medium", "long"}
 
 
 class TestSmartCollectionCriteria:
     def test_saved_length_range_scopes_membership(
         self, length_roms: None, admin_user: User
-    ):
+    ) -> None:
         smart_collection = db_collection_handler.add_smart_collection(
             SmartCollection(
                 name="Short games",

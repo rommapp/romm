@@ -66,7 +66,7 @@ def _consults(
 ALL_SOURCES = list(RESCAN_RULES)
 
 
-def test_every_scanned_source_has_a_rule():
+def test_every_scanned_source_has_a_rule() -> None:
     """TheGamesDB is read off Hasheous and Playmatch has its own gate."""
     assert set(RESCAN_RULES) == set(MetadataSource) - {
         MetadataSource.TGDB,
@@ -95,12 +95,12 @@ EXPECTED_COLUMNS: dict[MetadataSource, tuple[str, str | None]] = {
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_each_rule_reads_its_own_columns(source: MetadataSource):
+def test_each_rule_reads_its_own_columns(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     assert (rule.id_field, rule.metadata_field) == EXPECTED_COLUMNS[source]
 
 
-def test_the_identified_columns_match_the_rules():
+def test_the_identified_columns_match_the_rules() -> None:
     assert {
         slug: column.key
         for slug, column in METADATA_SOURCE_COLUMNS.items()
@@ -113,27 +113,29 @@ def test_the_identified_columns_match_the_rules():
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_a_disabled_source_is_never_consulted(source: MetadataSource):
+def test_a_disabled_source_is_never_consulted(source: MetadataSource) -> None:
     rom = _rom(_platform(source))
     assert not _consults(source, ScanType.COMPLETE, rom, enabled=False)
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
 @pytest.mark.parametrize("scan_type", list(ScanType))
-def test_a_new_rom_consults_every_source(source: MetadataSource, scan_type: ScanType):
+def test_a_new_rom_consults_every_source(
+    source: MetadataSource, scan_type: ScanType
+) -> None:
     rom = _rom(_platform(source))
     assert _consults(source, scan_type, rom, newly_added=True)
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_a_complete_rescan_consults_a_matched_source(source: MetadataSource):
+def test_a_complete_rescan_consults_a_matched_source(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 1})
     assert _consults(source, ScanType.COMPLETE, rom)
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_an_update_refreshes_only_a_matched_source(source: MetadataSource):
+def test_an_update_refreshes_only_a_matched_source(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     platform = _platform(source)
     assert _consults(source, ScanType.UPDATE, _rom(platform, **{rule.id_field: 1}))
@@ -141,12 +143,12 @@ def test_an_update_refreshes_only_a_matched_source(source: MetadataSource):
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_an_unmatched_scan_retries_a_missing_match(source: MetadataSource):
+def test_an_unmatched_scan_retries_a_missing_match(source: MetadataSource) -> None:
     assert _consults(source, ScanType.UNMATCHED, _rom(_platform(source)))
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_an_unmatched_scan_skips_a_full_match(source: MetadataSource):
+def test_an_unmatched_scan_skips_a_full_match(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     fields: dict[str, Any] = {rule.id_field: 1}
     if rule.metadata_field:
@@ -158,7 +160,9 @@ def test_an_unmatched_scan_skips_a_full_match(source: MetadataSource):
     "source",
     [s for s in ALL_SOURCES if RESCAN_RULES[s].metadata_field is not None],
 )
-def test_an_unmatched_scan_retries_an_id_without_metadata(source: MetadataSource):
+def test_an_unmatched_scan_retries_an_id_without_metadata(
+    source: MetadataSource,
+) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 1})
     assert _consults(source, ScanType.UNMATCHED, rom)
@@ -176,7 +180,7 @@ def test_an_unmatched_scan_retries_an_id_without_metadata(source: MetadataSource
 )
 def test_an_unmatched_scan_skips_a_platform_the_source_does_not_list(
     source: MetadataSource,
-):
+) -> None:
     rom = _rom(_platform(source, slug="not-a-platform"))
     assert not _consults(source, ScanType.UNMATCHED, rom)
     # Only the unmatched retry checks the list; a complete rescan still asks.
@@ -186,7 +190,7 @@ def test_an_unmatched_scan_skips_a_platform_the_source_does_not_list(
 @pytest.mark.parametrize("source", list(COVERED_SLUG))
 def test_a_platform_outside_the_sources_list_is_never_consulted(
     source: MetadataSource,
-):
+) -> None:
     rom = _rom(_platform(source, slug="not-a-platform"))
     assert not _consults(source, ScanType.COMPLETE, rom, newly_added=True)
 
@@ -203,7 +207,7 @@ def test_a_platform_outside_the_sources_list_is_never_consulted(
 )
 def test_a_platform_without_the_sources_id_is_never_consulted(
     source: MetadataSource,
-):
+) -> None:
     platform = _platform(source)
     setattr(platform, f"{source.value}_id", None)
     assert not _consults(source, ScanType.COMPLETE, _rom(platform), newly_added=True)
@@ -222,13 +226,13 @@ def test_a_platform_without_the_sources_id_is_never_consulted(
 )
 def test_a_source_without_a_platform_gate_covers_any_platform(
     source: MetadataSource,
-):
+) -> None:
     rom = _rom(Platform(slug="not-a-platform"))
     assert _consults(source, ScanType.COMPLETE, rom, newly_added=True)
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_a_hash_scan_consults_only_the_hash_sources(source: MetadataSource):
+def test_a_hash_scan_consults_only_the_hash_sources(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 1})
     assert _consults(source, ScanType.HASHES, rom) == (
@@ -240,13 +244,13 @@ def test_a_hash_scan_consults_only_the_hash_sources(source: MetadataSource):
 @pytest.mark.parametrize("scan_type", [ScanType.QUICK, ScanType.NEW_PLATFORMS])
 def test_a_quick_scan_leaves_an_existing_rom_alone(
     source: MetadataSource, scan_type: ScanType
-):
+) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 1})
     assert not _consults(source, scan_type, rom)
 
 
-def test_an_unmatched_scan_skips_a_platform_igdb_does_not_list():
+def test_an_unmatched_scan_skips_a_platform_igdb_does_not_list() -> None:
     rom = _rom(_platform(MetadataSource.IGDB))
     with patch(
         "handler.scan_handler.meta_igdb_handler.get_platform",
@@ -263,7 +267,7 @@ def test_an_unmatched_scan_skips_a_platform_igdb_does_not_list():
 
 
 @pytest.mark.parametrize("source", ALL_SOURCES)
-def test_an_update_refetches_the_stored_id(source: MetadataSource):
+def test_an_update_refetches_the_stored_id(source: MetadataSource) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 7})
     assert stored_match_id(source, scan_type=ScanType.UPDATE, rom=rom) == 7
@@ -273,7 +277,7 @@ def test_an_update_refetches_the_stored_id(source: MetadataSource):
 @pytest.mark.parametrize("scan_type", [ScanType.COMPLETE, ScanType.HASHES])
 def test_a_rematching_scan_ignores_the_stored_id(
     source: MetadataSource, scan_type: ScanType
-):
+) -> None:
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 7})
     assert stored_match_id(source, scan_type=scan_type, rom=rom) is None
@@ -285,7 +289,7 @@ def test_a_rematching_scan_ignores_the_stored_id(
 )
 def test_an_unmatched_scan_refetches_an_id_missing_its_metadata(
     source: MetadataSource,
-):
+) -> None:
     rule = RESCAN_RULES[source]
     assert rule.metadata_field is not None
     rom = _rom(_platform(source), **{rule.id_field: 7})

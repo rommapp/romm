@@ -36,7 +36,7 @@ KEEP = 2
 
 
 @pytest.fixture(autouse=True)
-def _small_retention(monkeypatch):
+def _small_retention(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(retention, "SNAPSHOT_RETENTION", KEEP)
 
 
@@ -57,7 +57,7 @@ async def five_pushes(user: User, rom: Rom, rom_file: RomFile) -> list[WriteResu
 
 async def test_a_push_keeps_the_channels_newest_snapshots(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     results = await five_pushes(admin_user, rom, hashed_file)
 
     assert alive(*results) == [False, False, False, True, True]
@@ -65,7 +65,7 @@ async def test_a_push_keeps_the_channels_newest_snapshots(
 
 async def test_a_pinned_snapshot_stays_and_is_not_counted(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     db_snapshot_handler.set_pin(first.snapshot.id, admin_user.id, True)
     results = [first]
@@ -79,7 +79,7 @@ async def test_a_pinned_snapshot_stays_and_is_not_counted(
 
 async def test_another_users_pin_keeps_a_snapshot_too(
     admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     db_snapshot_handler.set_pin(first.snapshot.id, editor_user.id, True)
     results = [first]
@@ -93,7 +93,7 @@ async def test_another_users_pin_keeps_a_snapshot_too(
 
 async def test_deleting_a_channel_archives_only_what_its_owner_pinned(
     admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     results = [await first_push(admin_user, rom, hashed_file)]
     db_snapshot_handler.set_pin(results[0].snapshot.id, admin_user.id, True)
     results.append(
@@ -115,7 +115,7 @@ async def test_deleting_a_channel_archives_only_what_its_owner_pinned(
 
 async def test_pruning_removes_the_files_only_pruned_snapshots_held(
     admin_user: User, rom: Rom, hashed_file: RomFile, _assets_dir: Path
-):
+) -> None:
     results = await five_pushes(admin_user, rom, hashed_file)
 
     # The three oldest saves went; the state rides along in every kept bank.
@@ -129,7 +129,7 @@ async def test_pruning_removes_the_files_only_pruned_snapshots_held(
 
 async def test_a_row_a_private_channel_still_holds_turns_private_once_pruned(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     shared = await first_push(admin_user, rom, hashed_file)
     shared_id = shared.snapshot.channel_id
     assert shared_id is not None
@@ -162,7 +162,7 @@ async def test_a_row_a_private_channel_still_holds_turns_private_once_pruned(
 
 async def test_pruning_keeps_the_dates_of_rows_a_kept_snapshot_holds(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     held = await write_snapshot(
         push(
@@ -195,7 +195,7 @@ async def test_pruning_keeps_the_dates_of_rows_a_kept_snapshot_holds(
 
 async def test_a_legacy_save_in_the_channel_survives_pruning(
     admin_user: User, rom: Rom, hashed_file: RomFile, save: Save
-):
+) -> None:
     results = await five_pushes(admin_user, rom, hashed_file)
     with sync_session.begin() as session:
         session.get_one(Save, save.id).channel_id = results[0].snapshot.channel_id
@@ -208,7 +208,7 @@ async def test_a_legacy_save_in_the_channel_survives_pruning(
 
 async def test_pruning_an_adopted_slot_upload_records_the_slots_loss(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     from handler.database import db_deleted_asset_handler
 
     first = await first_push(admin_user, rom, hashed_file)
@@ -230,7 +230,7 @@ async def test_pruning_an_adopted_slot_upload_records_the_slots_loss(
 
 async def test_a_detached_channel_keeps_everything(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     channel_id = first.snapshot.channel_id
     assert channel_id is not None
@@ -250,7 +250,7 @@ async def test_a_detached_channel_keeps_everything(
 
 async def test_only_expired_branches_are_pruned(
     admin_user: User, rom: Rom, hashed_file: RomFile
-):
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     await push_save(admin_user, rom, hashed_file, first, b"current")
     old_branch = await push_save(admin_user, rom, hashed_file, first, b"stale")
@@ -274,8 +274,8 @@ async def test_only_expired_branches_are_pruned(
 
 
 async def test_the_branch_lifetime_setting_moves_the_cutoff(
-    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
-):
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = await first_push(admin_user, rom, hashed_file)
     await push_save(admin_user, rom, hashed_file, first, b"current")
     branch = await push_save(admin_user, rom, hashed_file, first, b"stale")
@@ -310,7 +310,7 @@ def _unhashed_file(rom: Rom) -> RomFile:
 @pytest.mark.parametrize("hashed", [True, False])
 async def test_deleting_a_detached_channel_keeps_nothing(
     admin_user: User, rom: Rom, hashed_file: RomFile, _assets_dir: Path, hashed: bool
-):
+) -> None:
     rom_file = hashed_file if hashed else _unhashed_file(rom)
     results = await five_pushes(admin_user, rom, rom_file)
     channel_id = results[0].snapshot.channel_id
@@ -329,7 +329,7 @@ async def test_deleting_a_detached_channel_keeps_nothing(
 @pytest.mark.parametrize("hashed", [True, False])
 async def test_pruning_drops_only_archival_saves_no_scan_can_find(
     admin_user: User, rom: Rom, hashed_file: RomFile, hashed: bool
-):
+) -> None:
     rom_file = hashed_file if hashed else _unhashed_file(rom)
     result = await first_push(admin_user, rom, rom_file)
     channel_id = result.snapshot.channel_id
@@ -344,7 +344,7 @@ async def test_pruning_drops_only_archival_saves_no_scan_can_find(
 
 async def test_deleting_a_channel_keeps_its_current_and_frees_its_legacy_saves(
     admin_user: User, rom: Rom, hashed_file: RomFile, save: Save
-):
+) -> None:
     results = await five_pushes(admin_user, rom, hashed_file)
     channel_id = results[0].snapshot.channel_id
     assert channel_id is not None

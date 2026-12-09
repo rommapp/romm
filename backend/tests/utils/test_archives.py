@@ -9,8 +9,9 @@ import subprocess
 import tarfile
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -51,7 +52,7 @@ def _mock_popen_streaming(
     chunk_streams: list[list[bytes]],
     returncodes: list[int],
     stderr: bytes = b"",
-):
+) -> MagicMock:
     """Build a subprocess.Popen mock whose consecutive context-managed calls
     stream the given chunk lists and finish with the given return codes.
 
@@ -67,7 +68,7 @@ def _mock_popen_streaming(
         processes.append(process)
     process_iter = iter(processes)
 
-    def _popen_call(*args, **kwargs):
+    def _popen_call(*args: Any, **kwargs: Any) -> MagicMock:
         stderr_target = kwargs.get("stderr")
         if stderr and stderr_target is not None:
             stderr_target.write(stderr)
@@ -79,7 +80,7 @@ def _mock_popen_streaming(
     return popen
 
 
-def test_stream_7z_chunks_yields_until_eof():
+def test_stream_7z_chunks_yields_until_eof() -> None:
     process = MagicMock()
     process.stdout.read.side_effect = [b"abc", b"def", b""]
     on_timeout = MagicMock()
@@ -95,7 +96,7 @@ def test_stream_7z_chunks_yields_until_eof():
     process.terminate.assert_not_called()
 
 
-def test_stream_7z_chunks_timeout_terminates_and_signals_once():
+def test_stream_7z_chunks_timeout_terminates_and_signals_once() -> None:
     process = MagicMock()
     process.stdout.read.side_effect = [b"abc", b"def", b""]
     on_timeout = MagicMock()
@@ -110,7 +111,9 @@ def test_stream_7z_chunks_timeout_terminates_and_signals_once():
     process.terminate.assert_called_once()
 
 
-def test_read_7z_archive_files_timeout_raises_without_spawning_per_member(monkeypatch):
+def test_read_7z_archive_files_timeout_raises_without_spawning_per_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Once the shared budget is spent, no subprocess is spawned per remaining
     member and the caller is told the archive was not read in full."""
     names = [f"file{i:02d}.bin" for i in range(20)]
@@ -129,7 +132,7 @@ def test_read_7z_archive_files_timeout_raises_without_spawning_per_member(monkey
     popen_patch.assert_not_called()
 
 
-def test_read_7z_archive_files_raises_when_a_member_fails_midway():
+def test_read_7z_archive_files_raises_when_a_member_fails_midway() -> None:
     """A member that fails after earlier ones streamed must not leave the
     caller with a usable-looking partial result."""
     listing = MagicMock(stdout=_fake_7z_listing(["a.bin", "b.bin"]))
@@ -147,7 +150,7 @@ def test_read_7z_archive_files_raises_when_a_member_fails_midway():
             list(chunks)
 
 
-def test_largest_member_hashing_terminates_switches_before_the_member():
+def test_largest_member_hashing_terminates_switches_before_the_member() -> None:
     """The hashing path builds its own 7-Zip command, so a switch-shaped member
     name from the archive's own listing must reach it as a name too."""
     # The size comparison has to pick "-x" for it to be the name passed on.
@@ -171,7 +174,9 @@ class TestStalledExtractorIsKilled:
     between chunks never runs; the deadline has to kill the process."""
 
     @pytest.fixture
-    def stalling_7zz(self, tmp_path, monkeypatch):
+    def stalling_7zz(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> Iterator[None]:
         script = tmp_path / "7zz"
         script.write_text("#!/bin/sh\nprintf abc\nexec sleep 30\n")
         script.chmod(0o755)
@@ -182,7 +187,7 @@ class TestStalledExtractorIsKilled:
             yield
 
     @pytest.mark.usefixtures("stalling_7zz")
-    def test_member_streaming_raises(self):
+    def test_member_streaming_raises(self) -> None:
         start = time.monotonic()
         with pytest.raises(archives.ArchiveReadError, match="timed out"):
             for _name, _size, chunks in archives.read_7z_archive_files(
@@ -192,14 +197,14 @@ class TestStalledExtractorIsKilled:
         assert time.monotonic() - start < 10
 
     @pytest.mark.usefixtures("stalling_7zz")
-    def test_largest_member_hashing_fails(self):
+    def test_largest_member_hashing_fails(self) -> None:
         start = time.monotonic()
         with pytest.raises(archives.ArchiveReadError, match="timed out"):
             _last_candidate(archives.read_7z_or_rar_file(Path("/fake/game.7z")))
         assert time.monotonic() - start < 10
 
     @pytest.mark.usefixtures("stalling_7zz")
-    def test_largest_member_extraction_leaves_no_file(self, tmp_path):
+    def test_largest_member_extraction_leaves_no_file(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
         start = time.monotonic()
@@ -215,7 +220,7 @@ class TestExtractLargestArchiveMember:
     used to feed RAHasher a real ROM file instead of raw container bytes
     (GitHub issue #3808)."""
 
-    def test_extracts_largest_member_to_dest_dir(self, tmp_path):
+    def test_extracts_largest_member_to_dest_dir(self, tmp_path: Path) -> None:
         listing = MagicMock(
             stdout=_fake_7z_listing_sized([("small.txt", 10), ("game.gba", 500)])
         )
@@ -239,7 +244,9 @@ class TestExtractLargestArchiveMember:
         assert "game.gba" in extract_args
         assert "-spd" in extract_args
 
-    def test_member_folder_prefix_is_stripped_from_dest_name(self, tmp_path):
+    def test_member_folder_prefix_is_stripped_from_dest_name(
+        self, tmp_path: Path
+    ) -> None:
         """Members nested in archive folders extract to a flat file name."""
         listing = MagicMock(stdout=_fake_7z_listing_sized([("subdir/game.gba", 500)]))
         popen = _mock_popen_streaming([[b"abc"]], [0])
@@ -254,7 +261,9 @@ class TestExtractLargestArchiveMember:
 
         assert result == tmp_path / "game.gba"
 
-    def test_listing_without_attributes_still_finds_member(self, tmp_path):
+    def test_listing_without_attributes_still_finds_member(
+        self, tmp_path: Path
+    ) -> None:
         """Single-stream formats (.gz/.xz) list no Attributes line; the member
         must still be found (7zz omits it for them)."""
         listing = MagicMock(
@@ -272,7 +281,7 @@ class TestExtractLargestArchiveMember:
 
         assert result == tmp_path / "game.gba"
 
-    def test_directory_members_are_ignored(self, tmp_path):
+    def test_directory_members_are_ignored(self, tmp_path: Path) -> None:
         listing = MagicMock(
             stdout=(
                 "Path = folder\nSize = 0\nAttributes = D drwxr-xr-x\n\n"
@@ -291,7 +300,7 @@ class TestExtractLargestArchiveMember:
 
         assert result == tmp_path / "game.gba"
 
-    def test_nested_archive_is_extracted_once_more(self, tmp_path):
+    def test_nested_archive_is_extracted_once_more(self, tmp_path: Path) -> None:
         """A .tgz lists only its inner .tar; the ROM inside the tar must be
         reached through a second extraction pass."""
         listings = [
@@ -314,7 +323,7 @@ class TestExtractLargestArchiveMember:
         # The intermediate tar must not be left behind.
         assert not (tmp_path / "game.tar").exists()
 
-    def test_gives_up_on_doubly_nested_archives(self, tmp_path):
+    def test_gives_up_on_doubly_nested_archives(self, tmp_path: Path) -> None:
         """Two levels of nesting is the limit; deeper nesting returns None
         and leaves no partial files behind."""
         listings = [
@@ -334,7 +343,7 @@ class TestExtractLargestArchiveMember:
         assert result is None
         assert list(tmp_path.iterdir()) == []
 
-    def test_returns_none_when_listing_fails(self, tmp_path):
+    def test_returns_none_when_listing_fails(self, tmp_path: Path) -> None:
         with patch.object(
             subprocess,
             "run",
@@ -346,7 +355,7 @@ class TestExtractLargestArchiveMember:
 
         assert result is None
 
-    def test_returns_none_when_archive_has_no_members(self, tmp_path):
+    def test_returns_none_when_archive_has_no_members(self, tmp_path: Path) -> None:
         listing = MagicMock(stdout="")
 
         with patch.object(subprocess, "run", return_value=listing):
@@ -356,7 +365,9 @@ class TestExtractLargestArchiveMember:
 
         assert result is None
 
-    def test_returns_none_and_cleans_up_on_extract_failure(self, tmp_path):
+    def test_returns_none_and_cleans_up_on_extract_failure(
+        self, tmp_path: Path
+    ) -> None:
         """A codec the extractor can't decompress streams nothing and exits
         non-zero; no partial file may be left behind, and the reason must reach
         the error log so scans explain the missing hash."""
@@ -378,7 +389,9 @@ class TestExtractLargestArchiveMember:
         assert list(tmp_path.iterdir()) == []
         assert "Unsupported Method" in log_error.call_args[0][0]
 
-    def test_returns_none_and_cleans_up_on_timeout(self, tmp_path, monkeypatch):
+    def test_returns_none_and_cleans_up_on_timeout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(archives, "SEVEN_ZIP_TIMEOUT", -1)
         listing = MagicMock(stdout=_fake_7z_listing_sized([("game.gba", 500)]))
         popen = _mock_popen_streaming([[b"abc", b"def"]], [0])
@@ -400,7 +413,7 @@ class TestRarArchives:
     the RAR codec, so it can neither list nor extract RAR members (GitHub issue
     #3884)."""
 
-    def test_lists_file_members_with_sizes(self):
+    def test_lists_file_members_with_sizes(self) -> None:
         listing = MagicMock(
             stdout=_fake_mtree_listing(
                 [
@@ -418,7 +431,7 @@ class TestRarArchives:
         assert run.call_args[0][0][0] == archives.BSDTAR_PATH
         assert "@/fake/game.rar" in run.call_args[0][0]
 
-    def test_directories_and_links_are_ignored(self):
+    def test_directories_and_links_are_ignored(self) -> None:
         listing = MagicMock(
             stdout=_fake_mtree_listing(
                 [
@@ -434,7 +447,7 @@ class TestRarArchives:
 
         assert members == [("subdir/game.gba", 500)]
 
-    def test_escaped_member_names_are_decoded(self):
+    def test_escaped_member_names_are_decoded(self) -> None:
         """libarchive octal-escapes the backslash and every byte outside
         printable ASCII, so a UTF-8 name comes back byte by byte."""
         listing = MagicMock(
@@ -448,7 +461,7 @@ class TestRarArchives:
 
         assert members == [("café #1\\x.gba", 500)]
 
-    def test_returns_no_members_when_listing_fails(self):
+    def test_returns_no_members_when_listing_fails(self) -> None:
         """Encrypted headers and corrupt archives make bsdtar exit non-zero."""
         with (
             patch.object(
@@ -463,13 +476,13 @@ class TestRarArchives:
         assert members == []
         log_error.assert_called_once()
 
-    def test_member_pattern_escapes_glob_metacharacters(self):
+    def test_member_pattern_escapes_glob_metacharacters(self) -> None:
         """bsdtar matches member arguments as globs, so a stored name holding
         "*" or "?" would otherwise select (and concatenate) other members."""
         assert archives._bsdtar_member_pattern("g*me?[1].gba") == r"g\*me\?\[1\].gba"
         assert archives._bsdtar_member_pattern("back\\slash.gba") == r"back\\slash.gba"
 
-    def test_extraction_command_is_chosen_by_extension(self):
+    def test_extraction_command_is_chosen_by_extension(self) -> None:
         rar_command = archives._archive_member_command(Path("/fake/GAME.RAR"), "a.gba")
         assert rar_command == [
             archives.BSDTAR_PATH,
@@ -485,7 +498,7 @@ class TestRarArchives:
         assert seven_zip_command[0] == archives.SEVEN_ZIP_PATH
         assert seven_zip_command[-2:] == ["--", "a.gba"]
 
-    def test_extraction_command_terminates_switches_before_the_member(self):
+    def test_extraction_command_terminates_switches_before_the_member(self) -> None:
         """Member names come from the archive's own listing, so one shaped like
         a switch has to reach 7-Zip as a name."""
         for member in ("-x", "@listfile", "-so"):
@@ -497,7 +510,7 @@ class TestRarArchives:
             )
             assert rar_command[-2:] == ["--", member]
 
-    def test_read_rar_archive_files_streams_members_in_ascii_order(self):
+    def test_read_rar_archive_files_streams_members_in_ascii_order(self) -> None:
         listing = MagicMock(
             stdout=_fake_mtree_listing(
                 [
@@ -528,7 +541,7 @@ class TestRarArchives:
             "/fake/game.rar",
         ]
 
-    def test_largest_member_is_extracted_through_bsdtar(self, tmp_path):
+    def test_largest_member_is_extracted_through_bsdtar(self, tmp_path: Path) -> None:
         """RAHasher is fed a real ROM extracted from the RAR (GitHub issue
         #3808 left this broken for RAR only)."""
         listing = MagicMock(
@@ -573,14 +586,14 @@ class TestZipAndTarReadFailures:
     def _write_zip(self, path: Path, members: dict[str, bytes]) -> None:
         path.write_bytes(_zip_bytes(members, zipfile.ZIP_STORED))
 
-    def test_unopenable_zip_raises(self, tmp_path):
+    def test_unopenable_zip_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         path.write_bytes(b"not a zip at all")
 
         with pytest.raises(archives.ArchiveReadError):
             list(archives.read_zip_archive_files(path, [], []))
 
-    def test_corrupt_zip_member_raises_while_streaming(self, tmp_path):
+    def test_corrupt_zip_member_raises_while_streaming(self, tmp_path: Path) -> None:
         """The failure surfaces as the member's bytes are consumed, which
         happens outside the reader's own error handling."""
         path = tmp_path / "game.zip"
@@ -596,7 +609,7 @@ class TestZipAndTarReadFailures:
             for _name, _size, chunks in archives.read_zip_archive_files(path, [], []):
                 list(chunks)
 
-    def test_healthy_zip_streams_every_member(self, tmp_path):
+    def test_healthy_zip_streams_every_member(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(path, {"b.bin": b"B" * 32, "a.bin": b"A" * 16})
 
@@ -607,14 +620,14 @@ class TestZipAndTarReadFailures:
 
         assert result == [("a.bin", 16, b"A" * 16), ("b.bin", 32, b"B" * 32)]
 
-    def test_unopenable_tar_raises(self, tmp_path):
+    def test_unopenable_tar_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar"
         path.write_bytes(b"not a tar at all")
 
         with pytest.raises(archives.ArchiveReadError):
             list(archives.read_tar_archive_files(path, [], []))
 
-    def test_truncated_tar_raises(self, tmp_path):
+    def test_truncated_tar_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar"
         with tarfile.open(path, "w") as tf:
             for name, data in (("a.bin", b"A" * 4096), ("b.bin", b"B" * 8192)):
@@ -630,7 +643,7 @@ class TestZipAndTarReadFailures:
             for _name, _size, chunks in archives.read_tar_archive_files(path, [], []):
                 list(chunks)
 
-    def test_member_read_failure_is_wrapped(self):
+    def test_member_read_failure_is_wrapped(self) -> None:
         """A member that fails mid-stream is reported as an archive error.
 
         Tar failures surface while listing rather than while streaming, since
@@ -657,13 +670,13 @@ class TestReadTarFile:
     def _write_tar(self, path: Path, members: dict[str, bytes]) -> None:
         path.write_bytes(_tar_bytes(members))
 
-    def test_streams_the_largest_member(self, tmp_path):
+    def test_streams_the_largest_member(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar"
         self._write_tar(path, {"small.bin": b"S" * 16, "large.bin": b"L" * 64})
 
         assert _last_candidate(archives.read_tar_file(path)) == b"L" * 64
 
-    def test_a_later_larger_member_wins_in_one_pass(self, tmp_path):
+    def test_a_later_larger_member_wins_in_one_pass(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar.gz"
         path.write_bytes(
             gzip.compress(
@@ -677,13 +690,13 @@ class TestReadTarFile:
         assert candidates == [b"A" * 16, b"B" * 64]
         tar_open.assert_called_once()
 
-    def test_equal_sizes_keep_the_first_member(self, tmp_path):
+    def test_equal_sizes_keep_the_first_member(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar"
         self._write_tar(path, {"a.bin": b"A" * 16, "b.bin": b"B" * 16})
 
         assert _last_candidate(archives.read_tar_file(path)) == b"A" * 16
 
-    def test_member_without_a_stream_raises(self, tmp_path):
+    def test_member_without_a_stream_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "game.tar"
         self._write_tar(path, {"game.bin": b"G" * 16})
 
@@ -784,7 +797,7 @@ class TestHashLargestMember:
             ("multi-member.gb.gz", gzip.compress(ROM[:100]) + gzip.compress(ROM[100:])),
         ],
     )
-    def test_hashes_the_content(self, tmp_path, name, data):
+    def test_hashes_the_content(self, tmp_path: Path, name: str, data: bytes) -> None:
         path = tmp_path / name
         path.write_bytes(data)
 
@@ -798,7 +811,9 @@ class TestHashLargestMember:
             ("disc.iso.xz", lzma.compress),
         ],
     )
-    def test_a_zero_filled_opening_is_not_a_tarball(self, tmp_path, name, compress):
+    def test_a_zero_filled_opening_is_not_a_tarball(
+        self, tmp_path: Path, name: str, compress: Callable[[bytes], bytes]
+    ) -> None:
         image = bytes(4096) + ROM
         path = tmp_path / name
         path.write_bytes(compress(image))
@@ -813,7 +828,9 @@ class TestHashLargestMember:
             (lzma.compress(ROM), "application/x-xz"),
         ],
     )
-    def test_detects_the_format_by_mime_type(self, tmp_path, data, mime):
+    def test_detects_the_format_by_mime_type(
+        self, tmp_path: Path, data: bytes, mime: str
+    ) -> None:
         path = tmp_path / "game.bin"
         path.write_bytes(data)
 
@@ -834,13 +851,15 @@ class TestHashLargestMember:
             ("corrupt.xz", lzma.compress(ROM)[:40]),
         ],
     )
-    def test_empty_or_unreadable_archive_reports_failure(self, tmp_path, name, data):
+    def test_empty_or_unreadable_archive_reports_failure(
+        self, tmp_path: Path, name: str, data: bytes
+    ) -> None:
         path = tmp_path / name
         path.write_bytes(data)
 
         assert _hash_content(path) is None
 
-    def test_corrupt_deflate64_member_reports_failure(self, tmp_path):
+    def test_corrupt_deflate64_member_reports_failure(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         # A reserved deflate block type, so inflate64 rejects the stream.
         _write_zip_with_method(
@@ -849,14 +868,16 @@ class TestHashLargestMember:
 
         assert _hash_content(path) is None
 
-    def test_reading_past_the_deadline_reports_failure(self, tmp_path, monkeypatch):
+    def test_reading_past_the_deadline_reports_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         path = tmp_path / "game.gb.xz"
         path.write_bytes(lzma.compress(ROM))
         monkeypatch.setattr(archives, "SEVEN_ZIP_TIMEOUT", -1)
 
         assert _hash_content(path) is None
 
-    def test_rar_hashes_its_largest_member_through_bsdtar(self, tmp_path):
+    def test_rar_hashes_its_largest_member_through_bsdtar(self, tmp_path: Path) -> None:
         path = tmp_path / "game.rar"
         path.write_bytes(b"Rar!\x1a\x07\x00")
         listing = MagicMock(
@@ -876,7 +897,7 @@ class TestHashLargestMember:
         assert command[0] == archives.BSDTAR_PATH
         assert command[-1] == "game.gba"
 
-    def test_a_given_mime_type_skips_detection(self, tmp_path):
+    def test_a_given_mime_type_skips_detection(self, tmp_path: Path) -> None:
         path = tmp_path / "game.bin"
         path.write_bytes(gzip.compress(ROM))
 
@@ -888,7 +909,7 @@ class TestHashLargestMember:
         assert fed is not None and bytes(fed.content) == ROM
         detect.assert_not_called()
 
-    def test_plain_file_is_not_an_archive(self, tmp_path):
+    def test_plain_file_is_not_an_archive(self, tmp_path: Path) -> None:
         path = tmp_path / "game.gb"
         path.write_bytes(ROM)
 
@@ -907,14 +928,16 @@ class TestZipUndecodableCompression:
     ) -> None:
         _write_zip_with_method(path, members, stamped, self.UNASSIGNED_METHOD)
 
-    def test_stamped_zip_is_rejected_by_zipfile(self, tmp_path):
+    def test_stamped_zip_is_rejected_by_zipfile(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(path, {"game.bin": b"G" * 64}, frozenset({"game.bin"}))
 
         with zipfile.ZipFile(path) as z, pytest.raises(NotImplementedError):
             z.open("game.bin").close()
 
-    def test_undecodable_member_reads_whole_archive_through_7zz(self, tmp_path):
+    def test_undecodable_member_reads_whole_archive_through_7zz(
+        self, tmp_path: Path
+    ) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(path, {"game.bin": b"G" * 64}, frozenset({"game.bin"}))
         listing = MagicMock(stdout=_fake_7z_listing_sized([("game.bin", 64)]))
@@ -934,7 +957,9 @@ class TestZipUndecodableCompression:
         assert extract_args[:3] == [archives.SEVEN_ZIP_PATH, "e", str(path)]
         assert "game.bin" in extract_args
 
-    def test_undecodable_largest_member_hashes_through_7zz(self, tmp_path):
+    def test_undecodable_largest_member_hashes_through_7zz(
+        self, tmp_path: Path
+    ) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(path, {"game.bin": b"G" * 64}, frozenset({"game.bin"}))
 
@@ -945,7 +970,7 @@ class TestZipUndecodableCompression:
 
         seven_zip.assert_called_once()
 
-    def test_mixed_methods_do_not_split_the_read(self, tmp_path):
+    def test_mixed_methods_do_not_split_the_read(self, tmp_path: Path) -> None:
         """Splitting the read between zipfile and 7zz would double-count the composite hash."""
         path = tmp_path / "game.zip"
         self._write_zip(
@@ -970,7 +995,9 @@ class TestZipUndecodableCompression:
         assert result == [("game.bin", 64, b"B" * 64), ("game.cue", 16, b"C" * 16)]
         assert popen.call_count == 2
 
-    def test_excluded_undecodable_member_does_not_trigger_7zz(self, tmp_path):
+    def test_excluded_undecodable_member_does_not_trigger_7zz(
+        self, tmp_path: Path
+    ) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(
             path,
@@ -991,7 +1018,7 @@ class TestZipUndecodableCompression:
 
         assert result == [("game.bin", 64, b"B" * 64)]
 
-    def test_decodable_zip_never_spawns_7zz(self, tmp_path):
+    def test_decodable_zip_never_spawns_7zz(self, tmp_path: Path) -> None:
         path = tmp_path / "game.zip"
         self._write_zip(path, {"game.bin": b"B" * 64}, frozenset())
 
@@ -1011,7 +1038,7 @@ _SEVEN_ZIP = shutil.which("7zz") or archives.SEVEN_ZIP_PATH
 
 
 @pytest.mark.skipif(not shutil.which(_SEVEN_ZIP), reason="7zz not installed")
-def test_real_ppmd_zip_hashes_through_7zz(tmp_path):
+def test_real_ppmd_zip_hashes_through_7zz(tmp_path: Path) -> None:
     """End-to-end on a zip 7zz itself wrote: a PPMd .bin next to a stored .cue."""
     source = tmp_path / "src"
     source.mkdir()

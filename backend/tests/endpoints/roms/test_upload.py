@@ -8,6 +8,8 @@ from uuid import UUID
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from pytest_mock import MockerFixture
 from tests.auth_helpers import bearer
 from tests.factories import make_platform, make_rom
 from tests.redis_stubs import fail_expire, record_pipelines
@@ -25,7 +27,7 @@ from models.user import User
 
 
 @pytest.fixture
-def upload_fs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def upload_fs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     uploads_tmp = tmp_path / "uploads"
     final_dir = tmp_path / "library"
 
@@ -57,7 +59,7 @@ def _start_upload(
     filename: str = "game.zip",
     total_size: int = 11,
     total_chunks: int = 2,
-):
+) -> Response:
     return client.post(
         "/api/roms/upload/start",
         headers={
@@ -75,7 +77,7 @@ def test_start_chunked_upload_success(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     response = _start_upload(client, access_token, platform.id)
 
     assert response.status_code == status.HTTP_201_CREATED
@@ -87,7 +89,7 @@ def test_start_chunked_upload_platform_not_found(
     client: TestClient,
     access_token: str,
     upload_fs: dict[str, Any],
-):
+) -> None:
     response = _start_upload(client, access_token, platform_id=999999)
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -99,7 +101,7 @@ def test_upload_chunk_complete_success(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(
         client,
         access_token,
@@ -139,7 +141,7 @@ def test_upload_empty_file_without_chunks(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(
         client,
         access_token,
@@ -170,7 +172,7 @@ def test_start_with_chunks_that_do_not_match_the_size_returns_400(
     upload_fs: dict[str, Any],
     total_size: int,
     total_chunks: int,
-):
+) -> None:
     response = _start_upload(
         client,
         access_token,
@@ -183,7 +185,7 @@ def test_start_with_chunks_that_do_not_match_the_size_returns_400(
     assert response.json()["detail"] == "Chunk count does not match the file size"
 
 
-def test_upload_chunk_invalid_upload_id(client: TestClient, access_token: str):
+def test_upload_chunk_invalid_upload_id(client: TestClient, access_token: str) -> None:
     response = client.put(
         "/api/roms/upload/not-a-uuid",
         headers={**bearer(access_token), "x-chunk-index": "0"},
@@ -200,7 +202,7 @@ def test_upload_chunk_forbidden_user(
     editor_access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(client, access_token, platform.id)
     upload_id = start_response.json()["upload_id"]
 
@@ -220,7 +222,7 @@ def test_upload_chunk_oversized_returns_413(
     platform: Platform,
     upload_fs: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     monkeypatch.setattr(upload_endpoint, "ROM_UPLOAD_MAX_CHUNK_SIZE", 6)
 
     start_response = _start_upload(
@@ -247,7 +249,7 @@ def test_complete_missing_chunks_returns_400(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(client, access_token, platform.id)
     upload_id = start_response.json()["upload_id"]
 
@@ -272,7 +274,7 @@ def test_complete_after_the_platform_is_hidden_returns_400(
     editor_access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(
         client, editor_access_token, platform.id, total_size=6, total_chunks=1
     )
@@ -302,7 +304,7 @@ def test_complete_after_the_platform_is_hidden_returns_400(
     assert not (upload_fs["uploads_tmp"] / upload_id).exists()
 
 
-def test_complete_invalid_upload_id(client: TestClient, access_token: str):
+def test_complete_invalid_upload_id(client: TestClient, access_token: str) -> None:
     response = client.post(
         "/api/roms/upload/not-a-uuid/complete",
         headers=bearer(access_token),
@@ -317,7 +319,7 @@ def test_cancel_upload_cleans_temp_files(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(client, access_token, platform.id)
     upload_id = start_response.json()["upload_id"]
 
@@ -348,7 +350,7 @@ def test_cancel_closes_the_session_before_removing_its_files(
     platform: Platform,
     upload_fs: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     upload_id = _start_upload(client, access_token, platform.id).json()["upload_id"]
     session_open_during_cleanup: list[bool] = []
     real_cleanup = upload_endpoint._cleanup_tmp
@@ -372,7 +374,7 @@ def test_a_chunk_written_while_the_upload_is_cancelled_returns_404(
     platform: Platform,
     upload_fs: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     upload_id = _start_upload(client, access_token, platform.id).json()["upload_id"]
 
     async def cancelled_mid_write(*args: Any, **kwargs: Any) -> Any:
@@ -395,7 +397,7 @@ def test_an_uploaded_chunk_set_expires(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     upload_id = _start_upload(client, access_token, platform.id).json()["upload_id"]
 
     client.put(
@@ -412,8 +414,8 @@ def test_a_chunk_is_recorded_in_one_transaction(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-    mocker,
-):
+    mocker: MockerFixture,
+) -> None:
     upload_id = _start_upload(client, access_token, platform.id).json()["upload_id"]
     executed = record_pipelines(mocker)
 
@@ -431,8 +433,8 @@ def test_a_failed_chunk_record_leaves_no_set_without_a_ttl(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-    mocker,
-):
+    mocker: MockerFixture,
+) -> None:
     upload_id = _start_upload(client, access_token, platform.id).json()["upload_id"]
     fail_expire(mocker)
 
@@ -451,7 +453,7 @@ def test_complete_after_cancel_returns_404(
     access_token: str,
     platform: Platform,
     upload_fs: dict[str, Any],
-):
+) -> None:
     start_response = _start_upload(client, access_token, platform.id)
     upload_id = start_response.json()["upload_id"]
 
@@ -547,7 +549,7 @@ def _start_into_rom(
     total_size: int,
     platform_id: int | None = None,
     overwrite: bool = False,
-):
+) -> Response:
     target: dict[str, int | str | bool] = {"rom_id": rom.id}
     if folder is not None:
         target["folder"] = folder
@@ -575,7 +577,7 @@ def _upload_into_rom(
     folder: str | None,
     data: bytes,
     overwrite: bool = False,
-):
+) -> Response:
     start = _start_into_rom(
         client,
         token,
@@ -604,7 +606,7 @@ def test_start_into_rom_rejects_unsafe_folders(
     admin_user: User,
     rom_upload_fs: Path,
     folder: str,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _start_into_rom(
@@ -620,7 +622,7 @@ def test_start_into_rom_rejects_path_in_filename(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _start_into_rom(
@@ -646,7 +648,7 @@ def test_start_rejects_control_characters(
     admin_user: User,
     rom_upload_fs: Path,
     target: dict[str, str],
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = client.post(
@@ -673,7 +675,7 @@ def test_start_into_rom_rejects_names_the_scanner_ignores(
     admin_user: User,
     rom_upload_fs: Path,
     filename: str,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _start_into_rom(
@@ -690,7 +692,7 @@ def test_start_into_rom_rejects_platform_mismatch(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
     other = make_platform("other_slug", name="other")
 
@@ -712,7 +714,7 @@ def test_start_into_unknown_rom_returns_404(
     access_token: str,
     platform: Platform,
     rom_upload_fs: Path,
-):
+) -> None:
     response = client.post(
         "/api/roms/upload/start",
         headers={
@@ -734,7 +736,7 @@ def test_start_into_rom_rejects_existing_destination(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(
         platform, admin_user, rom_upload_fs, {"game.bin": b"game", "hack/x.ips": b"x"}
     )
@@ -752,7 +754,7 @@ def test_overwrite_replaces_an_existing_file(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(
         platform, admin_user, rom_upload_fs, {"game.bin": b"game", "hack/x.ips": b"old"}
     )
@@ -788,7 +790,7 @@ def test_complete_registers_nested_file(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(
         platform,
         admin_user,
@@ -826,7 +828,7 @@ def test_complete_top_level_file_updates_rom_hashes(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _upload_into_rom(
@@ -855,7 +857,7 @@ def test_complete_into_single_file_rom_promotes_it_to_a_folder(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _single_file_rom(platform, admin_user, rom_upload_fs)
     assert rom.has_simple_single_file
 
@@ -883,7 +885,7 @@ def test_complete_after_destination_appeared_returns_409(
     admin_user: User,
     rom_upload_fs: Path,
     tmp_path: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
     start = _start_into_rom(
         client, access_token, rom, filename="late.bin", folder=None, total_size=4
@@ -913,7 +915,7 @@ def test_start_into_single_file_rom_rejects_its_own_name(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _single_file_rom(platform, admin_user, rom_upload_fs)
 
     response = _start_into_rom(
@@ -933,7 +935,7 @@ def test_start_into_a_file_a_playlist_lists_returns_400(
     admin_user: User,
     rom_upload_fs: Path,
     tmp_path: Path,
-):
+) -> None:
     rom = _single_file_rom(platform, admin_user, rom_upload_fs)
     _write(rom_upload_fs, f"{rom.fs_path}/solo.m3u", b"solo.zip\n")
 
@@ -953,7 +955,7 @@ def test_complete_collision_does_not_promote_a_single_file_rom(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _single_file_rom(platform, admin_user, rom_upload_fs)
     start = _start_into_rom(
         client, access_token, rom, filename="notes.txt", folder=None, total_size=5
@@ -983,7 +985,7 @@ def test_start_takes_the_filename_from_the_body_over_the_header(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     """A browser cannot put a name outside Latin-1 in a header, so the body
     names the file and the header only has to be present."""
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
@@ -1024,7 +1026,7 @@ def test_start_refuses_a_file_the_folder_category_cannot_hold(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _start_into_rom(
@@ -1046,7 +1048,7 @@ def test_start_rejects_an_empty_body_filename(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = client.post(
@@ -1071,7 +1073,7 @@ def test_complete_into_the_walkthrough_folder_records_the_upload_source(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _upload_into_rom(
@@ -1098,7 +1100,7 @@ def test_complete_into_a_category_folder_registers_the_category(
     platform: Platform,
     admin_user: User,
     rom_upload_fs: Path,
-):
+) -> None:
     rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
 
     response = _upload_into_rom(
@@ -1115,7 +1117,7 @@ def test_complete_into_a_category_folder_registers_the_category(
     assert [f.file_name for f in shots] == ["shot.png"]
 
 
-def test_claim_destination_refuses_an_existing_file(tmp_path: Path):
+def test_claim_destination_refuses_an_existing_file(tmp_path: Path) -> None:
     target = tmp_path / "game.bin"
 
     rom_upload.claim_destination(target)

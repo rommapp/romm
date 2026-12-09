@@ -2,9 +2,12 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Sequence
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pytest_mock import MockerFixture, MockType
 from tests.auth_helpers import hide
 from tests.factories import make_esrb_rated_rom, make_save
 
@@ -25,7 +28,7 @@ from models.device import Device, SyncMode
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
-from models.sync_session import SyncSessionStatus
+from models.sync_session import SyncSession, SyncSessionStatus
 from models.user import User
 from tasks import sync_push_pull_task as push_pull
 from tasks.registry import SYNC_PUSH_PULL_SPEC
@@ -42,22 +45,22 @@ from tasks.tasks import PeriodicTask, TaskType
 
 class TestSyncPushPullTaskInit:
     @pytest.fixture
-    def task(self):
+    def task(self) -> SyncPushPullTask:
         return SyncPushPullTask()
 
-    def test_init(self, task: SyncPushPullTask):
+    def test_init(self, task: SyncPushPullTask) -> None:
         assert task.spec.title == "Push-Pull Sync"
         assert task.spec.description == "Sync saves with devices via SSH/SFTP"
         assert task.spec.task_type == TaskType.SYNC
 
-    def test_is_periodic_task(self, task: SyncPushPullTask):
+    def test_is_periodic_task(self, task: SyncPushPullTask) -> None:
         assert isinstance(task, PeriodicTask)
 
-    def test_module_singleton_exists(self):
+    def test_module_singleton_exists(self) -> None:
         assert sync_push_pull_task is not None
         assert isinstance(sync_push_pull_task, SyncPushPullTask)
 
-    def test_cron_string_set(self, task: SyncPushPullTask):
+    def test_cron_string_set(self, task: SyncPushPullTask) -> None:
         assert task.spec.cron_string is not None
 
 
@@ -66,7 +69,7 @@ class TestRunPushPullSync:
         "tasks.sync_push_pull_task.SYNC_PUSH_PULL_SPEC",
         replace(SYNC_PUSH_PULL_SPEC, enabled=False),
     )
-    async def test_run_disabled_returns_disabled(self):
+    async def test_run_disabled_returns_disabled(self) -> None:
         from tasks.sync_push_pull_task import run_push_pull_sync
 
         result = await run_push_pull_sync()
@@ -77,7 +80,7 @@ class TestRunPushPullSync:
         replace(SYNC_PUSH_PULL_SPEC, enabled=True),
     )
     @patch("tasks.sync_push_pull_task.db_device_handler")
-    async def test_run_no_devices(self, mock_device_handler):
+    async def test_run_no_devices(self, mock_device_handler: MagicMock) -> None:
         from tasks.sync_push_pull_task import run_push_pull_sync
 
         mock_device_handler.get_all_devices_by_sync_mode.return_value = []
@@ -90,7 +93,7 @@ class TestRunPushPullSync:
         replace(SYNC_PUSH_PULL_SPEC, enabled=True),
     )
     @patch("tasks.sync_push_pull_task.db_device_handler")
-    async def test_run_device_not_found(self, mock_device_handler):
+    async def test_run_device_not_found(self, mock_device_handler: MagicMock) -> None:
         from tasks.sync_push_pull_task import run_push_pull_sync
 
         mock_device_handler.get_device_by_id.return_value = None
@@ -103,7 +106,7 @@ class TestRunPushPullSync:
         "tasks.sync_push_pull_task.SYNC_PUSH_PULL_SPEC",
         replace(SYNC_PUSH_PULL_SPEC, enabled=False),
     )
-    async def test_run_force_override(self):
+    async def test_run_force_override(self) -> None:
         from tasks.sync_push_pull_task import run_push_pull_sync
 
         with patch("tasks.sync_push_pull_task.db_device_handler") as mock_handler:
@@ -137,7 +140,7 @@ class TestNullSlotLeakInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         archival_save: Save,
-    ):
+    ) -> None:
         """Only an archival (null-slot) save exists with the colliding name.
         A remote file with that filename must NOT be paired with the archival
         row. The function should treat this as 'no matching server save' and
@@ -183,7 +186,7 @@ class TestNullSlotLeakInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         save: Save,
-    ):
+    ) -> None:
         """When both an archival and a slotted save share the filename, the
         function must pick the slotted save, not the archival row that appears
         first in the unfiltered query result.
@@ -247,7 +250,7 @@ class TestNullSlotLeakInProcessRemoteSave:
 
     async def test_a_version_removed_since_the_device_wrote_it_is_replaced(
         self, device: Device, admin_user: User, platform: Platform, save: Save
-    ):
+    ) -> None:
         """Newer than the server's save by its timestamp, yet lost since it was written."""
         assert save.slot
         db_save_handler.update_save(
@@ -288,7 +291,7 @@ class TestNullSlotLeakInProcessRemoteSave:
 class TestProcessRemoteSaveConflict:
     async def test_conflict_names_the_matched_rom(
         self, admin_user: User, rom: Rom, platform: Platform, save: Save
-    ):
+    ) -> None:
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-conflict",
@@ -362,7 +365,7 @@ class TestNullSlotLeakInPushMissingSaves:
         platform: Platform,
         save: Save,
         archival_save: Save,
-    ):
+    ) -> None:
         """Only the slotted save should be uploaded. The null-slot archival
         save must never be pushed to a device under push-pull sync.
         """
@@ -415,7 +418,7 @@ class TestBaselineInProcessRemoteSave:
         )
 
     @pytest.fixture
-    def local_save_file(self, tmp_path) -> str:
+    def local_save_file(self, tmp_path: Path) -> str:
         path = tmp_path / "pp_baseline.sav"
         path.write_bytes(b"remote save bytes")
         return str(path)
@@ -459,7 +462,7 @@ class TestBaselineInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         local_save_file: str,
-    ):
+    ) -> None:
         save = self._save(admin_user, rom, platform, "server_old")
         db_device_save_sync_handler.upsert_sync(
             device.id,
@@ -500,7 +503,7 @@ class TestBaselineInProcessRemoteSave:
         local_save_file: str,
         server_hash: str,
         recorded: str | None,
-    ):
+    ) -> None:
         """A timestamp-only no-op must not record two different saves as in sync."""
         save = self._save(admin_user, rom, platform, server_hash)
 
@@ -530,7 +533,7 @@ class TestBaselineInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         local_save_file: str,
-    ):
+    ) -> None:
         save = self._save(admin_user, rom, platform, "server_old")
 
         with (
@@ -562,7 +565,7 @@ class TestBaselineInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         local_save_file: str,
-    ):
+    ) -> None:
         self._save(admin_user, rom, platform, "server_old")
 
         with (
@@ -601,7 +604,7 @@ class TestBaselineInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         local_save_file: str,
-    ):
+    ) -> None:
         save = self._save(admin_user, rom, platform, "server_new")
 
         with (
@@ -631,7 +634,7 @@ class TestBaselineInProcessRemoteSave:
         rom: Rom,
         platform: Platform,
         local_save_file: str,
-    ):
+    ) -> None:
         save = self._save(admin_user, rom, platform, "server_hash")
         db_device_save_sync_handler.upsert_sync(
             device.id,
@@ -667,7 +670,7 @@ class TestBaselineInProcessRemoteSave:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         save = self._save(admin_user, rom, platform, "server_hash")
 
         with (
@@ -699,7 +702,7 @@ class TestBaselineInProcessRemoteSave:
         admin_user: User,
         rom: Rom,
         platform: Platform,
-    ):
+    ) -> None:
         self._save(admin_user, rom, platform, "server_hash")
         ssh = self._ssh("/tmp/unused.sav", "unused")
         ssh.upload_save = AsyncMock(side_effect=OSError("device full"))
@@ -755,7 +758,7 @@ class TestSyncDevice:
         return MagicMock()
 
     @pytest.fixture
-    def ssh(self, mocker, conn: MagicMock) -> MagicMock:
+    def ssh(self, mocker: MockerFixture, conn: MagicMock) -> MagicMock:
         handler = MagicMock()
         handler.connect = AsyncMock(return_value=conn)
         handler.list_remote_saves = AsyncMock(return_value=[])
@@ -763,33 +766,39 @@ class TestSyncDevice:
         return handler
 
     @pytest.fixture
-    def emitted(self, mocker) -> dict[str, AsyncMock]:
+    def emitted(self, mocker: MockerFixture) -> dict[str, AsyncMock]:
         return {
             name: mocker.patch.object(sync_sockets, f"emit_sync_{name}", AsyncMock())
             for name in ("started", "progress", "completed", "error")
         }
 
     @pytest.fixture
-    def process(self, mocker):
+    def process(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(
             push_pull, "_process_remote_save", AsyncMock(return_value="pulled")
         )
 
     @pytest.fixture
-    def push_missing(self, mocker):
+    def push_missing(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(
             push_pull, "_push_missing_saves", AsyncMock(return_value=(0, 0))
         )
 
     @staticmethod
-    def _sessions(device: Device):
+    def _sessions(device: Device) -> Sequence[SyncSession]:
         return db_sync_session_handler.get_sessions(
             user_id=device.user_id, device_id=device.id
         )
 
     async def test_syncs_each_remote_save_and_pushes_the_missing_ones(
-        self, device, ssh, conn, emitted, process, push_missing
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        conn: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+        push_missing: MockType,
+    ) -> None:
         ssh.list_remote_saves.return_value = [_remote("a.srm"), _remote("b.srm")]
         process.side_effect = ["pulled", "pushed"]
         push_missing.return_value = (1, 0)
@@ -815,8 +824,14 @@ class TestSyncDevice:
         assert refreshed and refreshed.last_seen is not None
 
     async def test_a_failing_save_is_counted_and_the_rest_still_sync(
-        self, device, ssh, conn, emitted, process, push_missing
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        conn: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+        push_missing: MockType,
+    ) -> None:
         ssh.list_remote_saves.return_value = [_remote("bad.srm"), _remote("ok.srm")]
         process.side_effect = [OSError("disk full"), "pushed"]
 
@@ -829,8 +844,13 @@ class TestSyncDevice:
         assert session.operations_failed == 1
 
     async def test_a_failed_push_of_a_missing_save_is_counted(
-        self, device, ssh, emitted, process, push_missing
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+        push_missing: MockType,
+    ) -> None:
         ssh.list_remote_saves.return_value = [_remote("a.srm")]
         push_missing.return_value = (1, 2)
 
@@ -842,8 +862,12 @@ class TestSyncDevice:
         assert (session.operations_completed, session.operations_failed) == (2, 2)
 
     async def test_a_connection_failure_fails_the_session(
-        self, device, ssh, emitted, process
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+    ) -> None:
         ssh.connect.side_effect = OSError("host unreachable")
 
         result = await _sync_device(device)
@@ -860,8 +884,12 @@ class TestSyncDevice:
         process.assert_not_awaited()
 
     async def test_a_listing_failure_fails_the_session_and_closes_the_connection(
-        self, device, ssh, conn, emitted
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        conn: MagicMock,
+        emitted: dict[str, AsyncMock],
+    ) -> None:
         ssh.list_remote_saves.side_effect = OSError("sftp subsystem missing")
 
         result = await _sync_device(device)
@@ -874,8 +902,12 @@ class TestSyncDevice:
         conn.close.assert_called_once()
 
     async def test_without_save_directories_there_is_nothing_to_do(
-        self, device, ssh, conn, emitted
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        conn: MagicMock,
+        emitted: dict[str, AsyncMock],
+    ) -> None:
         db_device_handler.update_device(
             device_id=device.id,
             user_id=device.user_id,
@@ -892,7 +924,9 @@ class TestSyncDevice:
         assert session.status == SyncSessionStatus.COMPLETED
         conn.close.assert_called_once()
 
-    async def test_without_a_host_nothing_is_attempted(self, device, ssh, emitted):
+    async def test_without_a_host_nothing_is_attempted(
+        self, device: Device, ssh: MagicMock, emitted: dict[str, AsyncMock]
+    ) -> None:
         db_device_handler.update_device(
             device_id=device.id, user_id=device.user_id, data={"sync_config": {}}
         )
@@ -905,7 +939,9 @@ class TestSyncDevice:
         ssh.connect.assert_not_awaited()
         assert self._sessions(device) == []
 
-    async def test_a_disabled_owner_syncs_nothing(self, device, ssh, emitted):
+    async def test_a_disabled_owner_syncs_nothing(
+        self, device: Device, ssh: MagicMock, emitted: dict[str, AsyncMock]
+    ) -> None:
         db_user_handler.update_user(device.user_id, {"enabled": False})
 
         result = await _sync_device(device)
@@ -918,8 +954,13 @@ class TestSyncDevice:
         ssh.connect.assert_not_awaited()
 
     async def test_reuses_the_session_the_trigger_created(
-        self, device, ssh, emitted, process, push_missing
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+        push_missing: MockType,
+    ) -> None:
         queued = db_sync_session_handler.create_session(
             device_id=device.id, user_id=device.user_id
         )
@@ -931,8 +972,13 @@ class TestSyncDevice:
         assert session.status == SyncSessionStatus.COMPLETED
 
     async def test_an_unknown_session_gets_a_new_one(
-        self, device, ssh, emitted, process, push_missing
-    ):
+        self,
+        device: Device,
+        ssh: MagicMock,
+        emitted: dict[str, AsyncMock],
+        process: MockType,
+        push_missing: MockType,
+    ) -> None:
         await _sync_device(device, session_id=999_999)
 
         [session] = self._sessions(device)
@@ -942,7 +988,7 @@ class TestSyncDevice:
 
 class TestRunPushPullSyncDevices:
     @pytest.fixture
-    def sync_device(self, mocker):
+    def sync_device(self, mocker: MockerFixture) -> MockType:
         return mocker.patch.object(
             push_pull, "_sync_device", AsyncMock(return_value={"status": "completed"})
         )
@@ -959,7 +1005,7 @@ class TestRunPushPullSyncDevices:
 
     async def test_syncs_only_enabled_push_pull_devices(
         self, admin_user: User, sync_device: AsyncMock
-    ):
+    ) -> None:
         self._device(admin_user, "on", enabled=True)
         self._device(admin_user, "off", enabled=False)
 
@@ -970,7 +1016,7 @@ class TestRunPushPullSyncDevices:
 
     async def test_a_named_device_passes_its_session_along(
         self, admin_user: User, sync_device: AsyncMock
-    ):
+    ) -> None:
         self._device(admin_user, "deck", enabled=True)
 
         await run_push_pull_sync(device_id="deck", session_id=7, force=True)
@@ -998,7 +1044,7 @@ class TestRomsHiddenFromTheOwner:
         )
 
     @pytest.fixture
-    def ssh(self, mocker) -> MagicMock:
+    def ssh(self, mocker: MockerFixture) -> MagicMock:
         handler = MagicMock()
         handler.download_save = AsyncMock(return_value=("/tmp/unused", "remote"))
         handler.upload_save = AsyncMock()
@@ -1007,8 +1053,13 @@ class TestRomsHiddenFromTheOwner:
         return handler
 
     async def test_a_hidden_roms_save_is_not_pulled(
-        self, device: Device, viewer_user: User, rom: Rom, platform: Platform, ssh
-    ):
+        self,
+        device: Device,
+        viewer_user: User,
+        rom: Rom,
+        platform: Platform,
+        ssh: MagicMock,
+    ) -> None:
         save = make_save(rom, viewer_user, "hidden.sav", slot="autosave")
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
         remote_save = RemoteSaveInfo(
@@ -1031,8 +1082,13 @@ class TestRomsHiddenFromTheOwner:
         ssh.download_save.assert_not_awaited()
 
     async def test_a_hidden_roms_save_is_not_pushed(
-        self, device: Device, viewer_user: User, rom: Rom, platform: Platform, ssh
-    ):
+        self,
+        device: Device,
+        viewer_user: User,
+        rom: Rom,
+        platform: Platform,
+        ssh: MagicMock,
+    ) -> None:
         make_save(rom, viewer_user, "hidden.sav", slot="autosave")
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
 
@@ -1048,8 +1104,8 @@ class TestRomsHiddenFromTheOwner:
         ssh.upload_save.assert_not_awaited()
 
     async def test_a_rom_above_the_owners_age_limit_is_not_pushed(
-        self, device: Device, viewer_user: User, platform: Platform, ssh
-    ):
+        self, device: Device, viewer_user: User, platform: Platform, ssh: MagicMock
+    ) -> None:
         mature = make_esrb_rated_rom(platform, "Mature", "M")
         make_save(mature, viewer_user, "mature.sav", slot="autosave")
         db_user_handler.update_user(viewer_user.id, {"age_limit": 12})

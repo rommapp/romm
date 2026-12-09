@@ -13,7 +13,7 @@ from handler.database import db_stats_handler
 
 
 class TestRegionBreakdown:
-    def test_counts_regions_per_platform(self):
+    def test_counts_regions_per_platform(self) -> None:
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         make_rom(platform_a, "a1", regions=["USA", "Japan"])
@@ -28,7 +28,7 @@ class TestRegionBreakdown:
         ]
         assert breakdown[platform_b.id] == [{"region": "Europe", "count": 1}]
 
-    def test_empty_regions_are_omitted(self):
+    def test_empty_regions_are_omitted(self) -> None:
         platform = make_platform("platform_empty")
         make_rom(platform, "no_region", regions=[])
 
@@ -36,7 +36,7 @@ class TestRegionBreakdown:
 
         assert platform.id not in breakdown
 
-    def test_hidden_platforms_are_excluded(self):
+    def test_hidden_platforms_are_excluded(self) -> None:
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         make_rom(platform_a, "a1", regions=["USA"])
@@ -49,7 +49,7 @@ class TestRegionBreakdown:
         assert platform_a.id in breakdown
         assert platform_b.id not in breakdown
 
-    def test_hidden_roms_are_excluded(self):
+    def test_hidden_roms_are_excluded(self) -> None:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", regions=["USA"])
         hidden = make_rom(platform, "a2", regions=["USA"])
@@ -60,7 +60,7 @@ class TestRegionBreakdown:
 
         assert breakdown[platform.id] == [{"region": "USA", "count": 1}]
 
-    def test_roms_above_the_age_limit_are_excluded(self):
+    def test_roms_above_the_age_limit_are_excluded(self) -> None:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", regions=["USA"])
         make_rom(
@@ -78,7 +78,7 @@ class TestRegionBreakdown:
 
 
 class TestMetadataCoverage:
-    def test_counts_matched_sources_per_platform(self):
+    def test_counts_matched_sources_per_platform(self) -> None:
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         make_rom(platform_a, "a1", igdb_id=1, ss_id=2)
@@ -91,7 +91,7 @@ class TestMetadataCoverage:
         assert {"source": "ss", "matched": 1} in coverage[platform_a.id]
         assert coverage[platform_b.id] == [{"source": "moby", "matched": 1}]
 
-    def test_string_id_sources_are_counted(self):
+    def test_string_id_sources_are_counted(self) -> None:
         """flashpoint/gamelist/libretro ids are strings, not integers."""
         platform = make_platform("platform_a")
         make_rom(platform, "a1", flashpoint_id="abc", libretro_id="snes")
@@ -101,7 +101,7 @@ class TestMetadataCoverage:
         assert {"source": "flashpoint", "matched": 1} in coverage[platform.id]
         assert {"source": "libretro", "matched": 1} in coverage[platform.id]
 
-    def test_blank_ids_are_not_counted(self):
+    def test_blank_ids_are_not_counted(self) -> None:
         """0 and "" read as no match, as they do for `Rom.is_identified`."""
         platform = make_platform("platform_a")
         make_rom(platform, "a1", igdb_id=0, libretro_id="")
@@ -111,7 +111,7 @@ class TestMetadataCoverage:
 
         assert coverage[platform.id] == [{"source": "ss", "matched": 1}]
 
-    def test_unmatched_sources_are_omitted(self):
+    def test_unmatched_sources_are_omitted(self) -> None:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", igdb_id=1)
 
@@ -120,7 +120,7 @@ class TestMetadataCoverage:
         sources = {item["source"] for item in coverage[platform.id]}
         assert sources == {"igdb"}
 
-    def test_hidden_platforms_are_excluded(self):
+    def test_hidden_platforms_are_excluded(self) -> None:
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         make_rom(platform_a, "a1", igdb_id=1)
@@ -133,7 +133,7 @@ class TestMetadataCoverage:
         assert platform_a.id in coverage
         assert platform_b.id not in coverage
 
-    def test_hidden_roms_are_excluded(self):
+    def test_hidden_roms_are_excluded(self) -> None:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", igdb_id=1)
         hidden = make_rom(platform, "a2", igdb_id=2)

@@ -8,6 +8,8 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from pytest_mock import MockerFixture
+from redis.client import Pipeline
 from tests.factories import make_device_token
 
 from handler.auth.constants import Scope
@@ -74,7 +76,7 @@ def _poll_token(client: TestClient, device_code: str) -> Response:
 
 
 class TestAuthorize:
-    def test_valid_request_returns_all_fields(self, client):
+    def test_valid_request_returns_all_fields(self, client: TestClient) -> None:
         body = _authorize(client)
 
         assert len(body["device_code"]) == df.DEVICE_CODE_BYTES * 2
@@ -84,7 +86,7 @@ class TestAuthorize:
         assert body["expires_in"] == df.PENDING_TTL_SECONDS
         assert body["interval"] == df.POLL_DEFAULT_INTERVAL_SECONDS
 
-    def test_stores_both_redis_keys(self, client):
+    def test_stores_both_redis_keys(self, client: TestClient) -> None:
         body = _authorize(client)
 
         dc_raw = sync_cache.get(f"device_auth:dc:{body['device_code']}")
@@ -100,7 +102,7 @@ class TestAuthorize:
             AUTHORIZE_PAYLOAD["requested_scopes"]
         )
 
-    def test_rate_limit_returns_429(self, client):
+    def test_rate_limit_returns_429(self, client: TestClient) -> None:
         # 10 allowed, 11th blocked. Using a fresh client_device_identifier each
         # loop isn't necessary, the rate key is IP-scoped.
         for _ in range(df.AUTHORIZE_RATE_LIMIT):
@@ -110,12 +112,12 @@ class TestAuthorize:
         resp = client.post("/api/auth/device/init", json=AUTHORIZE_PAYLOAD)
         assert resp.status_code == status.HTTP_429_TOO_MANY_REQUESTS
 
-    def test_empty_scopes_rejected(self, client):
+    def test_empty_scopes_rejected(self, client: TestClient) -> None:
         payload = {**AUTHORIZE_PAYLOAD, "requested_scopes": []}
         resp = client.post("/api/auth/device/init", json=payload)
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_unknown_scope_rejected(self, client):
+    def test_unknown_scope_rejected(self, client: TestClient) -> None:
         payload = {
             **AUTHORIZE_PAYLOAD,
             "requested_scopes": ["roms.read", "not.a.real.scope"],
@@ -124,13 +126,15 @@ class TestAuthorize:
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     @pytest.mark.parametrize("scope", ["users.read", "users.write"])
-    def test_user_management_scope_rejected(self, client, scope: str):
+    def test_user_management_scope_rejected(
+        self, client: TestClient, scope: str
+    ) -> None:
         payload = {**AUTHORIZE_PAYLOAD, "requested_scopes": ["roms.read", scope]}
         resp = client.post("/api/auth/device/init", json=payload)
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert scope in resp.text
 
-    def test_oversized_scope_list_rejected(self, client):
+    def test_oversized_scope_list_rejected(self, client: TestClient) -> None:
         payload = {
             **AUTHORIZE_PAYLOAD,
             "requested_scopes": ["roms.read"] * (len(Scope) + 1),
@@ -138,7 +142,7 @@ class TestAuthorize:
         resp = client.post("/api/auth/device/init", json=payload)
         assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    def test_missing_required_fields_rejected(self, client):
+    def test_missing_required_fields_rejected(self, client: TestClient) -> None:
         resp = client.post(
             "/api/auth/device/init",
             json={"client_device_identifier": "x"},
@@ -147,7 +151,7 @@ class TestAuthorize:
 
 
 class TestPending:
-    def test_auth_required(self, client):
+    def test_auth_required(self, client: TestClient) -> None:
         body = _authorize(client)
         resp = client.get(f"/api/auth/device/pending/{body['user_code']}")
         assert resp.status_code in (
@@ -155,7 +159,9 @@ class TestPending:
             status.HTTP_403_FORBIDDEN,
         )
 
-    def test_unknown_user_code_returns_404(self, client, access_token: str):
+    def test_unknown_user_code_returns_404(
+        self, client: TestClient, access_token: str
+    ) -> None:
         resp = client.get(
             "/api/auth/device/pending/NOPECODE",
             headers={"Authorization": f"Bearer {access_token}"},
@@ -163,8 +169,8 @@ class TestPending:
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
     def test_returns_intersected_allowed_scopes(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = _authorize(client)
 
         resp = client.get(
@@ -182,8 +188,8 @@ class TestPending:
         assert sorted(data["requested_scopes"]) == sorted(requested)
 
     def test_user_without_a_scope_gets_it_stripped_from_allowed(
-        self, client, editor_access_token: str, editor_user: User
-    ):
+        self, client: TestClient, editor_access_token: str, editor_user: User
+    ) -> None:
         # Request a scope the editor doesn't have
         body = _authorize(
             client,
@@ -202,7 +208,9 @@ class TestPending:
         assert "tasks.run" not in data["allowed_scopes"]
         assert "roms.read" in data["allowed_scopes"]
 
-    def test_already_approved_returns_410(self, client, access_token: str):
+    def test_already_approved_returns_410(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -222,7 +230,9 @@ class TestPending:
         )
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_expired_pending_returns_404(self, client, access_token: str):
+    def test_expired_pending_returns_404(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         # Simulate TTL expiry by deleting both Redis entries
         sync_cache.delete(f"device_auth:dc:{body['device_code']}")
@@ -234,7 +244,9 @@ class TestPending:
         )
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_user_code_normalization(self, client, access_token: str):
+    def test_user_code_normalization(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         # Inject a hyphen mid-code and lowercase; server must normalize
         raw = body["user_code"]
@@ -249,8 +261,8 @@ class TestPending:
 
 class TestApprove:
     def test_creates_device_and_bound_token(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = _authorize(client)
 
         approve = _approve(
@@ -281,8 +293,8 @@ class TestApprove:
         assert set(bound[0].scopes.split()) == {"roms.read", "roms.user.write"}
 
     def test_redis_flipped_to_approved_with_token_payload(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -302,8 +314,8 @@ class TestApprove:
         assert sync_cache.get(f"device_auth:uc:{body['user_code']}") is None
 
     def test_scope_clamping_rejects_scopes_above_allowed(
-        self, client, editor_access_token: str
-    ):
+        self, client: TestClient, editor_access_token: str
+    ) -> None:
         body = _authorize(
             client,
             payload={
@@ -321,8 +333,8 @@ class TestApprove:
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_scope_clamping_uses_the_callers_token_scopes(
-        self, client, admin_user: User
-    ):
+        self, client: TestClient, admin_user: User
+    ) -> None:
         _, narrow = make_device_token(admin_user, None, scopes="me.read me.write")
         body = _authorize(client)
 
@@ -338,8 +350,8 @@ class TestApprove:
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_scope_clamping_rejects_scopes_above_requested(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         # Requested only roms.read; approving additional scopes is invalid
         body = _authorize(
             client,
@@ -353,7 +365,9 @@ class TestApprove:
         )
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_empty_approved_scopes_rejected(self, client, access_token: str):
+    def test_empty_approved_scopes_rejected(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         resp = client.post(
             "/api/auth/device/approve",
@@ -364,7 +378,7 @@ class TestApprove:
 
     def test_reapprove_response_reflects_new_device_name(
         self, client: TestClient, access_token: str, admin_user: User
-    ):
+    ) -> None:
         # First approval names the device "Original"
         body1 = _authorize(client)
         r1 = _approve(
@@ -397,8 +411,8 @@ class TestApprove:
         assert device.name == "Renamed"
 
     def test_device_dedupe_on_same_client_identifier(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body1 = _authorize(client)
         approve1 = _approve(client, access_token, body1["user_code"], ["roms.read"])
         device_id_1 = approve1.json()["device_id"]
@@ -421,8 +435,8 @@ class TestApprove:
         assert len(bound) == 2
 
     def test_user_edited_device_name_persists(
-        self, client, access_token: str, admin_user: User
-    ):
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -440,7 +454,9 @@ class TestApprove:
         assert device is not None
         assert device.name == "Pete's Handheld"
 
-    def test_expiry_respected(self, client, access_token: str, admin_user: User):
+    def test_expiry_respected(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -454,7 +470,9 @@ class TestApprove:
         tokens = db_client_token_handler.get_tokens_by_user(admin_user.id)
         assert any(t.expires_at is not None for t in tokens)
 
-    def test_never_expires(self, client, access_token: str, admin_user: User):
+    def test_never_expires(
+        self, client: TestClient, access_token: str, admin_user: User
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -468,7 +486,9 @@ class TestApprove:
         tokens = db_client_token_handler.get_tokens_by_user(admin_user.id)
         assert any(t.expires_at is None and t.device_id for t in tokens)
 
-    def test_already_approved_returns_410_or_404(self, client, access_token: str):
+    def test_already_approved_returns_410_or_404(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         _approve(client, access_token, body["user_code"], ["roms.read"])
         # Second approve on same code: user_code pointer is cleaned up on
@@ -476,15 +496,17 @@ class TestApprove:
         resp = _approve(client, access_token, body["user_code"], ["roms.read"])
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_unknown_user_code_returns_404(self, client, access_token: str):
+    def test_unknown_user_code_returns_404(
+        self, client: TestClient, access_token: str
+    ) -> None:
         resp = _approve(client, access_token, "BOGUS123", ["roms.read"])
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
 class TestDeny:
     def test_deny_marks_state_and_token_poll_reports_access_denied(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
 
         deny = client.post(
@@ -498,7 +520,9 @@ class TestDeny:
         assert poll.status_code == status.HTTP_400_BAD_REQUEST
         assert poll.json()["detail"] == "access_denied"
 
-    def test_denied_returns_410_on_pending(self, client, access_token: str):
+    def test_denied_returns_410_on_pending(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         # Manually flip state to denied while keeping the user_code pointer
         # alive (simulating an internal inconsistency we should still defend)
@@ -510,7 +534,9 @@ class TestDeny:
         )
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_unknown_user_code_returns_404(self, client, access_token: str):
+    def test_unknown_user_code_returns_404(
+        self, client: TestClient, access_token: str
+    ) -> None:
         resp = client.post(
             "/api/auth/device/deny",
             json={"user_code": "BOGUS123"},
@@ -533,7 +559,9 @@ class TestDeviceBoundCaller:
         _, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
         return raw
 
-    def test_cannot_view_a_pending_request(self, client, bound_token: str):
+    def test_cannot_view_a_pending_request(
+        self, client: TestClient, bound_token: str
+    ) -> None:
         body = _authorize(client)
 
         resp = client.get(
@@ -543,7 +571,9 @@ class TestDeviceBoundCaller:
 
         assert resp.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_cannot_approve(self, client, admin_user: User, bound_token: str):
+    def test_cannot_approve(
+        self, client: TestClient, admin_user: User, bound_token: str
+    ) -> None:
         body = _authorize(client)
 
         resp = _approve(client, bound_token, body["user_code"], ["roms.read"])
@@ -560,7 +590,7 @@ class TestDeviceBoundCaller:
             is None
         )
 
-    def test_cannot_deny(self, client, bound_token: str):
+    def test_cannot_deny(self, client: TestClient, bound_token: str) -> None:
         body = _authorize(client)
 
         resp = client.post(
@@ -574,7 +604,9 @@ class TestDeviceBoundCaller:
         assert pending is not None
         assert pending["status"] == df.FlowStatus.PENDING
 
-    def test_unbound_token_runs_the_flow(self, client, unbound_token: str):
+    def test_unbound_token_runs_the_flow(
+        self, client: TestClient, unbound_token: str
+    ) -> None:
         headers = {"Authorization": f"Bearer {unbound_token}"}
         first = _authorize(client)
         second = _authorize(
@@ -597,13 +629,15 @@ class TestDeviceBoundCaller:
 
 
 class TestToken:
-    def test_pending_returns_authorization_pending(self, client):
+    def test_pending_returns_authorization_pending(self, client: TestClient) -> None:
         body = _authorize(client)
         resp = _poll_token(client, body["device_code"])
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
         assert resp.json()["detail"] == "authorization_pending"
 
-    def test_approved_returns_credentials(self, client, access_token: str):
+    def test_approved_returns_credentials(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         approve = _approve(
             client,
@@ -623,7 +657,9 @@ class TestToken:
         assert token.device_id == data["device_id"]
         assert set(data["scopes"]) == {"roms.read", "roms.user.write"}
 
-    def test_issued_token_revokes_itself_by_id(self, client, access_token: str):
+    def test_issued_token_revokes_itself_by_id(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         _approve(client, access_token, body["user_code"], approved_scopes=["roms.read"])
         creds = _poll_token(client, body["device_code"]).json()
@@ -636,8 +672,8 @@ class TestToken:
         assert db_client_token_handler.get_token(token_id=creds["id"]) is None
 
     def test_one_shot_second_poll_returns_expired_token(
-        self, client, access_token: str
-    ):
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         _approve(client, access_token, body["user_code"], ["roms.read"])
 
@@ -648,7 +684,9 @@ class TestToken:
         assert second.status_code == status.HTTP_400_BAD_REQUEST
         assert second.json()["detail"] == "expired_token"
 
-    def test_denied_returns_access_denied(self, client, access_token: str):
+    def test_denied_returns_access_denied(
+        self, client: TestClient, access_token: str
+    ) -> None:
         body = _authorize(client)
         client.post(
             "/api/auth/device/deny",
@@ -660,12 +698,14 @@ class TestToken:
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
         assert resp.json()["detail"] == "access_denied"
 
-    def test_unknown_device_code_returns_expired_token(self, client):
+    def test_unknown_device_code_returns_expired_token(
+        self, client: TestClient
+    ) -> None:
         resp = _poll_token(client, "a" * 64)
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
         assert resp.json()["detail"] == "expired_token"
 
-    def test_slow_down_on_fast_consecutive_polls(self, client):
+    def test_slow_down_on_fast_consecutive_polls(self, client: TestClient) -> None:
         body = _authorize(client)
 
         # First poll: no prior record, always passes (authorization_pending)
@@ -679,7 +719,7 @@ class TestToken:
         assert second.json()["detail"] == "slow_down"
         assert sync_cache.ttl(df._KEY_POLL_LAST.format(body["device_code"])) > 0
 
-    def test_per_ip_rate_limit(self, client):
+    def test_per_ip_rate_limit(self, client: TestClient) -> None:
         # Per-IP cap is 60/60s on /token. Use a single device_code with fast
         # polls. Once the per-IP counter trips, 429 (not slow_down).
         body = _authorize(client)
@@ -693,7 +733,7 @@ class TestToken:
 
 
 class TestVerificationPaths:
-    def test_verification_path_is_relative(self, client):
+    def test_verification_path_is_relative(self, client: TestClient) -> None:
         # The path is a fixed server constant (/pair/device); client metadata
         # like the device name is never interpolated into it.
         body = _authorize(
@@ -706,11 +746,11 @@ class TestVerificationPaths:
 
 
 class TestHelperFunctions:
-    def test_normalize_user_code_strips_hyphens_and_uppercases(self):
+    def test_normalize_user_code_strips_hyphens_and_uppercases(self) -> None:
         assert df.normalize_user_code("ab-cd-12") == "ABCD12"
         assert df.normalize_user_code("a b c") == "ABC"
 
-    def test_generate_codes_have_expected_shape(self):
+    def test_generate_codes_have_expected_shape(self) -> None:
         dc = df.generate_device_code()
         uc = df.generate_user_code()
         assert len(dc) == df.DEVICE_CODE_BYTES * 2
@@ -741,7 +781,7 @@ class TestBoundTokenInference:
 
     def test_play_session_inferred_from_bound_token(
         self, client: TestClient, access_token: str
-    ):
+    ) -> None:
         creds = self._run_flow(
             client, access_token, ["roms.user.write", "roms.user.read"]
         )
@@ -768,7 +808,7 @@ class TestBoundTokenInference:
         client: TestClient,
         access_token: str,
         admin_user: User,
-    ):
+    ) -> None:
         from models.device import Device
 
         creds = self._run_flow(
@@ -796,7 +836,7 @@ class TestBoundTokenInference:
         self,
         client: TestClient,
         admin_user: User,
-    ):
+    ) -> None:
         # Simulate the legacy manual token path
         _, raw = make_device_token(
             admin_user, None, scopes="roms.user.write roms.user.read"
@@ -816,7 +856,7 @@ class TestEndToEndHappyPath:
 
     def test_grout_pairs_ingests_play_session(
         self, client: TestClient, access_token: str, admin_user: User
-    ):
+    ) -> None:
         # --- 1. Device initiates ---
         start_resp = client.post(
             "/api/auth/device/init",
@@ -939,7 +979,7 @@ class TestWhoAmIForBoundToken:
 
     def test_bound_token_me_returns_current_device_id(
         self, client: TestClient, access_token: str
-    ):
+    ) -> None:
         init = _authorize(
             client,
             payload={**AUTHORIZE_PAYLOAD, "requested_scopes": ["me.read"]},
@@ -959,7 +999,7 @@ class TestWhoAmIForBoundToken:
         self,
         client: TestClient,
         admin_user: User,
-    ):
+    ) -> None:
         _, raw = make_device_token(admin_user, None, scopes="me.read")
 
         resp = client.get("/api/users/me", headers={"Authorization": f"Bearer {raw}"})
@@ -970,7 +1010,7 @@ class TestWhoAmIForBoundToken:
 class TestSyncNegotiateBoundTokenInference:
     def test_negotiate_without_device_id_uses_bound_device(
         self, client: TestClient, access_token: str
-    ):
+    ) -> None:
         init = _authorize(
             client,
             payload={
@@ -998,7 +1038,7 @@ class TestSyncNegotiateBoundTokenInference:
 
     def test_negotiate_without_bound_or_payload_device_id_is_400(
         self, client: TestClient, admin_user: User
-    ):
+    ) -> None:
         _, raw = make_device_token(admin_user, None, scopes="assets.read devices.read")
 
         resp = client.post(
@@ -1009,15 +1049,17 @@ class TestSyncNegotiateBoundTokenInference:
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_store_pending_writes_neither_key_when_one_write_fails(mocker):
+def test_store_pending_writes_neither_key_when_one_write_fails(
+    mocker: MockerFixture,
+) -> None:
     # A device code without its user code is a flow nobody can approve.
     real_pipeline = sync_cache.pipeline
 
-    def failing_pipeline(*args, **kwargs):
+    def failing_pipeline(*args: Any, **kwargs: Any) -> Pipeline:
         pipe = real_pipeline(*args, **kwargs)
         queue_set = pipe.set
 
-        def set_(name, *args, **kwargs):
+        def set_(name, *args: Any, **kwargs: Any) -> bool | str | bytes | None:
             if name.startswith("device_auth:uc:"):
                 raise ConnectionError("valkey went away")
             return queue_set(name, *args, **kwargs)
@@ -1034,15 +1076,17 @@ def test_store_pending_writes_neither_key_when_one_write_fails(mocker):
     assert sync_cache.get("device_auth:uc:UCATOMIC") is None
 
 
-def test_store_pending_sends_both_keys_in_one_transaction(mocker):
+def test_store_pending_sends_both_keys_in_one_transaction(
+    mocker: MockerFixture,
+) -> None:
     real_pipeline = sync_cache.pipeline
     sent: list[tuple[bool, list[tuple[str, str]]]] = []
 
-    def spying_pipeline(*args, **kwargs):
+    def spying_pipeline(*args: Any, **kwargs: Any) -> Pipeline:
         pipe = real_pipeline(*args, **kwargs)
         real_execute = pipe.execute
 
-        def execute(*args, **kwargs):
+        def execute(*args: Any, **kwargs: Any) -> list[Any]:
             commands = [(cmd[0], cmd[1]) for cmd, _ in pipe.command_stack]
             # The instance flag, which the stubs mistake for the transaction() method.
             sent.append((vars(pipe)["transaction"], commands))
