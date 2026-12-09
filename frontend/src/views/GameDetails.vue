@@ -390,6 +390,16 @@ const activeTab = computed({
     tab.value = value;
   },
 });
+
+// Steam unlocks arrive from a background job after the sync returns, so the
+// user loaded at startup can be missing them.
+watch(
+  activeTab,
+  (value) => {
+    if (value === "achievements") void authStore.fetchCurrentUser();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

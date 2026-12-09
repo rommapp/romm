@@ -49,6 +49,10 @@ vi.mock("@/composables/useRouteRom", async () => {
 vi.mock("@/services/api/rom", () => ({
   default: { getSimilarRoms: vi.fn(() => new Promise(() => {})) },
 }));
+const { fetchCurrentUser } = vi.hoisted(() => ({
+  fetchCurrentUser: vi.fn(() => new Promise(() => {})),
+}));
+vi.mock("@/services/api/user", () => ({ default: { fetchCurrentUser } }));
 vi.mock("@/services/pending-asset", () => ({
   pendingAssetKinds: vi.fn(() => Promise.resolve(new Set())),
 }));
@@ -206,6 +210,22 @@ describe("GameDetails achievements tab", () => {
     expect(wrapper.find('[data-test="panel-achievements"]').exists()).toBe(
       true,
     );
+  });
+
+  it("reloads the user's unlocks when the achievements tab opens", async () => {
+    fetchCurrentUser.mockClear();
+
+    await mountDetails(romWith([achievement]), "achievements");
+
+    expect(fetchCurrentUser).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the user alone on other tabs", async () => {
+    fetchCurrentUser.mockClear();
+
+    await mountDetails(romWith([achievement]));
+
+    expect(fetchCurrentUser).not.toHaveBeenCalled();
   });
 
   it("opens the achievements panel from ?tab= when the ROM has a set", async () => {
