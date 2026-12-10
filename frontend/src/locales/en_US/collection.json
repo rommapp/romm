@@ -26,9 +26,9 @@
   "not-found": "Collection not found.",
   "save-as-smart": "Save as smart collection",
   "search-collection": "Search collection",
+  "search-games": "Search games",
   "settings": "Settings",
   "smart-create-failed": "Failed to create smart collection",
   "smart-created": "Smart collection created.",
-  "smart-no-filters": "Apply some filters before creating a smart collection.",
   "updated": "Collection updated"
 }

@@ -26,9 +26,9 @@
   "not-found": "A gyűjtemény nem található.",
   "save-as-smart": "Mentés intelligens gyűjteményként",
   "search-collection": "Gyűjtemény keresése",
+  "search-games": "Játékok keresése",
   "settings": "Beállítások",
   "smart-create-failed": "Az intelligens gyűjtemény létrehozása sikertelen",
   "smart-created": "Intelligens gyűjtemény létrehozva.",
-  "smart-no-filters": "Alkalmazz néhány szűrőt az intelligens gyűjtemény létrehozása előtt.",
   "updated": "Gyűjtemény frissítve"
 }

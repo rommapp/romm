@@ -1,7 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, ref } from "vue";
+import { defineComponent, h, ref } from "vue";
 import storeCollections, {
   type Collection,
   type SmartCollection,
@@ -31,6 +31,12 @@ vi.mock("vue-router", async (importOriginal) => ({
 
 vi.mock("@/lib", () => ({
   RDivider: defineComponent({ template: "<hr />" }),
+  RButton: defineComponent({
+    props: { disabled: { type: Boolean, default: false } },
+    emits: ["click"],
+    template:
+      '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
+  }),
   RIcon: defineComponent({ template: "<i />" }),
   RLetterHeading: defineComponent({
     props: { label: { type: String, default: "" } },
@@ -38,7 +44,8 @@ vi.mock("@/lib", () => ({
   }),
   REmptyState: defineComponent({
     props: { title: { type: String, default: "" } },
-    template: '<div class="empty-state">{{ title }}</div>',
+    template:
+      '<div class="empty-state">{{ title }}<slot name="actions" /></div>',
   }),
   RSkeletonBlock: defineComponent({ template: "<div />" }),
 }));
@@ -49,7 +56,7 @@ const segmentFilterIds = ref<string[]>([]);
 vi.mock("@/components/Gallery/GalleryToolbar.vue", () => ({
   default: defineComponent({
     props: { segmentFilters: { type: Array, default: () => [] } },
-    setup(props) {
+    setup(props, { slots }) {
       const filters = props.segmentFilters as {
         key: string;
         items: { id: string }[];
@@ -57,7 +64,7 @@ vi.mock("@/components/Gallery/GalleryToolbar.vue", () => ({
       segmentFilterIds.value = (
         filters.find((f) => f.key === "kind")?.items ?? []
       ).map((i) => i.id);
-      return () => null;
+      return () => h("div", { class: "toolbar" }, slots.leadingActions?.());
     },
   }),
 }));
@@ -93,8 +100,19 @@ vi.mock("@/components/shared/PageHeader.vue", () => ({
       title: { type: String, default: "" },
       count: { type: Number, default: 0 },
     },
-    template: "<header>{{ title }} {{ count }}</header>",
+    template: "<header>{{ title }} {{ count }}<slot /></header>",
   }),
+}));
+
+vi.mock("@/components/Dialogs/CreateCollectionDialog.vue", () => ({
+  default: defineComponent({
+    props: { modelValue: { type: Boolean, default: false } },
+    template: '<div data-create-dialog :data-open="modelValue" />',
+  }),
+}));
+
+vi.mock("@/composables/useCan", () => ({
+  useCan: () => ref(true),
 }));
 
 vi.mock("@/composables/useGalleryMode", () => ({
@@ -165,6 +183,28 @@ describe("CollectionsIndex", () => {
     expect(wrapper.text()).toContain("Recently Added");
     expect(wrapper.text()).not.toContain("Nintendo");
     expect(wrapper.text()).toContain("common.collections 2");
+  });
+
+  it("opens collection creation from the toolbar", async () => {
+    const collections = storeCollections();
+    collections.allCollections = [];
+    collections.smartCollections = [];
+    collections.virtualCollections = [];
+    vi.spyOn(collections, "fetchCollections").mockResolvedValue([]);
+    vi.spyOn(collections, "fetchSmartCollections").mockResolvedValue([]);
+
+    const wrapper = mount(CollectionsIndex);
+
+    expect(wrapper.findAll("button")).toHaveLength(1);
+    expect(wrapper.find("[data-create-dialog]")?.attributes("data-open")).toBe(
+      "false",
+    );
+
+    await wrapper.find(".toolbar button").trigger("click");
+
+    expect(wrapper.find("[data-create-dialog]")?.attributes("data-open")).toBe(
+      "true",
+    );
   });
 
   it("shows virtual collections when the setting is on", () => {

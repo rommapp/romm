@@ -143,6 +143,8 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
+  /** Extra controls before the search field. */
+  leadingActions?(): unknown;
   /** Extra controls right after the filter button. */
   actions?(): unknown;
 }>();
@@ -283,6 +285,8 @@ const { smAndUp } = useBreakpoint();
     class="gallery-toolbar"
     :class="[`gallery-toolbar--${position}`]"
   >
+    <slot name="leadingActions" />
+
     <!-- Filter controls. Always sits left of the controls cluster. -->
     <!-- eslint-disable vuejs-accessibility/no-autofocus -- the Search view is opened to type a query -->
     <RTextField
