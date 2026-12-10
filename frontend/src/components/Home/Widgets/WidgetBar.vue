@@ -25,8 +25,8 @@ const activityPoll = useVisiblePoll(
   { immediate: false },
 );
 
-// The bar, not the card, keeps the activity list live: the card is unmounted
-// while nobody is playing, so it can't be the one listening for a session.
+// The card is unmounted while nobody is playing, so the bar keeps the activity
+// list live and listens for new sessions.
 watch(
   widgetPlayingNow,
   (enabled) => {

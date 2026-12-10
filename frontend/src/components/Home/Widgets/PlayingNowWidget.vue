@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// PlayingNowWidget: one game someone is playing right now, linking to Active
-// Sessions. WidgetBar drops it while nobody plays, so there is always a pick.
+// Shows one game someone is playing right now and links to Active Sessions.
+// WidgetBar hides it while nobody is playing, so it always has a game to show.
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -129,7 +129,7 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
   border-radius: var(--r-radius-sm);
 }
 
-/* Same sizing as the other widgets' covers: fixed height, natural width. */
+/* Sized like the other widgets' covers: fixed height, natural width. */
 .r-widget-live__body .r-widget-live__cover {
   height: 70px;
   width: auto;
