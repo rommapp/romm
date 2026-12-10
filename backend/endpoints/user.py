@@ -53,13 +53,12 @@ from handler.notification_handler import notify
 from handler.play_session_handler import queue_ra_progress_sync
 from handler.redis_handler import QUEUES_BY_NAME
 from handler.socket_handler import close_client_token_sockets
-from handler.steam_library_handler import (
-    STEAM_API_KEY_REQUIRED,
-    SteamLibraryError,
+from handler.steam_library.account import (
     link_steam_profile,
     resolve_steam_account,
     unlink_steam_profile,
 )
+from handler.steam_library.client import STEAM_API_KEY_REQUIRED, SteamLibraryError
 from handler.streaming import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction

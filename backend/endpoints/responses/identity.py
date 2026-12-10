@@ -4,7 +4,7 @@ from pydantic import ConfigDict
 from starlette.requests import Request
 
 from handler.metadata.ra_handler import RAUserProgression
-from handler.steam_library_handler import SteamUserProgression
+from handler.steam_library.achievements import SteamUserProgression
 from models.user import Role, User
 from utils.auth import current_device_id
 from utils.urls import get_public_base_url

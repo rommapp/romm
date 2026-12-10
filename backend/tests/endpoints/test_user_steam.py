@@ -18,7 +18,7 @@ from handler.database import (
     db_steam_library_handler,
     db_user_handler,
 )
-from handler.steam_library_handler import SteamLibraryError
+from handler.steam_library.client import SteamLibraryError
 from models.collection import SmartCollection
 from models.rom import Rom
 from models.user import User

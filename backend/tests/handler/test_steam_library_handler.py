@@ -32,19 +32,22 @@ from handler.database import (
 from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import DBRomsHandler
 from handler.metadata import meta_igdb_handler, meta_steam_handler
-from handler.steam_library_handler import (
-    STEAM_FS_SUBDIR,
-    SteamLibraryError,
+from handler.steam_library.account import (
+    link_steam_profile,
+    resolve_steam_account,
+    unlink_steam_profile,
+)
+from handler.steam_library.achievements import (
     SteamUserGameProgression,
     is_steam_game_completed,
-    link_steam_profile,
     queue_steam_achievements_sync,
-    resolve_steam_account,
-    steam_library_platform,
-    steam_web_api,
     sync_steam_achievements,
+)
+from handler.steam_library.client import SteamLibraryError, steam_web_api
+from handler.steam_library.library import (
+    STEAM_FS_SUBDIR,
+    steam_library_platform,
     sync_steam_library,
-    unlink_steam_profile,
 )
 from models.collection import Collection, SmartCollection
 from models.platform import Platform
@@ -60,13 +63,18 @@ def steam_api():
     )
     api.get_owned_games = AsyncMock(return_value=[])
     api.get_player_achievements = AsyncMock(return_value=[])
-    with patch("handler.steam_library_handler.steam_web_api", return_value=api):
+    # Each module binds its own name for the client factory.
+    with (
+        patch("handler.steam_library.account.steam_web_api", return_value=api),
+        patch("handler.steam_library.library.steam_web_api", return_value=api),
+        patch("handler.steam_library.achievements.steam_web_api", return_value=api),
+    ):
         yield api
 
 
 @pytest.fixture(autouse=True)
 def queue_achievements():
-    with patch("handler.steam_library_handler.queue_steam_achievements_sync") as queue:
+    with patch("handler.steam_library.library.queue_steam_achievements_sync") as queue:
         yield queue
 
 
@@ -99,7 +107,7 @@ async def test_a_steam_failure_is_reported_as_a_library_error(steam_api: MagicMo
         await resolve_steam_account(STEAM_ID)
 
 
-@patch("handler.steam_library_handler.STEAM_API_KEY", None)
+@patch("handler.steam_library.client.STEAM_API_KEY", None)
 def test_needs_an_api_key():
     with pytest.raises(SteamLibraryError, match="STEAM_API_KEY"):
         steam_web_api()
@@ -562,7 +570,7 @@ async def test_uses_the_existing_win_platform(win: Platform):
 async def test_creates_the_win_platform_and_its_folder():
     with (
         patch(
-            "handler.steam_library_handler.fs_platform_handler.add_platform",
+            "handler.steam_library.library.fs_platform_handler.add_platform",
             new_callable=AsyncMock,
         ) as add_folder,
         patch.object(
@@ -586,7 +594,7 @@ async def test_concurrent_first_syncs_create_one_win_platform():
 
     with (
         patch(
-            "handler.steam_library_handler.fs_platform_handler.add_platform",
+            "handler.steam_library.library.fs_platform_handler.add_platform",
             new_callable=AsyncMock,
         ),
         patch.object(
@@ -605,7 +613,7 @@ async def test_concurrent_first_syncs_create_one_win_platform():
 
 async def test_a_folder_that_cannot_be_created_is_an_error():
     with patch(
-        "handler.steam_library_handler.fs_platform_handler.add_platform",
+        "handler.steam_library.library.fs_platform_handler.add_platform",
         new_callable=AsyncMock,
         side_effect=PermissionError("read-only"),
     ):
@@ -647,7 +655,7 @@ async def test_a_library_sync_queues_the_achievements_job(
 
 
 def test_the_achievements_job_is_queued_once_per_user():
-    with patch("handler.steam_library_handler.low_prio_queue") as queue:
+    with patch("handler.steam_library.achievements.low_prio_queue") as queue:
         queue.enqueue.side_effect = [None, DuplicateJobError()]
         queue_steam_achievements_sync(7)
         queue_steam_achievements_sync(7)
@@ -852,7 +860,9 @@ async def test_games_past_the_read_budget_wait_for_the_next_sync(
     steam_api.get_player_achievements.return_value = _unlocks(True)
     await sync_steam_library(steam_user)
 
-    with patch("handler.steam_library_handler.STEAM_ACHIEVEMENT_READS_PER_SYNC", 1):
+    with patch(
+        "handler.steam_library.achievements.STEAM_ACHIEVEMENT_READS_PER_SYNC", 1
+    ):
         await _sync_achievements(steam_user)
         assert len(_progression(steam_user)["results"]) == 1
         await _sync_achievements(steam_user)
@@ -875,7 +885,9 @@ async def test_reads_stop_once_the_time_budget_is_spent(
     await sync_steam_library(steam_user)
 
     # The first read starts at once and takes the whole budget.
-    with patch("handler.steam_library_handler.monotonic", side_effect=[0.0, 0.0, 1e9]):
+    with patch(
+        "handler.steam_library.achievements.monotonic", side_effect=[0.0, 0.0, 1e9]
+    ):
         await _sync_achievements(steam_user)
 
     assert steam_api.get_player_achievements.await_count == 1

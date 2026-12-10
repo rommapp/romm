@@ -6,11 +6,9 @@ from endpoints.sockets.scan import ScanPayload, queue_scan
 from exceptions.socket_exceptions import NoScanWorkerException
 from handler.database import db_user_handler
 from handler.scan.sources import MetadataSource, ScanType
-from handler.steam_library_handler import (
-    SteamLibraryError,
-    sync_steam_achievements,
-    sync_steam_library,
-)
+from handler.steam_library.achievements import sync_steam_achievements
+from handler.steam_library.client import SteamLibraryError
+from handler.steam_library.library import sync_steam_library
 from logger.logger import log
 from models.user import User
 from tasks.registry import SYNC_STEAM_LIBRARIES_SPEC

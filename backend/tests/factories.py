@@ -15,7 +15,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.scan_handler import PHYSICAL_FS_SUBDIR
-from handler.steam_library_handler import STEAM_FS_SUBDIR
+from handler.steam_library.library import STEAM_FS_SUBDIR
 from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware

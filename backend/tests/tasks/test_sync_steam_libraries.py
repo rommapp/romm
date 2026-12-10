@@ -7,7 +7,8 @@ from endpoints.sockets.scan import ScanPayload
 from exceptions.socket_exceptions import NoScanWorkerException
 from handler.database import db_user_handler
 from handler.scan.sources import MetadataSource, ScanType
-from handler.steam_library_handler import SteamLibraryError, SteamSyncResult
+from handler.steam_library.client import SteamLibraryError
+from handler.steam_library.library import SteamSyncResult
 from models.user import User
 from tasks.scheduled.sync_steam_libraries import (
     SyncSteamLibrariesTask,
