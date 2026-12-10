@@ -114,11 +114,20 @@ def rom_desc_index_name(column: str) -> str:
     return f"idx_roms_{column}_desc"
 
 
-# The gallery search's FULLTEXT index on MySQL/MariaDB, whose columns a MATCH
-# must list exactly, and PostgreSQL's pg_trgm index over the titles.
-ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
-ROMS_SEARCH_FULLTEXT_COLUMNS = ("name", "fs_name", SEARCH_TITLES_COLUMN)
+# The gallery search's index over the titles: on MySQL/MariaDB a B-tree the
+# search scans whole, carrying what a searched gallery sorts and scopes by so
+# it never reads the wide row; a pg_trgm GIN index on PostgreSQL.
+ROMS_SEARCH_TITLES_INDEX = "idx_roms_search_titles"
+ROMS_SEARCH_TITLES_INDEX_COLUMNS = (
+    "name_sort_key",
+    "id",
+    "platform_id",
+    MIN_AGE_COLUMN,
+    SEARCH_TITLES_COLUMN,
+)
 ROMS_SEARCH_TITLES_TRGM_INDEX = "idx_roms_search_titles_trgm"
+# The FULLTEXT index 0146 built over the name, filename and titles, and 0165 drops.
+ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
 
 # PostgreSQL-only, for RetroArch Cloud Sync's case-insensitive ROM lookup.
 ROMS_FS_NAME_NO_EXT_LOWER_INDEX = "idx_roms_fs_name_no_ext_lower"
@@ -126,14 +135,9 @@ ROMS_FS_NAME_NO_EXT_LOWER_INDEX = "idx_roms_fs_name_no_ext_lower"
 # Indexes that exist in some databases but cannot be declared on a model.
 AUTOGENERATE_EXEMPT_INDEX_NAMES = (
     frozenset(
-        # Search indexes built per dialect: FULLTEXT on MySQL/MariaDB, pg_trgm
-        # GIN on PostgreSQL. No portable model declaration exists.
-        {
-            ROMS_SEARCH_FULLTEXT_INDEX,
-            ROMS_SEARCH_TITLES_TRGM_INDEX,
-            "idx_roms_name_trgm",
-            "idx_roms_fs_name_trgm",
-        }
+        # Search indexes built per dialect. PostgreSQL's B-tree entry limit is
+        # under the titles' longest value, and it searches through pg_trgm.
+        {ROMS_SEARCH_TITLES_INDEX, ROMS_SEARCH_TITLES_TRGM_INDEX}
     )
     | frozenset(name for _, name, _ in POSTGRESQL_FK_INDEXES)
     # `DESC NULLS LAST` is the only spelling that matches what the descending

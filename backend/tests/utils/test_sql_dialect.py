@@ -10,7 +10,6 @@ from tests.sql_dialects import (
 )
 
 from handler.database.base_handler import sync_engine
-from handler.database.roms_handler import _fulltext_match
 from models.assets import SAVE_SLOT_VERSIONS_INDEX, Save
 from models.rom import Rom
 from utils.database import CustomJSON
@@ -19,7 +18,6 @@ from utils.sql_dialect import (
     DialectCase,
     JsonArrayColumn,
     force_index_on_mysql,
-    fulltext_match,
     json_array_contains_all,
     json_array_contains_any,
     json_array_contains_value,
@@ -327,22 +325,3 @@ class TestOptimizerHintOnMysql:
 
         with sync_engine.begin() as connection:
             connection.execute(sa.select(Rom.id).where(Rom.id.in_(members)))
-
-
-class TestFulltextMatch:
-    def test_matches_in_boolean_mode(self):
-        match = fulltext_match(_T.c.name, boolean_query="+zelda*")
-
-        assert _where_sql(match, MARIADB_DIALECT) == (
-            "MATCH (t.name) AGAINST (:param_1 IN BOOLEAN MODE)"
-        )
-
-    def test_runs_against_the_roms_fulltext_index(self):
-        """MySQL and MariaDB refuse a column list no FULLTEXT index spans exactly."""
-        condition = DialectCase(
-            postgresql=sa.true(),
-            mysql=_fulltext_match("+zelda*"),
-        )
-
-        with sync_engine.connect() as connection:
-            connection.execute(sa.select(Rom.id).where(condition))

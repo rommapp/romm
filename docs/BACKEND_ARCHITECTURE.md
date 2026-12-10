@@ -265,9 +265,11 @@ Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
 when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
-`utils/fulltext.py` reads InnoDB's full-text token sizes and stopwords from the
-server and splits search words the way its parser does, so a search can require
-the words a FULLTEXT index holds and check the rest with `LIKE`.
+The gallery search matches each word with `LIKE` against `roms.search_titles`,
+which holds the folded name, filename and aliases. On MariaDB and MySQL it reads
+them off `idx_roms_search_titles`, which also carries the name sort key, so a
+search of any length scans one narrow index and never the wide rows. PostgreSQL
+serves the same `LIKE` from a pg_trgm index.
 
 ### Engine & Session Setup
 

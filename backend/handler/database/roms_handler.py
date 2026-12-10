@@ -1,4 +1,5 @@
 import functools
+import hashlib
 import json
 import re
 import secrets
@@ -30,7 +31,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import literal, not_, or_, select, true, union, update
+from sqlalchemy import literal, not_, or_, select, true, union, union_all, update
 from sqlalchemy.dialects import mysql as sa_mysql
 from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.exc import IntegrityError
@@ -39,6 +40,7 @@ from sqlalchemy.orm import (
     Mapper,
     QueryableAttribute,
     Session,
+    aliased,
     joinedload,
     load_only,
     raiseload,
@@ -48,7 +50,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
-from sqlalchemy.sql.selectable import Select
+from sqlalchemy.sql.selectable import Join, Select
 
 from adapters.services.sigil import SIGIL_FILE_COLUMNS
 from config.config_manager import config_manager as cm
@@ -97,6 +99,7 @@ from models.rom import (
     RomVisibilityLabel,
     SiblingRom,
     TrackMeta,
+    alternative_name_metadata,
     compute_full_path_hash,
     compute_name_sort_key,
     compute_search_titles,
@@ -106,8 +109,7 @@ from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
+    ROMS_SEARCH_TITLES_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
     exact_collation,
@@ -118,17 +120,11 @@ from utils.database import (
     year_range_ms,
 )
 from utils.facets import facet_names
-from utils.fulltext import (
-    FULLTEXT_TOKEN_REGEX,
-    fulltext_settings,
-    split_fulltext_words,
-)
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
     force_index_on_mysql,
-    fulltext_match,
     json_array_contains_all,
     json_array_contains_any,
     json_array_contains_value,
@@ -138,7 +134,7 @@ from utils.sql_dialect import (
 )
 
 from . import sibling_groups
-from .base_handler import DBBaseHandler, affected_rows, sync_engine
+from .base_handler import DBBaseHandler, affected_rows
 from .sibling_groups import sibling_group_key
 from .snapshots_handler import link_channels_to_keys, move_channels
 
@@ -262,29 +258,16 @@ def _nulls_last_ordering(
     return None, nulls_last(sort_key, descending)
 
 
-# What a gallery search term is matched against, on every engine.
-ROM_SEARCH_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
-    getattr(Rom, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
-)
-
-
-def _name_like(word: str) -> ColumnElement[bool]:
-    return or_(
-        *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
-    )
-
-
-def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
-    """A MariaDB/MySQL FULLTEXT match of the ROM's name, filename and aliases."""
-    return fulltext_match(
-        *(column.expression for column in ROM_SEARCH_COLUMNS),
-        boolean_query=boolean_query,
-    )
-
+# `Rom.search_titles`, or an alias's.
+_Titles = SQLColumnExpression[str | None]
 
 # A shorter one-word search matches most of a library, and ranking it would
 # sort every match instead of walking the name index.
 SEARCH_RANK_MIN_LENGTH = 3
+
+# A LIMIT no result reaches, under both engines' maximum. It keeps MariaDB from
+# merging the matches into the outer query, which then sorts by reading `roms`.
+_UNMERGED_LIMIT = 2**63 - 1
 
 
 def _search_terms(search_term: str) -> list[str]:
@@ -292,41 +275,84 @@ def _search_terms(search_term: str) -> list[str]:
     return [term for term in (part.strip() for part in search_term.split("|")) if term]
 
 
-def _name_starts_with(title: str) -> ColumnElement[bool]:
-    """Whether the ROM's folded name starts with `title`, ending a word there."""
+def _title_words(term: str) -> list[str]:
+    """The words of `term`, folded the way `Rom.search_titles` stores them."""
+    return [word for word in fold_search_title(term).split() if word]
+
+
+def _search_phrases(search_term: str) -> list[str]:
+    """The multi-word terms of a search, which relevance ranks by."""
+    return [
+        " ".join(words)
+        for term in _search_terms(search_term)
+        if len(words := _title_words(term)) > 1
+    ]
+
+
+def _name_starts_with(titles: _Titles, title: str) -> ColumnElement[bool]:
+    """Whether the folded name in `titles` starts with `title`, ending a word there."""
     sep = SEARCH_TITLE_SEPARATOR
     # The name comes first, so it is the title the column starts with.
-    starts = Rom.search_titles.startswith(f"{sep}{title}", autoescape=True)
+    starts = titles.startswith(f"{sep}{title}", autoescape=True)
     # A title ending in punctuation has already ended its word.
     if not title[-1].isalnum():
         return starts
     # Both engines' regex dialects read a backslash before a non-alphanumeric
     # character as that character. The LIKE narrows the rows the regex reads.
     escaped = "".join(char if char.isalnum() else f"\\{char}" for char in title)
-    return and_(starts, Rom.search_titles.regexp_match(f"^{sep}{escaped}[^[:alnum:]]"))
+    return and_(starts, titles.regexp_match(f"^{sep}{escaped}[^[:alnum:]]"))
 
 
-def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
-    """2 when the name or an alias equals a term, 1 when the name starts with one, else 0."""
+def _search_rank(titles: _Titles, terms: Sequence[str]) -> ColumnElement[int]:
+    """2 when the name, filename or an alias equals a term, 1 when the name starts with one, else 0."""
     sep = SEARCH_TITLE_SEPARATOR
     folded = [title for term in terms if (title := fold_search_title(term))]
     exact = or_(
-        *(
-            Rom.search_titles.contains(f"{sep}{title}{sep}", autoescape=True)
-            for title in folded
-        )
+        *(titles.contains(f"{sep}{title}{sep}", autoescape=True) for title in folded)
     )
-    prefix = or_(*(_name_starts_with(title) for title in folded))
+    prefix = or_(*(_name_starts_with(titles, title) for title in folded))
     return case((exact, 2), (prefix, 1), else_=0)
 
 
-def _search_relevance(phrases: Sequence[str]) -> ColumnElement[Any]:
-    """How well the ROM's name, filename or aliases hold the phrases, words in order."""
-    holds_a_phrase = or_(*(_name_like(phrase) for phrase in phrases))
-    return DialectCase(
-        postgresql=case((holds_a_phrase, 1), else_=0),
-        mysql=_fulltext_match(" ".join(f'"{phrase}"' for phrase in phrases)),
+def _search_relevance(titles: _Titles, phrases: Sequence[str]) -> ColumnElement[int]:
+    """1 when one title holds a phrase, its words in order, else 0."""
+    if not phrases:
+        return literal(0)
+    held = or_(*(titles.contains(phrase, autoescape=True) for phrase in phrases))
+    return case((held, 1), else_=0)
+
+
+def _title_match(titles: _Titles, search_term: str) -> ColumnElement[bool]:
+    """Whether `titles` holds every word of one of the search's terms."""
+    return or_(
+        false(),
+        *(
+            and_(*(titles.contains(word, autoescape=True) for word in words))
+            for term in _search_terms(search_term)
+            if (words := _title_words(term))
+        ),
     )
+
+
+def _search_matches_name(search_term: str) -> str:
+    """The alias of a search's matches, which `_joined_search_matches` finds it by."""
+    digest = hashlib.sha256(search_term.encode(), usedforsecurity=False).hexdigest()
+    return f"search_matches_{digest[:12]}"
+
+
+def _joined_search_matches(
+    query: Select[*tuple[Any, ...]], search_term: str
+) -> Subquery | None:
+    """The matches of `search_term` that `query` already joins, if any."""
+    name = _search_matches_name(search_term)
+    froms: list[Any] = list(query.get_final_froms())
+    while froms:
+        clause = froms.pop()
+        if isinstance(clause, Join):
+            froms += [clause.left, clause.right]
+        elif isinstance(clause, Subquery) and clause.name == name:
+            return clause
+    return None
 
 
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,
@@ -1367,40 +1393,41 @@ class DBRomsHandler(DBBaseHandler):
             ).all()
         )
 
-    def _build_search_phrases(self, search_term: str) -> list[str]:
-        """The multi-word terms of a search, which relevance ranks by."""
-        phrases: list[str] = []
-        for term in _search_terms(search_term):
-            words = FULLTEXT_TOKEN_REGEX.findall(term)
-            if len(words) > 1:
-                phrases.append(" ".join(words))
-        return phrases
+    def _search_matches(self, search_term: str) -> Subquery:
+        """Every ROM the search matches, with its sort key and ranks, read off `idx_roms_search_titles`."""
+        terms = _search_terms(search_term)
+        scan = aliased(Rom, name="search_scan")
+        titles = scan.search_titles
+        names = select(
+            scan.id,
+            scan.name_sort_key,
+            _search_rank(titles, terms).label("search_rank"),
+            _search_relevance(titles, _search_phrases(search_term)).label(
+                "search_relevance"
+            ),
+        ).where(_title_match(titles, search_term))
+        names = force_index_on_mysql(names, scan, ROMS_SEARCH_TITLES_INDEX)
+        name = _search_matches_name(search_term)
+        hash_selects = self._build_hash_selects(terms)
+        if not hash_selects:
+            return names.limit(_UNMERGED_LIMIT).subquery(name)
 
-    def _build_name_conditions(self, terms: Sequence[str]) -> list[Any]:
-        """One condition per term, matching it against the ROM's name, filename and aliases."""
-        settings = fulltext_settings(sync_engine)
-        conditions: list[Any] = []
-        for term in terms:
-            words = term.split()
-            likes = {word: _name_like(word) for word in words}
-            like = and_(*likes.values())
-            # Unreadable settings leave LIKE alone to decide.
-            indexed, unindexed = (
-                split_fulltext_words(words, settings) if settings else ([], words)
+        # Each side keeps its own index, and a ROM both match is kept once.
+        hashed = select(Rom.id, Rom.name_sort_key, literal(0), literal(0)).where(
+            Rom.id.in_(union(*hash_selects))
+        )
+        both = union_all(names, hashed).subquery()
+        return (
+            select(
+                both.c.id,
+                func.max(both.c.name_sort_key).label("name_sort_key"),
+                func.max(both.c.search_rank).label("search_rank"),
+                func.max(both.c.search_relevance).label("search_relevance"),
             )
-            if not indexed:
-                conditions.append(like)
-                continue
-            # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
-            # FULLTEXT drives the query and LIKE checks the words it can't hold.
-            match = _fulltext_match(" ".join(f"+{word}*" for word in indexed))
-            conditions.append(
-                DialectCase(
-                    postgresql=like,
-                    mysql=and_(match, *(likes[word] for word in unindexed)),
-                )
-            )
-        return conditions
+            .group_by(both.c.id)
+            .limit(_UNMERGED_LIMIT)
+            .subquery(name)
+        )
 
     def _build_hash_selects(self, terms: Iterable[str]) -> list[Select[int]]:
         """Id-yielding selects for terms shaped like a hash digest.
@@ -1434,23 +1461,28 @@ class DBRomsHandler(DBBaseHandler):
     def _filter_by_search_term[S: Select[*tuple[Any, ...]]](
         self, query: S, search_term: str
     ) -> S:
-        terms = _search_terms(search_term)
-        if not terms:
+        if not _search_terms(search_term):
             return query
+        hashed = bool(self._build_hash_selects(_search_terms(search_term)))
+        # `get_roms_query` joins them already, to order by their ranks.
+        if _joined_search_matches(query, search_term) is not None:
+            # Matching the titles too drops non-matches before the other joins,
+            # unless a hash match may hold none of the words.
+            if hashed:
+                return query
+            return query.filter(_title_match(Rom.search_titles, search_term))
+        if hashed:
+            matches = self._search_matches(search_term)
+            return query.join(matches, matches.c.id == Rom.id)
+        # Filtering `roms` itself scans the titles index once, where joining the
+        # matches would scan it twice.
+        return query.filter(_title_match(Rom.search_titles, search_term))
 
-        name_conditions = self._build_name_conditions(terms)
-        hash_selects = self._build_hash_selects(terms)
-        if not hash_selects:
-            return query.filter(or_(*name_conditions))
-
-        # OR-ing the hash columns onto the name conditions would cost the
-        # full-text index its only chance to drive the query, scanning `roms`
-        # end to end. Resolving each side through its own index and unioning
-        # the ids searches both without giving up either index.
-        matches = union(
-            select(Rom.id).where(or_(*name_conditions)), *hash_selects
-        ).subquery()
-        return query.filter(Rom.id.in_(select(matches.c.id)))
+    def _search_ids(self, search_term: str) -> Select[int]:
+        """The ids of the ROMs the search's titles match, read off their index."""
+        scan = aliased(Rom, name="search_scan")
+        ids = select(scan.id).where(_title_match(scan.search_titles, search_term))
+        return force_index_on_mysql(ids, scan, ROMS_SEARCH_TITLES_INDEX)
 
     def _filter_by_matched[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool
@@ -1749,8 +1781,18 @@ class DBRomsHandler(DBBaseHandler):
                 query, session, filters.smart_collection_id, user_id
             )
 
-        if filters.search_term:
-            query = self._filter_by_search_term(query, filters.search_term)
+        search_term = (
+            filters.search_term
+            if filters.search_term and _search_terms(filters.search_term)
+            else None
+        )
+        search_matches = None
+        if search_term:
+            if self._build_hash_selects(_search_terms(search_term)):
+                query = self._filter_by_search_term(query, search_term)
+            # Joined matches filter here; a filter on the titles alone waits until
+            # after the window, whose base reads another index.
+            search_matches = _joined_search_matches(query, search_term)
 
         if filters.matched is not None:
             query = self._filter_by_matched(query, value=filters.matched)
@@ -1889,6 +1931,11 @@ class DBRomsHandler(DBBaseHandler):
                 rom_user_visible=rom_user_visible,
                 aggregate=aggregates_sort_key,
                 grouped_only=True,
+                search_ids=(
+                    self._search_ids(search_term)
+                    if search_term and search_matches is None
+                    else None
+                ),
             )
 
             if aggregates_sort_key:
@@ -1915,6 +1962,7 @@ class DBRomsHandler(DBBaseHandler):
                         sort_column=group_sort_value,
                         nulls_last=sort_key.nullable,
                         search_term=filters.search_term,
+                        matches=search_matches,
                     )
                 )
             else:
@@ -1927,6 +1975,12 @@ class DBRomsHandler(DBBaseHandler):
 
         if user_id:
             query = query.filter(rom_user_visible)
+
+        if search_term:
+            query = self._filter_by_search_term(query, search_term)
+            # After the window, whose base reads another index. This index holds
+            # the titles and what a searched gallery sorts and scopes by.
+            query = force_index_on_mysql(query, Rom, ROMS_SEARCH_TITLES_INDEX)
 
         return query
 
@@ -1941,10 +1995,12 @@ class DBRomsHandler(DBBaseHandler):
         aggregate: bool = False,
         carry: Sequence[Any] = (),
         grouped_only: bool = False,
+        search_ids: Select[int] | None = None,
     ) -> Subquery:
         """Number each group's versions so its primary one is row 1.
 
         Args:
+            search_ids: the ROMs a search matches, for a query that filters on them later.
             query: the filtered rows the groups are built from.
             aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
@@ -1974,10 +2030,9 @@ class DBRomsHandler(DBBaseHandler):
         if grouped_only:
             # Read roms off the narrow index, or MariaDB drives from
             # rom_sibling_groups and fetches each grouped ROM's wide row.
-            # A search's MATCH needs its FULLTEXT index in the list too.
-            base = force_index_on_mysql(
-                base, Rom, "idx_roms_sibling_cover", ROMS_SEARCH_FULLTEXT_INDEX
-            )
+            base = force_index_on_mysql(base, Rom, "idx_roms_sibling_cover")
+        if search_ids is not None:
+            base = base.where(Rom.id.in_(search_ids))
         base_subquery = base.subquery()
         partition_key = base_subquery.c.group_key
 
@@ -2197,7 +2252,7 @@ class DBRomsHandler(DBBaseHandler):
         """Whether a gallery query orders by search relevance ahead of its sort key."""
         if order_by or not search_term:
             return False
-        return bool(self._build_search_phrases(search_term)) or any(
+        return bool(_search_phrases(search_term)) or any(
             len(term) >= SEARCH_RANK_MIN_LENGTH for term in _search_terms(search_term)
         )
 
@@ -2209,9 +2264,20 @@ class DBRomsHandler(DBBaseHandler):
         sort_column: Any,
         nulls_last: bool,
         search_term: str | None,
+        matches: Subquery | None = None,
         id_column: Any = Rom.id,
     ) -> list[Any]:
-        relevance_leads = self._search_relevance_leads(order_by, search_term)
+        """The gallery's ORDER BY.
+
+        Args:
+            matches: the search's matches the query joins, whose ranks it sorts by.
+        """
+        relevance_leads = matches is not None and self._search_relevance_leads(
+            order_by, search_term
+        )
+        if relevance_leads and matches is not None:
+            # Sorting by `roms` columns would read its wide rows back by rowid.
+            sort_column, id_column = matches.c.name_sort_key, matches.c.id
         # Relevance has no direction, so its ties always run A to Z.
         descending = order_dir == "desc" and not relevance_leads
         if nulls_last:
@@ -2229,17 +2295,18 @@ class DBRomsHandler(DBBaseHandler):
         tiebreaker = id_column.desc() if descending else id_column.asc()
 
         sort_clauses: list[Any] = [order_clause]
-        phrases = self._build_search_phrases(search_term) if search_term else []
-        relevance = [_search_relevance(phrases).desc()] if phrases else []
+        phrases = _search_phrases(search_term) if search_term else []
+        relevance = (
+            [matches.c.search_relevance.desc()]
+            if phrases and matches is not None
+            else []
+        )
         # Phrase relevance breaks an explicit sort's ties. With no sort, the rank
-        # (which reads provider metadata) and relevance lead, and name breaks ties.
+        # and relevance lead, and name breaks ties.
         if order_by:
             sort_clauses.extend(relevance)
-        elif relevance_leads and search_term:
-            sort_clauses[:0] = [
-                _search_rank(_search_terms(search_term)).desc(),
-                *relevance,
-            ]
+        elif relevance_leads and matches is not None:
+            sort_clauses[:0] = [matches.c.search_rank.desc(), *relevance]
 
         return [
             clause
@@ -2262,12 +2329,22 @@ class DBRomsHandler(DBBaseHandler):
         if sort_key.source == "rom_metadata":
             query = query.outerjoin(RomMetadata, RomMetadata.rom_id == Rom.id)
 
+        # Joined only when the order reads their ranks; `filter_roms` finds them.
+        matches = None
+        if search_term and (
+            self._search_relevance_leads(order_by, search_term)
+            or (order_by and _search_phrases(search_term))
+        ):
+            matches = self._search_matches(search_term)
+            query = query.join(matches, matches.c.id == Rom.id)
+
         order_clauses = self._gallery_order_clauses(
             order_by=order_by,
             order_dir=order_dir,
             sort_column=_zero_unset_folded(sort_key.column),
             nulls_last=sort_key.nullable,
             search_term=search_term,
+            matches=matches,
         )
 
         return query.order_by(*order_clauses), sort_key
@@ -2607,6 +2684,7 @@ class DBRomsHandler(DBBaseHandler):
                         column: data.get(column, getattr(stored, column))
                         for column, _ in ALTERNATIVE_NAME_SOURCES
                     },
+                    fs_name=data.get("fs_name", stored.fs_name),
                 ),
             }
 
@@ -2684,6 +2762,9 @@ class DBRomsHandler(DBBaseHandler):
                 fs_name_no_ext=parts.no_ext,
                 fs_extension=parts.extension,
                 full_path_hash=compute_full_path_hash(stored.fs_path, folder),
+                search_titles=compute_search_titles(
+                    stored.name, alternative_name_metadata(stored), fs_name=folder
+                ),
             )
         )
         session.execute(

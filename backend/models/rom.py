@@ -4,6 +4,7 @@ import enum
 import hashlib
 import re
 import sys
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,6 +34,7 @@ from sqlalchemy import (
     or_,
     select,
 )
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import (
     Mapped,
     column_property,
@@ -58,8 +60,9 @@ from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, is_non_blank
 
-# Max length of the precomputed natural-sort key column.
-NAME_SORT_KEY_MAX_LENGTH = 500
+# Max length of the precomputed natural-sort key column. It shares the search
+# index's 3072-byte key with `SEARCH_TITLES_MAX_LENGTH`, at 4 bytes a character.
+NAME_SORT_KEY_MAX_LENGTH = 160
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
 
@@ -174,14 +177,48 @@ def compute_full_path_hash(fs_path: str | None, fs_name: str | None) -> str:
 
 # Closes every title in `Rom.search_titles`; a control character no title holds.
 SEARCH_TITLE_SEPARATOR = "\x1f"
-# In characters: a utf8mb4 TEXT holds 65535 bytes, and a longer value would
-# fail the INSERT under strict mode.
-SEARCH_TEXT_MAX_LENGTH = 16000
+# In characters: room for the longest name and most filenames. See
+# `NAME_SORT_KEY_MAX_LENGTH` for the index key both fit in.
+SEARCH_TITLES_MAX_LENGTH = 600
+# Binary on MySQL/MariaDB: the titles are folded already, and a byte compare
+# is far cheaper than a Unicode collation's in a LIKE over every row.
+SEARCH_TITLES_COLLATION = "utf8mb4_bin"
+SEARCH_TITLES_TYPE = String(length=SEARCH_TITLES_MAX_LENGTH).with_variant(
+    mysql.VARCHAR(
+        length=SEARCH_TITLES_MAX_LENGTH,
+        charset="utf8mb4",
+        collation=SEARCH_TITLES_COLLATION,
+    ),
+    "mysql",
+    "mariadb",
+)
+
+
+# The kana voicing marks: part of the letter (バ, パ, ハ differ), not an accent.
+KANA_VOICING_MARKS = frozenset("゙゚")
+# Hiragana sits 0x60 code points below the katakana for the same sound.
+HIRAGANA_TO_KATAKANA = {code: code + 0x60 for code in range(0x3041, 0x3097)}
 
 
 def fold_search_title(title: str) -> str:
-    """`title` as search ranking compares it: lowercased, whitespace collapsed."""
-    return " ".join(title.replace(SEARCH_TITLE_SEPARATOR, " ").split()).lower()
+    """`title` as search compares it: accents dropped, lowercased, whitespace collapsed.
+
+    Hiragana folds to katakana, so either spelling finds the other.
+    """
+    # The column compares bytes, so the accent-insensitive match happens here.
+    decomposed = unicodedata.normalize(
+        "NFKD", title.replace(SEARCH_TITLE_SEPARATOR, " ")
+    )
+    kept: list[str] = []
+    for char in decomposed:
+        if char in KANA_VOICING_MARKS and kept:
+            # Only the kana recompose: Hangul stays in jamo, so a syllable
+            # half-typed on a Korean keyboard still matches.
+            kept[-1] = unicodedata.normalize("NFC", kept[-1] + char)
+        elif not unicodedata.combining(char):
+            kept.append(char)
+    bare = "".join(kept).translate(HIRAGANA_TO_KATAKANA)
+    return " ".join(bare.split()).lower()
 
 
 def source_titles(blob: Any, key: str) -> list[str]:
@@ -211,22 +248,50 @@ def resolve_alternative_names(metadata: Mapping[str, Any]) -> list[str]:
     return [title for folded, title in unique.items() if folded]
 
 
-def compute_search_titles(name: str | None, metadata: Mapping[str, Any]) -> str:
-    """Precompute `Rom.search_titles`: the folded name, then each folded alias.
+def compute_search_titles(
+    name: str | None, metadata: Mapping[str, Any], fs_name: str | None = None
+) -> str:
+    """Precompute `Rom.search_titles`: the folded name, filename, then each alias.
 
     Args:
         metadata: Each `ALTERNATIVE_NAME_SOURCES` column's value, by column name.
     """
     sep = SEARCH_TITLE_SEPARATOR
-    aliases = resolve_alternative_names(metadata)
-    folded_name = fold_search_title(name or "")
+    # Folding can lengthen a title (Hangul splits into jamo), so the name and
+    # filename are cut to fit; an alias that doesn't fit is skipped.
+    folded_name = fold_search_title(name or "")[: SEARCH_TITLES_MAX_LENGTH - 2]
     value = sep + folded_name + sep
-    for alias in dict.fromkeys(fold_search_title(title) for title in aliases):
-        if not alias or alias == folded_name:
-            continue
-        if len(value) + len(alias) + len(sep) > SEARCH_TEXT_MAX_LENGTH:
-            continue
-        value += alias + sep
+    folded_fs_name = fold_search_title(fs_name or "")
+    if folded_fs_name and folded_fs_name != folded_name:
+        room = SEARCH_TITLES_MAX_LENGTH - len(value) - len(sep)
+        if room > 0:
+            # The end holds the region, revision and translation tags; the
+            # start mostly repeats the name.
+            folded_fs_name = folded_fs_name[-room:]
+            value += folded_fs_name + sep
+    aliases = [
+        title
+        for title in dict.fromkeys(
+            fold_search_title(title) for title in resolve_alternative_names(metadata)
+        )
+        if title and title not in (folded_name, folded_fs_name)
+    ]
+    if len(value) + sum(len(title) + len(sep) for title in aliases) <= (
+        SEARCH_TITLES_MAX_LENGTH
+    ):
+        return value + "".join(title + sep for title in aliases)
+    # Search matches each word anywhere in the column, so an alias whose words
+    # are all there already can't change what matches. Those go in last, so the
+    # length limit drops them before an alias that adds a word.
+    repeats = []
+    for title in aliases:
+        if all(word in value for word in title.split()):
+            repeats.append(title)
+        elif len(value) + len(title) + len(sep) <= SEARCH_TITLES_MAX_LENGTH:
+            value += title + sep
+    for title in repeats:
+        if len(value) + len(title) + len(sep) <= SEARCH_TITLES_MAX_LENGTH:
+            value += title + sep
     return value
 
 
@@ -1158,9 +1223,9 @@ class Rom(BaseModel):
         server_default=FetchedValue(),
         server_onupdate=FetchedValue(),
     )
-    # The folded name and aliases, kept by `compute_search_titles` on every
-    # write. The gallery search filters on it and ranks whole titles against it.
-    search_titles: Mapped[str | None] = mapped_column(Text(), deferred=True)
+    # The folded name, filename and aliases, kept by `compute_search_titles` on
+    # every write. The gallery search reads it off `idx_roms_search_titles`.
+    search_titles: Mapped[str | None] = mapped_column(SEARCH_TITLES_TYPE, deferred=True)
     # The strictest age any of the ROM's ratings sets, kept by `compute_min_age`
     # on every write; NULL when unrated. Visibility rules compare against it.
     min_age: Mapped[int | None] = mapped_column(Integer(), nullable=True)
@@ -1582,7 +1647,11 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
     )
 
 
-SEARCH_TITLE_COLUMNS = ("name", *(column for column, _ in ALTERNATIVE_NAME_SOURCES))
+SEARCH_TITLE_COLUMNS = (
+    "name",
+    "fs_name",
+    *(column for column, _ in ALTERNATIVE_NAME_SOURCES),
+)
 
 # What `RomVisibility` holds and the loaders feeding a visibility check select.
 ROM_VISIBILITY_COLUMNS = (Rom.id, Rom.platform_id, Rom.min_age)
@@ -1594,8 +1663,10 @@ def alternative_name_metadata(rom: Rom) -> dict[str, Any]:
 
 
 def rom_search_titles(rom: Rom) -> str:
-    """`compute_search_titles` over the ROM's current name and metadata."""
-    return compute_search_titles(rom.name, alternative_name_metadata(rom))
+    """`compute_search_titles` over the ROM's current name, filename and metadata."""
+    return compute_search_titles(
+        rom.name, alternative_name_metadata(rom), fs_name=rom.fs_name
+    )
 
 
 DERIVED_SOURCE_COLUMNS = (*SEARCH_TITLE_COLUMNS, *MIN_AGE_SOURCE_COLUMNS)
@@ -1608,7 +1679,9 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
         values: Each `DERIVED_SOURCE_COLUMNS` column's value, by column name.
     """
     return {
-        "search_titles": compute_search_titles(values.get("name"), values),
+        "search_titles": compute_search_titles(
+            values.get("name"), values, fs_name=values.get("fs_name")
+        ),
         "min_age": compute_min_age(values),
     }
 
