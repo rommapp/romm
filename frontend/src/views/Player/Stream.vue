@@ -29,6 +29,7 @@ import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import type { SaveSchema, UserStateSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
+import GameSwapDialog from "@/components/Player/GameSwapDialog.vue";
 import MemoryCardImportDialog from "@/components/Player/MemoryCardImportDialog.vue";
 import MemoryCardPicker from "@/components/Player/MemoryCardPicker.vue";
 import SaveDataPanel from "@/components/Player/SaveDataPanel.vue";
@@ -70,6 +71,8 @@ import {
   RTooltip,
 } from "@/lib";
 import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
+import { ROUTES } from "@/plugins/router";
+import { skipTransitionTo } from "@/plugins/transition";
 import romApi from "@/services/api/rom";
 import streamingApi, {
   type ContainerBusyDetail,
@@ -81,6 +84,7 @@ import streamingApi, {
   type MemoryCardImportDetail,
   type StreamStatePicks,
   type StreamingContainer,
+  type SwapPhase,
 } from "@/services/api/streaming";
 import storeAuth from "@/stores/auth";
 import storeGalleryRoms from "@/stores/galleryRoms";
@@ -119,6 +123,14 @@ const { modality } = useInputModality();
 const playSession = usePlaySession();
 
 const rom = ref<DetailedRom | null>(null);
+// The platform the session routes are keyed by. A swap to a game on another
+// platform changes it, even if the new rom's details fail to load.
+const swappedPlatform = ref<string | null>(null);
+// The game a swap moved the session to, even while its details are loading.
+const swappedRomId = ref<number | null>(null);
+const sessionPlatform = computed(
+  () => swappedPlatform.value ?? rom.value?.platform_slug ?? "",
+);
 const playerState = ref<PlayerState>("idle");
 const errorType = ref<ErrorType>(null);
 const errorMessage = ref<string>("");
@@ -178,7 +190,11 @@ const sessionActive = computed(
 usePlayingWhile(sessionActive);
 watch(sessionActive, (active) => {
   if (active) startSessionPoll();
-  else stopSessionPoll();
+  else {
+    stopSessionPoll();
+    // Nothing left to switch once the session is over.
+    showGameSwap.value = false;
+  }
 });
 
 // A reload tears the stream down without the save-and-exit handshake, so a
@@ -257,7 +273,7 @@ const container = computed(
   () =>
     heldContainer.value ??
     (rom.value
-      ? streamingStore.containerForPlatform(rom.value.platform_slug)
+      ? streamingStore.containerForPlatform(sessionPlatform.value)
       : null),
 );
 
@@ -320,6 +336,7 @@ const canSwapDisc = computed(
     hasPlaylist.value &&
     (claimedStartDisc.value === ALL_DISCS ||
       swapDiscOptions.value.some((o) => o.value === claimedStartDisc.value)) &&
+    !romBehindSwap.value &&
     !isJoining,
 );
 
@@ -329,6 +346,7 @@ const showManualDiscHint = computed(
   () =>
     capabilities.value.hasManualDiscSwap &&
     discOptions.value.length > 1 &&
+    !romBehindSwap.value &&
     !isJoining,
 );
 
@@ -551,13 +569,29 @@ const selectedMemoryCardId = ref<number | null>(null);
 // the picker last sent down.
 const streamSlot = computed(() => capabilities.value.autosaveSlot);
 
+// The swapped-in game's name until its details load (or if they never do).
+const swappedRomName = ref<string | null>(null);
+// True while `rom` still holds the game from before a swap, so its discs are hidden.
+const romBehindSwap = ref(false);
+
 const title = computed(
-  () => heroRom.value?.name || heroRom.value?.fs_name_no_ext || "",
+  () =>
+    swappedRomName.value ||
+    heroRom.value?.name ||
+    heroRom.value?.fs_name_no_ext ||
+    "",
 );
 
-usePageTitle(() =>
-  title.value ? t("play.page-title", { name: title.value }) : null,
-);
+const pageTitle = () =>
+  title.value ? t("play.page-title", { name: title.value }) : null;
+usePageTitle(pageTitle);
+
+// A path-changing replace resets the tab title in the router guard, and
+// usePageTitle only writes when its source changes, so put it back.
+function restorePageTitle(): void {
+  const text = pageTitle();
+  if (text && alive.value) document.title = text;
+}
 
 const platformLabel = computed(
   () =>
@@ -592,7 +626,7 @@ usePlayFocus(".r-stream__play", playReady, gameRunning);
 let heartbeatInFlight = false;
 
 const presence = useActivityPresence(
-  () => rom.value?.id,
+  () => swappedRomId.value ?? rom.value?.id,
   async () => {
     // A joiner holds no claim, so the stamp is not theirs to refresh and the
     // route would 403 on every tick. A slow round-trip must not let the next
@@ -603,7 +637,7 @@ const presence = useActivityPresence(
     try {
       await handleSessionStatus(
         await streamingStore.heartbeatSession(
-          rom.value.platform_slug,
+          sessionPlatform.value,
           claimedContainer.value,
           claimedAt.value,
         ),
@@ -637,6 +671,7 @@ const endedReason = computed(() => endedNotice.value?.reason ?? "");
 
 async function handleSessionStatus(
   status: SessionStatus | null,
+  fromNotice = false,
 ): Promise<void> {
   // Null means the poll failed, not that the session is gone. A transient
   // network error must never tear down a live game.
@@ -646,7 +681,34 @@ async function handleSessionStatus(
   // The socket push arrives per-user, not per-platform (one room for every
   // stream the account touches), so a stale event for a different platform
   // must not tear down the one actually on screen.
-  if (rom.value && status.platform !== rom.value.platform_slug) return;
+  // An admin kill can name the platform a swap is heading to, once the
+  // backend has moved the session there.
+  const ours =
+    status.platform === sessionPlatform.value ||
+    (fromNotice &&
+      pendingSwapPlatform !== null &&
+      status.platform === pendingSwapPlatform);
+  if (rom.value && !ours) return;
+  // A heartbeat or poll racing a swap can see the session between games. A real
+  // kill arrives as `streaming:session-ended` and always goes through.
+  if (isSwappingGame.value && !fromNotice) {
+    const pastCeiling = Date.now() - swapStartedAt > SWAP_BACKEND_CEILING_MS;
+    if (status.status !== "active") {
+      // A swap to another platform may have moved the session, so look there.
+      const target = pendingSwapPlatform;
+      if (target !== null && target !== sessionPlatform.value) {
+        void settleLostSwap(pastCeiling);
+        return;
+      }
+      // The claim is held for the whole swap, so a dead session counts only once
+      // this tab's request has settled, or past the ceiling for another tab's swap.
+      if (swapRequestInFlight !== null) return;
+      if (target === null && !pastCeiling) return;
+    } else if (swapRequestInFlight === null && pastCeiling) {
+      // The room also reads active between games, so only the ceiling ends the swap.
+      void settleLostSwap();
+    }
+  }
 
   if (status.status === "active") {
     await enterRunningSession(status);
@@ -668,6 +730,11 @@ async function handleSessionStatus(
   // Left standing, the claim would have the unload and unmount paths release
   // whoever holds the container next.
   forgetClaim();
+  // A swap running when the session ended has nothing left to report.
+  clearSwapSafety();
+  clearPendingFailure();
+  swapPhase.value = null;
+  swapClosedAt = Date.now();
 
   endedNotice.value = status.termination ?? null;
   endedDialogOpen.value = true;
@@ -728,11 +795,14 @@ useSocketEvent<SessionTermination>("streaming:session-ended", (notice) => {
 const earlyNotices: SessionTermination[] = [];
 
 async function endFromNotice(notice: SessionTermination): Promise<void> {
-  await handleSessionStatus({
-    status: "ended",
-    platform: notice.platform ?? "",
-    termination: notice,
-  });
+  await handleSessionStatus(
+    {
+      status: "ended",
+      platform: notice.platform ?? "",
+      termination: notice,
+    },
+    true,
+  );
 }
 let sessionPollInFlight = false;
 
@@ -745,7 +815,7 @@ async function pollSessionStatus(): Promise<void> {
   sessionPollInFlight = true;
   try {
     const status = await streamingStore.fetchSessionStatus(
-      rom.value.platform_slug,
+      sessionPlatform.value,
       stamp,
     );
     if (stamp !== claimedAt.value) return;
@@ -786,6 +856,8 @@ const claimedAt = ref<string | null>(null);
 function forgetClaim(): void {
   holdsClaim.value = false;
   heldContainer.value = null;
+  swappedPlatform.value = null;
+  swappedRomId.value = null;
   claimedContainer.value = null;
   claimedAt.value = null;
 }
@@ -906,7 +978,7 @@ function focusStream(): void {
 // path is what is left for cross-origin containers, and it stays debounced so
 // the broker only hears the value once it settles.
 const sendVolumeToBroker = useDebounceFn((level: number) => {
-  const platform = rom.value?.platform_slug;
+  const platform = sessionPlatform.value;
   if (platform)
     streamingApi
       .setVolume(platform, level, claimedContainer.value, claimedAt.value)
@@ -924,7 +996,7 @@ function toggleMute(): void {
   isMuted.value = !isMuted.value;
   if (stage.value?.postToStream({ type: "setMute", value: isMuted.value }))
     return;
-  const platform = rom.value?.platform_slug;
+  const platform = sessionPlatform.value;
   if (platform)
     streamingApi
       .setMute(platform, isMuted.value, claimedContainer.value, claimedAt.value)
@@ -953,7 +1025,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
     playerState.value = "error";
     errorType.value = "not_configured";
     errorMessage.value = t("play.stream-error-not-configured", {
-      platform: rom.value.platform_slug,
+      platform: sessionPlatform.value,
     });
     errorHint.value = t("play.error-hint-not-configured");
     return;
@@ -989,7 +1061,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
   try {
     if (isJoining) {
       const joined = await streamingStore.joinSession(
-        rom.value.platform_slug,
+        sessionPlatform.value,
         joinContainer,
       );
       await flourish;
@@ -1021,7 +1093,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
       holdsClaim.value = true;
       // Every exit path ran before there was a claim to hand back.
       if ((playerState.value as PlayerState) === "exited") {
-        await handBackClaim(rom.value.platform_slug);
+        await handBackClaim(sessionPlatform.value);
         return;
       }
       const endedEarly = earlyNotices.splice(0).find(isOurClaim);
@@ -1094,7 +1166,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
       } else {
         errorType.value = "not_configured";
         errorMessage.value = t("play.stream-error-not-configured", {
-          platform: rom.value?.platform_slug ?? "",
+          platform: sessionPlatform.value,
         });
         errorHint.value = t("play.error-hint-not-configured");
       }
@@ -1129,7 +1201,8 @@ async function performStop(): Promise<void> {
   // Both the control bar and the exit dialog land here, and the release takes
   // long enough for a second press to arrive mid-flight; the second DELETE
   // would hit a key the first one already freed, or one a new claim now owns.
-  if (isStopping.value) return;
+  // Mid-swap the room is between two games, so nothing may release it yet.
+  if (isStopping.value || isSwappingGame.value) return;
   isStopping.value = true;
   try {
     // Leaving as a joiner ends nothing: the host keeps the container, so the
@@ -1138,7 +1211,7 @@ async function performStop(): Promise<void> {
       // This is the deliberate way out without saving, so no state is written.
       // The in-game save data still travels back either way.
       const released = await streamingStore.releaseSession(
-        rom.value?.platform_slug ?? "",
+        sessionPlatform.value,
         false,
         claimedContainer.value,
         claimedAt.value,
@@ -1159,6 +1232,7 @@ async function performStop(): Promise<void> {
 }
 
 async function handleStop(): Promise<void> {
+  if (isSwappingGame.value) return;
   await performStop();
   backToRom();
 }
@@ -1168,6 +1242,8 @@ async function performSaveAndExit(): Promise<void> {
   // The broker's save+kill runs for seconds with the player still on screen,
   // so the guard is on the flag rather than on the state it eventually sets.
   if (isSavingAndExiting.value || isStopping.value) return;
+  // Mid-swap the room is between two games: nothing to save or release yet.
+  if (isSwappingGame.value) return;
   // A joiner has no claim to save or release, and the host's game keeps
   // running after they leave.
   if (!holdsClaim.value) {
@@ -1180,7 +1256,7 @@ async function performSaveAndExit(): Promise<void> {
   let released = false;
   try {
     const result = await streamingStore.saveAndExit(
-      rom.value.platform_slug,
+      sessionPlatform.value,
       capabilities.value.autosaveSlot,
       true,
       claimedContainer.value,
@@ -1193,7 +1269,7 @@ async function performSaveAndExit(): Promise<void> {
       // fall back to a plain release so the container is freed before the
       // player is marked exited.
       released = await streamingStore.releaseSession(
-        rom.value.platform_slug,
+        sessionPlatform.value,
         true,
         claimedContainer.value,
         claimedAt.value,
@@ -1219,6 +1295,7 @@ async function performSaveAndExit(): Promise<void> {
 }
 
 async function handleSaveAndExit(): Promise<void> {
+  if (isSwappingGame.value) return;
   await performSaveAndExit();
   backToRom();
 }
@@ -1229,7 +1306,7 @@ async function handleSaveState(): Promise<void> {
   isSavingState.value = true;
   try {
     await streamingApi.saveState(
-      rom.value.platform_slug,
+      sessionPlatform.value,
       streamSlot.value,
       claimedContainer.value,
       claimedAt.value,
@@ -1248,7 +1325,7 @@ async function handleLoadState(): Promise<void> {
   isLoadingState.value = true;
   try {
     await streamingApi.loadState(
-      rom.value.platform_slug,
+      sessionPlatform.value,
       streamSlot.value,
       claimedContainer.value,
       claimedAt.value,
@@ -1266,12 +1343,552 @@ function openDiscSwap(): void {
   showDiscSwap.value = true;
 }
 
+// ── In-session game swap ───────────────────────────────────────────
+// The host changes the game inside the same session. Progress arrives as
+// `streaming:swap-phase` pushes, and the request answers once the new game is up.
+const showGameSwap = ref(false);
+// The picker is only mounted once it has been opened, so a host who never
+// swaps pays for no collection list, timer or listener.
+const gameSwapMounted = ref(false);
+const swapPhase = ref<SwapPhase["phase"] | null>(null);
+const isSwappingGame = computed(
+  () => swapPhase.value === "saving" || swapPhase.value === "launching",
+);
+// Whether a game runs, as far as this tab can tell. After a failed launch no game
+// runs and a retry starts at the launch; some failures leave the state unknown.
+const roomState = ref<"running" | "between" | "unknown">("running");
+// The last phase this swap reported, which tells where a failure happened.
+let lastSwapPhase: SwapPhase["phase"] | null = null;
+// Whether this swap started with no game running.
+let swapStartedBetween = false;
+
+async function openGameSwap(): Promise<void> {
+  if (showGameSwap.value) return;
+  // As for the exit dialog: a dialog opened over a fullscreen stage is hidden.
+  await stage.value?.leaveFullscreen();
+  gameSwapMounted.value = true;
+  showGameSwap.value = true;
+}
+
+// A later swap outdates a getRom still in flight.
+let followGeneration = 0;
+// The game whose details are loading, so the push and the answer for the same
+// swap load them once.
+let followingRom: number | null = null;
+
+async function followSwappedRom(
+  romId: number,
+  platform?: string | null,
+  romName?: string | null,
+): Promise<void> {
+  if (romId === followingRom) return;
+  const mine = ++followGeneration;
+  roomState.value = "running";
+  swappedRomId.value = romId;
+  // The session routes follow the new game's platform even if its details
+  // cannot be loaded.
+  if (platform && platform !== sessionPlatform.value) {
+    swappedPlatform.value = platform;
+    void holdContainerFor(platform);
+  }
+  if (platform) claimedStartDisc.value = ALL_DISCS;
+  moveRouteTo(romId);
+  if (rom.value?.id === romId) {
+    swappedRomName.value = null;
+    romBehindSwap.value = false;
+    // An older call may still be loading another game; it no longer owns the load.
+    followingRom = null;
+    return;
+  }
+  // The name is set now, so the title is right even if the details never load.
+  swappedRomName.value = romName ?? null;
+  romBehindSwap.value = true;
+  followingRom = romId;
+  try {
+    const { data } = await romApi.getRom({ romId });
+    if (!alive.value || mine !== followGeneration) return;
+    rom.value = data;
+    swappedRomName.value = null;
+    romBehindSwap.value = false;
+  } catch {
+    // The new game runs either way, and the title keeps showing its name.
+  } finally {
+    if (mine === followGeneration) followingRom = null;
+  }
+}
+
+/** Holds the config entry for the platform a swap moved to. If there is none,
+ *  it holds nothing, so the old entry's slot and capabilities stop applying. */
+async function holdContainerFor(platform: string): Promise<void> {
+  let next = streamingStore.containerForPlatform(platform);
+  if (!next) {
+    heldContainer.value = null;
+    // fetchConfig handles its own errors; without a config the session keeps no capabilities.
+    await streamingStore.fetchConfig();
+    if (!alive.value || sessionPlatform.value !== platform) return;
+    next = streamingStore.containerForPlatform(platform);
+  }
+  heldContainer.value = next;
+}
+
+// Exit and reload go to the game now running. The route replace waits while the
+// exit dialog is open, since it would close it; an exit from there reads this.
+const pendingRouteRom = ref<number | null>(null);
+
+function moveRouteTo(romId: number): void {
+  if (!alive.value) return;
+  if (exitDialogOpen.value) {
+    pendingRouteRom.value = romId;
+    return;
+  }
+  pendingRouteRom.value = null;
+  if (romIdFromRoute(route) === romId) return;
+  const target = router.resolve({
+    name: ROUTES.STREAM,
+    params: { rom: romId },
+    query: route.query,
+  });
+  skipTransitionTo(target.fullPath);
+  void Promise.resolve(router.replace(target))
+    .then(restorePageTitle)
+    .catch(() => {
+      // A cancelled or duplicated navigation leaves the URL as it was.
+    });
+}
+
+let swapClearTimer: ReturnType<typeof setTimeout> | null = null;
+let swapSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+// The backend's swap lock lapses after a fixed time. Its handler can outlast it
+// (a refused import is retried), so the lapse counts only once the request settled.
+const SWAP_BACKEND_CEILING_MS = 765 * 1000;
+// A little past the lock, counted from when the swap started.
+const SWAP_SAFETY_MS = 13 * 60 * 1000;
+// While this tab's request is still out, the safety check looks again this often.
+const SWAP_SAFETY_RECHECK_MS = 60 * 1000;
+let swapStartedAt = 0;
+
+function clearSwapSafety(): void {
+  if (swapSafetyTimer) clearTimeout(swapSafetyTimer);
+  swapSafetyTimer = null;
+}
+
+// Shows the end state briefly, then clears the overlay. The push and the answer
+// both call this, so a missed push cannot leave the overlay up.
+function finishSwapPhase(phase: "ready" | "failed"): void {
+  clearSwapSafety();
+  swapClosedAt = Date.now();
+  swapPhase.value = phase;
+  if (swapClearTimer) clearTimeout(swapClearTimer);
+  swapClearTimer = setTimeout(() => {
+    swapClearTimer = null;
+    if (swapPhase.value === phase) swapPhase.value = null;
+  }, 1500);
+}
+
+onBeforeUnmount(() => {
+  if (swapClearTimer) clearTimeout(swapClearTimer);
+  clearSwapSafety();
+  clearPendingFailure();
+});
+
+const FAILED_LAUNCH = "play.swap-failed-launch";
+const FAILED_SAVE = "play.swap-failed-save";
+const FAILED_NEUTRAL = "play.swap-game-failed";
+
+// Where a failed swap left the session: no game once the launch started, the old
+// game if refused before any step or never sent, and otherwise unknown.
+function failureKey(status?: number, neverLeft = false): string {
+  if (swapStartedBetween || lastSwapPhase === "launching") return FAILED_LAUNCH;
+  // If this tab could not read the room before the swap, it may already have
+  // been between games, so nothing can be said about it.
+  if (lastSwapPhase !== null || swapStartedUnknown) return FAILED_NEUTRAL;
+  // A 400 can also come after the swap-out, when the next game's save is refused.
+  if (neverLeft || (status !== undefined && status < 500 && status !== 400)) {
+    return FAILED_SAVE;
+  }
+  return FAILED_NEUTRAL;
+}
+
+// One snackbar per swap: the more specific of the push's and the answer's
+// texts wins, and a neutral text waits a moment for a sharper one.
+let swapFailureShown: string | null = null;
+let pendingFailure: ReturnType<typeof setTimeout> | null = null;
+const FAILURE_WAIT_MS = 3000;
+
+// A failed launch outranks every other text: once the backend names the next
+// game as failed, no game is running, whatever an earlier refusal suggested.
+function specificity(key: string | null): number {
+  if (key === null) return -1;
+  if (key === FAILED_NEUTRAL) return 0;
+  return key === FAILED_LAUNCH ? 2 : 1;
+}
+
+function clearPendingFailure(): void {
+  if (pendingFailure) clearTimeout(pendingFailure);
+  pendingFailure = null;
+}
+
+function showSwapFailure(key: string): void {
+  if (specificity(key) <= specificity(swapFailureShown)) return;
+  if (key === FAILED_NEUTRAL) {
+    if (pendingFailure) return;
+    pendingFailure = setTimeout(() => {
+      pendingFailure = null;
+      if (specificity(swapFailureShown) < 0) showSwapFailureNow(FAILED_NEUTRAL);
+    }, FAILURE_WAIT_MS);
+    return;
+  }
+  clearPendingFailure();
+  showSwapFailureNow(key);
+}
+
+function showSwapFailureNow(key: string): void {
+  swapFailureShown = key;
+  snackbar.error(t(key), { timeout: 6000 });
+}
+
+function failSwap(status?: number, neverLeft = false): void {
+  const key = failureKey(status, neverLeft);
+  // Only a launch failure surely leaves no game running. After a neutral one
+  // nobody can tell, since a memory card that cannot be filed also stops the game.
+  if (key === FAILED_LAUNCH) roomState.value = "between";
+  else if (key === FAILED_NEUTRAL) roomState.value = "unknown";
+  showSwapFailure(key);
+  finishSwapPhase("failed");
+}
+
+// Sets up the bookkeeping for a swap, whether this tab asked for it or a push
+// reveals a swap that another of the host's tabs started.
+function beginSwap(): void {
+  swapStartedBetween = roomState.value === "between";
+  swapStartedUnknown = roomState.value === "unknown";
+  lastSwapPhase = swapStartedBetween ? "launching" : null;
+  swapPushSeen = false;
+  swapEnded = false;
+  swapFailureShown = null;
+  pendingSwapPlatform = null;
+  pendingSwapRom = null;
+  pendingSwapRomName = null;
+  clearPendingFailure();
+  swapStartedAt = Date.now();
+  // Whoever started it, the controls must not stay locked if every answer,
+  // push and status read about it is lost.
+  armSwapSafety();
+}
+
+function armSwapSafety(
+  delay = Math.max(0, swapStartedAt + SWAP_SAFETY_MS - Date.now()),
+): void {
+  clearSwapSafety();
+  swapSafetyTimer = setTimeout(() => {
+    swapSafetyTimer = null;
+    // The backend may still be launching, so the request's own end decides.
+    if (swapRequestInFlight !== null) armSwapSafety(SWAP_SAFETY_RECHECK_MS);
+    else void settleLostSwap();
+  }, delay);
+}
+
+// Whether the room's state was unknown when this swap started.
+let swapStartedUnknown = false;
+// Whether a push proved this swap reached the backend.
+let swapPushSeen = false;
+// Whether a push already ended this swap.
+let swapEnded = false;
+// When the last swap ended in this tab. A progress push that arrives just after
+// belongs to that swap, since the answer can arrive before the pushes.
+let swapClosedAt = 0;
+const LATE_PUSH_MS = 5000;
+
+function withinLatePushWindow(): boolean {
+  return Date.now() - swapClosedAt <= LATE_PUSH_MS;
+}
+
+function isLatePush(payload: SwapPhase): boolean {
+  if (!withinLatePushWindow()) return false;
+  // A new swap started between games begins with a launch push naming its game.
+  return (
+    payload.phase === "saving" ||
+    payload.rom_id == null ||
+    payload.rom_id === pendingSwapRom
+  );
+}
+
+// An end push from an earlier swap. It names another game, or it follows that
+// swap's end before this swap pushed anything, while this tab awaits an answer.
+function isStaleEnd(payload: SwapPhase): boolean {
+  // Once the swap has ended here, a late end push for the same game (or naming
+  // no game) repeats what is already known.
+  if (!isSwappingGame.value) {
+    if (!withinLatePushWindow()) return false;
+    return payload.rom_id == null || payload.rom_id === pendingSwapRom;
+  }
+  if (payload.rom_id != null && pendingSwapRom !== null) {
+    if (payload.rom_id !== pendingSwapRom) return true;
+  }
+  return (
+    !swapPushSeen && swapRequestInFlight !== null && withinLatePushWindow()
+  );
+}
+
+useSocketEvent<SwapPhase>("streaming:swap-phase", (payload) => {
+  if (!isOurClaim(payload)) return;
+  if (payload.phase === "ready" || payload.phase === "failed") {
+    if (isStaleEnd(payload)) {
+      // A late push naming a failed launch can still sharpen the text.
+      if (!isSwappingGame.value) sharpenLateFailure(payload);
+      return;
+    }
+  } else if (isOlderProgress(payload)) {
+    return;
+  }
+  if (payload.phase === "ready") {
+    swapEnded = true;
+    showGameSwap.value = false;
+    if (payload.rom_id != null) {
+      pendingSwapRom = payload.rom_id;
+      void followSwappedRom(payload.rom_id, payload.platform, payload.rom_name);
+    }
+    finishSwapPhase("ready");
+    return;
+  }
+  if (payload.phase === "failed") {
+    swapEnded = true;
+    // The backend names the game only when the launch step failed.
+    if (payload.rom_id != null) lastSwapPhase = "launching";
+    failSwap();
+    return;
+  }
+  if (!isSwappingGame.value) {
+    if (isLatePush(payload)) return;
+    // A swap another of the host's tabs started is timed from its first push.
+    beginSwap();
+  }
+  if (payload.phase === "saving") {
+    // Only a running game is saved, so the room was not between games.
+    roomState.value = "running";
+    swapStartedBetween = false;
+    swapStartedUnknown = false;
+  } else if (lastSwapPhase === null && swapStartedUnknown) {
+    // The first push is the launch, so the backend skipped the save: no game ran.
+    swapStartedBetween = true;
+  }
+  if (payload.rom_id != null) {
+    pendingSwapRom = payload.rom_id;
+    pendingSwapRomName = payload.rom_name ?? null;
+  }
+  swapPushSeen = true;
+  lastSwapPhase = payload.phase;
+  swapPhase.value = payload.phase;
+});
+
+// A progress push naming a different game from the one this tab's request asked
+// for belongs to an older swap.
+function isOlderProgress(payload: SwapPhase): boolean {
+  return (
+    isSwappingGame.value &&
+    swapRequestInFlight !== null &&
+    payload.rom_id != null &&
+    pendingSwapRom !== null &&
+    payload.rom_id !== pendingSwapRom
+  );
+}
+
+function sharpenLateFailure(payload: SwapPhase): void {
+  if (payload.phase !== "failed" || payload.rom_id == null) return;
+  if (pendingSwapRom !== null && payload.rom_id !== pendingSwapRom) return;
+  roomState.value = "between";
+  showSwapFailure(FAILED_LAUNCH);
+}
+
+// Whether the swap may still run: a timeout, a gateway answer without the app's
+// JSON detail (a proxy timeout), or any error after a push was seen.
+function mayStillRun(err: unknown): boolean {
+  if (!isAxiosError(err)) return false;
+  // No answer at all: the request may have reached the server, which then
+  // holds the lock and saves, so the pushes or a status read decide.
+  if (!err.response) return true;
+  const { status, data } = err.response;
+  const gateway = status === 502 || status === 503 || status === 504;
+  return gateway && typeof data?.detail !== "string";
+}
+
+// If the answer, the pushes and every status read were lost, look for the session
+// once before unlocking the controls, so a swap that succeeded is not torn down.
+let settlingLostSwap = false;
+// A final settle that arrived while an early read was still out.
+let finalSettleQueued = false;
+
+// `final` is false for an early look: if the room is not found on the target
+// platform yet, the swap keeps waiting under its safety timer.
+async function settleLostSwap(final = true): Promise<void> {
+  const stamp = claimedAt.value;
+  if (!stamp || !isSwappingGame.value) return;
+  if (settlingLostSwap) {
+    // The read in flight answers for this call too, as a final one.
+    if (final) finalSettleQueued = true;
+    return;
+  }
+  settlingLostSwap = true;
+  finalSettleQueued = false;
+  let resolved: boolean;
+  try {
+    resolved = await readRoomAfterLostSwap(stamp);
+  } finally {
+    settlingLostSwap = false;
+  }
+  // While this tab's request is still out, only a room found running settles it.
+  const isFinal = (final || finalSettleQueued) && swapRequestInFlight === null;
+  finalSettleQueued = false;
+  if (!alive.value || !isSwappingGame.value) return;
+  if (!resolved && !isFinal) return;
+  clearSwapSafety();
+  // A request still out can only sharpen the text from here.
+  swapEnded = true;
+  swapClosedAt = Date.now();
+  if (resolved) {
+    swapPhase.value = null;
+    return;
+  }
+  // Nothing says how it ended, and the status read names no game, so even a
+  // session found running cannot say which game it runs.
+  roomState.value = "unknown";
+  showSwapFailureNow(FAILED_NEUTRAL);
+  swapPhase.value = null;
+}
+
+/** Looks for the session on the platform the swap was heading to.
+ *
+ * Returns:
+ *   Whether the room was found running there, which settles the swap.
+ */
+async function readRoomAfterLostSwap(stamp: string): Promise<boolean> {
+  const target = pendingSwapPlatform;
+  if (!target || target === sessionPlatform.value || pendingSwapRom === null) {
+    return false;
+  }
+  try {
+    const status = await streamingStore.fetchSessionStatus(target, stamp);
+    if (stamp !== claimedAt.value) return true;
+    if (status?.status !== "active") return false;
+  } catch {
+    return false;
+  }
+  void followSwappedRom(pendingSwapRom, target, pendingSwapRomName);
+  return true;
+}
+
+// Where the swap in flight is heading, for the status checks and the lost-swap
+// read.
+let pendingSwapPlatform: string | null = null;
+let pendingSwapRom: number | null = null;
+// The next game's name. The title uses it if the game's details never load.
+let pendingSwapRomName: string | null = null;
+// Each request is tagged, so an older request's late answer cannot touch a
+// newer swap.
+let swapRequestGeneration = 0;
+let swapRequestInFlight: number | null = null;
+
+// Both details are the swap route's own strings in the romm-broker session API;
+// keep them in step with it.
+const SWAP_BUSY_DETAIL = "A game swap is already running";
+
+function isNoSessionDetail(detail: unknown): boolean {
+  return typeof detail === "string" && detail.startsWith("No active session");
+}
+
+// Another of the host's tabs holds the swap lock. Its pushes end it here, and
+// the safety timer covers losing them; the exits stay locked meanwhile.
+function adoptRunningSwap(): void {
+  pendingSwapRom = null;
+  pendingSwapRomName = null;
+  pendingSwapPlatform = null;
+  lastSwapPhase = null;
+  swapStartedUnknown = true;
+  // Its own end may already have been missed, so give it a fresh window.
+  swapStartedAt = Date.now();
+  armSwapSafety();
+}
+
+async function handleSwapGame(
+  romId: number,
+  platform?: string | null,
+  romName?: string | null,
+): Promise<void> {
+  if (!rom.value || isSwappingGame.value) return;
+  // A stop or save-and-exit is releasing the claim the swap would use.
+  if (isStopping.value || isSavingAndExiting.value) return;
+  // Without a claim there is no session to switch; it ended while the picker was open.
+  if (!holdsClaim.value || !claimedAt.value) {
+    showGameSwap.value = false;
+    return;
+  }
+  const mine = ++swapRequestGeneration;
+  beginSwap();
+  // A swap from between games skips the save step.
+  swapPhase.value = swapStartedBetween ? "launching" : "saving";
+  pendingSwapPlatform = platform ?? null;
+  pendingSwapRom = romId;
+  pendingSwapRomName = romName ?? null;
+  const stamp = claimedAt.value;
+  swapRequestInFlight = mine;
+  // The outgoing game is saved into the same slot every exit path uses.
+  const slot = capabilities.value.autosaveSlot;
+  try {
+    const { data } = await streamingApi.swapGame(
+      sessionPlatform.value,
+      romId,
+      claimedContainer.value,
+      stamp,
+      slot > 0 ? slot : undefined,
+    );
+    // The view is gone, the session ended or a newer swap took over.
+    if (!alive.value || stamp !== claimedAt.value) return;
+    if (mine !== swapRequestGeneration) return;
+    showGameSwap.value = false;
+    void followSwappedRom(data.rom_id, data.platform, data.rom_name);
+    finishSwapPhase("ready");
+  } catch (err) {
+    if (!alive.value || stamp !== claimedAt.value) return;
+    if (mine !== swapRequestGeneration) return;
+    // Settled: no answer is left to wait for.
+    swapRequestInFlight = null;
+    console.error("[streaming] Could not swap game:", err);
+    const response = isAxiosError(err) ? err.response : undefined;
+    const status = response?.status;
+    const detail = response?.data?.detail;
+    if (status === 409 && detail === SWAP_BUSY_DETAIL && !swapEnded) {
+      adoptRunningSwap();
+      return;
+    }
+    if (status === 404 && isNoSessionDetail(detail)) {
+      // The session is gone, so nothing keeps running. The status read shows
+      // the ended dialog, which drops the waiting neutral text.
+      roomState.value = "unknown";
+      showSwapFailure(FAILED_NEUTRAL);
+      finishSwapPhase("failed");
+      void pollSessionStatus();
+      return;
+    }
+    if (swapEnded) {
+      // A push already ended this swap; the answer can only sharpen the text.
+      if (!mayStillRun(err)) failSwap(status);
+      return;
+    }
+    // The swap may still run: the pushes or a status read decide how it ends,
+    // and the safety timer covers losing all of those.
+    if (mayStillRun(err)) return;
+    failSwap(status, isAxiosError(err) && !response);
+  } finally {
+    if (swapRequestInFlight === mine) swapRequestInFlight = null;
+  }
+}
+
 async function handleSwapDisc(): Promise<void> {
   if (!rom.value || selectedDisc.value === null || isSwappingDisc.value) return;
   isSwappingDisc.value = true;
   try {
     await streamingApi.swapDisc(
-      rom.value.platform_slug,
+      sessionPlatform.value,
       selectedDisc.value,
       claimedContainer.value,
       claimedAt.value,
@@ -1290,16 +1907,27 @@ const stateActionBusy = computed(
     isSavingState.value ||
     isLoadingState.value ||
     isSavingAndExiting.value ||
-    isSwappingDisc.value,
+    isStopping.value ||
+    isSwappingDisc.value ||
+    isSwappingGame.value,
 );
 
+// No game runs between a failed launch and the next swap, so there is nothing
+// to save, load or change discs on.
+const noGameRunning = computed(() => roomState.value === "between");
+
 // ── Navigation ─────────────────────────────────────────────────────
-const { romRoute, platformRoute } = usePlayerNav(
+const { platformRoute } = usePlayerNav(
   Number(morphRomId.value),
   () => heroRom.value?.platform_id,
 );
+// Follows the route, which a swap moves to the game now running.
+const romRoute = computed(() => ({
+  name: ROUTES.ROM,
+  params: { rom: pendingRouteRom.value ?? romIdFromRoute(route) ?? seedId },
+}));
 function backToRom() {
-  void router.push(romRoute);
+  void router.push(romRoute.value);
 }
 
 // ── Exit guard (big-picture safety) ────────────────────────────────
@@ -1322,6 +1950,11 @@ async function openExitDialog(): Promise<void> {
 watch(exitDialogOpen, (open) => {
   if (!open) {
     pendingLeave = null;
+    // A swap that finished while the dialog was open moves the page now, unless
+    // the dialog closed because the session is being left.
+    const pending = pendingRouteRom.value;
+    pendingRouteRom.value = null;
+    if (pending !== null && sessionActive.value) moveRouteTo(pending);
     if (gameRunning.value) void nextTick(focusStream);
   }
 });
@@ -1340,6 +1973,7 @@ function exitKeepPlaying(): void {
 // Both actions resolve before the dialog closes so their buttons can
 // show a busy spinner (save-and-exit blocks on the broker's save+kill).
 async function exitSaveAndQuit(): Promise<void> {
+  if (isSwappingGame.value) return;
   const leave = pendingLeave;
   await performSaveAndExit();
   exitDialogOpen.value = false;
@@ -1347,6 +1981,7 @@ async function exitSaveAndQuit(): Promise<void> {
 }
 
 async function exitWithoutSaving(): Promise<void> {
+  if (isSwappingGame.value) return;
   const leave = pendingLeave;
   await performStop();
   exitDialogOpen.value = false;
@@ -1378,7 +2013,7 @@ function onPageHide(): void {
     playerState.value = "exited";
     return;
   }
-  const platform = rom.value?.platform_slug ?? "";
+  const platform = sessionPlatform.value;
   if (playerState.value === "playing") {
     streamingStore.saveAndExitKeepalive(
       platform,
@@ -1449,7 +2084,7 @@ onBeforeUnmount(() => {
     // Navigation away while a game is active: fire save+kill in the
     // broker background so navigation is never held up.
     void streamingStore.saveAndExit(
-      rom.value?.platform_slug ?? "",
+      sessionPlatform.value,
       capabilities.value.autosaveSlot,
       false,
       claimedContainer.value,
@@ -1459,7 +2094,7 @@ onBeforeUnmount(() => {
     // Nothing is running, so there is nothing worth a state: asking for one
     // here would only file whatever the last session left in the slot.
     void streamingStore.releaseSession(
-      rom.value?.platform_slug ?? "",
+      sessionPlatform.value,
       false,
       claimedContainer.value,
       claimedAt.value,
@@ -1754,7 +2389,7 @@ onBeforeUnmount(() => {
       :active="gameRunning"
     >
       <template #bar="{ isFullscreen, toggleFullscreen }">
-        <span class="r-stream__bar-title">{{ rom?.name }}</span>
+        <span class="r-stream__bar-title">{{ title }}</span>
         <span class="r-stream__bar-platform">{{ emulatorLabel }}</span>
 
         <span class="r-stream__bar-spacer" />
@@ -1785,7 +2420,7 @@ onBeforeUnmount(() => {
             density="compact"
             :tooltip="t('play.stream-save-state')"
             :loading="isSavingState"
-            :disabled="stateActionBusy"
+            :disabled="stateActionBusy || noGameRunning"
             @click="handleSaveState"
           />
           <RButton
@@ -1794,11 +2429,22 @@ onBeforeUnmount(() => {
             density="compact"
             :tooltip="t('play.stream-load-state')"
             :loading="isLoadingState"
-            :disabled="stateActionBusy"
+            :disabled="stateActionBusy || noGameRunning"
             @click="handleLoadState"
           />
         </template>
 
+        <RButton
+          v-if="!isJoining"
+          class="r-stream__swap-game"
+          icon="mdi-swap-horizontal"
+          variant="text"
+          density="compact"
+          :tooltip="t('play.stream-swap-game')"
+          :loading="isSwappingGame"
+          :disabled="stateActionBusy"
+          @click="openGameSwap"
+        />
         <RButton
           v-if="canSwapDisc"
           icon="mdi-disc"
@@ -1806,7 +2452,7 @@ onBeforeUnmount(() => {
           density="compact"
           :tooltip="t('play.stream-swap-disc')"
           :loading="isSwappingDisc"
-          :disabled="stateActionBusy"
+          :disabled="stateActionBusy || noGameRunning"
           @click="openDiscSwap"
         />
         <span
@@ -1840,7 +2486,7 @@ onBeforeUnmount(() => {
           density="compact"
           :tooltip="t('play.stream-save-and-exit')"
           :loading="isSavingAndExiting"
-          :disabled="isSavingAndExiting"
+          :disabled="isSavingAndExiting || isSwappingGame"
           @click="handleSaveAndExit"
         />
         <RButton
@@ -1849,11 +2495,34 @@ onBeforeUnmount(() => {
           density="compact"
           color="error"
           :tooltip="isJoining ? t('play.leave-session') : t('play.stream-stop')"
-          :disabled="isSavingAndExiting"
+          :disabled="isSavingAndExiting || isSwappingGame"
           @click="handleStop"
         />
       </template>
+      <!-- Overlay for the swap in progress, whichever of the host's tabs started it. -->
+      <template #overlay>
+        <div
+          v-if="swapPhase"
+          class="r-stream__swap-overlay"
+          role="status"
+          aria-live="polite"
+        >
+          <RSpinner v-if="isSwappingGame" :size="32" />
+          <span>{{ t(`play.swap-phase-${swapPhase}`) }}</span>
+        </div>
+      </template>
     </StreamStage>
+
+    <GameSwapDialog
+      v-if="rom && !isJoining && gameSwapMounted"
+      v-model="showGameSwap"
+      :platform="sessionPlatform"
+      :container="claimedContainer"
+      :claimed-at="claimedAt"
+      :current-rom="roomState === 'between' ? null : (swappedRomId ?? rom.id)"
+      :busy="isSwappingGame"
+      @swap="handleSwapGame"
+    />
 
     <!-- One-time prompt for the card the container was already holding.
          Answering it retries the claim; cancelling goes back. -->
@@ -1914,7 +2583,9 @@ onBeforeUnmount(() => {
               ? t("play.leave-dialog-text")
               : playerState === "loading"
                 ? t("play.exit-dialog-text-loading")
-                : t("play.exit-dialog-text")
+                : isSwappingGame
+                  ? t("play.exit-dialog-text-swapping")
+                  : t("play.exit-dialog-text")
           }}
         </p>
       </template>
@@ -1954,7 +2625,7 @@ onBeforeUnmount(() => {
               color="error"
               variant="text"
               :loading="isStopping"
-              :disabled="isSavingAndExiting"
+              :disabled="isSavingAndExiting || isSwappingGame"
               @click="exitWithoutSaving"
             >
               {{ t("play.exit-without-saving") }}
@@ -1963,7 +2634,7 @@ onBeforeUnmount(() => {
               color="primary"
               variant="flat"
               :loading="isSavingAndExiting"
-              :disabled="isStopping"
+              :disabled="isStopping || isSwappingGame"
               @click="exitSaveAndQuit"
             >
               {{ t("play.stream-save-and-exit") }}
@@ -2290,6 +2961,22 @@ onBeforeUnmount(() => {
   height: 32px;
   color: var(--r-color-fg-muted);
   flex-shrink: 0;
+}
+
+/* ── Game swap overlay ───────────────────────────────────── */
+/* Under the stage's control bar, so its buttons stay readable. */
+.r-stream__swap-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: color-mix(in srgb, var(--r-color-canvas-bg) 80%, transparent);
+  color: var(--r-color-fg);
+  pointer-events: none;
 }
 
 /* ── Exit dialog ─────────────────────────────────────────── */
