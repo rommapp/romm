@@ -1,7 +1,7 @@
 import type { ActivityEntry } from "@/services/api/activity";
 
 export interface PlayingNowPick {
-  /** The picked game's longest-running session. The card shows its player. */
+  /** The picked game's longest-running session, whose player the card shows. */
   lead: ActivityEntry;
   /** How many distinct players the picked game has, including the lead's. */
   playerCount: number;
@@ -13,9 +13,7 @@ function startedAt(entry: ActivityEntry): number {
   return new Date(entry.started_at).getTime();
 }
 
-/** Pick the game with the most distinct players, counting a streaming
- *  session's twin entries once. A tie goes to the longest-running game, so the
- *  card stays put. */
+/** Pick the game with the most distinct players, breaking ties by its oldest session. */
 export function pickPlayingNow(
   entries: readonly ActivityEntry[],
 ): PlayingNowPick | null {
