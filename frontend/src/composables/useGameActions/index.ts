@@ -339,27 +339,28 @@ export function useGameActions(
     );
   });
 
+  async function confirmLaunch(rom: SimpleRom): Promise<boolean> {
+    if (!needsLaunchConfirm.value) return true;
+    const status = rom.rom_user?.status;
+    return confirm({
+      title: t("rom.confirm-launch-protected-title"),
+      body: t("rom.confirm-launch-protected-body", {
+        name: rom.name ?? rom.fs_name_no_ext ?? "",
+        status: t(
+          status === "retired"
+            ? "rom.status-retired"
+            : "rom.status-never-playing",
+        ),
+      }),
+      confirmText: t("play.play"),
+      tone: "warning",
+    });
+  }
+
   async function play(player: PlayTarget = "auto") {
     const rom = getRom();
     if (!rom) return;
-
-    const status = rom.rom_user?.status;
-    if (needsLaunchConfirm.value) {
-      const ok = await confirm({
-        title: t("rom.confirm-launch-protected-title"),
-        body: t("rom.confirm-launch-protected-body", {
-          name: rom.name ?? rom.fs_name_no_ext ?? "",
-          status: t(
-            status === "retired"
-              ? "rom.status-retired"
-              : "rom.status-never-playing",
-          ),
-        }),
-        confirmText: t("play.play"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
+    if (!(await confirmLaunch(rom))) return;
 
     const target = playPath(player);
     if (!target) return;
@@ -532,17 +533,19 @@ export function useGameActions(
   }
 
   // Launch the game in installed Flashpoint
-  function openInFlashpoint() {
+  async function openInFlashpoint() {
     const rom = getRom();
     if (!rom?.flashpoint_id || !FLASHPOINT_ID_RE.test(rom.flashpoint_id))
       return;
+    if (!(await confirmLaunch(rom))) return;
     openAppLink(`flashpoint://${rom.flashpoint_id}`);
   }
 
-  function openInSteam() {
-    const steamId = getRom()?.steam_id;
-    if (!isSteamAppId(steamId)) return;
-    openAppLink(`steam://run/${steamId}`);
+  async function openInSteam() {
+    const rom = getRom();
+    if (!rom || !isSteamAppId(rom.steam_id)) return;
+    if (!(await confirmLaunch(rom))) return;
+    openAppLink(`steam://run/${rom.steam_id}`);
   }
 
   // Copies the API download URL (origin + /api/roms/.../content/...) so

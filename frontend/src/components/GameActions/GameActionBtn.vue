@@ -230,7 +230,7 @@ const preset = computed<Preset>(() => {
       image: "/assets/scrappers/flashpoint.png",
       label: t("rom.open-in-flashpoint"),
       activeIcon: null,
-      onClick: actions.openInFlashpoint,
+      onClick: () => void actions.openInFlashpoint(),
       active: false,
     };
   }
@@ -240,7 +240,7 @@ const preset = computed<Preset>(() => {
       image: "/assets/scrappers/steam.png",
       label: t("rom.open-in-steam"),
       activeIcon: null,
-      onClick: actions.openInSteam,
+      onClick: () => void actions.openInSteam(),
       active: false,
     };
   }

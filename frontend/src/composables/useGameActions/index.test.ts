@@ -250,20 +250,48 @@ describe("useGameActions: Open in Steam", () => {
     });
   });
 
-  it("launches the matched app through the Steam client", () => {
+  it("launches the matched app through the Steam client", async () => {
     const actions = useGameActions(() => romFixture({ steam_id: 220 }));
 
     expect(actions.canOpenInSteam.value).toBe(true);
-    actions.openInSteam();
+    await actions.openInSteam();
+    expect(confirmFn).not.toHaveBeenCalled();
     expect(opened).toEqual(["steam://run/220"]);
   });
 
-  it.each([null, 0, -5, 1.5])("offers nothing for steam_id %s", (steamId) => {
-    const actions = useGameActions(() => romFixture({ steam_id: steamId }));
+  it.each([null, 0, -5, 1.5])(
+    "offers nothing for steam_id %s",
+    async (steamId) => {
+      const actions = useGameActions(() => romFixture({ steam_id: steamId }));
 
-    expect(actions.canOpenInSteam.value).toBe(false);
-    actions.openInSteam();
+      expect(actions.canOpenInSteam.value).toBe(false);
+      await actions.openInSteam();
+      expect(opened).toEqual([]);
+    },
+  );
+
+  it("asks before launching a shelved game and aborts on cancel", async () => {
+    confirmFn.mockResolvedValue(false);
+    const actions = useGameActions(() => ({
+      ...romWithStatus("retired"),
+      steam_id: 220,
+    }));
+
+    await actions.openInSteam();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
     expect(opened).toEqual([]);
+  });
+
+  it("launches a shelved game once the user confirms", async () => {
+    confirmFn.mockResolvedValue(true);
+    const actions = useGameActions(() => ({
+      ...romWithStatus("never_playing"),
+      steam_id: 220,
+    }));
+
+    await actions.openInSteam();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual(["steam://run/220"]);
   });
 });
 
