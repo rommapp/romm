@@ -65,7 +65,7 @@ class TestConsoleSyncConfigOfDevice:
             console_sync_config(PS3, address, {"user_id": "00000001"})
 
     def test_rejects_invalid_settings(self):
-        with pytest.raises(ValueError, match="PlayStation 3"):
+        with pytest.raises(ValueError, match="1cabafc9 is not a PlayStation 3 user"):
             console_sync_config(PS3, "192.168.1.20", {"user_id": "1cabafc9"})
 
 

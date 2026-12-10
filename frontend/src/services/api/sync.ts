@@ -4,11 +4,19 @@ import type {
   DeviceCreateResponse,
   SyncCompletePayload,
   SyncNegotiateResponse,
+  SyncSessionSchema,
 } from "@/__generated__";
 import api from "@/services/api";
 
 async function registerDevice(payload: DeviceCreatePayload) {
   return api.post<DeviceCreateResponse>("/devices", payload);
+}
+
+/** Queue a push-pull sync of one device, such as a console. */
+async function triggerPushPull(deviceId: string) {
+  return api.post<SyncSessionSchema>(
+    `/sync/devices/${encodeURIComponent(deviceId)}/push-pull`,
+  );
 }
 
 async function negotiate({
@@ -76,6 +84,7 @@ async function confirmDownloaded({
 
 export default {
   registerDevice,
+  triggerPushPull,
   negotiate,
   completeSession,
   downloadSave,

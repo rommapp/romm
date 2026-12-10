@@ -161,9 +161,19 @@ def console_sync_config(
             are not valid for the console.
     """
     if not is_lan_address(ip_address):
-        raise ValueError("A console's ip_address must be on the local network")
+        raise ValueError("The console's IP address must be on the local network")
     try:
         return ConsoleSyncConfig.of(profile, sync_config).model_dump()
     except ValidationError as exc:
-        messages = "; ".join(error["msg"] for error in exc.errors())
-        raise ValueError(f"Invalid {profile.title} sync settings: {messages}") from exc
+        messages = "; ".join(
+            ": ".join(
+                part
+                for part in (
+                    ".".join(map(str, error["loc"])),
+                    error["msg"].removeprefix("Value error, "),
+                )
+                if part
+            )
+            for error in exc.errors()
+        )
+        raise ValueError(f"Invalid {profile.title} settings ({messages})") from exc
