@@ -41,6 +41,20 @@ describe("FilterDrawer status filter", () => {
     });
   });
 
+  it("labels every status with its translation key", () => {
+    const items = statusSelect().props("items") as SelectItem[];
+
+    expect(items).toContainEqual({
+      title: "rom.status-now-playing",
+      value: "now_playing",
+    });
+    expect(items).toContainEqual({
+      title: "rom.status-completed-100",
+      value: "completed_100",
+    });
+    expect(items.every((i) => i.title.startsWith("rom.status-"))).toBe(true);
+  });
+
   it("keeps the no-status option after the filters reset", () => {
     const filter = storeGalleryFilter();
     filter.resetFilters();

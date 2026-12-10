@@ -311,7 +311,7 @@ interface MultiConfig {
 const statusTitle = (raw: string): string => {
   if (raw === NO_STATUS_FILTER) return t("rom.status-none");
   const entry = romStatusMap[raw as PlayingStatus];
-  return entry ? entry.text : raw;
+  return entry ? t(entry.i18nKey) : raw;
 };
 
 const multiSections = computed<MultiConfig[]>(() => [
