@@ -125,16 +125,10 @@ class RAWGHandler(MetadataHandler):
         return bool(RAWG_API_KEY)
 
     async def heartbeat(self) -> bool:
-        if not self.is_enabled():
-            return False
+        async def probe() -> bool:
+            return bool(await self._request(self.search_endpoint, {"page_size": 1}))
 
-        try:
-            response = await self._request(self.search_endpoint, {"page_size": 1})
-        except Exception as e:
-            log.error("Error checking RAWG API: %s", e)
-            return False
-
-        return bool(response)
+        return await self._heartbeat("RAWG API", probe)
 
     @staticmethod
     def extract_rawg_id_from_filename(fs_name: str) -> int | None:
