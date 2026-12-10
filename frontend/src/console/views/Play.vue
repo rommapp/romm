@@ -35,13 +35,13 @@ import {
 import { firmwareExternalFiles } from "@/v2/utils/playerFirmware";
 import { leaveFullscreen } from "@/v2/utils/playerFullscreen";
 import {
+  clearEmulatorJSShaders,
+  loadEmulatorJSShaders,
+} from "@/v2/utils/playerShaders";
+import {
   buildStateFormData,
   resolveScreenshot,
 } from "@/views/Player/EmulatorJS/utils";
-import {
-  clearEmulatorJSShaders,
-  setEmulatorJSShaders,
-} from "@/v2/utils/playerShaders";
 import {
   bootEmulatorJSSave,
   installEJSDefaultOptionsTrap,
@@ -526,7 +526,7 @@ async function boot() {
   window.EJS_disableAutoUnload = EJS_DISABLE_AUTO_UNLOAD;
   window.EJS_disableBatchBootup = EJS_DISABLE_BATCH_BOOTUP;
   if (EJS_CACHE_LIMIT !== null) window.EJS_CacheLimit = EJS_CACHE_LIMIT;
-  setEmulatorJSShaders(configStore.config.EJS_SHADERS);
+  await loadEmulatorJSShaders();
 
   // Set a valid game name (affects per-game settings keys)
   window.EJS_gameName = rom.fs_name_no_tags

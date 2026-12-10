@@ -19,6 +19,7 @@ import storePlaying from "@/stores/playing";
 import { type DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import { getSupportedEJSCores } from "@/utils";
+import { loadEmulatorJSShaders } from "@/v2/utils/playerShaders";
 import CacheDialog from "@/views/Player/EmulatorJS/CacheDialog.vue";
 import Player from "@/views/Player/EmulatorJS/Player.vue";
 import { exitEmulatorOnce, installIOSFullscreenShim } from "./utils";
@@ -98,6 +99,7 @@ async function onPlay() {
     await loadScript(`${path}/loader.js`);
   }
 
+  await loadEmulatorJSShaders();
   try {
     try {
       await attemptLoad(EJS_NETPLAY_ENABLED ? CDN_PATH : LOCAL_PATH);

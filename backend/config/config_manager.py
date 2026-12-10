@@ -6,7 +6,6 @@ import json
 import os
 import posixpath
 import sys
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NotRequired, Self, TextIO, TypedDict
@@ -27,6 +26,13 @@ from config import (
     ROM_UPLOAD_ASSEMBLING_EXT,
     ROMM_BASE_PATH,
     ROMM_DB_DRIVER,
+)
+from config.ejs_shaders import (
+    EjsShaderPreset,
+    ejs_shaders_signature,
+    load_ejs_shader_presets,
+    presets_named,
+    resolve_ejs_shader,
 )
 from exceptions.config_exceptions import ConfigNotWritableException
 from logger.formatter import BLUE
@@ -420,34 +426,6 @@ VALID_SCAN_PRIORITY_SOURCES = frozenset(
 # scan.priority.region win over them, for artwork, title and release date alike.
 VALID_SCAN_REGION_MODES = frozenset({"prefer_rom_tags", "prefer_config"})
 
-# Shaders bundled with EmulatorJS, keyed by lowercase name without ".glslp".
-BUILTIN_EJS_SHADERS_CANONICAL: Final[dict[str, str]] = {
-    "disabled": "disabled",
-    "none": "disabled",
-    "2xscalehq": "2xScaleHQ.glslp",
-    "4xscalehq": "4xScaleHQ.glslp",
-    "bicubic": "bicubic",
-    "crt-aperture": "crt-aperture.glslp",
-    "crt-beam": "crt-beam",
-    "crt-caligari": "crt-caligari",
-    "crt-easymode": "crt-easymode.glslp",
-    "crt-geom": "crt-geom.glslp",
-    "crt-lottes": "crt-lottes",
-    "crt-mattias": "crt-mattias.glslp",
-    "crt-yeetron": "crt-yeetron",
-    "crt-zfast": "crt-zfast",
-    "mix-frames": "mix-frames",
-    "sabr": "sabr",
-}
-
-# File extensions accepted for custom EmulatorJS shaders, all text formats.
-SUPPORTED_SHADER_EXTENSIONS: Final = frozenset(
-    {".glslp", ".glsl", ".hook", ".slangp", ".slang", ".cgp", ".cg"}
-)
-# Size limits that keep custom shaders from exhausting memory or bloating GET /api/config.
-MAX_SHADER_FILE_SIZE: Final = 512 * 1024
-MAX_TOTAL_SHADERS_SIZE: Final = 5 * 1024 * 1024
-
 
 @dataclasses.dataclass
 class ConvertoConfig:
@@ -560,7 +538,6 @@ class Config:
     EJS_DEFAULT_CORES: dict[str, str]  # platform_slug -> core_name
     EJS_SETTINGS: dict[str, EjsOption]  # core_name -> EjsOption
     EJS_CONTROLS: dict[str, EjsControls]  # core_name -> EjsControls
-    EJS_SHADERS: dict[str, str]  # relative_path -> file_content
     SCAN_METADATA_PRIORITY: list[str]
     SCAN_ARTWORK_PRIORITY: list[str]
     SCAN_ARTWORK_PRIORITY_OVERRIDES: dict[str, list[str]]
@@ -575,7 +552,6 @@ class Config:
     CONVERTO: ConvertoConfig
 
     def __init__(self, **entries: Any) -> None:
-        self.EJS_SHADERS: dict[str, str] = {}
         self.__dict__.update(entries)
 
     def _raw_template(self, key: str, fallback: str) -> str:
@@ -634,8 +610,9 @@ class ConfigManager:
     _config_file_mounted: bool = False
     _config_file_writable: bool = False
     _config_file_parse_error: str | None = None
-    _ejs_shaders_signature: tuple[tuple[str, str, int, int], ...] | None = None
-    _ejs_shaders_cache: dict[str, str] = {}
+    _ejs_shaders_signature: tuple[tuple[str, int, int], ...] | None = None
+    _ejs_shaders_cache: dict[str, EjsShaderPreset] = {}
+    _ejs_shaders_checked: tuple[object, ...] | None = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         if cls._self is None:
@@ -860,7 +837,6 @@ class ConfigManager:
             or {},
             EJS_SETTINGS=get_nested(self._raw_config, "emulatorjs.settings", {}),
             EJS_CONTROLS=self._get_ejs_controls(),
-            EJS_SHADERS=self._load_ejs_shaders(),
             SCAN_METADATA_PRIORITY=get_nested(
                 self._raw_config,
                 "scan.priority.metadata",
@@ -980,126 +956,42 @@ class ConfigManager:
 
         return controls
 
-    def _load_ejs_shaders(self) -> dict[str, str]:
-        """Load custom shader files from the shaders directory next to config.yml."""
+    def get_ejs_shaders(self) -> dict[str, EjsShaderPreset]:
+        """Custom shader presets from the shaders folder next to config.yml, reread when a file changes."""
         shaders_dir = (Path(self.config_file).parent / "shaders").resolve()
-        if not shaders_dir.is_dir():
-            return {}
+        signature = ejs_shaders_signature(shaders_dir)
+        if signature != self._ejs_shaders_signature:
+            self._ejs_shaders_cache = load_ejs_shader_presets(shaders_dir)
+            self._ejs_shaders_signature = signature
+        self._warn_unknown_ejs_shaders()
+        return self._ejs_shaders_cache
 
-        candidates: list[tuple[str, Path, int, int]] = []
-        for traversal_path, resolved_file in self._walk_shader_files(shaders_dir):
-            rel_path = traversal_path.relative_to(shaders_dir).as_posix()
-            if resolved_file.suffix.lower() not in SUPPORTED_SHADER_EXTENSIONS:
-                log.debug(f"Skipping shader file {hl(rel_path)}: unsupported extension")
-                continue
-
-            try:
-                stat = resolved_file.stat()
-            except OSError as exc:
-                log.warning(f"Failed to inspect shader file {hl(rel_path)}: {exc}")
-                continue
-
-            if stat.st_size > MAX_SHADER_FILE_SIZE:
-                log.warning(
-                    f"Skipping shader file {hl(rel_path)}: its {stat.st_size} bytes are over "
-                    f"the {MAX_SHADER_FILE_SIZE} byte limit per file"
-                )
-                continue
-
-            candidates.append((rel_path, resolved_file, stat.st_size, stat.st_mtime_ns))
-
-        # get_config() reparses on every call, so only reread when a file changed.
-        signature = tuple(
-            (rel, str(path), size, mtime) for rel, path, size, mtime in candidates
+    def _warn_unknown_ejs_shaders(self) -> None:
+        """Warn once about each configured shader that matches nothing, until the setup changes."""
+        configured = sorted(
+            (core, options["shader"])
+            for core, options in self.config.EJS_SETTINGS.items()
+            if isinstance(options, dict) and isinstance(options.get("shader"), str)
         )
-        if signature == self._ejs_shaders_signature:
-            return dict(self._ejs_shaders_cache)
+        checked = (self._ejs_shaders_signature, *configured)
+        if checked == self._ejs_shaders_checked:
+            return
+        self._ejs_shaders_checked = checked
 
-        shaders: dict[str, str] = {}
-        total_size = 0
-        for rel_path, resolved_file, file_size, _ in candidates:
-            if total_size + file_size > MAX_TOTAL_SHADERS_SIZE:
-                log.warning(
-                    "Stopping shader loading: the custom shaders together exceed "
-                    f"the {MAX_TOTAL_SHADERS_SIZE} byte limit"
-                )
-                break
-
-            try:
-                content = resolved_file.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                log.warning(f"Failed to read shader file {hl(rel_path)}: {exc}")
+        for core, shader in configured:
+            if resolve_ejs_shader(shader, self._ejs_shaders_cache):
                 continue
-
-            shaders[rel_path] = content
-            total_size += file_size
-
-        shaders = dict(sorted(shaders.items()))
-        self._ejs_shaders_signature = signature
-        self._ejs_shaders_cache = shaders
-        return dict(shaders)
-
-    @staticmethod
-    def _walk_shader_files(shaders_dir: Path) -> Iterator[tuple[Path, Path]]:
-        """Yield (traversal path, resolved path) for each file inside shaders_dir."""
-        for root, dirs, files in os.walk(shaders_dir, followlinks=True):
-            root_path = Path(root)
-            resolved_root = root_path.resolve()
-            # Follow symlinked dirs (aliases are kept) but prune any that loop back.
-            ancestors = {
-                resolved_root,
-                *resolved_root.parents,
-                *(p.resolve() for p in root_path.parents),
-            }
-            dirs[:] = [
-                d
-                for d in sorted(dirs)
-                if not d.startswith(".")
-                and (resolved_dir := (root_path / d).resolve()).is_relative_to(
-                    shaders_dir
+            matches = presets_named(shader, self._ejs_shaders_cache)
+            if matches:
+                log.warning(
+                    f"Ambiguous shader name '{shader}' for core '{core}'. "
+                    f"It matches several files: {matches}. Use the full path instead."
                 )
-                and resolved_dir not in ancestors
-            ]
-
-            for file in sorted(files):
-                if file.startswith("."):
-                    continue
-
-                traversal_path = root_path / file
-                resolved_file = traversal_path.resolve()
-                if not resolved_file.is_relative_to(shaders_dir):
-                    log.warning(
-                        f"Skipping a shader file outside the shaders directory: {hl(str(resolved_file))}"
-                    )
-                    continue
-
-                if resolved_file.is_file():
-                    yield traversal_path, resolved_file
-
-    def _resolve_ejs_shader(self, core: str, shader: str) -> str:
-        """Map a configured shader to its custom shader path or built-in key, else "disabled"."""
-        if shader in self.config.EJS_SHADERS:
-            return shader
-        builtin = BUILTIN_EJS_SHADERS_CANONICAL.get(
-            shader.lower().removesuffix(".glslp")
-        )
-        if builtin:
-            return builtin
-
-        matching_keys = [k for k in self.config.EJS_SHADERS if k.endswith(f"/{shader}")]
-        if len(matching_keys) == 1:
-            return matching_keys[0]
-        if matching_keys:
-            log.warning(
-                f"Ambiguous shader name '{shader}' for core '{core}'. "
-                f"It matches several files: {matching_keys}. Use the full path instead."
-            )
-        else:
-            log.warning(
-                f"Unknown shader '{shader}' configured for core '{core}'. "
-                "Use a built-in shader name or a file in config/shaders/."
-            )
-        return "disabled"
+            else:
+                log.warning(
+                    f"Unknown shader '{shader}' configured for core '{core}'. "
+                    "Use a built-in shader name or a preset in config/shaders/."
+                )
 
     def _format_ejs_controls_for_yaml(
         self,
@@ -1360,8 +1252,6 @@ class ConfigManager:
                             f"Invalid config.yml: emulatorjs.settings.{core}.shader must be a string"
                         )
                         sys.exit(3)
-
-                    options["shader"] = self._resolve_ejs_shader(core, shader_value)
 
         if not isinstance(self.config.EJS_CONTROLS, dict):
             log.critical("Invalid config.yml: emulatorjs.controls must be a dictionary")
