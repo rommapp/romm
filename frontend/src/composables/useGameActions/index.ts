@@ -55,7 +55,7 @@ const FLASHPOINT_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isSteamAppId(id: number | null | undefined): id is number {
-  return Number.isSafeInteger(id) && (id as number) > 0;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 }
 
 export function useGameActions(
@@ -338,8 +338,9 @@ export function useGameActions(
     );
   });
 
-  async function confirmLaunch(rom: SimpleRom): Promise<boolean> {
-    if (!needsLaunchConfirm.value) return true;
+  async function confirmLaunch(): Promise<boolean> {
+    const rom = getRom();
+    if (!rom || !needsLaunchConfirm.value) return true;
     const status = rom.rom_user?.status;
     return confirm({
       title: t("rom.confirm-launch-protected-title"),
@@ -359,7 +360,7 @@ export function useGameActions(
   async function play(player: PlayTarget = "auto") {
     const rom = getRom();
     if (!rom) return;
-    if (!(await confirmLaunch(rom))) return;
+    if (!(await confirmLaunch())) return;
 
     const target = playPath(player);
     if (!target) return;
@@ -434,16 +435,19 @@ export function useGameActions(
     if (path) void router.push(path);
   }
 
-  function download() {
-    const rom = getRom();
-    if (!rom) return;
-    const href = getDownloadPath({ rom });
+  function clickLink(href: string, downloadName?: string) {
     const a = document.createElement("a");
     a.href = href;
-    a.download = rom.fs_name;
+    if (downloadName) a.download = downloadName;
     document.body.appendChild(a);
     a.click();
     a.remove();
+  }
+
+  function download() {
+    const rom = getRom();
+    if (!rom) return;
+    clickLink(getDownloadPath({ rom }), rom.fs_name);
   }
 
   async function downloadAs(format: string) {
@@ -523,28 +527,20 @@ export function useGameActions(
     emitter?.emit("showQRCodeDialog", rom);
   }
 
-  function openAppLink(href: string) {
-    const a = document.createElement("a");
-    a.href = href;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-
   // Launch the game in installed Flashpoint
   async function openInFlashpoint() {
     const rom = getRom();
     if (!rom?.flashpoint_id || !FLASHPOINT_ID_RE.test(rom.flashpoint_id))
       return;
-    if (!(await confirmLaunch(rom))) return;
-    openAppLink(`flashpoint://${rom.flashpoint_id}`);
+    if (!(await confirmLaunch())) return;
+    clickLink(`flashpoint://${rom.flashpoint_id}`);
   }
 
   async function openInSteam() {
     const rom = getRom();
     if (!rom || !isSteamAppId(rom.steam_id)) return;
-    if (!(await confirmLaunch(rom))) return;
-    openAppLink(`steam://run/${rom.steam_id}`);
+    if (!(await confirmLaunch())) return;
+    clickLink(`steam://run/${rom.steam_id}`);
   }
 
   // Copies the API download URL (origin + /api/roms/.../content/...) so
