@@ -2013,7 +2013,9 @@ def _parse_match_id(field: str, value: str | None) -> int | str | None:
         return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
         return scene_id_or_none(value, field.removesuffix("_id"))
-    return int_or_none(value)
+    parsed = int_or_none(value)
+    # No provider issues a zero or negative id, so one clears the match.
+    return parsed if parsed is not None and parsed > 0 else None
 
 
 async def _refetch_launchbox(rom: Rom, launchbox_id: Any) -> Mapping[str, object]:
