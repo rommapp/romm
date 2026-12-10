@@ -478,6 +478,7 @@ applyEjsGlobals(
     emulation: heartbeatStore.value.EMULATION,
     config: configStore.config,
     coreOptions: (core) => configStore.getEJSCoreOptions(core),
+    touchScreen: navigator.maxTouchPoints > 0,
     controls: configStore.getEJSControls(props.core),
     locale: selectedLanguage.value.value,
     origin: window.location.origin,
