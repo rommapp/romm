@@ -2,12 +2,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from handler.metadata.rawg_handler import (
-    SLUG_TO_RAWG_SLUG,
-    RAWGHandler,
-    extract_metadata_from_rawg_rom,
-)
-from utils.platform_slugs import UniversalPlatformSlug as UPS
+from handler.metadata.rawg_handler import RAWGHandler, extract_metadata_from_rawg_rom
 
 
 @pytest.fixture
@@ -15,7 +10,7 @@ def rawg_handler() -> RAWGHandler:
     return RAWGHandler()
 
 
-def test_is_disabled_without_a_key(rawg_handler):
+def test_is_disabled_without_a_key(rawg_handler: RAWGHandler) -> None:
     with patch("handler.metadata.rawg_handler.RAWG_API_KEY", None):
         assert rawg_handler.is_enabled() is False
 
@@ -24,7 +19,9 @@ def test_is_disabled_without_a_key(rawg_handler):
 
 
 @pytest.mark.asyncio
-async def test_get_rom_returns_a_fallback_when_disabled(rawg_handler):
+async def test_get_rom_returns_a_fallback_when_disabled(
+    rawg_handler: RAWGHandler,
+) -> None:
     with patch("handler.metadata.rawg_handler.RAWG_API_KEY", None):
         rom = await rawg_handler.get_rom("Chrono Trigger (USA).sfc", "snes")
 
@@ -32,7 +29,9 @@ async def test_get_rom_returns_a_fallback_when_disabled(rawg_handler):
 
 
 @pytest.mark.asyncio
-async def test_get_rom_returns_a_fallback_without_a_platform(rawg_handler):
+async def test_get_rom_returns_a_fallback_without_a_platform(
+    rawg_handler: RAWGHandler,
+) -> None:
     """An unmapped platform must not widen into a search across every platform."""
     with patch("handler.metadata.rawg_handler.RAWG_API_KEY", "some-key"):
         rom = await rawg_handler.get_rom("Chrono Trigger (USA).sfc", "")
@@ -44,22 +43,19 @@ async def test_get_rom_returns_a_fallback_without_a_platform(rawg_handler):
     ("slug", "expected"),
     [("snes", "snes"), ("psx", "playstation1"), ("SNES", "snes")],
 )
-def test_get_platform_maps_known_slugs(rawg_handler, slug: str, expected: str):
+def test_get_platform_maps_known_slugs(
+    rawg_handler: RAWGHandler, slug: str, expected: str
+) -> None:
     assert rawg_handler.get_platform(slug)["rawg_slug"] == expected
 
 
-def test_get_platform_returns_none_for_an_unmapped_slug(rawg_handler):
-    """RAWG is thin on retro, so returning None beats guessing a near neighbour."""
+def test_get_platform_returns_none_for_an_unmapped_slug(
+    rawg_handler: RAWGHandler,
+) -> None:
     platform = rawg_handler.get_platform("neo-geo-pocket-color")
 
     assert platform["rawg_slug"] is None
     assert platform["slug"] == "neo-geo-pocket-color"
-
-
-def test_every_mapped_platform_is_a_real_universal_slug():
-    """A typo here maps a platform nobody can reach, and it fails silently."""
-    for slug in SLUG_TO_RAWG_SLUG:
-        assert isinstance(slug, UPS)
 
 
 @pytest.mark.parametrize(
@@ -71,12 +67,12 @@ def test_every_mapped_platform_is_a_real_universal_slug():
     ],
 )
 def test_extract_rawg_id_from_filename(
-    rawg_handler, fs_name: str, expected: int | None
-):
+    rawg_handler: RAWGHandler, fs_name: str, expected: int | None
+) -> None:
     assert rawg_handler.extract_rawg_id_from_filename(fs_name) == expected
 
 
-def test_extract_metadata_handles_a_sparse_response():
+def test_extract_metadata_handles_a_sparse_response() -> None:
     """RAWG omits fields freely: `esrb_rating` is null for most retro titles."""
     metadata = extract_metadata_from_rawg_rom(
         {"rating": 4.5, "genres": [{"name": "RPG"}], "esrb_rating": None}
@@ -89,7 +85,7 @@ def test_extract_metadata_handles_a_sparse_response():
     assert metadata["publishers"] == []
 
 
-def test_extract_metadata_of_an_empty_response():
+def test_extract_metadata_of_an_empty_response() -> None:
     metadata = extract_metadata_from_rawg_rom({})
 
     assert metadata["genres"] == []

@@ -430,7 +430,7 @@ class RomSchema(BaseModel):
     csdb_id: int | None
     """The CSDb release ID, for Commodore 64 releases."""
     steam_id: int | None
-    rawg_id: int | None = None
+    rawg_id: int | None
     gamelist_id: str | None
     """A random ID generated for the ES-DE `gamelist.xml` entry when it was read."""
     libretro_id: str | None

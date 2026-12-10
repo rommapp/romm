@@ -117,7 +117,7 @@ class RAWGHandler(MetadataHandler):
     """Handler for RAWG.io, a game database strongest on modern and PC titles."""
 
     def __init__(self) -> None:
-        self.search_endpoint = f"{RAWG_API_URL}/games"
+        self.games_endpoint: str = f"{RAWG_API_URL}/games"
         self.min_similarity_score: Final = 0.7
 
     @classmethod
@@ -126,7 +126,7 @@ class RAWGHandler(MetadataHandler):
 
     async def heartbeat(self) -> bool:
         async def probe() -> bool:
-            return bool(await self._request(self.search_endpoint, {"page_size": 1}))
+            return bool(await self._request(self.games_endpoint, {"page_size": 1}))
 
         return await self._heartbeat("RAWG API", probe)
 
@@ -211,7 +211,7 @@ class RAWGHandler(MetadataHandler):
             return fallback_rom
 
         res = await self._request(
-            self.search_endpoint,
+            self.games_endpoint,
             {
                 "search": search_term,
                 "platforms_slug": platform_rawg_slug,
@@ -245,14 +245,14 @@ class RAWGHandler(MetadataHandler):
         if not self.is_enabled():
             return RAWGRom(rawg_id=None)
 
-        res = await self._request(f"{self.search_endpoint}/{rawg_id}", {})
+        res = await self._request(f"{self.games_endpoint}/{rawg_id}", {})
         if not res or not res.get("name"):
             return RAWGRom(rawg_id=None)
 
         # The detail response carries no screenshots; only list results do.
         if screenshots is None:
             shots = await self._request(
-                f"{self.search_endpoint}/{rawg_id}/screenshots", {}
+                f"{self.games_endpoint}/{rawg_id}/screenshots", {}
             )
             screenshots = shots.get("results") or []
 
@@ -269,7 +269,7 @@ class RAWGHandler(MetadataHandler):
         if platform_rawg_slug:
             params["platforms_slug"] = platform_rawg_slug
 
-        res = await self._request(self.search_endpoint, params)
+        res = await self._request(self.games_endpoint, params)
         return [
             self._build_rom(game, game["id"])
             for game in res.get("results") or []
