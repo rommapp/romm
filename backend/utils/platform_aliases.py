@@ -133,7 +133,7 @@ PLATFORM_FS_ALIASES: Final[dict[str, UPS]] = {
     "vic20": UPS.VIC_20,
     "videopac": UPS.VIDEOPAC_G7400,
     "videopacplus": UPS.VIDEOPAC_G7400,
-    "vpinball": UPS.PINBALL,
+    "vpinball": UPS.VISUAL_PINBALL,
     "wasm4": UPS.WASM_4,
     "wiiware": UPS.WII,
     "windows": UPS.WIN,

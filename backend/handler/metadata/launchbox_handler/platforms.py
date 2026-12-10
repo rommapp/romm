@@ -202,6 +202,7 @@ LAUNCHBOX_PLATFORM_LIST: dict[UPS, SlugToLaunchboxId] = {
     UPS.VIC_20: {"id": 122, "name": "Commodore VIC-20"},
     UPS.VIDEOPAC_G7400: {"id": 141, "name": "Philips Videopac+"},
     UPS.VIRTUALBOY: {"id": 32, "name": "Nintendo Virtual Boy"},
+    UPS.VISUAL_PINBALL: {"id": 151, "name": "Pinball"},
     UPS.VMU: {"id": 144, "name": "Sega Dreamcast VMU"},
     UPS.VSMILE: {"id": 221, "name": "VTech V.Smile"},
     UPS.SUPERVISION: {"id": 153, "name": "Watara Supervision"},

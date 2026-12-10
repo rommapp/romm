@@ -67,3 +67,9 @@ def test_playstation_mobile_is_named_and_mapped_where_providers_list_it():
     assert resolve_platform_name(UPS.PLAYSTATION_MOBILE.value) == (
         "Sony PlayStation Mobile"
     )
+
+
+def test_visual_pinball_is_its_own_platform_apart_from_pinball():
+    assert UPS.VISUAL_PINBALL.value == "visual-pinball"
+    assert resolve_platform_name(UPS.VISUAL_PINBALL.value) == "Visual Pinball"
+    assert LAUNCHBOX_PLATFORM_LIST[UPS.VISUAL_PINBALL]["id"] == 151

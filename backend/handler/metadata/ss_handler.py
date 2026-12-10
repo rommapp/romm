@@ -2024,6 +2024,7 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
     UPS.VIC_20: {"id": 73, "name": "Vic-20", "alternative_names": ["Commodore Vic-20"]},
     UPS.VECTREX: {"id": 102, "name": "Vectrex", "alternative_names": ["GCE Vectrex"]},
     UPS.VIDEOPAC_G7400: {"id": 104, "name": "Videopac+ G7400"},
+    UPS.VISUAL_PINBALL: {"id": 198, "name": "Visual Pinball"},
     UPS.VIRTUALBOY: {
         "id": 11,
         "name": "Virtual Boy",
