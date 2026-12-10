@@ -6,37 +6,22 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import CachedPlatformIcon from "@/components/shared/CachedPlatformIcon.vue";
 import GameCover from "@/components/shared/GameCover.vue";
-import { useWebpSupport } from "@/composables/useWebpSupport";
-import { RAvatar, RChip } from "@/lib";
+import { useActivityImages } from "@/composables/useActivityImages";
+import { RAvatar } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import storeActivity from "@/stores/activity";
-import { FRONTEND_RESOURCES_PATH } from "@/utils";
-import { userAvatarUrl } from "@/utils/userAvatar";
+import LiveChip from "../LiveChip.vue";
 import WidgetCard from "./WidgetCard.vue";
 import { pickPlayingNow } from "./playingNow";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
-const { toWebp } = useWebpSupport();
+const { coverArtSrc, avatarSrc } = useActivityImages();
 const { activities } = storeToRefs(storeActivity());
 
 const pick = computed(() => pickPlayingNow(activities.value));
 const lead = computed(() => pick.value?.lead ?? null);
-
-const coverSrc = computed(() =>
-  lead.value?.rom_cover_path
-    ? `${FRONTEND_RESOURCES_PATH}/${toWebp(lead.value.rom_cover_path)}`
-    : null,
-);
-
-const avatarSrc = computed(() =>
-  userAvatarUrl({
-    userId: lead.value?.user_id,
-    avatarPath: lead.value?.avatar_path,
-    updatedAt: undefined,
-  }),
-);
 
 const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
 </script>
@@ -44,16 +29,7 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
 <template>
   <WidgetCard v-if="pick && lead" :title="t('home.widget-playing-now')">
     <template #action>
-      <RChip
-        class="r-widget-live__chip"
-        size="x-small"
-        variant="flat"
-        color="danger"
-        label
-        prepend-icon="mdi-access-point"
-      >
-        {{ t("home.live-session-live") }}
-      </RChip>
+      <LiveChip size="x-small" />
     </template>
     <router-link
       class="r-widget-live__body"
@@ -62,7 +38,7 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
     >
       <GameCover
         :rom="null"
-        :cover-src="coverSrc"
+        :cover-src="coverArtSrc(lead)"
         :title="lead.rom_name"
         class="r-widget-live__cover"
       />
@@ -78,7 +54,7 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
         </div>
         <div class="r-widget-live__meta">
           <span class="r-widget-live__player">
-            <RAvatar :image="avatarSrc" size="16" />
+            <RAvatar :image="avatarSrc(lead)" size="16" />
             <span class="r-widget-live__ellipsis">{{ lead.username }}</span>
             <span v-if="otherPlayers > 0">+{{ otherPlayers }}</span>
           </span>
@@ -92,32 +68,6 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
 </template>
 
 <style scoped>
-.r-widget-live__chip {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: var(--r-font-weight-bold);
-}
-
-.r-widget-live__chip :deep(.r-icon) {
-  animation: r-widget-live-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes r-widget-live-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .r-widget-live__chip :deep(.r-icon) {
-    animation: none;
-  }
-}
-
 .r-widget-live__body {
   display: flex;
   gap: 10px;
