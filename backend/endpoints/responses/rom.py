@@ -731,7 +731,7 @@ class RomArtworkSchema(BaseModel):
 
     @classmethod
     def for_rom(cls, db_rom: Rom) -> list[RomArtworkSchema]:
-        from handler.artwork import (
+        from handler.media.artwork import (
             SURFACED_ELSEWHERE,
             library_media,
             pick_artwork,

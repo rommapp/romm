@@ -5,7 +5,7 @@ import pytest
 
 from endpoints.responses.rom import RomMediaSchema
 from handler.filesystem import fs_resource_handler
-from handler.rom_media import describe_media, rom_media_candidates
+from handler.media.stored import describe_media, rom_media_candidates
 from models.rom import Rom, RomFile
 
 

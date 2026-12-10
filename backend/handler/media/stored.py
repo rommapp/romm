@@ -10,13 +10,13 @@ from typing import Final
 from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
-from handler.artwork import (
+from handler.filesystem import fs_resource_handler
+from handler.media.artwork import (
     library_media,
     pick_artwork,
     provider_metadata,
     rom_file_content_path,
 )
-from handler.filesystem import fs_resource_handler
 from models.rom import Rom, RomFile
 
 # Sources beside the metadata providers: the rom's own cover, manual and

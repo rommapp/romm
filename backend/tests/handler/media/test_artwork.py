@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from handler.artwork import ARTWORK_SLOTS, ProviderMedia, pick_artwork
+from handler.media.artwork import ARTWORK_SLOTS, ProviderMedia, pick_artwork
 from handler.scan.sources import MetadataSource
 from models.rom import Rom
 

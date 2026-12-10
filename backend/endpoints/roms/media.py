@@ -11,7 +11,7 @@ from handler.auth.dependencies import get_permissions
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_resource_handler
-from handler.rom_media import describe_media, rom_media_candidates
+from handler.media.stored import describe_media, rom_media_candidates
 from utils.router import APIRouter, as_query_dependency
 from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope
 
