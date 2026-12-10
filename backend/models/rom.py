@@ -1195,7 +1195,9 @@ class Rom(BaseModel):
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
     # Set on a game imported from a store library with no file behind it.
-    storefront: Mapped[str | None] = mapped_column(String(length=32), default=None)
+    storefront: Mapped[RomStorefront | None] = mapped_column(
+        String(length=32), default=None
+    )
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
