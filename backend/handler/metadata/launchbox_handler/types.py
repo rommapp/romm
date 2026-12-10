@@ -3,41 +3,33 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NotRequired, TypedDict
 
-from config import ROMM_BASE_PATH
-from utils.cache import VersionedCacheStore
+from config import METADATA_DUMPS_PATH, ROMM_BASE_PATH
+from handler.dump_store import DumpStore
 
 from ..base_handler import BaseRom, provider_tag_regex
 
-LAUNCHBOX_PLATFORMS_KEY: Final[str] = "romm:launchbox_platforms"
-LAUNCHBOX_METADATA_DATABASE_ID_KEY: Final[str] = "romm:launchbox_metadata_database_id"
-LAUNCHBOX_METADATA_NAME_KEY: Final[str] = "romm:launchbox_metadata_name"
-LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY: Final[str] = (
-    "romm:launchbox_metadata_alternate_name"
-)
-LAUNCHBOX_METADATA_FOLDED_NAME_KEY: Final[str] = "romm:launchbox_metadata_folded_name"
-LAUNCHBOX_METADATA_IMAGE_KEY: Final[str] = "romm:launchbox_metadata_image"
-LAUNCHBOX_MAME_KEY: Final[str] = "romm:launchbox_mame"
-LAUNCHBOX_FILES_KEY: Final[str] = "romm:launchbox_files"
-# Set while the store is being filled for the first time
-LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY: Final[str] = (
-    "romm:launchbox_metadata_initial_import"
-)
+LAUNCHBOX_METADATA_TABLE: Final[str] = "metadata"
+LAUNCHBOX_NAME_TABLE: Final[str] = "names"
+LAUNCHBOX_ALTERNATE_NAME_TABLE: Final[str] = "alternate_names"
+LAUNCHBOX_FOLDED_NAME_TABLE: Final[str] = "folded_names"
+LAUNCHBOX_IMAGE_TABLE: Final[str] = "images"
+LAUNCHBOX_MAME_TABLE: Final[str] = "mame"
+LAUNCHBOX_FILES_TABLE: Final[str] = "files"
 
-# Every hash the Metadata.zip import fills, dropped together on a schema bump.
-# Version 2 stores each record compressed.
-LAUNCHBOX_METADATA_STORE: Final[VersionedCacheStore] = VersionedCacheStore(
-    schema_key="romm:launchbox_metadata_schema",
-    version=2,
-    keys=(
-        LAUNCHBOX_PLATFORMS_KEY,
-        LAUNCHBOX_METADATA_DATABASE_ID_KEY,
-        LAUNCHBOX_METADATA_NAME_KEY,
-        LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY,
-        LAUNCHBOX_METADATA_FOLDED_NAME_KEY,
-        LAUNCHBOX_METADATA_IMAGE_KEY,
-        LAUNCHBOX_MAME_KEY,
-        LAUNCHBOX_FILES_KEY,
+LAUNCHBOX_METADATA_STORE: Final[DumpStore] = DumpStore(
+    Path(METADATA_DUMPS_PATH),
+    "launchbox",
+    "v1",
+    (
+        LAUNCHBOX_METADATA_TABLE,
+        LAUNCHBOX_NAME_TABLE,
+        LAUNCHBOX_ALTERNATE_NAME_TABLE,
+        LAUNCHBOX_FOLDED_NAME_TABLE,
+        LAUNCHBOX_IMAGE_TABLE,
+        LAUNCHBOX_MAME_TABLE,
+        LAUNCHBOX_FILES_TABLE,
     ),
+    required_table=LAUNCHBOX_METADATA_TABLE,
 )
 
 LAUNCHBOX_LOCAL_DIR: Final[Path] = Path(ROMM_BASE_PATH) / "launchbox"
@@ -57,8 +49,8 @@ class LaunchboxImage(TypedDict):
     region: NotRequired[str]
 
 
-# What each store keeps of its dump element: the fields its reader reads, and
-# never one the cache key already carries.
+# What each table keeps of its dump element: the fields its reader reads, and
+# never one the key already carries.
 LAUNCHBOX_IMAGE_FIELDS: Final[frozenset[str]] = frozenset(
     {"FileName", "Type", "Region"}
 )

@@ -1,20 +1,15 @@
 from typing import Any, cast
 
-from handler.dump_cache import hget_json
-from handler.redis_handler import async_cache
-from logger.logger import log
-from utils.cache import is_cache_store_ready
-
 from .platforms import get_platform
 from .types import (
-    LAUNCHBOX_FILES_KEY,
-    LAUNCHBOX_MAME_KEY,
-    LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY,
-    LAUNCHBOX_METADATA_DATABASE_ID_KEY,
-    LAUNCHBOX_METADATA_FOLDED_NAME_KEY,
-    LAUNCHBOX_METADATA_IMAGE_KEY,
-    LAUNCHBOX_METADATA_NAME_KEY,
+    LAUNCHBOX_ALTERNATE_NAME_TABLE,
+    LAUNCHBOX_FILES_TABLE,
+    LAUNCHBOX_FOLDED_NAME_TABLE,
+    LAUNCHBOX_IMAGE_TABLE,
+    LAUNCHBOX_MAME_TABLE,
     LAUNCHBOX_METADATA_STORE,
+    LAUNCHBOX_METADATA_TABLE,
+    LAUNCHBOX_NAME_TABLE,
 )
 from .utils import deinvert_article, file_name_forms, fold_title
 
@@ -23,30 +18,20 @@ class RemoteSource:
     async def get_by_id(self, database_id: int | str) -> dict[str, Any] | None:
         return cast(
             dict[str, Any] | None,
-            await hget_json(LAUNCHBOX_METADATA_DATABASE_ID_KEY, str(database_id)),
+            LAUNCHBOX_METADATA_STORE.get(LAUNCHBOX_METADATA_TABLE, str(database_id)),
         )
 
-    async def _lookup_title_index(self, key: str, field: str) -> dict[str, Any] | None:
+    async def _lookup_title_index(self, table: str, key: str) -> dict[str, Any] | None:
         """Read a title index hit and resolve the database id it holds."""
-        database_id = await hget_json(key, field)
+        database_id = LAUNCHBOX_METADATA_STORE.get(table, key)
         if not database_id:
             return None
 
         return await self.get_by_id(database_id)
 
     async def get_rom(
-        self,
-        file_name: str,
-        platform_slug: str,
-        *,
-        assume_cache_present: bool = False,
+        self, file_name: str, platform_slug: str
     ) -> dict[str, Any] | None:
-        if not assume_cache_present and not await is_cache_store_ready(
-            async_cache, LAUNCHBOX_METADATA_STORE, LAUNCHBOX_METADATA_NAME_KEY
-        ):
-            log.error("Could not find a current Launchbox Metadata.xml in cache")
-            return None
-
         lb_platform = get_platform(platform_slug)
         platform_name = lb_platform.get("name", None)
         if not platform_name:
@@ -71,14 +56,14 @@ class RemoteSource:
 
         for candidate in candidates:
             entry = await self._lookup_title_index(
-                LAUNCHBOX_METADATA_NAME_KEY, f"{candidate}:{platform_name}"
+                LAUNCHBOX_NAME_TABLE, f"{candidate}:{platform_name}"
             )
             if entry:
                 return entry
 
         for candidate in candidates:
             entry = await self._lookup_title_index(
-                LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY, candidate
+                LAUNCHBOX_ALTERNATE_NAME_TABLE, candidate
             )
             if not entry:
                 continue
@@ -97,7 +82,7 @@ class RemoteSource:
             if not folded:
                 continue
             entry = await self._lookup_title_index(
-                LAUNCHBOX_METADATA_FOLDED_NAME_KEY, f"{folded}:{platform_name}"
+                LAUNCHBOX_FOLDED_NAME_TABLE, f"{folded}:{platform_name}"
             )
             if entry:
                 return entry
@@ -118,7 +103,9 @@ class RemoteSource:
             return None
 
         for candidate in file_name_forms(file_name):
-            entry = await hget_json(LAUNCHBOX_FILES_KEY, f"{candidate}:{platform_name}")
+            entry = LAUNCHBOX_METADATA_STORE.get(
+                LAUNCHBOX_FILES_TABLE, f"{candidate}:{platform_name}"
+            )
             if not entry:
                 continue
 
@@ -126,9 +113,7 @@ class RemoteSource:
             if not game_name:
                 continue
 
-            index_entry = await self.get_rom(
-                game_name, platform_slug, assume_cache_present=True
-            )
+            index_entry = await self.get_rom(game_name, platform_slug)
             if index_entry:
                 return index_entry
 
@@ -154,7 +139,7 @@ class RemoteSource:
             candidates.append(stem)
 
         for candidate in candidates:
-            entry = await hget_json(LAUNCHBOX_MAME_KEY, candidate)
+            entry = LAUNCHBOX_METADATA_STORE.get(LAUNCHBOX_MAME_TABLE, candidate)
             if entry:
                 return cast(dict[str, Any], entry)
 
@@ -179,5 +164,5 @@ class RemoteSource:
 
         return cast(
             list[dict[str, Any]] | None,
-            await hget_json(LAUNCHBOX_METADATA_IMAGE_KEY, str(resolved_id)),
+            LAUNCHBOX_METADATA_STORE.get(LAUNCHBOX_IMAGE_TABLE, str(resolved_id)),
         )

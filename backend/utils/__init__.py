@@ -1,3 +1,4 @@
+import math
 import re
 import subprocess  # trunk-ignore(bandit/B404): only used by get_git_branch, argv is hardcoded
 import uuid
@@ -60,6 +61,22 @@ def is_valid_uuid(uuid_str: str) -> bool:
         return False
 
 
+def safe_str_to_bool(value: Any, default: bool = False) -> bool:
+    """Safely convert a value to bool, returning default if conversion fails."""
+    try:
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    except ValueError, TypeError, AttributeError:
+        return default
+
+
+def safe_int(value: Any, default: int = 0) -> int:
+    """Safely convert a value to int, returning default if conversion fails."""
+    try:
+        return int(value)
+    except ValueError, TypeError, OverflowError:
+        return default
+
+
 def int_or_none(value: Any) -> int | None:
     """An int, or None when it is not one (``int()`` raises past 4300 digits)."""
     if value is None or value == "":
@@ -68,6 +85,15 @@ def int_or_none(value: Any) -> int | None:
         return int(value)
     except TypeError, ValueError:
         return None
+
+
+def float_or_none(value: Any) -> float | None:
+    """A finite float, or None when it is not one, since JSON holds no NaN or infinity."""
+    try:
+        number = float(value)
+    except TypeError, ValueError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def valid_youtube_id(value: Any) -> str | None:

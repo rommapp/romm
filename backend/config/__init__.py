@@ -6,7 +6,7 @@ from typing import Final, overload
 import yarl
 from dotenv import load_dotenv
 
-from utils.database import safe_int, safe_str_to_bool
+from utils import safe_int, safe_str_to_bool
 
 load_dotenv()
 
@@ -48,6 +48,8 @@ ROMM_TMP_PATH: Final[str | None] = _get_env("ROMM_TMP_PATH")
 LIBRARY_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/library"
 RESOURCES_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/resources"
 ASSETS_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/assets"
+# Scheduled tasks rebuild the metadata dumps here; nginx refuses to serve this folder.
+METADATA_DUMPS_PATH: Final[str] = f"{RESOURCES_BASE_PATH}/metadata"
 CACHE_BASE_PATH: Final[str] = (
     f"{ROMM_TMP_PATH or '/tmp/romm'}/cache"  # trunk-ignore(bandit/B108)
 )
@@ -173,14 +175,18 @@ FLASHPOINT_API_ENABLED: Final[bool] = safe_str_to_bool(
 # HOWLONGTOBEAT
 HLTB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("HLTB_API_ENABLED"))
 
-# DEMOZOO / POUET (public JSON, no API key)
-DEMOZOO_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("DEMOZOO_API_ENABLED"))
+# DEMOZOO
+DEMOZOO_API_KEY: Final[str | None] = _get_env("DEMOZOO_API_KEY")
+
+# POUET (public JSON, no API key)
 POUET_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("POUET_API_ENABLED"))
 # CSDb XML webservice, C64 stills
 CSDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("CSDB_API_ENABLED"))
 
 # STEAM
 STEAM_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("STEAM_API_ENABLED"))
+# Web API key, needed for achievements on top of the keyless storefront.
+STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
 
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(
@@ -272,6 +278,57 @@ OIDC_RP_INITIATED_LOGOUT: Final[bool] = safe_str_to_bool(
 )
 OIDC_END_SESSION_ENDPOINT: Final[str] = _get_env("OIDC_END_SESSION_ENDPOINT", "")
 
+# Authlib lets these override its per-request values, which would pin state,
+# nonce or PKCE and undo their protection, or break the callback.
+OIDC_RESERVED_AUTH_PARAMS: Final = frozenset(
+    {
+        "client_id",
+        "code_challenge",
+        "code_challenge_method",
+        "code_verifier",
+        "nonce",
+        "redirect_uri",
+        "response_mode",
+        "response_type",
+        "scope",
+        "state",
+    }
+)
+
+
+def parse_oidc_auth_params(raw: str) -> dict[str, str]:
+    """Parse a JSON object of extra OIDC authorization request parameters."""
+    if not raw:
+        return {}
+    try:
+        params = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"OIDC_AUTH_PARAMS is not valid JSON: {exc}") from exc
+    if not isinstance(params, dict):
+        raise ValueError("OIDC_AUTH_PARAMS must be a JSON object")
+
+    reserved = sorted(OIDC_RESERVED_AUTH_PARAMS & params.keys())
+    if reserved:
+        raise ValueError(
+            f"OIDC_AUTH_PARAMS cannot set {', '.join(reserved)}, RomM manages them"
+        )
+    # bool is an int subclass, but "True" is not a value any provider expects
+    invalid = sorted(
+        key
+        for key, value in params.items()
+        if isinstance(value, bool) or not isinstance(value, (str, int))
+    )
+    if invalid:
+        raise ValueError(
+            f"OIDC_AUTH_PARAMS values must be strings or integers: {', '.join(invalid)}"
+        )
+    return {key: str(value) for key, value in params.items()}
+
+
+OIDC_AUTH_PARAMS: Final[dict[str, str]] = parse_oidc_auth_params(
+    _get_env("OIDC_AUTH_PARAMS", "")
+)
+
 # SCANS
 SCAN_TIMEOUT: Final[int] = safe_int(_get_env("SCAN_TIMEOUT"), 60 * 60 * 4)  # 4 hours
 SCAN_WORKERS: Final[int] = max(1, safe_int(_get_env("SCAN_WORKERS"), 4))
@@ -343,6 +400,13 @@ ENABLE_SCHEDULED_CLEANUP_SYNC_SESSIONS: Final[bool] = safe_str_to_bool(
 SCHEDULED_CLEANUP_SYNC_SESSIONS_CRON: Final[str] = _get_env(
     "SCHEDULED_CLEANUP_SYNC_SESSIONS_CRON",
     "23 * * * *",  # Hourly, off the hour
+)
+ENABLE_SCHEDULED_PRUNE_SNAPSHOTS: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_PRUNE_SNAPSHOTS", "true")
+)
+SCHEDULED_PRUNE_SNAPSHOTS_CRON: Final[str] = _get_env(
+    "SCHEDULED_PRUNE_SNAPSHOTS_CRON",
+    "41 * * * *",  # Hourly, off the hour
 )
 ENABLE_SCHEDULED_CLEANUP_ORPHANED_RESOURCES: Final[bool] = safe_str_to_bool(
     _get_env("ENABLE_SCHEDULED_CLEANUP_ORPHANED_RESOURCES")
@@ -435,6 +499,12 @@ MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
 )
 # Versions the server keeps per save slot whatever the client asks; 0 disables.
 MAX_SAVES_PER_SLOT: Final[int] = max(0, safe_int(_get_env("MAX_SAVES_PER_SLOT"), 50))
+# Snapshots each save channel keeps, current included and pinned ones uncounted.
+SNAPSHOT_RETENTION: Final[int] = max(1, safe_int(_get_env("SNAPSHOT_RETENTION"), 10))
+# Days a branch a stale push left behind is kept, pinned ones excepted.
+SNAPSHOT_BRANCH_LIFETIME_DAYS: Final[int] = max(
+    1, safe_int(_get_env("SNAPSHOT_BRANCH_LIFETIME_DAYS"), 30)
+)
 
 # LOGGING
 LOGLEVEL: Final[str] = _get_env("LOGLEVEL", "INFO").upper()

@@ -25,6 +25,7 @@ from utils.sql_dialect import (
     json_array_contains_value,
     nulls_last,
     optimizer_hint_on_mysql,
+    straight_join_on_mysql,
 )
 
 _T = sa.table(
@@ -266,10 +267,40 @@ class TestForceIndexOnMysql:
 
         assert compile_sql(statement, dialect).split("\n")[-1] == expected
 
+    def test_lists_every_index_in_one_hint(self):
+        statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_a", "ix_b")
+
+        sql = compile_sql(statement, MARIADB_DIALECT)
+
+        assert sql.split("\n")[-1] == "FROM t FORCE INDEX (ix_a, ix_b)"
+
     def test_runs_on_the_running_engine(self):
         statement = force_index_on_mysql(
             sa.select(Save.id), Save, SAVE_SLOT_VERSIONS_INDEX
         ).with_for_update()
+
+        with sync_engine.begin() as connection:
+            connection.execute(statement)
+
+
+class TestStraightJoinOnMysql:
+    @pytest.mark.parametrize(
+        ("dialect", "expected"),
+        [
+            (MARIADB_DIALECT, "SELECT STRAIGHT_JOIN t.v"),
+            (mysql.dialect(), "SELECT STRAIGHT_JOIN t.v"),
+            (POSTGRESQL_DIALECT, "SELECT t.v"),
+        ],
+    )
+    def test_only_the_mysql_family_gets_the_modifier_once(
+        self, dialect: sa.Dialect, expected: str
+    ):
+        statement = straight_join_on_mysql(sa.select(_T.c.v))
+
+        assert compile_sql(statement, dialect).split("\n")[0].rstrip() == expected
+
+    def test_runs_on_the_running_engine(self):
+        statement = straight_join_on_mysql(sa.select(Rom.id))
 
         with sync_engine.begin() as connection:
             connection.execute(statement)

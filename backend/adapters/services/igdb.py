@@ -1,23 +1,20 @@
 import http
 import json
-from collections.abc import Sequence
-from functools import partial
+from collections.abc import AsyncGenerator, Sequence
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 from fastapi import HTTPException, status
 from unidecode import unidecode
 
-from adapters.services.igdb_types import Game
-from adapters.services.provider_http import send_with_retries
+from adapters.services.igdb_types import Game, Platform, PlatformVersion
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import IGDB_CLIENT_ID
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.platform_slugs import fill_duplicate_slugs
 from utils.rate_limiter import RateLimiter
 
 if TYPE_CHECKING:
@@ -32,27 +29,34 @@ class IGDBInvalidCredentialsException(Exception):
     """Exception raised when IGDB credentials are invalid."""
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest,
-    handler: aiohttp.ClientHandlerType,
-    *,
-    twitch_auth: "TwitchAuth",
-) -> aiohttp.ClientResponse:
+class IGDBAuth(httpx2.Auth):
     """IGDB API authentication mechanism.
 
     Reference: https://api-docs.igdb.com/#authentication
     """
-    token = await twitch_auth.get_oauth_token()
-    if not token or not IGDB_CLIENT_ID:
-        raise IGDBInvalidCredentialsException()
-    req.headers.update(
-        {
-            "Accept": "application/json",
-            "Authorization": f"Bearer {token}",
-            "Client-ID": IGDB_CLIENT_ID,
-        }
-    )
-    return await handler(req)
+
+    def __init__(self, twitch_auth: "TwitchAuth") -> None:
+        self.twitch_auth = twitch_auth
+
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        token = await self.twitch_auth.get_oauth_token()
+        if not token or not IGDB_CLIENT_ID:
+            raise IGDBInvalidCredentialsException()
+        request.headers.update(
+            {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}",
+                "Client-ID": IGDB_CLIENT_ID,
+            }
+        )
+        yield request
+
+
+class PlatformDiscovery(TypedDict):
+    first_release_year: NotRequired[int]
+    url_logo: NotRequired[str]
 
 
 class IGDBService:
@@ -68,7 +72,7 @@ class IGDBService:
     ) -> None:
         self.url = yarl.URL(base_url or "https://api.igdb.com/v4")
         self.twitch_auth = twitch_auth
-        self.auth_middleware = partial(auth_middleware, twitch_auth=self.twitch_auth)
+        self.auth = IGDBAuth(self.twitch_auth)
 
     async def _request[T](
         self,
@@ -81,7 +85,6 @@ class IGDBService:
         request_timeout: float = 120,
     ) -> T | None:
         source = f"IGDB {yarl.URL(url).name}"
-        aiohttp_session = ctx_aiohttp_session.get()
 
         content = ""
         if search_term:
@@ -102,18 +105,19 @@ class IGDBService:
                 request_timeout,
             )
             await _rate_limiter.acquire()
-            res = await aiohttp_session.post(
+            res = await send_request(
+                "POST",
                 url,
-                data=content,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(self.auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                content=content,
+                headers={"content-type": "text/plain; charset=utf-8"},
+                auth=self.auth,
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
-            return parse_response(tp, await res.read(), source=source)
+            return parse_response(tp, res.content, source=source)
 
-        async def refresh_token(exc: aiohttp.ClientResponseError) -> bool:
-            if exc.status != http.HTTPStatus.UNAUTHORIZED:
+        async def refresh_token(exc: httpx2.HTTPStatusError) -> bool:
+            if exc.response.status_code != http.HTTPStatus.UNAUTHORIZED:
                 return False
             log.info("Twitch token invalid: fetching a new one...")
             await self.twitch_auth._update_twitch_token()
@@ -129,7 +133,7 @@ class IGDBService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Invalid IGDB credentials",
             ) from exc
-        except (aiohttp.ClientResponseError, TimeoutError) as exc:
+        except (httpx2.HTTPStatusError, TimeoutError) as exc:
             log.error(exc)
             return None
         except json.JSONDecodeError as exc:
@@ -158,6 +162,58 @@ class IGDBService:
             limit=limit,
         )
         return games or []
+
+    async def platform_discovery(
+        self, platform_id: int, *, version: bool = False
+    ) -> PlatformDiscovery:
+        """Return current artwork and the earliest regional launch year."""
+        dates_field = "platform_version_release_dates"
+        field = f"{dates_field}.y" if version else f"versions.{dates_field}.y"
+        endpoint = "platform_versions" if version else "platforms"
+        if version:
+            versions = (
+                await self._request(
+                    str(self.url.joinpath(endpoint)),
+                    list[PlatformVersion],
+                    fields=["platform_logo.url", field],
+                    where=f"id={platform_id}",
+                    limit=1,
+                )
+                or []
+            )
+            logo = versions[0].get("platform_logo") if versions else None
+        else:
+            platforms = (
+                await self._request(
+                    str(self.url.joinpath(endpoint)),
+                    list[Platform],
+                    fields=["platform_logo.url", field],
+                    where=f"id={platform_id}",
+                    limit=1,
+                )
+                or []
+            )
+            logo = platforms[0].get("platform_logo") if platforms else None
+            versions = [
+                v
+                for p in platforms
+                for v in p.get("versions", [])
+                if isinstance(v, dict)
+            ]
+        years = [
+            year
+            for v in versions
+            for date in v.get("platform_version_release_dates", [])
+            if isinstance(date, dict)
+            and (year := date.get("y")) is not None
+            and 0 < year < 10000
+        ]
+        result = PlatformDiscovery()
+        if years:
+            result["first_release_year"] = min(years)
+        if isinstance(logo, dict) and (url := logo.get("url")):
+            result["url_logo"] = url
+        return result
 
     async def search(
         self,
@@ -2862,6 +2918,8 @@ IGDB_PLATFORM_LIST: dict[UPS, SlugToIGDB] = {
     },
 }
 
+fill_duplicate_slugs(IGDB_PLATFORM_LIST)
+
 
 class SlugToIGDBVersion(TypedDict):
     id: int
@@ -4808,6 +4866,13 @@ def _igdb_family(slug: UPS) -> PlatformFamily:
     )
 
 
+# IGDB platform versions whose IGDB slug differs from RomM's.
+IGDB_PLATFORM_VERSIONS |= {
+    UPS.HIKARU: IGDB_PLATFORM_VERSIONS["sega-hikaru"],
+    UPS.NAOMI2: IGDB_PLATFORM_VERSIONS["naomi-2"],
+    UPS.STV: IGDB_PLATFORM_VERSIONS["sega-titan-video"],
+}
+
 # Platforms IGDB doesn't list, mapped to an IGDB platform they share a family
 # and category with.
 IGDB_SIBLING_PLATFORMS: dict[UPS, UPS] = {
@@ -4818,7 +4883,6 @@ IGDB_SIBLING_PLATFORMS: dict[UPS, UPS] = {
     UPS.WINDOWS_APPS: UPS.WIN,
     UPS.BEENA: UPS.ADVANCED_PICO_BEENA,
     UPS.VMU: UPS.VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM,
-    UPS.PIPPIN: UPS.APPLE_PIPPIN,
     UPS.ATARI800: UPS.ATARI8BIT,
     UPS.ATARI_XEGS: UPS.ATARI8BIT,
     UPS.ATARI_VCS: UPS.ATARI2600,
@@ -4843,23 +4907,11 @@ IGDB_SIBLING_PLATFORMS: dict[UPS, UPS] = {
     UPS.WATCHOS: UPS.IOS,
     UPS.TELSTAR_ARCADE: UPS.COLECOVISION,
     UPS.CASIO_PV_1000: UPS.CASIO_LOOPY,
-    UPS.MODEL1: UPS.ARCADE,
-    UPS.MODEL2: UPS.ARCADE,
-    UPS.MODEL3: UPS.ARCADE,
-    UPS.SYSTEM16: UPS.ARCADE,
-    UPS.SYSTEM32: UPS.ARCADE,
-    UPS.STV: UPS.ARCADE,
-    UPS.HIKARU: UPS.ARCADE,
-    UPS.CPS1: UPS.ARCADE,
-    UPS.CPS2: UPS.ARCADE,
-    UPS.CPS3: UPS.ARCADE,
-    UPS.TYPE_X: UPS.ARCADE,
     UPS.TAITO_X_55: UPS.ARCADE,
 }
 
 
 # Families IGDB doesn't list, or that no IGDB platform of the same category has.
-_CAPCOM_FAMILY = PlatformFamily(family_name="Capcom", family_slug="capcom")
 _TAITO_FAMILY = PlatformFamily(family_name="Taito", family_slug="taito")
 _TEXAS_INSTRUMENTS_FAMILY = PlatformFamily(
     family_name="Texas Instruments", family_slug="texas-instruments"
@@ -4881,19 +4933,19 @@ _MOS_TECHNOLOGY_FAMILY = PlatformFamily(
     family_name="MOS Technology", family_slug="mos-technology"
 )
 
-# Platforms IGDB doesn't list, mapped to their family. Overrides a sibling's.
+# Platforms IGDB doesn't list, lists without a family, or files under
+# another platform, mapped to their family. Overrides a sibling's.
 IGDB_PLATFORM_FAMILIES: dict[UPS, PlatformFamily] = {
-    UPS.MODEL1: _igdb_family(UPS.DC),
     UPS.MODEL2: _igdb_family(UPS.DC),
     UPS.MODEL3: _igdb_family(UPS.DC),
-    UPS.SYSTEM16: _igdb_family(UPS.DC),
-    UPS.SYSTEM32: _igdb_family(UPS.DC),
     UPS.STV: _igdb_family(UPS.DC),
     UPS.HIKARU: _igdb_family(UPS.DC),
+    UPS.NAOMI: _igdb_family(UPS.DC),
+    UPS.NAOMI2: _igdb_family(UPS.DC),
+    UPS.NAOMIGD: _igdb_family(UPS.DC),
+    UPS.CHIHIRO: _igdb_family(UPS.DC),
+    UPS.LINDBERGH: _igdb_family(UPS.DC),
     UPS.SC3000: _igdb_family(UPS.DC),
-    UPS.CPS1: _CAPCOM_FAMILY,
-    UPS.CPS2: _CAPCOM_FAMILY,
-    UPS.CPS3: _CAPCOM_FAMILY,
     UPS.TYPE_X: _TAITO_FAMILY,
     UPS.TAITO_X_55: _TAITO_FAMILY,
     UPS.ZUNE: _igdb_family(UPS.WIN),
@@ -4960,3 +5012,5 @@ IGDB_PLATFORM_FAMILIES: dict[UPS, PlatformFamily] = {
     UPS.KIM_1: _MOS_TECHNOLOGY_FAMILY,
     UPS.MOS_TECHNOLOGY_6502: _MOS_TECHNOLOGY_FAMILY,
 }
+
+fill_duplicate_slugs(IGDB_PLATFORM_FAMILIES)

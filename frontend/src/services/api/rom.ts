@@ -22,6 +22,7 @@ import type {
 import { type CustomLimitOffsetPage_SimpleRomSchema_ as GetRomsResponse } from "@/__generated__/models/CustomLimitOffsetPage_SimpleRomSchema_";
 import api from "@/services/api";
 import socket from "@/services/socket";
+import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import storeUpload from "@/stores/upload";
 import { getDownloadPath } from "@/utils/downloadPath";
 import { buildFormInput, type FormInputField } from "@/utils/formData";
@@ -212,6 +213,7 @@ export interface GetRomsParams {
   hltbMainStoryMin?: number | null;
   hltbMainStoryMax?: number | null;
   // Logic operators for multi-value filters
+  platformsLogic?: PlatformFilterLogic | null;
   genresLogic?: string | null;
   franchisesLogic?: string | null;
   collectionsLogic?: string | null;
@@ -230,9 +232,11 @@ export interface GetRomsParams {
   /** Exclusive upper bound on the years `releasedDays` matches. */
   releasedBeforeYear?: number | null;
   withCharIndex?: boolean;
-  withFilterValues?: boolean;
   withRomIdIndex?: boolean;
   withTotal?: boolean;
+  /** Load exactly these roms, in this order; the backend skips the filtered
+   * query, the sidecars and the total. */
+  romIds?: number[] | null;
   // Cancel an in-flight request
   signal?: AbortSignal;
 }
@@ -240,6 +244,7 @@ export interface GetRomsParams {
 /** The `/roms` query string for `params`, shared with the cached client. */
 export function buildGetRomsQuery({
   platformIds = null,
+  platformsLogic = null,
   collectionId = null,
   virtualCollectionId = null,
   smartCollectionId = null,
@@ -292,13 +297,17 @@ export function buildGetRomsQuery({
   releasedDays = null,
   releasedBeforeYear = null,
   withCharIndex = undefined,
-  withFilterValues = undefined,
   withRomIdIndex = undefined,
   withTotal = undefined,
+  romIds = null,
 }: Omit<GetRomsParams, "signal">) {
   return {
     platform_ids:
       platformIds && platformIds.length > 0 ? platformIds : undefined,
+    platforms_logic:
+      platformIds && platformIds.length > 0 && platformsLogic === "none"
+        ? platformsLogic
+        : undefined,
     collection_id: collectionId,
     virtual_collection_id: virtualCollectionId,
     smart_collection_id: smartCollectionId,
@@ -429,13 +438,11 @@ export function buildGetRomsQuery({
     released_before_year:
       releasedDays && releasedDays.length > 0 ? releasedBeforeYear : undefined,
     ...(withCharIndex !== undefined ? { with_char_index: withCharIndex } : {}),
-    ...(withFilterValues !== undefined
-      ? { with_filter_values: withFilterValues }
-      : {}),
     ...(withRomIdIndex !== undefined
       ? { with_rom_id_index: withRomIdIndex }
       : {}),
     ...(withTotal !== undefined ? { with_total: withTotal } : {}),
+    rom_ids: romIds && romIds.length > 0 ? romIds : undefined,
   };
 }
 
@@ -456,7 +463,6 @@ async function getRecentRoms() {
       order_dir: "desc",
       limit: RECENT_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
     },
@@ -470,7 +476,6 @@ async function getRecentPlayedRoms() {
       order_dir: "desc",
       limit: RECENT_PLAYED_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
       last_played: true,
@@ -478,9 +483,8 @@ async function getRecentPlayedRoms() {
   });
 }
 
-// Two rows of cards at typical widths, so the section doesn't push the rest
-// of the overview below the fold.
-export const SIMILAR_ROMS_LIMIT = 6;
+// IGDB's similar games list contains up to 10 entries.
+export const SIMILAR_ROMS_LIMIT = 10;
 export const RECOMMENDED_ROMS_LIMIT = 15;
 
 /** Library games similar to this one, from the precomputed similarity index. */
@@ -1089,6 +1093,35 @@ async function getRomFilters() {
   return api.get<RomFiltersDict>("/roms/filters");
 }
 
+/** The scope a gallery's filter dropdowns draw their options from. */
+export type FilterValuesParams = Pick<
+  GetRomsParams,
+  | "searchTerm"
+  | "platformIds"
+  | "platformsLogic"
+  | "collectionId"
+  | "virtualCollectionId"
+  | "smartCollectionId"
+>;
+
+async function getFilterValues({
+  signal,
+  ...params
+}: FilterValuesParams & { signal?: AbortSignal }) {
+  const query = buildGetRomsQuery(params);
+  return api.get<RomFiltersDict>("/roms/filter-values", {
+    params: {
+      search_term: query.search_term,
+      platform_ids: query.platform_ids,
+      platforms_logic: query.platforms_logic,
+      collection_id: query.collection_id,
+      virtual_collection_id: query.virtual_collection_id,
+      smart_collection_id: query.smart_collection_id,
+    },
+    ...(signal ? { signal } : {}),
+  });
+}
+
 export default {
   uploadRoms,
   getRoms,
@@ -1127,4 +1160,5 @@ export default {
   deleteRomNote,
   getRomNotes,
   getRomFilters,
+  getFilterValues,
 };

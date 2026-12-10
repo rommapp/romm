@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 from tests.factories import make_rom
 
+from config import FRONTEND_RESOURCES_PATH
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.platform import Platform
@@ -13,6 +14,8 @@ from models.rom import (
     RomFile,
     compute_full_path_hash,
     compute_search_titles,
+    rom_id_from_resource_url,
+    steam_achievement_icon_path,
 )
 
 
@@ -346,6 +349,12 @@ class TestMergedRAMetadata:
         assert merged is not None
         assert [a["ra_id"] for a in stored["achievements"]] == [2, 1]
         assert stored["achievements"][0]["badge_path"] == "2.png"
+        assert merged["achievements"][0]["badge_path"] == (
+            f"{FRONTEND_RESOURCES_PATH}/1.png"
+        )
+        assert merged["achievements"][0]["badge_path_lock"] == (
+            f"{FRONTEND_RESOURCES_PATH}/1_lock.png"
+        )
 
 
 def test_search_titles_fold_the_name_then_each_alias():
@@ -497,3 +506,94 @@ def test_alternative_names_skip_a_hand_edited_blob_that_is_not_a_list():
     )
 
     assert rom.alternative_names == ["Final Fantasy Seven"]
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("roms/3/42/cover/small.png?ts=2024-01-01", 42),
+        ("roms/3/42/screenshots/0.png", 42),
+        ("collections/42/cover/small.png", None),
+        ("roms/3/cover/small.png", None),
+    ],
+)
+def test_rom_id_from_resource_url(path: str, expected: int | None):
+    assert rom_id_from_resource_url(f"{FRONTEND_RESOURCES_PATH}/{path}") == expected
+
+
+def test_rom_id_from_resource_url_needs_the_resources_prefix():
+    assert rom_id_from_resource_url("roms/3/42/cover/small.png") is None
+
+
+@pytest.mark.parametrize(
+    ("icon_file", "expected"),
+    [
+        ("0a1b.jpg", "roms/2/9/steam/achievements/0a1b.jpg"),
+        ("lab_rat.PNG", "roms/2/9/steam/achievements/lab_rat.PNG"),
+        (None, None),
+        ("", None),
+        ("../a.jpg", None),
+        ("icon.svg", None),
+    ],
+)
+def test_steam_achievement_icon_path(icon_file: str | None, expected: str | None):
+    assert steam_achievement_icon_path(2, 9, icon_file) == expected
+
+
+class TestMergedSteamMetadata:
+    def test_achievements_gain_resource_urls_for_their_stored_icons(self):
+        achievement: dict[str, Any] = {
+            "api_name": "WIN",
+            "icon_url": "https://cdn.example/apps/400/a.jpg",
+            "icon_gray_url": None,
+            "icon_file": "a.jpg",
+            "icon_gray_file": None,
+        }
+        stored = {"genres": ["Puzzle"], "achievements": [achievement]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["genres"] == ["Puzzle"]
+        assert merged["achievements"][0]["icon_path"] == (
+            f"{FRONTEND_RESOURCES_PATH}/roms/2/9/steam/achievements/a.jpg"
+        )
+        assert merged["achievements"][0]["icon_gray_path"] is None
+        assert "icon_path" not in achievement
+
+    def test_metadata_without_achievements_is_served_as_stored(self):
+        stored = {"genres": ["Puzzle"]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        assert rom.merged_steam_metadata is stored
+
+    @pytest.mark.parametrize("achievements", [None, 123, "a", {"a": 1}])
+    def test_achievements_of_the_wrong_type_are_served_as_stored(
+        self, achievements: Any
+    ):
+        stored = {"genres": ["Puzzle"], "achievements": achievements}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        assert rom.merged_steam_metadata is stored
+
+    def test_entries_that_are_not_objects_are_dropped(self):
+        stored = {"achievements": [123, None, "a", {"api_name": "WIN"}]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["achievements"] == [
+            {"api_name": "WIN", "icon_path": None, "icon_gray_path": None}
+        ]
+
+    @pytest.mark.parametrize("icon_file", [123, ["a.jpg"], {"name": "a.jpg"}, True])
+    def test_icon_names_that_are_not_strings_yield_no_path(self, icon_file: Any):
+        stored = {"achievements": [{"api_name": "WIN", "icon_file": icon_file}]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["achievements"][0]["icon_path"] is None

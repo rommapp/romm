@@ -91,9 +91,6 @@ _RETROARCH_CORE_NAMES: dict[str, str] = {
     "atari7800": "ProSystem",
     "c64": "VICE",
     "colecovision": "Gearcoleco",
-    "cps1": "FinalBurn Neo",
-    "cps2": "FinalBurn Neo",
-    "cps3": "FinalBurn Neo",
     "dc": "Flycast",
     "dos": "DOSBox Pure",
     "famicom": "Mesen",
@@ -442,7 +439,7 @@ def _resolve_one(
         container_label=container_label if isinstance(container_label, str) else None,
         memory_card_sync=card_sync,
         clears_stale_saves=clears_stale_saves,
-        broker_secret=STREAMING_BROKER_SECRET or str(entry.get("broker_secret", "")),
+        broker_secret=str(entry.get("broker_secret") or STREAMING_BROKER_SECRET),
         library_path=str(entry.get("library_path") or LIBRARY_BASE_PATH).rstrip("/"),
         capabilities=capabilities,
         state_transfer=state_transfer_limits(emulator),
@@ -792,7 +789,7 @@ def containers_by_key() -> dict[str, list[ResolvedContainer]]:
 
 def container_names() -> dict[str, str]:
     """Each claimable container's key to the name URLs use for it: its own
-    label when that names it alone, else the key."""
+    label when that names it alone, or else the key."""
     resolved = resolve_containers()
     unique = _unique_labels(resolved)
     return {c.key: unique.get(c.key, c.key) for c in resolved if c.key}
