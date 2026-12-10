@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -94,3 +94,34 @@ def test_extract_metadata_of_an_empty_response():
 
     assert metadata["genres"] == []
     assert metadata["first_release_date"] is None
+
+
+def test_extract_metadata_reads_the_release_date():
+    metadata = extract_metadata_from_rawg_rom({"released": "1995-03-11"})
+
+    assert metadata["first_release_date"] == 794880000
+
+
+@pytest.mark.asyncio
+async def test_get_rom_searches_without_tags_and_keeps_the_screenshots(rawg_handler):
+    search = {
+        "results": [
+            {
+                "id": 1,
+                "name": "Chrono Trigger",
+                "short_screenshots": [{"image": "https://media.rawg.io/a.jpg"}],
+            }
+        ]
+    }
+    detail = {"id": 1, "name": "Chrono Trigger", "description_raw": "Time travel."}
+    request = AsyncMock(side_effect=[search, detail])
+
+    with (
+        patch("handler.metadata.rawg_handler.RAWG_API_KEY", "some-key"),
+        patch.object(rawg_handler, "_request", request),
+    ):
+        rom = await rawg_handler.get_rom("Chrono Trigger (USA).sfc", "snes")
+
+    assert request.await_args_list[0].args[1]["search"] == "chrono trigger"
+    assert rom["rawg_id"] == 1
+    assert rom["url_screenshots"] == ["https://media.rawg.io/a.jpg"]

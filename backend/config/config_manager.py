@@ -416,6 +416,7 @@ VALID_SCAN_PRIORITY_SOURCES = frozenset(
         "pouet",
         "csdb",
         "steam",
+        "rawg",
         "gamelist",
         "libretro",
         "playmatch",

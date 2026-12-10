@@ -1,18 +1,23 @@
-import re
-from typing import Final, NotRequired, TypedDict
+from typing import Any, Final, NotRequired, TypedDict
 
-import httpx
+import httpx2
 import pydash
 
 from config import RAWG_API_KEY
 from logger.logger import log
 from utils.context import ctx_httpx_client
+from utils.datetime import parse_utc_timestamp
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.rate_limiter import RateLimiter
 
-from .base_handler import BaseRom, MetadataHandler
+from .base_handler import (
+    BaseRom,
+    MetadataHandler,
+    provider_tag_regex,
+    tag_id_from_filename,
+)
 
-RAWG_TAG_REGEX = re.compile(r"\(rawg-(\d+)\)", re.IGNORECASE)
+RAWG_TAG_REGEX = provider_tag_regex("rawg")
 
 RAWG_API_URL: Final = "https://api.rawg.io/api"
 RAWG_MAX_REQUESTS_PER_SECOND: Final[float] = 4
@@ -39,7 +44,7 @@ class RAWGRom(BaseRom):
     rawg_metadata: NotRequired[RAWGMetadata]
 
 
-def extract_metadata_from_rawg_rom(rom: dict) -> RAWGMetadata:
+def extract_metadata_from_rawg_rom(rom: dict[str, Any]) -> RAWGMetadata:
     return RAWGMetadata(
         {
             "rawg_score": str(rom.get("rating", "")),
@@ -51,7 +56,9 @@ def extract_metadata_from_rawg_rom(rom: dict) -> RAWGMetadata:
             "publishers": [
                 p["name"] for p in rom.get("publishers") or [] if p.get("name")
             ],
-            "first_release_date": rom.get("released_timestamp"),
+            "first_release_date": parse_utc_timestamp(
+                rom.get("released"), ("%Y-%m-%d",)
+            ),
         }
     )
 
@@ -132,10 +139,9 @@ class RAWGHandler(MetadataHandler):
     @staticmethod
     def extract_rawg_id_from_filename(fs_name: str) -> int | None:
         """Extract a RAWG id from a filename tag like (rawg-12345)."""
-        match = RAWG_TAG_REGEX.search(fs_name)
-        return int(match.group(1)) if match else None
+        return tag_id_from_filename(RAWG_TAG_REGEX, fs_name)
 
-    async def _request(self, url: str, params: dict) -> dict:
+    async def _request(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
         httpx_client = ctx_httpx_client.get()
         try:
             await _rate_limiter.acquire()
@@ -145,21 +151,29 @@ class RAWGHandler(MetadataHandler):
                 timeout=60,
             )
             res.raise_for_status()
-            return res.json()
-        except httpx.NetworkError as exc:
+            body: dict[str, Any] = res.json()
+            return body
+        except httpx2.NetworkError as exc:
             log.critical("Connection error: can't connect to RAWG", exc_info=True)
             raise exc
-        except httpx.HTTPStatusError as err:
+        except httpx2.HTTPStatusError as err:
             # RAWG answers 401 for a bad key and 404 for an unknown id, neither
             # of which should fail the whole scan.
             if err.response.status_code == 401:
                 log.error("RAWG rejected the API key")
             return {}
-        except httpx.TimeoutException:
+        except httpx2.TimeoutException:
             log.debug("Request to RAWG timed out")
             return {}
 
-    def _build_rom(self, game: dict, rawg_id: int) -> RAWGRom:
+    def _build_rom(
+        self,
+        game: dict[str, Any],
+        rawg_id: int,
+        screenshots: list[dict[str, Any]] | None = None,
+    ) -> RAWGRom:
+        if screenshots is None:
+            screenshots = game.get("short_screenshots") or []
         return RAWGRom(
             rawg_id=rawg_id,
             name=game["name"],
@@ -167,7 +181,7 @@ class RAWGHandler(MetadataHandler):
             url_cover=self.normalize_cover_url(game.get("background_image") or ""),
             url_screenshots=[
                 self.normalize_cover_url(shot["image"])
-                for shot in game.get("short_screenshots") or []
+                for shot in screenshots
                 if shot.get("image")
             ],
             rawg_metadata=extract_metadata_from_rawg_rom(game),
@@ -195,7 +209,10 @@ class RAWGHandler(MetadataHandler):
         if not platform_rawg_slug:
             return fallback_rom
 
-        search_term = self.normalize_search_term(fs_name)
+        from handler.filesystem import fs_rom_handler
+
+        search_term = fs_rom_handler.get_file_name_with_no_tags(fs_name)
+        search_term = self.normalize_search_term(search_term)
         if not search_term:
             return fallback_rom
 
@@ -224,9 +241,13 @@ class RAWGHandler(MetadataHandler):
             f"(score: {best_score:.3f})"
         )
         match = next(game for game in games if game["name"] == best_match)
-        return await self.get_rom_by_id(match["id"])
+        return await self.get_rom_by_id(
+            match["id"], screenshots=match.get("short_screenshots") or []
+        )
 
-    async def get_rom_by_id(self, rawg_id: int) -> RAWGRom:
+    async def get_rom_by_id(
+        self, rawg_id: int, screenshots: list[dict[str, Any]] | None = None
+    ) -> RAWGRom:
         if not self.is_enabled():
             return RAWGRom(rawg_id=None)
 
@@ -234,7 +255,14 @@ class RAWGHandler(MetadataHandler):
         if not res or not res.get("name"):
             return RAWGRom(rawg_id=None)
 
-        return self._build_rom(res, rawg_id)
+        # The detail response carries no screenshots; only list results do.
+        if screenshots is None:
+            shots = await self._request(
+                f"{self.search_endpoint}/{rawg_id}/screenshots", {}
+            )
+            screenshots = shots.get("results") or []
+
+        return self._build_rom(res, rawg_id, screenshots)
 
     async def get_matched_roms_by_name(
         self, search_term: str, platform_rawg_slug: str | None
@@ -243,7 +271,7 @@ class RAWGHandler(MetadataHandler):
         if not self.is_enabled():
             return []
 
-        params: dict = {"search": search_term, "page_size": 20}
+        params: dict[str, Any] = {"search": search_term, "page_size": 20}
         if platform_rawg_slug:
             params["platforms_slug"] = platform_rawg_slug
 
