@@ -17,7 +17,7 @@ from tests.ra_connect_stub import (
 
 from handler.audit_handler import AuditActor
 from handler.database import db_user_handler
-from handler.ra_login import (
+from handler.streaming.ra_login import (
     RA_CONNECT_URL,
     Linked,
     LoginOutcome,

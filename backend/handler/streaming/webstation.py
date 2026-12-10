@@ -34,10 +34,9 @@ from fastapi import HTTPException
 from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
-from handler import ra_login
 from handler.database import db_user_handler
 from handler.redis_handler import sync_cache
-from handler.streaming import broker
+from handler.streaming import broker, ra_login
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 from logger.logger import log

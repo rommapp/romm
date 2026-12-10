@@ -14,7 +14,6 @@ from endpoints.permissions import emit_permissions_changed
 from endpoints.responses.base import BaseModel
 from endpoints.responses.identity import InviteLinkSchema, UserSchema
 from exceptions.database_exceptions import LastAdminError
-from handler import ra_login
 from handler.audit_handler import (
     AuditActor,
     AuditTarget,
@@ -41,6 +40,7 @@ from handler.filesystem.assets_handler import (
 from handler.notification_handler import notify
 from handler.play_session_handler import queue_ra_progress_sync
 from handler.socket_handler import close_client_token_sockets
+from handler.streaming import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
