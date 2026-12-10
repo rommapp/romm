@@ -186,10 +186,6 @@ describe("playerShaders", () => {
       window.EJS_shaders = {};
     });
 
-    it("does nothing when emulator is null or undefined", () => {
-      expect(() => patchEmulatorJSShadersFs(null)).not.toThrow();
-    });
-
     it("intercepts Module assignment when gameManager is not yet created", () => {
       const mockFs = { mkdir: vi.fn() };
       const mockEmulator: {
@@ -225,27 +221,6 @@ describe("playerShaders", () => {
 
       expect(mockFs.mkdir).toHaveBeenCalledWith("/shader");
       expect(mockFs.mkdir).toHaveBeenCalledWith("/shader/fallback");
-      window.EJS_shaders = {};
-    });
-
-    it("hooks window.EJS_emulator when called without arguments", () => {
-      const mockFs = { mkdir: vi.fn() };
-      const shaders = { "dynamic/shader.glsl": "void main() {}" };
-      window.EJS_shaders = shaders;
-
-      patchEmulatorJSShadersFs();
-
-      const emulatorInstance = {
-        shaders,
-        Module: undefined as { FS: typeof mockFs } | undefined,
-      };
-
-      window.EJS_emulator = emulatorInstance;
-      emulatorInstance.Module = { FS: mockFs };
-
-      expect(mockFs.mkdir).toHaveBeenCalledWith("/shader");
-      expect(mockFs.mkdir).toHaveBeenCalledWith("/shader/dynamic");
-      delete (window as { EJS_emulator?: unknown }).EJS_emulator;
       window.EJS_shaders = {};
     });
 

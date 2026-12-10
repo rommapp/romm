@@ -43,10 +43,7 @@ import { useSnackbar, type SnackbarTone } from "@/v2/composables/useSnackbar";
 import { newest } from "@/v2/utils/assets";
 import { firmwareExternalFiles } from "@/v2/utils/playerFirmware";
 import { leaveFullscreen } from "@/v2/utils/playerFullscreen";
-import {
-  clearEmulatorJSShaders,
-  setEmulatorJSShaders,
-} from "@/v2/utils/playerShaders";
+import { setEmulatorJSShaders } from "@/v2/utils/playerShaders";
 import { browserDeviceId } from "@/v2/utils/saveSync/browserDevice";
 import { bytesEqual, saveContentHash } from "@/v2/utils/saveSync/hash";
 import { createRetryBackoff } from "@/v2/utils/saveSync/retryBackoff";
@@ -1006,7 +1003,6 @@ function immediateExit() {
 }
 
 onUnmounted(() => {
-  clearEmulatorJSShaders();
   // Force full reload to reset COEP/COOP, so cross-origin isolation is turned off.
   window.location.reload();
 });

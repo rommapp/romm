@@ -36,35 +36,24 @@ export function ensureShaderDirectories(
   }
 }
 
+type ShaderSource = {
+  config?: { shaders?: Record<string, string> };
+  shaders?: Record<string, string>;
+};
+
+function ensureEmulatorShaderDirectories(
+  fs: ShaderFsLike | undefined,
+  ejs: ShaderSource | undefined,
+) {
+  const shaders = ejs?.config?.shaders || ejs?.shaders || window.EJS_shaders;
+  if (fs && shaders) ensureShaderDirectories(fs, Object.keys(shaders));
+}
+
 /** Hooks Module assignment and GameManager.initShaders to ensure /shader subdirectories exist. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function patchEmulatorJSShadersFs(emulator?: any): void {
-  if (!emulator) {
-    if (typeof window !== "undefined") {
-      let current = window.EJS_emulator;
-      const desc = Object.getOwnPropertyDescriptor(window, "EJS_emulator");
-      Object.defineProperty(window, "EJS_emulator", {
-        configurable: true,
-        enumerable: true,
-        get: () => (desc?.get ? desc.get() : current),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        set: (value: any) => {
-          current = value;
-          if (desc?.set) desc.set.call(window, value);
-          if (value) patchEmulatorJSShadersFs(value);
-        },
-      });
-      if (current) patchEmulatorJSShadersFs(current);
-    }
-    return;
-  }
-
+export function patchEmulatorJSShadersFs(emulator: any): void {
   let currentModule = emulator.Module;
-  const initialShaders =
-    emulator.config?.shaders || emulator.shaders || window.EJS_shaders;
-  if (currentModule?.FS && initialShaders) {
-    ensureShaderDirectories(currentModule.FS, Object.keys(initialShaders));
-  }
+  ensureEmulatorShaderDirectories(currentModule?.FS, emulator);
 
   Object.defineProperty(emulator, "Module", {
     configurable: true,
@@ -72,11 +61,7 @@ export function patchEmulatorJSShadersFs(emulator?: any): void {
     get: () => currentModule,
     set(mod: { FS?: ShaderFsLike } | undefined) {
       currentModule = mod;
-      const shaders =
-        emulator.config?.shaders || emulator.shaders || window.EJS_shaders;
-      if (mod?.FS && shaders) {
-        ensureShaderDirectories(mod.FS, Object.keys(shaders));
-      }
+      ensureEmulatorShaderDirectories(mod?.FS, emulator);
     },
   });
 
@@ -86,11 +71,7 @@ export function patchEmulatorJSShadersFs(emulator?: any): void {
     gameManager.initShaders = function (this: unknown, ...args: unknown[]) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const gm = this as any;
-      const shaders =
-        gm?.EJS?.config?.shaders || gm?.EJS?.shaders || window.EJS_shaders;
-      if (gm?.FS && shaders) {
-        ensureShaderDirectories(gm.FS, Object.keys(shaders));
-      }
+      ensureEmulatorShaderDirectories(gm?.FS, gm?.EJS);
       return originalInitShaders
         ? originalInitShaders.apply(this, args)
         : undefined;
