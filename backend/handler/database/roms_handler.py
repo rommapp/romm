@@ -110,7 +110,6 @@ from utils.database import (
     ROMS_SEARCH_FULLTEXT_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
-    exact_collation,
     is_non_blank,
     is_postgresql,
     release_day_ranges,
@@ -127,6 +126,7 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
+    exact_equals,
     force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
@@ -2787,11 +2787,11 @@ class DBRomsHandler(DBBaseHandler):
             How many keys were replaced.
         """
         replaced = 0
-        # Exact, so an accent-only rename still counts as a change of name.
-        collation = exact_collation(session.get_bind())
-        stored_name = Rom.name.collate(collation) if collation else Rom.name
         for rom_id, (name, new) in replacements.items():
-            same_name = stored_name.is_(None) if name is None else stored_name == name
+            # Exact, so an accent-only rename still counts as a change of name.
+            same_name = (
+                Rom.name.is_(None) if name is None else exact_equals(Rom.name, name)
+            )
             replaced += affected_rows(
                 session.execute(
                     update(Rom)
@@ -4269,10 +4269,10 @@ class DBRomsHandler(DBBaseHandler):
             identities.append((Rom.title_id == title_id,))
         if fs_name:
             # The plain comparison can use the (platform_id, fs_name) index.
-            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
-            collation = exact_collation(session.get_bind())
-            if collation:
-                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            by_name: list[ColumnElement[bool]] = [
+                Rom.fs_name == fs_name,
+                exact_equals(Rom.fs_name, fs_name),
+            ]
             # The checks above found no entry with these values, so an entry that
             # stores any of them holds a different file.
             if has_hashes:
