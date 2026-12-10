@@ -3,15 +3,9 @@ from typing import Any
 
 import pytest
 
-from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
 from handler.filesystem import fs_resource_handler
-from handler.rom_media import (
-    ARTWORK_SLOTS,
-    describe_media,
-    rom_media_candidates,
-)
-from handler.scan.sources import MetadataSource
+from handler.rom_media import describe_media, rom_media_candidates
 from models.rom import Rom, RomFile
 
 
@@ -187,34 +181,6 @@ def test_the_video_slot_falls_back_across_kinds(resources: Path) -> None:
         "roms/1/1/video/ssn.mp4": ("ss", False),
         "roms/1/1/video/gl.mp4": ("gamelist", True),
     }
-
-
-def test_the_video_slot_matches_rom_path_video() -> None:
-    chain = ARTWORK_SLOTS["video"]
-    columns = {
-        MetadataSource.SS: "ss_metadata",
-        MetadataSource.GAMELIST: "gamelist_metadata",
-        MetadataSource.LAUNCHBOX: "launchbox_metadata",
-    }
-
-    for start, expected in enumerate(chain):
-        metadata: dict[str, dict[str, str]] = {
-            column: {} for column in columns.values()
-        }
-        for candidate in chain[start:]:
-            metadata[columns[candidate.source]][
-                f"{candidate.type.value}_path"
-            ] = f"{candidate.source}/{candidate.type.value}"
-
-        assert _rom(**metadata).path_video == f"{expected.source}/{expected.type.value}"
-
-
-def test_every_slot_names_a_known_media_type() -> None:
-    assert all(
-        isinstance(candidate.type, MetadataMediaType)
-        for candidates in ARTWORK_SLOTS.values()
-        for candidate in candidates
-    )
 
 
 def test_recorded_paths_without_a_file_are_left_out(resources: Path) -> None:

@@ -1,4 +1,3 @@
-import json
 import os
 import stat
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -6,17 +5,19 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final
-from urllib.parse import quote
+from typing import Final
 
 from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
+from handler.artwork import (
+    library_media,
+    pick_artwork,
+    provider_metadata,
+    rom_file_content_path,
+)
 from handler.filesystem import fs_resource_handler
-from handler.scan.sources import MetadataSource
-from handler.scan_handler import MEDIA_PROVIDERS
 from models.rom import Rom, RomFile
-from utils.media_types import is_allowed_image_file, is_allowed_video_file
 
 # Sources beside the metadata providers: the rom's own cover, manual and
 # screenshot slots, and media files sitting next to the rom in the library.
@@ -25,41 +26,6 @@ LIBRARY_MEDIA_SOURCE: Final = "library"
 
 # Stats are I/O-bound, and a network mount answers each one slowly.
 STAT_WORKERS: Final = 16
-
-ARTWORK_PRECEDENCE_PATH: Final = (
-    Path(__file__).parent / "fixtures" / "artwork_precedence.json"
-)
-
-
-@dataclass(frozen=True)
-class ProviderMedia:
-    source: MetadataSource
-    type: MetadataMediaType
-
-
-def _load_artwork_precedence() -> tuple[
-    dict[str, tuple[ProviderMedia, ...]],
-    dict[MetadataMediaType, tuple[MetadataSource, ...]],
-]:
-    # Shared with the v2 frontend tests, which check resolveRomArtwork against it.
-    with ARTWORK_PRECEDENCE_PATH.open() as f:
-        data = json.load(f)
-    slots = {
-        slot: tuple(
-            ProviderMedia(MetadataSource(c["source"]), MetadataMediaType(c["type"]))
-            for c in candidates
-        )
-        for slot, candidates in data["slots"].items()
-    }
-    extra_discs = {
-        MetadataMediaType(media_type): tuple(MetadataSource(s) for s in sources)
-        for media_type, sources in data["extra_discs"].items()
-    }
-    return slots, extra_discs
-
-
-# Each artwork slot shows the first candidate with a recorded path.
-ARTWORK_SLOTS, EXTRA_DISC_SOURCES = _load_artwork_precedence()
 
 
 @dataclass(frozen=True)
@@ -87,34 +53,6 @@ def _file_format(name: str) -> str | None:
     return os.path.splitext(name)[1].lstrip(".").lower() or None
 
 
-def _provider_metadata(rom: Rom) -> dict[str, dict[str, Any]]:
-    return {source: getattr(rom, column) or {} for column, source, _ in MEDIA_PROVIDERS}
-
-
-def shown_resource_paths(rom: Rom) -> set[str]:
-    """The provider media paths RomM's artwork views show for a rom.
-
-    A slot shows its first candidate with a recorded path, whether or not the
-    file is still on disk, which is what the v2 artwork gallery does.
-    """
-    metadata = _provider_metadata(rom)
-    shown: set[str] = set()
-    for candidates in ARTWORK_SLOTS.values():
-        for candidate in candidates:
-            if path := metadata[candidate.source].get(f"{candidate.type.value}_path"):
-                shown.add(path)
-                break
-    for media_type, sources in EXTRA_DISC_SOURCES.items():
-        for source in sources:
-            shown.update(
-                disc["path"]
-                for disc in metadata[source].get(f"{media_type.value}_extra_discs")
-                or []
-                if disc.get("path")
-            )
-    return shown
-
-
 def _romm_candidates(rom: Rom) -> list[MediaCandidate]:
     slots: list[tuple[str, str | None, int | None]] = [
         ("cover_large", rom.path_cover_l, None),
@@ -139,9 +77,9 @@ def _romm_candidates(rom: Rom) -> list[MediaCandidate]:
 
 
 def _provider_candidates(rom: Rom, claimed_paths: set[str]) -> list[MediaCandidate]:
-    shown = shown_resource_paths(rom)
+    shown = {pick.path for pick in pick_artwork(rom)}
     candidates: list[MediaCandidate] = []
-    for source, metadata in _provider_metadata(rom).items():
+    for source, metadata in provider_metadata(rom).items():
         for media in fs_resource_handler.recorded_media(metadata, MetadataMediaType):
             # A shared path holds the file of the first source recording it.
             if media.path in claimed_paths:
@@ -165,33 +103,23 @@ def _provider_candidates(rom: Rom, claimed_paths: set[str]) -> list[MediaCandida
 
 
 def _library_candidates(files: Iterable[RomFile]) -> list[MediaCandidate]:
-    candidates: list[MediaCandidate] = []
-    for file in files:
-        if not file.is_top_level or file.missing_from_fs:
-            continue
-        if is_allowed_image_file(file.file_name):
-            media_type = "image"
-        elif is_allowed_video_file(file.file_name):
-            media_type = "video"
-        else:
-            continue
-        candidates.append(
-            MediaCandidate(
-                type=media_type,
-                source=LIBRARY_MEDIA_SOURCE,
-                path=f"/api/roms/{file.id}/files/content/{quote(file.file_name)}",
-                shadowed=False,
-                file_id=file.id,
-                md5=file.md5_hash,
-                size_bytes=file.file_size_bytes,
-                modified_at=(
-                    datetime.fromtimestamp(file.last_modified, tz=timezone.utc)
-                    if file.last_modified is not None
-                    else None
-                ),
-            )
+    return [
+        MediaCandidate(
+            type="video" if is_video else "image",
+            source=LIBRARY_MEDIA_SOURCE,
+            path=rom_file_content_path(file),
+            shadowed=False,
+            file_id=file.id,
+            md5=file.md5_hash,
+            size_bytes=file.file_size_bytes,
+            modified_at=(
+                datetime.fromtimestamp(file.last_modified, tz=timezone.utc)
+                if file.last_modified is not None
+                else None
+            ),
         )
-    return candidates
+        for file, is_video in library_media(files)
+    ]
 
 
 def rom_media_candidates(rom: Rom, files: Iterable[RomFile]) -> list[MediaCandidate]:

@@ -84,7 +84,7 @@ def get_roms_media(
             offset=params.offset,
             session=session,
         )
-        files_by_rom = db_rom_handler.get_files_for_roms(
+        files_by_rom = db_rom_handler.get_library_media_files_for_roms(
             [rom.id for rom in roms], session=session
         )
         candidates_by_rom = {

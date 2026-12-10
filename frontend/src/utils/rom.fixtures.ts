@@ -188,6 +188,7 @@ export function detailedRomFixture(
     snapshot_save_ids: [],
     all_user_notes: [],
     download_formats: [],
+    resolved_artwork: [],
     ...overrides,
   };
 }

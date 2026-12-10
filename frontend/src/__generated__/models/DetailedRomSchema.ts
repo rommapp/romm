@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { ChannelSchema } from './ChannelSchema';
 import type { ManualMetadata } from './ManualMetadata';
+import type { RomArtworkSchema } from './RomArtworkSchema';
 import type { RomCsdbMetadata } from './RomCsdbMetadata';
 import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
@@ -360,5 +361,9 @@ export type DetailedRomSchema = {
      * The formats the caller can request with `?format=` when downloading the rom's file. Only set for roms with a single file.
      */
     download_formats: Array<string>;
+    /**
+     * The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files.
+     */
+    resolved_artwork: Array<RomArtworkSchema>;
 };
 

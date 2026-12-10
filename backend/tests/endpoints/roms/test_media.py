@@ -7,10 +7,11 @@ from tests.auth_helpers import bearer, hide
 from tests.factories import make_rom
 
 from handler.database import db_rom_handler
+from handler.database.base_handler import sync_session
 from handler.filesystem import fs_resource_handler
 from models.permission import PermEntity
 from models.platform import Platform
-from models.rom import Rom, RomFile
+from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
 
 
@@ -160,3 +161,55 @@ def test_requires_auth(client: TestClient, rom: Rom) -> None:
     response = client.get("/api/roms/media", params={"rom_ids": [rom.id]})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_library_media_loads_only_top_level_images_and_videos(
+    platform: Platform,
+) -> None:
+    rom = make_rom(platform, "folder_rom", fs_extension="")
+    folder = f"{rom.fs_path}/{rom.fs_name}"
+    files = [
+        RomFile(file_name="cover.PNG", file_path=folder),
+        RomFile(file_name="trailer.mp4", file_path=folder),
+        RomFile(file_name="game.bin", file_path=folder),
+        RomFile(file_name="cutscene.mp4", file_path=f"{folder}/content/Movie"),
+        RomFile(file_name="gone.png", file_path=folder, missing_from_fs=True),
+    ]
+    for file in files:
+        file.rom_id = rom.id
+        file.file_size_bytes = 1
+        db_rom_handler.add_rom_file(file)
+
+    with sync_session.begin() as session:
+        loaded = db_rom_handler.get_library_media_files_for_roms(
+            [rom.id], session=session
+        )
+
+    assert sorted(f.file_name for f in loaded[rom.id]) == ["cover.PNG", "trailer.mp4"]
+
+
+def test_rom_details_list_the_artwork_romm_shows(
+    client: TestClient, access_token: str, media_rom: Rom
+) -> None:
+    db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=media_rom.id,
+            file_name="shot.png",
+            file_path=f"{media_rom.fs_path}/{media_rom.fs_name}",
+            file_size_bytes=1,
+            category=RomFileCategory.SCREENSHOT,
+        )
+    )
+
+    response = client.get(f"/api/roms/{media_rom.id}", headers=bearer(access_token))
+
+    assert response.status_code == status.HTTP_200_OK
+    artwork = response.json()["resolved_artwork"]
+    assert [(a["slot"], a["is_video"], a["file_name"]) for a in artwork] == [
+        ("cover", False, None),
+        ("box3d", False, None),
+        ("file", False, "boxart.png"),
+    ]
+    assert artwork[1]["url"].startswith(
+        "/assets/romm/resources/roms/1/1/box3d/ss.png?ts="
+    )

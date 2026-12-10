@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any, Final, NotRequired, TypedDict, get_type_hints
+from urllib.parse import quote
 
 from fastapi import Request
 from pydantic import (
@@ -16,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
     SaveSchema,
@@ -714,6 +716,64 @@ class RomMediaSetSchema(BaseModel):
     """The rom's media files that are on disk, in source priority order."""
 
 
+class RomArtworkSchema(BaseModel):
+    slot: str
+    """The slot the file fills: `cover`, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    url: str
+    """The URL to load the file from, versioned so a changed file isn't served from cache."""
+    is_video: bool = False
+    disc: int | None = None
+    """The disc that per-disc art shows."""
+    file_id: int | None = None
+    """The id of the rom file that a library entry comes from."""
+    file_name: str | None = None
+    """The name of the rom file that a library entry comes from."""
+
+    @classmethod
+    def for_rom(cls, db_rom: Rom) -> list[RomArtworkSchema]:
+        from handler.artwork import (
+            SURFACED_ELSEWHERE,
+            library_media,
+            pick_artwork,
+            rom_file_content_path,
+        )
+
+        artwork: list[RomArtworkSchema] = []
+        if (
+            cover := db_rom.path_cover_large
+            or db_rom.path_cover_small
+            or db_rom.url_cover
+        ):
+            artwork.append(cls(slot="cover", url=cover))
+        artwork += [
+            cls(
+                slot=pick.slot,
+                url=f"{FRONTEND_RESOURCES_PATH}/{pick.path}?ts={quote(str(db_rom.updated_at))}",
+                is_video=pick.is_video,
+                disc=pick.disc,
+            )
+            for pick in pick_artwork(db_rom)
+        ]
+        library = [
+            (file, is_video)
+            for file, is_video in library_media(db_rom.files)
+            if file.category not in SURFACED_ELSEWHERE
+        ]
+        # Images before videos; the sort is stable, so each group keeps its order.
+        library.sort(key=lambda entry: entry[1])
+        artwork += [
+            cls(
+                slot="file",
+                url=f"{rom_file_content_path(file)}?ts={quote(str(file.updated_at))}",
+                is_video=is_video,
+                file_id=file.id,
+                file_name=file.file_name,
+            )
+            for file, is_video in library
+        ]
+        return artwork
+
+
 class SimpleRomSchema(RomSchema):
     screenshot_path: str | None = None
     """An image of where the user left off: the screenshot of the latest save, or else the title screen, or else the first gameplay screenshot. Only set when `last_played` is true."""
@@ -834,6 +894,8 @@ class DetailedRomSchema(RomSchema):
     """The notes the caller can see, most recently updated first."""
     download_formats: list[str]
     """The formats the caller can request with `?format=` when downloading the rom's file. Only set for roms with a single file."""
+    resolved_artwork: list[RomArtworkSchema]
+    """The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files."""
 
     @classmethod
     def from_orm_with_request(cls, db_rom: Rom, request: Request) -> DetailedRomSchema:
@@ -858,6 +920,7 @@ class DetailedRomSchema(RomSchema):
         db_rom.download_formats = offered_download_formats(  # type: ignore[attr-defined]
             db_rom.platform_slug, db_rom.files, request
         )
+        db_rom.resolved_artwork = RomArtworkSchema.for_rom(db_rom)  # type: ignore[attr-defined]
 
         db_rom.user_saves = [  # type: ignore[attr-defined]
             SaveSchema.model_validate(s) for s in db_rom.saves if s.user_id == user_id
