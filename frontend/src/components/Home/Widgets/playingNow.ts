@@ -18,24 +18,21 @@ function startedAt(entry: ActivityEntry): number {
 export function pickPlayingNow(
   entries: readonly ActivityEntry[],
 ): PlayingNowPick | null {
-  const byRom = new Map<number, ActivityEntry[]>();
-  for (const entry of entries) {
+  // Oldest first, so each game's first entry is its lead and the map's
+  // insertion order settles ties.
+  const sorted = [...entries].sort((a, b) => startedAt(a) - startedAt(b));
+  const byRom = new Map<number, { lead: ActivityEntry; users: Set<number> }>();
+  for (const entry of sorted) {
     const group = byRom.get(entry.rom_id);
-    if (group) group.push(entry);
-    else byRom.set(entry.rom_id, [entry]);
+    if (group) group.users.add(entry.user_id);
+    else
+      byRom.set(entry.rom_id, { lead: entry, users: new Set([entry.user_id]) });
   }
 
   let best: { lead: ActivityEntry; playerCount: number } | null = null;
-  for (const group of byRom.values()) {
-    const lead = group.reduce((a, b) => (startedAt(b) < startedAt(a) ? b : a));
-    const playerCount = new Set(group.map((e) => e.user_id)).size;
-    if (
-      !best ||
-      playerCount > best.playerCount ||
-      (playerCount === best.playerCount &&
-        startedAt(lead) < startedAt(best.lead))
-    ) {
-      best = { lead, playerCount };
+  for (const { lead, users } of byRom.values()) {
+    if (!best || users.size > best.playerCount) {
+      best = { lead, playerCount: users.size };
     }
   }
 
