@@ -1014,9 +1014,9 @@ def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
     }
     keeping = {
         **_container_for(rom),
-        "platform": "ps2",
+        "platform": "dc",
         "protocol": "webstation",
-        "emulator": "pcsx2",
+        "emulator": "flycast",
     }
     legacy = {**_container_for(rom), "platform": "gba", "emulator": "retroarch"}
     with _streaming(clearing, keeping, legacy):
@@ -1026,7 +1026,7 @@ def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
         c["platform"]: c["supports_save_picker"] for c in response.json()["containers"]
     }
     assert supported[rom.platform_slug] is True
-    assert supported["ps2"] is False
+    assert supported["dc"] is False
     # Restoring is the legacy broker's own business, so RomM cannot promise a
     # pick survives it.
     assert supported["gba"] is False
@@ -1102,15 +1102,28 @@ def test_clears_stale_saves_overrides_the_emulator_default(client, access_token,
     assert supported["gba"] is False
 
 
-@pytest.mark.parametrize("platform", ["ngc", "wii"])
-def test_dolphin_clears_stale_saves_by_default(platform: str):
-    """Dolphin's broker empties GC and the Wii NAND on activate."""
+@pytest.mark.parametrize(
+    ("platform", "emulator"),
+    [
+        ("ngc", "dolphin"),
+        ("wii", "dolphin"),
+        ("ps2", "pcsx2"),
+        ("psp", "ppsspp"),
+        ("wiiu", "cemu"),
+        ("3ds", "azahar"),
+        ("switch", "lichii"),
+    ],
+)
+def test_clearing_brokers_offer_the_save_picker_by_default(
+    platform: str, emulator: str
+):
+    """Each of these brokers empties the save tree it restores into on activate."""
     container = resolve_entry(
         {
             "platform": platform,
             "host": "http://192.168.1.10:3000",
             "protocol": "webstation",
-            "emulator": "dolphin",
+            "emulator": emulator,
         }
     )
     assert container is not None
@@ -8013,10 +8026,10 @@ def test_default_save_ignores_the_pairing_where_a_pick_would_not_land(
     rom: Rom, admin_user: User
 ):
     """A container that keeps its own newer files would overwrite an older archive."""
-    paired = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
-    newest = _add_save(rom, admin_user, "Game [pcsx2 b].saves.zip", "pcsx2", "b")
-    state = _add_state(rom, admin_user, "Game.p2s", "pcsx2", save_id=paired.id)
-    container = _resolved(_webstation_for(rom))
+    paired = _add_save(rom, admin_user, "Game [flycast a].saves.zip", "flycast", "a")
+    newest = _add_save(rom, admin_user, "Game [flycast b].saves.zip", "flycast", "b")
+    state = _add_state(rom, admin_user, "Game.state", "flycast", save_id=paired.id)
+    container = _resolved({**_webstation_for(rom), "emulator": "flycast"})
     assert not container.supports_save_picker
 
     save, _ = saves.default_save(admin_user.id, rom.id, container, state)
@@ -8253,11 +8266,10 @@ def test_resolve_save_archive_rejects_a_pick_where_it_would_not_land(
 ):
     """An emulator that keeps the container's own save files skips any member
     it already holds a newer copy of, so honouring the pick would be a lie."""
-    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
+    archive = _add_save(rom, admin_user, "Game [flycast a].saves.zip", "flycast", "h1")
+    keeping = {**_webstation_for(rom), "emulator": "flycast"}
     with pytest.raises(HTTPException) as exc:
-        saves.resolve_save_archive(
-            admin_user.id, rom, _resolved(_webstation_for(rom)), archive.id
-        )
+        saves.resolve_save_archive(admin_user.id, rom, _resolved(keeping), archive.id)
     assert exc.value.status_code == 400
     assert exc.value.detail == "This emulator always restores the newest save"
 

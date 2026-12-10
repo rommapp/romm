@@ -177,7 +177,20 @@ _MANUAL_DISC_SWAP_PLATFORMS = frozenset({"ps2"})
 # an older pick still lands. The flag lives in the broker's repo, so this is
 # only the default: `clears_stale_saves` in config.yml overrides it.
 _SAVE_PICKER_EMULATORS = frozenset(
-    {"dolphin", "eden", "retroarch", "rpcs3", "shadps4", "xemu", "xenia"}
+    {
+        "azahar",
+        "cemu",
+        "dolphin",
+        "eden",
+        "lichii",
+        "pcsx2",
+        "ppsspp",
+        "retroarch",
+        "rpcs3",
+        "shadps4",
+        "xemu",
+        "xenia",
+    }
 )
 
 # Emulators whose webstation broker writes a state only on exit and refuses one
