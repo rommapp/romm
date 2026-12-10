@@ -49,7 +49,6 @@ def release_types_from_tags(
     from_tags = (
         release_type
         for tag in tags
-        if isinstance(tag, str)
         for pattern, release_type in _TAG_PATTERNS
         if pattern.fullmatch(tag.strip())
     )
@@ -70,12 +69,14 @@ def compute_release_types(metadata: Mapping[str, Any]) -> list[str]:
     """
     manual = metadata.get("manual_metadata")
     manual_types = manual.get("release_types") if isinstance(manual, Mapping) else None
-    if isinstance(manual_types, list) and manual_types:
-        return [str(t) for t in _ordered(_known(manual_types))]
-    derived = release_types_from_tags(
-        metadata.get("tags") or [], metadata.get("regions") or []
+    types = (
+        _ordered(_known(manual_types))
+        if isinstance(manual_types, list) and manual_types
+        else release_types_from_tags(
+            metadata.get("tags") or [], metadata.get("regions") or []
+        )
     )
-    return [str(t) for t in derived]
+    return [str(t) for t in types]
 
 
 def _known(values: Iterable[Any]) -> Iterable[ReleaseType]:

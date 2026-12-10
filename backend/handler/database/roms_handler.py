@@ -2735,21 +2735,28 @@ class DBRomsHandler(DBBaseHandler):
                 ),
             }
 
-        for target, source_columns, compute in _DERIVED_ROM_COLUMNS:
-            if not data.keys() & source_columns:
-                continue
-            # The bulk update() skips the mapper event that keeps this in sync.
-            missing = [c for c in source_columns if c not in data]
-            sources: dict[str, Any] = {c: data[c] for c in source_columns if c in data}
-            if missing:
-                sources |= (
-                    session.execute(
-                        select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
-                    )
-                    .one()
-                    ._asdict()
-                )
-            data = {**data, target: compute(sources)}
+        # The bulk update() skips the mapper events that keep these in sync.
+        derived = [d for d in _DERIVED_ROM_COLUMNS if data.keys() & d[1]]
+        missing = list(
+            dict.fromkeys(c for _, cols, _ in derived for c in cols if c not in data)
+        )
+        stored_sources: dict[str, Any] = (
+            session.execute(
+                select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
+            )
+            .one()
+            ._asdict()
+            if missing
+            else {}
+        )
+        sources = {**stored_sources, **data}
+        data = {
+            **data,
+            **{
+                target: compute({c: sources[c] for c in cols})
+                for target, cols, compute in derived
+            },
+        }
 
         if "fs_name" in data:
             parts = compute_file_name_parts(data["fs_name"])

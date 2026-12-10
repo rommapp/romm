@@ -10,7 +10,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RComboboxField, RDateField, RSelect, RTextField } from "@/lib";
 import type { UpdateRom } from "@/services/api/rom";
-import { RELEASE_TYPES, releaseTypeLabelKey } from "@/utils/releaseTypes";
+import { RELEASE_TYPES, releaseTypeLabel } from "@/utils/releaseTypes";
 
 const props = defineProps<{ rom: UpdateRom }>();
 
@@ -53,7 +53,7 @@ const GAME_MODE_ITEMS = computed(() => [
 
 const RELEASE_TYPE_ITEMS = computed(() =>
   RELEASE_TYPES.map((value) => ({
-    title: t(releaseTypeLabelKey(value)),
+    title: releaseTypeLabel(value, t),
     value,
   })),
 );

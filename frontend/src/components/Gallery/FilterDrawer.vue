@@ -48,7 +48,7 @@ import storePlatforms, { type Platform } from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
-import { releaseTypeLabelKey } from "@/utils/releaseTypes";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 
 defineOptions({ inheritAttrs: false });
 
@@ -426,7 +426,7 @@ const multiSections = computed<MultiConfig[]>(() => [
     selected: selectedReleaseTypes,
     logic: releaseTypesLogic,
     setLogic: (l) => filter.setReleaseTypesLogic(l),
-    toTitle: (raw) => t(releaseTypeLabelKey(raw), raw),
+    toTitle: (raw) => releaseTypeLabel(raw, t),
   },
   {
     label: t("platform.player-count"),

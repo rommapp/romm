@@ -46,7 +46,7 @@ import {
   raAchievementRows,
   steamAchievementRows,
 } from "@/utils/achievements";
-import { releaseTypeLabelKey } from "@/utils/releaseTypes";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
 import { saveDataCounts } from "@/utils/snapshots";
@@ -228,7 +228,7 @@ const overviewSections = computed<InfoGridSection[]>(() => [
     label: t("rom.release-types"),
     items: releaseTypes.value,
     filter: "releaseTypes",
-    itemTitle: (item) => t(releaseTypeLabelKey(item), item),
+    itemTitle: (item) => releaseTypeLabel(item, t),
   },
   {
     label: t("rom.developers"),

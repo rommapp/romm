@@ -16,7 +16,7 @@
 import type { Composer } from "vue-i18n";
 import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import type { Platform } from "@/stores/platforms";
-import { releaseTypeLabelKey } from "@/utils/releaseTypes";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/utils/time";
 
 export type FilterLogic = "any" | "all" | "none";
@@ -299,8 +299,8 @@ interface FieldSpec {
   negLabelKey?: string;
   negDefaultLabel?: string;
   kind: FieldKind;
-  /** "list" fields only: i18n key for a stored value, when it is a slug. */
-  valueLabelKey?: (value: string) => string;
+  /** "list" fields only: display label for a stored value, when it is a slug. */
+  valueLabel?: (value: string, t: Composer["t"]) => string;
 }
 
 // Order = visual order of the summary. Stable across renders.
@@ -551,7 +551,7 @@ const FIELDS: FieldSpec[] = [
     labelKey: "platform.release-type",
     defaultLabel: "Release types",
     kind: "list",
-    valueLabelKey: releaseTypeLabelKey,
+    valueLabel: releaseTypeLabel,
   },
   {
     storage: "selected_status",
@@ -683,7 +683,7 @@ export function summarizeSmartFilterCriteria(
           icon: f.icon,
           label,
           values: (raw as string[]).map((value) =>
-            f.valueLabelKey ? t(f.valueLabelKey(value), value) : value,
+            f.valueLabel ? f.valueLabel(value, t) : value,
           ),
           logic,
         });
