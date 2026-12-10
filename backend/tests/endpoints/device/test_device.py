@@ -10,7 +10,7 @@ from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
 from models.audit_event import AuditAction
-from models.device import Device
+from models.device import Device, SyncMode
 from models.user import User
 
 
@@ -661,6 +661,98 @@ class TestDeviceDuplicateHandling:
         )
 
         assert response.status_code == status.HTTP_201_CREATED
+
+
+class TestConsoleDevices:
+    def _register(self, client, access_token: str, **fields):
+        return client.post(
+            "/api/devices",
+            json={
+                "name": "Living room PS3",
+                "platform": "PS3",
+                "client": "ps3",
+                "ip_address": "192.168.1.115",
+                "sync_config": {"user_id": "00000001"},
+                **fields,
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    def test_registers_a_console_as_push_pull_with_checked_settings(
+        self, client, access_token: str
+    ):
+        response = self._register(
+            client,
+            access_token,
+            sync_config={"user_id": "00000001", "extra": "dropped"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None
+        assert device.sync_mode == SyncMode.PUSH_PULL
+        assert device.sync_config == {"ftp_port": 21, "user_id": "00000001"}
+
+    @pytest.mark.parametrize("address", [None, "127.0.0.1", "8.8.8.8", "romm.app"])
+    def test_refuses_a_console_off_the_local_network(
+        self, client, access_token: str, address: str | None
+    ):
+        response = self._register(client, access_token, ip_address=address)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_refuses_a_user_id_of_another_console(self, client, access_token: str):
+        response = self._register(
+            client, access_token, sync_config={"user_id": "1cabafc9"}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_checks_an_update_against_the_stored_console(
+        self, client, access_token: str
+    ):
+        device_id = self._register(client, access_token).json()["device_id"]
+
+        refused = client.put(
+            f"/api/devices/{device_id}",
+            json={"ip_address": "8.8.8.8"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        moved = client.put(
+            f"/api/devices/{device_id}",
+            json={
+                "ip_address": "192.168.1.116",
+                "sync_config": {"user_id": "00000002"},
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert moved.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id(device_id)
+        assert device is not None
+        assert device.ip_address == "192.168.1.116"
+        assert device.sync_config == {"ftp_port": 21, "user_id": "00000002"}
+
+    def test_renaming_a_console_skips_the_console_checks(
+        self, client, access_token: str, admin_user: User
+    ):
+        device = db_device_handler.add_device(
+            Device(
+                id="ps3-legacy",
+                user_id=admin_user.id,
+                client="ps3",
+                ip_address="8.8.8.8",
+            )
+        )
+
+        response = client.put(
+            f"/api/devices/{device.id}",
+            json={"name": "Renamed"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
 
 
 class TestSyncConfigMasking:

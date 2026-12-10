@@ -453,6 +453,8 @@ Tracks per-user playtime events ingested from clients (web player, console mode,
 
 Coordinates save/state synchronization between devices using three sync modes (`API`, `FILE_TRANSFER`, `PUSH_PULL`). `SyncSession` tracks the lifecycle of a push/pull operation, including optional SSH-based file transfer (`SYNC_SSH_*`). Endpoints live in `endpoints/sync/__init__.py`.
 
+**Consoles** (`handler/sync/console/`) are `PUSH_PULL` devices whose `client` names a `ConsoleProfile` (`ps3`, `ps4`). The push-pull task reaches them over the FTP server a homebrew runs on them (webMAN MOD on a PS3, GoldHEN on a PS4) at `Device.ip_address`, which the device endpoints require to be on the local network. A scheduled run skips a console that doesn't answer without recording a session. Each folder of the user's `savedata/` is a slot of the ROM whose `title_id` the folder name starts with, or whose name matches the title in the save's `PARAM.SFO`, and each version is a zip of the folder. A folder is downloaded only when its listing changed since the last sync. A newer server version is pushed only if this console filed it, since saves are signed or sealed per console and user; pushes write beside the folder and swap it in by rename.
+
 ### 7.6a Save Channels and Snapshots (`handler/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).

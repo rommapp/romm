@@ -47,7 +47,9 @@ class TestSyncPushPullTaskInit:
 
     def test_init(self, task: SyncPushPullTask):
         assert task.spec.title == "Push-Pull Sync"
-        assert task.spec.description == "Sync saves with devices via SSH/SFTP"
+        assert task.spec.description == (
+            "Sync saves with devices via SSH/SFTP, and with consoles over FTP"
+        )
         assert task.spec.task_type == TaskType.SYNC
 
     def test_is_periodic_task(self, task: SyncPushPullTask):
@@ -98,6 +100,34 @@ class TestRunPushPullSync:
         result = await run_push_pull_sync(device_id="nonexistent")
         assert result["status"] == "error"
         assert "not found" in result["message"]
+
+    @patch(
+        "tasks.sync_push_pull_task.SYNC_PUSH_PULL_SPEC",
+        replace(SYNC_PUSH_PULL_SPEC, enabled=True),
+    )
+    @patch("tasks.sync_push_pull_task.db_device_handler")
+    async def test_routes_consoles_to_the_console_sync(self, mock_device_handler):
+        console = Device(id="ps3", user_id=1, client="ps3", sync_enabled=True)
+        ssh_device = Device(id="ssh", user_id=1, client="muos", sync_enabled=True)
+        mock_device_handler.get_all_devices_by_sync_mode.return_value = [
+            console,
+            ssh_device,
+        ]
+        with (
+            patch.object(
+                push_pull,
+                "sync_console_device",
+                AsyncMock(return_value={"status": "offline"}),
+            ) as console_sync,
+            patch.object(
+                push_pull, "_sync_device", AsyncMock(return_value={"status": "ok"})
+            ) as ssh_sync,
+        ):
+            result = await run_push_pull_sync()
+
+        console_sync.assert_awaited_once_with(console, session_id=None)
+        ssh_sync.assert_awaited_once_with(ssh_device, session_id=None)
+        assert result["device_results"] == [{"status": "offline"}, {"status": "ok"}]
 
     @patch(
         "tasks.sync_push_pull_task.SYNC_PUSH_PULL_SPEC",
