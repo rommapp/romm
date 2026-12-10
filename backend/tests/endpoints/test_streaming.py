@@ -1102,6 +1102,21 @@ def test_clears_stale_saves_overrides_the_emulator_default(client, access_token,
     assert supported["gba"] is False
 
 
+@pytest.mark.parametrize("platform", ["ngc", "wii"])
+def test_dolphin_clears_stale_saves_by_default(platform: str):
+    """Dolphin's broker empties GC and the Wii NAND on activate."""
+    container = resolve_entry(
+        {
+            "platform": platform,
+            "host": "http://192.168.1.10:3000",
+            "protocol": "webstation",
+            "emulator": "dolphin",
+        }
+    )
+    assert container is not None
+    assert container.supports_save_picker is True
+
+
 def test_clears_stale_saves_is_a_platform_block_override():
     """It sits alongside memory_card_sync, so one webstation can answer for
     each emulator it serves rather than for all of them at once."""
@@ -7955,6 +7970,20 @@ def test_default_save_for_a_resume_is_the_archive_its_exit_filed(
     paired, _, _ = _three_archives(rom, admin_user)
     state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=paired.id)
     container = _resolved(_clearing_webstation(rom))
+
+    save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == paired.id
+    assert foreign is False
+
+
+def test_default_save_for_a_dolphin_resume_is_the_paired_archive(
+    rom: Rom, admin_user: User
+):
+    """The GameCube case from #5847, on a Dolphin container with no override."""
+    paired = _add_save(rom, admin_user, "Game [dolphin a].saves.zip", "dolphin", "a")
+    _add_save(rom, admin_user, "Game [dolphin b].saves.zip", "dolphin", "b")
+    state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=paired.id)
+    container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
     save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == paired.id
