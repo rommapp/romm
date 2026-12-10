@@ -27,21 +27,21 @@ class FileKey:
 
     @classmethod
     def of_physical(cls, rom: Rom) -> Self:
-        """Key a physical game by its `fs_name`, which is unique on its platform.
+        """Key a game without files by its `fs_name`, which is unique on its platform.
 
         Raises:
-            ValueError: If the ROM is not a physical game.
+            ValueError: If the ROM has files.
         """
-        if not rom.is_physical:
-            raise ValueError(f"ROM {rom.id} is not a physical game")
+        if not rom.never_has_file:
+            raise ValueError(f"ROM {rom.id} has files")
         return cls(sha1=None, name=rom.fs_name, size=PHYSICAL_KEY_SIZE)
 
     @classmethod
     def of_game(cls, rom: Rom, rom_file: RomFile | None) -> Self:
-        """`rom_file`'s key, or else the key of `rom` as a physical game.
+        """`rom_file`'s key, or else the key of `rom` as a game without files.
 
         Raises:
-            ValueError: there is no file and the ROM is not a physical game.
+            ValueError: there is no file and the ROM has files.
         """
         return cls.of_file(rom_file) if rom_file else cls.of_physical(rom)
 

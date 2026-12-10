@@ -273,6 +273,10 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "rom_files"),
         ("0164_player_count_unset.py", "roms"),
         ("0164_player_count_unset.py", "roms_facets"),
+        ("0166_steam_library.py", "roms"),
+        ("0166_steam_library.py", "users"),
+        ("0166_steam_library.py", "steam_library_entries"),
+        ("0167_user_steam_progression.py", "users"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -450,6 +454,22 @@ def test_the_user_oidc_sub_revision_reverses_and_replays():
             migration.downgrade()
             assert not has_column(connection, "users", "oidc_sub")
             assert not has_column(connection, "users", "oidc_issuer")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "users") == before
+
+
+def test_the_user_steam_progression_revision_reverses_and_replays():
+    migration = _load_migration("0167_user_steam_progression.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "users")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "users", "steam_progression")
 
             migration.downgrade()
             migration.upgrade()

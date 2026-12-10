@@ -56,6 +56,11 @@ def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom):
     rom.is_physical = True
     assert rom.has_file_on_disk is False
 
+    rom.is_physical = False
+    rom.is_metadata_only = True
+    assert rom.has_file_on_disk is False
+    assert rom.never_has_file is True
+
 
 def test_rom_with_libretro_match_is_identified(rom: Rom):
     rom.libretro_id = "abc123"

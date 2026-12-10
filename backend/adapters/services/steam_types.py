@@ -78,6 +78,40 @@ class SteamAppDetailsEnvelope(TypedDict):
     data: NotRequired[SteamAppDetails]
 
 
+class SteamPlayerSummary(TypedDict):
+    steamid: str
+    personaname: str
+    profileurl: str
+    avatarfull: NotRequired[str]
+    # 3 is public; anything else hides the owned-games list.
+    communityvisibilitystate: int
+
+
+class SteamPlayerSummariesResult(TypedDict):
+    players: list[SteamPlayerSummary]
+
+
+class SteamPlayerSummariesResponse(TypedDict):
+    response: SteamPlayerSummariesResult
+
+
+class SteamOwnedGame(TypedDict):
+    appid: int
+    name: NotRequired[str]
+    playtime_forever: int
+    rtime_last_played: NotRequired[int]
+
+
+class SteamOwnedGamesResult(TypedDict):
+    # Both are missing when the profile's game details are private.
+    game_count: NotRequired[int]
+    games: NotRequired[list[SteamOwnedGame]]
+
+
+class SteamOwnedGamesResponse(TypedDict):
+    response: SteamOwnedGamesResult
+
+
 class SteamSchemaAchievement(TypedDict):
     name: str
     displayName: str
@@ -112,3 +146,21 @@ class SteamGlobalAchievementPercentages(TypedDict):
 
 class SteamGlobalAchievementPercentagesResponse(TypedDict):
     achievementpercentages: SteamGlobalAchievementPercentages
+
+
+class SteamPlayerAchievement(TypedDict):
+    apiname: str
+    achieved: int
+    unlocktime: int
+
+
+class SteamPlayerStats(TypedDict):
+    success: bool
+    steamID: NotRequired[str]
+    gameName: NotRequired[str]
+    achievements: NotRequired[list[SteamPlayerAchievement]]
+    error: NotRequired[str]
+
+
+class SteamPlayerAchievementsResponse(TypedDict):
+    playerstats: SteamPlayerStats

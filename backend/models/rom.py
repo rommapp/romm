@@ -30,6 +30,7 @@ from sqlalchemy import (
     false,
     func,
     inspect,
+    not_,
     or_,
     select,
 )
@@ -1189,6 +1190,8 @@ class Rom(BaseModel):
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
+    # A game RomM only has metadata for: owned in a store library, or not owned yet.
+    is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
@@ -1389,15 +1392,20 @@ class Rom(BaseModel):
         )
 
     @property
+    def never_has_file(self) -> bool:
+        """Whether this row stands for a game with no file at all."""
+        return self.is_physical or self.is_metadata_only
+
+    @property
     def has_file_on_disk(self) -> bool:
         """Whether a readable file backs this rom.
 
         False for two different reasons that every file-dependent surface
         (download, playback, the ES-DE and Pegasus exporters, the device feeds)
-        needs to treat alike: a physical game never had a file, and a missing
-        one no longer does.
+        needs to treat alike: a physical or metadata-only game never had a file,
+        and a missing one no longer does.
         """
-        return not self.is_physical and not self.missing_from_fs
+        return not self.never_has_file and not self.missing_from_fs
 
     def has_m3u_file(self) -> bool:
         """Whether the base game's discs come with their own .m3u playlist."""
@@ -1549,6 +1557,16 @@ Rom.has_jsdos_bundle = column_property(
 )
 
 
+def rom_without_file() -> ColumnElement[bool]:
+    """Matches rows that never had a file: physical games and metadata-only ones."""
+    return or_(Rom.is_physical.is_(True), Rom.is_metadata_only.is_(True))
+
+
+def rom_has_file_on_disk() -> ColumnElement[bool]:
+    """Matches rows a readable file backs, as `Rom.has_file_on_disk` does in Python."""
+    return and_(not_(rom_without_file()), Rom.missing_from_fs.is_(False))
+
+
 def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
     """Fill the deferred file-stat columns from an already-loaded file list."""
     top_level = [f for f in files if rom.full_path in (f.full_path, f.file_path)]
@@ -1647,6 +1665,7 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
 
 class HasFileOnDiskFilters(TypedDict):
     physical: bool
+    metadata_only: bool
     missing: bool
 
 
@@ -1654,6 +1673,7 @@ class HasFileOnDiskFilters(TypedDict):
 # want the file-less ones dropped by the database rather than after loading.
 HAS_FILE_ON_DISK_FILTERS: Final[HasFileOnDiskFilters] = {
     "physical": False,
+    "metadata_only": False,
     "missing": False,
 }
 

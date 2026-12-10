@@ -272,6 +272,10 @@ export type SimpleRomSchema = {
      */
     is_physical: boolean;
     /**
+     * True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library.
+     */
+    is_metadata_only: boolean;
+    /**
      * Whether a readable file backs the rom. False for physical games and for roms whose file is missing.
      */
     has_file_on_disk: boolean;

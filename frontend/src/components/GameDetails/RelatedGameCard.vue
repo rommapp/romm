@@ -167,6 +167,7 @@ const syntheticRom = computed<SimpleRom>(() => ({
   updated_at: "",
   missing_from_fs: false,
   is_physical: false,
+  is_metadata_only: false,
   has_file_on_disk: false,
   upc: null,
   has_notes: false,
