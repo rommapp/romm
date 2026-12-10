@@ -261,7 +261,7 @@ class RAWGHandler(MetadataHandler):
     async def get_matched_roms_by_name(
         self, search_term: str, platform_rawg_slug: str | None
     ) -> list[RAWGRom]:
-        """Candidates for a manual match, unfiltered by similarity score."""
+        """Return candidates for a manual match, without filtering by similarity score."""
         if not self.is_enabled():
             return []
 

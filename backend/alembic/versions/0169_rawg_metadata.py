@@ -18,7 +18,7 @@ branch_labels = None
 depends_on = None
 
 
-# 0168's mirrored list, which this revision appends to.
+# The mirrored columns as of 0168, which this revision appends to.
 _MIRRORED_COLUMNS_BEFORE = [
     ("platform_id", "platform_id"),
     ("genres", "generated_genres"),
@@ -49,7 +49,10 @@ _MIRRORED_COLUMNS_BEFORE = [
     ("libretro_id", "libretro_id"),
     ("steam_id", "steam_id"),
 ] + [(facet, generated) for generated, facet in TAG_COLUMNS]
-_MIRRORED_COLUMNS_BEFORE += [(MIN_AGE_COLUMN, MIN_AGE_COLUMN), ("release_types", "release_types")]
+_MIRRORED_COLUMNS_BEFORE += [
+    (MIN_AGE_COLUMN, MIN_AGE_COLUMN),
+    ("release_types", "release_types"),
+]
 _MIRRORED_COLUMNS_AFTER = _MIRRORED_COLUMNS_BEFORE + [("rawg_id", "rawg_id")]
 
 _MYSQL_TRIGGERS = {
