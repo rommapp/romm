@@ -89,6 +89,7 @@
   "random-rom-empty": "Det finns inga ROM-filer på den här plattformen",
   "random-rom-error": "Kunde inte välja en slumpmässig ROM-fil",
   "region": "Region",
+  "release-type": "Utgåvetyp",
   "removing-firmware": "Tar bort {n} firmwarefil från RomM | Tar bort {n} firmwarefiler från RomM",
   "reset-filters": "Återställ filter",
   "rom-count": "{n} ROM-fil | {n} ROM-filer",

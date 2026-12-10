@@ -564,6 +564,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
         nullable=False,
         server_default=sa.false(),
     ),
+    sa.Column("release_types", CustomJSON()),
 ]
 
 

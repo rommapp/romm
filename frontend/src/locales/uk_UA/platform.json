@@ -89,6 +89,7 @@
   "random-rom-empty": "На цій платформі немає ROM",
   "random-rom-error": "Не вдалося обрати випадковий ROM",
   "region": "Регіон",
+  "release-type": "Тип випуску",
   "removing-firmware": "Вилучення {n} файлу прошивки з RomM | Вилучення {n} файлів прошивок з RomM | Вилучення {n} файлів прошивок з RomM",
   "reset-filters": "Скинути фільтри",
   "rom-count": "{n} ROM",

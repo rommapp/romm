@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ManualMetadata } from './ManualMetadata';
+import type { ReleaseType } from './ReleaseType';
 import type { RomCsdbMetadata } from './RomCsdbMetadata';
 import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
@@ -218,6 +219,10 @@ export type SimpleRomSchema = {
      * The other tags read from the file name.
      */
     tags: Array<string>;
+    /**
+     * The kinds of release the rom is, such as `homebrew` or `hack`, implied by its tags or set by an editor.
+     */
+    release_types: Array<ReleaseType>;
     crc_hash: (string | null);
     md5_hash: (string | null);
     sha1_hash: (string | null);
