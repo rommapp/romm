@@ -130,9 +130,12 @@ _CD_PLATFORMS = {UPS.PSX, UPS.SATURN, UPS.SEGACD, UPS.DC}
 # operations (Wii U packs, Switch merge/split, `extract`, Xbox 360 GoD) are left out.
 OPERATIONS: Final[tuple[Operation, ...]] = (
     # 3DS
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cia", ".zcia"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cci .3ds", ".zcci"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cxi", ".zcxi"),
+    # The CLI refuses an encrypted ROM, so --decrypt decrypts it first with the keys
+    # in the 3DS bios folder (a decrypted ROM is compressed as is). This counts as
+    # lossless, so library conversion replaces an encrypted dump with a decrypted one.
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cia", ".zcia"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cci .3ds", ".zcci"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cxi", ".zcxi"),
     _op("cia", {UPS.N3DS}, "ctr decompress", ".zcia", ".cia"),
     _op("cia", {UPS.N3DS}, "ctr convert", ".3ds .cci", ".cia"),
     _op("cci", {UPS.N3DS}, "ctr decompress", ".zcci", ".cci"),
