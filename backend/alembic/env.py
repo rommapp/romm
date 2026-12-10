@@ -3,7 +3,6 @@ from pathlib import Path
 
 from alembic import context
 from alembic.util import CommandError
-from sqlalchemy import create_engine
 from sqlalchemy.exc import DBAPIError
 
 from logger.logger import unify_logger
@@ -15,6 +14,7 @@ from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
 from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     alembic_command_runs_revisions,
+    create_db_engine,
     get_db_url,
     is_binlog_trigger_privilege_error,
     trigger_ddl_is_blocked,
@@ -119,7 +119,7 @@ def run_migrations_online() -> None:
 
     """
 
-    engine = create_engine(get_db_url())
+    engine = create_db_engine()
 
     with engine.connect() as connection:
         context.configure(

@@ -12,6 +12,7 @@ half-apply itself.
 """
 
 import inspect
+import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -30,12 +31,14 @@ from utils.database import (
     MIN_MYSQL_VERSION,
     MS_PER_DAY,
     alembic_command_runs_revisions,
+    create_db_engine,
     day_of_year_ranges,
     get_db_url,
     is_binlog_trigger_privilege_error,
     is_mariadb,
     is_mysql,
     is_mysql_server,
+    is_postgresql,
     probe_trigger_name,
     release_day_ranges,
     trigger_ddl_is_blocked,
@@ -324,3 +327,24 @@ def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
     dialect.is_mariadb = True
 
     assert not is_mysql_server(dialect)
+
+
+def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:
+    """mysql-connector cannot convert a UUID object, so the mysql driver sends text."""
+    with sync_engine.connect() as conn:
+        if is_postgresql(conn):
+            pytest.skip("only MariaDB and MySQL go through the mysql driver")
+    channel_id = uuid.uuid7()
+
+    with patch("utils.database.ROMM_DB_DRIVER", "mysql"):
+        engine = create_db_engine()
+    try:
+        with engine.connect() as conn:
+            assert conn.dialect.driver == "mysqlconnector"
+            echoed = conn.execute(
+                sa.select(sa.literal(channel_id, sa.Uuid()))
+            ).scalar_one()
+    finally:
+        engine.dispose()
+
+    assert echoed == channel_id

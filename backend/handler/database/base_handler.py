@@ -3,18 +3,17 @@ import logging
 import time
 from typing import Any, cast
 
-from sqlalchemy import Connection, CursorResult, Result, create_engine, event
+from sqlalchemy import Connection, CursorResult, Result, event
 from sqlalchemy.orm import sessionmaker
 
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
 from logger.logger import log
 from models import load_all_models
-from utils.database import get_db_url, is_mysql_server
+from utils.database import create_db_engine, is_mysql_server
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
-sync_engine = create_engine(
-    get_db_url(),
+sync_engine = create_db_engine(
     pool_pre_ping=True,
     pool_recycle=DB_POOL_RECYCLE_SECONDS,
     echo=False,

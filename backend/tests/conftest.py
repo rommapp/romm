@@ -64,9 +64,9 @@ from models.rom import Rom, RomFile
 from models.user import Role, User
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
-from utils.database import get_db_url, is_mysql_server
+from utils.database import create_db_engine, get_db_url, is_mysql_server
 
-engine = create_engine(get_db_url(), pool_pre_ping=True)
+engine = create_db_engine(pool_pre_ping=True)
 session = sessionmaker(bind=engine, expire_on_commit=False)
 
 settings.register_profile("ci", max_examples=200, deadline=None)

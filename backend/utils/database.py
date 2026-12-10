@@ -1,11 +1,13 @@
 import json
 import sys
 from datetime import date
-from typing import Any, Sequence
+from typing import Any, Sequence, cast
 from uuid import uuid4
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql as sa_pg
+from sqlalchemy.dialects.mysql.base import MySQLDialect
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
@@ -58,6 +60,25 @@ def get_db_url() -> sa.URL:
         database=DB_NAME,
         query=query,
     )
+
+
+def create_db_engine(**kwargs: Any) -> sa.Engine:
+    """An engine on the database the environment names.
+
+    Args:
+        kwargs: Passed through to `create_engine`.
+    """
+    engine = sa.create_engine(get_db_url(), **kwargs)
+    if engine.dialect.driver == "mysqlconnector":
+        dialect = cast(MySQLDialect, engine.dialect)
+
+        # The first connection's `initialize()` turns UUID binds on for any MariaDB
+        # 10.7+ server, yet mysql-connector cannot convert a UUID, so send text.
+        @event.listens_for(engine, "connect")
+        def send_uuids_as_text(*_: Any) -> None:
+            dialect._allows_uuid_binds = False
+
+    return engine
 
 
 # Single-column foreign keys that MariaDB/MySQL index implicitly but PostgreSQL
