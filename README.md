@@ -20,7 +20,7 @@
 
 # Overview
 
-Scan, enrich, browse and play your ROM collection from one beautiful & free self-hosted app. Metadata from 10+ providers, save sync across your devices, and support for over 400 platforms. RomM is a must-have for anyone who plays on emulators.
+Scan, enrich, browse and play your ROM collection from one beautiful and free self-hosted app. It pulls metadata from 10+ providers, syncs saves across your devices, and supports over 400 platforms. RomM is a must-have for anyone who plays on emulators.
 
 <p align="center">
   <a href="https://demo.romm.app/" target="_blank" rel="noopener noreferrer"><img src=".github/resources/screenshots/preview.gif" alt="Browsing a library and playing a game in RomM" width="1000" /></a>
@@ -32,17 +32,17 @@ Scan, enrich, browse and play your ROM collection from one beautiful & free self
 - Keep [saves and states][docs-saves] in sync across your devices, with conflict resolution
 - Scan and enrich your library with metadata from [IGDB][igdb-api], [Screenscraper][screenscraper-api], [LaunchBox][launchbox-api] and [MobyGames][mobygames-api]
 - Fetch custom artwork from [SteamGridDB][steamgriddb-api] and track your achievements from [Retroachievements][retroachievements-api]
-- Metadata available for [400+ platforms][docs-supported-platforms], plus multi-disk games, DLCs, mods, hacks and manuals
+- Get metadata for [400+ platforms][docs-supported-platforms], and manage multi-disk games, DLCs, mods, hacks and manuals
 - Apply romhacks and translations on the fly with the built-in [ROM patcher][docs-rom-patcher]
 - Share your library with granular [per-user permissions][docs-users-and-roles] and [OIDC single sign-on][docs-oidc]
-- Official apps for [Playnite][playnite-app], [Android][argosy-launcher] and [CFWs][grout]
+- Use the official apps for [Playnite][playnite-app], [Android][argosy-launcher] and [custom firmwares][grout]
 - Free forever: AGPL-3.0, no tracking, no paid features, and total control of your data
 
 ## Installation
 
 The easiest way to start is with the [Quick Start Guide][docs-quick-start-guide] in the docs. If you're having trouble with setup, please review the page for [troubleshooting steps][docs-troubleshooting].
 
-Prefer a hosted deploy over wiring up the stack yourself?
+Prefer a hosted install to setting everything up yourself?
 
 <div align="center">
   <table>
@@ -59,7 +59,7 @@ Prefer a hosted deploy over wiring up the stack yourself?
   </table>
 </div>
 
-<sub><i>Deployment and infrastructure support for these installs is handled by Hostinger and CoreHost. Prices are indicative and may not reflect current offerings. Both send a share of the revenue back to us, which helps fund the project.</i></sub>
+<sub><i>Hostinger and CoreHost handle deployment and infrastructure support for these installs. Prices are indicative and may not reflect current offerings. Both send a share of the revenue back to us, which helps fund the project.</i></sub>
 
 ## Official apps
 
@@ -100,7 +100,7 @@ Here are some cool projects maintained by members of our community. Please note 
 ### TV and Mobile
 
 - [Cannoli][cannoli]: Opinionated Android frontend with built-in libretro cores by [@CannoliHQ](https://github.com/CannoliHQ)
-- [iiSU][iisu]: Visuals-first Android launcher designed for handhelds, currently in alpha by [@iisu-network](https://github.com/iisu-network)
+- [iiSU][iisu]: Visuals-first Android launcher designed for handhelds (currently in alpha) by [@iisu-network](https://github.com/iisu-network)
 - [Manic EMU][manicemu]: All-in-one iOS emulator with a sleek UI and smooth gameplay by [@Manic-EMU](https://github.com/Manic-EMU)
 - [R-Shop][r-shop]: Controller-first game manager for Android handhelds and TVs by [@AverageConsumer](https://github.com/AverageConsumer)
 - [romm-ios-app][romm-ios-app]: Native iOS app by [@ilyas-hallak](https://github.com/ilyas-hallak)
@@ -135,13 +135,14 @@ Here are some cool projects maintained by members of our community. Please note 
 
 ### Consoles
 
+- [cabinetos][cabinetos]: Bazzite-based games console for your TV that plays your whole library from your own RomM server with a controller by [@MMagTech](https://github.com/MMagTech)
 - [RommDeck][rommdeck]: Steam Deck client with game downloads, bi-directional save sync, and emulator profiles by [@s0liton](https://github.com/s0liton)
 - [RommPS][rommps]: Client for jailbroken PS5s with game downloads and save sync by [@s0liton](https://github.com/s0liton)
 - [SwitchRomM][switchromm]: Homebrew Switch client for browsing and downloading from your RomM server by [@Shalasere](https://github.com/Shalasere)
 
 ### Sync
 
-- [RetroArch Sync][romm-retroarch-sync]: Sync RetroArch library with RomM by [@Covin90](https://github.com/Covin90)
+- [RetroArch Sync][romm-retroarch-sync]: Syncs your RetroArch library with RomM by [@Covin90](https://github.com/Covin90)
 - [Syncthing sync][syncthing-sync]: Docker service that pushes a Syncthing library to RomM by [@amn-96](https://github.com/amn-96)
 
 ### Integrations
@@ -183,7 +184,7 @@ Here are a few projects that we think you might like:
 - [RetroDECK](https://retrodeck.net/): Retro gaming on SteamOS and Linux
 - [Steam ROM Manager](https://steamgriddb.github.io/steam-rom-manager/): An app for managing ROMs in Steam
 - [Hasheous](https://hasheous.org/): Hash lookup service that maps ROMs to game metadata
-- [Gaseous](https://github.com/gaseous-project/gaseous-server): Another ROM manager with web-based emulator
+- [Gaseous](https://github.com/gaseous-project/gaseous-server): Another ROM manager with a web-based emulator
 - [Playmatch](https://github.com/RetroRealm/playmatch): Microservice for matching ROM hashes to games
 - [EmulatorJS](https://emulatorjs.org/): An embeddable, browser-based emulator
 - [PortMaster](https://portmaster.games/): Native game ports for Linux handhelds
@@ -259,4 +260,5 @@ Here are a few projects that we think you might like:
 [wizarr]: https://github.com/wizarrrr/wizarr
 [zneko-launcher]: https://github.com/zneko-org/zneko-launcher
 [rommdeck]: https://github.com/s0liton/RommDeck
+[cabinetos]: https://github.com/MMagTech/cabinetos
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher

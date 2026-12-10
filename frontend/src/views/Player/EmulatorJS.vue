@@ -99,6 +99,7 @@ import {
   type DiscSelection,
 } from "@/utils/playerDisc";
 import { resolveInitialFirmware } from "@/utils/playerFirmware";
+import { loadEmulatorJSShaders } from "@/utils/playerShaders";
 import { suppressVirtualGamepadZoneTouch } from "@/utils/playerTouchGuard";
 import {
   chosenSlot,
@@ -506,6 +507,7 @@ async function onPlay() {
     await loadScript(loaderUrl);
   }
 
+  await loadEmulatorJSShaders();
   try {
     try {
       await attemptLoad(EJS_NETPLAY_ENABLED ? CDN_PATH : LOCAL_PATH);

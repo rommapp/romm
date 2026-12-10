@@ -1020,6 +1020,29 @@ class TestConvert:
 
         assert recorded == [["chd", "compress", str(src), str(out)]]
 
+    async def test_3ds_compress_passes_decrypt_before_src_and_out(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        recorded: list[list[str]] = []
+
+        src = tmp_path / "game.cia"
+        out = tmp_path / "stage" / "game.zcia"
+        out.parent.mkdir()
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            recorded.append(argv)
+            out.write_bytes(b"converted")
+            return 0, "", ""
+
+        resolved = resolve_operation("3ds", "z3ds", src.name)
+        assert resolved is not None
+        with patch.object(rom_converto, "_run", fake_run):
+            await service.convert(resolved[0], src, out)
+
+        assert recorded == [["ctr", "compress", "--decrypt", str(src), str(out)]]
+
     async def test_runs_from_the_firmware_dir(
         self, service: RomConvertoService, tmp_path: Path
     ):
@@ -1206,9 +1229,42 @@ class TestResolveOperation:
             ),
             ("ngc", "rvz", "Game.iso", ("dol", "compress"), ".iso", "Game.rvz"),
             ("wii", "wbfs", "Game.rvz", ("rvl", "decompress"), ".rvz", "Game.wbfs"),
-            ("3ds", "z3ds", "Game.3ds", ("ctr", "compress"), ".3ds", "Game.zcci"),
+            (
+                "3ds",
+                "z3ds",
+                "Game.cia",
+                ("ctr", "compress", "--decrypt"),
+                ".cia",
+                "Game.zcia",
+            ),
+            (
+                "3ds",
+                "z3ds",
+                "Game.cci",
+                ("ctr", "compress", "--decrypt"),
+                ".cci",
+                "Game.zcci",
+            ),
+            (
+                "3ds",
+                "z3ds",
+                "Game.3ds",
+                ("ctr", "compress", "--decrypt"),
+                ".3ds",
+                "Game.zcci",
+            ),
+            (
+                "3ds",
+                "z3ds",
+                "Game.cxi",
+                ("ctr", "compress", "--decrypt"),
+                ".cxi",
+                "Game.zcxi",
+            ),
             ("3ds", "cci", "My Game.CIA", ("ctr", "convert"), ".cia", "My Game.cci"),
             ("psp", "chd", "Game.ISO", ("chd", "compress"), ".iso", "Game.chd"),
+            ("psx", "pbp", "Game.chd", ("psx", "to-pbp"), ".chd", "Game.pbp"),
+            ("psx", "pbp", "Game.cue", ("psx", "to-pbp"), ".cue", "Game.pbp"),
         ],
     )
     def test_resolves_operation_and_output_name(
@@ -1233,6 +1289,7 @@ class TestResolveOperation:
             pytest.param("psp", "iso", "Game.iso", id="already-in-target-format"),
             pytest.param("psx", "iso", "Game.chd", id="cd-chd-has-no-extract"),
             pytest.param("psx", "iso", "Game.cue", id="psx-cue-can-have-audio"),
+            pytest.param("psp", "pbp", "Game.chd", id="psp-chd-is-no-ps1-disc"),
             pytest.param("saturn", "iso", "Game.cue", id="saturn-cue-can-have-audio"),
             pytest.param("segacd", "iso", "Game.cue", id="segacd-cue-can-have-audio"),
             pytest.param("dc", "iso", "Game.cue", id="dc-cue-can-have-audio"),
@@ -1272,6 +1329,16 @@ class TestLibraryTargetsByPlatform:
         assert resolve_operation("xbox", "xiso", "game.iso") is not None
         assert resolve_operation("xbox", "xiso", "game.iso", lossless=True) is None
 
+    def test_a_psp_eboot_is_no_library_target_for_ps1(self):
+        assert LIBRARY_TARGETS_BY_PLATFORM["psx"] == {"chd"}
+        assert resolve_operation("psx", "pbp", "game.chd", lossless=True) is None
+
+    def test_3ds_compress_with_decrypt_is_a_library_target(self):
+        assert "z3ds" in LIBRARY_TARGETS_BY_PLATFORM["3ds"]
+        resolved = resolve_operation("3ds", "z3ds", "game.cia", lossless=True)
+        assert resolved is not None
+        assert resolved[0].argv == ("ctr", "compress", "--decrypt")
+
 
 class TestDownloadTargets:
     @pytest.mark.parametrize(
@@ -1280,6 +1347,9 @@ class TestDownloadTargets:
             ("psp", "game.chd", ["cso", "iso", "zso"]),
             ("psp", "game.iso", ["chd", "cso", "zso"]),
             ("xbox", "game.iso", ["xiso"]),
+            ("psx", "game.chd", ["pbp"]),
+            ("psx", "game.cue", ["chd", "pbp"]),
+            ("psx", "game.pbp", []),
             ("psp", "game.txt", []),
             ("gb", "game.gb", []),
         ],

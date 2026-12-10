@@ -3,6 +3,7 @@ import type {
   Body_create_user_from_invite_api_users_register_post as RegisterUserInput,
   Body_refresh_retro_achievements_api_users__id__ra_refresh_post as RefreshRetroAchievementsInput,
   InviteLinkSchema,
+  RALoginPayload,
   SteamLoginSchema,
   TaskExecutionResponse,
   UserSchema,
@@ -127,6 +128,23 @@ async function fetchSteamLibrary({ id }: { id: number }) {
   return api.get<number[]>(`/users/${id}/steam/library`);
 }
 
+async function linkRetroAchievements({
+  id,
+  username,
+  password,
+}: {
+  id: number;
+  username: string;
+  password: string;
+}) {
+  const payload: RALoginPayload = { username, password };
+  return api.post<UserSchema>(`/users/${id}/ra/login`, payload);
+}
+
+async function unlinkRetroAchievements({ id }: { id: number }) {
+  return api.delete<UserSchema>(`/users/${id}/ra/login`);
+}
+
 export default {
   createUser,
   createInviteLink,
@@ -141,4 +159,6 @@ export default {
   unlinkSteamAccount,
   syncSteamLibrary,
   fetchSteamLibrary,
+  linkRetroAchievements,
+  unlinkRetroAchievements,
 };

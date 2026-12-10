@@ -179,10 +179,10 @@ RUN /romm-gme/build.sh /libgme /gme
 # Keep the version and both sums in sync with the dev image's copy in ../Dockerfile.
 FROM alpine:${ALPINE_VERSION}@${ALPINE_DIGEST} AS rom-converto-fetch
 ARG TARGETARCH
-ARG ROM_CONVERTO_VERSION=v0.26.0
+ARG ROM_CONVERTO_VERSION=v0.28.0
 RUN case "${TARGETARCH}" in \
-        amd64) rc="linux-x64-musl"; sum="dc8780b14c270aa865c887acb3e510512e08120e286b5b4a9b575413be97e57f" ;; \
-        arm64) rc="linux-arm64-musl"; sum="9442cb34954917a958e3bab0670b6d5b1622fc0836c45474ac43320e6349ed1f" ;; \
+        amd64) rc="linux-x64-musl"; sum="9b05100f65f2a7a6af63553575b25bfc0d43dd680aa0130aba581c216e3b2016" ;; \
+        arm64) rc="linux-arm64-musl"; sum="032d1ab95066469b57ea9b8aacb9becc737b8442223b05720db9dc504823177a" ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     wget -qO /rom-converto \

@@ -1,6 +1,7 @@
 import type {
   ConfigResponse,
   EjsControlsButton,
+  EjsShaderPreset,
   FirmwareSchema,
   NetplayICEServer,
 } from "@/__generated__";
@@ -56,6 +57,7 @@ declare global {
     EJS_softLoad: boolean;
     EJS_screenCapture: object;
     EJS_externalFiles: Record<string, string>;
+    EJS_shaders: Record<string, EjsShaderPreset>;
     EJS_videoRotation: number;
     EJS_fixedSaveInterval: number;
     EJS_disableCue: boolean;

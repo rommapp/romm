@@ -44,6 +44,8 @@ class UserSchema(BaseModel):
     steam_id: str | None = None
     steam_persona_name: str | None = None
     steam_progression: SteamProgression | None = None
+    ra_login_stored: bool = False
+    """True when the user has linked a RetroAchievements account. The stored login is never sent."""
     ui_settings: dict[str, Any] | None = None
     current_device_id: str | None = None
     """The ID of the device making the request, when there is one."""

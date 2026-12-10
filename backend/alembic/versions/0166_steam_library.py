@@ -1,7 +1,7 @@
 """Add Steam library import: linked accounts, store-only roms, owned games
 
-Revision ID: 0165_steam_library
-Revises: 0164_player_count_unset
+Revision ID: 0166_steam_library
+Revises: 0165_users_ra_login
 Create Date: 2026-10-26 00:00:00.000000
 
 """
@@ -13,8 +13,8 @@ from utils.database import column_names
 from utils.roms_columns import ensure_roms_columns
 
 # revision identifiers, used by Alembic.
-revision = "0165_steam_library"
-down_revision = "0164_player_count_unset"
+revision = "0166_steam_library"
+down_revision = "0165_users_ra_login"
 branch_labels = None
 depends_on = None
 

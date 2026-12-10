@@ -1,7 +1,7 @@
 """Add the user's Steam achievement progression
 
-Revision ID: 0166_user_steam_progression
-Revises: 0165_steam_library
+Revision ID: 0167_user_steam_progression
+Revises: 0166_steam_library
 Create Date: 2026-11-02 00:00:00.000000
 
 """
@@ -12,8 +12,8 @@ from alembic import op
 from utils.database import CustomJSON
 
 # revision identifiers, used by Alembic.
-revision = "0166_user_steam_progression"
-down_revision = "0165_steam_library"
+revision = "0167_user_steam_progression"
+down_revision = "0166_steam_library"
 branch_labels = None
 depends_on = None
 

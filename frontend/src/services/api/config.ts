@@ -1,6 +1,7 @@
 import type { AxiosResponse } from "axios";
 import type {
   ConvertoSettingsPayload,
+  EjsShaderPreset,
   ExclusionPayload,
   PlatformBindingPayload,
   ScanSettingsPayload,
@@ -85,7 +86,12 @@ async function updateConvertoSettings(payload: ConvertoSettingsPayload) {
   );
 }
 
+async function getShaders() {
+  return api.get<Record<string, EjsShaderPreset>>("/config/shaders");
+}
+
 export default {
+  getShaders,
   addPlatformBindConfig,
   deletePlatformBindConfig,
   addPlatformVersionConfig,
