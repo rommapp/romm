@@ -17,8 +17,8 @@
 //                                then refetch platforms to reconcile counts.
 //   * `scan:done_ko`:           scan errored; flip `scanning` off.
 //
-// Both reach every connected user, so only the tab that started the scan
-// toasts its end. Whoever else it concerns gets a notification.
+// Only the tab that started the scan toasts its end; other affected users
+// get a notification.
 //
 // Events alone can't tell a tab that loads mid-scan what's going on, so
 // install also reconciles against the running RQ job; see
@@ -27,10 +27,10 @@
 // `useSocketEvent` is the typed subscription wrapper that auto-cleans up
 // on unmount; since AppLayout never unmounts during normal use the
 // listeners effectively live for the session.
-import { debounce } from "lodash";
+import { useDebounceFn } from "@vueuse/core";
 import type { Emitter } from "mitt";
 import { inject, watch } from "vue";
-import type { ScanStats, ScanTaskStatusResponse } from "@/__generated__";
+import type { ScanTaskStatusResponse } from "@/__generated__";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import platformApi from "@/services/api/platform";
 import taskApi from "@/services/api/task";
@@ -39,7 +39,10 @@ import storeCollections from "@/stores/collections";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
-import storeScanning, { type ScanningPlatform } from "@/stores/scanning";
+import storeScanning, {
+  type ScanningPlatform,
+  type ScanStatsEvent,
+} from "@/stores/scanning";
 import type { Events } from "@/types/emitter";
 
 /** `scan:scanning_rom` payload; `is_new` marks a ROM this scan added. */
@@ -104,7 +107,7 @@ export function installScanLifecycle() {
   // A new ROM emits several times, and a platform event can rebuild the live
   // log between those emits, so each new ROM is counted once by id.
   const countedNewRomIds = new Set<number>();
-  const refreshGallery = debounce(
+  const refreshGallery = useDebounceFn(
     () => {
       galleryRomsStore.invalidateWindows();
       void galleryRomsStore.fetchInitialMetadata();
@@ -112,7 +115,7 @@ export function installScanLifecycle() {
     250,
     { maxWait: 1000 },
   );
-  const processRomUpdates = debounce(() => {
+  const processRomUpdates = useDebounceFn(() => {
     if (romUpdateQueue.length === 0) return;
     const updates = romUpdateQueue.splice(0, romUpdateQueue.length);
     updates.forEach(({ is_new: isNew, ...rom }) => {
@@ -137,7 +140,7 @@ export function installScanLifecycle() {
       // If the user is currently looking at the gallery of the platform
       // being scanned, refresh from the server to preserve sorting/filtering.
       if (galleryRomsStore.currentPlatform?.id === rom.platform_id) {
-        refreshGallery();
+        void refreshGallery();
       }
 
       let scannedPlatform = scanningStore.scanningPlatforms.find(
@@ -177,7 +180,7 @@ export function installScanLifecycle() {
   useSocketEvent<ScanningRom>("scan:scanning_rom", (rom) => {
     scanningStore.setScanning(true);
     romUpdateQueue.push(rom);
-    processRomUpdates();
+    void processRomUpdates();
   });
 
   // Stats are the only event a scan emits continuously: `scanning_platform`
@@ -185,12 +188,12 @@ export function installScanLifecycle() {
   // changes, so a scan over a settled library can go a long while emitting
   // nothing else. Flipping `scanning` here is what lets a tab that missed the
   // start of the scan catch up on the next tick.
-  useSocketEvent<ScanStats>("scan:update_stats", (stats) => {
+  useSocketEvent<ScanStatsEvent>("scan:update_stats", (stats) => {
     scanningStore.setScanning(true);
     scanningStore.setScanStats(stats);
   });
 
-  useSocketEvent<ScanStats>("scan:done", (stats) => {
+  useSocketEvent<ScanStatsEvent>("scan:done", (stats) => {
     markScanEnded();
     // Apply the last ROM batch now, or its count bumps would land on the
     // platforms refetched below.
@@ -200,8 +203,9 @@ export function installScanLifecycle() {
     scanningStore.setScanStats(stats);
     scanningStore.setScanning(false);
     // Reconcile against the backend once the scan settles: pick up anything
-    // the live updates missed and correct rom_counts that drifted.
-    void platformsStore.fetchPlatforms();
+    // the live updates missed and correct rom_counts that drifted. A load
+    // already running may predate the scan, so this one starts after it.
+    void platformsStore.fetchPlatforms({ force: true });
     void collectionsStore.refreshVirtualCollections();
     if (!startedHere) return;
     emitter?.emit("snackbarShow", {

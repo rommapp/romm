@@ -3,8 +3,8 @@
 // pages (matches the artist mockup's `.plat-info-panel`). Feature
 // composite around Stat, chips, and callsite-provided cover art.
 //
-// Slots: cover, eyebrow, title (defaults to `title` prop), tags, stats,
-// providers, actions.
+// Slots: cover, eyebrow, title (defaults to `title` prop), tags, description,
+// stats, providers, actions.
 //
 // `providers` sits below stats: used by Platform.vue to surface the
 // external-metadata chip cluster (IGDB / SS / MobyGames / RA / …)
@@ -15,10 +15,12 @@
 // (Platform / Collection / Search) get the same separator regardless
 // of which header they render. The InfoPanel just provides the inner
 // content and its own padding for breathing.
+import { ref } from "vue";
+import { useCollapsingTitle } from "@/composables/useNavTitle";
 
 defineOptions({ inheritAttrs: false });
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string | undefined;
   }>(),
@@ -26,6 +28,8 @@ withDefaults(
     title: undefined,
   },
 );
+const headingEl = ref<HTMLElement | null>(null);
+useCollapsingTitle(headingEl, () => props.title);
 </script>
 
 <template>
@@ -37,11 +41,14 @@ withDefaults(
       <div v-if="$slots.eyebrow" class="info-panel__eyebrow">
         <slot name="eyebrow" />
       </div>
-      <h1 class="info-panel__title">
+      <h1 ref="headingEl" class="info-panel__title">
         <slot name="title">{{ title }}</slot>
       </h1>
       <div v-if="$slots.tags" class="info-panel__tags">
         <slot name="tags" />
+      </div>
+      <div v-if="$slots.description" class="info-panel__description">
+        <slot name="description" />
       </div>
       <div v-if="$slots.stats" class="info-panel__stats">
         <slot name="stats" />
@@ -97,6 +104,20 @@ withDefaults(
   margin-bottom: 22px;
 }
 
+.info-panel__tags:has(+ .info-panel__description) {
+  margin-bottom: 10px;
+}
+
+.info-panel__description {
+  max-width: 42rem;
+  margin-bottom: 22px;
+  font-size: var(--r-font-size-sm);
+  line-height: 1.5;
+  color: var(--r-color-fg-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .info-panel__stats {
   display: flex;
   gap: 32px;
@@ -145,7 +166,8 @@ html[data-bp~="xs"] .info-panel__title {
   font-size: var(--r-font-size-2xl);
   margin-bottom: 0;
 }
-html[data-bp~="xs"] .info-panel__tags {
+html[data-bp~="xs"] .info-panel__tags,
+html[data-bp~="xs"] .info-panel__description {
   margin-bottom: 0;
 }
 html[data-bp~="xs"] .info-panel__providers {

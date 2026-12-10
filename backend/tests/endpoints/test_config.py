@@ -37,6 +37,7 @@ def test_config(client):
     )
     assert config.get("PLATFORMS_BINDING") == {}
     assert config.get("EJS_DEFAULT_CORES") == {}
+    assert config.get("EJS_CACHE_ENABLED") is True
     assert not config.get("SKIP_HASH_CALCULATION")
     assert config.get("GAMELIST_MEDIA_THUMBNAIL") == "box2d"
     assert config.get("GAMELIST_MEDIA_IMAGE") == "screenshot"
@@ -66,6 +67,56 @@ def test_config_parse_error_gated_by_auth(client, access_token: str):
         )
 
 
+SHADER_PRESET = {
+    "shader": {"type": "text", "value": "shaders = 0\n"},
+    "resources": [],
+}
+
+
+def test_config_resolves_shader_settings(client):
+    cfg = cm.get_config()
+    settings = {
+        "snes": {"shader": "crt-geom", "vsync": "enabled"},
+        "nes": {"shader": "custom.glslp"},
+        "gba": {"shader": "missing.glslp"},
+        "n64": {"vsync": "disabled"},
+    }
+    presets = {"crt/custom.glslp": SHADER_PRESET}
+
+    with (
+        patch.object(cfg, "EJS_SETTINGS", settings),
+        patch.object(cm, "get_config", return_value=cfg),
+        patch.object(cm, "get_ejs_shaders", return_value=presets),
+    ):
+        response = client.get("/api/config")
+
+    assert response.json()["EJS_SETTINGS"] == {
+        "snes": {"shader": "crt-geom.glslp", "vsync": "enabled"},
+        "nes": {"shader": "crt/custom.glslp"},
+        "gba": {"shader": "disabled"},
+        "n64": {"vsync": "disabled"},
+    }
+    assert "EJS_SHADERS" not in response.json()
+    assert settings["gba"]["shader"] == "missing.glslp"
+
+
+def test_get_shaders(client, access_token: str):
+    presets = {"crt/custom.glslp": SHADER_PRESET}
+    with patch.object(cm, "get_ejs_shaders", return_value=presets):
+        response = client.get(
+            "/api/config/shaders",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == presets
+
+
+def test_get_shaders_requires_auth(client):
+    response = client.get("/api/config/shaders")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
 def test_add_platform_binding_payload_shape(client, access_token: str):
     with patch.object(cm, "add_platform_binding") as add_platform_binding:
         response = client.post(
@@ -88,6 +139,36 @@ def test_add_platform_version_payload_shape(client, access_token: str):
 
     assert response.status_code == status.HTTP_200_OK
     add_platform_version.assert_called_once_with("n64", "1.0")
+
+
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [
+        ("/api/config/system/platforms", "add_platform_binding"),
+        ("/api/config/system/versions", "add_platform_version"),
+    ],
+)
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"fs_slug": "gc", "slug": ""},
+        {"fs_slug": "gc", "slug": "   "},
+        {"fs_slug": "", "slug": "ngc"},
+    ],
+)
+def test_empty_mapping_values_are_rejected(
+    client, access_token: str, path: str, method: str, payload: dict[str, str]
+):
+    """config.yml refuses to load an empty value, so it must never be written."""
+    with patch.object(cm, method) as add_mapping:
+        response = client.post(
+            path,
+            headers={"Authorization": f"Bearer {access_token}"},
+            json=payload,
+        )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    add_mapping.assert_not_called()
 
 
 def test_mapping_a_folder_with_a_case_variant_sibling_is_rejected(

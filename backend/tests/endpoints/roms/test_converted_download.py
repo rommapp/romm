@@ -11,10 +11,10 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from adapters.services.rom_converto import resolve_operation
-from config.config_manager import ConvertoConfig
+from config.config_manager import Config, ConvertoConfig
 from models.rom import Rom
 from utils import conversion_cache
-from utils.conversion_cache import FAILED_FILE, RETRY_AFTER_SECONDS
+from utils.conversion_cache import FAILED_FILE, RETRY_AFTER_SECONDS, SERVED_FILE
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def conversion(tmp_path: Path, mocker):
     converto = ConvertoConfig(download_conversion_enabled=True)
     mocker.patch(
         "utils.conversion_cache.cm.get_config",
-        return_value=SimpleNamespace(CONVERTO=converto),
+        return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=converto),
     )
     mocker.patch(
         "utils.conversion_cache.rom_converto_service.is_enabled",
@@ -263,6 +263,23 @@ def test_a_format_needs_a_single_file(
     assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
 
 
+def test_one_file_picked_from_a_multi_file_rom_converts(
+    client: TestClient, access_token: str, multi_file_rom: Rom, conversion
+):
+    picked = multi_file_rom.files[0]
+
+    response = client.get(
+        f"/api/roms/{multi_file_rom.id}/content/test_multi_file_rom.zip",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"format": "chd", "file_ids": str(picked.id)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert _redirect(response) == "/cache/converts/1-abc/test_rom.chd"
+    assert conversion.convert.call_args.args[1].id == picked.id
+
+
 @pytest.mark.parametrize(
     ("method", "visitor"),
     [
@@ -272,7 +289,7 @@ def test_a_format_needs_a_single_file(
         pytest.param("head", "authenticated", id="metadata"),
     ],
 )
-def test_get_refreshes_a_cached_copy_but_head_does_not(
+def test_get_records_a_serve_but_head_does_not(
     client: TestClient,
     access_token: str,
     rom: Rom,
@@ -293,6 +310,7 @@ def test_get_refreshes_a_cached_copy_but_head_does_not(
         headers = {}
     conversion.converto.cache_max_size_gb = 1
     mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
+    mtime = cached_copy.stat().st_mtime
 
     response = client.request(
         method,
@@ -304,7 +322,8 @@ def test_get_refreshes_a_cached_copy_but_head_does_not(
 
     assert response.status_code == status.HTTP_200_OK
     assert _redirect(response) == "/cache/converts/1-abc/test_rom.chd"
-    assert (cached_copy.stat().st_mtime > time.time() - 60) is (method == "get")
+    assert cached_copy.stat().st_mtime == mtime
+    assert (cached_copy.parent / SERVED_FILE).exists() is (method == "get")
     assert conversion_cache.cleanup_stale_conversions() == (0 if method == "get" else 1)
     assert cached_copy.exists() is (method == "get")
     conversion.convert.assert_not_called()

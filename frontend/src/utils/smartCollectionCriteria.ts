@@ -14,6 +14,7 @@
 // `filter_criteria`. It mirrors v1's serialization exactly so existing
 // smart collections continue to load.
 import type { Composer } from "vue-i18n";
+import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import type { Platform } from "@/stores/platforms";
 import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/utils/time";
 
@@ -22,6 +23,8 @@ export type FilterLogic = "any" | "all" | "none";
 export interface SmartFilterCriteria {
   search_term?: string;
   platform_ids?: number[];
+  /** Stored only as "none"; absent means the platforms are included. */
+  platforms_logic?: PlatformFilterLogic;
   /** Captures "inside a regular collection" when the smart collection was
    *  created: so applying extra filters inside Castlevania produces a
    *  smart collection scoped to Castlevania, not the whole library. */
@@ -38,6 +41,7 @@ export interface SmartFilterCriteria {
   has_soundtrack?: boolean;
   missing?: boolean;
   physical?: boolean;
+  owned_on_steam?: boolean;
   verified?: boolean;
   genres?: string[];
   genres_logic?: FilterLogic;
@@ -85,8 +89,10 @@ export interface GalleryFilterSnapshot {
   filterSoundtrack: boolean | null;
   filterMissing: boolean | null;
   filterPhysical: boolean | null;
+  filterOwnedOnSteam: boolean | null;
   filterVerified: boolean | null;
   selectedPlatforms: Platform[];
+  platformsLogic: PlatformFilterLogic;
   selectedGenres: string[];
   genresLogic: FilterLogic;
   selectedFranchises: string[];
@@ -146,10 +152,12 @@ export function buildSmartFilterCriteria(
 
   if (snap.searchTerm) out.search_term = snap.searchTerm;
 
-  if (snap.selectedPlatforms.length > 0) {
-    out.platform_ids = snap.selectedPlatforms.map((p) => p.id);
-  } else if (context.currentPlatform) {
+  // The route's platform wins, matching what the gallery requests.
+  if (context.currentPlatform) {
     out.platform_ids = [context.currentPlatform.id];
+  } else if (snap.selectedPlatforms.length > 0) {
+    out.platform_ids = snap.selectedPlatforms.map((p) => p.id);
+    if (snap.platformsLogic === "none") out.platforms_logic = "none";
   }
 
   if (context.currentCollectionId != null) {
@@ -175,6 +183,8 @@ export function buildSmartFilterCriteria(
     out.has_soundtrack = snap.filterSoundtrack;
   if (snap.filterMissing !== null) out.missing = snap.filterMissing;
   if (snap.filterPhysical !== null) out.physical = snap.filterPhysical;
+  if (snap.filterOwnedOnSteam !== null)
+    out.owned_on_steam = snap.filterOwnedOnSteam;
   if (snap.filterVerified !== null) out.verified = snap.filterVerified;
 
   if (snap.selectedGenres.length > 0) {
@@ -406,7 +416,16 @@ const FIELDS: FieldSpec[] = [
     labelKey: "platform.show-physical",
     defaultLabel: "Physical game",
     negLabelKey: "platform.show-not-physical-only",
-    negDefaultLabel: "Show ROMs with a file only",
+    negDefaultLabel: "Show only ROMs with a file",
+    kind: "bool",
+  },
+  {
+    storage: "owned_on_steam",
+    icon: "mdi-steam",
+    labelKey: "platform.show-owned-on-steam",
+    defaultLabel: "Owned on Steam",
+    negLabelKey: "platform.show-not-owned-on-steam-only",
+    negDefaultLabel: "Show games not owned on Steam only",
     kind: "bool",
   },
   {
@@ -594,7 +613,8 @@ export function summarizeSmartFilterCriteria(
         const values = (raw as number[]).map(
           (id) => resolved.platform?.(id) ?? `#${id}`,
         );
-        out.push({ key: f.storage, icon: f.icon, label, values });
+        const logic = criteria.platforms_logic === "none" ? "none" : undefined;
+        out.push({ key: f.storage, icon: f.icon, label, values, logic });
       }
     } else if (f.kind === "collection") {
       if (typeof raw === "number") {

@@ -2,6 +2,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv } from "vite";
 import mkcert from "vite-plugin-mkcert";
 import { VitePWA } from "vite-plugin-pwa";
+import vueDevTools from "vite-plugin-vue-devtools";
 import { appAliases } from "./scripts/aliases";
 import { platformIconManifest } from "./scripts/platformIconManifest";
 import { playerIsolationHeaders } from "./scripts/playerIsolationHeaders";
@@ -21,6 +22,7 @@ export default defineConfig(({ mode }) => {
   const backendPort = env.DEV_PORT ?? "5000";
   const httpsMode = env.DEV_HTTPS === "true";
   const pwaDevEnabled = env.DEV_PWA === "true";
+  const vueDevtoolsEnabled = env.DEV_VUE_DEVTOOLS === "true";
 
   const proxyTarget = env.DEV_PROXY_TARGET || `http://127.0.0.1:${backendPort}`;
   const remote = Boolean(env.DEV_PROXY_TARGET);
@@ -57,15 +59,22 @@ export default defineConfig(({ mode }) => {
       vue(),
       VitePWA({
         injectRegister: null,
+        useCredentials: true,
         manifest: {
-          icons: [
-            {
-              src: "favicon.ico",
-              sizes: "256x256",
-              type: "image/ico",
-              purpose: "any maskable",
-            },
-          ],
+          name: "RomM",
+          short_name: "RomM",
+          theme_color: "#2a0145",
+          background_color: "#2a0145",
+          // The artwork is full-bleed with the logo inside the safe zone, so
+          // the same files serve as the launcher's maskable icon.
+          icons: [192, 512].flatMap((size) =>
+            ["any", "maskable"].map((purpose) => ({
+              src: `/android-chrome-${size}x${size}.png`,
+              sizes: `${size}x${size}`,
+              type: "image/png",
+              purpose,
+            })),
+          ),
         },
         devOptions: {
           enabled: pwaDevEnabled,
@@ -77,6 +86,7 @@ export default defineConfig(({ mode }) => {
       previewAssets(),
       platformIconManifest(),
       trimMdiIcons(),
+      vueDevtoolsEnabled && vueDevTools(),
       httpsMode &&
         mkcert({
           savePath: "/app/.vite-plugin-mkcert",
@@ -87,6 +97,7 @@ export default defineConfig(({ mode }) => {
     // `-webkit-` twin: Lightning CSS keeps only the last of the pair.
     css: {
       transformer: "lightningcss",
+      devSourcemap: true,
     },
     define: {
       "process.env": {},
@@ -114,6 +125,7 @@ export default defineConfig(({ mode }) => {
       },
       proxy,
       port: httpsMode ? 8443 : 3000,
+      strictPort: true,
       allowedHosts: ["localhost", "127.0.0.1", "romm.dev"],
       ...(httpsMode
         ? {
@@ -125,6 +137,8 @@ export default defineConfig(({ mode }) => {
         : {}),
     },
     preview: {
+      port: 4173,
+      strictPort: true,
       proxy,
     },
   };

@@ -4,6 +4,7 @@ import i18n, { localesReady } from "@/locales";
 import router, { applyRouteTitle, ROUTES } from "@/plugins/router";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
+import { stubStartViewTransition } from "@/test-utils/viewTransition";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 
@@ -20,6 +21,8 @@ vi.mock("@/services/api/rom", () => ({
 // outlast the test timeout when the whole suite transforms in parallel.
 vi.mock("@/layouts/AppLayout.vue", stubView);
 vi.mock("@/views/GameDetails.vue", stubView);
+vi.mock("@/views/Home.vue", stubView);
+vi.mock("@/views/PlatformsIndex.vue", stubView);
 
 describe("route titles", () => {
   beforeAll(async () => {
@@ -81,6 +84,23 @@ describe("applyRouteTitle", () => {
     applyRouteTitle(routeAt("/", { title: "settings.home" }), routeAt("/"));
     expect(document.title).toBe(i18n.global.t("settings.home"));
   });
+});
+
+it("only animates navigation after the initial route", async () => {
+  await localesReady;
+  storeAuth().setCurrentUser(userFixture({ id: 1 }));
+  await stubStartViewTransition(Promise.resolve());
+
+  try {
+    await router.push({ name: ROUTES.PLATFORMS_INDEX });
+    expect(router.currentRoute.value.name).toBe(ROUTES.PLATFORMS_INDEX);
+    expect(document.startViewTransition).not.toHaveBeenCalled();
+
+    await router.push({ name: ROUTES.HOME });
+    expect(document.startViewTransition).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(document, "startViewTransition");
+  }
 });
 
 describe("the rom route", () => {

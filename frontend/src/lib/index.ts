@@ -1,6 +1,6 @@
 // RomM v2 Component Library: barrel export.
 //
-// Only design-system *primitives* live here. Specializations (BackBtn,
+// Only design-system *primitives* live here. Specializations (BackButton,
 // PlatformTile, InfoPanel, …) belong under src/components/<feature>/
 // and are imported directly, not through this barrel.
 //
@@ -14,19 +14,19 @@
 export * from "./primitives/RAlert";
 export * from "./primitives/RAvatar";
 export * from "./primitives/RBadge";
-export * from "./primitives/RBtn";
+export * from "./primitives/RButton";
 export * from "./primitives/RCard";
 export * from "./primitives/RChip";
 export * from "./primitives/RDivider";
 export * from "./primitives/REmptyState";
 export * from "./primitives/RIcon";
-export * from "./primitives/RImg";
+export * from "./primitives/RImage";
 export * from "./primitives/RLetterHeading";
 export * from "./primitives/RMarquee";
 export * from "./primitives/RProgressCircular";
 export * from "./primitives/RProgressLinear";
+export * from "./primitives/RSegmentedControl";
 export * from "./primitives/RSkeletonBlock";
-export * from "./primitives/RSliderBtnGroup";
 export * from "./primitives/RSpinner";
 export * from "./primitives/RSteps";
 export * from "./primitives/RTabNav";

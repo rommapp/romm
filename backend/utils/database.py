@@ -1,6 +1,6 @@
+import json
+import sys
 from datetime import date
-from functools import reduce
-from operator import getitem
 from typing import Any, Sequence
 from uuid import uuid4
 
@@ -9,8 +9,56 @@ from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
+from config import (
+    DB_HOST,
+    DB_NAME,
+    DB_PASSWD,
+    DB_PORT,
+    DB_QUERY_JSON,
+    DB_USER,
+    ROMM_DB_DRIVER,
+)
+from logger.formatter import highlight as hl
+from logger.logger import log
+
 # These helpers only read `.engine`, which an Engine answers with itself.
 type DatabaseBind = sa.Engine | sa.Connection
+
+
+def get_db_url() -> sa.URL:
+    """The database connection URL built from the environment, exiting when it is incomplete."""
+    if ROMM_DB_DRIVER == "mariadb":
+        driver = "mariadb+mariadbconnector"
+    elif ROMM_DB_DRIVER == "mysql":
+        driver = "mysql+pymysql"
+    elif ROMM_DB_DRIVER == "postgresql":
+        driver = "postgresql+psycopg"
+    else:
+        log.critical(f"{hl(ROMM_DB_DRIVER)} database not supported")
+        sys.exit(3)
+
+    if not DB_USER or not DB_PASSWD:
+        log.critical("Missing database credentials, check your environment variables!")
+        sys.exit(3)
+
+    query: dict[str, str] = {}
+    if DB_QUERY_JSON:
+        try:
+            query = json.loads(DB_QUERY_JSON)
+        except ValueError as exc:
+            log.critical(f"Invalid JSON in DB_QUERY_JSON: {exc}")
+            sys.exit(3)
+
+    return sa.URL.create(
+        drivername=driver,
+        username=DB_USER,
+        password=DB_PASSWD,
+        host=DB_HOST,
+        port=DB_PORT,
+        database=DB_NAME,
+        query=query,
+    )
+
 
 # Single-column foreign keys that MariaDB/MySQL index implicitly but PostgreSQL
 # does not, so 0124 creates them there only and no model declares them.
@@ -144,6 +192,11 @@ def is_mariadb(conn: DatabaseBind) -> bool:
     return conn.engine.name == "mariadb"
 
 
+def is_mysql_server(dialect: sa.Dialect) -> bool:
+    """Whether the server is MySQL itself, not MariaDB reached through the mysql driver."""
+    return dialect.name == "mysql" and not getattr(dialect, "is_mariadb", False)
+
+
 # Queries use JSON_OVERLAPS (MariaDB 10.9, MySQL 8.0.17); 10.11 is the oldest
 # MariaDB LTS still receiving fixes.
 MIN_MARIADB_VERSION = (10, 11)
@@ -237,6 +290,27 @@ def has_column(conn: sa.Connection, table: str, column: str) -> bool:
     return column in column_names(conn, table)
 
 
+def column_collation(conn: sa.Connection, table: str, column: str) -> str | None:
+    """Return a column's stored collation, or None on PostgreSQL."""
+    if is_postgresql(conn):
+        return None
+    return conn.execute(
+        sa.text(
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
+            "AND COLUMN_NAME = :column"
+        ),
+        {"table": table, "column": column},
+    ).scalar()
+
+
+def devices_id_collation(conn: sa.Connection) -> str | None:
+    """Return the collation a column referencing `devices.id` must share."""
+    # Tables created under different server defaults can carry different collations,
+    # since MariaDB 11.6+ defaults utf8mb4 to uca1400.
+    return column_collation(conn, "devices", "id")
+
+
 def full_path_digest_sql(conn: sa.Connection) -> str:
     """`models.rom.compute_full_path_hash` spelled in SQL, for 0126's backfill.
 
@@ -291,6 +365,14 @@ def day_of_year_ranges(
     return ranges
 
 
+def year_range_ms(year: int) -> tuple[int, int]:
+    """The half-open epoch-millisecond range covering `year` in UTC."""
+    start = (date(year, 1, 1) - _EPOCH).days * MS_PER_DAY
+    # Counts from Dec 31 plus one day, since `date` cannot hold Jan 1 of year 10000.
+    end = ((date(year, 12, 31) - _EPOCH).days + 1) * MS_PER_DAY
+    return start, end
+
+
 def release_day_ranges(
     days: Sequence[tuple[int, int]], *, before_year: int | None = None
 ) -> list[tuple[int, int]]:
@@ -323,30 +405,6 @@ def epoch_ms_in_ranges(
     return sa.or_(
         *[sa.and_(column >= start, column < end) for start, end in sorted(ranges)]
     )
-
-
-def safe_str_to_bool(value: Any, default: bool = False) -> bool:
-    """Safely convert a value to bool, returning default if conversion fails."""
-    try:
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    except ValueError, TypeError, AttributeError:
-        return default
-
-
-def safe_int(value: Any, default: int = 0) -> int:
-    """Safely convert a value to int, returning default if conversion fails."""
-    try:
-        return int(value)
-    except ValueError, TypeError:
-        return default
-
-
-def get_nested(obj: Any, path: str, default: Any = None) -> Any:
-    """Read a dot-separated key path from nested dicts, returning default if any step is missing."""
-    try:
-        return reduce(getitem, path.split("."), obj)
-    except KeyError, TypeError:
-        return default
 
 
 def is_non_blank(column: InstrumentedAttribute[Any]) -> ColumnElement[bool]:
