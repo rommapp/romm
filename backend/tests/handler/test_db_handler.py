@@ -50,9 +50,9 @@ FILELESS_KINDS = pytest.mark.parametrize(
     "fileless",
     [
         {"is_physical": True, "fs_path": ".physical"},
-        {"storefront": "steam", "fs_path": ".steam"},
+        {"is_metadata_only": True, "fs_path": ".steam"},
     ],
-    ids=["physical", "store_only"],
+    ids=["physical", "metadata_only"],
 )
 
 

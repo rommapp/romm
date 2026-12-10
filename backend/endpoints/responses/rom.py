@@ -52,7 +52,6 @@ from models.rom import (
     RomFile,
     RomFileCategory,
     RomNote,
-    RomStorefront,
     RomUserStatus,
     SaveTargetLayout,
 )
@@ -561,8 +560,8 @@ class RomSchema(BaseModel):
     """True when the file or folder is gone from disk. The record stays until the missing-roms cleanup runs."""
     is_physical: bool
     """True for a physical copy with no file."""
-    storefront: RomStorefront | None
-    """The store a store-only rom was imported from, such as `steam`. Null for a rom with a file and for a physical copy."""
+    is_metadata_only: bool
+    """True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library."""
     has_file_on_disk: bool
     """Whether a readable file backs the rom. False for physical games and for roms whose file is missing."""
     upc: str | None

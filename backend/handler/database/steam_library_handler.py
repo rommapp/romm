@@ -21,7 +21,6 @@ from models.play_session import PlaySession
 from models.rom import (
     Rom,
     RomNote,
-    RomStorefront,
     RomUser,
     RomUserStatus,
     rom_has_file_on_disk,
@@ -128,7 +127,7 @@ class DBSteamLibraryHandler(DBBaseHandler):
         """Each Steam app's rom on the given platforms.
 
         A rom with a file comes first, then a physical game someone added by hand,
-        then a store-only rom, and the oldest of those.
+        then a metadata-only rom, and the oldest of those.
         """
         rom_ids: dict[int, int] = {}
         for chunk in batched(steam_app_ids, STEAM_ID_CHUNK_SIZE, strict=False):
@@ -144,10 +143,10 @@ class DBSteamLibraryHandler(DBBaseHandler):
         return rom_ids
 
     @begin_session
-    def add_store_only_roms(
+    def add_metadata_only_roms(
         self, roms: Sequence[Rom], session: Session = INJECTED_SESSION
     ) -> StoreOnlyRoms:
-        """Insert store-only roms, reusing the row already at a rom's path.
+        """Insert metadata-only roms, reusing the row already at a rom's path.
 
         Returns:
             Each app's rom id, and the ids of the rows that were inserted.
@@ -189,10 +188,10 @@ class DBSteamLibraryHandler(DBBaseHandler):
         return StoreOnlyRoms(rom_ids=rom_ids, created_ids=created)
 
     @begin_session
-    def delete_superseded_store_only_roms(
+    def delete_superseded_metadata_only_roms(
         self, kept_rom_ids: Mapping[int, int], session: Session = INJECTED_SESSION
     ) -> list[DeletedRom]:
-        """Delete the store-only roms another rom now stands in for, if no one's data is on them.
+        """Delete the metadata-only roms another rom now stands in for, if no one's data is on them.
 
         Args:
             kept_rom_ids: Each Steam app id's rom, as `get_rom_ids_by_steam_app_id` picks it.
@@ -207,7 +206,7 @@ class DBSteamLibraryHandler(DBBaseHandler):
             superseded = session.scalars(
                 select(Rom).where(
                     Rom.steam_id.in_(chunk),
-                    Rom.storefront == RomStorefront.STEAM,
+                    Rom.is_metadata_only.is_(True),
                     Rom.is_physical.is_(False),
                     Rom.id.not_in([kept_rom_ids[app_id] for app_id in chunk]),
                 )
@@ -221,10 +220,10 @@ class DBSteamLibraryHandler(DBBaseHandler):
         return deleted
 
     @begin_session
-    def get_unmatched_store_only_rom_ids(
+    def get_unmatched_metadata_only_rom_ids(
         self, rom_ids: Sequence[int], session: Session = INJECTED_SESSION
     ) -> list[int]:
-        """The store-only roms among `rom_ids` that no metadata source matched yet."""
+        """The metadata-only roms among `rom_ids` that no metadata source matched yet."""
         # Their Steam id is set at creation, so the cover a match fills in tells instead.
         unmatched: list[int] = []
         for chunk in batched(rom_ids, STEAM_ID_CHUNK_SIZE, strict=False):
@@ -232,7 +231,7 @@ class DBSteamLibraryHandler(DBBaseHandler):
                 session.scalars(
                     select(Rom.id).where(
                         Rom.id.in_(chunk),
-                        Rom.storefront.is_not(None),
+                        Rom.is_metadata_only.is_(True),
                         ~is_non_blank(Rom.url_cover),
                     )
                 ).all()

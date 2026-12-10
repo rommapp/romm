@@ -136,7 +136,7 @@ def seed_rom_attrs(
         "fs_size_bytes": rom.fs_size_bytes,
         "is_physical": rom.is_physical,
         "upc": rom.upc,
-        "storefront": rom.storefront,
+        "is_metadata_only": rom.is_metadata_only,
         "name_sort_key_custom": False,
     }
 

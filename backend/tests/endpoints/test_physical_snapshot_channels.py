@@ -12,7 +12,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_physical_rom, make_store_only_rom
+from tests.factories import make_metadata_only_rom, make_physical_rom
 from tests.handler.snapshots.pushes import SRAM, md5
 from tests.scan_rom_stubs import fake_scan_rom
 
@@ -25,7 +25,7 @@ from handler.database.base_handler import sync_session
 from handler.snapshots.file_key import FileKey
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
-from models.rom import Rom, RomFile, RomStorefront
+from models.rom import Rom, RomFile
 from models.user import User
 from utils.memory_cards import content_hash_of_bytes
 
@@ -221,20 +221,20 @@ def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_
     client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
 ):
     app_id = 1145360
-    store_only = make_store_only_rom(platform, admin_user, app_id)
-    first = first_push(client, headers, store_only)
-    db_rom_handler.delete_rom(store_only.id)
+    metadata_only = make_metadata_only_rom(platform, admin_user, app_id)
+    first = first_push(client, headers, metadata_only)
+    db_rom_handler.delete_rom(metadata_only.id)
 
-    reimported = db_steam_library_handler.add_store_only_roms(
+    reimported = db_steam_library_handler.add_metadata_only_roms(
         [
             Rom(
                 platform_id=platform.id,
-                fs_name=store_only.fs_name,
-                fs_path=store_only.fs_path,
+                fs_name=metadata_only.fs_name,
+                fs_path=metadata_only.fs_path,
                 fs_size_bytes=0,
                 name="Hades",
                 steam_id=app_id,
-                storefront=RomStorefront.STEAM,
+                is_metadata_only=True,
             )
         ]
     )
@@ -372,13 +372,13 @@ def test_a_game_with_files_has_no_physical_key(rom: Rom):
 def test_a_steam_game_from_a_library_import_takes_a_push_by_its_id(
     client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
 ):
-    store_only = make_store_only_rom(platform, admin_user)
+    metadata_only = make_metadata_only_rom(platform, admin_user)
 
-    first = first_push(client, headers, store_only)
+    first = first_push(client, headers, metadata_only)
     listed = client.get(
-        "/api/channels", params={"rom_id": store_only.id}, headers=headers
+        "/api/channels", params={"rom_id": metadata_only.id}, headers=headers
     ).json()
 
     assert [(c["id"], c["rom_id"], c["rom_file_id"]) for c in listed] == [
-        (first["channel_id"], store_only.id, None)
+        (first["channel_id"], metadata_only.id, None)
     ]

@@ -1,4 +1,4 @@
-"""Add Steam library import: linked accounts, store-only roms, owned games
+"""Add Steam library import: linked accounts, metadata-only roms, owned games
 
 Revision ID: 0166_steam_library
 Revises: 0165_users_ra_login
@@ -76,4 +76,4 @@ def downgrade() -> None:
         batch_op.drop_column("steam_id", if_exists=True)
 
     with op.batch_alter_table("roms", schema=None) as batch_op:
-        batch_op.drop_column("storefront", if_exists=True)
+        batch_op.drop_column("is_metadata_only", if_exists=True)

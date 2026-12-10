@@ -15,7 +15,7 @@ from handler.redis_handler import redis_lock
 from handler.scan_handler import build_physical_fs_path, scan_platform
 from logger.logger import log
 from models.platform import Platform
-from models.rom import Rom, RomStorefront
+from models.rom import Rom
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.filesystem import sanitize_filename
@@ -28,7 +28,7 @@ from .smart_collections import (
     refresh_ownership_collections,
 )
 
-# Store-only games sit in a folder no scan lists, like physical games do.
+# Metadata-only games sit in a folder no scan lists, like physical games do.
 STEAM_FS_SUBDIR: Final = ".steam"
 STEAM_LIBRARY_PLATFORM: Final = UPS.WIN
 # Long enough for another sync to finish creating the platform, metadata lookup included.
@@ -41,30 +41,32 @@ class SteamSyncResult:
     linked: int = 0
     created: int = 0
     removed: int = 0
-    # Store-only copies deleted because a game someone added stands in for them.
+    # Metadata-only copies deleted because a game someone added stands in for them.
     duplicates_removed: int = 0
-    # Store-only roms no metadata source matched yet, new ones included.
+    # Metadata-only roms no metadata source matched yet, new ones included.
     unmatched_rom_ids: list[int] = field(default_factory=list)
     # Games without a file that another source matched but Steam never did.
     missing_steam_rom_ids: list[int] = field(default_factory=list)
 
 
-async def _remove_superseded_store_only_roms(rom_ids: dict[int, int]) -> int:
-    """Delete store-only copies of games someone has since added by hand."""
-    deleted = db_steam_library_handler.delete_superseded_store_only_roms(rom_ids)
+async def _remove_superseded_metadata_only_roms(rom_ids: dict[int, int]) -> int:
+    """Delete metadata-only copies of games someone has since added by hand."""
+    deleted = db_steam_library_handler.delete_superseded_metadata_only_roms(rom_ids)
     for rom in deleted:
         try:
             await fs_resource_handler.remove_directory(rom.fs_resources_path)
         except FileNotFoundError:
             pass
     if deleted:
-        log.info(f"Removed {len(deleted)} Steam store-only duplicates of added games")
+        log.info(
+            f"Removed {len(deleted)} Steam metadata-only duplicates of added games"
+        )
     refresh_library_collections([rom.id for rom in deleted])
     return len(deleted)
 
 
 async def steam_library_platform() -> Platform:
-    """The platform store-only Steam games go on, creating its folder if needed."""
+    """The platform metadata-only Steam games go on, creating its folder if needed."""
     platform = db_platform_handler.get_platform_by_slug(STEAM_LIBRARY_PLATFORM)
     if platform is not None:
         return platform
@@ -98,7 +100,7 @@ async def steam_library_platform() -> Platform:
         ) from exc
 
 
-def _store_only_rom(platform: Platform, game: SteamOwnedGame) -> Rom:
+def _metadata_only_rom(platform: Platform, game: SteamOwnedGame) -> Rom:
     app_id = game["appid"]
     name = game.get("name") or f"Steam app {app_id}"
     return Rom(
@@ -109,7 +111,7 @@ def _store_only_rom(platform: Platform, game: SteamOwnedGame) -> Rom:
         fs_size_bytes=0,
         name=name,
         steam_id=app_id,
-        storefront=RomStorefront.STEAM,
+        is_metadata_only=True,
         url_cover="",
         url_manual="",
         url_screenshots=[],
@@ -150,15 +152,15 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
     )
     result = SteamSyncResult(owned=len(games), linked=len(rom_ids))
 
-    store_only = db_steam_library_handler.add_store_only_roms(
+    metadata_only = db_steam_library_handler.add_metadata_only_roms(
         [
-            _store_only_rom(platform, game)
+            _metadata_only_rom(platform, game)
             for game in games
             if game["appid"] not in rom_ids
         ]
     )
-    rom_ids.update(store_only.rom_ids)
-    result.created = len(store_only.created_ids)
+    rom_ids.update(metadata_only.rom_ids)
+    result.created = len(metadata_only.created_ids)
 
     entries = [
         SteamLibraryEntry(
@@ -178,11 +180,11 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
         )
     result.removed = len(changes.removed)
     refresh_ownership_collections(user.id, [*changes.added, *changes.removed])
-    refresh_library_collections(store_only.created_ids)
-    result.duplicates_removed = await _remove_superseded_store_only_roms(rom_ids)
+    refresh_library_collections(metadata_only.created_ids)
+    result.duplicates_removed = await _remove_superseded_metadata_only_roms(rom_ids)
     owned_rom_ids = [entry.rom_id for entry in entries]
     result.unmatched_rom_ids = (
-        db_steam_library_handler.get_unmatched_store_only_rom_ids(owned_rom_ids)
+        db_steam_library_handler.get_unmatched_metadata_only_rom_ids(owned_rom_ids)
     )
     if meta_steam_handler.is_enabled():
         unmatched = set(result.unmatched_rom_ids)

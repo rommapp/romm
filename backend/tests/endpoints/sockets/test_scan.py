@@ -2493,7 +2493,7 @@ class TestScanSelectedRoms:
         db_rom.update_rom.assert_called_once_with(rom.id, {"missing_from_fs": True})
 
     @pytest.mark.parametrize(
-        "fileless", [{"is_physical": True}, {"storefront": "steam"}]
+        "fileless", [{"is_physical": True}, {"is_metadata_only": True}]
     )
     async def test_a_rom_without_a_file_by_design_is_scanned(
         self, mocker, platform, rom, fileless
@@ -3607,7 +3607,7 @@ class TestIdentifyRomFiles:
         self, identify_harness
     ):
         rom = identify_harness.existing_rom()
-        rom.storefront = "steam"
+        rom.is_metadata_only = True
         audience = _audience(AsyncMock())
         scan_stats = AsyncMock()
 
@@ -3624,7 +3624,7 @@ class TestIdentifyRomFiles:
         scan_stats.increment.assert_awaited_once_with(audience=audience, scanned_roms=1)
 
     @pytest.mark.parametrize(
-        "fileless", [{"is_physical": True}, {"storefront": "steam"}]
+        "fileless", [{"is_physical": True}, {"is_metadata_only": True}]
     )
     async def test_a_selected_rom_without_a_file_gets_metadata_without_reading_disk(
         self, identify_harness, fileless

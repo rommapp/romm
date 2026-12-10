@@ -18,7 +18,6 @@ import type { RomPouetMetadata } from './RomPouetMetadata';
 import type { RomRAMetadata } from './RomRAMetadata';
 import type { RomSSMetadata } from './RomSSMetadata';
 import type { RomSteamMetadata } from './RomSteamMetadata';
-import type { RomStorefront } from './RomStorefront';
 import type { RomUserSchema } from './RomUserSchema';
 import type { SaveTargetLayout } from './SaveTargetLayout';
 import type { SiblingRomSchema } from './SiblingRomSchema';
@@ -273,9 +272,9 @@ export type SimpleRomSchema = {
      */
     is_physical: boolean;
     /**
-     * The store a store-only rom was imported from, such as `steam`. Null for a rom with a file and for a physical copy.
+     * True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library.
      */
-    storefront: (RomStorefront | null);
+    is_metadata_only: boolean;
     /**
      * Whether a readable file backs the rom. False for physical games and for roms whose file is missing.
      */

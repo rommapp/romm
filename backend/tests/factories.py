@@ -20,7 +20,7 @@ from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
 from models.platform import Platform
-from models.rom import Rom, RomStorefront
+from models.rom import Rom
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
@@ -84,7 +84,7 @@ def make_physical_rom(
     return rom
 
 
-def make_store_only_rom(
+def make_metadata_only_rom(
     platform: Platform, user: User, app_id: int = 1145360, name: str = "Hades"
 ) -> Rom:
     """Persist a Steam game a library import added, and give `user` its per-rom data row."""
@@ -96,7 +96,7 @@ def make_store_only_rom(
         fs_path=f"{platform.slug}/roms/{STEAM_FS_SUBDIR}",
         fs_size_bytes=0,
         steam_id=app_id,
-        storefront=RomStorefront.STEAM,
+        is_metadata_only=True,
     )
     db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
     return rom

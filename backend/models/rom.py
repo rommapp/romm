@@ -249,10 +249,6 @@ if TYPE_CHECKING:
     from models.user import User
 
 
-class RomStorefront(enum.StrEnum):
-    STEAM = "steam"
-
-
 class RomFileCategory(enum.StrEnum):
     GAME = "game"
     DLC = "dlc"
@@ -1194,10 +1190,8 @@ class Rom(BaseModel):
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
-    # Set on a game imported from a store library with no file behind it.
-    storefront: Mapped[RomStorefront | None] = mapped_column(
-        String(length=32), default=None
-    )
+    # A game RomM only has metadata for: owned in a store library, or not owned yet.
+    is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
@@ -1400,7 +1394,7 @@ class Rom(BaseModel):
     @property
     def never_has_file(self) -> bool:
         """Whether this row stands for a game with no file at all."""
-        return self.is_physical or self.storefront is not None
+        return self.is_physical or self.is_metadata_only
 
     @property
     def has_file_on_disk(self) -> bool:
@@ -1408,7 +1402,7 @@ class Rom(BaseModel):
 
         False for two different reasons that every file-dependent surface
         (download, playback, the ES-DE and Pegasus exporters, the device feeds)
-        needs to treat alike: a physical or store-only game never had a file,
+        needs to treat alike: a physical or metadata-only game never had a file,
         and a missing one no longer does.
         """
         return not self.never_has_file and not self.missing_from_fs
@@ -1564,8 +1558,8 @@ Rom.has_jsdos_bundle = column_property(
 
 
 def rom_without_file() -> ColumnElement[bool]:
-    """Matches rows that never had a file: physical games and store-only ones."""
-    return or_(Rom.is_physical.is_(True), Rom.storefront.is_not(None))
+    """Matches rows that never had a file: physical games and metadata-only ones."""
+    return or_(Rom.is_physical.is_(True), Rom.is_metadata_only.is_(True))
 
 
 def rom_has_file_on_disk() -> ColumnElement[bool]:
@@ -1671,7 +1665,7 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
 
 class HasFileOnDiskFilters(TypedDict):
     physical: bool
-    store_only: bool
+    metadata_only: bool
     missing: bool
 
 
@@ -1679,7 +1673,7 @@ class HasFileOnDiskFilters(TypedDict):
 # want the file-less ones dropped by the database rather than after loading.
 HAS_FILE_ON_DISK_FILTERS: Final[HasFileOnDiskFilters] = {
     "physical": False,
-    "store_only": False,
+    "metadata_only": False,
     "missing": False,
 }
 

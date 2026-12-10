@@ -1901,12 +1901,8 @@ class DBRomsHandler(DBBaseHandler):
         if filters.physical is not None:
             query = query.filter(Rom.is_physical.is_(filters.physical))
 
-        if filters.store_only is not None:
-            query = query.filter(
-                Rom.storefront.is_not(None)
-                if filters.store_only
-                else Rom.storefront.is_(None)
-            )
+        if filters.metadata_only is not None:
+            query = query.filter(Rom.is_metadata_only.is_(filters.metadata_only))
 
         if filters.verified is not None:
             query = self._filter_by_verified(query, value=filters.verified)
@@ -4416,8 +4412,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        # A physical game has no file to reassociate.
-                        Rom.is_physical.is_(False),
+                        # A physical or metadata-only game has no file to reassociate.
+                        not_(rom_without_file()),
                         *identity,
                     )
                 )

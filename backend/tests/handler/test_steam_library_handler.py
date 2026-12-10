@@ -51,7 +51,7 @@ from handler.steam_library.library import (
 )
 from models.collection import Collection, SmartCollection
 from models.platform import Platform
-from models.rom import Rom, RomStorefront, RomUserStatus
+from models.rom import Rom, RomUserStatus
 from models.user import User
 
 
@@ -137,7 +137,7 @@ def _game(
     }
 
 
-async def test_creates_store_only_roms_for_games_not_in_the_library(
+async def test_creates_metadata_only_roms_for_games_not_in_the_library(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     steam_api.get_owned_games.return_value = [
@@ -153,7 +153,7 @@ async def test_creates_store_only_roms_for_games_not_in_the_library(
     assert rom.platform_id == win.id
     assert rom.name == "Half-Life 2"
     assert rom.steam_id == 220
-    assert rom.storefront == RomStorefront.STEAM
+    assert rom.is_metadata_only
     assert rom.fs_name == "Half-Life 2 (steam-220)"
     assert rom.fs_path.endswith(f"/{STEAM_FS_SUBDIR}")
     assert not rom.has_file_on_disk
@@ -165,7 +165,7 @@ async def test_creates_store_only_roms_for_games_not_in_the_library(
     assert result.unmatched_rom_ids == [rom.id]
 
 
-async def test_creating_store_only_roms_clears_the_gallery_caches(
+async def test_creating_metadata_only_roms_clears_the_gallery_caches(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]
@@ -191,7 +191,7 @@ async def test_links_a_rom_already_in_the_library(
     assert result.unmatched_rom_ids == []
 
 
-async def test_prefers_a_rom_with_a_file_over_a_store_only_one(
+async def test_prefers_a_rom_with_a_file_over_a_metadata_only_one(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     make_rom(
@@ -199,7 +199,7 @@ async def test_prefers_a_rom_with_a_file_over_a_store_only_one(
         "Portal 2",
         fs_stem="Portal 2 (steam-620)",
         steam_id=620,
-        storefront="steam",
+        is_metadata_only=True,
     )
     with_file = make_rom(make_platform("linux"), "Portal 2", steam_id=620)
     steam_api.get_owned_games.return_value = [_game(620, "Portal 2")]
@@ -255,7 +255,7 @@ def _set_status(rom: Rom, user: User, status: RomUserStatus) -> None:
     db_rom_handler.update_rom_user(rom_user.id, {"status": status})
 
 
-async def test_a_game_added_by_hand_replaces_its_store_only_copy(
+async def test_a_game_added_by_hand_replaces_its_metadata_only_copy(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
@@ -268,7 +268,7 @@ async def test_a_game_added_by_hand_replaces_its_store_only_copy(
     assert db_rom_handler.get_rom(imported.id) is None
 
 
-async def test_a_store_only_copy_marked_complete_like_the_added_game_is_removed(
+async def test_a_metadata_only_copy_marked_complete_like_the_added_game_is_removed(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
@@ -305,7 +305,7 @@ def _collect(rom: Rom, user: User) -> None:
     ],
     ids=["save", "rating", "collection", "status only it has"],
 )
-async def test_a_store_only_copy_holding_someones_data_is_kept(
+async def test_a_metadata_only_copy_holding_someones_data_is_kept(
     keep: Any, steam_api: MagicMock, steam_user: User, win: Platform
 ):
     imported, added = await _imported_then_added_by_hand(steam_api, steam_user, win)
@@ -322,7 +322,7 @@ async def test_a_store_only_copy_holding_someones_data_is_kept(
 async def test_imported_games_reach_collections_that_do_not_filter_on_steam(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
-    """A store-only rom is a library row, so it cannot wait on the metadata scan."""
+    """A metadata-only rom is a library row, so it cannot wait on the metadata scan."""
     collection = db_collection_handler.add_smart_collection(
         SmartCollection(
             name="Windows games",
@@ -342,7 +342,7 @@ async def test_imported_games_reach_collections_that_do_not_filter_on_steam(
     assert after is not None and after.rom_count == 1
 
 
-async def test_a_second_sync_reuses_the_store_only_rom(
+async def test_a_second_sync_reuses_the_metadata_only_rom(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]
@@ -354,7 +354,7 @@ async def test_a_second_sync_reuses_the_store_only_rom(
     assert len(db_steam_library_handler.get_entries(steam_user.id)) == 1
 
 
-async def test_a_store_only_rom_that_lost_its_steam_id_is_relinked(
+async def test_a_metadata_only_rom_that_lost_its_steam_id_is_relinked(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]
@@ -409,7 +409,7 @@ async def test_an_unchanged_library_writes_no_entry(
     assert not [s for s in statements if s.startswith("UPDATE steam_library_entries")]
 
 
-async def test_a_matched_store_only_rom_is_not_scanned_again(
+async def test_a_matched_metadata_only_rom_is_not_scanned_again(
     steam_api: MagicMock, steam_user: User, win: Platform
 ):
     steam_api.get_owned_games.return_value = [_game(220, "Half-Life 2")]

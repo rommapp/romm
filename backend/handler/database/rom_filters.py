@@ -194,9 +194,9 @@ class RomFilterParams(BaseModel):
         bool | None,
         Field(description="Whether the rom is a physical copy with no file."),
     ] = None
-    store_only: Annotated[
+    metadata_only: Annotated[
         bool | None,
-        Field(description="Whether the rom is a store-only game with no file."),
+        Field(description="Whether the rom is a metadata-only game with no file."),
     ] = None
     owned_on_steam: Annotated[
         bool | None,
