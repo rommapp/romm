@@ -126,6 +126,13 @@ export const PROVIDERS: Provider[] = [
     url: (id) => `https://store.steampowered.com/app/${id}`,
   },
   {
+    key: "rawg_id",
+    name: "RAWG",
+    color: "var(--r-color-provider-hltb)",
+    logo: "/assets/scrappers/rawg.png",
+    url: (id) => `https://rawg.io/games/${id}`,
+  },
+  {
     key: "gamelist_id",
     name: "ES-DE",
     color: "var(--r-color-provider-hltb)",
@@ -167,6 +174,8 @@ const RATING_SCORES: Partial<
   hltb_id: (rom) => rom.hltb_metadata?.review_score ?? Number.NaN,
   // Steam carries the Metacritic score, already on a 0-100 scale.
   steam_id: (rom) => parseFloat(rom.steam_metadata?.total_rating ?? ""),
+  // RAWG rates out of 5.
+  rawg_id: (rom) => parseFloat(rom.rawg_metadata?.rawg_score ?? "") * 20,
 };
 
 /**

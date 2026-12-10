@@ -62,9 +62,10 @@ SAVE_TARGET_LAYOUT_VALUES = (
 )
 
 STEAM_METADATA_COLUMN = "steam_metadata"
+RAWG_METADATA_COLUMN = "rawg_metadata"
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
-# appended Steam at the lowest precedence.
+# appended Steam at the lowest precedence, and 0169 RAWG after it.
 STEAM_FED_ARRAY_SOURCES: dict[str, list[str]] = {
     "generated_genres": [
         "manual_metadata",
@@ -133,6 +134,7 @@ _DATE_SOURCES = [
     ("flashpoint_metadata", 1000),
 ]
 _STEAM_DATE = (STEAM_METADATA_COLUMN, 1000)
+_RAWG_DATE = (RAWG_METADATA_COLUMN, 1000)
 
 # (source, key, multiplier to a 0-100 scale) averaged into the rating.
 _RATING_SOURCES = [
@@ -144,6 +146,8 @@ _RATING_SOURCES = [
 ]
 # Steam carries the Metacritic score, already on a 0-100 scale.
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
+# RAWG rates out of 5.
+_RAWG_RATING = (RAWG_METADATA_COLUMN, "rawg_score", 20)
 
 # The player count sources, in the order of precedence 0098 set.
 _PLAYER_COUNT_SOURCES = [
@@ -295,11 +299,13 @@ def _maria_gamelist_date_branch() -> str:
     )
 
 
-def _maria_first_release_date(with_steam: bool) -> str:
+def _maria_first_release_date(with_steam: bool, with_rawg: bool) -> str:
     branches = [_maria_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     branches.append(_maria_gamelist_date_branch())
     if with_steam:
         branches.append(_maria_int_date_branch(*_STEAM_DATE))
+    if with_rawg:
+        branches.append(_maria_int_date_branch(*_RAWG_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -368,7 +374,7 @@ def _postgres_int_date_branch(src: str, mult: int) -> str:
     )
 
 
-def _postgres_first_release_date(with_steam: bool) -> str:
+def _postgres_first_release_date(with_steam: bool, with_rawg: bool) -> str:
     branches = [_postgres_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     gl = "gamelist_metadata ->> 'first_release_date'"
     # romm_gamelist_epoch_ms is the IMMUTABLE parser 0098 installed.
@@ -380,6 +386,8 @@ def _postgres_first_release_date(with_steam: bool) -> str:
     )
     if with_steam:
         branches.append(_postgres_int_date_branch(*_STEAM_DATE))
+    if with_rawg:
+        branches.append(_postgres_int_date_branch(*_RAWG_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -457,24 +465,35 @@ def _average_expr(ratings: list[str]) -> str:
     )
 
 
-def steam_fed_columns(pg: bool, *, with_steam: bool) -> list[GeneratedColumn]:
-    """The columns 0123 redefined, with or without Steam in their chains."""
+def steam_fed_columns(
+    pg: bool, *, with_steam: bool, with_rawg: bool | None = None
+) -> list[GeneratedColumn]:
+    """The columns 0123 redefined, with or without Steam in their chains.
+
+    Args:
+        with_rawg: Append RAWG after Steam, as 0169 does. Defaults to `with_steam`.
+    """
+    if with_rawg is None:
+        with_rawg = with_steam
+    late_sources = [STEAM_METADATA_COLUMN] if with_steam else []
+    late_sources += [RAWG_METADATA_COLUMN] if with_rawg else []
     array_expr = _postgres_array_expr if pg else _maria_array_expr
     columns = []
     for name, sources in STEAM_FED_ARRAY_SOURCES.items():
         key = name[len("generated_") :]
-        chain = sources + [STEAM_METADATA_COLUMN] if with_steam else sources
+        chain = sources + late_sources
         columns.append(
             GeneratedColumn(name, "JSONB" if pg else "JSON", array_expr(key, chain))
         )
 
     date_expr = _postgres_first_release_date if pg else _maria_first_release_date
     release_date = GeneratedColumn(
-        "generated_first_release_date", "BIGINT", date_expr(with_steam)
+        "generated_first_release_date", "BIGINT", date_expr(with_steam, with_rawg)
     )
 
     rating_expr = _postgres_rating if pg else _maria_rating
     rating_sources = _RATING_SOURCES + ([_STEAM_RATING] if with_steam else [])
+    rating_sources += [_RAWG_RATING] if with_rawg else []
     ratings = [rating_expr(src, key, mult) for src, key, mult in rating_sources]
     average_rating = GeneratedColumn(
         "generated_average_rating",
@@ -822,7 +841,10 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
     outdated = [
         column
         for column in steam_fed_columns(pg, with_steam=True)
-        if column.name in present and not _reads_steam(present[column.name])
+        if column.name in present
+        and not (
+            _reads_steam(present[column.name]) and _reads_rawg(present[column.name])
+        )
     ]
     player_count_outdated = (
         PLAYER_COUNT_COLUMN in present
@@ -935,6 +957,12 @@ def _reads_steam(column: ReflectedColumn) -> bool:
     # Steam, so `ensure_roms_columns` rebuilds it rather than raising.
     computed = column.get("computed")
     return computed is not None and STEAM_METADATA_COLUMN in computed.get("sqltext", "")
+
+
+def _reads_rawg(column: ReflectedColumn) -> bool:
+    """Whether a reflected generated column already has RAWG in its chain."""
+    computed = column.get("computed")
+    return computed is not None and RAWG_METADATA_COLUMN in computed.get("sqltext", "")
 
 
 def _counts_unrated_as_single_player(column: ReflectedColumn) -> bool:

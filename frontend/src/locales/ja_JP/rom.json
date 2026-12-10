@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "RetroAchievements ID",
   "provider-screenscraper-id": "ScreenScraper ID",
   "provider-steam-id": "Steam アプリ ID",
+  "provider-rawg-id": "RAWG ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "発売元",
   "qr-scan-to-download": "スキャンしてダウンロード",

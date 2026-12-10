@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "RetroAchievements ID",
   "provider-screenscraper-id": "ScreenScraper ID",
   "provider-steam-id": "Steam uygulama kimliği",
+  "provider-rawg-id": "RAWG ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "Yayıncılar",
   "qr-scan-to-download": "İndirmek için tarat",

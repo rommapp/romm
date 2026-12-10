@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "RetroAchievements ID",
   "provider-screenscraper-id": "ScreenScraper ID",
   "provider-steam-id": "Steam 앱 ID",
+  "provider-rawg-id": "RAWG ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "배급사",
   "qr-scan-to-download": "스캔하여 다운로드",

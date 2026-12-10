@@ -112,6 +112,7 @@ from handler.metadata import (
     meta_playmatch_handler,
     meta_pouet_handler,
     meta_ra_handler,
+    meta_rawg_handler,
     meta_ss_handler,
     meta_steam_handler,
     meta_upc_handler,
@@ -342,6 +343,8 @@ class RomUpdateForm(BaseModel):
     """CSDb release ID."""
     steam_id: str | None = None
     """Steam app ID."""
+    rawg_id: str | None = None
+    """RAWG game ID."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""
     raw_igdb_metadata: str | None = None
@@ -366,6 +369,8 @@ class RomUpdateForm(BaseModel):
     """Raw CSDb metadata, as a JSON string."""
     raw_steam_metadata: str | None = None
     """Raw Steam metadata, as a JSON string."""
+    raw_rawg_metadata: str | None = None
+    """Raw RAWG metadata, as a JSON string."""
     raw_manual_metadata: str | None = None
     """Raw manual metadata, as a JSON string."""
     name: str | None = None
@@ -2068,6 +2073,9 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(MetadataSource.SS, _refetch_ss),
     _MatchRefetch(
         MetadataSource.STEAM, lambda _rom, i: meta_steam_handler.get_rom_by_id(i)
+    ),
+    _MatchRefetch(
+        MetadataSource.RAWG, lambda _rom, i: meta_rawg_handler.get_rom_by_id(i)
     ),
     _MatchRefetch(
         MetadataSource.IGDB, lambda rom, i: meta_igdb_handler.get_rom_by_id(rom, i)

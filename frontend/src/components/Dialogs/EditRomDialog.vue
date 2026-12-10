@@ -180,6 +180,13 @@ const PROVIDERS: readonly ProviderConfig[] = [
     label: "Steam",
     iconSrc: "/assets/scrappers/steam.png",
   },
+  {
+    tabId: "rawg",
+    idField: "rawg_id",
+    metadataField: "rawg_metadata",
+    label: "RAWG",
+    iconSrc: "/assets/scrappers/rawg.png",
+  },
 ];
 
 const activeTab = ref<string>("details");

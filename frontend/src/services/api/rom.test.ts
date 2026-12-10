@@ -67,6 +67,7 @@ describe("updateRom", () => {
     "flashpoint_metadata",
     "hltb_metadata",
     "steam_metadata",
+    "rawg_metadata",
   ])("sends edited raw %s", async (field) => {
     const raw = JSON.stringify({ edited: true });
 

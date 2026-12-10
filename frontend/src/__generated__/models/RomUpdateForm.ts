@@ -60,6 +60,10 @@ export type RomUpdateForm = {
      */
     steam_id?: (string | null);
     /**
+     * RAWG game ID.
+     */
+    rawg_id?: (string | null);
+    /**
      * Libretro thumbnail ID.
      */
     libretro_id?: (string | null);
@@ -107,6 +111,10 @@ export type RomUpdateForm = {
      * Raw Steam metadata, as a JSON string.
      */
     raw_steam_metadata?: (string | null);
+    /**
+     * Raw RAWG metadata, as a JSON string.
+     */
+    raw_rawg_metadata?: (string | null);
     /**
      * Raw manual metadata, as a JSON string.
      */

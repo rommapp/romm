@@ -117,6 +117,43 @@ class TestGeneratedMetadata:
         # Ratings are averaged rather than ranked, so Steam's still counts.
         assert meta.average_rating == 70.0
 
+    def test_rawg_derivations(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "rawg_metadata": {
+                    "genres": ["Action"],
+                    "companies": ["Valve"],
+                    "developers": ["Valve"],
+                    "publishers": ["Valve"],
+                    "rawg_score": "4.5",
+                    "first_release_date": 1100563200,
+                },
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Action"]
+        assert meta.companies == ["Valve"]
+        assert meta.developers == ["Valve"]
+        assert meta.publishers == ["Valve"]
+        # RAWG rates out of 5.
+        assert meta.average_rating == 90.0
+        assert meta.first_release_date == 1100563200000
+
+    def test_rawg_yields_to_steam(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "steam_metadata": {"genres": ["Shooter"], "first_release_date": 1},
+                "rawg_metadata": {"genres": ["Action"], "first_release_date": 2},
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Shooter"]
+        assert meta.first_release_date == 1000
+
     def test_rating_average_across_providers(self, rom: Rom):
         db_rom_handler.update_rom(
             rom.id,

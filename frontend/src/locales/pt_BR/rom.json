@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "ID do RetroAchievements",
   "provider-screenscraper-id": "ID do ScreenScraper",
   "provider-steam-id": "ID do aplicativo Steam",
+  "provider-rawg-id": "ID do RAWG",
   "provider-steamgriddb-id": "ID do SteamGridDB",
   "publishers": "Distribuidoras",
   "qr-scan-to-download": "Escaneie para baixar",

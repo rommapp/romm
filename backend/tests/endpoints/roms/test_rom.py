@@ -33,6 +33,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.moby_handler import MobyGamesHandler, MobyGamesRom
 from handler.metadata.pouet_handler import PouetHandler
 from handler.metadata.ra_handler import RAGameRom, RAHandler
+from handler.metadata.rawg_handler import RAWGHandler, RAWGRom
 from handler.metadata.ss_handler import (
     ScreenScraperExhaustedError,
     SSHandler,
@@ -63,6 +64,7 @@ MOCK_HLTB_ID = 77777
 MOCK_SGDB_ID = 88888
 MOCK_HASHEOUS_ID = 99999
 MOCK_STEAM_ID = 101010
+MOCK_RAWG_ID = 3328
 
 
 def test_get_rom(client: TestClient, access_token: str, rom: Rom):
@@ -3290,6 +3292,43 @@ class TestUpdateMetadataIDs:
         assert achievement["icon_path"].endswith(f"{icons_dir}/a.jpg")
         assert achievement["icon_gray_path"].endswith(f"{icons_dir}/a_gray.jpg")
         assert achievement["global_percent"] == 12.5
+
+    @patch.object(
+        RAWGHandler,
+        "get_rom_by_id",
+        return_value=RAWGRom(
+            rawg_id=MOCK_RAWG_ID,
+            name="The Witcher 3",
+            rawg_metadata={
+                "rawg_score": "4.6",
+                "genres": ["RPG"],
+                "esrb_rating": "",
+                "companies": [],
+                "developers": [],
+                "publishers": [],
+                "first_release_date": None,
+            },
+        ),
+    )
+    def test_update_rom_rawg_id(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"rawg_id": str(MOCK_RAWG_ID)},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["rawg_id"] == MOCK_RAWG_ID
+        assert body["rawg_metadata"]["rawg_score"] == "4.6"
+        assert body["metadatum"]["genres"] == ["RPG"]
+        get_rom_by_id_mock.assert_awaited_once_with(MOCK_RAWG_ID)
 
     @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
     def test_update_rom_steam_id_persists_when_handler_disabled(

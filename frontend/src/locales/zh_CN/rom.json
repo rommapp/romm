@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "RetroAchievements ID",
   "provider-screenscraper-id": "ScreenScraper ID",
   "provider-steam-id": "Steam 应用 ID",
+  "provider-rawg-id": "RAWG ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "发行商",
   "qr-scan-to-download": "扫码下载",

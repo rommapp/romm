@@ -9,8 +9,14 @@ Create Date: 2026-11-03 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import MIN_AGE_COLUMN, is_postgresql
-from utils.roms_columns import TAG_COLUMNS, ensure_roms_columns
+from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql
+from utils.roms_columns import (
+    ROMS_METADATA_VIEW_COLUMNS,
+    TAG_COLUMNS,
+    ensure_roms_columns,
+    rebuild_generated_columns,
+    steam_fed_columns,
+)
 
 revision = "0169_rawg_metadata"
 down_revision = "0168_rom_release_types"
@@ -112,10 +118,29 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _rebuild_triggers(is_postgresql(op.get_bind()), _MIRRORED_COLUMNS_BEFORE)
-    op.drop_column("roms_facets", "rawg_id", if_exists=True)
+    conn = op.get_bind()
+    pg = is_postgresql(conn)
 
-    with op.batch_alter_table("roms", schema=None) as batch_op:
-        batch_op.drop_index("idx_roms_rawg_id", if_exists=True)
-        batch_op.drop_column("rawg_metadata", if_exists=True)
-        batch_op.drop_column("rawg_id", if_exists=True)
+    _rebuild_triggers(pg, _MIRRORED_COLUMNS_BEFORE)
+    # MySQL has no DROP COLUMN IF EXISTS.
+    if "rawg_id" in column_names(conn, "roms_facets"):
+        op.drop_column("roms_facets", "rawg_id")
+
+    present = column_names(conn, "roms")
+    # The metadata chains read rawg_metadata, so they lose it before it goes.
+    rebuild_generated_columns(
+        conn,
+        add=[
+            column
+            for column in steam_fed_columns(pg, with_steam=True, with_rawg=False)
+            if column.name in present
+        ],
+        drop=[],
+        view_columns=ROMS_METADATA_VIEW_COLUMNS,
+    )
+    indexes = {index["name"] for index in sa.inspect(conn).get_indexes("roms")}
+    if "idx_roms_rawg_id" in indexes:
+        op.drop_index("idx_roms_rawg_id", table_name="roms")
+    for column in ("rawg_metadata", "rawg_id"):
+        if column in present:
+            op.drop_column("roms", column)

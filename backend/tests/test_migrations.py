@@ -51,6 +51,7 @@ from utils.database import (
 )
 from utils.roms_columns import (
     FULL_PATH_HASH_COLUMN,
+    RAWG_METADATA_COLUMN,
     ROMS_METADATA_VIEW_COLUMNS,
     STEAM_FED_COLUMNS,
     STEAM_METADATA_COLUMN,
@@ -1240,6 +1241,52 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
         for column in STEAM_FED_COLUMNS:
             assert STEAM_METADATA_COLUMN in expressions[column]
         assert sa.inspect(connection).has_table("roms_metadata")
+
+
+def test_the_rawg_revision_reverses_and_replays():
+    """0169's downgrade takes RAWG out of the metadata chains before dropping its column."""
+    migration = _load_migration("0169_rawg_metadata.py")
+
+    with sync_engine.begin() as connection:
+        before = _roms_schema(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", RAWG_METADATA_COLUMN)
+            assert all(
+                RAWG_METADATA_COLUMN not in expression
+                for expression in _generation_expressions(connection).values()
+            )
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _roms_schema(connection) == before
+
+
+def test_the_roms_columns_helper_redefines_a_column_that_predates_rawg():
+    """0169 appended RAWG to the metadata chains; a table without it is rebuilt."""
+    with sync_engine.begin() as connection:
+        pg = is_postgresql(connection)
+        before = _schema_of(connection, "roms")
+        rebuild_generated_columns(
+            connection,
+            add=steam_fed_columns(pg, with_steam=True, with_rawg=False),
+            drop=[],
+            view_columns=ROMS_METADATA_VIEW_COLUMNS,
+        )
+        assert (
+            RAWG_METADATA_COLUMN
+            not in _generation_expressions(connection)["generated_genres"]
+        )
+
+        ensure_roms_columns(connection)
+
+        assert _schema_of(connection, "roms") == before
+        expressions = _generation_expressions(connection)
+        for column in STEAM_FED_COLUMNS:
+            assert RAWG_METADATA_COLUMN in expressions[column]
+            assert STEAM_METADATA_COLUMN in expressions[column]
 
 
 def _roms_schema(

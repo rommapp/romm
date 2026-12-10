@@ -327,6 +327,7 @@
   "provider-retroachievements-id": "RetroAchievements azonosító",
   "provider-screenscraper-id": "ScreenScraper azonosító",
   "provider-steam-id": "Steam alkalmazásazonosító",
+  "provider-rawg-id": "RAWG azonosító",
   "provider-steamgriddb-id": "SteamGridDB azonosító",
   "publishers": "Kiadók",
   "qr-scan-to-download": "Olvasd be a letöltéshez",

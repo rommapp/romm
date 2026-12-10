@@ -35,6 +35,7 @@ class RAWGMetadata(TypedDict):
     rawg_score: str
     genres: list[str]
     esrb_rating: str
+    companies: list[str]
     developers: list[str]
     publishers: list[str]
     first_release_date: int | None
@@ -46,17 +47,16 @@ class RAWGRom(BaseRom):
 
 
 def extract_metadata_from_rawg_rom(rom: dict[str, Any]) -> RAWGMetadata:
+    developers = [d["name"] for d in rom.get("developers") or [] if d.get("name")]
+    publishers = [p["name"] for p in rom.get("publishers") or [] if p.get("name")]
     return RAWGMetadata(
         {
             "rawg_score": "" if rom.get("rating") is None else str(rom["rating"]),
             "genres": [g["name"] for g in rom.get("genres") or [] if g.get("name")],
             "esrb_rating": pydash.get(rom, "esrb_rating.name") or "",
-            "developers": [
-                d["name"] for d in rom.get("developers") or [] if d.get("name")
-            ],
-            "publishers": [
-                p["name"] for p in rom.get("publishers") or [] if p.get("name")
-            ],
+            "companies": list(dict.fromkeys(developers + publishers)),
+            "developers": developers,
+            "publishers": publishers,
             "first_release_date": parse_utc_timestamp(
                 rom.get("released"), ("%Y-%m-%d",)
             ),
