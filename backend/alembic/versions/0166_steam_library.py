@@ -9,7 +9,6 @@ Create Date: 2026-10-26 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import column_names
 from utils.roms_columns import ensure_roms_columns
 
 # revision identifiers, used by Alembic.
@@ -23,12 +22,14 @@ def upgrade() -> None:
     connection = op.get_bind()
     ensure_roms_columns(connection)
 
-    user_columns = column_names(connection, "users")
     with op.batch_alter_table("users", schema=None) as batch_op:
-        if "steam_id" not in user_columns:
-            batch_op.add_column(sa.Column("steam_id", sa.String(length=20)))
-        if "steam_persona_name" not in user_columns:
-            batch_op.add_column(sa.Column("steam_persona_name", sa.String(length=255)))
+        batch_op.add_column(
+            sa.Column("steam_id", sa.String(length=20)), if_not_exists=True
+        )
+        batch_op.add_column(
+            sa.Column("steam_persona_name", sa.String(length=255)),
+            if_not_exists=True,
+        )
 
     op.create_table(
         "steam_library_entries",
