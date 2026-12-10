@@ -1,4 +1,4 @@
-// Helpers for managing custom EmulatorJS shaders and directory creation in Emscripten FS.
+// Helpers that hand custom shaders to EmulatorJS and create their folders in the Emscripten filesystem.
 
 export interface ShaderFsLike {
   mkdir(path: string): void;
@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-/** Ensures Emscripten virtual filesystem directories exist for nested shaders under /shader. */
+/** Creates the folders under /shader in the Emscripten filesystem that nested shader paths need. */
 export function ensureShaderDirectories(
   fs: ShaderFsLike | undefined | null,
   shaderPaths: readonly string[],
@@ -19,7 +19,7 @@ export function ensureShaderDirectories(
   try {
     fs.mkdir("/shader");
   } catch {
-    // Root shader directory may already exist.
+    // /shader may already exist.
   }
   for (const path of shaderPaths) {
     const segments = path.split("/").slice(0, -1);
@@ -30,7 +30,7 @@ export function ensureShaderDirectories(
       try {
         fs.mkdir(current);
       } catch {
-        // Parent or directory may already exist.
+        // This folder may already exist.
       }
     }
   }
@@ -49,7 +49,7 @@ function ensureEmulatorShaderDirectories(
   if (fs && shaders) ensureShaderDirectories(fs, Object.keys(shaders));
 }
 
-/** Hooks Module assignment and GameManager.initShaders to ensure /shader subdirectories exist. */
+/** Creates the /shader subfolders whenever the emulator sets its Module or runs GameManager.initShaders. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function patchEmulatorJSShadersFs(emulator: any): void {
   let currentModule = emulator.Module;
@@ -79,12 +79,12 @@ export function patchEmulatorJSShadersFs(emulator: any): void {
   }
 }
 
-/** Sets EmulatorJS custom shaders on the global window. */
+/** Puts the custom EmulatorJS shaders on the global window. */
 export function setEmulatorJSShaders(shaders?: Record<string, string>): void {
   window.EJS_shaders = shaders || {};
 }
 
-/** Cleans up EmulatorJS custom shaders from the global window. */
+/** Clears the custom EmulatorJS shaders from the global window. */
 export function clearEmulatorJSShaders(): void {
   window.EJS_shaders = {};
 }

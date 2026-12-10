@@ -440,11 +440,11 @@ BUILTIN_EJS_SHADERS_CANONICAL: Final[dict[str, str]] = {
     "sabr": "sabr",
 }
 
-# Allowed text extensions for EmulatorJS custom shaders.
+# File extensions accepted for custom EmulatorJS shaders, all text formats.
 SUPPORTED_SHADER_EXTENSIONS: Final = frozenset(
     {".glslp", ".glsl", ".hook", ".slangp", ".slang", ".cgp", ".cg"}
 )
-# Limits to prevent memory exhaustion and payload bloat on GET /api/config.
+# Size limits that keep custom shaders from exhausting memory or bloating GET /api/config.
 MAX_SHADER_FILE_SIZE: Final = 512 * 1024
 MAX_TOTAL_SHADERS_SIZE: Final = 5 * 1024 * 1024
 
@@ -990,9 +990,7 @@ class ConfigManager:
         for traversal_path, resolved_file in self._walk_shader_files(shaders_dir):
             rel_path = traversal_path.relative_to(shaders_dir).as_posix()
             if resolved_file.suffix.lower() not in SUPPORTED_SHADER_EXTENSIONS:
-                log.debug(
-                    f"Skipping unsupported shader file {hl(rel_path)} (unsupported extension)"
-                )
+                log.debug(f"Skipping shader file {hl(rel_path)}: unsupported extension")
                 continue
 
             try:
@@ -1003,8 +1001,8 @@ class ConfigManager:
 
             if stat.st_size > MAX_SHADER_FILE_SIZE:
                 log.warning(
-                    f"Skipping shader file {hl(rel_path)}: exceeds max size limit "
-                    f"({stat.st_size} > {MAX_SHADER_FILE_SIZE} bytes)"
+                    f"Skipping shader file {hl(rel_path)}: its {stat.st_size} bytes are over "
+                    f"the {MAX_SHADER_FILE_SIZE} byte limit per file"
                 )
                 continue
 
@@ -1022,8 +1020,8 @@ class ConfigManager:
         for rel_path, resolved_file, file_size, _ in candidates:
             if total_size + file_size > MAX_TOTAL_SHADERS_SIZE:
                 log.warning(
-                    "Stopping shader ingestion: total custom shaders size exceeds quota limit "
-                    f"({MAX_TOTAL_SHADERS_SIZE} bytes)"
+                    "Stopping shader loading: the custom shaders together exceed "
+                    f"the {MAX_TOTAL_SHADERS_SIZE} byte limit"
                 )
                 break
 
@@ -1071,7 +1069,7 @@ class ConfigManager:
                 resolved_file = traversal_path.resolve()
                 if not resolved_file.is_relative_to(shaders_dir):
                     log.warning(
-                        f"Skipping shader file outside shaders directory: {hl(str(resolved_file))}"
+                        f"Skipping a shader file outside the shaders directory: {hl(str(resolved_file))}"
                     )
                     continue
 
@@ -1094,12 +1092,12 @@ class ConfigManager:
         if matching_keys:
             log.warning(
                 f"Ambiguous shader name '{shader}' for core '{core}'. "
-                f"Matches multiple files: {matching_keys}. Please specify the full path."
+                f"It matches several files: {matching_keys}. Use the full path instead."
             )
         else:
             log.warning(
                 f"Unknown shader '{shader}' configured for core '{core}'. "
-                "Make sure it is a valid built-in shader or placed in config/shaders/."
+                "Use a built-in shader name or a file in config/shaders/."
             )
         return "disabled"
 
