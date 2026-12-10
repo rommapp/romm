@@ -191,6 +191,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   e2e-ok:
+    name: E2E Tests Pass
     if: always()
     needs: [changes, e2e]
     runs-on: ubuntu-24.04

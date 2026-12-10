@@ -73,8 +73,11 @@ class RomConvertoUnsafeSourceError(RomConvertoError):
     """A cue sheet references a track outside its own folder."""
 
 
-# `xbox convert` keeps only a dump's game partition, so a library never stores its output.
-_LOSSY_ARGV: Final[frozenset[tuple[str, ...]]] = frozenset({("xbox", "convert")})
+# A library never stores these outputs: `xbox convert` keeps only a dump's game
+# partition, and `psx to-pbp` leaves out subchannel data and has no way back.
+_LOSSY_ARGV: Final[frozenset[tuple[str, ...]]] = frozenset(
+    {("xbox", "convert"), ("psx", "to-pbp")}
+)
 
 
 @dataclass(frozen=True)
@@ -127,9 +130,11 @@ _CD_PLATFORMS = {UPS.PSX, UPS.SATURN, UPS.SEGACD, UPS.DC}
 # operations (Wii U packs, Switch merge/split, `extract`, Xbox 360 GoD) are left out.
 OPERATIONS: Final[tuple[Operation, ...]] = (
     # 3DS
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cia", ".zcia"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cci .3ds", ".zcci"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cxi", ".zcxi"),
+    # The CLI refuses an encrypted ROM, so --decrypt uses the keys in the 3DS bios folder.
+    # Library conversion therefore replaces an encrypted dump with a decrypted one.
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cia", ".zcia"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cci .3ds", ".zcci"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cxi", ".zcxi"),
     _op("cia", {UPS.N3DS}, "ctr decompress", ".zcia", ".cia"),
     _op("cia", {UPS.N3DS}, "ctr convert", ".3ds .cci", ".cia"),
     _op("cci", {UPS.N3DS}, "ctr decompress", ".zcci", ".cci"),
@@ -146,6 +151,8 @@ OPERATIONS: Final[tuple[Operation, ...]] = (
     _op("zso", _DVD_PLATFORMS, "chd to-cso --format zso", ".chd", ".zso"),
     _op("chd", _DVD_PLATFORMS | _CD_PLATFORMS, "chd compress", ".cue .iso", ".chd"),
     _op("chd", _DVD_PLATFORMS, "cso to-chd", ".cso .zso .dax", ".chd"),
+    # The EBOOT the PSP's PS1 emulator runs.
+    _op("pbp", {UPS.PSX}, "psx to-pbp", ".chd .cue", ".pbp"),
     # GameCube / Wii
     _op("rvz", {UPS.NGC}, "dol compress", ".iso .gcm", ".rvz"),
     _op("rvz", {UPS.NGC}, "dol migrate", ".gcz .nkit.iso .nkit.gcz", ".rvz"),

@@ -97,6 +97,19 @@
     ]
   },
   "enabledPlugins": {
-    "typescript-lsp@claude-plugins-official": false
+    "typescript-lsp@claude-plugins-official": false,
+    "review@rommapp-skills": true,
+    "writing@rommapp-skills": true,
+    "design@rommapp-skills": true,
+    "planning@rommapp-skills": true
+  },
+  "extraKnownMarketplaces": {
+    "rommapp-skills": {
+      "source": {
+        "source": "github",
+        "repo": "rommapp/agent-skills"
+      },
+      "autoUpdate": true
+    }
   }
 }

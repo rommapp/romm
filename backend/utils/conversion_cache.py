@@ -57,6 +57,9 @@ SERVE_GRACE_SECONDS: Final = 60
 # Room a conversion to an uncompressed target reserves per input byte; the
 # cleanup pass after it evicts any overshoot.
 EXPANSION_RESERVE_FACTOR: Final = 4
+# Room a decrypting conversion reserves per input byte, since the decrypted copy
+# sits beside the output until it is compressed.
+DECRYPT_RESERVE_FACTOR: Final = 2
 # Downloads may start conversions until this many wait for or hold the semaphore.
 MAX_STARTED_CONVERSIONS: Final = ROM_CONVERTO_MAX_CONCURRENCY * 4
 
@@ -358,11 +361,13 @@ async def get_or_convert(
                 await asyncio.to_thread(
                     shutil.rmtree, final_path.parent / PARTIAL_DIR, True
                 )
-                size_bytes = (rom_file.file_size_bytes or 0) * (
-                    EXPANSION_RESERVE_FACTOR
-                    if operation.target in UNCOMPRESSED_TARGETS
-                    else 1
-                )
+                if operation.target in UNCOMPRESSED_TARGETS:
+                    reserve_factor = EXPANSION_RESERVE_FACTOR
+                elif "--decrypt" in operation.argv:
+                    reserve_factor = DECRYPT_RESERVE_FACTOR
+                else:
+                    reserve_factor = 1
+                size_bytes = (rom_file.file_size_bytes or 0) * reserve_factor
                 await asyncio.to_thread(cleanup_stale_conversions, size_bytes)
                 if not await asyncio.to_thread(has_room_for, size_bytes):
                     log.info(

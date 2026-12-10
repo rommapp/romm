@@ -186,6 +186,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   pytest-ok:
+    name: Pytest Pass
     if: always()
     needs: [changes, pytest]
     runs-on: ubuntu-24.04

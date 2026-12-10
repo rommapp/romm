@@ -141,6 +141,7 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   api-types-ok:
+    name: API Types Pass
     if: always()
     needs: [changes, api-types]
     runs-on: ubuntu-24.04
