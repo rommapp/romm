@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Final, NotRequired, TypedDict
 
 import httpx2
@@ -47,7 +48,7 @@ class RAWGRom(BaseRom):
 def extract_metadata_from_rawg_rom(rom: dict[str, Any]) -> RAWGMetadata:
     return RAWGMetadata(
         {
-            "rawg_score": str(rom.get("rating", "")),
+            "rawg_score": "" if rom.get("rating") is None else str(rom["rating"]),
             "genres": [g["name"] for g in rom.get("genres") or [] if g.get("name")],
             "esrb_rating": pydash.get(rom, "esrb_rating.name") or "",
             "developers": [
@@ -108,7 +109,7 @@ SLUG_TO_RAWG_SLUG: dict[UPS, str] = {
     UPS.WIN: "pc",
     UPS.XBOX: "xbox-old",
     UPS.XBOX360: "xbox360",
-    UPS.XBOXONE: "xone",
+    UPS.XBOXONE: "xbox-one",
     UPS.N3DS: "nintendo-3ds",
 }
 
@@ -118,6 +119,9 @@ class RAWGHandler(MetadataHandler):
 
     def __init__(self) -> None:
         self.games_endpoint: str = f"{RAWG_API_URL}/games"
+        self.platforms_endpoint: str = f"{RAWG_API_URL}/platforms"
+        self._platform_ids: dict[str, int] | None = None
+        self._platform_ids_lock = asyncio.Lock()
         self.min_similarity_score: Final = 0.7
 
     @classmethod
@@ -190,6 +194,30 @@ class RAWGHandler(MetadataHandler):
         )
         return RAWGPlatform(slug=slug, rawg_slug=rawg_slug)
 
+    async def _platform_id(self, rawg_slug: str) -> int | None:
+        """The RAWG platform id for a slug, since `/games` only filters by id."""
+        async with self._platform_ids_lock:
+            if self._platform_ids is None:
+                ids: dict[str, int] = {}
+                page = 1
+                while True:
+                    res = await self._request(
+                        self.platforms_endpoint, {"page": page, "page_size": 40}
+                    )
+                    if not res:
+                        # Leave the cache empty so the next lookup retries.
+                        return None
+                    ids.update(
+                        (p["slug"], p["id"])
+                        for p in res.get("results") or []
+                        if p.get("slug") and p.get("id")
+                    )
+                    if not res.get("next"):
+                        break
+                    page += 1
+                self._platform_ids = ids
+        return self._platform_ids.get(rawg_slug)
+
     async def get_rom(self, fs_name: str, platform_rawg_slug: str) -> RAWGRom:
         fallback_rom = RAWGRom(rawg_id=None)
 
@@ -203,6 +231,10 @@ class RAWGHandler(MetadataHandler):
         if not platform_rawg_slug:
             return fallback_rom
 
+        platform_id = await self._platform_id(platform_rawg_slug)
+        if platform_id is None:
+            return fallback_rom
+
         from handler.filesystem import fs_rom_handler
 
         search_term = fs_rom_handler.get_file_name_with_no_tags(fs_name)
@@ -214,7 +246,7 @@ class RAWGHandler(MetadataHandler):
             self.games_endpoint,
             {
                 "search": search_term,
-                "platforms_slug": platform_rawg_slug,
+                "platforms": platform_id,
                 "page_size": 10,
             },
         )
@@ -267,7 +299,10 @@ class RAWGHandler(MetadataHandler):
 
         params: dict[str, Any] = {"search": search_term, "page_size": 20}
         if platform_rawg_slug:
-            params["platforms_slug"] = platform_rawg_slug
+            platform_id = await self._platform_id(platform_rawg_slug)
+            if platform_id is None:
+                return []
+            params["platforms"] = platform_id
 
         res = await self._request(self.games_endpoint, params)
         return [

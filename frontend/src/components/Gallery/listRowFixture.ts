@@ -85,6 +85,7 @@ export const ROM_DEFAULTS: SimpleRom = {
   pouet_metadata: null,
   csdb_metadata: null,
   steam_metadata: null,
+  rawg_metadata: null,
   gamelist_metadata: null,
   manual_metadata: null,
   path_cover_small: null,

@@ -110,7 +110,8 @@ async def test_get_rom_searches_without_tags_and_keeps_the_screenshots(rawg_hand
         ]
     }
     detail = {"id": 1, "name": "Chrono Trigger", "description_raw": "Time travel."}
-    request = AsyncMock(side_effect=[search, detail])
+    platforms = {"results": [{"id": 79, "slug": "snes"}], "next": None}
+    request = AsyncMock(side_effect=[platforms, search, detail])
 
     with (
         patch("handler.metadata.rawg_handler.RAWG_API_KEY", "some-key"),
@@ -118,6 +119,46 @@ async def test_get_rom_searches_without_tags_and_keeps_the_screenshots(rawg_hand
     ):
         rom = await rawg_handler.get_rom("Chrono Trigger (USA).sfc", "snes")
 
-    assert request.await_args_list[0].args[1]["search"] == "chrono trigger"
+    search_params = request.await_args_list[1].args[1]
+    assert search_params["search"] == "chrono trigger"
+    assert search_params["platforms"] == 79
     assert rom["rawg_id"] == 1
     assert rom["url_screenshots"] == ["https://media.rawg.io/a.jpg"]
+
+
+def test_extract_metadata_of_a_null_rating() -> None:
+    assert extract_metadata_from_rawg_rom({"rating": None})["rawg_score"] == ""
+
+
+@pytest.mark.asyncio
+async def test_platform_id_reads_every_page_once(rawg_handler: RAWGHandler) -> None:
+    pages = [
+        {"results": [{"id": 4, "slug": "pc"}], "next": "page-2"},
+        {"results": [{"id": 79, "slug": "snes"}], "next": None},
+    ]
+    request = AsyncMock(side_effect=pages)
+
+    with patch.object(rawg_handler, "_request", request):
+        assert await rawg_handler._platform_id("snes") == 79
+        assert await rawg_handler._platform_id("pc") == 4
+        assert await rawg_handler._platform_id("unknown") is None
+
+    assert request.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_rom_skips_the_search_when_the_platform_list_fails(
+    rawg_handler: RAWGHandler,
+) -> None:
+    """An unfiltered search would match across every platform, so it never runs."""
+    request = AsyncMock(return_value={})
+
+    with (
+        patch("handler.metadata.rawg_handler.RAWG_API_KEY", "some-key"),
+        patch.object(rawg_handler, "_request", request),
+    ):
+        rom = await rawg_handler.get_rom("Chrono Trigger (USA).sfc", "snes")
+
+    assert rom["rawg_id"] is None
+    assert request.await_count == 1
+    assert rawg_handler._platform_ids is None

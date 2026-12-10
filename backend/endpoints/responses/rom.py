@@ -39,6 +39,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxMetadata
 from handler.metadata.moby_handler import MobyMetadata
 from handler.metadata.pouet_handler import PouetMetadata
 from handler.metadata.ra_handler import RAMetadata
+from handler.metadata.rawg_handler import RAWGMetadata
 from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
@@ -159,6 +160,11 @@ RomSteamMetadata = TypedDict(  # type: ignore[misc]
     {k: NotRequired[v] for k, v in get_type_hints(SteamMetadata).items()},
     total=False,
 )
+RomRAWGMetadata = TypedDict(  # type: ignore[misc]
+    "RomRAWGMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(RAWGMetadata).items()},
+    total=False,
+)
 RomGamelistMetadata = TypedDict(  # type: ignore[misc]
     "RomGamelistMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(GamelistMetadata).items()},
@@ -203,6 +209,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "pouet_metadata": _name_list_keys(RomPouetMetadata),
     "csdb_metadata": _name_list_keys(RomCsdbMetadata),
     "steam_metadata": _name_list_keys(RomSteamMetadata),
+    "rawg_metadata": _name_list_keys(RomRAWGMetadata),
     "gamelist_metadata": _name_list_keys(RomGamelistMetadata),
     "manual_metadata": _name_list_keys(ManualMetadata),
     "merged_ra_metadata": _name_list_keys(RomRAMetadata),
@@ -494,6 +501,8 @@ class RomSchema(BaseModel):
         validation_alias=AliasChoices("merged_steam_metadata", "steam_metadata")
     )
     """The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    rawg_metadata: RomRAWGMetadata | None
+    """The raw RAWG metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None

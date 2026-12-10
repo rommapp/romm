@@ -19,6 +19,7 @@ import type { RomMetadataSchema } from './RomMetadataSchema';
 import type { RomMobyMetadata } from './RomMobyMetadata';
 import type { RomPouetMetadata } from './RomPouetMetadata';
 import type { RomRAMetadata } from './RomRAMetadata';
+import type { RomRAWGMetadata } from './RomRAWGMetadata';
 import type { RomSSMetadata } from './RomSSMetadata';
 import type { RomSteamMetadata } from './RomSteamMetadata';
 import type { RomUserSchema } from './RomUserSchema';
@@ -60,7 +61,7 @@ export type DetailedRomSchema = {
      */
     csdb_id: (number | null);
     steam_id: (number | null);
-    rawg_id?: (number | null);
+    rawg_id: (number | null);
     /**
      * A random ID generated for the ES-DE `gamelist.xml` entry when it was read.
      */
@@ -167,6 +168,10 @@ export type DetailedRomSchema = {
      * The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
+    /**
+     * The raw RAWG metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     */
+    rawg_metadata: (RomRAWGMetadata | null);
     /**
      * The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false.
      */
