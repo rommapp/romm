@@ -98,7 +98,7 @@ const isClickable = computed(() => isLinked.value && Boolean(props.href));
   transform: translateY(-1px);
 }
 .provider-card--unlinked {
-  opacity: 0.55;
+  opacity: var(--r-opacity-inactive);
 }
 
 .provider-card__head {
@@ -132,6 +132,7 @@ const isClickable = computed(() => isLinked.value && Boolean(props.href));
   color: var(--r-color-fg-secondary);
   font-variant-numeric: tabular-nums;
   font-family: var(--r-font-family-mono);
+  overflow-wrap: anywhere;
 }
 .provider-card__unlinked {
   font-style: italic;

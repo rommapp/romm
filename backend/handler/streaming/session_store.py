@@ -24,12 +24,9 @@ from typing import Any, NamedTuple, TypedDict, cast
 
 from redis.exceptions import WatchError
 
-from handler.notification_handler import notify
 from handler.redis_handler import as_text, async_cache
-from handler.socket_handler import socket_handler
 from handler.streaming.config import HOLD_CEILING_SECONDS
 from logger.logger import log
-from models.notification import NotificationKind, NotificationLevel
 
 # Sessions are stored in Redis so they are shared across uvicorn workers and
 # survive backend restarts (the emulator container keeps running either way).
@@ -102,6 +99,12 @@ class StreamingSession(TypedDict, total=False):
     core_tier: str | None
     disc_file_id: int | None
     disc_swaps: list[StoredDiscSwap]
+    # The save archive the launch restored, which the exit's delta is merged over.
+    restored_save_id: int | None
+    # Its content hash at launch, so an archive replaced mid-session is not merged over.
+    restored_save_hash: str | None
+    # The launch left the archive's states off the container, so the merge does too.
+    restored_without_state: bool
     draining: bool
     drain_token: str
 
@@ -462,6 +465,9 @@ async def stamp_launched(
     host: str | None,
     core: str | None = None,
     core_tier: str | None = None,
+    restored_save_id: int | None = None,
+    restored_save_hash: str | None = None,
+    restored_without_state: bool = False,
 ) -> None:
     """Record that the activate returned, so the status poll stops asking the
     broker for an extraction phase.
@@ -471,14 +477,18 @@ async def stamp_launched(
     write would stamp a stranger's session or bring a short drain marker back
     with a six-hour TTL that no release path owns.
 
-    Best-effort: a stamp that never lands only costs a few redundant broker
-    round trips, and failing a session that is already up would be worse.
+    Best-effort: a stamp that never lands costs a few redundant broker round
+    trips and files the exit delta without the restored archive under it, and
+    failing a session that is already up would be worse.
 
     Args:
         host: a game's room URL, for the status poll to hand a tab that missed
             the push; None for a desktop, whose POST is the only reader.
         core, core_tier: the configured core and its tier, so that tab still
             hears the warning launch-ready carried.
+        restored_save_id: the save archive the activate restored.
+        restored_save_hash: that archive's content hash when it was restored.
+        restored_without_state: the activate restored the archive without its states.
     """
     try:
         await mutate_session(
@@ -487,6 +497,15 @@ async def stamp_launched(
                 "launched_at": datetime.now(timezone.utc).isoformat(),
                 **({"host": host} if host else {}),
                 **({"core": core, "core_tier": core_tier} if core_tier else {}),
+                **(
+                    {
+                        "restored_save_id": restored_save_id,
+                        "restored_save_hash": restored_save_hash,
+                        "restored_without_state": restored_without_state,
+                    }
+                    if restored_save_id is not None
+                    else {}
+                ),
             },
             require=lambda current: same_claim(current, claim),
         )
@@ -673,64 +692,14 @@ def _termination_redis_key(session_key: str, user_id: int) -> str:
     return f"{_TERMINATION_KEY_PREFIX}{session_key}:{user_id}"
 
 
-async def record_termination(
-    session: StreamingSession,
-    session_key: str,
-    *,
-    ended_by: str | None,
-    reason: str | None,
-    ended_by_user_id: int | None = None,
+async def save_termination(
+    session_key: str, user_id: int, notice: dict[str, Any]
 ) -> None:
-    """Leave a note for the player whose session was taken away, and push it
-    over the socket so the poll isn't the only way that tab finds out. No-op
-    when the session records no owner, since there is nobody to notify."""
-    user_id = session.get("user_id")
-    if not isinstance(user_id, int):
-        return
-    notice = {
-        "ended_by": ended_by,
-        "reason": reason or None,
-        "ended_at": datetime.now(timezone.utc).isoformat(),
-        "platform": session.get("platform"),
-        "rom_id": session.get("rom_id"),
-        "rom_name": session.get("rom_name"),
-        # Which claim ended: a user can hold one per container, plus a desktop,
-        # and only the tab that holds this one should act on the notice.
-        "container": session_key,
-        # A re-claim of the container keeps its key, so the stamp names the claim.
-        "claimed_at": session.get("claimed_at"),
-        "desktop": session_is_desktop(session),
-    }
     await async_cache.set(
         _termination_redis_key(session_key, user_id),
         json.dumps(notice),
         ex=_TERMINATION_TTL_SECONDS,
     )
-    await push_to_user(user_id, "streaming:session-ended", notice)
-
-    if ended_by_user_id is not None and ended_by_user_id != user_id:
-        await notify(
-            user_id,
-            NotificationKind.STREAMING_SESSION_ENDED,
-            NotificationLevel.WARNING,
-            {
-                "rom_id": notice["rom_id"],
-                "rom_name": notice["rom_name"],
-                "platform": notice["platform"],
-                "reason": notice["reason"],
-            },
-            actor_id=ended_by_user_id,
-        )
-
-
-async def push_to_user(user_id: Any, event: str, payload: dict[str, Any]) -> None:
-    """Tell one user's open tabs something happened to their session.
-
-    Best-effort by design: every event pushed here also has a poll behind it,
-    so a dropped socket costs latency rather than correctness.
-    """
-    if isinstance(user_id, int):
-        await socket_handler.emit_to_user(user_id, event, payload)
 
 
 async def get_termination(session_key: str, user_id: int) -> dict[str, Any] | None:

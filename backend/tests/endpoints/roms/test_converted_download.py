@@ -11,7 +11,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from adapters.services.rom_converto import resolve_operation
-from config.config_manager import ConvertoConfig
+from config.config_manager import Config, ConvertoConfig
 from models.rom import Rom
 from utils import conversion_cache
 from utils.conversion_cache import FAILED_FILE, RETRY_AFTER_SECONDS, SERVED_FILE
@@ -27,7 +27,7 @@ def conversion(tmp_path: Path, mocker):
     converto = ConvertoConfig(download_conversion_enabled=True)
     mocker.patch(
         "utils.conversion_cache.cm.get_config",
-        return_value=SimpleNamespace(CONVERTO=converto),
+        return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=converto),
     )
     mocker.patch(
         "utils.conversion_cache.rom_converto_service.is_enabled",
@@ -261,6 +261,23 @@ def test_a_format_needs_a_single_file(
     )
 
     assert response.status_code == status.HTTP_406_NOT_ACCEPTABLE
+
+
+def test_one_file_picked_from_a_multi_file_rom_converts(
+    client: TestClient, access_token: str, multi_file_rom: Rom, conversion
+):
+    picked = multi_file_rom.files[0]
+
+    response = client.get(
+        f"/api/roms/{multi_file_rom.id}/content/test_multi_file_rom.zip",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"format": "chd", "file_ids": str(picked.id)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert _redirect(response) == "/cache/converts/1-abc/test_rom.chd"
+    assert conversion.convert.call_args.args[1].id == picked.id
 
 
 @pytest.mark.parametrize(

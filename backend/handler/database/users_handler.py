@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -8,9 +8,11 @@ from sqlalchemy.sql import Delete, Select, Update
 
 from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import LastAdminError
+from models.device import Device
+from models.snapshot import Snapshot
 from models.user import Role, User
 
-from .base_handler import DBBaseHandler
+from .base_handler import DBBaseHandler, affected_rows
 
 LAST_ACTIVE_DEBOUNCE = timedelta(minutes=5)
 
@@ -20,11 +22,15 @@ class DBUsersHandler(DBBaseHandler):
         self,
         query: QueryT,
         *,
+        ids: Collection[int] = (),
         usernames: Sequence[str] = (),
         emails: Sequence[str] = (),
         roles: Sequence[Role] = (),
         has_ra_username: bool | None = None,
+        has_steam_id: bool | None = None,
     ) -> QueryT:
+        if ids:
+            query = query.filter(User.id.in_(ids))
         if usernames:
             query = query.filter(
                 func.lower(User.username).in_([u.lower() for u in usernames])
@@ -40,6 +46,10 @@ class DBUsersHandler(DBBaseHandler):
             if not has_ra_username:
                 predicate = not_(predicate)
             query = query.filter(predicate)
+        if has_steam_id is not None:
+            query = query.filter(
+                User.steam_id.isnot(None) if has_steam_id else User.steam_id.is_(None)
+            )
         return query
 
     @begin_session
@@ -127,6 +137,94 @@ class DBUsersHandler(DBBaseHandler):
         return session.scalars(select(User).filter_by(id=id)).one()
 
     @begin_session
+    def set_ra_progression(
+        self,
+        id: int,
+        ra_username: str,
+        progression: Mapping[str, object],
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Store progression fetched for `ra_username` if the user still links that profile.
+
+        Returns:
+            Whether the progression was stored.
+        """
+        result = session.execute(
+            update(User)
+            .where(User.id == id, User.ra_username == ra_username)
+            .values(ra_progression=progression)
+            .execution_options(synchronize_session=False)
+        )
+        return affected_rows(result) > 0
+
+    @begin_session
+    def clear_ra_login_sealed(
+        self,
+        id: int,
+        sealed: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Set `ra_login_sealed` to null if it still holds `sealed`, and return whether it did."""
+        result = session.execute(
+            update(User)
+            .where(User.id == id, User.ra_login_sealed == sealed)
+            .values(ra_login_sealed=None)
+            .execution_options(synchronize_session=False)
+        )
+        return affected_rows(result) > 0
+
+    @begin_session
+    def set_ra_link(
+        self,
+        id: int,
+        ra_username: str,
+        sealed: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Store a linked RA login and its username, resetting progression when the locked row names another account.
+
+        Returns:
+            Whether the user still exists and was written.
+        """
+        row = session.execute(
+            select(User.ra_username).where(User.id == id).with_for_update()
+        ).one_or_none()
+        if row is None:
+            return False
+        values: dict[str, Any] = {"ra_login_sealed": sealed, "ra_username": ra_username}
+        if (row.ra_username or "").casefold() != ra_username.casefold():
+            # The synced progression belongs to the previously linked profile.
+            values["ra_progression"] = {}
+        session.execute(
+            update(User)
+            .where(User.id == id)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return True
+
+    @begin_session
+    def replace_avatar_path(
+        self,
+        id: int,
+        expected: str,
+        avatar_path: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Set the avatar path if the user's current one is still `expected`.
+
+        Returns:
+            Whether the avatar path was set.
+        """
+        result = session.execute(
+            update(User)
+            .where(User.id == id, User.avatar_path == expected)
+            .values(avatar_path=avatar_path)
+            .execution_options(synchronize_session=False)
+        )
+        return affected_rows(result) > 0
+
+    @begin_session
     def update_last_active(
         self,
         id: int,
@@ -151,19 +249,23 @@ class DBUsersHandler(DBBaseHandler):
     def get_users(
         self,
         *,
+        ids: Collection[int] = (),
         usernames: Sequence[str] = (),
         emails: Sequence[str] = (),
         roles: Sequence[Role] = (),
         has_ra_username: bool | None = None,
+        has_steam_id: bool | None = None,
         only_fields: Sequence[QueryableAttribute[Any]] | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[User]:
         query = self.filter(
             select(User),
+            ids=ids,
             usernames=usernames,
             emails=emails,
             roles=roles,
             has_ra_username=has_ra_username,
+            has_steam_id=has_steam_id,
         )
 
         if only_fields:
@@ -181,6 +283,20 @@ class DBUsersHandler(DBBaseHandler):
     ) -> Result[*tuple[Any, ...]]:
         if keep_an_admin:
             self.refuse_removing_the_last_admin(id, session=session)
+        # PostgreSQL checks the snapshots' RESTRICT keys inside the cascade, before
+        # it reaches the snapshots, so they go first.
+        session.execute(
+            delete(Snapshot)
+            .where(Snapshot.user_id == id)
+            .execution_options(synchronize_session=False)
+        )
+        # InnoDB can recheck a play session's user while clearing its device, so
+        # the devices go while the user is still there.
+        session.execute(
+            delete(Device)
+            .where(Device.user_id == id)
+            .execution_options(synchronize_session=False)
+        )
         return session.execute(
             delete(User)
             .where(User.id == id)

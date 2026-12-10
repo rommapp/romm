@@ -11,19 +11,20 @@ import type { ComponentPublicInstance, Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CachedPlatformIcon from "@/components/shared/CachedPlatformIcon.vue";
 import GameCover from "@/components/shared/GameCover.vue";
-import { RBtn } from "@/lib";
+import { useUISettings } from "@/composables/useUISettings";
+import { RButton } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import { NO_SIDECARS } from "@/stores/galleryRoms";
 import type { SimpleRom } from "@/stores/roms";
 import { focusFromInput } from "@/utils/autofocus";
 import { anniversaryQuery, releaseYear } from "@/utils/time";
-import type { AnniversaryQuery } from "@/utils/time";
 import WidgetCard from "./WidgetCard.vue";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const { groupRoms } = useUISettings();
 
 // A Home page can sit open across local midnight, and the card is pinned to a
 // date, so the day it was loaded for is compared against the clock.
@@ -38,7 +39,13 @@ const PAGE_SIZE = 24;
 const roms = ref<SimpleRom[]>([]);
 const total = ref(0);
 const loadedDay = ref("");
-const dayQuery = ref<AnniversaryQuery | null>(null);
+// Bumped by every load, so a response that lands after a newer load started
+// is dropped rather than committed.
+let generation = 0;
+// The day's ordered ids, from the first request, so later pages load by id
+// without the backend grouping the day again.
+let dayIds: number[] = [];
+let nextIdIndex = 0;
 const index = ref(0);
 const loading = ref(false);
 const paging = ref(false);
@@ -80,22 +87,10 @@ function dayKey(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
-function fetchPage(query: AnniversaryQuery, offset: number) {
-  return romApi.getRoms({
-    releasedDays: query.days,
-    releasedBeforeYear: query.beforeYear,
-    orderBy: "first_release_date",
-    orderDir: "asc",
-    limit: PAGE_SIZE,
-    offset,
-    // The counter needs the total once; a later page already has it.
-    withTotal: offset === 0,
-    ...NO_SIDECARS,
-  });
-}
-
 /** Drops the day's games, which hides the card unless the load failed. */
 function showEmptyDay() {
+  dayIds = [];
+  nextIdIndex = 0;
   roms.value = [];
   total.value = 0;
   index.value = 0;
@@ -104,11 +99,12 @@ function showEmptyDay() {
 
 async function load() {
   const today = new Date();
-  const day = dayKey(today);
-  loadedDay.value = day;
+  loadedDay.value = dayKey(today);
+  const gen = ++generation;
+  // A page request from an older load can no longer clear this flag.
+  paging.value = false;
 
   const query = anniversaryQuery(today);
-  dayQuery.value = query;
   if (!query) {
     // 1 January, which the helper refuses: there is nothing to ask for.
     showEmptyDay();
@@ -116,21 +112,30 @@ async function load() {
     return;
   }
 
-  // A request spanning midnight can land after the rollover's. Committing it
-  // would pin the card to yesterday until the next rollover, a day away.
-  const stale = () => loadedDay.value !== day;
-
   loading.value = true;
   try {
-    const { data } = await fetchPage(query, 0);
-    if (stale()) return;
+    const { data } = await romApi.getRoms({
+      releasedDays: query.days,
+      releasedBeforeYear: query.beforeYear,
+      orderBy: "first_release_date",
+      orderDir: "asc",
+      limit: PAGE_SIZE,
+      groupByMetaId: groupRoms.value,
+      ...NO_SIDECARS,
+      withRomIdIndex: true,
+    });
+    // A request spanning midnight can land after the rollover's. Committing it
+    // would pin the card to yesterday until the next rollover, a day away.
+    if (gen !== generation) return;
+    dayIds = data.rom_id_index;
+    nextIdIndex = data.items.length;
     roms.value = data.items;
-    total.value = data.total ?? data.items.length;
+    total.value = dayIds.length;
     index.value = 0;
     failed.value = false;
     loading.value = false;
   } catch {
-    if (stale()) return;
+    if (gen !== generation) return;
     // Failures show in the card's own copy rather than the snackbar stack.
     showEmptyDay();
     failed.value = true;
@@ -142,19 +147,24 @@ async function load() {
 
 /** Appends the next page, leaving the current card alone if it fails. */
 async function loadNextPage() {
-  const query = dayQuery.value;
-  const day = loadedDay.value;
-  if (!query || paging.value) return;
+  // While the day reloads, the ids still belong to the previous day.
+  if (paging.value || loading.value) return;
+  const ids = dayIds.slice(nextIdIndex, nextIdIndex + PAGE_SIZE);
+  if (!ids.length) return;
+  const gen = generation;
 
   paging.value = true;
   try {
-    const { data } = await fetchPage(query, roms.value.length);
-    if (loadedDay.value !== day) return;
+    const { data } = await romApi.getRoms({ romIds: ids });
+    if (gen !== generation) return;
+    // Hidden or deleted ids come back missing, so the next page starts after
+    // the ids asked for rather than the cards received.
+    nextIdIndex += ids.length;
     roms.value = [...roms.value, ...data.items];
   } catch {
     // The card on screen is still good, and the arrow stays live to retry.
   } finally {
-    if (loadedDay.value === day) paging.value = false;
+    if (gen === generation) paging.value = false;
   }
 }
 
@@ -198,7 +208,7 @@ useIntervalFn(() => {
   >
     <template #action>
       <div class="r-widget-anniv__nav">
-        <RBtn
+        <RButton
           ref="prevBtn"
           variant="text"
           size="x-small"
@@ -208,7 +218,7 @@ useIntervalFn(() => {
           :aria-label="t('home.widget-anniversaries-prev')"
           @click="step(-1)"
         />
-        <RBtn
+        <RButton
           ref="nextBtn"
           variant="text"
           size="x-small"

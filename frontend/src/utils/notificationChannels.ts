@@ -38,6 +38,31 @@ export const CHANNEL_ICONS: Record<NotificationChannelType, string> = {
 
 export type AppriseFieldValue = AppriseChannelCreatePayload["fields"][string];
 
+// Apprise ids of the services most self-hosters reach for, listed first.
+export const PINNED_APPRISE_SERVICES: readonly string[] = [
+  "ntfy",
+  "discord",
+  "tgram",
+  "gotify",
+  "pover",
+  "pbul",
+  "slack",
+  "matrix",
+  "hassio",
+  "signal",
+];
+
+/** Moves the pinned services to the front, in pin order, keeping the rest as given. */
+export function pinAppriseServices(
+  services: readonly AppriseServiceSchema[],
+): AppriseServiceSchema[] {
+  const rank = (s: AppriseServiceSchema) => {
+    const index = PINNED_APPRISE_SERVICES.indexOf(s.id);
+    return index === -1 ? PINNED_APPRISE_SERVICES.length : index;
+  };
+  return [...services].sort((a, b) => rank(a) - rank(b));
+}
+
 // Fields most services share get a translated label; the rest keep Apprise's.
 const APPRISE_FIELD_LABELS: Record<string, string> = {
   schema: "notifications.channel-field-schema",

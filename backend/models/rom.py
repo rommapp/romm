@@ -4,10 +4,11 @@ import enum
 import hashlib
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache, cached_property
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
 
 from sqlalchemy import (
@@ -29,6 +30,7 @@ from sqlalchemy import (
     false,
     func,
     inspect,
+    not_,
     or_,
     select,
 )
@@ -42,6 +44,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.orm.attributes import InstrumentedAttribute, set_committed_value
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from config import FRONTEND_RESOURCES_PATH
 from models.base import (
@@ -51,18 +54,27 @@ from models.base import (
     BaseModel,
     compute_file_name_parts,
 )
+from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, is_non_blank
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
+
+# Generated columns the range filters read. The indexes include them so a filter never
+# reads the wide row. A new one needs a revision and a `ROM_SEARCH_INDEXES` entry.
+ROM_RANGE_COLUMNS = (
+    "generated_average_rating",
+    "generated_first_release_date",
+    "generated_hltb_main_story",
+)
+
 # Max length for free-text audio tag columns (title/artist/album).
 AUDIO_TAG_MAX_LENGTH = 512
-# Max length for the binary identity columns (title id and save target).
-TITLE_ID_MAX_LENGTH = 100
 
 # Every provider's metadata column; `manual_metadata` holds the user's own overrides.
 PROVIDER_METADATA_COLUMNS: Final = (
@@ -308,9 +320,9 @@ class DocSource(enum.StrEnum):
 
 
 # Provider ids that name a game rather than a file, so two ROMs sharing any of
-# them are one title (regions, revisions, storefront copies). Every reader of
-# "the same game" matches on this one list: `sibling_roms`, the
-# `group_by_meta_id` gallery window, and the recommendation feed's exclusions.
+# them are one title (regions, revisions, storefront copies). `sibling_roms`,
+# the `group_by_meta_id` gallery window and the recommendation surfaces all
+# read the groups built from this list (`RomSiblingGroup`).
 #
 # A field's position is the `provider` code stored in `rom_identity_keys`, so
 # the tuple is append-only, and a new provider needs a migration that backfills
@@ -327,6 +339,9 @@ IDENTITY_ID_FIELDS: Final[tuple[str, ...]] = (
     "flashpoint_id",
 )
 
+# The `roms` columns whose change moves a ROM's identity keys.
+IDENTITY_KEY_SOURCE_COLUMNS: Final = frozenset({"platform_id", *IDENTITY_ID_FIELDS})
+
 # Wide enough for the longest of those columns (`flashpoint_id`), since
 # `rom_identity_keys` holds every provider's id in one column.
 IDENTITY_PROVIDER_ID_LENGTH: Final = 100
@@ -334,14 +349,16 @@ IDENTITY_PROVIDER_ID_LENGTH: Final = 100
 # The database file at the root of every RPG Maker 2000/2003 game folder.
 EASYRPG_GAME_DATABASE: Final = "rpg_rt.ldb"
 
+JSDOS_BUNDLE_EXTENSION: Final = ".jsdos"
+
 
 class RomIdentityKey(BaseModel):
     """One row per (ROM, provider it has a match id for), scoped to a platform.
 
     Two ROMs are the same game when they share a row's (provider, platform,
-    provider id), so `sibling_roms` is an indexed lookup over this table rather
-    than an OR of one equality per `IDENTITY_ID_FIELDS` entry across the whole
-    of `roms`.
+    provider id), so finding a ROM's versions is an indexed lookup over this
+    table rather than an OR of one equality per `IDENTITY_ID_FIELDS` entry
+    across the whole of `roms`. `RomSiblingGroup` is built from it.
 
     Maintained by database triggers on `roms` (migration 0127), so no write path
     has to update it; deletes ride the foreign key's cascade.
@@ -368,36 +385,39 @@ class RomIdentityKey(BaseModel):
     )
 
 
+class RomSiblingGroup(BaseModel):
+    """A ROM's connected component over `rom_identity_keys`, keyed by its lowest id."""
+
+    # Only ROMs with a sibling have a row. `db_rom_handler` maintains the table,
+    # since no portable trigger can walk a graph.
+    __tablename__ = "rom_sibling_groups"
+
+    __table_args__ = (Index("idx_rom_sibling_groups_group_id", "group_id", "rom_id"),)
+
+    rom_id: Mapped[int] = mapped_column(
+        ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+
+
 class SiblingRom(BaseModel):
     """Other files of the same game on the same platform.
 
-    A database view, not a table, over `RomIdentityKey` self-joined on its
-    (provider, platform, provider id). A pair matched by several providers
-    appears once per provider, which `get_siblings_for_roms` and
-    `UniqueSiblingList` both collapse.
+    A database view, not a table, over `RomSiblingGroup` self-joined on its
+    `group_id`, so it lists every other member of the ROM's group once.
     """
 
     __tablename__ = "sibling_roms"
 
     rom_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     sibling_rom_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-
-
-class UniqueSiblingList(list["Rom"]):
-    """`Rom.sibling_roms`, holding each sibling once though the view repeats it."""
-
-    def __init__(self, roms: Iterable[Rom] = ()) -> None:
-        super().__init__(roms)
-        self._held = {id(rom) for rom in self}
-
-    # selectinload hands the collection every view row, duplicates included.
-    def append(self, rom: Rom, /) -> None:
-        # A list method other than this one changed the contents.
-        if len(self._held) != len(self):
-            self._held = {id(held) for held in self}
-        if id(rom) not in self._held:
-            self._held.add(id(rom))
-            super().append(rom)
 
 
 class RomArchiveMember(TypedDict):
@@ -437,7 +457,7 @@ class RomFile(BaseModel):
     last_modified: Mapped[float | None] = mapped_column(default=None)
     crc_hash: Mapped[str | None] = mapped_column(String(100))
     md5_hash: Mapped[str | None] = mapped_column(String(100))
-    sha1_hash: Mapped[str | None] = mapped_column(String(100))
+    sha1_hash: Mapped[str | None] = mapped_column(String(ROM_SHA1_MAX_LENGTH))
     ra_hash: Mapped[str | None] = mapped_column(String(100))
     chd_sha1_hash: Mapped[str | None] = mapped_column(String(100))
     title_id: Mapped[str | None] = mapped_column(String(length=TITLE_ID_MAX_LENGTH))
@@ -446,6 +466,25 @@ class RomFile(BaseModel):
     # When rom-converto last recognized the file; NULL queues it on the next scan.
     converto_read_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), default=None
+    )
+    raw_serial: Mapped[str | None] = mapped_column(
+        String(length=TITLE_ID_MAX_LENGTH),
+        default=None,
+        doc="The serial as the binary spells it (SLUS_201.52), which some emulators name saves after",
+    )
+    # NULL until sigil reads the file. BigInteger: a u32 bitmask.
+    sigil_features: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    # Standalone N64 emulators name saves after these; reading them takes the whole ROM.
+    n64_header: Mapped[str | None] = mapped_column(
+        String(length=TITLE_ID_MAX_LENGTH), default=None
+    )
+    n64_md5: Mapped[str | None] = mapped_column(String(100), default=None)
+    n64_md5_n64: Mapped[str | None] = mapped_column(String(100), default=None)
+    playlist_title_ids: Mapped[list[str] | None] = mapped_column(
+        CustomJSON(),
+        default=None,
+        nullable=True,
+        doc="Each listed disc's title id, in playlist order, when the file is an .m3u",
     )
     archive_members: Mapped[list[RomArchiveMember] | None] = mapped_column(
         CustomJSON(), default=None, nullable=True
@@ -515,6 +554,12 @@ class RomFile(BaseModel):
             )
 
         return LookupHashes(crc=self.crc_hash, md5=self.md5_hash, sha1=self.sha1_hash)
+
+    @property
+    def listing_order(self) -> tuple[PurePosixPath, str, str]:
+        """A folder's own files before its subfolders', each in natural name order."""
+        name = self.file_name
+        return PurePosixPath(self.file_path), compute_name_sort_key(name), name
 
     @cached_property
     def is_top_level(self) -> bool:
@@ -654,7 +699,7 @@ class RomMetadata(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     first_release_date: Mapped[int | None] = mapped_column(BigInteger(), default=None)
     average_rating: Mapped[float | None] = mapped_column(default=None)
     # Votes behind `average_rating`; zero where no provider reported one.
@@ -707,10 +752,11 @@ class RomFacets(BaseModel):
     player_perspectives: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[]
     )
-    player_count: Mapped[str | None] = mapped_column(String(length=100), default="1")
+    player_count: Mapped[str | None] = mapped_column(String(length=100))
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # Provider match ids, mirrored so the Server Stats coverage breakdown counts
     # them here instead of scanning `roms`. A populated column means a match.
@@ -795,6 +841,21 @@ def rom_fs_resources_path(platform_id: int, id: int) -> str:
     return f"roms/{platform_id}/{id}"
 
 
+# Steam names an icon by a content hash, or by a developer-chosen file name.
+_STEAM_ICON_FILENAME = re.compile(r"[\w-]+\.(?:jpe?g|png|gif)", re.IGNORECASE)
+
+
+def steam_achievement_icon_path(
+    platform_id: int, rom_id: int, icon_file: object
+) -> str | None:
+    """Where a Steam achievement icon is stored, or None for an unusable name."""
+    if not isinstance(icon_file, str) or not _STEAM_ICON_FILENAME.fullmatch(icon_file):
+        return None
+    return (
+        f"{rom_fs_resources_path(platform_id, rom_id)}/steam/achievements/{icon_file}"
+    )
+
+
 _ROM_RESOURCE_URL_ID = re.compile(
     rf"^{re.escape(FRONTEND_RESOURCES_PATH)}/roms/\d+/(\d+)/"
 )
@@ -863,6 +924,7 @@ class Rom(BaseModel):
             "fs_name_no_ext",
             "generated_primary_region",
             "id",
+            *ROM_RANGE_COLUMNS,
         ),
         Index("idx_roms_platform_fs_size", "platform_id", "fs_size_bytes"),
         # Covers a platform's age-hidden totals; InnoDB appends `id` for direct hides.
@@ -873,20 +935,44 @@ class Rom(BaseModel):
         Index("idx_roms_fs_size_bytes_sorted", "fs_size_bytes", "id"),
         Index("idx_roms_created_at_sorted", "created_at", "id"),
         Index("idx_roms_missing_from_fs", "missing_from_fs", "name_sort_key"),
-        Index("idx_roms_platform_name_sort_key", "platform_id", "name_sort_key"),
+        Index(
+            "idx_roms_platform_name_sort_key",
+            "platform_id",
+            "name_sort_key",
+            "id",
+            *ROM_RANGE_COLUMNS,
+        ),
+        # The flag first and the name sort key next let `is_physical` read only the index.
+        Index("idx_roms_is_physical", "is_physical", "name_sort_key", "id"),
         Index("idx_roms_name", "name"),
-        Index("idx_roms_name_sort_key", "name_sort_key"),
-        # Gallery sorts exposed through ROM_METADATA_ORDER_COLUMNS: the value
-        # alone serves the range filters, the `_sort` triple the ascending sort
-        # through its `id` tiebreak. PostgreSQL adds `idx_roms_<column>_desc`.
-        Index("idx_roms_generated_first_release_date", "generated_first_release_date"),
+        # The platform and range columns let a filtered name sort read only the index.
+        Index(
+            "idx_roms_name_sort_key",
+            "name_sort_key",
+            "id",
+            "platform_id",
+            *ROM_RANGE_COLUMNS,
+        ),
+        # Gallery sorts from ROM_METADATA_ORDER_COLUMNS. The value index serves the range
+        # filters, with `id` before the name sort key; `_sort` serves the ascending sort.
+        Index(
+            "idx_roms_generated_first_release_date",
+            "generated_first_release_date",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_first_release_date_sort",
             "generated_first_release_date_unset",
             "generated_first_release_date",
             "id",
         ),
-        Index("idx_roms_generated_average_rating", "generated_average_rating"),
+        Index(
+            "idx_roms_generated_average_rating",
+            "generated_average_rating",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_average_rating_sort",
             "generated_average_rating_unset",
@@ -897,14 +983,19 @@ class Rom(BaseModel):
         Index("idx_roms_igdb_id", "igdb_id"),
         Index("idx_roms_moby_id", "moby_id"),
         Index("idx_roms_ss_id", "ss_id"),
-        Index("idx_roms_ra_id", "ra_id"),
+        Index("idx_roms_ra_id", "ra_id", "id", "name_sort_key"),
         Index("idx_roms_sgdb_id", "sgdb_id"),
         Index("idx_roms_launchbox_id", "launchbox_id"),
         Index("idx_roms_hasheous_id", "hasheous_id"),
         Index("idx_roms_tgdb_id", "tgdb_id"),
         Index("idx_roms_flashpoint_id", "flashpoint_id"),
         Index("idx_roms_hltb_id", "hltb_id"),
-        Index("idx_roms_hltb_main_story", "generated_hltb_main_story"),
+        Index(
+            "idx_roms_hltb_main_story",
+            "generated_hltb_main_story",
+            "id",
+            "name_sort_key",
+        ),
         Index(
             "idx_roms_generated_hltb_main_story_sort",
             "generated_hltb_main_story_unset",
@@ -1068,6 +1159,8 @@ class Rom(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    # `ReleaseType` values, recomputed by `compute_release_types` on every write.
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # STORED generated column over regions[0], carried by idx_roms_sibling_cover
     # so the dedup window can rank regions without reading the JSON.
@@ -1108,6 +1201,8 @@ class Rom(BaseModel):
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
+    # A game RomM only has metadata for: owned in a store library, or not owned yet.
+    is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
@@ -1118,7 +1213,6 @@ class Rom(BaseModel):
         secondary="sibling_roms",
         primaryjoin="Rom.id == SiblingRom.rom_id",
         secondaryjoin="Rom.id == SiblingRom.sibling_rom_id",
-        collection_class=UniqueSiblingList,
         lazy="raise",
     )
     files: Mapped[list[RomFile]] = relationship(lazy="raise", back_populates="rom")
@@ -1243,6 +1337,7 @@ class Rom(BaseModel):
         multi_file: Mapped[bool]
         top_level_file_count: Mapped[int]
         is_easyrpg_game: Mapped[bool]
+        has_jsdos_bundle: Mapped[bool]
 
     @property
     def has_simple_single_file(self) -> bool:
@@ -1308,22 +1403,27 @@ class Rom(BaseModel):
         )
 
     @property
+    def never_has_file(self) -> bool:
+        """Whether this row stands for a game with no file at all."""
+        return self.is_physical or self.is_metadata_only
+
+    @property
     def has_file_on_disk(self) -> bool:
         """Whether a readable file backs this rom.
 
         False for two different reasons that every file-dependent surface
         (download, playback, the ES-DE and Pegasus exporters, the device feeds)
-        needs to treat alike: a physical game never had a file, and a missing
-        one no longer does.
+        needs to treat alike: a physical or metadata-only game never had a file,
+        and a missing one no longer does.
         """
-        return not self.is_physical and not self.missing_from_fs
+        return not self.never_has_file and not self.missing_from_fs
 
     def has_m3u_file(self) -> bool:
-        """
-        Check if the ROM has an M3U file associated with it.
-        This is used for multi-disc games.
-        """
-        return any(file.file_extension.lower() == "m3u" for file in self.files)
+        """Whether the base game's discs come with their own .m3u playlist."""
+        # utils.m3u imports this module.
+        from utils.m3u import has_playlist, playlist_set
+
+        return has_playlist(playlist_set(self.files))
 
     # Metadata fields
     @property
@@ -1368,6 +1468,30 @@ class Rom(BaseModel):
         ]
         return {**self.ra_metadata, "achievements": achievements}
 
+    @cached_property
+    def merged_steam_metadata(self) -> dict[str, Any] | None:
+        if not self.steam_metadata:
+            return self.steam_metadata
+        # `raw_steam_metadata` stores any JSON object, so the shape is not given.
+        stored = self.steam_metadata.get("achievements")
+        if not isinstance(stored, list):
+            return self.steam_metadata
+
+        def resource_url(icon_file: object) -> str | None:
+            path = steam_achievement_icon_path(self.platform_id, self.id, icon_file)
+            return f"{FRONTEND_RESOURCES_PATH}/{path}" if path else None
+
+        achievements = [
+            {
+                **achievement,
+                "icon_path": resource_url(achievement.get("icon_file")),
+                "icon_gray_path": resource_url(achievement.get("icon_gray_file")),
+            }
+            for achievement in stored
+            if isinstance(achievement, Mapping)
+        ]
+        return {**self.steam_metadata, "achievements": achievements}
+
     # Used only during scan process
     @property
     def is_identifying(self) -> bool:
@@ -1384,6 +1508,25 @@ class Rom(BaseModel):
 # Correlated scalar subqueries against rom_files, deferred and opt-in via `undefer`
 # Revisit (real columns, JOIN/aggregate, or added indexes) if gallery latency regresses
 _rom_full_path = func.concat(Rom.fs_path, "/", Rom.fs_name)
+
+# `RomFile.is_top_level` in SQL.
+TOP_LEVEL_FILE_CLAUSE = or_(
+    func.concat(RomFile.file_path, "/", RomFile.file_name) == _rom_full_path,
+    RomFile.file_path == _rom_full_path,
+)
+
+
+def _rom_has_present_file(*criteria: ColumnElement[bool]) -> ScalarSelect[bool]:
+    """Whether the rom has a file on disk matching every one of `criteria`."""
+    return (
+        select(RomFile.id)
+        .where(RomFile.rom_id == Rom.id, RomFile.missing_from_fs.is_(False), *criteria)
+        .correlate_except(RomFile)
+        .exists()
+        .select()
+        .scalar_subquery()
+    )
+
 
 Rom.multi_file = column_property(
     select(RomFile.id)
@@ -1402,53 +1545,46 @@ Rom.multi_file = column_property(
 
 Rom.top_level_file_count = column_property(
     select(func.count(RomFile.id))
-    .where(
-        and_(
-            RomFile.rom_id == Rom.id,
-            or_(
-                func.concat(RomFile.file_path, "/", RomFile.file_name)
-                == _rom_full_path,
-                RomFile.file_path == _rom_full_path,
-            ),
-        )
-    )
+    .where(and_(RomFile.rom_id == Rom.id, TOP_LEVEL_FILE_CLAUSE))
     .correlate_except(RomFile)
     .scalar_subquery(),
     deferred=True,
 )
 
 Rom.is_easyrpg_game = column_property(
-    select(RomFile.id)
-    .where(
-        and_(
-            RomFile.rom_id == Rom.id,
-            RomFile.file_path == _rom_full_path,
-            func.lower(RomFile.file_name) == EASYRPG_GAME_DATABASE,
-            RomFile.missing_from_fs.is_(False),
-        )
-    )
-    .correlate_except(RomFile)
-    .exists()
-    .select()
-    .scalar_subquery(),
+    _rom_has_present_file(
+        RomFile.file_path == _rom_full_path,
+        func.lower(RomFile.file_name) == EASYRPG_GAME_DATABASE,
+    ),
+    deferred=True,
+)
+
+Rom.has_jsdos_bundle = column_property(
+    _rom_has_present_file(
+        TOP_LEVEL_FILE_CLAUSE,
+        func.lower(RomFile.file_name).like(f"%{JSDOS_BUNDLE_EXTENSION}"),
+    ),
     deferred=True,
 )
 
 
+def rom_without_file() -> ColumnElement[bool]:
+    """Matches rows that never had a file: physical games and metadata-only ones."""
+    return or_(Rom.is_physical.is_(True), Rom.is_metadata_only.is_(True))
+
+
+def rom_has_file_on_disk() -> ColumnElement[bool]:
+    """Matches rows a readable file backs, as `Rom.has_file_on_disk` does in Python."""
+    return and_(not_(rom_without_file()), Rom.missing_from_fs.is_(False))
+
+
 def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
     """Fill the deferred file-stat columns from an already-loaded file list."""
+    top_level = [f for f in files if rom.full_path in (f.full_path, f.file_path)]
     set_committed_value(
         rom, "multi_file", any(f.file_path != rom.fs_path for f in files)
     )
-    set_committed_value(
-        rom,
-        "top_level_file_count",
-        sum(
-            1
-            for f in files
-            if f.full_path == rom.full_path or f.file_path == rom.full_path
-        ),
-    )
+    set_committed_value(rom, "top_level_file_count", len(top_level))
     set_committed_value(
         rom,
         "has_soundtrack",
@@ -1462,6 +1598,15 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
             and f.file_name.lower() == EASYRPG_GAME_DATABASE
             and not f.missing_from_fs
             for f in files
+        ),
+    )
+    set_committed_value(
+        rom,
+        "has_jsdos_bundle",
+        any(
+            f.file_name.lower().endswith(JSDOS_BUNDLE_EXTENSION)
+            and not f.missing_from_fs
+            for f in top_level
         ),
     )
 
@@ -1482,9 +1627,31 @@ def rom_search_titles(rom: Rom) -> str:
     return compute_search_titles(rom.name, alternative_name_metadata(rom))
 
 
+DERIVED_SOURCE_COLUMNS = (
+    *SEARCH_TITLE_COLUMNS,
+    *MIN_AGE_SOURCE_COLUMNS,
+    *RELEASE_TYPE_SOURCE_COLUMNS,
+)
+
+
+def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
+    """The columns a ROM insert derives from its own values.
+
+    Args:
+        values: Each `DERIVED_SOURCE_COLUMNS` column's value, by column name.
+    """
+    return {
+        "search_titles": compute_search_titles(values.get("name"), values),
+        "min_age": compute_min_age(values),
+        "release_types": compute_release_types(values),
+    }
+
+
 @event.listens_for(Rom, "before_insert")
-def _set_search_titles(_mapper: Any, _connection: Any, rom: Rom) -> None:
-    rom.search_titles = rom_search_titles(rom)
+def _set_derived_columns(_mapper: Any, _connection: Any, rom: Rom) -> None:
+    values = {column: getattr(rom, column) for column in DERIVED_SOURCE_COLUMNS}
+    for column, value in compute_derived_columns(values).items():
+        setattr(rom, column, value)
 
 
 @event.listens_for(Rom, "before_update")
@@ -1503,11 +1670,6 @@ def rom_min_age(rom: Rom) -> int | None:
     )
 
 
-@event.listens_for(Rom, "before_insert")
-def _set_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
-    rom.min_age = rom_min_age(rom)
-
-
 @event.listens_for(Rom, "before_update")
 def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
     state = inspect(rom)
@@ -1517,8 +1679,26 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
         rom.min_age = rom_min_age(rom)
 
 
+def rom_release_types(rom: Rom) -> list[str]:
+    """Run `compute_release_types` over the ROM's manual metadata, tags and regions."""
+    return compute_release_types(
+        {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
+    )
+
+
+@event.listens_for(Rom, "before_update")
+def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
+    state = inspect(rom)
+    if any(
+        state.attrs[column].history.has_changes()
+        for column in RELEASE_TYPE_SOURCE_COLUMNS
+    ):
+        rom.release_types = rom_release_types(rom)
+
+
 class HasFileOnDiskFilters(TypedDict):
     physical: bool
+    metadata_only: bool
     missing: bool
 
 
@@ -1526,6 +1706,7 @@ class HasFileOnDiskFilters(TypedDict):
 # want the file-less ones dropped by the database rather than after loading.
 HAS_FILE_ON_DISK_FILTERS: Final[HasFileOnDiskFilters] = {
     "physical": False,
+    "metadata_only": False,
     "missing": False,
 }
 

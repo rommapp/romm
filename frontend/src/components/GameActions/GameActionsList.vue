@@ -21,6 +21,19 @@ const favLabel = computed(() =>
     : t("rom.add-to-favorites"),
 );
 
+const hasPrimaryActions = computed(
+  () =>
+    actions.canPlayLocally.value ||
+    actions.canPlayStream.value ||
+    actions.canJoinStream.value ||
+    actions.canDownload.value ||
+    actions.downloadFormats.value.length > 0 ||
+    actions.canInstallOnDevice.value ||
+    actions.canShareQR.value ||
+    actions.canOpenInFlashpoint.value ||
+    actions.canOpenInSteam.value,
+);
+
 const hasMetadataActions = computed(
   () =>
     actions.canMatch.value || actions.canRefresh.value || actions.canEdit.value,
@@ -89,8 +102,14 @@ function run(fn: () => void | Promise<void>) {
     icon="mdi-rocket-launch-outline"
     @click="run(actions.openInFlashpoint)"
   />
+  <RMenuItem
+    v-if="actions.canOpenInSteam.value"
+    :label="t('rom.open-in-steam')"
+    icon="mdi-steam"
+    @click="run(actions.openInSteam)"
+  />
 
-  <RDivider />
+  <RDivider v-if="hasPrimaryActions" />
 
   <!-- User actions -->
   <RMenuItem
