@@ -252,7 +252,10 @@ describe("playerShaders", () => {
     it("strict filesystem throws ENOENT when writing to uncreated directories", () => {
       const strictFs = createStrictFs();
       expect(() => {
-        strictFs.writeFile("/shader/presets/crt/custom.glslp", "shader content");
+        strictFs.writeFile(
+          "/shader/presets/crt/custom.glslp",
+          "shader content",
+        );
       }).toThrow("ENOENT: parent directory does not exist");
     });
 
@@ -285,9 +288,9 @@ describe("playerShaders", () => {
         mockEmulator.gameManager.initShaders();
       }).not.toThrow();
 
-      expect(strictFs.writtenFiles.get("/shader/presets/crt/custom.glslp")).toBe(
-        "#reference custom preset",
-      );
+      expect(
+        strictFs.writtenFiles.get("/shader/presets/crt/custom.glslp"),
+      ).toBe("#reference custom preset");
       expect(
         strictFs.writtenFiles.get("/shader/presets/crt/passes/pass1.glsl"),
       ).toBe("void main() {}");

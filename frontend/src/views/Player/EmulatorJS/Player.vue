@@ -334,7 +334,6 @@ declare global {
     EJS_disableLocalStorage: boolean;
     EJS_disableAutoUnload: boolean;
     EJS_disableBatchBootup: boolean;
-    EJS_shaders?: Record<string, string>;
     EJS_onGameStart: () => void;
     EJS_onSaveState: (args: {
       screenshot?: ArrayBuffer;

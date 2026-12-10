@@ -1200,7 +1200,6 @@ def test_ejs_shaders_symlink_alias_and_circular_loop(tmp_path):
     }
 
 
-
 def test_ejs_settings_shader_validation(tmp_path, mocker, critical):
     config_file = tmp_path / "config.yml"
     config_file.write_text(
@@ -1278,3 +1277,32 @@ def test_ejs_settings_shader_validation(tmp_path, mocker, critical):
     loader = ConfigManager(str(config_file))
     assert any("nonexistent.glslp" in str(args) for args in warning.call_args_list)
     assert loader.config.EJS_SETTINGS["snes"]["shader"] == "disabled"
+
+
+def test_ejs_settings_custom_shader_wins_over_builtin_alias(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(
+        "emulatorjs:\n  settings:\n    snes:\n      shader: crt-beam.glslp\n"
+    )
+    shaders_dir = tmp_path / "shaders"
+    shaders_dir.mkdir()
+    (shaders_dir / "crt-beam.glslp").write_text("#custom", encoding="utf-8")
+
+    loader = ConfigManager(str(config_file))
+    assert loader.config.EJS_SETTINGS["snes"]["shader"] == "crt-beam.glslp"
+
+
+def test_ejs_shaders_reread_after_change(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("")
+    shaders_dir = tmp_path / "shaders"
+    shaders_dir.mkdir()
+    shader = shaders_dir / "a.glsl"
+    shader.write_text("one", encoding="utf-8")
+
+    loader = ConfigManager(str(config_file))
+    assert loader.get_config().EJS_SHADERS == {"a.glsl": "one"}
+
+    shader.write_text("second", encoding="utf-8")
+    (shaders_dir / "b.glsl").write_text("two", encoding="utf-8")
+    assert loader.get_config().EJS_SHADERS == {"a.glsl": "second", "b.glsl": "two"}

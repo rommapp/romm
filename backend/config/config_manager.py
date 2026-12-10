@@ -649,6 +649,8 @@ class ConfigManager:
     _config_file_mounted: bool = False
     _config_file_writable: bool = False
     _config_file_parse_error: str | None = None
+    _ejs_shaders_signature: tuple[tuple[str, str, int, int], ...] | None = None
+    _ejs_shaders_cache: dict[str, str] = {}
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         if cls._self is None:
@@ -999,8 +1001,7 @@ class ConfigManager:
         if not shaders_dir.is_dir():
             return {}
 
-        shaders: dict[str, str] = {}
-        total_size = 0
+        candidates: list[tuple[str, Path, int, int]] = []
         for root, dirs, files in os.walk(shaders_dir, followlinks=True):
             pruned_dirs: list[str] = []
             ancestors = [
@@ -1009,7 +1010,7 @@ class ConfigManager:
                 Path(root).resolve(),
                 *(p.resolve() for p in Path(root).parents),
             ]
-            for d in dirs:
+            for d in sorted(dirs):
                 if d.startswith("."):
                     continue
                 resolved_dir = (Path(root) / d).resolve()
@@ -1020,8 +1021,7 @@ class ConfigManager:
                     pruned_dirs.append(d)
             dirs[:] = pruned_dirs
 
-
-            for file in files:
+            for file in sorted(files):
                 if file.startswith("."):
                     continue
 
@@ -1045,37 +1045,52 @@ class ConfigManager:
                     continue
 
                 try:
-                    file_size = resolved_file.stat().st_size
+                    stat = resolved_file.stat()
                 except OSError as exc:
                     log.warning(f"Failed to inspect shader file {hl(rel_path)}: {exc}")
                     continue
 
-                if file_size > MAX_SHADER_FILE_SIZE:
+                if stat.st_size > MAX_SHADER_FILE_SIZE:
                     log.warning(
                         f"Skipping shader file {hl(rel_path)}: exceeds max size limit "
-                        f"({file_size} > {MAX_SHADER_FILE_SIZE} bytes)"
+                        f"({stat.st_size} > {MAX_SHADER_FILE_SIZE} bytes)"
                     )
                     continue
 
-                if total_size + file_size > MAX_TOTAL_SHADERS_SIZE:
-                    log.warning(
-                        "Stopping shader ingestion: total custom shaders size exceeds quota limit "
-                        f"({MAX_TOTAL_SHADERS_SIZE} bytes)"
-                    )
-                    return dict(sorted(shaders.items()))
+                candidates.append(
+                    (rel_path, resolved_file, stat.st_size, stat.st_mtime_ns)
+                )
 
-                try:
-                    content = resolved_file.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
-                except (OSError, UnicodeDecodeError) as exc:
-                    log.warning(f"Failed to read shader file {hl(rel_path)}: {exc}")
-                    continue
+        # get_config() reparses on every call, so only reread when a file changed.
+        signature = tuple(
+            (rel, str(path), size, mtime) for rel, path, size, mtime in candidates
+        )
+        if signature == self._ejs_shaders_signature:
+            return dict(self._ejs_shaders_cache)
 
-                shaders[rel_path] = content
-                total_size += file_size
+        shaders: dict[str, str] = {}
+        total_size = 0
+        for rel_path, resolved_file, file_size, _ in candidates:
+            if total_size + file_size > MAX_TOTAL_SHADERS_SIZE:
+                log.warning(
+                    "Stopping shader ingestion: total custom shaders size exceeds quota limit "
+                    f"({MAX_TOTAL_SHADERS_SIZE} bytes)"
+                )
+                break
 
-        return dict(sorted(shaders.items()))
+            try:
+                content = resolved_file.read_text(encoding="utf-8", errors="replace")
+            except (OSError, UnicodeDecodeError) as exc:
+                log.warning(f"Failed to read shader file {hl(rel_path)}: {exc}")
+                continue
+
+            shaders[rel_path] = content
+            total_size += file_size
+
+        shaders = dict(sorted(shaders.items()))
+        self._ejs_shaders_signature = signature
+        self._ejs_shaders_cache = shaders
+        return dict(shaders)
 
     def _format_ejs_controls_for_yaml(
         self,
@@ -1338,12 +1353,12 @@ class ConfigManager:
                         sys.exit(3)
 
                     shader_lower = shader_value.lower()
-                    if shader_lower in BUILTIN_EJS_SHADERS_CANONICAL:
+                    if shader_value in self.config.EJS_SHADERS:
+                        pass
+                    elif shader_lower in BUILTIN_EJS_SHADERS_CANONICAL:
                         canonical = BUILTIN_EJS_SHADERS_CANONICAL[shader_lower]
                         options["shader"] = canonical
                         self.config.EJS_SETTINGS[core]["shader"] = canonical
-                    elif shader_value in self.config.EJS_SHADERS:
-                        pass
                     else:
                         matching_keys = [
                             k

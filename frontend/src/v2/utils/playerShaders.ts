@@ -99,9 +99,7 @@ export function patchEmulatorJSShadersFs(emulator?: any): void {
 }
 
 /** Sets EmulatorJS custom shaders on the global window. */
-export function setEmulatorJSShaders(
-  shaders?: Record<string, string>,
-): void {
+export function setEmulatorJSShaders(shaders?: Record<string, string>): void {
   window.EJS_shaders = shaders || {};
 }
 
