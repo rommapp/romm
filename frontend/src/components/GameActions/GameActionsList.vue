@@ -30,7 +30,8 @@ const hasPrimaryActions = computed(
     actions.downloadFormats.value.length > 0 ||
     actions.canInstallOnDevice.value ||
     actions.canShareQR.value ||
-    actions.canOpenInFlashpoint.value,
+    actions.canOpenInFlashpoint.value ||
+    actions.canOpenInSteam.value,
 );
 
 const hasMetadataActions = computed(

@@ -213,6 +213,24 @@ describe("GameActionsList: opening in Steam", () => {
     const shown = labels(mountList({ canOpenInSteam: false }));
     expect(shown).not.toContain("rom.open-in-steam");
   });
+
+  it("closes the primary group with a divider when it is the only launch", () => {
+    const wrapper = mountList({
+      canPlayLocally: false,
+      canPlayStream: false,
+      canDownload: false,
+      canOpenInSteam: true,
+    });
+    const nodes = wrapper.findAll(".item, .divider");
+    const steamAt = nodes.findIndex((n) => n.text() === "rom.open-in-steam");
+    expect(steamAt).toBe(0);
+    expect(nodes[steamAt + 1]?.classes()).toContain("divider");
+    mountList({
+      canPlayLocally: true,
+      canDownload: true,
+      canOpenInSteam: false,
+    });
+  });
 });
 
 describe("GameActionsList: joining someone else's session", () => {

@@ -297,6 +297,44 @@ describe("useGameActions: Open in Steam", () => {
   });
 });
 
+describe("useGameActions: Open in Flashpoint", () => {
+  const flashpointId = "0123abcd-4567-89ef-0123-456789abcdef";
+  let opened: string[];
+
+  beforeEach(() => {
+    opened = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      opened.push(this.href);
+    });
+  });
+
+  it("asks before launching a shelved game and aborts on cancel", async () => {
+    confirmFn.mockResolvedValue(false);
+    const actions = useGameActions(() => ({
+      ...romWithStatus("retired"),
+      flashpoint_id: flashpointId,
+    }));
+
+    await actions.openInFlashpoint();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual([]);
+  });
+
+  it("launches a shelved game once the user confirms", async () => {
+    confirmFn.mockResolvedValue(true);
+    const actions = useGameActions(() => ({
+      ...romWithStatus("never_playing"),
+      flashpoint_id: flashpointId,
+    }));
+
+    await actions.openInFlashpoint();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual([`flashpoint://${flashpointId}`]);
+  });
+});
+
 describe("useGameActions.joinStream", () => {
   beforeEach(() => {
     streamContainer.value = { host: "http://stream" };
