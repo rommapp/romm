@@ -45,7 +45,7 @@ _ORDER: Final = {release_type: i for i, release_type in enumerate(ReleaseType)}
 def release_types_from_tags(
     tags: Iterable[str], regions: Iterable[str] = ()
 ) -> list[ReleaseType]:
-    """The release types a ROM's filename and dump tags, and its regions, name."""
+    """The release types named by a ROM's filename and dump tags and by its regions."""
     from_tags = (
         release_type
         for tag in tags

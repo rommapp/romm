@@ -1152,7 +1152,7 @@ class Rom(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
-    # `ReleaseType` values, kept by `compute_release_types` on every write.
+    # `ReleaseType` values, recomputed by `compute_release_types` on every write.
     release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # STORED generated column over regions[0], carried by idx_roms_sibling_cover
@@ -1673,7 +1673,7 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
 
 
 def rom_release_types(rom: Rom) -> list[str]:
-    """`compute_release_types` over the ROM's manual metadata, tags and regions."""
+    """Run `compute_release_types` over the ROM's manual metadata, tags and regions."""
     return compute_release_types(
         {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
     )

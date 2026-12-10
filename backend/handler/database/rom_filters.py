@@ -333,7 +333,7 @@ class RomFilterParams(BaseModel):
     release_types: Annotated[
         list[str] | None,
         Field(
-            description="Release type (homebrew, hack, translation, prototype, ...). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description="Release type, such as `homebrew`, `hack`, `translation` or `prototype`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     genres_logic: Annotated[

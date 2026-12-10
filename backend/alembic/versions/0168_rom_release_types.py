@@ -36,7 +36,7 @@ ROMS = sa.table(
     sa.column(COLUMN, CustomJSON()),
 )
 
-# Mirrored into roms_facets by the triggers: 0148's list, in its order.
+# The columns the triggers mirror into roms_facets, as 0148 lists and orders them.
 _BASE_MIRRORED_COLUMNS = [
     ("platform_id", "platform_id"),
     ("genres", "generated_genres"),
