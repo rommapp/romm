@@ -48,5 +48,9 @@ export type StateSchema = {
     is_public?: boolean;
     screenshot: (ScreenshotSchema | null);
     origin_device_id?: (string | null);
+    /**
+     * The saves archive filed at the same streaming exit, which a resume restores.
+     */
+    save_id?: (number | null);
 };
 

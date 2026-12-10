@@ -41,7 +41,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.filesystem import fs_asset_handler
-from handler.streaming import broker, commands, webstation
+from handler.streaming import broker, commands, exit_pairing, webstation
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.session_store import set_session_disc
 from handler.sync.retroarch.emulator_names import retroarch_aliases
@@ -612,7 +612,7 @@ async def store_state_asset(
     core: str | None = None,
     captured_at: datetime | None = None,
     library_name: str | None = None,
-) -> None:
+) -> State | None:
     """Store a pulled state file as a new entry in the ROM's state history.
 
     Each capture is kept rather than overwriting the slot it came from, so the
@@ -624,11 +624,14 @@ async def store_state_asset(
             capture; defaults to now.
         library_name: RetroArch's folder name for `core`, which the state is
             filed under.
+
+    Returns:
+        The stored state, or None when it repeated the last capture.
     """
     history = user_states_for_emulator(user.id, rom.id, emulator)
     if await _is_duplicate_of_latest(history[0] if history else None, content):
         log.info("state identical to the last capture, skipping, rom=%s", rom.name)
-        return
+        return None
 
     stamped = stamped_state_filename(
         emulator, filename, captured_at or datetime.now(timezone.utc)
@@ -663,6 +666,7 @@ async def store_state_asset(
             log.exception("failed to store state screenshot for %s", stamped)
 
     await prune_state_history(user, rom, emulator, history=history)
+    return stored
 
 
 async def pull_state_to_library(
@@ -671,11 +675,16 @@ async def pull_state_to_library(
     container: ResolvedContainer,
     slot: int,
     disc_file_id: int | None = None,
+    exit_session: str | None = None,
 ) -> bool:
     """Background task: pull a freshly saved state from the broker and store it.
 
     Best-effort by design, a sync failure must never surface to the player,
     the state still exists inside the container.
+
+    Args:
+        exit_session: the broker session an exit wrote this state for, to pair
+            it with the saves archive the same exit files.
     """
     user = db_user_handler.get_user(user_id)
     rom = db_rom_handler.get_rom(rom_id)
@@ -708,7 +717,7 @@ async def pull_state_to_library(
                 extract_state_screenshot, emulator, content
             )
         try:
-            await store_state_asset(
+            stored = await store_state_asset(
                 user,
                 rom,
                 emulator,
@@ -722,6 +731,8 @@ async def pull_state_to_library(
         except Exception:
             log.exception("failed to store pulled state %s", filename)
             return False
+        if stored is not None:
+            await exit_pairing.state_filed(exit_session, stored.id)
         log.info(
             "state synced to library, rom=%s slot=%d file=%s",
             rom.name,

@@ -107,6 +107,7 @@ from handler.streaming.session_store import (
     STREAMING_SESSION_TTL_SECONDS,
     StreamingSession,
     StreamingSessionContended,
+    broker_session_id,
     claim_drain_marker,
     claim_gate,
     clear_termination,
@@ -799,6 +800,7 @@ async def _hydrate_saves(
     save: Save | None = None,
     save_foreign: bool = False,
     import_state: State | None = None,
+    resume_state: State | None = None,
 ) -> imports.ImportHydration:
     """Put the player's save data on the container before the game reads it.
 
@@ -831,7 +833,7 @@ async def _hydrate_saves(
         defaulted = save is None
         if defaulted:
             save, save_foreign = await asyncio.to_thread(
-                saves.default_save, request.user.id, rom.id, container
+                saves.default_save, request.user.id, rom.id, container, resume_state
             )
         if save_foreign or import_state is not None:
             # A synced memory card is not special-cased: the broker refuses it
@@ -1169,6 +1171,7 @@ async def claim_session(
                 picked_save,
                 save_foreign=save_foreign,
                 import_state=resume_state if resume_via_import else None,
+                resume_state=resume_state,
             )
         finally:
             claim_hold.cancel()
@@ -1281,6 +1284,7 @@ async def save_and_exit_session(
             container,
             effective_slot,
             disc_file_id=session_disc_id(session),
+            exit_session=broker_session_id(session),
         )
         if isinstance(rom_id, int) and (saved or not effective_wait)
         else None
