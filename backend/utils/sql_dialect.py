@@ -106,8 +106,7 @@ def exact_equals(
     """`column = value` byte for byte, so case, accents and trailing spaces all count."""
     return DialectCase(
         postgresql=column == value,
-        # A binary cast is NO PAD and works on any character set, where a
-        # COLLATE clause fails unless the column is in that collation's charset.
+        # A binary cast is NO PAD and works on any column character set.
         mysql=sa.cast(column, sa.LargeBinary) == sa.literal(value, sa.String),
     )
 
