@@ -1,11 +1,11 @@
 """Startup script to run tasks before the main application is started."""
 
 import asyncio
-from typing import cast
+from typing import Final, NamedTuple, cast
 
 from opentelemetry import trace
-from rq.exceptions import DuplicateJobError
-from rq.job import Job
+from rq.exceptions import DuplicateJobError, NoSuchJobError
+from rq.job import Job, JobStatus
 from rq.utils import as_text
 
 from config import (
@@ -17,15 +17,8 @@ from config import (
 )
 from config.config_manager import config_manager as cm
 from handler.database import db_save_handler
-from handler.metadata.base_handler import (
-    MAME_XML_KEY,
-    METADATA_FIXTURES_DIR,
-    PS1_SERIAL_INDEX_KEY,
-    PS2_OPL_KEY,
-    PS2_SERIAL_INDEX_KEY,
-    PSP_SERIAL_INDEX_KEY,
-    SCUMMVM_INDEX_KEY,
-)
+from handler.dump_store import DumpStore
+from handler.fixture_store import fixture_store
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from handler.redis_handler import (
     async_cache,
@@ -36,16 +29,21 @@ from handler.redis_handler import (
 )
 from handler.scan_jobs import drop_stale_scheduled_scans
 from logger.logger import log
-from models.firmware import FIRMWARE_FIXTURES_DIR, KNOWN_BIOS_KEY
+from models.rom import sort_articles
+from tasks.manual.recompute_name_sort_keys import (
+    applied_sort_articles,
+    articles_digest,
+)
 from tasks.registry import enqueue_task
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
-from utils.cache import conditionally_set_cache, drop_stale_cache_store
 from utils.context import initialize_context
+from utils.platform_aliases import unknown_binding_warnings
 from utils.sentry import init_sentry
 
 tracer = trace.get_tracer(__name__)
 
 RECOMPUTE_SAVE_HASHES_JOB_ID = "recompute_save_content_hashes_bootstrap"
+RECOMPUTE_NAME_SORT_KEYS_JOB_ID = "recompute_name_sort_keys_bootstrap"
 CONVERT_IMAGES_TO_WEBP_JOB_ID = "convert_images_to_webp_bootstrap"
 UPDATE_LAUNCHBOX_METADATA_JOB_ID = "update_launchbox_metadata_bootstrap"
 UPDATE_SWITCH_TITLEDB_JOB_ID = "update_switch_titledb_bootstrap"
@@ -88,6 +86,40 @@ def _enqueue_recompute_save_hashes_if_needed() -> None:
     _enqueue_backfill("recompute_save_content_hashes", RECOMPUTE_SAVE_HASHES_JOB_ID)
 
 
+TERMINAL_JOB_STATUSES = frozenset(
+    {JobStatus.FINISHED, JobStatus.FAILED, JobStatus.STOPPED, JobStatus.CANCELED}
+)
+
+
+def _free_finished_job_id(job_id: str) -> None:
+    """Delete a job that has stopped running, so its id can be enqueued again."""
+    try:
+        job = Job.fetch(job_id, connection=redis_client)
+    except NoSuchJobError:
+        return
+    if job.get_status() in TERMINAL_JOB_STATUSES:
+        job.delete()
+
+
+def _enqueue_recompute_name_sort_keys_if_needed() -> None:
+    """Re-derive sort keys when `sorting.articles` differs from the stored keys'."""
+    try:
+        articles = sort_articles()
+        outdated = applied_sort_articles() != articles
+    except Exception:
+        log.exception("Failed to compare the sort articles; skipping the recompute")
+        return
+
+    if outdated:
+        # Keyed by the list; a queued or running job for it still blocks a duplicate.
+        job_id = f"{RECOMPUTE_NAME_SORT_KEYS_JOB_ID}_{articles_digest(articles)}"
+        try:
+            _free_finished_job_id(job_id)
+        except Exception:
+            log.exception(f"Failed to check {job_id}; enqueueing anyway")
+        _enqueue_backfill("recompute_name_sort_keys", job_id)
+
+
 def _enqueue_convert_images_to_webp() -> None:
     """Backfill .webp covers when WebP conversion is enabled.
 
@@ -97,17 +129,60 @@ def _enqueue_convert_images_to_webp() -> None:
     _enqueue_backfill("convert_images_to_webp", CONVERT_IMAGES_TO_WEBP_JOB_ID)
 
 
-# A provider that is off reclaims its store's memory without queueing a
-# download nothing would read.
-VERSIONED_METADATA_STORES = (
-    (
+# Cache keys earlier releases kept the metadata stores under.
+LEGACY_LAUNCHBOX_CACHE_KEYS: Final = (
+    "romm:launchbox_platforms",
+    "romm:launchbox_metadata_database_id",
+    "romm:launchbox_metadata_name",
+    "romm:launchbox_metadata_alternate_name",
+    "romm:launchbox_metadata_folded_name",
+    "romm:launchbox_metadata_image",
+    "romm:launchbox_mame",
+    "romm:launchbox_files",
+    "romm:launchbox_metadata_schema",
+    "romm:launchbox_metadata_initial_import",
+)
+LEGACY_SWITCH_TITLEDB_CACHE_KEYS: Final = (
+    "romm:switch_titledb",
+    "romm:switch_product_id",
+    "romm:switch_titledb_schema",
+)
+LEGACY_FIXTURE_CACHE_KEYS: Final = tuple(
+    f"romm:{name}{suffix}"
+    for name in (
+        "mame_xml",
+        "scummvm_index",
+        "ps2_opl_index",
+        "ps1_serial_index",
+        "ps2_serial_index",
+        "psp_serial_index",
+        "known_bios_files",
+    )
+    for suffix in ("", ":file_hash")
+)
+
+
+class MetadataDumpStore(NamedTuple):
+    store: DumpStore
+    legacy_keys: tuple[str, ...]
+    task_name: str
+    job_id: str
+    # A provider that is off reclaims its store without queueing a download
+    # nothing would read.
+    rebuild: bool
+
+
+METADATA_DUMP_STORES: Final[tuple[MetadataDumpStore, ...]] = (
+    MetadataDumpStore(
         LAUNCHBOX_METADATA_STORE,
+        LEGACY_LAUNCHBOX_CACHE_KEYS,
         "update_launchbox_metadata",
         UPDATE_LAUNCHBOX_METADATA_JOB_ID,
         LAUNCHBOX_API_ENABLED,
     ),
-    (
+    MetadataDumpStore(
         SWITCH_TITLEDB_STORE,
+        LEGACY_SWITCH_TITLEDB_CACHE_KEYS,
         "update_switch_titledb",
         UPDATE_SWITCH_TITLEDB_JOB_ID,
         True,
@@ -116,13 +191,17 @@ VERSIONED_METADATA_STORES = (
 
 
 async def _rebuild_outdated_metadata_stores() -> None:
-    """Drop the metadata stores an older release wrote and queue their rebuild."""
-    for store, task_name, job_id, rebuild in VERSIONED_METADATA_STORES:
-        if not await drop_stale_cache_store(async_cache, store):
+    """Drop what an older release left of the metadata stores and queue a rebuild."""
+    await async_cache.unlink(*LEGACY_FIXTURE_CACHE_KEYS)
+
+    for store, legacy_keys, task_name, job_id, rebuild in METADATA_DUMP_STORES:
+        dropped_legacy = bool(await async_cache.unlink(*legacy_keys))
+        dropped_files = store.drop_other_revisions()
+        if not (dropped_legacy or dropped_files):
             continue
 
         log.info(f"Dropped the {task_name} store left by an older release")
-        if rebuild:
+        if rebuild and not store.exists():
             _enqueue_backfill(task_name, job_id)
 
 
@@ -168,6 +247,11 @@ def _drop_legacy_scheduler_state() -> None:
         log.exception("Failed to clear the old scheduler's leftovers")
 
 
+def _warn_about_unknown_platform_bindings() -> None:
+    for warning in unknown_binding_warnings(cm.config):
+        log.warning(warning)
+
+
 @tracer.start_as_current_span("main")
 async def main() -> None:
     """Run startup tasks."""
@@ -177,6 +261,7 @@ async def main() -> None:
 
         cm.migrate_retired_filesystem_keys()
         cm.check_library_layout()
+        _warn_about_unknown_platform_bindings()
 
         if SMTP_HOST and SMTP_SECURITY not in SMTP_SECURITY_MODES:
             log.warning(
@@ -195,42 +280,17 @@ async def main() -> None:
             _enqueue_convert_images_to_webp()
 
         _enqueue_recompute_save_hashes_if_needed()
+        _enqueue_recompute_name_sort_keys_if_needed()
 
         try:
             await _rebuild_outdated_metadata_stores()
         except Exception:
             log.exception("Failed to check the metadata stores for an older shape")
 
-        log.info("Initializing cache with fixtures data")
-        await conditionally_set_cache(
-            async_cache, MAME_XML_KEY, METADATA_FIXTURES_DIR / "mame_index.json"
-        )
-        await conditionally_set_cache(
-            async_cache,
-            SCUMMVM_INDEX_KEY,
-            METADATA_FIXTURES_DIR / "scummvm_index.json",
-        )
-        await conditionally_set_cache(
-            async_cache, PS2_OPL_KEY, METADATA_FIXTURES_DIR / "ps2_opl_index.json"
-        )
-        await conditionally_set_cache(
-            async_cache,
-            PS1_SERIAL_INDEX_KEY,
-            METADATA_FIXTURES_DIR / "ps1_serial_index.json",
-        )
-        await conditionally_set_cache(
-            async_cache,
-            PS2_SERIAL_INDEX_KEY,
-            METADATA_FIXTURES_DIR / "ps2_serial_index.json",
-        )
-        await conditionally_set_cache(
-            async_cache,
-            PSP_SERIAL_INDEX_KEY,
-            METADATA_FIXTURES_DIR / "psp_serial_index.json",
-        )
-        await conditionally_set_cache(
-            async_cache, KNOWN_BIOS_KEY, FIRMWARE_FIXTURES_DIR / "known_bios_files.json"
-        )
+        try:
+            fixture_store()
+        except Exception:
+            log.exception("Failed to build the fixture store")
 
         log.info("Startup tasks completed")
 

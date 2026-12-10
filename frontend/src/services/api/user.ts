@@ -3,6 +3,7 @@ import type {
   Body_create_user_from_invite_api_users_register_post as RegisterUserInput,
   Body_refresh_retro_achievements_api_users__id__ra_refresh_post as RefreshRetroAchievementsInput,
   InviteLinkSchema,
+  RALoginPayload,
   UserSchema,
 } from "@/__generated__";
 import api from "@/services/api";
@@ -67,6 +68,7 @@ async function updateUser({
 }: Partial<UserSchema> & {
   avatar?: File;
   password?: string;
+  current_password?: string | undefined;
 }) {
   return api.put<UserSchema>(
     `/users/${id}`,
@@ -74,6 +76,7 @@ async function updateUser({
       avatar: avatar || null,
       username: attrs.username,
       password: attrs.password,
+      current_password: attrs.current_password,
       email: attrs.email,
       enabled: attrs.enabled,
       role: attrs.role,
@@ -105,6 +108,23 @@ async function refreshRetroAchievements({
   return api.post<void>(`/users/${id}/ra/refresh`, payload);
 }
 
+async function linkRetroAchievements({
+  id,
+  username,
+  password,
+}: {
+  id: number;
+  username: string;
+  password: string;
+}) {
+  const payload: RALoginPayload = { username, password };
+  return api.post<UserSchema>(`/users/${id}/ra/login`, payload);
+}
+
+async function unlinkRetroAchievements({ id }: { id: number }) {
+  return api.delete<UserSchema>(`/users/${id}/ra/login`);
+}
+
 export default {
   createUser,
   createInviteLink,
@@ -115,4 +135,6 @@ export default {
   updateUser,
   deleteUser,
   refreshRetroAchievements,
+  linkRetroAchievements,
+  unlinkRetroAchievements,
 };

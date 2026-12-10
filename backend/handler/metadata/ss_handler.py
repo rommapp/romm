@@ -35,14 +35,16 @@ from handler.filesystem.base_handler import (
     TRANSLATION_TAG,
     normalize_provider_languages,
     normalize_provider_regions,
-    region_name_to_provider_shortcode,
+    preferred_region_codes,
 )
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import LookupHashes, Rom, RomFile
-from utils.database import safe_int
+from utils import safe_int
 from utils.datetime import parse_utc_timestamp
+from utils.html_text import html_to_text
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import (
     BaseRom,
@@ -66,11 +68,16 @@ class _ScanState:
     # them rather than leaving the gap to be noticed as missing box art later.
     rate_limited_rom_names: set[str] = field(default_factory=set)
 
+    # ROMs a breaker answered for (daily quota spent or credentials refused),
+    # so ScreenScraper was never asked and a later scan can still match them.
+    exhausted_rom_paths: set[str] = field(default_factory=set)
+
     # The quota line last logged, so an unchanged one is not repeated.
     last_quota_logged: str | None = None
 
     def reset(self) -> None:
         self.rate_limited_rom_names.clear()
+        self.exhausted_rom_paths.clear()
         self.last_quota_logged = None
 
 
@@ -93,6 +100,15 @@ def get_rate_limited_rom_names() -> list[str]:
 
 def reset_rate_limited_roms() -> None:
     _scan_state.rate_limited_rom_names.clear()
+
+
+def note_exhausted_rom(rom_path: str) -> None:
+    # Not logged per ROM: once the breaker trips, every remaining ROM lands here.
+    _scan_state.exhausted_rom_paths.add(rom_path)
+
+
+def get_exhausted_rom_paths() -> list[str]:
+    return sorted(_scan_state.exhausted_rom_paths)
 
 
 async def begin_scan() -> None:
@@ -131,19 +147,27 @@ def log_quota() -> None:
 
 
 def log_scan_summary() -> None:
-    """Close out a scan with the quota left and the ROMs rate limiting cost us."""
+    """Close out a scan with the quota left and the ROMs ScreenScraper skipped."""
     log_quota()
 
     skipped_roms = get_rate_limited_rom_names()
-    if not skipped_roms:
-        return
+    if skipped_roms:
+        log.warning(
+            f"{hl('Skipped')} ScreenScraper metadata for {hl(str(len(skipped_roms)))} "
+            f"roms after repeated rate limiting:"
+        )
+        for fs_name in skipped_roms:
+            log.warning(f" - {fs_name}")
 
-    log.warning(
-        f"{hl('Skipped')} ScreenScraper metadata for {hl(str(len(skipped_roms)))} "
-        f"roms after repeated rate limiting:"
-    )
-    for fs_name in skipped_roms:
-        log.warning(f" - {fs_name}")
+    exhausted_roms = get_exhausted_rom_paths()
+    if exhausted_roms:
+        log.warning(
+            f"{hl('Skipped')} ScreenScraper for {hl(str(len(exhausted_roms)))} roms "
+            f"it was never asked about, because the daily quota ran out or the "
+            f"credentials were refused. A later scan can still match them:"
+        )
+        for rom_path in exhausted_roms:
+            log.warning(f" - {rom_path}")
 
 
 def add_ss_auth_to_url(url: str | None) -> str:
@@ -168,38 +192,15 @@ def add_ss_auth_to_url(url: str | None) -> str:
 
 
 def get_preferred_regions(rom: Rom | None = None) -> list[str]:
-    """Get preferred regions, prepending the rom's own region tags when available.
+    """Get ScreenScraper regions in preference order, ending with its catch-all regions.
 
-    When a rom is tagged with multiple regions (e.g. "(Japan, USA)"), the rom's
-    own tags are reordered according to the user's SCAN_REGION_PRIORITY so the
-    user's preference wins among the regions the file is actually tagged as.
-    Filename-tagged regions not present in the priority list keep their relative
-    order and follow the prioritized ones.
-
-    With SCAN_REGION_MODE set to "prefer_config" the configured priority is
-    authoritative instead: config regions come first and the rom's own tags
-    become the fallback. Everything region-selected reads this ordering, so a
-    game picked up in French comes back with its French artwork, title and
-    release date rather than a mix.
+    Everything region-selected reads this ordering, so a game picked up in French
+    comes back with its French artwork, title and release date rather than a mix.
     """
-    config = cm.get_config()
-    priority = config.SCAN_REGION_PRIORITY
-
-    rom_codes: list[str] = []
-    if rom is not None and isinstance(rom.regions, list):
-        for region_name in rom.regions:
-            code = region_name_to_provider_shortcode(region_name)
-            if code:
-                rom_codes.append(code)
-        rom_codes.sort(
-            key=lambda code: priority.index(code) if code in priority else len(priority)
-        )
-
-    if config.SCAN_REGION_MODE == "prefer_config":
-        ordered = priority + rom_codes
-    else:
-        ordered = rom_codes + priority
-
+    rom_regions = (
+        rom.regions if rom is not None and isinstance(rom.regions, list) else []
+    )
+    ordered = preferred_region_codes(rom_regions)
     return list(dict.fromkeys(ordered + ["us", "wor", "ss", "eu", "jp", "cus"])) + [
         "unk"
     ]
@@ -231,10 +232,6 @@ PS2_SS_ID: Final = 58
 PSP_SS_ID: Final = 61
 SWITCH_SS_ID: Final = 225
 ARCADE_SS_ID: Final = 75
-CPS1_SS_ID: Final = 6
-CPS2_SS_ID: Final = 7
-CPS3_SS_ID: Final = 8
-ARCADES_SS_IDS: Final = [ARCADE_SS_ID, CPS1_SS_ID, CPS2_SS_ID, CPS3_SS_ID]
 
 # Regex to detect ScreenScraper ID tags in filenames like (ssfr-12345)
 SS_TAG_REGEX = provider_tag_regex("ssfr")
@@ -675,10 +672,10 @@ def extract_metadata_from_ss_rom(rom: Rom, game: SSGame) -> SSMetadata:
         return []
 
     def _get_player_count(game: SSGame) -> str:
-        player_count = game.get("joueurs", {}).get("text")
-        if not player_count or str(player_count).lower() in ("null", "none"):
+        player_count = str(game.get("joueurs", {}).get("text") or "").strip()
+        if not player_count or player_count.lower() in ("null", "none"):
             return "1"
-        return str(player_count)
+        return player_count
 
     def _get_age_ratings(game: SSGame) -> list[SSAgeRating]:
         return [
@@ -875,7 +872,7 @@ def build_ss_game(rom: Rom, game: SSGame) -> SSRom:
     game_rom: SSRom = {
         "ss_id": ss_id,
         "name": html.unescape(res_name.replace(" : ", ": ")),  # Normalize colons
-        "summary": html.unescape(res_summary),
+        "summary": html_to_text(res_summary),
         "url_cover": str(url_cover) if url_cover else "",
         "url_manual": str(url_manual) if url_manual else "",
         "url_screenshots": url_screenshots,
@@ -1283,22 +1280,37 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
     UPS.APPLEIII: {"id": 86, "name": "Apple III"},
     UPS.APPLEII: {"id": 86, "name": "Apple II"},
     UPS.APPLE_IIGS: {"id": 51, "name": "Apple IIGS"},
-    UPS.ARCADE: {
-        "id": ARCADE_SS_ID,
-        "name": "Arcade",
-        "alternative_names": [
-            "Mame",
-            "FBA",
-            "MESS",
-            "MAME4ALL",
-            "AdvanceMAME",
-            "AdvMAME",
-            "MAME-LibRetro",
-            "MAME-MAME4ALL",
-            "MAME-ADVMAME",
-            "FBA-LibRetro",
-        ],
+    UPS.ARCADE: {"id": ARCADE_SS_ID, "name": "Arcade"},
+    UPS.MAME: {"id": ARCADE_SS_ID, "name": "MAME"},
+    UPS.MAME_ADVMAME: {"id": ARCADE_SS_ID, "name": "AdvanceMAME"},
+    UPS.FBNEO: {"id": ARCADE_SS_ID, "name": "FinalBurn Neo"},
+    UPS.FBA: {"id": ARCADE_SS_ID, "name": "FinalBurn Alpha"},
+    UPS.ATOMISWAVE: {
+        "id": 53,
+        "name": "Atomiswave",
+        "alternative_names": ["Sammy Atomiswave"],
     },
+    UPS.CHIHIRO: {"id": ARCADE_SS_ID, "name": "Sega Chihiro"},
+    UPS.DAPHNE: {"id": 49, "name": "Daphne"},
+    UPS.DICE: {"id": ARCADE_SS_ID, "name": "DICE"},
+    UPS.GAELCO: {"id": 194, "name": "Gaelco"},
+    UPS.LINDBERGH: {"id": ARCADE_SS_ID, "name": "Sega Lindbergh"},
+    UPS.NAMCO2X6: {"id": ARCADE_SS_ID, "name": "Namco System 246/256"},
+    UPS.NAMCO3XX: {"id": ARCADE_SS_ID, "name": "Namco System 357/369"},
+    UPS.NAOMI: {"id": 56, "name": "Sega Naomi", "alternative_names": ["Naomi"]},
+    UPS.NAOMI2: {"id": 230, "name": "Sega Naomi 2", "alternative_names": ["Naomi 2"]},
+    UPS.NAOMIGD: {
+        "id": 227,
+        "name": "Sega Naomi GD-ROM",
+        "alternative_names": ["Sega Naomi-GD", "Naomi GD"],
+    },
+    UPS.SINGE: {
+        "id": 170,
+        "name": "Singe",
+        "alternative_names": ["American Laser Games"],
+    },
+    UPS.TEKNOPARROT: {"id": ARCADE_SS_ID, "name": "TeknoParrot"},
+    UPS.TRIFORCE: {"id": ARCADE_SS_ID, "name": "Triforce"},
     UPS.ARCADIA_2001: {
         "id": 94,
         "name": "Arcadia 2001",
@@ -1471,26 +1483,6 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
     UPS.C_PLUS_4: {"id": 99, "name": "Plus/4"},
     UPS.C16: {"id": 99, "name": "Plus/4"},
     UPS.C64: {"id": 66, "name": "Commodore 64"},
-    UPS.CPS1: {
-        "id": CPS1_SS_ID,
-        "name": "Capcom Play System",
-        "alternative_names": [
-            "Capcom Play System 1",
-            "Capcom Play System I",
-            "CPS 1",
-            "CPS I",
-        ],
-    },
-    UPS.CPS2: {
-        "id": CPS2_SS_ID,
-        "name": "Capcom Play System 2",
-        "alternative_names": ["Capcom Play System II", "CPS 2", "CPS II"],
-    },
-    UPS.CPS3: {
-        "id": CPS3_SS_ID,
-        "name": "Capcom Play System 3",
-        "alternative_names": ["Capcom Play System III", "CPS 3", "CPS III"],
-    },
     UPS.CPET: {"id": 240, "name": "PET"},
     UPS.CREATIVISION: {"id": 241, "name": "CreatiVision"},
     UPS.DOOM: {"id": 290, "name": "Doom", "alternative_names": ["PrBoom"]},
@@ -1990,11 +1982,6 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
         "name": "Nintendo Switch 2",
         "alternative_names": ["Switch 2"],
     },
-    UPS.SYSTEM_32: {
-        "id": 156,
-        "name": "Namco System 22",
-        "alternative_names": ["System 22"],
-    },
     UPS.TI_994A: {"id": 205, "name": "TI-99/4A"},
     UPS.TI_99: {"id": 205, "name": "TI-99"},
     UPS.TIC_80: {"id": 222, "name": "TIC-80"},
@@ -2109,14 +2096,12 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
     },
 }
 
+fill_duplicate_slugs(SCREENSAVER_PLATFORM_LIST)
+
 SS_INDEXED_FORMAT_PLATFORMS: Final = IndexedFormatPlatforms(
     ps1=PS1_SS_ID,
     ps2=PS2_SS_ID,
     psp=PSP_SS_ID,
     switch=SWITCH_SS_ID,
-    arcade=ARCADES_SS_IDS,
     scummvm=SCREENSAVER_PLATFORM_LIST[UPS.SCUMMVM]["id"],
 )
-
-# Reverse lookup
-SS_ID_TO_SLUG = {v["id"]: k for k, v in SCREENSAVER_PLATFORM_LIST.items()}

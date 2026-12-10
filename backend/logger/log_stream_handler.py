@@ -1,7 +1,12 @@
 import logging
 from typing import Final
 
-from logger.formatter import redact_sensitive, resolve_module_name, strip_ansi
+from logger.formatter import (
+    STDOUT_ONLY_ATTR,
+    redact_sensitive,
+    resolve_module_name,
+    strip_ansi,
+)
 
 # Redis keys shared between the logging handler (producer, runs in every
 # process), the forwarder (relays pub/sub to Socket.IO) and the REST backfill
@@ -30,6 +35,8 @@ class LogStreamHandler(logging.Handler):
     """
 
     def emit(self, record: logging.LogRecord) -> None:
+        if getattr(record, STDOUT_ONLY_ATTR, False):
+            return
         try:
             from handler.redis_handler import redis_client
             from utils import json_module

@@ -76,6 +76,7 @@ def test_config_loader():
     assert loader.config.PLATFORMS_VERSIONS == {"naomi": "arcade"}
     assert loader.config.SKIP_HASH_CALCULATION
     assert loader.config.EJS_DEBUG
+    assert not loader.config.EJS_CACHE_ENABLED
     assert loader.config.EJS_DISABLE_AUTO_UNLOAD
     assert loader.config.EJS_DISABLE_BATCH_BOOTUP
     assert not loader.config.EJS_ENABLE_AUTO_SAVE_SYNC
@@ -146,7 +147,7 @@ def test_scan_priority_sources_match_metadata_source_enum():
     """VALID_SCAN_PRIORITY_SOURCES duplicates MetadataSource to avoid a circular
     import; guard against the two drifting apart."""
     from config.config_manager import VALID_SCAN_PRIORITY_SOURCES
-    from handler.scan_handler import MetadataSource
+    from handler.scan.sources import MetadataSource
 
     assert VALID_SCAN_PRIORITY_SOURCES == {source.value for source in MetadataSource}
 
@@ -759,6 +760,63 @@ def _write_emulatorjs_config(tmp_path: Path, emulatorjs_block: str) -> ConfigMan
     return ConfigManager(str(config_file))
 
 
+def test_emulatorjs_cache_defaults_to_enabled(tmp_path):
+    loader = _write_emulatorjs_config(tmp_path, "  debug: false\n")
+    assert loader.config.EJS_CACHE_ENABLED
+
+
+@pytest.mark.parametrize("value", ['"false"', "null"])
+def test_emulatorjs_cache_rejects_non_boolean(tmp_path, value):
+    with pytest.raises(SystemExit) as excinfo:
+        _write_emulatorjs_config(tmp_path, f"  cache:\n    enabled: {value}\n")
+    assert excinfo.value.code == 3
+
+
+def test_emulatorjs_legacy_cache_limit_is_read_with_a_warning(caplog, tmp_path):
+    with capture_romm_logs(caplog):
+        loader = _write_emulatorjs_config(tmp_path, "  cache_limit: 2048\n")
+
+    assert loader.config.EJS_CACHE_LIMIT == 2048
+    assert "emulatorjs.cache_limit is deprecated" in caplog.text
+
+
+def test_emulatorjs_cache_limit_wins_over_legacy_key(caplog, tmp_path):
+    with capture_romm_logs(caplog):
+        loader = _write_emulatorjs_config(
+            tmp_path, "  cache_limit: 2048\n  cache:\n    limit: 4096\n"
+        )
+
+    assert loader.config.EJS_CACHE_LIMIT == 4096
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "emulatorjs:\n  cache: false\n",
+        "emulatorjs:\n  netplay: true\n",
+        "emulatorjs: []\n",
+        "scan:\n  priority: igdb\n",
+        "just a string\n",
+    ],
+)
+def test_non_mapping_parent_block_exits(tmp_path, contents):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(contents)
+
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+
+    assert excinfo.value.code == 3
+
+
+def test_empty_parent_block_uses_defaults(tmp_path):
+    loader = _write_emulatorjs_config(tmp_path, "  cache:\n  netplay:\n")
+
+    assert loader.config.EJS_CACHE_ENABLED
+    assert loader.config.EJS_CACHE_LIMIT is None
+    assert not loader.config.EJS_NETPLAY_ENABLED
+
+
 def test_null_default_cores_block_means_empty(tmp_path):
     loader = _write_emulatorjs_config(tmp_path, "  default_cores:\n")
 
@@ -1061,6 +1119,48 @@ def test_a_platform_named_like_a_layout_key_uses_the_default(tmp_path):
 
     config = loader.get_config()
     assert config.platform_structure("firmware") == (config.default_structure,)
+
+
+def test_sorting_articles_default_to_english(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("{}\n")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == ["the", "a", "an"]
+
+
+def test_sorting_articles_are_normalized(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("sorting:\n  articles: [' Der ', 'DIE', '', das]\n")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == [
+        "der",
+        "die",
+        "das",
+    ]
+
+
+@pytest.mark.parametrize("value", ["the", "[1, 2]"])
+def test_sorting_articles_must_be_a_list_of_words(tmp_path, value):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(f"sorting:\n  articles: {value}\n")
+
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+
+    assert excinfo.value.code == 3
+
+
+def test_sorting_articles_survive_saving_another_setting(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("sorting:\n  articles: [der, die, das]\n")
+
+    ConfigManager(str(config_file)).add_platform_binding("gc", "ngc")
+
+    assert ConfigManager(str(config_file)).config.SORT_ARTICLES == [
+        "der",
+        "die",
+        "das",
+    ]
 
 
 def test_ejs_settings_shader_must_be_a_string(tmp_path, critical):

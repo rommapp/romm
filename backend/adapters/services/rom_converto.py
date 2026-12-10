@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import re
+import resource
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -10,11 +11,11 @@ from itertools import batched
 from pathlib import Path
 from typing import Any, Final
 
-from config import ROM_CONVERTO_ENABLED, ROM_CONVERTO_TIMEOUT
+from config import LIBRARY_BASE_PATH, ROM_CONVERTO_ENABLED, ROM_CONVERTO_TIMEOUT
 from logger.formatter import LIGHTMAGENTA
 from logger.formatter import highlight as hl
 from logger.logger import log
-from models.rom import TITLE_ID_MAX_LENGTH
+from models.limits import TITLE_ID_MAX_LENGTH
 from utils.filesystem import SERVED_FILE_MODE
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
@@ -72,8 +73,11 @@ class RomConvertoUnsafeSourceError(RomConvertoError):
     """A cue sheet references a track outside its own folder."""
 
 
-# `xbox convert` keeps only a dump's game partition, so a library never stores its output.
-_LOSSY_ARGV: Final[frozenset[tuple[str, ...]]] = frozenset({("xbox", "convert")})
+# A library never stores these outputs: `xbox convert` keeps only a dump's game
+# partition, and `psx to-pbp` leaves out subchannel data and has no way back.
+_LOSSY_ARGV: Final[frozenset[tuple[str, ...]]] = frozenset(
+    {("xbox", "convert"), ("psx", "to-pbp")}
+)
 
 
 @dataclass(frozen=True)
@@ -126,9 +130,11 @@ _CD_PLATFORMS = {UPS.PSX, UPS.SATURN, UPS.SEGACD, UPS.DC}
 # operations (Wii U packs, Switch merge/split, `extract`, Xbox 360 GoD) are left out.
 OPERATIONS: Final[tuple[Operation, ...]] = (
     # 3DS
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cia", ".zcia"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cci .3ds", ".zcci"),
-    _op("z3ds", {UPS.N3DS}, "ctr compress", ".cxi", ".zcxi"),
+    # The CLI refuses an encrypted ROM, so --decrypt uses the keys in the 3DS bios folder.
+    # Library conversion therefore replaces an encrypted dump with a decrypted one.
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cia", ".zcia"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cci .3ds", ".zcci"),
+    _op("z3ds", {UPS.N3DS}, "ctr compress --decrypt", ".cxi", ".zcxi"),
     _op("cia", {UPS.N3DS}, "ctr decompress", ".zcia", ".cia"),
     _op("cia", {UPS.N3DS}, "ctr convert", ".3ds .cci", ".cia"),
     _op("cci", {UPS.N3DS}, "ctr decompress", ".zcci", ".cci"),
@@ -145,6 +151,8 @@ OPERATIONS: Final[tuple[Operation, ...]] = (
     _op("zso", _DVD_PLATFORMS, "chd to-cso --format zso", ".chd", ".zso"),
     _op("chd", _DVD_PLATFORMS | _CD_PLATFORMS, "chd compress", ".cue .iso", ".chd"),
     _op("chd", _DVD_PLATFORMS, "cso to-chd", ".cso .zso .dax", ".chd"),
+    # The EBOOT the PSP's PS1 emulator runs.
+    _op("pbp", {UPS.PSX}, "psx to-pbp", ".chd .cue", ".pbp"),
     # GameCube / Wii
     _op("rvz", {UPS.NGC}, "dol compress", ".iso .gcm", ".rvz"),
     _op("rvz", {UPS.NGC}, "dol migrate", ".gcz .nkit.iso .nkit.gcz", ".rvz"),
@@ -298,7 +306,7 @@ def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue that reaches outside its folder."""
     if src.name.lower().endswith(CUE_EXT):
         cue_tracks(src)
-    # Absolute, since the CLI runs from its own dir.
+    # The paths are absolute because the CLI runs from a different folder.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 
 
@@ -320,15 +328,42 @@ def _listable(path: Path) -> bool:
     return True
 
 
-def _make_sandbox() -> tuple[Path, Path]:
-    """A new empty dir to run the CLI from, and the empty config file inside it."""
+def _finds_dotenv(cwd: Path) -> bool:
+    """Whether the CLI, run from `cwd`, would load a `.env` from it or a library folder above it."""
+    # The CLI loads the first `.env` in its cwd or a parent folder, and uploads can be named `.env`.
+    library = Path(LIBRARY_BASE_PATH)
+    for folder in (cwd, *cwd.parents):
+        if (folder / ".env").exists():
+            return True
+        if folder == library or library not in folder.parents:
+            return False
+    return False
+
+
+def _make_sandbox(firmware_dir: Path | None) -> tuple[Path, Path, Path]:
+    """Make a temp dir with an empty config file; return both and the CLI's cwd.
+
+    The cwd is `firmware_dir` when it can be entered and the CLI wouldn't load a
+    `.env` there, otherwise the temp dir.
+    """
     sandbox = Path(tempfile.mkdtemp(prefix="rom-converto-"))
     config = sandbox / "config.toml"
     config.touch()
-    return sandbox, config
+    if (
+        firmware_dir is not None
+        and firmware_dir.is_dir()
+        and os.access(firmware_dir, os.X_OK)
+    ):
+        if not _finds_dotenv(firmware_dir):
+            return sandbox, config, firmware_dir
+        log.warning(
+            f"Running {_BINARY} from a temp folder instead of {firmware_dir}, "
+            "because it would load a .env file from that folder or a folder above it"
+        )
+    return sandbox, config, sandbox
 
 
-def _discard_sandbox(creating: "asyncio.Future[tuple[Path, Path]]") -> None:
+def _discard_sandbox(creating: "asyncio.Future[tuple[Path, Path, Path]]") -> None:
     if not creating.cancelled() and creating.exception() is None:
         shutil.rmtree(creating.result()[0], ignore_errors=True)
 
@@ -337,21 +372,28 @@ def _tail(text: str) -> str:
     return text.strip()[-_STDERR_TAIL_BYTES:]
 
 
-async def _run(argv: list[str], timeout_seconds: float) -> tuple[int, str, str]:
+async def _run(
+    argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+) -> tuple[int, str, str]:
     """Run a rom-converto subcommand and return (returncode, stdout, stderr)."""
     binary = await asyncio.to_thread(shutil.which, _BINARY)
     if binary is None:
         raise RomConvertoBinaryNotFoundError(f"{_BINARY} binary not found on PATH")
-    # The CLI reads `.env`, `rom-converto.toml` and its hash cache from the cwd and
-    # home, so it runs from an empty dir with an empty config and no cache.
-    creating = asyncio.ensure_future(asyncio.to_thread(_make_sandbox))
+    # rom-converto looks for key files in its cwd, so it runs from the platform's firmware
+    # folder. The empty config and --no-cache stop it reading a toml or writing a hash cache.
+    creating = asyncio.ensure_future(asyncio.to_thread(_make_sandbox, firmware_dir))
     try:
-        sandbox, config = await asyncio.shield(creating)
+        sandbox, config, cwd = await asyncio.shield(creating)
     except asyncio.CancelledError:
         # The thread still finishes making the dir, so remove it once it has.
         creating.add_done_callback(_discard_sandbox)
         raise
     try:
+        # Turns core dumps off for this whole process, and the CLI inherits that, so a
+        # crash can't write a core file (holding RomM's env) into the bios folder.
+        resource.setrlimit(
+            resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1])
+        )
         # The CLI otherwise asks api.github.com for a newer release on every run.
         proc = await asyncio.create_subprocess_exec(
             binary,
@@ -360,7 +402,7 @@ async def _run(argv: list[str], timeout_seconds: float) -> tuple[int, str, str]:
             "--config",
             str(config),
             *argv,
-            cwd=sandbox,
+            cwd=cwd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -536,15 +578,24 @@ class RomConvertoService:
             return True
         return path.suffix.lower() in self._info_extensions
 
-    async def read_infos(self, paths: list[Path]) -> dict[Path, RomConvertoInfo]:
-        """Inspect files in `info` runs of up to `INFO_RUN_MAX_FILES`, keyed by the paths it recognized; never raises."""
+    async def read_infos(
+        self, paths: list[Path], firmware_dir: Path | None = None
+    ) -> dict[Path, RomConvertoInfo | None]:
+        """Inspect files in `info` runs of up to `INFO_RUN_MAX_FILES`; never raises.
+
+        Returns:
+            Every path a run inspected, mapped to None when it wasn't recognized.
+            A path in a failed run is left out.
+        """
         listed = await asyncio.to_thread(lambda: [p for p in paths if _listable(p)])
-        infos: dict[Path, RomConvertoInfo] = {}
+        infos: dict[Path, RomConvertoInfo | None] = {}
         for chunk in batched(listed, INFO_RUN_MAX_FILES, strict=False):
-            infos.update(await self._read_run(list(chunk)))
+            infos.update(await self._read_run(list(chunk), firmware_dir))
         return infos
 
-    async def _read_run(self, listed: list[Path]) -> dict[Path, RomConvertoInfo]:
+    async def _read_run(
+        self, listed: list[Path], firmware_dir: Path | None
+    ) -> dict[Path, RomConvertoInfo | None]:
         log.debug(
             f"Executing {hl('rom-converto', color=LIGHTMAGENTA)} info on {len(listed)} file(s)"
         )
@@ -556,7 +607,9 @@ class RomConvertoService:
                 paths_file = fh.name
                 fh.write("".join(f"{p}\n" for p in listed))
             code, stdout, stderr = await _run(
-                ["info", "--json", "--paths-file", paths_file], ROM_CONVERTO_TIMEOUT
+                ["info", "--json", "--paths-file", paths_file],
+                ROM_CONVERTO_TIMEOUT,
+                firmware_dir=firmware_dir,
             )
         except (RomConvertoError, OSError) as exc:
             log.warning(f"rom-converto info failed: {exc}")
@@ -576,7 +629,7 @@ class RomConvertoService:
         if not isinstance(records, list):
             return {}
 
-        infos: dict[Path, RomConvertoInfo] = {}
+        infos: dict[Path, RomConvertoInfo | None] = {}
         for record in records:
             if not isinstance(record, dict):
                 continue
@@ -584,13 +637,22 @@ class RomConvertoService:
             if record.get("ok") and isinstance(payload, dict):
                 infos[Path(str(record.get("path")))] = _parse_info(payload)
             else:
+                # Only an explicit miss is a read; a malformed record is retried.
+                if record.get("ok") is False:
+                    infos[Path(str(record.get("path")))] = None
                 log.debug(
                     f"rom-converto did not recognize {record.get('path')}: "
                     f"{record.get('error')}"
                 )
         return infos
 
-    async def convert(self, operation: Operation, src: Path, out: Path) -> None:
+    async def convert(
+        self,
+        operation: Operation,
+        src: Path,
+        out: Path,
+        firmware_dir: Path | None = None,
+    ) -> None:
         """Run `operation` on `src`, writing `out`, which must be alone in its directory.
 
         Raises:
@@ -598,7 +660,9 @@ class RomConvertoService:
             RomConvertoOperationError: The command failed or wrote more than `out`.
         """
         argv = await asyncio.to_thread(_convert_argv, operation, src, out)
-        code, stdout, stderr = await _run(argv, ROM_CONVERTO_TIMEOUT)
+        code, stdout, stderr = await _run(
+            argv, ROM_CONVERTO_TIMEOUT, firmware_dir=firmware_dir
+        )
         if code != 0:
             diagnostic = _tail(stderr) or _tail(stdout)
             raise RomConvertoOperationError(
