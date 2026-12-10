@@ -8149,6 +8149,141 @@ def test_pull_state_pairs_with_an_archive_the_exit_already_filed(
     assert StateSchema.model_validate(state).save_id == archive.id
 
 
+def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
+    rom: Rom, admin_user: User
+):
+    """A manual save right before exit is what the player resumes, so it takes the pair."""
+    manual = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
+    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
+    asyncio.run(exit_pairing.save_filed("exit-repeat", archive.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with (
+        patch(
+            "handler.streaming.states.fetch_state_file",
+            return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
+        ),
+        patch("handler.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "handler.streaming.states._is_duplicate_of_latest",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                3,
+                exit_session="exit-repeat",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "pcsx2")
+    assert state.id == manual.id and state.save_id == archive.id
+
+
+def test_pull_saves_that_failed_to_fetch_leaves_the_state_unpaired(
+    rom: Rom, admin_user: User
+):
+    """A broker error is not a confirmed no-change, so the restored archive isn't paired."""
+    base = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "base")
+    state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
+    asyncio.run(exit_pairing.state_filed("exit-failed", state.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with patch(
+        "handler.streaming.saves.fetch_save_archive",
+        side_effect=saves.SaveFetchError("save-file GET"),
+    ):
+        pulled = asyncio.run(
+            saves.pull_saves_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                "exit-failed",
+                settled=True,
+                base_save_id=base.id,
+                base_save_hash="base",
+            )
+        )
+    assert pulled is False
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id is None
+
+
+def test_fetch_save_archive_reads_a_404_as_no_change(rom: Rom):
+    container = _resolved({**_container_for(rom), "label": "PCSX2"})
+    with patch("handler.streaming.broker.get_binary", side_effect=_http_error(404)):
+        assert saves.fetch_save_archive(container) is None
+
+
+@pytest.mark.parametrize("failure", ["http-500", "timeout"])
+def test_fetch_save_archive_raises_when_the_broker_fails(rom: Rom, failure: str):
+    container = _resolved({**_container_for(rom), "label": "PCSX2"})
+    error = _http_error(500) if failure == "http-500" else TimeoutError("timed out")
+    with (
+        patch("handler.streaming.broker.get_binary", side_effect=error),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container)
+
+
+def test_fetch_save_archive_on_a_webstation_tells_no_export_from_a_failure(rom: Rom):
+    container = _resolved(_webstation_for(rom))
+    with patch("handler.streaming.webstation.exports", return_value=[]):
+        assert saves.fetch_save_archive(container, "exit") is None
+    with (
+        patch("handler.streaming.webstation.exports", return_value=None),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container, "exit")
+    with (
+        patch(
+            "handler.streaming.webstation.exports",
+            return_value=[{"name": "exit-saves.zip"}],
+        ),
+        patch("handler.streaming.webstation.collect_export", return_value=None),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container, "exit")
+
+
+def test_new_state_bytes_drop_its_exit_pairing(rom: Rom, admin_user: User):
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    state = _add_state(
+        rom,
+        admin_user,
+        "Game.state",
+        "retroarch",
+        save_id=archive.id,
+        content_hash="s1",
+    )
+
+    db_state_handler.update_state(state.id, {"content_hash": "s1"}, touch=False)
+    kept = db_state_handler.get_state_by_id(state.id)
+    assert kept is not None and kept.save_id == archive.id
+
+    db_state_handler.update_state(state.id, {"content_hash": "s2"})
+    replaced = db_state_handler.get_state_by_id(state.id)
+    assert replaced is not None and replaced.save_id is None
+
+
+def test_new_archive_bytes_drop_the_exit_pairing_of_its_states(
+    rom: Rom, admin_user: User
+):
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=archive.id)
+    before = db_state_handler.get_state_by_id(state.id)
+    assert before is not None
+
+    db_save_handler.update_save(archive.id, {"content_hash": "a"}, touch=False)
+    kept = db_state_handler.get_state_by_id(state.id)
+    assert kept is not None and kept.save_id == archive.id
+
+    db_save_handler.update_save(archive.id, {"content_hash": "b"})
+    unpaired = db_state_handler.get_state_by_id(state.id)
+    assert unpaired is not None and unpaired.save_id is None
+    assert unpaired.updated_at == before.updated_at
+
+
 def test_hydrate_saves_uploads_nothing_when_the_pick_left_the_disk(
     rom: Rom, admin_user: User
 ):

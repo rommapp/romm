@@ -1,8 +1,4 @@
-"""Link the state and the saves archive one streaming exit files.
-
-The exit files them from two separate pulls that finish in either order, so
-each pull leaves its id under the broker session and the second one links them.
-"""
+"""Link a streaming exit's state and saves archive, whichever of their two pulls files last."""
 
 import asyncio
 from typing import Literal

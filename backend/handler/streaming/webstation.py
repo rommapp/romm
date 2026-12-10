@@ -522,8 +522,8 @@ def upload_archive(
     return str(body["path"])
 
 
-def exports(container: ResolvedContainer) -> list[dict[str, Any]]:
-    """Save archives waiting on the container, newest first."""
+def exports(container: ResolvedContainer) -> list[dict[str, Any]] | None:
+    """Save archives waiting on the container, newest first, or None when the broker failed."""
     body = broker.request_safe(
         container,
         container.protocol.session_route("/exports"),
@@ -531,6 +531,8 @@ def exports(container: ResolvedContainer) -> list[dict[str, Any]]:
         method="GET",
         timeout=ACK_TIMEOUT,
     )
+    if body is None:
+        return None
     exports = body.get("exports") if isinstance(body, dict) else None
     return exports if isinstance(exports, list) else []
 

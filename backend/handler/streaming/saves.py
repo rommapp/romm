@@ -13,6 +13,7 @@ import os
 import posixpath
 import secrets
 import time
+import urllib.error
 import zipfile
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
@@ -111,13 +112,20 @@ async def wait_for_save_pull(
     return True
 
 
+class SaveFetchError(Exception):
+    """The broker failed to say whether the session's saves changed."""
+
+
 def fetch_save_archive(
     container: ResolvedContainer, broker_session_id: str | None = None
 ) -> bytes | None:
-    """GET /save-file from the broker. Returns the zip bytes or None.
+    """GET the session's changed saves from the broker.
 
-    404 means nothing changed since the game launched (the normal "no new
-    saves" case); any other failure is logged and treated the same way.
+    Returns:
+        The zip bytes, or None when nothing changed since the game launched.
+
+    Raises:
+        SaveFetchError: the broker failed to answer.
     """
     if container.is_webstation:
         # Exit already built the delta archive and left it on the container,
@@ -126,21 +134,37 @@ def fetch_save_archive(
         # filed under this session's player.
         if not broker_session_id:
             return None
+        listed = webstation.exports(container)
+        if listed is None:
+            raise SaveFetchError("export list")
         prefix = f"{broker_session_id}-"
-        for export in webstation.exports(container):
+        for export in listed:
             name = str(export.get("name", ""))
             if name.startswith(prefix):
-                return webstation.collect_export(container, name)
+                content = webstation.collect_export(container, name)
+                if content is None:
+                    raise SaveFetchError("export download")
+                return content
         return None
 
-    result = broker.get_binary_safe(
-        container,
-        "/save-file",
-        "save-file GET",
-        max_bytes=broker.SAVE_FILE_MAX_BYTES,
-        timeout=broker.TRANSFER_TIMEOUT,
-    )
-    return result[1] if result else None
+    try:
+        _headers, content = broker.get_binary(
+            container,
+            "/save-file",
+            max_bytes=broker.SAVE_FILE_MAX_BYTES,
+            timeout=broker.TRANSFER_TIMEOUT,
+        )
+    except urllib.error.HTTPError as exc:
+        # The error is a response too, and this route is polled.
+        exc.close()
+        if exc.code == 404:
+            return None
+        log.warning("broker save-file GET failed, HTTP %d", exc.code)
+        raise SaveFetchError("save-file GET") from exc
+    except Exception as exc:
+        log.warning("broker save-file GET failed, %s", exc)
+        raise SaveFetchError("save-file GET") from exc
+    return content
 
 
 def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:
@@ -567,12 +591,18 @@ async def pull_saves_to_library(
         return False
     emulator = container.emulator
 
+    fetch_failed = False
     for attempt in range(1 if settled else broker.PULL_ATTEMPTS):
         if attempt > 0:
             await asyncio.sleep(broker.PULL_RETRY_DELAY)
-        content = await asyncio.to_thread(
-            fetch_save_archive, container, broker_session_id
-        )
+        try:
+            content = await asyncio.to_thread(
+                fetch_save_archive, container, broker_session_id
+            )
+        except SaveFetchError:
+            fetch_failed = True
+            continue
+        fetch_failed = False
         if content is None:
             continue
         try:
@@ -608,6 +638,9 @@ async def pull_saves_to_library(
             log.info("pulled saves unchanged, rom=%s", rom.name)
         return True
 
+    if fetch_failed:
+        log.warning("could not pull saves, rom_id=%d", rom_id)
+        return False
     log.info("no save changes to pull, rom_id=%d", rom_id)
     # Nothing changed since launch, so the archive the session restored still holds its saves.
     base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
@@ -703,8 +736,8 @@ def default_save(
 ) -> tuple[Save | None, bool]:
     """The save a launch with no pick restores, and whether it is foreign.
 
-    A resumed state brings back the archive its exit filed, so the in-game save
-    matches it; otherwise, and for older states, the newest one.
+    Returns:
+        A resumed state's paired archive, otherwise the newest, with its foreign flag.
 
     Raises:
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.

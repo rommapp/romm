@@ -612,7 +612,7 @@ async def store_state_asset(
     core: str | None = None,
     captured_at: datetime | None = None,
     library_name: str | None = None,
-) -> State | None:
+) -> State:
     """Store a pulled state file as a new entry in the ROM's state history.
 
     Each capture is kept rather than overwriting the slot it came from, so the
@@ -626,12 +626,12 @@ async def store_state_asset(
             filed under.
 
     Returns:
-        The stored state, or None when it repeated the last capture.
+        The stored state, or the last capture when this one repeated it.
     """
     history = user_states_for_emulator(user.id, rom.id, emulator)
     if await _is_duplicate_of_latest(history[0] if history else None, content):
         log.info("state identical to the last capture, skipping, rom=%s", rom.name)
-        return None
+        return history[0]
 
     stamped = stamped_state_filename(
         emulator, filename, captured_at or datetime.now(timezone.utc)
@@ -731,8 +731,7 @@ async def pull_state_to_library(
         except Exception:
             log.exception("failed to store pulled state %s", filename)
             return False
-        if stored is not None:
-            await exit_pairing.state_filed(exit_session, stored.id)
+        await exit_pairing.state_filed(exit_session, stored.id)
         log.info(
             "state synced to library, rom=%s slot=%d file=%s",
             rom.name,

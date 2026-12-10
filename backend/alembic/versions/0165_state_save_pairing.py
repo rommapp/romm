@@ -15,24 +15,36 @@ branch_labels = None
 depends_on = None
 
 
+def _foreign_keys() -> set[str | None]:
+    # No `if_not_exists` on foreign keys, so they are reflected.
+    inspector = sa.inspect(op.get_bind())
+    return {key["name"] for key in inspector.get_foreign_keys("states")}
+
+
 def upgrade() -> None:
+    foreign_keys = _foreign_keys()
+
     # MariaDB needs the index before the FK it backs.
     with op.batch_alter_table("states", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column("save_id", sa.Integer(), nullable=True), if_not_exists=True
         )
         batch_op.create_index("ix_states_save_id", ["save_id"], if_not_exists=True)
-        batch_op.create_foreign_key(
-            "fk_states_save_id",
-            "saves",
-            ["save_id"],
-            ["id"],
-            ondelete="SET NULL",
-        )
+        if "fk_states_save_id" not in foreign_keys:
+            batch_op.create_foreign_key(
+                "fk_states_save_id",
+                "saves",
+                ["save_id"],
+                ["id"],
+                ondelete="SET NULL",
+            )
 
 
 def downgrade() -> None:
+    foreign_keys = _foreign_keys()
+
     with op.batch_alter_table("states", schema=None) as batch_op:
-        batch_op.drop_constraint("fk_states_save_id", type_="foreignkey")
+        if "fk_states_save_id" in foreign_keys:
+            batch_op.drop_constraint("fk_states_save_id", type_="foreignkey")
         batch_op.drop_index("ix_states_save_id", if_exists=True)
         batch_op.drop_column("save_id", if_exists=True)
