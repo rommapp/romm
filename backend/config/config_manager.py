@@ -445,8 +445,8 @@ SUPPORTED_SHADER_EXTENSIONS: Final = frozenset(
     {".glslp", ".glsl", ".hook", ".slangp", ".slang", ".cgp", ".cg"}
 )
 # Limits to prevent memory exhaustion and payload bloat on GET /api/config.
-MAX_SHADER_FILE_SIZE: Final = 512 * 1024  # 512 KB
-MAX_TOTAL_SHADERS_SIZE: Final = 5 * 1024 * 1024  # 5 MB
+MAX_SHADER_FILE_SIZE: Final = 512 * 1024
+MAX_TOTAL_SHADERS_SIZE: Final = 5 * 1024 * 1024
 
 
 @dataclasses.dataclass
@@ -1078,6 +1078,31 @@ class ConfigManager:
                 if resolved_file.is_file():
                     yield traversal_path, resolved_file
 
+    def _resolve_ejs_shader(self, core: str, shader: str) -> str:
+        """Map a configured shader to its custom shader path or built-in key, else "disabled"."""
+        if shader in self.config.EJS_SHADERS:
+            return shader
+        builtin = BUILTIN_EJS_SHADERS_CANONICAL.get(
+            shader.lower().removesuffix(".glslp")
+        )
+        if builtin:
+            return builtin
+
+        matching_keys = [k for k in self.config.EJS_SHADERS if k.endswith(f"/{shader}")]
+        if len(matching_keys) == 1:
+            return matching_keys[0]
+        if matching_keys:
+            log.warning(
+                f"Ambiguous shader name '{shader}' for core '{core}'. "
+                f"Matches multiple files: {matching_keys}. Please specify the full path."
+            )
+        else:
+            log.warning(
+                f"Unknown shader '{shader}' configured for core '{core}'. "
+                "Make sure it is a valid built-in shader or placed in config/shaders/."
+            )
+        return "disabled"
+
     def _format_ejs_controls_for_yaml(
         self,
     ) -> dict[str, dict[int, dict[int, EjsControlsButton]]]:
@@ -1338,31 +1363,7 @@ class ConfigManager:
                         )
                         sys.exit(3)
 
-                    builtin_key = shader_value.lower().removesuffix(".glslp")
-                    if shader_value in self.config.EJS_SHADERS:
-                        pass
-                    elif builtin_key in BUILTIN_EJS_SHADERS_CANONICAL:
-                        options["shader"] = BUILTIN_EJS_SHADERS_CANONICAL[builtin_key]
-                    else:
-                        matching_keys = [
-                            k
-                            for k in self.config.EJS_SHADERS
-                            if k.endswith(f"/{shader_value}")
-                        ]
-                        if len(matching_keys) == 1:
-                            options["shader"] = matching_keys[0]
-                        elif len(matching_keys) > 1:
-                            log.warning(
-                                f"Ambiguous shader name '{shader_value}' for core '{core}'. "
-                                f"Matches multiple files: {matching_keys}. Please specify the full path."
-                            )
-                            options["shader"] = "disabled"
-                        else:
-                            log.warning(
-                                f"Unknown shader '{shader_value}' configured for core '{core}'. "
-                                "Make sure it is a valid built-in shader or placed in config/shaders/."
-                            )
-                            options["shader"] = "disabled"
+                    options["shader"] = self._resolve_ejs_shader(core, shader_value)
 
         if not isinstance(self.config.EJS_CONTROLS, dict):
             log.critical("Invalid config.yml: emulatorjs.controls must be a dictionary")
