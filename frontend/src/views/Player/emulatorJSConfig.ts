@@ -149,6 +149,8 @@ export interface EjsConfigInput {
     | "EJS_NETPLAY_ICE_SERVERS"
   >;
   coreOptions: (core: string) => Record<string, string | boolean>;
+  /** Whether the device has a touch screen, as EmulatorJS detects one. */
+  touchScreen: boolean;
   controls: EjsControls | null;
   /** RomM's locale code, like `en_US`. */
   locale: string;
@@ -156,6 +158,13 @@ export interface EjsConfigInput {
   backgroundColor: string;
   t: (key: string) => string;
 }
+
+// The DS cores default to relative mouse input, which a finger can't drive.
+const TOUCH_CORE_OPTIONS: Record<string, Record<string, string>> = {
+  melonds: { melonds_touch_mode: "Touch" },
+  desmume: { desmume_pointer_type: "touch" },
+  desmume2015: { desmume_pointer_type: "touch" },
+};
 
 /** The EmulatorJS globals for one launch, computed without touching `window`. */
 export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
@@ -217,6 +226,7 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
       // The save sync reads saves and states from browser storage.
       "save-state-location": "browser",
       rewindEnabled: "enabled",
+      ...(input.touchScreen ? TOUCH_CORE_OPTIONS[core] : {}),
       ...input.coreOptions(core),
     },
     ...(input.controls ? { EJS_defaultControls: input.controls } : {}),
