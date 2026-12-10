@@ -415,7 +415,7 @@ class RomFilterParams(BaseModel):
         ),
     ] = "any"
     release_types_logic: Annotated[
-        str,
+        FilterLogic,
         Field(
             description="Logic operator for release types filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),

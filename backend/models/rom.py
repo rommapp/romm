@@ -1620,7 +1620,11 @@ def rom_search_titles(rom: Rom) -> str:
     return compute_search_titles(rom.name, alternative_name_metadata(rom))
 
 
-DERIVED_SOURCE_COLUMNS = (*SEARCH_TITLE_COLUMNS, *MIN_AGE_SOURCE_COLUMNS)
+DERIVED_SOURCE_COLUMNS = (
+    *SEARCH_TITLE_COLUMNS,
+    *MIN_AGE_SOURCE_COLUMNS,
+    *RELEASE_TYPE_SOURCE_COLUMNS,
+)
 
 
 def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -1632,6 +1636,7 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "search_titles": compute_search_titles(values.get("name"), values),
         "min_age": compute_min_age(values),
+        "release_types": compute_release_types(values),
     }
 
 
@@ -1672,11 +1677,6 @@ def rom_release_types(rom: Rom) -> list[str]:
     return compute_release_types(
         {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
     )
-
-
-@event.listens_for(Rom, "before_insert")
-def _set_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
-    rom.release_types = rom_release_types(rom)
 
 
 @event.listens_for(Rom, "before_update")

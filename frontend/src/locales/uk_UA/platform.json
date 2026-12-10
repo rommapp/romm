@@ -90,7 +90,6 @@
   "random-rom-error": "Не вдалося обрати випадковий ROM",
   "region": "Регіон",
   "release-type": "Тип випуску",
-  "release-types": "Типи випуску",
   "removing-firmware": "Вилучення {n} файлу прошивки з RomM | Вилучення {n} файлів прошивок з RomM | Вилучення {n} файлів прошивок з RomM",
   "reset-filters": "Скинути фільтри",
   "rom-count": "{n} ROM",
