@@ -11,6 +11,7 @@ from sqlalchemy import String, select
 from sqlalchemy.engine import CursorResult, ExecutionContext
 from tests.factories import make_rom
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler, roms_handler
 from handler.database.base_handler import sync_session
 from models.platform import Platform
@@ -85,7 +86,7 @@ class TestRomFacets:
 
     def test_every_provider_id_is_mirrored(self, rom: Rom):
         """Guards the trigger column list: a provider missed there mirrors null."""
-        # A string id for the providers whose column is a slug, else an int.
+        # A string id for the providers whose column is a slug, or else an int.
         values = {
             slug: f"{slug}-1" if isinstance(column.type, String) else index + 1
             for index, (slug, column) in enumerate(METADATA_SOURCE_COLUMNS.items())
@@ -122,7 +123,7 @@ class TestRomFacets:
         assert facets.publishers == ["Atari"]
         assert facets.developers == ["Artech Studios"]
 
-        filters = db_rom_handler.get_rom_filters()
+        filters = db_rom_handler.get_rom_filters(UNRESTRICTED)
         assert "Atari" in filters["publishers"]
         assert "Artech Studios" in filters["developers"]
 
@@ -150,6 +151,23 @@ class TestRomFacets:
         assert facets.publishers == ["Team Cherry"]
         assert facets.game_modes == ["Single player"]
 
+    def test_unrated_player_count_matches_no_player_count_filter(
+        self, rom: Rom, platform: Platform
+    ):
+        solo = make_rom(
+            platform,
+            "solo",
+            igdb_metadata={"player_count": "1"},
+        )
+
+        facets = _facets(rom.id)
+        assert facets is not None
+        assert facets.player_count is None
+        assert [r.id for r in db_rom_handler.get_roms_scalar(player_counts=["1"])] == [
+            solo.id
+        ]
+        assert db_rom_handler.get_rom_filters(UNRESTRICTED)["player_counts"] == ["1"]
+
     def test_delete_cascades(self, rom: Rom):
         rom_id = rom.id
         db_rom_handler.delete_rom(rom_id)
@@ -161,7 +179,7 @@ class TestRomFacets:
             rom.id, {"igdb_metadata": {"genres": ["Puzzle"]}, "languages": ["En"]}
         )
 
-        filters = db_rom_handler.get_rom_filters()
+        filters = db_rom_handler.get_rom_filters(UNRESTRICTED)
         assert "Puzzle" in filters["genres"]
         assert "En" in filters["languages"]
 
@@ -182,7 +200,7 @@ class TestRomFacets:
         )
         make_rom(platform, "test_rom_5", slug="test_rom_slug_5")
 
-        filters = db_rom_handler.get_rom_filters()
+        filters = db_rom_handler.get_rom_filters(UNRESTRICTED)
         assert filters["genres"] == ["Action", "Puzzle", "RPG"]
         assert filters["platforms"] == [platform.id]
 
@@ -194,7 +212,7 @@ class TestRomFacets:
             second_rom.id, {"igdb_metadata": {"genres": ["Action"]}}
         )
 
-        assert "Action" in db_rom_handler.get_rom_filters()["genres"]
+        assert "Action" in db_rom_handler.get_rom_filters(UNRESTRICTED)["genres"]
 
     def test_filter_values_free_the_cursor_without_the_gc(self, rom: Rom):
         # A cursor left for the cyclic GC is finalized on whichever thread
@@ -206,7 +224,7 @@ class TestRomFacets:
         gc.set_debug(gc.DEBUG_SAVEALL)
         garbage_start = len(gc.garbage)
         try:
-            db_rom_handler.get_rom_filters()
+            db_rom_handler.get_rom_filters(UNRESTRICTED)
             gc.collect()
             # The execution context owns the DBAPI cursor, so check it as well.
             leaked = [

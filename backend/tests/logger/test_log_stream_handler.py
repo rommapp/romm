@@ -6,7 +6,8 @@ import pytest
 from fakeredis import FakeRedis
 
 from handler import redis_handler
-from logger.log_stream_handler import LOG_BUFFER_KEY, STDOUT_ONLY, LogStreamHandler
+from logger.formatter import STDOUT_ONLY
+from logger.log_stream_handler import LOG_BUFFER_KEY, LogStreamHandler
 
 
 @pytest.fixture

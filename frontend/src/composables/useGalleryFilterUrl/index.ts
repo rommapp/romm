@@ -16,12 +16,13 @@
 //   ?filterPlayables=true|false
 //   ?filterMissing=true|false
 //   ?filterPhysical=true|false
+//   ?filterOwnedOnSteam=true|false
 //   ?filterVerified=true|false
 //   ?filterRA=true|false
 //   ?filterSaves=true|false
 //   ?filterStates=true|false
 //   ?filterSoundtrack=true|false
-//   ?platforms=1,2,3                  (selectedPlatforms IDs)
+//   ?platforms=1,2,3&platformsLogic=any|none  (selectedPlatforms IDs)
 //   ?genres=a,b&genresLogic=any|all|none
 //   ?franchises=…&franchisesLogic=…
 //   ?collections=…&collectionsLogic=…
@@ -47,12 +48,13 @@
 //     the correct store state before its first render.
 //   * Platforms are looked up by ID against `platformsStore`. If the
 //     store isn't populated yet, the lookup retries when platforms load.
-import { debounce } from "lodash";
+import { useDebounceFn } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { onMounted, onScopeDispose, watch } from "vue";
 import { type LocationQueryValue, useRoute, useRouter } from "vue-router";
 import storeGalleryFilter, {
   type FilterLogicOperator,
+  type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
 import storePlatforms from "@/stores/platforms";
 import { syncQueryParam } from "@/utils/routeQuery";
@@ -89,6 +91,12 @@ function qLogic(v: QueryValue, values: QueryValue): FilterLogicOperator | null {
   return qList(values).length > 0 ? "any" : null;
 }
 
+function qPlatformLogic(v: QueryValue): PlatformFilterLogic | null {
+  const s = qStr(v);
+  if (s === "any" || s === "none") return s;
+  return null;
+}
+
 function qHours(v: QueryValue): number | null {
   const s = qStr(v);
   if (s === null) return null;
@@ -116,12 +124,14 @@ export function useGalleryFilterUrl() {
     filterPlayables,
     filterMissing,
     filterPhysical,
+    filterOwnedOnSteam,
     filterVerified,
     filterRA,
     filterSaves,
     filterStates,
     filterSoundtrack,
     selectedPlatforms,
+    platformsLogic,
     selectedGenres,
     selectedFranchises,
     selectedCollections,
@@ -169,6 +179,7 @@ export function useGalleryFilterUrl() {
       filterPlayables: qBool(q.filterPlayables),
       filterMissing: qBool(q.filterMissing),
       filterPhysical: qBool(q.filterPhysical),
+      filterOwnedOnSteam: qBool(q.filterOwnedOnSteam),
       filterVerified: qBool(q.filterVerified),
       filterRA: qBool(q.filterRA),
       filterSaves: qBool(q.filterSaves),
@@ -177,6 +188,7 @@ export function useGalleryFilterUrl() {
       platformIds: qList(q.platforms)
         .map((s) => Number(s))
         .filter((n) => !Number.isNaN(n)),
+      platformsLogic: qPlatformLogic(q.platformsLogic),
       genres: qList(q.genres),
       genresLogic: qLogic(q.genresLogic, q.genres),
       franchises: qList(q.franchises),
@@ -225,6 +237,8 @@ export function useGalleryFilterUrl() {
       filterMissing.value = url.filterMissing;
     if (url.filterPhysical !== filterPhysical.value)
       filterPhysical.value = url.filterPhysical;
+    if (url.filterOwnedOnSteam !== filterOwnedOnSteam.value)
+      filterOwnedOnSteam.value = url.filterOwnedOnSteam;
     if (url.filterVerified !== filterVerified.value)
       filterVerified.value = url.filterVerified;
     if (url.filterRA !== filterRA.value) filterRA.value = url.filterRA;
@@ -252,6 +266,12 @@ export function useGalleryFilterUrl() {
     } else if (selectedPlatforms.value.length > 0) {
       filter.setSelectedFilterPlatforms([]);
     }
+    // A link with platforms and no logic includes them. Without platforms the
+    // logic is never written, so a toggle picked ahead of a platform survives.
+    const nextPlatformsLogic =
+      url.platformsLogic ?? (url.platformIds.length > 0 ? "any" : null);
+    if (nextPlatformsLogic && nextPlatformsLogic !== platformsLogic.value)
+      filter.setPlatformsLogic(nextPlatformsLogic);
 
     // Multi-select string arrays.
     if (!eqStrArr(url.genres, selectedGenres.value))
@@ -385,6 +405,7 @@ export function useGalleryFilterUrl() {
     setBool("filterPlayables", filterPlayables.value);
     setBool("filterMissing", filterMissing.value);
     setBool("filterPhysical", filterPhysical.value);
+    setBool("filterOwnedOnSteam", filterOwnedOnSteam.value);
     setBool("filterVerified", filterVerified.value);
     setBool("filterRA", filterRA.value);
     setBool("filterSaves", filterSaves.value);
@@ -394,6 +415,10 @@ export function useGalleryFilterUrl() {
     setList(
       "platforms",
       selectedPlatforms.value.map((p) => String(p.id)),
+    );
+    setOrDelete(
+      "platformsLogic",
+      selectedPlatforms.value.length > 0 ? platformsLogic.value : null,
     );
 
     setList("genres", selectedGenres.value);
@@ -487,7 +512,7 @@ export function useGalleryFilterUrl() {
       syncQueryParam(router, key, value);
     }
   }
-  const pushDebounced = debounce(pushToUrl, 250);
+  const pushDebounced = useDebounceFn(pushToUrl, 250);
   // Once the gallery is gone its store state no longer describes the URL.
   onScopeDispose(() => pushDebounced.cancel());
 
@@ -504,12 +529,14 @@ export function useGalleryFilterUrl() {
       filterPlayables,
       filterMissing,
       filterPhysical,
+      filterOwnedOnSteam,
       filterVerified,
       filterRA,
       filterSaves,
       filterStates,
       filterSoundtrack,
       selectedPlatforms,
+      platformsLogic,
       selectedGenres,
       genresLogic,
       selectedFranchises,

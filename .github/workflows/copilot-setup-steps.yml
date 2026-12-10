@@ -12,14 +12,14 @@ jobs:
     timeout-minutes: 30
     services:
       mariadb:
-        image: mariadb:13.0.2
+        image: mariadb:13.1.2
         ports:
           - 3306:3306
         env:
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
       valkey:
-        image: valkey/valkey:9.0.6
+        image: valkey/valkey:9.0.8
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=2s --health-retries=3

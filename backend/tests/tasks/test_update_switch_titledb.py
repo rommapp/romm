@@ -1,13 +1,14 @@
 import json
 from dataclasses import replace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
-from handler.dump_cache import decode
+from handler.dump_store import EmptyDumpError
 from tasks.scheduled.update_switch_titledb import (
-    SWITCH_PRODUCT_ID_KEY,
-    SWITCH_TITLEDB_INDEX_KEY,
+    SWITCH_PRODUCT_ID_TABLE,
+    SWITCH_TITLEDB_STORE,
+    SWITCH_TITLEDB_TABLE,
     UpdateSwitchTitleDBTask,
     update_switch_titledb_task,
 )
@@ -65,110 +66,47 @@ class TestUpdateSwitchTitleDBTask:
         )
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
-    async def test_run_success(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-        sample_json_content,
+    async def test_run_builds_the_store(
+        self, mock_super_run, task, sample_titledb_data, sample_json_content
     ):
-        """Test successful run with valid data"""
         mock_super_run.return_value = sample_json_content
-
-        # Create mock pipeline with async context manager support
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
 
         await task.run()
 
-        # Verify super().run was called
         mock_super_run.assert_called_once_with()
-
-        # Verify pipeline was used
-        assert mock_async_cache_pipeline.called
-        assert mock_pipe.hset.called
-        assert mock_pipe.execute.called
-
-        # Verify hset was called for both keys
-        hset_calls = mock_pipe.hset.call_args_list
-
-        # Should have calls for both SWITCH_TITLEDB_INDEX_KEY and SWITCH_PRODUCT_ID_KEY
-        titledb_calls = [
-            call for call in hset_calls if call[0][0] == SWITCH_TITLEDB_INDEX_KEY
-        ]
-        product_calls = [
-            call for call in hset_calls if call[0][0] == SWITCH_PRODUCT_ID_KEY
-        ]
-
-        assert len(titledb_calls) > 0
-        assert len(product_calls) > 0
+        assert SWITCH_TITLEDB_STORE.exists()
+        for title_id, entry in sample_titledb_data.items():
+            if title_id and entry:
+                assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, title_id) == entry
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
     async def test_run_filters_empty_data(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-        sample_json_content,
+        self, mock_super_run, task, sample_json_content
     ):
-        """Test that empty keys and None values are filtered out"""
+        """Empty keys and None values are left out."""
         mock_super_run.return_value = sample_json_content
 
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
-
         await task.run()
 
-        # Get all the mapping data that was passed to hset
-        hset_calls = mock_pipe.hset.call_args_list
-
-        for call in hset_calls:
-            args, kwargs = call
-            if "mapping" in kwargs:
-                mapping = kwargs["mapping"]
-                # Verify no empty keys
-                assert "" not in mapping
-                # Verify no None values in the original data structure
-                for key in mapping.keys():
-                    assert key is not None and key != ""
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "") is None
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "70010000000052") is None
+        assert (
+            SWITCH_TITLEDB_STORE.get(SWITCH_PRODUCT_ID_TABLE, "should_be_filtered")
+            is None
+        )
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
-    async def test_run_batches_data(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-    ):
-        """Test that data is properly batched"""
-        # Create a large dataset to test batching
-        large_dataset = {}
-        for i in range(5000):  # More than 2000 to ensure batching
-            large_dataset[f"010000000{i:07d}"] = {
-                "id": f"010000000{i:07d}",
-                "name": f"Game {i}",
-                "publisher": "Test Publisher",
-            }
-
-        large_json_content = json.dumps(large_dataset).encode("utf-8")
-        mock_super_run.return_value = large_json_content
-
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
+    async def test_run_writes_more_than_one_batch(self, mock_super_run, task):
+        large_dataset = {
+            f"010000000{i:07d}": {"id": f"010000000{i:07d}", "name": f"Game {i}"}
+            for i in range(5000)
+        }
+        mock_super_run.return_value = json.dumps(large_dataset).encode("utf-8")
 
         await task.run()
 
-        # Should have multiple hset calls due to batching
-        hset_calls = mock_pipe.hset.call_args_list
-        assert len(hset_calls) > 2  # At least one batch for each key type
+        for title_id in ("0100000000000000", "0100000000004999"):
+            assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, title_id) is not None
 
     @patch.object(RemoteFilePullTask, "run")
     async def test_a_failed_download_fails_the_run(self, mock_super_run, task):
@@ -178,92 +116,67 @@ class TestUpdateSwitchTitleDBTask:
             await task.run()
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
-    async def test_run_invalid_json(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-    ):
-        """Test run with invalid JSON content"""
+    async def test_run_invalid_json(self, mock_super_run, task):
         mock_super_run.return_value = b"invalid json content"
 
         with pytest.raises(json.JSONDecodeError):
             await task.run()
 
+        assert not SWITCH_TITLEDB_STORE.exists()
+
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
-    async def test_run_empty_json(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
+    async def test_an_empty_dump_keeps_the_previous_store(
+        self, mock_super_run, task, sample_json_content
     ):
-        """Test run with empty JSON object"""
-        mock_super_run.return_value = json.dumps({}).encode("utf-8")
-
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
-
+        mock_super_run.return_value = sample_json_content
         await task.run()
 
-        # Should still call execute even with empty data
-        assert mock_pipe.execute.called
+        mock_super_run.return_value = json.dumps({}).encode("utf-8")
+        with pytest.raises(EmptyDumpError):
+            await task.run()
+
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "70010000000025")
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
+    async def test_a_refresh_replaces_the_previous_store(
+        self, mock_super_run, task, sample_json_content
+    ):
+        mock_super_run.return_value = sample_json_content
+        await task.run()
+
+        mock_super_run.return_value = json.dumps(
+            {"70010000000099": {"id": "0100000000990000", "name": "New Game"}}
+        ).encode("utf-8")
+        await task.run()
+
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "70010000000025") is None
+        assert SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, "70010000000099") == {
+            "id": "0100000000990000",
+            "name": "New Game",
+        }
+
+    @patch.object(RemoteFilePullTask, "run")
     async def test_product_id_mapping(
-        self,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-        sample_titledb_data,
-        sample_json_content,
+        self, mock_super_run, task, sample_titledb_data, sample_json_content
     ):
         """The product id index points at its titleID index entry."""
         mock_super_run.return_value = sample_json_content
 
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
-
         await task.run()
 
-        hset_calls = mock_pipe.hset.call_args_list
-        product_mapping = {
-            product_id: decode(raw)
-            for call in hset_calls
-            if call[0][0] == SWITCH_PRODUCT_ID_KEY
-            for product_id, raw in call[1]["mapping"].items()
-        }
-
-        assert product_mapping == {
-            entry["id"]: title_id
-            for title_id, entry in sample_titledb_data.items()
-            if title_id and entry
-        }
+        for title_id, entry in sample_titledb_data.items():
+            if title_id and entry:
+                assert (
+                    SWITCH_TITLEDB_STORE.get(SWITCH_PRODUCT_ID_TABLE, entry["id"])
+                    == title_id
+                )
 
     @patch.object(RemoteFilePullTask, "run")
-    @patch("tasks.scheduled.update_switch_titledb.async_binary_cache.pipeline")
     @patch("tasks.scheduled.update_switch_titledb.log")
     async def test_completion_log(
-        self,
-        mock_log,
-        mock_async_cache_pipeline,
-        mock_super_run,
-        task,
-        sample_json_content,
+        self, mock_log, mock_super_run, task, sample_json_content
     ):
-        """Test that completion is logged"""
         mock_super_run.return_value = sample_json_content
-
-        mock_pipe = AsyncMock()
-        mock_pipe.__aenter__ = AsyncMock(return_value=mock_pipe)
-        mock_pipe.__aexit__ = AsyncMock(return_value=None)
-        mock_async_cache_pipeline.return_value = mock_pipe
 
         await task.run()
 

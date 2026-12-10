@@ -1,9 +1,17 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent, type Ref, ref } from "vue";
-import type { RAGameRomAchievement } from "@/__generated__";
+import type {
+  EarnedAchievement,
+  RAGameRomAchievement,
+  SteamAchievement,
+} from "@/__generated__";
+import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
+import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
+import { channelFixture } from "@/utils/snapshots.fixtures";
+import { userFixture } from "@/utils/user.fixtures";
 import GameDetails from "./GameDetails.vue";
 
 const { route, routeRom, panel } = vi.hoisted(() => ({
@@ -41,6 +49,10 @@ vi.mock("@/composables/useRouteRom", async () => {
 vi.mock("@/services/api/rom", () => ({
   default: { getSimilarRoms: vi.fn(() => new Promise(() => {})) },
 }));
+const { fetchCurrentUser } = vi.hoisted(() => ({
+  fetchCurrentUser: vi.fn(() => new Promise(() => {})),
+}));
+vi.mock("@/services/api/user", () => ({ default: { fetchCurrentUser } }));
 vi.mock("@/services/pending-asset", () => ({
   pendingAssetKinds: vi.fn(() => Promise.resolve(new Set())),
 }));
@@ -74,7 +86,7 @@ vi.mock("@/lib", () => ({
       items: { type: Array, default: () => [] },
     },
     template: `<nav data-test="tabs" :data-active="modelValue">
-      <span v-for="item in items" :key="item.id" data-test="tab">{{ item.id }}</span>
+      <span v-for="item in items" :key="item.id" data-test="tab" :data-badge="item.badge">{{ item.id }}</span>
     </nav>`,
   }),
 }));
@@ -132,6 +144,34 @@ async function mountDetails(rom: DetailedRom, tab?: string) {
 const tabIds = (wrapper: Awaited<ReturnType<typeof mountDetails>>) =>
   wrapper.findAll('[data-test="tab"]').map((tab) => tab.text());
 
+describe("GameDetails save data badge", () => {
+  it("counts backups and own channels, not the rows channels hold", async () => {
+    const wrapper = await mountDetails(
+      detailedRomFixture({
+        user_saves: [
+          saveFixture({ id: 1 }),
+          saveFixture({ id: 2, channel_id: "c1", slot: "autosave" }),
+          saveFixture({ id: 3, channel_id: "c1" }),
+        ],
+        user_states: [
+          stateFixture({ id: 4 }),
+          stateFixture({ id: 5, channel_id: "c1" }),
+        ],
+        user_channels: [
+          channelFixture({ id: "c1" }),
+          channelFixture({ id: "c2", is_own: false }),
+        ],
+      }),
+    );
+
+    const badge = wrapper
+      .findAll('[data-test="tab"]')
+      .find((tab) => tab.text() === "save-data")
+      ?.attributes("data-badge");
+    expect(badge).toBe("3");
+  });
+});
+
 describe("GameDetails achievements tab", () => {
   it("offers the tab when the ROM has achievements", async () => {
     const wrapper = await mountDetails(romWith([achievement]));
@@ -172,11 +212,157 @@ describe("GameDetails achievements tab", () => {
     );
   });
 
+  it("reloads the user's unlocks when the achievements tab opens", async () => {
+    fetchCurrentUser.mockClear();
+
+    await mountDetails(romWith([achievement]), "achievements");
+
+    expect(fetchCurrentUser).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the user alone on other tabs", async () => {
+    fetchCurrentUser.mockClear();
+
+    await mountDetails(romWith([achievement]));
+
+    expect(fetchCurrentUser).not.toHaveBeenCalled();
+  });
+
   it("opens the achievements panel from ?tab= when the ROM has a set", async () => {
     const wrapper = await mountDetails(romWith([achievement]), "achievements");
 
     expect(wrapper.find('[data-test="panel-achievements"]').exists()).toBe(
       true,
     );
+  });
+});
+
+describe("GameDetails achievements badge", () => {
+  // Three achievements that share one badge image.
+  const shared = [1, 2, 3].map((ra_id) => ({
+    ...achievement,
+    ra_id,
+    badge_id: "217206",
+  }));
+
+  function earn(earned: EarnedAchievement[]) {
+    storeAuth().setCurrentUser(
+      userFixture({
+        ra_progression: {
+          total: 1,
+          results: [
+            {
+              rom_ra_id: 10210,
+              max_possible: 3,
+              num_awarded: earned.length,
+              num_awarded_hardcore: 0,
+              earned_achievements: earned,
+            },
+          ],
+        },
+      }),
+    );
+  }
+
+  const badge = (wrapper: Awaited<ReturnType<typeof mountDetails>>) =>
+    wrapper
+      .findAll('[data-test="tab"]')
+      .find((tab) => tab.text() === "achievements")
+      ?.attributes("data-badge");
+
+  it("counts each earned achievement that shares a badge", async () => {
+    earn([
+      { id: "217206", ra_id: 1, date: "2026-01-01" },
+      { id: "217206", ra_id: 3, date: "2026-01-01" },
+    ]);
+
+    const wrapper = await mountDetails(romWith(shared));
+
+    expect(badge(wrapper)).toBe("2/3");
+  });
+
+  it("counts a badge-only entry synced before achievement ids", async () => {
+    earn([{ id: "217206", date: "2026-01-01" }]);
+
+    const wrapper = await mountDetails(romWith(shared));
+
+    expect(badge(wrapper)).toBe("3/3");
+  });
+});
+
+describe("GameDetails Steam achievements", () => {
+  const steamAchievement = (api_name: string): SteamAchievement => ({
+    api_name,
+    title: api_name,
+    description: null,
+    hidden: false,
+    icon_url: null,
+    icon_gray_url: null,
+    icon_file: null,
+    icon_gray_file: null,
+    global_percent: null,
+  });
+
+  const steamRom = (ra: RAGameRomAchievement[] | null = null) =>
+    detailedRomFixture({
+      ...romWith(ra),
+      steam_id: 620,
+      steam_metadata: {
+        achievements: ["ACH_A", "ACH_B", "ACH_C"].map(steamAchievement),
+      },
+    });
+
+  function unlock(rom_steam_id: number, api_names: string[]) {
+    storeAuth().setCurrentUser(
+      userFixture({
+        steam_progression: {
+          total: 1,
+          results: [
+            {
+              rom_steam_id,
+              rtime_last_played: null,
+              playtime_forever: 60,
+              num_achievements: 3,
+              num_unlocked: api_names.length,
+              earned_achievements: api_names.map((api_name) => ({
+                api_name,
+                unlock_time: 1700000000,
+              })),
+            },
+          ],
+        },
+      }),
+    );
+  }
+
+  const badge = (wrapper: Awaited<ReturnType<typeof mountDetails>>) =>
+    wrapper
+      .findAll('[data-test="tab"]')
+      .find((tab) => tab.text() === "achievements")
+      ?.attributes("data-badge");
+
+  it("offers the tab for a ROM with only Steam achievements", async () => {
+    unlock(620, ["ACH_A"]);
+
+    const wrapper = await mountDetails(steamRom());
+
+    expect(tabIds(wrapper)).toContain("achievements");
+    expect(badge(wrapper)).toBe("1/3");
+  });
+
+  it("ignores unlocks recorded for another Steam game", async () => {
+    unlock(440, ["ACH_A", "ACH_B"]);
+
+    const wrapper = await mountDetails(steamRom());
+
+    expect(badge(wrapper)).toBe("0/3");
+  });
+
+  it("adds Steam and RetroAchievements sets into one badge", async () => {
+    unlock(620, ["ACH_A", "ACH_B"]);
+
+    const wrapper = await mountDetails(steamRom([achievement]));
+
+    expect(badge(wrapper)).toBe("2/4");
   });
 });

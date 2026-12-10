@@ -36,10 +36,12 @@ const defaultHeartbeat: Heartbeat = {
     POUET_API_ENABLED: false,
     CSDB_API_ENABLED: false,
     STEAM_API_ENABLED: false,
+    STEAM_LIBRARY_ENABLED: false,
     LIBRETRO_API_ENABLED: false,
   },
   FILESYSTEM: {
     FS_PLATFORMS: [],
+    FS_PLATFORM_SLUGS: {},
     TITLE_ID_EXTRACTION_ENABLED: false,
   },
   EMULATION: {
@@ -48,6 +50,8 @@ const defaultHeartbeat: Heartbeat = {
     DISABLE_JSDOS: false,
     DISABLE_PICO8: false,
     DISABLE_EASYRPG: false,
+    EJS_CORES: {},
+    EJS_NIGHTLY_CORES: {},
   },
   FRONTEND: {
     DISABLE_USERPASS_LOGIN: false,
@@ -70,6 +74,13 @@ const defaultHeartbeat: Heartbeat = {
   },
   CONVERTO: {
     ENABLED: false,
+  },
+  SAVE_SYNC: {
+    SNAPSHOT_RETENTION: 10,
+    SNAPSHOT_BRANCH_LIFETIME_DAYS: 30,
+  },
+  ROM_PATCHER: {
+    SUPPORTED_EXTENSIONS: [],
   },
   TASKS: {
     ENABLE_SCHEDULED_RESCAN: false,

@@ -1,18 +1,25 @@
 """Tests for startup-time auto-enqueue of the recompute task."""
 
-from unittest.mock import AsyncMock
+from pathlib import Path
 
 import pytest
 import startup
-from rq.exceptions import DuplicateJobError
-from rq.job import JOB_ID_PATTERN
+from rq.exceptions import DuplicateJobError, NoSuchJobError
+from rq.job import JOB_ID_PATTERN, Job, JobStatus
 
+from config.config_manager import config_manager
 from handler.database import db_save_handler
+from handler.dump_store import DumpStore
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
-from handler.redis_handler import default_queue, high_prio_queue, low_prio_queue
+from handler.redis_handler import (
+    async_cache,
+    default_queue,
+    high_prio_queue,
+    low_prio_queue,
+)
+from tasks.manual.recompute_name_sort_keys import articles_digest
 from tasks.registry import get_task
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
-from utils.cache import VersionedCacheStore
 
 
 @pytest.fixture
@@ -45,6 +52,57 @@ def test_enqueue_recompute_fires_when_missing_hashes_present(mocker, enqueue_tas
         # RQ settles the duplicate check and the enqueue in one round trip
         unique=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("applied", "queued"),
+    [(("the", "a", "an"), False), (("the", "die"), True), (None, True)],
+    ids=["unchanged", "changed", "unrecorded"],
+)
+def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
+    mocker, enqueue_task, applied, queued
+):
+    mocker.patch.object(startup, "applied_sort_articles", return_value=applied)
+    mocker.patch.object(startup, "sort_articles", return_value=("the", "a", "an"))
+    mocker.patch.object(startup, "_free_finished_job_id")
+
+    startup._enqueue_recompute_name_sort_keys_if_needed()
+
+    if queued:
+        enqueue_task.assert_called_once_with(
+            "recompute_name_sort_keys",
+            job_id=(
+                f"{startup.RECOMPUTE_NAME_SORT_KEYS_JOB_ID}_"
+                f"{articles_digest(('the', 'a', 'an'))}"
+            ),
+            unique=True,
+        )
+    else:
+        enqueue_task.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "freed"),
+    [
+        (JobStatus.FINISHED, True),
+        (JobStatus.FAILED, True),
+        (JobStatus.QUEUED, False),
+        (JobStatus.STARTED, False),
+    ],
+)
+def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(mocker, status, freed):
+    job = mocker.Mock(get_status=mocker.Mock(return_value=status))
+    mocker.patch.object(Job, "fetch", return_value=job)
+
+    startup._free_finished_job_id("recompute_name_sort_keys_bootstrap_abc")
+
+    assert job.delete.called is freed
+
+
+def test_a_missing_job_leaves_nothing_to_free(mocker):
+    mocker.patch.object(Job, "fetch", side_effect=NoSuchJobError)
+
+    startup._free_finished_job_id("recompute_name_sort_keys_bootstrap_abc")
 
 
 def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task):
@@ -138,28 +196,26 @@ class TestDropLegacySchedulerState:
 class TestRebuildOutdatedMetadataStores:
     """A store an older release wrote is dropped, and its rebuild queued."""
 
-    @pytest.fixture
-    def drop_stale(self, mocker):
-        """Report only the stores named as stale, whatever order they run in."""
+    @staticmethod
+    async def _seed_legacy_keys(*keys: str) -> None:
+        for key in keys:
+            await async_cache.set(key, "1")
 
-        def patch_drop(*stale: VersionedCacheStore):
-            async def drop(_cache, store):
-                return store in stale
+    @staticmethod
+    def _write_store_file(store: DumpStore, revision: str) -> Path:
+        store.directory.mkdir(parents=True, exist_ok=True)
+        path = store.directory / f"{store.name}.{revision}.sqlite"
+        path.write_bytes(b"")
+        return path
 
-            return mocker.patch.object(
-                startup, "drop_stale_cache_store", new=AsyncMock(side_effect=drop)
-            )
-
-        return patch_drop
-
-    async def test_stale_launchbox_store_is_dropped_and_rebuilt(
-        self, mocker, drop_stale, enqueue_task
+    async def test_launchbox_store_left_in_the_cache_is_dropped_and_rebuilt(
+        self, enqueue_task
     ):
-        mocker.patch.object(startup, "LAUNCHBOX_API_ENABLED", True)
-        drop_stale(LAUNCHBOX_METADATA_STORE)
+        await self._seed_legacy_keys(*startup.LEGACY_LAUNCHBOX_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
 
+        assert not await async_cache.exists(*startup.LEGACY_LAUNCHBOX_CACHE_KEYS)
         enqueue_task.assert_called_once_with(
             "update_launchbox_metadata",
             job_id=startup.UPDATE_LAUNCHBOX_METADATA_JOB_ID,
@@ -167,32 +223,33 @@ class TestRebuildOutdatedMetadataStores:
         )
 
     async def test_launchbox_rebuild_waits_on_the_provider_being_enabled(
-        self, mocker, drop_stale, enqueue_task
+        self, mocker, enqueue_task
     ):
         """Dropping reclaims the memory; refilling it would serve nobody."""
-        mocker.patch.object(startup, "LAUNCHBOX_API_ENABLED", False)
         mocker.patch.object(
             startup,
-            "VERSIONED_METADATA_STORES",
+            "METADATA_DUMP_STORES",
             (
                 (
                     LAUNCHBOX_METADATA_STORE,
+                    startup.LEGACY_LAUNCHBOX_CACHE_KEYS,
                     "update_launchbox_metadata",
                     startup.UPDATE_LAUNCHBOX_METADATA_JOB_ID,
                     False,
                 ),
             ),
         )
-        drop_stale(LAUNCHBOX_METADATA_STORE)
+        await self._seed_legacy_keys(*startup.LEGACY_LAUNCHBOX_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
 
+        assert not await async_cache.exists(*startup.LEGACY_LAUNCHBOX_CACHE_KEYS)
         enqueue_task.assert_not_called()
 
-    async def test_stale_switch_store_is_dropped_and_rebuilt(
-        self, drop_stale, enqueue_task
+    async def test_switch_store_left_in_the_cache_is_dropped_and_rebuilt(
+        self, enqueue_task
     ):
-        drop_stale(SWITCH_TITLEDB_STORE)
+        await self._seed_legacy_keys(*startup.LEGACY_SWITCH_TITLEDB_CACHE_KEYS)
 
         await startup._rebuild_outdated_metadata_stores()
 
@@ -202,9 +259,54 @@ class TestRebuildOutdatedMetadataStores:
             unique=True,
         )
 
-    async def test_current_stores_queue_nothing(self, drop_stale, enqueue_task):
-        drop_stale()
+    async def test_file_of_an_older_revision_is_deleted_and_rebuilt(self, enqueue_task):
+        old_file = self._write_store_file(SWITCH_TITLEDB_STORE, "v0")
 
         await startup._rebuild_outdated_metadata_stores()
 
+        assert not old_file.exists()
+        enqueue_task.assert_called_once_with(
+            "update_switch_titledb",
+            job_id=startup.UPDATE_SWITCH_TITLEDB_JOB_ID,
+            unique=True,
+        )
+
+    async def test_a_current_file_is_kept_and_not_rebuilt(self, enqueue_task):
+        current = self._write_store_file(
+            SWITCH_TITLEDB_STORE, SWITCH_TITLEDB_STORE.revision
+        )
+        await self._seed_legacy_keys(*startup.LEGACY_SWITCH_TITLEDB_CACHE_KEYS)
+
+        await startup._rebuild_outdated_metadata_stores()
+
+        assert current.exists()
+        assert not await async_cache.exists(*startup.LEGACY_SWITCH_TITLEDB_CACHE_KEYS)
         enqueue_task.assert_not_called()
+
+    async def test_fixture_indexes_are_dropped_from_the_cache(self, enqueue_task):
+        await self._seed_legacy_keys(*startup.LEGACY_FIXTURE_CACHE_KEYS)
+
+        await startup._rebuild_outdated_metadata_stores()
+
+        assert not await async_cache.exists(*startup.LEGACY_FIXTURE_CACHE_KEYS)
+        enqueue_task.assert_not_called()
+
+    async def test_nothing_to_drop_queues_nothing(self, enqueue_task):
+        await startup._rebuild_outdated_metadata_stores()
+
+        enqueue_task.assert_not_called()
+
+
+def test_warns_about_each_binding_to_an_unknown_platform(mocker):
+    warnings = mocker.patch.object(
+        startup, "unknown_binding_warnings", return_value=["first", "second"]
+    )
+    log = mocker.patch.object(startup, "log")
+
+    startup._warn_about_unknown_platform_bindings()
+
+    warnings.assert_called_once_with(config_manager.config)
+    assert [call.args[0] for call in log.warning.call_args_list] == [
+        "first",
+        "second",
+    ]

@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 from fastapi import status
+from tests.factories import make_firmware, make_platform
 
 from handler.database import db_firmware_handler
 
@@ -168,6 +169,35 @@ def test_add_firmware_records_the_name_it_wrote(
     rows = db_firmware_handler.list_firmware(platform_ids=[platform.id])
     assert [row.file_name for row in rows] == ["scph1001.bin"]
     assert (_isolated_firmware_dir / rows[0].file_path / rows[0].file_name).is_file()
+
+
+def test_add_firmware_moves_an_existing_row_to_the_slug_folder(
+    client, access_token, _isolated_firmware_dir, monkeypatch
+):
+    """A re-upload into the bound slug's folder repoints the row written for the old folder."""
+    from config.config_manager import config_manager as cm
+    from handler.filesystem import firmware_handler
+
+    monkeypatch.setattr(
+        firmware_handler, "LIBRARY_BASE_PATH", str(_isolated_firmware_dir)
+    )
+    bound = make_platform("ps2", fs_slug="ps2-cds")
+    existing = make_firmware(bound, "scph1001.bin")
+    slug_dir = cm.get_config().firmware_structure.firmware_dir("ps2")
+    (_isolated_firmware_dir / slug_dir).mkdir(parents=True)
+
+    response = client.post(
+        "/api/firmware",
+        params={"platform_id": bound.id},
+        files={"files": ("scph1001.bin", b"BIOS", "application/octet-stream")},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    row = db_firmware_handler.get_firmware(existing.id)
+    assert row is not None
+    assert row.file_path == slug_dir
+    assert (_isolated_firmware_dir / row.full_path).is_file()
 
 
 def test_add_firmware_rejects_an_overlong_name_before_writing(

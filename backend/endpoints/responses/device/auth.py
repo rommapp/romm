@@ -1,6 +1,6 @@
 from pydantic import Field, field_validator
 
-from handler.auth.constants import Scope
+from handler.auth.constants import DEVICE_EXCLUDED_SCOPES, Scope
 
 from ..base import BaseModel, UTCDatetime
 
@@ -24,12 +24,17 @@ class DeviceAuthInitPayload(BaseModel):
         invalid = [s for s in value if s not in _VALID_SCOPES]
         if invalid:
             raise ValueError(f"Unknown scopes: {', '.join(sorted(set(invalid)))}")
+        excluded = sorted(set(value) & DEVICE_EXCLUDED_SCOPES)
+        if excluded:
+            raise ValueError(f"A device can't hold these scopes: {', '.join(excluded)}")
         return value
 
 
 class DeviceAuthInitResponse(BaseModel):
     device_code: str
+    """The secret code the device polls with."""
     user_code: str
+    """The short code the user enters or scans to approve the device."""
     verification_path: str = Field(
         description=(
             "Relative web-UI path (/pair/device). The client joins it with the "
@@ -40,7 +45,9 @@ class DeviceAuthInitResponse(BaseModel):
         description="Same path with ?user_code= appended, for QR display."
     )
     expires_in: int
+    """How long the codes stay valid, in seconds."""
     interval: int
+    """How often the device should poll, in seconds."""
 
 
 class DeviceAuthPendingSchema(BaseModel):
@@ -75,6 +82,7 @@ class DeviceAuthTokenPayload(BaseModel):
 
 
 class DeviceAuthTokenResponse(BaseModel):
+    id: int
     access_token: str
     device_id: str
     scopes: list[str]

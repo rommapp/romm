@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://retroachievements.org/API/API_GetUserCompletionProgress.php?u=Scott&c=500
+      uri: https://retroachievements.org/API/API_GetUserCompletionProgress.php?u=Scott&c=500&y=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string:
@@ -709,8 +709,6 @@ interactions:
           - DYNAMIC
         Connection:
           - keep-alive
-        Content-Encoding:
-          - gzip
         Content-Type:
           - application/json
         Date:
@@ -737,10 +735,10 @@ interactions:
         code: 200
         message: OK
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://retroachievements.org/API/API_GetUserCompletionProgress.php?u=Scott&c=500
+      uri: https://retroachievements.org/API/API_GetUserCompletionProgress.php?u=Scott&c=500&y=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string: '{"message":"Unauthenticated.","errors":[{"status":419,"code":"unauthorized","title":"Unauthenticated."}]}'
