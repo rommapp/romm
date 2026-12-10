@@ -34,8 +34,9 @@ from fastapi import HTTPException
 from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
+from handler.database import db_user_handler
 from handler.redis_handler import sync_cache
-from handler.streaming import broker
+from handler.streaming import broker, ra_login
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 from logger.logger import log
@@ -380,6 +381,10 @@ def activate(
         body["rom"] = {**rom, "core": core} if core else rom
         if core and container.experimental_cores:
             body["rom"]["experimental_cores"] = True
+        # Re-read, since `user` may predate a link or unlink.
+        fresh = db_user_handler.get_user(user.id)
+        if fresh and (login := ra_login.ra_login_for_activate(fresh)):
+            body["retroachievements"] = login
     if gui_language:
         # Describes the player, not the rom, so it goes alongside `rom` rather
         # than inside it and is sent for a romless launch too.
@@ -399,10 +404,14 @@ def activate(
     path = container.protocol.session_route("/activate")
     try:
         resp = broker.request(
-            container, path, body=body, timeout=STREAMING_LAUNCH_TIMEOUT
+            container,
+            path,
+            body=body,
+            timeout=STREAMING_LAUNCH_TIMEOUT,
         )
     except urllib.error.HTTPError as exc:
-        broker.raise_http_error(exc)
+        # The body can carry the user's RA token, which a broker may echo back.
+        broker.raise_http_error(exc, show_detail="retroachievements" not in body)
     except (urllib.error.URLError, OSError) as exc:
         broker.raise_unreachable(
             exc,

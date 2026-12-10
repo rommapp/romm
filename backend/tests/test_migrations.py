@@ -23,7 +23,7 @@ from tests.factories import make_platform, make_rom, make_save
 import models
 from config.config_manager import config_manager as cm
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_collection_handler, db_rom_handler
+from handler.database import db_collection_handler, db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from models.base import BaseModel
 from models.collection import Collection, SmartCollection
@@ -456,6 +456,40 @@ def test_the_user_oidc_sub_revision_reverses_and_replays():
             migration.upgrade()
 
         assert _schema_of(connection, "users") == before
+
+
+def test_the_users_ra_login_revision_reverses_and_replays():
+    migration = _load_migration("0165_users_ra_login.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "users")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "users", "ra_login_sealed")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "users") == before
+
+
+def test_the_users_ra_login_revision_clears_logins_from_the_old_collect_flow(
+    admin_user: User,
+):
+    """A login collected from an emulator may be for an account never linked in RomM."""
+    migration = _load_migration("0165_users_ra_login.py")
+    db_user_handler.update_user(admin_user.id, {"ra_login_sealed": "collected"})
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+        left = connection.execute(
+            sa.text("SELECT ra_login_sealed FROM users WHERE id = :id"),
+            {"id": admin_user.id},
+        ).scalar_one()
+
+    assert left is None
 
 
 def test_the_derivable_columns_revision_reverses_and_replays(admin_user: User):

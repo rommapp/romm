@@ -6,10 +6,12 @@ from fastapi import Body, Form, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, status
 from fastapi.responses import FileResponse
+from pydantic import Field
 
 from decorators.auth import protected_route
 from endpoints.forms.identity import UserForm
 from endpoints.permissions import emit_permissions_changed
+from endpoints.responses.base import BaseModel
 from endpoints.responses.identity import InviteLinkSchema, UserSchema
 from exceptions.database_exceptions import LastAdminError
 from handler.audit_handler import (
@@ -38,10 +40,12 @@ from handler.filesystem.assets_handler import (
 from handler.notification_handler import notify
 from handler.play_session_handler import queue_ra_progress_sync
 from handler.socket_handler import close_client_token_sockets
+from handler.streaming import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
-from models.user import Role, User
+from models.user import TEXT_FIELD_LENGTH, Role, User
+from utils.rate_limit import enforce_rate_limit
 from utils.router import APIRouter
 from utils.validation import (
     ValidationError,
@@ -49,6 +53,12 @@ from utils.validation import (
     validate_password,
     validate_username,
 )
+
+# One login2 call per click; this caps password guessing through RomM.
+RA_LINK_RATE_LIMIT: Final = 5
+RA_LINK_RATE_LIMIT_WINDOW_SECONDS: Final = 60
+# RA allows far shorter passwords; this only bounds the request size.
+RA_PASSWORD_MAX_LENGTH: Final = 256
 
 router = APIRouter(
     prefix="/users",
@@ -63,6 +73,7 @@ _USER_EDIT_AUDIT_FIELDS: Final = (
     "hashed_password",
     "role",
     "enabled",
+    "ra_username",
 )
 
 
@@ -632,6 +643,13 @@ async def update_user(
         if "avatar_path" in cleaned_data:
             await discard_oidc_avatar(db_user.avatar_path)
 
+        # The linked login belongs to one RA account; naming another drops it.
+        if (
+            "ra_username" in cleaned_data
+            and cleaned_data["ra_username"] != db_user.ra_username
+        ):
+            ra_login.drop_ra_login_not_for(id, cleaned_data["ra_username"])
+
         if creds_updated and request.user.id == id:
             request.session.clear()
 
@@ -766,3 +784,111 @@ async def refresh_retro_achievements(
             detail="Couldn't queue the RetroAchievements sync, try again later",
         )
     return None
+
+
+class RALoginPayload(BaseModel):
+    """The RetroAchievements account to link. The password is used for one login and never stored."""
+
+    # Checked in the route, not here: a 422 would echo the body, password included.
+    username: str = ""
+    password: str = Field(default="", repr=False)
+
+
+def _user_or_404(id: int) -> User:
+    db_user = db_user_handler.get_user(id)
+    if not db_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    return db_user
+
+
+def _own_user_or_403(request: Request, id: int) -> User:
+    """Return the caller's own user. Nobody, admins included, can link or unlink for another user."""
+    if id != request.user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    return _user_or_404(id)
+
+
+@protected_route(
+    router.post,
+    "/{id}/ra/login",
+    [Scope.ME_WRITE],
+    summary="Link a RetroAchievements account",
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The username or password is missing or too long, or RetroAchievements rejected them."
+        },
+        status.HTTP_403_FORBIDDEN: {"description": "The user is not the caller."},
+        status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "description": "Too many link attempts. Try again in a minute."
+        },
+        status.HTTP_502_BAD_GATEWAY: {
+            "description": "RetroAchievements could not be reached or gave no usable answer."
+        },
+        status.HTTP_504_GATEWAY_TIMEOUT: {
+            "description": "RetroAchievements did not answer in time."
+        },
+    },
+)
+async def link_ra_login(
+    request: Request,
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
+    payload: RALoginPayload,
+) -> UserSchema:
+    """Log in to RetroAchievements and store only the encrypted token, for streamed games to use."""
+    db_user = _own_user_or_403(request, id)
+    if not (
+        0 < len(payload.username) <= TEXT_FIELD_LENGTH
+        and 0 < len(payload.password) <= RA_PASSWORD_MAX_LENGTH
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Enter your RetroAchievements username and password.",
+        )
+    enforce_rate_limit(
+        f"ra_login:{id}",
+        max_requests=RA_LINK_RATE_LIMIT,
+        window_seconds=RA_LINK_RATE_LIMIT_WINDOW_SECONDS,
+        detail="Too many RetroAchievements link attempts. Try again in a minute.",
+    )
+    outcome = await ra_login.link(
+        db_user, payload.username, payload.password, AuditActor.from_request(request)
+    )
+    if isinstance(outcome, ra_login.Rejected):
+        # 400, not 401: the frontend reads any 401 as a dead RomM session.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="RetroAchievements rejected the username or password.",
+        )
+    if isinstance(outcome, ra_login.Unreachable):
+        raise HTTPException(
+            status_code=(
+                status.HTTP_504_GATEWAY_TIMEOUT
+                if outcome.reason == "timeout"
+                else status.HTTP_502_BAD_GATEWAY
+            ),
+            detail="RetroAchievements could not be reached. Try again.",
+        )
+    return UserSchema.model_validate(_user_or_404(id))
+
+
+@protected_route(
+    router.delete,
+    "/{id}/ra/login",
+    [Scope.ME_WRITE],
+    summary="Unlink the RetroAchievements account",
+    responses={
+        status.HTTP_403_FORBIDDEN: {"description": "The user is not the caller."},
+        status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
+    },
+)
+def unlink_ra_login(
+    request: Request,
+    id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
+) -> UserSchema:
+    """Delete the stored RetroAchievements token. The RetroAchievements username and progression are kept."""
+    db_user = _own_user_or_403(request, id)
+    ra_login.unlink(db_user, AuditActor.from_request(request))
+    return UserSchema.model_validate(_user_or_404(id))
