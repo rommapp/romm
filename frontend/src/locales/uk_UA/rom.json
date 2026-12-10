@@ -443,6 +443,7 @@
   "status-hidden": "Приховано",
   "status-incomplete": "Не завершено",
   "status-never-playing": "Не планую грати",
+  "status-none": "Без статусу",
   "status-now-playing": "Зараз граю",
   "status-retired": "Покинуто",
   "stream": "Трансляція",

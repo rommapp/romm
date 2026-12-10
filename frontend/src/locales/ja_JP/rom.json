@@ -443,6 +443,7 @@
   "status-hidden": "非表示",
   "status-incomplete": "未完了",
   "status-never-playing": "プレイしない",
+  "status-none": "ステータスなし",
   "status-now-playing": "プレイ中",
   "status-retired": "中断",
   "stream": "ストリーミング",

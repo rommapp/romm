@@ -649,40 +649,35 @@ export type PlayingStatus =
   RomUserStatus | "backlogged" | "now_playing" | "hidden";
 
 /**
- * Map of ROM statuses to their corresponding emoji, text, and i18n key.
+ * Map of ROM statuses to their corresponding emoji and i18n key.
  */
 export const romStatusMap: Record<
   PlayingStatus,
-  { emoji: string; text: string; i18nKey: string }
+  { emoji: string; i18nKey: string }
 > = {
   backlogged: {
     emoji: "🔜",
-    text: "Backlogged",
     i18nKey: "rom.status-backlogged",
   },
   now_playing: {
     emoji: "🕹️",
-    text: "Now Playing",
     i18nKey: "rom.status-now-playing",
   },
   incomplete: {
     emoji: "🚧",
-    text: "Incomplete",
     i18nKey: "rom.status-incomplete",
   },
-  finished: { emoji: "🏁", text: "Finished", i18nKey: "rom.status-finished" },
+  finished: { emoji: "🏁", i18nKey: "rom.status-finished" },
   completed_100: {
     emoji: "💯",
-    text: "Completed 100%",
     i18nKey: "rom.status-completed-100",
   },
-  retired: { emoji: "🏴", text: "Retired", i18nKey: "rom.status-retired" },
+  retired: { emoji: "🏴", i18nKey: "rom.status-retired" },
   never_playing: {
     emoji: "🚫",
-    text: "Never Playing",
     i18nKey: "rom.status-never-playing",
   },
-  hidden: { emoji: "👻", text: "Hidden", i18nKey: "rom.status-hidden" },
+  hidden: { emoji: "👻", i18nKey: "rom.status-hidden" },
 };
 
 /**
@@ -697,16 +692,6 @@ export function getEmojiForStatus(status: PlayingStatus) {
   } else {
     return null;
   }
-}
-
-/**
- * Get the text for a given ROM status.
- *
- * @param status The ROM status.
- * @returns The corresponding text.
- */
-export function getTextForStatus(status: PlayingStatus): string | null {
-  return romStatusMap[status]?.text ?? null;
 }
 
 /**

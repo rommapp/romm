@@ -443,6 +443,7 @@
   "status-hidden": "隱藏",
   "status-incomplete": "未完成",
   "status-never-playing": "不玩",
+  "status-none": "無狀態",
   "status-now-playing": "正在遊玩",
   "status-retired": "已擱置",
   "stream": "串流",

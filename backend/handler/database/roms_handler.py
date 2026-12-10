@@ -56,6 +56,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.rom_filters import (
+    NO_STATUS,
     ROM_FILTER_SPECS,
     FilterKind,
     RomFilterParams,
@@ -1605,6 +1606,9 @@ class DBRomsHandler(DBBaseHandler):
                 status_filters.append(RomUser.backlogged.is_(True))
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
+            elif selected_status == NO_STATUS:
+                # The outer join leaves status NULL for a rom with no rom_user row too.
+                status_filters.append(RomUser.status.is_(None))
             elif selected_status in _ROM_USER_STATUS_NAMES:
                 # A rom with no status compares as NULL, and negating NULL for "none" would drop it.
                 status_filters.append(
