@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EjsShaderPreset } from "@/__generated__";
-import configApi from "@/services/api/config";
 import {
   loadEmulatorJSShaders,
   writeShaderImagesAsBytes,
   type ShaderEmulator,
 } from "./playerShaders";
 
-vi.mock("@/services/api/config", () => ({
-  default: { getShaders: vi.fn() },
-}));
+const { getShaders } = vi.hoisted(() => ({ getShaders: vi.fn() }));
+
+vi.mock("@/services/api/config", () => ({ default: { getShaders } }));
 
 const preset = {
   shader: { type: "text" as const, value: "shaders = 0\n" },
@@ -18,15 +17,13 @@ const preset = {
 
 describe("loadEmulatorJSShaders", () => {
   afterEach(() => {
-    vi.mocked(configApi.getShaders).mockReset();
+    getShaders.mockReset();
     vi.restoreAllMocks();
     window.EJS_shaders = {};
   });
 
   it("puts the fetched presets on the window", async () => {
-    vi.mocked(configApi.getShaders).mockResolvedValue({
-      data: { "crt/crt-geom.glslp": preset },
-    } as unknown as Awaited<ReturnType<typeof configApi.getShaders>>);
+    getShaders.mockResolvedValue({ data: { "crt/crt-geom.glslp": preset } });
 
     await loadEmulatorJSShaders();
 
@@ -34,8 +31,8 @@ describe("loadEmulatorJSShaders", () => {
   });
 
   it("falls back to no presets when the request fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(configApi.getShaders).mockRejectedValue(new Error("401"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getShaders.mockRejectedValue(new Error("401"));
     window.EJS_shaders = { "stale.glslp": preset };
 
     await loadEmulatorJSShaders();

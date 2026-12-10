@@ -23,7 +23,7 @@ export async function loadEmulatorJSShaders(): Promise<void> {
     const { data } = await configApi.getShaders();
     window.EJS_shaders = data;
   } catch (error) {
-    console.warn("[Play] Custom shaders failed to load", error);
+    console.error("[Play] Custom shaders failed to load", error);
     window.EJS_shaders = {};
   }
 }
