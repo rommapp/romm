@@ -527,7 +527,6 @@ export function useGameActions(
     emitter?.emit("showQRCodeDialog", rom);
   }
 
-  // Launch the game in installed Flashpoint
   async function openInFlashpoint() {
     const rom = getRom();
     if (!rom?.flashpoint_id || !FLASHPOINT_ID_RE.test(rom.flashpoint_id))
