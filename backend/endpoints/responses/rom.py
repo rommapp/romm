@@ -692,6 +692,8 @@ class RomMediaSchema(BaseModel):
     size_bytes: int = Field(json_schema_extra={"format": "int64"})
     format: str | None
     """The file's extension, in lowercase."""
+    modified_at: UTCDatetime | None
+    """When the file last changed on disk. Library files report the time of their last scan."""
     disc: int | None
     """The disc that per-disc art shows."""
     index: int | None
@@ -702,6 +704,14 @@ class RomMediaSchema(BaseModel):
     """The MD5 hash of a library file, when the scan computed one."""
     shadowed: bool
     """Whether RomM shows a different copy in this file's place, or doesn't show this kind of media from this source at all."""
+
+
+class RomMediaSetSchema(BaseModel):
+    rom_id: int
+    total_bytes: int = Field(json_schema_extra={"format": "int64"})
+    """The combined size of the files in `media`."""
+    media: list[RomMediaSchema]
+    """The rom's media files that are on disk, in source priority order."""
 
 
 class SimpleRomSchema(RomSchema):

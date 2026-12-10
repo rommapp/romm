@@ -4,40 +4,44 @@
 /* eslint-disable */
 export type RomMediaSchema = {
     /**
-     * Media kind: a MetadataMediaType value, 'cover_large' or 'cover_small', or 'image'/'video' for a library file.
+     * The kind of media: a `MetadataMediaType` value, `cover_large` or `cover_small`, or `image` or `video` for a library file.
      */
     type: string;
     /**
-     * Where the file came from: a metadata source ('ss', 'gamelist', 'launchbox'), 'romm' for the rom's own cover, manual and screenshots, or 'library' for a file next to the rom.
+     * Where the file came from: a metadata source (`ss`, `gamelist` or `launchbox`), `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom.
      */
     source: string;
     /**
-     * Server path the file is served from.
+     * The server path the file is served from.
      */
     path: string;
     size_bytes: number;
     /**
-     * Lowercase file extension.
+     * The file's extension, in lowercase.
      */
     format: (string | null);
     /**
-     * The disc a per-disc file shows.
+     * When the file last changed on disk. Library files report the time of their last scan.
+     */
+    modified_at: (string | null);
+    /**
+     * The disc that per-disc art shows.
      */
     disc: (number | null);
     /**
-     * Position among the rom's screenshots.
+     * The screenshot's position among the rom's screenshots.
      */
     index: (number | null);
     /**
-     * The rom file a library entry is.
+     * The id of the rom file that a library entry comes from.
      */
     file_id: (number | null);
     /**
-     * MD5 of a library file, when hashed.
+     * The MD5 hash of a library file, when the scan computed one.
      */
     md5: (string | null);
     /**
-     * A higher-priority source holds the same kind and disc, so RomM shows that copy instead.
+     * Whether RomM shows a different copy in this file's place, or doesn't show this kind of media from this source at all.
      */
     shadowed: boolean;
 };

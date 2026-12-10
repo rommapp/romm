@@ -1,0 +1,46 @@
+{
+  "slots": {
+    "title_screen": [{ "source": "ss", "type": "title_screen" }],
+    "logo": [{ "source": "ss", "type": "logo" }],
+    "marquee": [
+      { "source": "ss", "type": "marquee" },
+      { "source": "gamelist", "type": "marquee" }
+    ],
+    "bezel": [{ "source": "ss", "type": "bezel" }],
+    "fanart": [{ "source": "ss", "type": "fanart" }],
+    "box3d": [
+      { "source": "ss", "type": "box3d" },
+      { "source": "gamelist", "type": "box3d" },
+      { "source": "launchbox", "type": "box3d" }
+    ],
+    "box2d": [
+      { "source": "ss", "type": "box2d" },
+      { "source": "launchbox", "type": "box2d" }
+    ],
+    "box2d_back": [
+      { "source": "ss", "type": "box2d_back" },
+      { "source": "launchbox", "type": "box2d_back" }
+    ],
+    "box2d_side": [
+      { "source": "ss", "type": "box2d_side" },
+      { "source": "launchbox", "type": "box2d_side" }
+    ],
+    "physical": [
+      { "source": "ss", "type": "physical" },
+      { "source": "gamelist", "type": "physical" }
+    ],
+    "miximage": [
+      { "source": "ss", "type": "miximage" },
+      { "source": "gamelist", "type": "miximage" }
+    ],
+    "miximage_v2": [{ "source": "ss", "type": "miximage_v2" }],
+    "video": [
+      { "source": "ss", "type": "video" },
+      { "source": "ss", "type": "video_normalized" },
+      { "source": "gamelist", "type": "video" },
+      { "source": "launchbox", "type": "video" }
+    ],
+    "video_normalized": [{ "source": "ss", "type": "video_normalized" }]
+  },
+  "extra_discs": { "physical": ["ss"] }
+}

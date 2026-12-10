@@ -1095,6 +1095,52 @@ class DBRomsHandler(DBBaseHandler):
 
         return buckets
 
+    def get_roms_for_media(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+        limit: int,
+        offset: int,
+        session: Session,
+    ) -> tuple[Sequence[Rom], int]:
+        """A page of visible roms by id, with only the columns media resolution reads.
+
+        Returns:
+            The page's roms, and how many roms match across all pages.
+        """
+        clauses = list(visibility.clauses())
+        if rom_ids is not None:
+            clauses.append(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            clauses.append(Rom.platform_id == platform_id)
+
+        total = session.scalar(select(func.count(Rom.id)).where(*clauses)) or 0
+        roms = session.scalars(
+            select(Rom)
+            .where(*clauses)
+            .options(
+                load_only(
+                    Rom.platform_id,
+                    Rom.fs_path,
+                    Rom.fs_name,
+                    Rom.path_cover_l,
+                    Rom.path_cover_s,
+                    Rom.path_manual,
+                    Rom.path_screenshots,
+                    Rom.ss_metadata,
+                    Rom.gamelist_metadata,
+                    Rom.launchbox_metadata,
+                ),
+                raiseload("*"),
+            )
+            .order_by(Rom.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return roms, total
+
     def get_siblings_for_roms(
         self,
         rom_ids: list[int],

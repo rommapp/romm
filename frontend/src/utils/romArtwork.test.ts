@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { RomFileSchema } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
+import { mediaKey } from "@/utils/mediaKeys";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
+import precedence from "../../../backend/handler/fixtures/artwork_precedence.json";
 import { resolveRomArtwork } from "./romArtwork";
 
 function makeFile(overrides: Partial<RomFileSchema>): RomFileSchema {
@@ -309,4 +311,86 @@ describe("resolveRomArtwork (YouTube)", () => {
       false,
     );
   });
+});
+
+// The backend's /api/roms/media resolves the same slots from this table.
+describe("resolveRomArtwork: backend precedence parity", () => {
+  type Source = "ss" | "gamelist" | "launchbox";
+  type Candidate = { source: Source; type: string };
+  const sources: Source[] = ["ss", "gamelist", "launchbox"];
+  const slots = precedence.slots as Record<string, Candidate[]>;
+  const extraDiscs = precedence.extra_discs as Record<string, Source[]>;
+
+  function romWith(paths: Candidate[], extraDisc?: Candidate[]): DetailedRom {
+    const ss: NonNullable<DetailedRom["ss_metadata"]> = {};
+    const gamelist: NonNullable<DetailedRom["gamelist_metadata"]> = {};
+    const launchbox: NonNullable<DetailedRom["launchbox_metadata"]> = {};
+    const metadata = { ss, gamelist, launchbox };
+    for (const { source, type } of paths) {
+      Object.assign(metadata[source], {
+        [`${type}_path`]: `${source}/${type}`,
+      });
+    }
+    for (const { source, type } of extraDisc ?? []) {
+      Object.assign(metadata[source], {
+        [`${type}_extra_discs`]: [
+          { disc: 2, path: `${source}/${type}_disc2`, url: null },
+        ],
+      });
+    }
+    return romWithFiles([], {
+      path_cover_large: "",
+      path_cover_small: "",
+      url_cover: "",
+      ss_metadata: ss,
+      gamelist_metadata: gamelist,
+      launchbox_metadata: launchbox,
+    });
+  }
+
+  // `video` reads rom.path_video, which the backend resolves; its tests cover that chain.
+  const slotEntries = Object.entries(slots).filter(
+    ([slot]) => slot !== "video",
+  );
+
+  it.each(slotEntries)("%s shows its candidates in order", (slot, chain) => {
+    const mainType = chain[0]!.type;
+    const others = sources
+      .filter((source) => !chain.some((c) => c.source === source))
+      .map((source) => ({ source, type: mainType }));
+
+    chain.forEach((winner, start) => {
+      const entry = resolveRomArtwork(
+        romWith([...chain.slice(start), ...others]),
+      ).find((e) => e.key === mediaKey.artwork(slot));
+      expect(entry?.url).toContain(`${winner.source}/${winner.type}`);
+    });
+
+    const unlisted = resolveRomArtwork(romWith(others)).find(
+      (e) => e.key === mediaKey.artwork(slot),
+    );
+    expect(unlisted).toBeUndefined();
+  });
+
+  it.each(Object.entries(extraDiscs))(
+    "%s shows extra discs only from its listed sources",
+    (type, listed) => {
+      const entries = resolveRomArtwork(
+        romWith(
+          [],
+          sources.map((source) => ({ source, type })),
+        ),
+      );
+      const discUrls = entries
+        .filter((e) => e.key === mediaKey.artwork(`${type}_disc2`))
+        .map((e) => e.url);
+
+      expect(discUrls).toHaveLength(listed.length);
+      listed.forEach((source) => {
+        expect(
+          discUrls.some((url) => url.includes(`${source}/${type}_disc2`)),
+        ).toBe(true);
+      });
+    },
+  );
 });
