@@ -210,6 +210,7 @@ from .easyrpg import router as easyrpg_router
 from .files import router as files_router
 from .installs import router as installs_router
 from .manual import router as manual_router
+from .media import router as media_router
 from .notes import router as notes_router
 from .patch import router as patch_router
 from .screenshot import router as screenshot_router
@@ -226,6 +227,7 @@ router.include_router(files_router)
 router.include_router(easyrpg_router)
 router.include_router(installs_router)
 router.include_router(manual_router)
+router.include_router(media_router)
 router.include_router(walkthrough_router)
 router.include_router(soundtrack_router)
 router.include_router(screenshot_router)

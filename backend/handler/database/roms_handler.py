@@ -79,6 +79,7 @@ from models.rom import (
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
     SEARCH_TITLE_SEPARATOR,
+    TOP_LEVEL_FILE_CLAUSE,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -123,6 +124,7 @@ from utils.fulltext import (
     fulltext_settings,
     split_fulltext_words,
 )
+from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.sql_dialect import (
     Analyze,
@@ -1093,6 +1095,89 @@ class DBRomsHandler(DBBaseHandler):
         for file in files:
             buckets[file.rom_id].append(file)
 
+        return buckets
+
+    def get_roms_for_media(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+        limit: int,
+        offset: int,
+        session: Session,
+    ) -> tuple[Sequence[Rom], int]:
+        """A page of visible roms by id, with only the columns media resolution reads.
+
+        Returns:
+            The page's roms, and how many roms match across all pages.
+        """
+        clauses = list(visibility.clauses())
+        if rom_ids is not None:
+            clauses.append(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            clauses.append(Rom.platform_id == platform_id)
+
+        total = session.scalar(select(func.count(Rom.id)).where(*clauses)) or 0
+        roms = session.scalars(
+            select(Rom)
+            .where(*clauses)
+            .options(
+                load_only(
+                    Rom.platform_id,
+                    Rom.fs_path,
+                    Rom.fs_name,
+                    Rom.path_cover_l,
+                    Rom.path_cover_s,
+                    Rom.path_manual,
+                    Rom.path_screenshots,
+                    Rom.ss_metadata,
+                    Rom.gamelist_metadata,
+                    Rom.launchbox_metadata,
+                ),
+                raiseload("*"),
+            )
+            .order_by(Rom.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return roms, total
+
+    def get_library_media_files_for_roms(
+        self,
+        rom_ids: list[int],
+        *,
+        session: Session,
+    ) -> dict[int, list[RomFile]]:
+        """The top-level image and video files of each rom, keyed by rom id.
+
+        Nested files are filtered out in SQL, so a large folder dump loads only
+        the few files beside its rom.
+        """
+        if not rom_ids:
+            return {}
+
+        extensions = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS
+        files = session.scalars(
+            select(RomFile)
+            .join(Rom, Rom.id == RomFile.rom_id)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                RomFile.missing_from_fs.is_(False),
+                TOP_LEVEL_FILE_CLAUSE,
+                or_(
+                    *(
+                        func.lower(RomFile.file_name).like(f"%{extension}")
+                        for extension in sorted(extensions)
+                    )
+                ),
+            )
+            .options(raiseload(RomFile.track_meta), raiseload(RomFile.doc_meta))
+        ).all()
+
+        buckets: dict[int, list[RomFile]] = {rom_id: [] for rom_id in rom_ids}
+        for file in files:
+            buckets[file.rom_id].append(file)
         return buckets
 
     def get_siblings_for_roms(

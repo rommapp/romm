@@ -1491,7 +1491,7 @@ class Rom(BaseModel):
 _rom_full_path = func.concat(Rom.fs_path, "/", Rom.fs_name)
 
 # `RomFile.is_top_level` in SQL.
-_is_top_level_file = or_(
+TOP_LEVEL_FILE_CLAUSE = or_(
     func.concat(RomFile.file_path, "/", RomFile.file_name) == _rom_full_path,
     RomFile.file_path == _rom_full_path,
 )
@@ -1526,7 +1526,7 @@ Rom.multi_file = column_property(
 
 Rom.top_level_file_count = column_property(
     select(func.count(RomFile.id))
-    .where(and_(RomFile.rom_id == Rom.id, _is_top_level_file))
+    .where(and_(RomFile.rom_id == Rom.id, TOP_LEVEL_FILE_CLAUSE))
     .correlate_except(RomFile)
     .scalar_subquery(),
     deferred=True,
@@ -1542,7 +1542,7 @@ Rom.is_easyrpg_game = column_property(
 
 Rom.has_jsdos_bundle = column_property(
     _rom_has_present_file(
-        _is_top_level_file,
+        TOP_LEVEL_FILE_CLAUSE,
         func.lower(RomFile.file_name).like(f"%{JSDOS_BUNDLE_EXTENSION}"),
     ),
     deferred=True,
