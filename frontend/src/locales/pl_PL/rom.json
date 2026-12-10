@@ -443,6 +443,7 @@
   "status-hidden": "Ukryte",
   "status-incomplete": "Nieukończone",
   "status-never-playing": "Nigdy nie gram",
+  "status-none": "Brak statusu",
   "status-now-playing": "Aktualnie grane",
   "status-retired": "Porzucone",
   "stream": "Strumieniuj",

@@ -443,6 +443,7 @@
   "status-hidden": "Dold",
   "status-incomplete": "Ofullständig",
   "status-never-playing": "Spelar aldrig",
+  "status-none": "Ingen status",
   "status-now-playing": "Spelas nu",
   "status-retired": "Avslutad",
   "stream": "Strömma",

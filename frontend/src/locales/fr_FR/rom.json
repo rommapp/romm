@@ -443,6 +443,7 @@
   "status-hidden": "Caché",
   "status-incomplete": "Incomplet",
   "status-never-playing": "Jamais joué",
+  "status-none": "Aucun statut",
   "status-now-playing": "En train de jouer",
   "status-retired": "Abandonné",
   "stream": "Diffuser",

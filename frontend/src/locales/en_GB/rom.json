@@ -443,6 +443,7 @@
   "status-hidden": "Hidden",
   "status-incomplete": "Incomplete",
   "status-never-playing": "Never Playing",
+  "status-none": "No status",
   "status-now-playing": "Now Playing",
   "status-retired": "Retired",
   "stream": "Stream",

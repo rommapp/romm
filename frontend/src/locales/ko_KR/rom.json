@@ -443,6 +443,7 @@
   "status-hidden": "숨김",
   "status-incomplete": "미완료",
   "status-never-playing": "플레이 안 함",
+  "status-none": "상태 없음",
   "status-now-playing": "현재 플레이 중",
   "status-retired": "중단",
   "stream": "스트리밍",
