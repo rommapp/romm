@@ -35,6 +35,7 @@ from utils.filesystem import (
     iter_files,
     link_or_copy_file,
 )
+from utils.release_types import UNLICENSED_REGION
 
 UUID_V4_REGEX = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-5][0-9a-f]{3}-[089ab][0-9a-f]{3}-[0-9a-f]{12}",
@@ -92,7 +93,7 @@ REGIONS = (
     ("U", "USA"),
     ("UK", "England"),
     ("UNK", "Unknown"),
-    ("UNL", "Unlicensed"),
+    ("UNL", UNLICENSED_REGION),
     ("W", "World"),
 )
 
@@ -298,11 +299,6 @@ _TRANSLATION_LANGUAGE_ALIASES = {
     "spa": "Spanish",
     "swe": "Swedish",
 }
-
-
-# The tag a translated dump carries, in place of the group and patch version
-# the raw tag encodes, which would give every translation its own facet value.
-TRANSLATION_TAG = "Translation"
 
 
 def translation_language(code: str) -> str | None:

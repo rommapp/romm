@@ -27,17 +27,25 @@ class ReleaseType(enum.StrEnum):
 # The ROM columns `compute_release_types` reads, so writers know when to recompute it.
 RELEASE_TYPE_SOURCE_COLUMNS: Final = ("manual_metadata", "tags", "regions")
 
+# The tag a translated dump carries, in place of the group and patch version
+# the raw tag encodes, which would give every translation its own facet value.
+TRANSLATION_TAG: Final = "Translation"
+
+# The region the filename parser files GoodTools' "(Unl)" under.
+UNLICENSED_REGION: Final = "Unlicensed"
+
 # Filename and dump-flag tags that name a release type, as the dump sets spell
-# them: "(Hack)", GoodTools "[h1]", "(Beta 2)", No-Intro "(Proto)".
+# them: "(Hack)", GoodTools "[h1]", "[h1C]", "[hI]", "(Beta 2)", No-Intro "(Proto)".
 _TAG_PATTERNS: Final = (
-    (re.compile(r"hack(ed)?|h\d*", re.I), ReleaseType.HACK),
-    (re.compile(r"translation", re.I), ReleaseType.TRANSLATION),
+    (re.compile(r"hack(ed)?", re.I), ReleaseType.HACK),
+    # Case-sensitive, so words like "hd" or "hackers" stay out.
+    (re.compile(r"h[0-9A-Z+]*"), ReleaseType.HACK),
+    (re.compile(re.escape(TRANSLATION_TAG), re.I), ReleaseType.TRANSLATION),
     (re.compile(r"(alpha|beta|proto(type)?)( \d+)?", re.I), ReleaseType.PROTOTYPE),
     (re.compile(r"homebrew", re.I), ReleaseType.HOMEBREW),
 )
 
-# The filename parser files GoodTools' "(Unl)" under the regions it lists.
-_REGION_RELEASE_TYPES: Final = {"Unlicensed": ReleaseType.UNLICENSED}
+_REGION_RELEASE_TYPES: Final = {UNLICENSED_REGION: ReleaseType.UNLICENSED}
 
 _ORDER: Final = {release_type: i for i, release_type in enumerate(ReleaseType)}
 

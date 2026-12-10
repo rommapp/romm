@@ -15,6 +15,10 @@ from utils.release_types import (
         # GoodTools numbers its hacks.
         ("h", ReleaseType.HACK),
         ("h2", ReleaseType.HACK),
+        ("h1C", ReleaseType.HACK),
+        ("hI", ReleaseType.HACK),
+        ("hM04", ReleaseType.HACK),
+        ("h1+2", ReleaseType.HACK),
         ("Translation", ReleaseType.TRANSLATION),
         ("Beta", ReleaseType.PROTOTYPE),
         ("Beta 2", ReleaseType.PROTOTYPE),
@@ -28,7 +32,7 @@ def test_a_tag_names_its_release_type(tag: str, release_type: ReleaseType):
     assert release_types_from_tags([tag]) == [release_type]
 
 
-@pytest.mark.parametrize("tag", ["Rev 1", "Demo", "hackers", "Hack by Foo", "!"])
+@pytest.mark.parametrize("tag", ["Rev 1", "Demo", "hackers", "hd", "Hack by Foo", "!"])
 def test_other_tags_name_no_release_type(tag: str):
     assert release_types_from_tags([tag]) == []
 
