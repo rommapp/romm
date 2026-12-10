@@ -35,6 +35,7 @@ from models.steam_library import SteamLibraryEntry
 from models.user import User
 from tasks.registry import SYNC_STEAM_LIBRARIES_SPEC
 from utils import int_or_none
+from utils.datetime import to_utc
 from utils.filesystem import sanitize_filename
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
@@ -345,7 +346,9 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
 
 
 def _last_played_epoch(entry: SteamLibraryEntry) -> int | None:
-    return int(entry.last_played_at.timestamp()) if entry.last_played_at else None
+    last_played = entry.last_played_at
+    # MariaDB reads the column back naive, and `timestamp()` reads naive as local time.
+    return int(to_utc(last_played).timestamp()) if last_played else None
 
 
 def _game_progression(

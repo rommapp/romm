@@ -1,5 +1,5 @@
 from collections.abc import Collection, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from itertools import batched
 from typing import Final, NamedTuple, cast
 
@@ -31,6 +31,7 @@ from models.snapshot import Snapshot
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.database import is_non_blank
+from utils.datetime import to_utc
 
 from .base_handler import DBBaseHandler
 from .roms_handler import FILTER_VALUES_BUMP_KEY
@@ -41,10 +42,7 @@ STEAM_ID_CHUNK_SIZE = 1000
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
-    """`value` as UTC-aware, since MariaDB reads timezone-aware columns back naive."""
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
+    return to_utc(value) if value else None
 
 
 class SteamLibraryChanges(NamedTuple):
