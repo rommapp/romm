@@ -6,6 +6,7 @@
 // up vertical space.
 import { computed, watch } from "vue";
 import { useUISettings } from "@/composables/useUISettings";
+import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import storeActivity from "@/stores/activity";
 import { parseWidgetOrder, WIDGETS } from "./widgets";
 
@@ -15,14 +16,27 @@ const settings = useUISettings();
 const { libraryStatsMode, widgetOrder, widgetPlayingNow } = settings;
 const activityStore = storeActivity();
 
+// A session whose heartbeat times out ends with no clear event, so the list
+// is re-read while Home stays open.
+const ACTIVITY_POLL_MS = 60_000;
+const activityPoll = useVisiblePoll(
+  () => void activityStore.fetchAll(),
+  ACTIVITY_POLL_MS,
+  { immediate: false },
+);
+
 // The bar, not the card, keeps the activity list live: the card is unmounted
 // while nobody is playing, so it can't be the one listening for a session.
 watch(
   widgetPlayingNow,
   (enabled) => {
-    if (!enabled) return;
+    if (!enabled) {
+      activityPoll.pause();
+      return;
+    }
     activityStore.initSocket();
     void activityStore.fetchAll();
+    activityPoll.resume();
   },
   { immediate: true },
 );

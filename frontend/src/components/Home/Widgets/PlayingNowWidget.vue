@@ -65,7 +65,6 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
         :cover-src="coverSrc"
         :title="lead.rom_name"
         class="r-widget-live__cover"
-        responsive
       />
       <div class="r-widget-live__info">
         <div class="r-widget-live__name">{{ lead.rom_name }}</div>
