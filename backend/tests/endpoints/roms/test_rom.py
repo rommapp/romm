@@ -3252,6 +3252,27 @@ class TestUpdateMetadataIDs:
         assert body["steam_id"] == MOCK_STEAM_ID
         assert get_rom_by_id_mock.called
 
+    @pytest.mark.parametrize("steam_id", ["0", "-5"])
+    @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
+    def test_update_rom_non_positive_steam_id_clears_the_match(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        steam_id: str,
+    ):
+        db_rom_handler.update_rom(rom.id, {"steam_id": MOCK_STEAM_ID})
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"steam_id": steam_id},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["steam_id"] is None
+        assert not get_rom_by_id_mock.called
+
     @patch.object(
         SteamHandler,
         "get_rom_by_id",
