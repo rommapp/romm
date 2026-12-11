@@ -16,3 +16,12 @@
   pitfall: the Recent achievements row shipped with no toggle, so users with RetroAchievements linked could not hide it (fce67777d)
   learned: fce67777d
   because: every other Home row can be turned off from Settings, and a row without a toggle is one users cannot remove
+- every home widget has a setting: A new Home widget ships with its own toggle under Widgets in Settings > User Interface, so a user can hide it.
+  when: edit frontend/src/components/Home/Widgets/widgets.ts adding enabledKey
+  step: add the widget<Name> key named by enabledKey to UI_SETTINGS_KEYS in src/composables/useUISettings.ts, and its id to the widgetOrder default
+  step: add a SettingsToggleRow for it under the Widgets subsection of src/views/Settings/UserInterface.vue, disabled while showHomeWidgets is off
+  step: add settings.widget-<name> and settings.widget-<name>-desc to settings.json in every locale
+  step: test the widget's empty state, and that it sends no request when it has nothing to show
+  pitfall: the Recent achievements card first shipped as a Home row with no toggle, so users with RetroAchievements linked could not hide it (fce67777d)
+  learned: fce67777d
+  because: WidgetDef types the enabledKey, but the Settings toggle rows are written by hand, so a widget can ship with a key no user can reach
