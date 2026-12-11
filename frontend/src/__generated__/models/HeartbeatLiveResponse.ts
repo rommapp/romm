@@ -2,7 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-export type HealthLiveResponse = {
+export type HeartbeatLiveResponse = {
     status: string;
 };
 

@@ -40,6 +40,7 @@ from config import (
 from config.config_manager import config_manager as cm
 from decorators.auth import protected_route
 from endpoints.responses.heartbeat import (
+    HeartbeatLiveResponse,
     HeartbeatResponse,
     SetupExistingPlatform,
     SetupLibraryResponse,
@@ -227,6 +228,12 @@ async def heartbeat() -> HeartbeatResponse:
             "SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON": SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
         },
     }
+
+
+@router.get("/heartbeat/live")
+async def heartbeat_live() -> HeartbeatLiveResponse:
+    """Report that this API process is up, without touching the database, cache or disk."""
+    return {"status": "ok"}
 
 
 @router.get("/heartbeat/metadata/{source}")

@@ -124,7 +124,7 @@ server {
         proxy_read_timeout 300s;
     }
     # The container healthcheck polls this every 30 seconds.
-    location ^~ /api/health/ {
+    location = /api/heartbeat/live {
         access_log off;
         proxy_pass http://wsgi_server;
     }
