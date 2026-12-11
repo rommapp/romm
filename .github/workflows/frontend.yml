@@ -2,10 +2,6 @@ name: Frontend Checks
 
 on:
   pull_request:
-    paths:
-      - "frontend/**"
-      - ".github/workflows/frontend.yml"
-      - ".github/actions/setup-frontend/**"
   push:
     branches:
       - "master"
@@ -23,7 +19,29 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      # The push trigger's own `paths:` already scoped a push.
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "frontend/**"
+              - ".github/workflows/frontend.yml"
+              - ".github/actions/setup-frontend/**"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -82,6 +100,8 @@ jobs:
           fail-on-error: false
 
   build:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -98,6 +118,8 @@ jobs:
         working-directory: frontend
 
   typecheck:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -117,3 +139,15 @@ jobs:
         run: |
           [ -z "$(jq -r '.packages | to_entries[] | select((.key | contains("node_modules")) and (.value.resolved | contains("git+ssh") | not) and (.value | has("resolved") and has("integrity") | not)) | .key' < package-lock.json)" ]
         working-directory: frontend
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  frontend-ok:
+    name: Frontend Checks Pass
+    if: always()
+    needs: [changes, test, build, typecheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

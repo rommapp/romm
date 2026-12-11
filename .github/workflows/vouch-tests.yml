@@ -1,0 +1,60 @@
+name: Vouch Tests
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - ".github/VOUCHED.td"
+              - ".github/scripts/vouch.py"
+              - ".github/scripts/test_vouch.py"
+              - ".github/workflows/vouch-tests.yml"
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the vouch list
+        run: python3 .github/scripts/vouch.py validate .github/VOUCHED.td
+
+      - name: Test the vouch script
+        run: python3 -B -m unittest discover -s .github/scripts -p "test_vouch.py"
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  vouch-ok:
+    name: Vouch Tests Pass
+    if: always()
+    needs: [changes, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

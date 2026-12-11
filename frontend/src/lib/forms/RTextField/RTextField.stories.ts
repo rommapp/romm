@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { ref } from "vue";
-import RBtn from "@/lib/primitives/RBtn/RBtn.vue";
+import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RTextField from "./RTextField.vue";
 
 const meta: Meta<typeof RTextField> = {
@@ -265,6 +265,24 @@ export const Clearable: Story = {
   }),
 };
 
+export const WithSuffix: Story = {
+  render: () => ({
+    components: { RTextField },
+    setup: () => ({ value: ref("astral") }),
+    template: `
+      <div style="width:360px">
+        <RTextField
+          v-model="value"
+          label="Search"
+          prepend-inner-icon="mdi-magnify"
+          suffix="16 of 627"
+          clearable
+        />
+      </div>
+    `,
+  }),
+};
+
 // ── Color tones ────────────────────────────────────────────────────
 
 export const ColorLadder: Story = {
@@ -295,7 +313,7 @@ export const ColorLadder: Story = {
 export const LoginForm: Story = {
   name: "Login (underlined)",
   render: () => ({
-    components: { RTextField, RBtn },
+    components: { RTextField, RButton },
     setup: () => ({
       user: ref(""),
       pass: ref(""),
@@ -321,7 +339,7 @@ export const LoginForm: Story = {
           :append-inner-tooltip="show ? 'Hide password' : 'Show password'"
           @click:append-inner="show = !show"
         />
-        <RBtn block color="primary">Sign in</RBtn>
+        <RButton block color="primary">Sign in</RButton>
       </div>
     `,
   }),
@@ -330,7 +348,7 @@ export const LoginForm: Story = {
 export const StackedForm: Story = {
   name: "Settings form (stacked)",
   render: () => ({
-    components: { RTextField, RBtn },
+    components: { RTextField, RButton },
     setup: () => ({
       name: ref("Lucas Carter"),
       email: ref("lucas@romm.dev"),
@@ -342,8 +360,8 @@ export const StackedForm: Story = {
         <RTextField v-model="email" prefix-label="stacked" label="Email" placeholder="you@example.com" hint="Used for recovery only." />
         <RTextField v-model="api" prefix-label="stacked" label="API key" placeholder="Paste your API key" clearable />
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
-          <RBtn variant="text">Cancel</RBtn>
-          <RBtn color="primary">Save changes</RBtn>
+          <RButton variant="text">Cancel</RButton>
+          <RButton color="primary">Save changes</RButton>
         </div>
       </div>
     `,

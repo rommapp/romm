@@ -39,3 +39,5 @@ If applicable, add screenshots to help explain your problem.
 
 **Additional context**
 Add any other context about the problem here.
+
+<!-- Want to fix this yourself? First-time contributors need a vouch before opening a pull request: https://github.com/rommapp/romm/issues/new?template=vouch_request.yml -->

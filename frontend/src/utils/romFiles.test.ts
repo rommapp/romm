@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RomFileSchema } from "@/__generated__";
 import { FRONTEND_RESOURCES_PATH } from "@/utils";
 import {
-  imageDocPagesPath,
-  imageDocPageUrl,
-  isImageDoc,
+  isComicArchive,
   romFileUrl,
   versionedResourceUrl,
   versionedRomFileUrl,
@@ -18,6 +16,7 @@ const file: RomFileSchema = {
   file_size_bytes: 10,
   full_path: "platform/roms/game/screenshots/title screen #1.png",
   is_top_level: false,
+  missing_from_fs: false,
   created_at: "2024-01-01T00:00:00Z",
   updated_at: "2024-02-03T04:05:06+00:00",
   last_modified: "2024-01-01T00:00:00Z",
@@ -61,27 +60,12 @@ describe("versionedResourceUrl", () => {
   });
 });
 
-describe("isImageDoc", () => {
-  it("matches image docs by extension, ignoring case and a query", () => {
-    expect(isImageDoc("issue.cbz")).toBe(true);
-    expect(isImageDoc("Issue.CBR")).toBe(true);
-    expect(isImageDoc("roms/1/manual/1.cbz?v=2024")).toBe(true);
-    expect(isImageDoc("manual.pdf")).toBe(false);
-    expect(isImageDoc("cbz")).toBe(false);
-  });
-});
-
-describe("imageDocPagesPath", () => {
-  it("targets the rom file, or the scraped manual without one", () => {
-    expect(imageDocPagesPath(3, 9)).toBe("/roms/3/files/9/pages");
-    expect(imageDocPagesPath(3, null)).toBe("/roms/3/manuals/pages");
-  });
-});
-
-describe("imageDocPageUrl", () => {
-  it("prefixes the API root and keys the page on the version", () => {
-    expect(
-      imageDocPageUrl("/roms/3/files/9/pages", 4, "2024-02-03T04:05:06+00:00"),
-    ).toBe("/api/roms/3/files/9/pages/4?v=2024-02-03T04%3A05%3A06%2B00%3A00");
+describe("isComicArchive", () => {
+  it("matches .cbz and .cbr, ignoring case and a query", () => {
+    expect(isComicArchive("issue.cbz")).toBe(true);
+    expect(isComicArchive("Issue.CBR")).toBe(true);
+    expect(isComicArchive("roms/1/manual/1.cbz?v=2024")).toBe(true);
+    expect(isComicArchive("manual.pdf")).toBe(false);
+    expect(isComicArchive("cbz")).toBe(false);
   });
 });

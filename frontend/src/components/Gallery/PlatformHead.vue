@@ -22,7 +22,7 @@ import {
   playTooltip,
   usePlatformPlayable,
 } from "@/composables/usePlatformPlayable";
-import { RBtn, RChip, RTabNav } from "@/lib";
+import { RButton, RChip, RTabNav } from "@/lib";
 import type { RTabNavItem } from "@/lib";
 import type { Platform } from "@/stores/platforms";
 import type { StatRow } from "@/types/stats";
@@ -102,7 +102,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
       </div>
     </template>
 
-    <template v-if="tags.length || description || mode" #tags>
+    <template v-if="tags.length || mode" #tags>
       <RChip
         v-if="mode"
         size="small"
@@ -124,14 +124,10 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
       >
         {{ tag }}
       </RChip>
-      <RChip
-        v-if="description"
-        size="small"
-        variant="translucent"
-        :rounded="20"
-      >
-        {{ description }}
-      </RChip>
+    </template>
+
+    <template v-if="description" #description>
+      {{ description }}
     </template>
 
     <template v-if="stats.length" #stats>
@@ -177,7 +173,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
          view the platform, it's a navigation shortcut, not an admin
          action, so it sits left of the gated Upload/Scan buttons. -->
     <template #actions>
-      <RBtn
+      <RButton
         variant="outlined"
         surface
         icon="mdi-shuffle-variant"
@@ -187,7 +183,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
         :tooltip="labels.random"
         @click="$emit('random')"
       />
-      <RBtn
+      <RButton
         v-if="canDownload"
         variant="outlined"
         surface
@@ -198,7 +194,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
         :tooltip="labels.download"
         @click="$emit('download')"
       />
-      <RBtn
+      <RButton
         v-if="canEdit"
         variant="outlined"
         surface
@@ -208,7 +204,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
         :tooltip="labels.upload"
         @click="$emit('upload')"
       />
-      <RBtn
+      <RButton
         v-if="canEdit"
         variant="outlined"
         surface
@@ -218,7 +214,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
         :tooltip="labels.addPhysical"
         @click="$emit('add-physical')"
       />
-      <RBtn
+      <RButton
         v-if="canScan"
         variant="outlined"
         surface

@@ -37,6 +37,11 @@ _EBOOT_BIN_PATH = "PSP_GAME/SYSDIR/EBOOT.BIN"
 # our hash matches RA's database byte-for-byte even for oversized EBOOT.BIN.
 _MAX_HASH_BYTES = 64 * 1024 * 1024
 
+# Real containers use 2 KiB to 64 KiB blocks; the header value is attacker-controlled.
+_MAX_BLOCK_SIZE = 1024 * 1024
+# PSP directories span a few sectors; the record's declared size is not trusted.
+_MAX_DIR_BYTES = 1024 * 1024
+
 _ISO_SECTOR_SIZE = 2048
 _PVD_SECTOR = 16  # ISO9660 primary volume descriptor lives at sector 16
 
@@ -49,17 +54,26 @@ class PspHashError(Exception):
     """Raised when a PSP container can't be parsed for native RA hashing."""
 
 
-def _inflate(raw: bytes) -> bytes:
-    """Inflate a deflate stream, tolerating both raw and zlib/gzip-wrapped data.
+def _inflate(raw: bytes, max_size: int) -> bytes:
+    """Inflate at most ``max_size`` bytes of raw or zlib/gzip-wrapped deflate data.
 
     CISO writers disagree on whether blocks carry a zlib header (maxcso emits
     raw deflate; the classic ``ciso`` tool emits a full zlib stream), so try
     raw first and fall back to header auto-detection.
     """
     try:
-        return zlib.decompress(raw, -zlib.MAX_WBITS)
+        return _inflate_capped(raw, -zlib.MAX_WBITS, max_size)
     except zlib.error:
-        return zlib.decompress(raw, zlib.MAX_WBITS | 32)
+        return _inflate_capped(raw, zlib.MAX_WBITS | 32, max_size)
+
+
+def _inflate_capped(raw: bytes, wbits: int, max_size: int) -> bytes:
+    decompressor = zlib.decompressobj(wbits)
+    out = decompressor.decompress(raw, max_size)
+    # A stream that ends early would otherwise hash a partial block.
+    if not decompressor.eof and len(out) < max_size:
+        raise zlib.error("incomplete or truncated stream")
+    return out
 
 
 def _lz4_decompress_block(src: bytes, max_size: int) -> bytes:
@@ -176,10 +190,12 @@ class _CisoDiscImage(_BlockDiscImage):
         total_bytes = struct.unpack_from("<Q", header, 8)[0]
         block_size = struct.unpack_from("<I", header, 16)[0]
         align = header[21]
-        if block_size == 0:
+        if not 0 < block_size <= _MAX_BLOCK_SIZE:
             raise PspHashError("invalid CISO/ZISO block size")
 
         num_blocks = (total_bytes + block_size - 1) // block_size
+        if (num_blocks + 1) * 4 > os.fstat(fh.fileno()).st_size:
+            raise PspHashError("CISO/ZISO index table is larger than the file")
         index_raw = fh.read((num_blocks + 1) * 4)
         if len(index_raw) < (num_blocks + 1) * 4:
             raise PspHashError("truncated CISO/ZISO index table")
@@ -194,6 +210,8 @@ class _CisoDiscImage(_BlockDiscImage):
         nxt = self._index[index + 1]
         pos = (entry & _CISO_POSITION_MASK) << self._align
         next_pos = (nxt & _CISO_POSITION_MASK) << self._align
+        if next_pos < pos:
+            raise PspHashError("CISO/ZISO index entries are out of order")
 
         self._fh.seek(pos)
         raw = self._fh.read(next_pos - pos)
@@ -201,7 +219,7 @@ class _CisoDiscImage(_BlockDiscImage):
             return raw[: self._block_size]
         if self._lz4:
             return _lz4_decompress_block(raw, self._block_size)
-        return _inflate(raw)
+        return _inflate(raw, self._block_size)
 
 
 class _DaxDiscImage(_BlockDiscImage):
@@ -244,7 +262,7 @@ class _DaxDiscImage(_BlockDiscImage):
         raw = self._fh.read(self._sizes[index])
         if index in self._plain_blocks:
             return raw[: self._block_size]
-        return _inflate(raw)
+        return _inflate(raw, self._block_size)
 
 
 class _Iso9660:
@@ -281,7 +299,9 @@ class _Iso9660:
         self, dir_lba: int, dir_size: int, name: str, want_dir: bool
     ) -> tuple[int, int] | None:
         target = name.upper()
-        data = self._image.read_at(dir_lba * _ISO_SECTOR_SIZE, dir_size)
+        data = self._image.read_at(
+            dir_lba * _ISO_SECTOR_SIZE, min(dir_size, _MAX_DIR_BYTES)
+        )
         # Directory records never cross a sector boundary; a zero length byte
         # means "skip to the next sector".
         for sector_start in range(0, len(data), _ISO_SECTOR_SIZE):

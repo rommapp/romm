@@ -29,6 +29,17 @@ from utils.filesystem import (
     ArchiveFormat,
 )
 
+_inflate64_get_compressor = zipfile._get_compressor  # type: ignore[attr-defined]
+
+
+def _get_compressor(compress_type: int, compresslevel: int | None = None) -> object:
+    # zipfile_inflate64's patch takes only compress_type, but CPython passes
+    # compresslevel too, so every zip write would raise TypeError without this.
+    return _inflate64_get_compressor(compress_type)
+
+
+zipfile._get_compressor = _get_compressor  # type: ignore[attr-defined]
+
 # 7zip archives are read through 7zz.
 SEVEN_ZIP_PATH = "/usr/bin/7zz"
 # RAR archives are read through bsdtar.
@@ -143,6 +154,14 @@ def read_basic_file(file_path: os.PathLike[str]) -> Iterator[bytes]:
             yield chunk
 
 
+def _format_by_suffix(file_path: Path) -> ArchiveFormat | None:
+    name = file_path.name.lower()
+    return next(
+        (fmt for suffix, fmt in ARCHIVE_FORMAT_BY_SUFFIX if name.endswith(suffix)),
+        None,
+    )
+
+
 def detect_archive_format(
     file_path: Path, mime_type: str | None = None
 ) -> ArchiveFormat | None:
@@ -151,10 +170,8 @@ def detect_archive_format(
     Args:
         mime_type: The file's libmagic MIME type, detected here when not given.
     """
-    name = file_path.name.lower()
-    for suffix, archive_format in ARCHIVE_FORMAT_BY_SUFFIX:
-        if name.endswith(suffix):
-            return archive_format
+    if archive_format := _format_by_suffix(file_path):
+        return archive_format
     if mime_type is None:
         mime_type = detect_mime_type(file_path)
     return ARCHIVE_FORMAT_BY_MIME.get(mime_type)
@@ -645,7 +662,7 @@ def read_rar_archive_files(
     """
     entries = [
         (name, size)
-        for name, size in list_rar_file_members(file_path)
+        for name, size in _list_rar_file_members(file_path)
         if not _is_member_excluded(name, excluded_names, excluded_exts)
     ]
     yield from _stream_archive_members(file_path, entries)
@@ -673,7 +690,7 @@ def _unescape_mtree_path(raw: bytes) -> str:
     return unescaped.decode("utf-8", errors="surrogateescape")
 
 
-def list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
+def _list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
     """List `(member_path, size)` for every file member of a RAR archive.
 
     Rewriting the archive as an mtree listing on stdout is libarchive's only
@@ -728,54 +745,16 @@ def list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
     return entries
 
 
-def _bsdtar_member_command(file_path: Path, member: str) -> list[str]:
-    return [BSDTAR_PATH, "-xOf", str(file_path), "--", _bsdtar_member_pattern(member)]
-
-
-def read_rar_member(file_path: Path, member: str, max_bytes: int) -> bytes:
-    """Read one RAR member into memory through bsdtar.
-
-    Raises `ArchiveReadError` if it fails, times out or exceeds `max_bytes`.
-    """
-    deadline = _read_deadline()
-    buffer = bytearray()
-    try:
-        with subprocess.Popen(
-            _bsdtar_member_command(file_path, member),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            shell=False,  # trunk-ignore(bandit/B603): bsdtar path is hardcoded, args are validated
-        ) as process:
-            assert process.stdout is not None
-            with _kill_at_deadline(process, deadline) as expired:
-                while chunk := process.stdout.read(FILE_READ_CHUNK_SIZE):
-                    buffer += chunk
-                    if len(buffer) > max_bytes:
-                        process.kill()
-                        raise ArchiveReadError(
-                            f"{member} in {file_path} exceeds {max_bytes} bytes"
-                        )
-            if expired.is_set():
-                raise ArchiveReadError(
-                    f"Reading {member} from {file_path} timed out after "
-                    f"{SEVEN_ZIP_TIMEOUT}s"
-                )
-        if process.returncode != 0:
-            raise ArchiveReadError(
-                f"Extraction of {member} from {file_path} failed "
-                f"with code {process.returncode}"
-            )
-    except OSError as e:
-        raise ArchiveReadError(
-            f"Error extracting {member} from {file_path}: {e}"
-        ) from e
-    return bytes(buffer)
-
-
 def _archive_member_command(file_path: Path, member: str) -> list[str]:
     """Build the command streaming a single archive member to stdout."""
     if _is_rar_archive(file_path):
-        return _bsdtar_member_command(file_path, member)
+        return [
+            BSDTAR_PATH,
+            "-xOf",
+            str(file_path),
+            "--",
+            _bsdtar_member_pattern(member),
+        ]
 
     # "-spd" disables wildcard matching so a member name containing "*" or "?"
     # can't select other members; "--" stops switch parsing so one starting
@@ -791,7 +770,7 @@ def _list_archive_file_members(file_path: Path) -> list[tuple[str, int]]:
     and only dropped when its attributes mark it as a directory.
     """
     if _is_rar_archive(file_path):
-        return list_rar_file_members(file_path)
+        return _list_rar_file_members(file_path)
 
     try:
         result = subprocess.run(
@@ -836,6 +815,98 @@ def _list_archive_file_members(file_path: Path) -> list[tuple[str, int]]:
     _commit()
 
     return entries
+
+
+def list_archive_members(file_path: Path) -> list[str]:
+    """List every non-directory member, raising ArchiveReadError on failure."""
+    archive_format = _format_by_suffix(file_path)
+    try:
+        if archive_format == "zip":
+            with zipfile.ZipFile(file_path) as archive:
+                return [
+                    entry.filename for entry in archive.infolist() if not entry.is_dir()
+                ]
+        if archive_format == "tar":
+            with tarfile.open(file_path, "r:*") as archive:
+                return [
+                    entry.name for entry in archive.getmembers() if not entry.isdir()
+                ]
+        if archive_format in ("7z", "rar"):
+            entries = _list_archive_file_members(file_path)
+            if not entries:
+                raise ArchiveReadError(f"Could not list members of {file_path}")
+            return [member for member, _ in entries]
+    except (zipfile.BadZipFile, *_DECOMPRESS_ERRORS) as exc:
+        raise ArchiveReadError(f"Error listing {file_path}: {exc}") from exc
+    raise ArchiveReadError(f"Unsupported archive: {file_path}")
+
+
+def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
+    """Read at most `limit` bytes from one member, raising ArchiveReadError on failure."""
+    archive_format = _format_by_suffix(file_path)
+    try:
+        if archive_format == "zip":
+            with zipfile.ZipFile(file_path) as archive:
+                info = archive.getinfo(member)
+                # zipfile caps only stored and deflated reads; other codecs inflate whole chunks.
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise ArchiveReadError(
+                        f"{member} in {file_path} uses compression method {info.compress_type}"
+                    )
+                with archive.open(info) as reader:
+                    data = reader.read(limit + 1)
+        elif archive_format == "tar":
+            with tarfile.open(file_path, "r:*") as tar_archive:
+                entry = tar_archive.getmember(member)
+                if not entry.isfile():
+                    raise ArchiveReadError(f"{member} in {file_path} is not a file")
+                tar_reader = tar_archive.extractfile(entry)
+                if tar_reader is None:
+                    raise ArchiveReadError(f"Could not read {member} from {file_path}")
+                with tar_reader:
+                    data = tar_reader.read(limit + 1)
+        elif archive_format in ("7z", "rar"):
+            with (
+                subprocess.Popen(
+                    _archive_member_command(file_path, member),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    shell=False,  # trunk-ignore(bandit/B603): binary paths are hardcoded, args are validated
+                ) as process,
+                _kill_at_deadline(
+                    process, time.monotonic() + SEVEN_ZIP_TIMEOUT
+                ) as expired,
+            ):
+                assert process.stdout is not None
+                data = process.stdout.read(limit + 1)
+                overflowed = len(data) > limit
+                if overflowed:
+                    process.kill()
+                process.wait()
+                if not overflowed and expired.is_set():
+                    raise ArchiveReadError(
+                        f"Reading {member} from {file_path} timed out"
+                    )
+                if not overflowed and process.returncode != 0:
+                    raise ArchiveReadError(
+                        f"Error reading {member} from {file_path}: code {process.returncode}"
+                    )
+        else:
+            raise ArchiveReadError(f"Unsupported archive: {file_path}")
+        if len(data) > limit:
+            raise ArchiveReadError(f"{member} in {file_path} exceeds {limit} bytes")
+        return data
+    except (
+        zipfile.BadZipFile,
+        *_DECOMPRESS_ERRORS,
+        KeyError,
+        RuntimeError,
+        NotImplementedError,
+        subprocess.SubprocessError,
+    ) as exc:
+        raise ArchiveReadError(
+            f"Error reading {member} from {file_path}: {exc}"
+        ) from exc
 
 
 def _extract_member_to_dir(

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // ManualSubtab: the Media tab's Manual panel. Surfaces the scraped primary
 // manual plus any manual-category files sitting in the ROM folder, picking the
-// viewer (PDF, Markdown, text or image doc) by extension. An entry selector
-// appears when more than one manual exists. The panel doubles as a
-// drag-and-drop upload target.
+// viewer (PDF, Markdown or text) by extension; a comic book archive only downloads. An entry selector appears when more
+// than one manual exists. The panel doubles as a drag-and-drop upload target.
 //
 // Like ArtworkSubtab, it owns its own scroll (flex column filling the Media
 // tab's content height) so the viewer keeps its internal scroll and switching
@@ -14,21 +13,18 @@ import { useI18n } from "vue-i18n";
 import { useCan } from "@/composables/useCan";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RBtn, RDropzone, REmptyState, RSelect } from "@/lib";
+import { RButton, RDropzone, REmptyState, RSelect } from "@/lib";
 import romApi from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import { errorMessage } from "@/utils/errorMessage";
 import {
-  imageDocPagesPath,
-  isImageDoc,
+  isComicArchive,
   versionedResourceUrl,
   versionedRomFileUrl,
 } from "@/utils/romFiles";
+import ComicArchivePanel from "./ComicArchivePanel.vue";
 
-const ImageDocViewer = defineAsyncComponent(
-  () => import("@/components/GameDetails/ImageDocViewer.vue"),
-);
 const PdfViewer = defineAsyncComponent(
   () => import("@/components/GameDetails/PdfViewer.vue"),
 );
@@ -62,18 +58,16 @@ type ManualEntry = {
   id: string;
   label: string;
   url: string;
-  fileName: string;
-  /** Cache key of the document's image doc pages. */
-  version: string;
   isPrimary: boolean;
+  fileName: string;
   /** Backing rom file, absent for the scraped manual (a resource, not a file),
    *  which is what reading progress is keyed on. */
   fileId: number | null;
-  kind: "pdf" | "md" | "text" | "image-doc";
+  kind: "pdf" | "md" | "text" | "comic";
 };
 
 const kindFor = (name: string): ManualEntry["kind"] => {
-  if (isImageDoc(name)) return "image-doc";
+  if (isComicArchive(name)) return "comic";
   if (/\.md$/i.test(name)) return "md";
   if (/\.(txt|html?|htm)$/i.test(name)) return "text";
   return "pdf";
@@ -86,9 +80,8 @@ const manualEntries = computed<ManualEntry[]>(() => {
       id: "primary",
       label: t("rom.scraped-manual"),
       url: versionedResourceUrl(props.rom.path_manual, props.rom.updated_at),
-      fileName: props.rom.path_manual.split("/").pop() ?? "",
-      version: props.rom.updated_at,
       isPrimary: true,
+      fileName: props.rom.path_manual.split("/").pop() ?? "",
       fileId: null,
       kind: kindFor(props.rom.path_manual),
     });
@@ -99,9 +92,8 @@ const manualEntries = computed<ManualEntry[]>(() => {
         id: `file-${file.id}`,
         label: file.file_name.replace(/\.[^.]+$/, ""),
         url: versionedRomFileUrl(file),
-        fileName: file.file_name,
-        version: file.updated_at,
         isPrimary: false,
+        fileName: file.file_name,
         fileId: file.id,
         kind: kindFor(file.file_name),
       });
@@ -211,7 +203,7 @@ function requestDeleteManual() {
         hide-details
         class="r-manual__select"
       />
-      <RBtn
+      <RButton
         v-if="canUploadMore && !hideUpload"
         variant="outlined"
         size="small"
@@ -220,7 +212,7 @@ function requestDeleteManual() {
         @click="openUpload"
       >
         {{ t("common.upload") }}
-      </RBtn>
+      </RButton>
     </header>
 
     <REmptyState
@@ -239,7 +231,7 @@ function requestDeleteManual() {
       @files="handleManualFiles"
     >
       <template v-if="rom.url_manual" #actions>
-        <RBtn
+        <RButton
           variant="outlined"
           prepend-icon="mdi-cloud-download-outline"
           :loading="redownloadingManual"
@@ -247,7 +239,7 @@ function requestDeleteManual() {
           @click.stop="redownloadManual"
         >
           {{ t("rom.redownload") }}
-        </RBtn>
+        </RButton>
       </template>
     </RDropzone>
 
@@ -276,6 +268,13 @@ function requestDeleteManual() {
           @delete="requestDeleteManual"
           @redownload="redownloadManual"
         />
+        <ComicArchivePanel
+          v-else-if="selectedManual.kind === 'comic'"
+          :url="selectedManual.url"
+          :file-name="selectedManual.fileName"
+          :deletable="canEdit"
+          @delete="requestDeleteManual"
+        />
         <TextViewer
           v-else-if="selectedManual.kind === 'text'"
           :key="`${selectedManual.id}-${rom.updated_at}-txt`"
@@ -284,21 +283,6 @@ function requestDeleteManual() {
           :file-id="selectedManual.fileId ?? undefined"
           :deletable="canEdit"
           @delete="requestDeleteManual"
-        />
-        <ImageDocViewer
-          v-else-if="selectedManual.kind === 'image-doc'"
-          :key="selectedManual.id"
-          :pages-path="imageDocPagesPath(rom.id, selectedManual.fileId)"
-          :version="selectedManual.version"
-          :download-url="selectedManual.url"
-          :file-name="selectedManual.fileName"
-          :rom-id="rom.id"
-          :file-id="selectedManual.fileId ?? undefined"
-          :deletable="canEdit"
-          :redownloadable="canEdit && !!rom.url_manual"
-          :redownloading="redownloadingManual"
-          @delete="requestDeleteManual"
-          @redownload="redownloadManual"
         />
         <PdfViewer
           v-else-if="pdfActive"

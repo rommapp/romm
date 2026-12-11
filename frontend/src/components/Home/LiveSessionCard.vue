@@ -7,8 +7,9 @@ import { useI18n } from "vue-i18n";
 import GameCover from "@/components/shared/GameCover.vue";
 import type { CoverArtRom } from "@/composables/useCoverArt";
 import { useJoinStreamConfirm } from "@/composables/useJoinStreamConfirm";
-import { RChip, RIcon } from "@/lib";
+import { RIcon } from "@/lib";
 import type { JoinableSession } from "@/stores/streaming";
+import LiveChip from "./LiveChip.vue";
 
 interface Props {
   session: JoinableSession;
@@ -73,16 +74,7 @@ async function join(): Promise<void> {
   >
     <div class="r-live-card__cover">
       <GameCover :rom="coverRom" :title="title" :webp="webp" morph-static />
-      <RChip
-        class="r-live-card__live"
-        size="small"
-        variant="flat"
-        color="danger"
-        label
-        prepend-icon="mdi-access-point"
-      >
-        {{ t("home.live-session-live") }}
-      </RChip>
+      <LiveChip class="r-live-card__live" />
       <div class="r-live-card__join">
         <RIcon icon="mdi-account-multiple-plus" size="18" />
         <span>{{ t("rom.join-session") }}</span>
@@ -134,29 +126,6 @@ async function join(): Promise<void> {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: var(--r-font-weight-bold);
-}
-
-.r-live-card__live :deep(.r-icon) {
-  animation: r-live-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes r-live-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .r-live-card__live :deep(.r-icon) {
-    animation: none;
-  }
 }
 
 .r-live-card__join {

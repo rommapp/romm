@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Header, HTTPException
@@ -11,9 +10,7 @@ from streaming_form_data import StreamingFormDataParser
 from streaming_form_data.targets import FileTarget, NullTarget
 
 from decorators.auth import protected_route
-from endpoints.responses.rom import ImageDocPagesSchema
-from endpoints.roms.image_doc_pages import image_doc_page_response, image_doc_pages
-from endpoints.roms.upload import receive_rom_file
+from endpoints.roms.upload import ROM_FILE_UPLOAD_RESPONSES, receive_rom_file
 from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
@@ -24,8 +21,7 @@ from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import RomFileCategory
-from utils.media_types import is_image_doc_file
-from utils.router import APIRouter
+from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
 
@@ -40,11 +36,21 @@ def _is_allowed_manual_file(file_name: str) -> bool:
     "/{id}/manuals",
     [Scope.ROMS_WRITE],
     status_code=status.HTTP_201_CREATED,
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The file is not a supported manual type, or its name is not a valid file name."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "The manual could not be saved."
+        },
+    },
 )
 async def add_rom_manuals(
     request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
+    id: RomIdPath,
     filename: Annotated[
         str,
         Header(
@@ -135,13 +141,20 @@ async def add_rom_manuals(
     "/{id}/manuals/redownload",
     [Scope.ROMS_WRITE],
     responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_400_BAD_REQUEST: {},
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The rom has no scraped manual URL."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "The manual could not be downloaded or saved."
+        },
     },
 )
 async def redownload_rom_manual(
     request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
+    id: RomIdPath,
 ) -> Response:
     """Re-download a rom's manual from its scraped URL (e.g. screenscraper.fr)."""
 
@@ -181,66 +194,21 @@ async def redownload_rom_manual(
     return Response()
 
 
-def _image_doc_manual_location(request: Request, id: int) -> Path:
-    rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
-    if not rom.path_manual or not is_image_doc_file(rom.path_manual):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="The ROM's manual is not an image doc",
-        )
-    return fs_resource_handler.validate_path(rom.path_manual)
-
-
-@protected_route(
-    router.get,
-    "/{id}/manuals/pages",
-    [Scope.ROMS_READ],
-    responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_422_UNPROCESSABLE_CONTENT: {},
-    },
-)
-async def get_rom_manual_pages(
-    request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-) -> ImageDocPagesSchema:
-    """Count the pages of a ROM's image doc (.cbz/.cbr) manual."""
-
-    return await image_doc_pages(_image_doc_manual_location(request, id))
-
-
-@protected_route(
-    router.get,
-    "/{id}/manuals/pages/{page}",
-    [Scope.ROMS_READ],
-    responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_422_UNPROCESSABLE_CONTENT: {},
-    },
-)
-async def get_rom_manual_page(
-    request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    page: Annotated[int, PathVar(description="1-based page number.", ge=1)],
-) -> Response:
-    """Serve one page image of a ROM's image doc (.cbz/.cbr) manual."""
-
-    return await image_doc_page_response(_image_doc_manual_location(request, id), page)
-
-
 @protected_route(
     router.post,
     "/{id}/manuals/files",
     [Scope.ROMS_WRITE],
     status_code=status.HTTP_201_CREATED,
     responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_400_BAD_REQUEST: {},
+        **ROM_FILE_UPLOAD_RESPONSES,
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID."
+        },
     },
 )
 async def add_rom_manual_file(
     request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
+    id: RomIdPath,
     filename: Annotated[
         str,
         Header(
@@ -264,12 +232,19 @@ async def add_rom_manual_file(
     router.delete,
     "/{id}/manuals/files/{file_id}",
     [Scope.ROMS_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or the rom has no manual file with this file ID."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "The manual file could not be removed from disk."
+        },
+    },
 )
 async def delete_rom_manual_file(
     request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    id: RomIdPath,
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single manual file from a ROM's manual/ subfolder."""
 
@@ -316,11 +291,18 @@ async def delete_rom_manual_file(
     router.delete,
     "/{id}/manuals",
     [Scope.ROMS_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or the rom has no manual."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "The manual could not be removed from disk."
+        },
+    },
 )
 async def delete_rom_manuals(
     request: Request,
-    id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
+    id: RomIdPath,
 ) -> Response:
     """Delete manuals for a rom."""
 

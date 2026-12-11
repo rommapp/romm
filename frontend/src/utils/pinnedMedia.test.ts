@@ -10,6 +10,7 @@ import {
   PINNED_MEDIA_MAX_ITEMS,
   defaultPinnedMediaKeys,
   resolvePinnedMedia,
+  romArtworkItems,
   romFolderScreenshots,
   togglePinnedMediaKey,
 } from "./pinnedMedia";
@@ -48,6 +49,25 @@ function romWithPins(
     full_path: "platform/roms/game",
     merged_screenshots: ["/assets/romm/resources/roms/1/1/screenshots/0.jpg"],
     files: [folderShot, trailer, fanart],
+    resolved_artwork: [
+      {
+        slot: "cover",
+        url: "/assets/romm/resources/roms/1/1/cover/big.png",
+      },
+      {
+        slot: "file",
+        url: "/api/roms/7/files/content/fanart.png?ts=x",
+        file_id: 7,
+        file_name: "fanart.png",
+      },
+      {
+        slot: "file",
+        url: "/api/roms/6/files/content/trailer.mp4?ts=x",
+        is_video: true,
+        file_id: 6,
+        file_name: "trailer.mp4",
+      },
+    ],
     all_user_screenshots: [
       { id: 9, download_path: "/api/screenshots/9/content/mine.png" },
     ] as UserScreenshotSchema[],
@@ -76,6 +96,12 @@ describe("defaultPinnedMediaKeys", () => {
       "file:5",
       "file:6",
     ]);
+  });
+
+  it("includes the YouTube embed", () => {
+    const rom = romWithPins(null, { youtube_video_id: "abc123" });
+
+    expect(defaultPinnedMediaKeys(rom)).toContain("artwork:youtube");
   });
 
   it("caps the selection at the pin limit", () => {
@@ -134,5 +160,94 @@ describe("togglePinnedMediaKey", () => {
     expect(togglePinnedMediaKey(["file:1", "file:2"], "file:1")).toEqual([
       "file:2",
     ]);
+  });
+});
+
+describe("romArtworkItems", () => {
+  function romWithArtwork(
+    artwork: DetailedRom["resolved_artwork"],
+    overrides: Partial<DetailedRom> = {},
+  ): DetailedRom {
+    return romWithPins(null, {
+      resolved_artwork: artwork,
+      merged_screenshots: [],
+      ...overrides,
+    });
+  }
+
+  it("labels each slot and keys it for pinning", () => {
+    const items = romArtworkItems(
+      romWithArtwork([
+        { slot: "cover", url: "/cover.png" },
+        { slot: "box3d", url: "/box3d.png" },
+        { slot: "file", url: "/f.png", file_id: 3, file_name: "Box Art.png" },
+      ]),
+    );
+
+    expect(items.map((item) => [item.key, item.label])).toEqual([
+      ["artwork:cover", "Cover art"],
+      ["artwork:box3d", "Box (3D)"],
+      ["file:3", "Box Art"],
+    ]);
+  });
+
+  it("labels physical media by disc only when later discs have art", () => {
+    const disc1 = { slot: "physical", url: "/d1.png", disc: 1 };
+    const disc2 = { slot: "physical_disc2", url: "/d2.png", disc: 2 };
+
+    expect(
+      romArtworkItems(romWithArtwork([disc1, disc2])).map((i) => i.label),
+    ).toEqual(["Physical media (disc 1)", "Physical media (disc 2)"]);
+    expect(romArtworkItems(romWithArtwork([disc1]))[0]?.label).toBe(
+      "Physical media",
+    );
+  });
+
+  it("leaves out JPEG XL images until the browser shows it can render them", () => {
+    const items = romArtworkItems(
+      romWithArtwork([
+        { slot: "file", url: "/a.jxl", file_id: 1, file_name: "art.jxl" },
+      ]),
+    );
+
+    expect(items).toEqual([]);
+  });
+
+  it("shows the title screen in each clip's box, else the first screenshot", () => {
+    const clip = { slot: "video", url: "/v.mp4", is_video: true };
+
+    expect(
+      romArtworkItems(
+        romWithArtwork([{ slot: "title_screen", url: "/title.png" }, clip]),
+      )[1]?.poster,
+    ).toBe("/title.png");
+    expect(
+      romArtworkItems(
+        romWithArtwork([clip], { merged_screenshots: ["/shot.png"] }),
+      )[0]?.poster,
+    ).toBe("/shot.png");
+    expect(romArtworkItems(romWithArtwork([clip]))[0]?.poster).toBeUndefined();
+  });
+
+  it("places the YouTube embed before library files, preferring the manual id", () => {
+    const items = romArtworkItems(
+      romWithArtwork(
+        [
+          { slot: "logo", url: "/logo.png" },
+          { slot: "file", url: "/f.png", file_id: 3, file_name: "f.png" },
+        ],
+        {
+          youtube_video_id: "scraped",
+          manual_metadata: { youtube_video_id: "manual" },
+        },
+      ),
+    );
+
+    expect(items.map((item) => item.key)).toEqual([
+      "artwork:logo",
+      "artwork:youtube",
+      "file:3",
+    ]);
+    expect(items[1]?.youtubeId).toBe("manual");
   });
 });

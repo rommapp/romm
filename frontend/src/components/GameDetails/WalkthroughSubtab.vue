@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // WalkthroughSubtab: the Media tab's Walkthrough panel. Surfaces
 // walkthrough-category files (uploaded, or fetched from a GameFAQs guide URL),
-// picking the viewer (PDF / Markdown / Text / image doc) by extension.
-// Mirrors ManualSubtab's chrome, plus an "add from GameFAQs URL" affordance.
+// picking the viewer (PDF / Markdown / Text) by extension; a comic book archive
+// only downloads. Mirrors
+// ManualSubtab's chrome, plus an "add from GameFAQs URL" affordance.
 import axios from "axios";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -14,18 +15,12 @@ import {
 } from "@/composables/useRomFileUpload";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RBtn, RDropzone, RSelect, RTextField } from "@/lib";
+import { RButton, RDropzone, RSelect, RTextField } from "@/lib";
 import romApi from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
-import {
-  imageDocPagesPath,
-  isImageDoc,
-  versionedRomFileUrl,
-} from "@/utils/romFiles";
+import { isComicArchive, versionedRomFileUrl } from "@/utils/romFiles";
+import ComicArchivePanel from "./ComicArchivePanel.vue";
 
-const ImageDocViewer = defineAsyncComponent(
-  () => import("@/components/GameDetails/ImageDocViewer.vue"),
-);
 const PdfViewer = defineAsyncComponent(
   () => import("@/components/GameDetails/PdfViewer.vue"),
 );
@@ -45,14 +40,13 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type ViewerKind = "pdf" | "md" | "text" | "image-doc";
+type ViewerKind = "pdf" | "md" | "text" | "comic";
 type WalkthroughEntry = {
   id: string;
   fileId: number;
+  fileName: string;
   label: string;
   url: string;
-  fileName: string;
-  version: string;
   kind: ViewerKind;
 };
 
@@ -76,7 +70,7 @@ const { t } = useI18n();
 const canEdit = useCan("rom.edit");
 
 function kindFor(name: string): ViewerKind {
-  if (isImageDoc(name)) return "image-doc";
+  if (isComicArchive(name)) return "comic";
   if (/\.md$/i.test(name)) return "md";
   if (/\.(txt|html?|htm)$/i.test(name)) return "text";
   return "pdf";
@@ -89,11 +83,10 @@ const entries = computed<WalkthroughEntry[]>(() => {
     out.push({
       id: `file-${file.id}`,
       fileId: file.id,
-      // Prefer the scraped guide title when present, else the file name.
+      fileName: file.file_name,
+      // Prefer the scraped guide title when present, or else the file name.
       label: file.doc_meta?.title ?? file.file_name.replace(/\.[^.]+$/, ""),
       url: versionedRomFileUrl(file),
-      fileName: file.file_name,
-      version: file.updated_at,
       kind: kindFor(file.file_name),
     });
   }
@@ -232,7 +225,7 @@ async function requestDelete() {
           hide-details
           @keyup.enter="addFromUrl"
         />
-        <RBtn
+        <RButton
           variant="outlined"
           size="small"
           prepend-icon="mdi-link-variant"
@@ -241,7 +234,7 @@ async function requestDelete() {
           @click="addFromUrl"
         >
           {{ t("rom.add-walkthrough-from-url") }}
-        </RBtn>
+        </RButton>
       </div>
     </header>
 
@@ -279,22 +272,17 @@ async function requestDelete() {
           :deletable="canEdit"
           @delete="requestDelete"
         />
+        <ComicArchivePanel
+          v-else-if="selected.kind === 'comic'"
+          :url="selected.url"
+          :file-name="selected.fileName"
+          :deletable="canEdit"
+          @delete="requestDelete"
+        />
         <TextViewer
           v-else-if="selected.kind === 'text'"
           :key="`${selected.id}-${rom.updated_at}-txt`"
           :url="selected.url"
-          :rom-id="rom.id"
-          :file-id="selected.fileId"
-          :deletable="canEdit"
-          @delete="requestDelete"
-        />
-        <ImageDocViewer
-          v-else-if="selected.kind === 'image-doc'"
-          :key="selected.id"
-          :pages-path="imageDocPagesPath(rom.id, selected.fileId)"
-          :version="selected.version"
-          :download-url="selected.url"
-          :file-name="selected.fileName"
           :rom-id="rom.id"
           :file-id="selected.fileId"
           :deletable="canEdit"
@@ -313,7 +301,7 @@ async function requestDelete() {
     </RDropzone>
 
     <div v-if="canUpload && !hideUpload">
-      <RBtn
+      <RButton
         block
         variant="outlined"
         size="small"
@@ -321,7 +309,7 @@ async function requestDelete() {
         @click="openUpload"
       >
         {{ t("common.upload") }}
-      </RBtn>
+      </RButton>
     </div>
   </div>
 </template>

@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from pathlib import Path as FsPath
 from typing import Annotated, Any
 
 from anyio import Path
@@ -11,12 +10,7 @@ from starlette.responses import FileResponse
 
 from config import DEV_MODE, DISABLE_DOWNLOAD_ENDPOINT_AUTH
 from decorators.auth import protected_route
-from endpoints.responses.rom import (
-    ImageDocPagesSchema,
-    RomFileSchema,
-    RomFileUserSchema,
-)
-from endpoints.roms.image_doc_pages import image_doc_page_response, image_doc_pages
+from endpoints.responses.rom import RomFileSchema, RomFileUserSchema
 from handler.audit_handler import AuditTarget, record, record_download
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
@@ -31,17 +25,16 @@ from logger.formatter import highlight as hl
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.permission import PermAction, PermEntity
-from models.rom import DOCUMENT_CATEGORIES, RomFile, RomFileCategory
+from models.rom import DOCUMENT_CATEGORIES, RomFileCategory
 from utils.audio_tags import guess_audio_media_type
 from utils.media_types import (
     guess_media_file_type,
     is_allowed_document_file,
     is_allowed_media_file,
     is_html_document_file,
-    is_image_doc_file,
 )
 from utils.nginx import FileRedirectResponse
-from utils.router import APIRouter
+from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
 
@@ -53,11 +46,15 @@ MAX_LAST_PAGE = 2**31 - 1
     router.get,
     "/{file_id}/files",
     [Scope.ROMS_READ],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom file the caller can see has this ID."
+        },
+    },
 )
 async def get_romfile(
     request: Request,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> RomFileSchema:
     """Retrieve a rom file by ID."""
 
@@ -86,11 +83,15 @@ def _rom_target(rom_id: int) -> AuditTarget | None:
     router.get,
     "/{file_id}/files/content/{file_name}",
     [] if DISABLE_DOWNLOAD_ENDPOINT_AUTH else [Scope.ROMS_READ],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom file the caller can see has this ID."
+        },
+    },
 )
 async def get_romfile_content(
     request: Request,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
     file_name: Annotated[str, PathVar(description="File name to download")],
 ) -> Response:
     """Download a rom file."""
@@ -189,12 +190,22 @@ async def get_romfile_content(
     router.delete,
     "/{rom_id}/files/{file_id}",
     [Scope.ROMS_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller is not allowed to delete roms."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or the rom has no file with this file ID."
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "description": "The file could not be removed from disk."
+        },
+    },
 )
 async def delete_rom_file(
     request: Request,
-    rom_id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    rom_id: RomIdPath,
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single file from a ROM."""
 
@@ -247,7 +258,9 @@ async def delete_rom_file(
     return Response()
 
 
-def _assert_document_file(rom_id: int, file_id: int, request: Request) -> RomFile:
+def _assert_document_file(
+    rom_id: int, file_id: int, request: Request
+) -> RomFileCategory:
     """Resolve a document-category file, enforcing parent-rom visibility."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom_visibility(rom_id), rom_id)
 
@@ -261,70 +274,23 @@ def _assert_document_file(rom_id: int, file_id: int, request: Request) -> RomFil
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document file not found",
         )
-    return rom_file
-
-
-def _image_doc_file_location(rom_id: int, file_id: int, request: Request) -> FsPath:
-    rom_file = _assert_document_file(rom_id, file_id, request)
-    if not is_image_doc_file(rom_file.file_name):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document file is not an image doc",
-        )
-    return fs_rom_handler.validate_path(rom_file.full_path)
-
-
-@protected_route(
-    router.get,
-    "/{rom_id}/files/{file_id}/pages",
-    [Scope.ROMS_READ],
-    responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_422_UNPROCESSABLE_CONTENT: {},
-    },
-)
-async def get_rom_file_pages(
-    request: Request,
-    rom_id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
-) -> ImageDocPagesSchema:
-    """Count the pages of an image doc (.cbz/.cbr) document file."""
-
-    return await image_doc_pages(_image_doc_file_location(rom_id, file_id, request))
-
-
-@protected_route(
-    router.get,
-    "/{rom_id}/files/{file_id}/pages/{page}",
-    [Scope.ROMS_READ],
-    responses={
-        status.HTTP_404_NOT_FOUND: {},
-        status.HTTP_422_UNPROCESSABLE_CONTENT: {},
-    },
-)
-async def get_rom_file_page(
-    request: Request,
-    rom_id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
-    page: Annotated[int, PathVar(description="1-based page number.", ge=1)],
-) -> Response:
-    """Serve one page image of an image doc (.cbz/.cbr) document file."""
-
-    return await image_doc_page_response(
-        _image_doc_file_location(rom_id, file_id, request), page
-    )
+    return rom_file.category
 
 
 @protected_route(
     router.get,
     "/{rom_id}/files/{file_id}/progress",
     [Scope.ROMS_READ],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or the rom has no manual or walkthrough with this file ID."
+        },
+    },
 )
 async def get_rom_file_progress(
     request: Request,
-    rom_id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    rom_id: RomIdPath,
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> RomFileUserSchema:
     """Get the current user's reading progress for a document file."""
 
@@ -351,12 +317,19 @@ async def get_rom_file_progress(
     router.put,
     "/{rom_id}/files/{file_id}/progress",
     [Scope.ROMS_USER_WRITE],
-    responses={status.HTTP_404_NOT_FOUND: {}},
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The `progress` value is not a number, or the `last_page` value is not an integer between 0 and 2147483647."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or the rom has no manual or walkthrough with this file ID."
+        },
+    },
 )
 async def update_rom_file_progress(
     request: Request,
-    rom_id: Annotated[int, PathVar(description="Rom internal id.", ge=1)],
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    rom_id: RomIdPath,
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
     body: Annotated[dict[str, Any], Body()],
 ) -> RomFileUserSchema:
     """Upsert the current user's reading progress for a document file.

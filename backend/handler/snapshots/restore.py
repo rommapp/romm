@@ -81,7 +81,7 @@ def _stored_game(rom: Rom) -> tuple[SigilGame, list[RomFile]]:
 
 def _content_path(save: Save, rom: Rom, rom_files: Sequence[RomFile]) -> str:
     """The ROM file name a restore names files after: the save's channel file,
-    else the file the ROM's channels key to."""
+    or else the file the ROM's channels key to."""
     channel = (
         db_snapshot_handler.get_channel(save.channel_id) if save.channel_id else None
     )
@@ -123,7 +123,7 @@ async def restore_for_core(
     Args:
         companions: each companion save the caller may read, with its stored file.
         container: the client's own card or volume to merge into, by its path
-            under the save root. Left out, the restore fills an empty save root.
+            under the save root. If left out, the restore fills an empty save root.
 
     Raises:
         NotConvertible: sigil restores no saves for a game's platform.

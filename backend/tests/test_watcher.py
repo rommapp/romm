@@ -1,14 +1,16 @@
+import subprocess
+import sys
 from itertools import count
 from unittest.mock import MagicMock, PropertyMock
 
 import pytest
-import watcher as watcher_module
 from rq.exceptions import DeserializationError
 from rq.job import Job
 from watcher import EventType, get_pending_scan_coverage, process_changes
 
 from config import LIBRARY_BASE_PATH
 from config.config_manager import config_manager, parse_structure_template
+from handler import scan_jobs as scan_jobs_module
 from handler.database import db_platform_handler
 from handler.metadata import meta_igdb_handler
 from handler.redis_handler import scan_queue
@@ -41,8 +43,24 @@ def scheduled_rescan_job() -> MagicMock:
 
 def patch_pending_jobs(mocker, *jobs):
     return mocker.patch.object(
-        watcher_module, "get_pending_scan_jobs", return_value=list(jobs)
+        scan_jobs_module, "get_pending_scan_jobs", return_value=list(jobs)
     )
+
+
+def test_importing_the_watcher_skips_the_heavy_modules():
+    # Arrange
+    heavy = ("handler.database", "handler.scan.sources", "endpoints.sockets.scan")
+    script = (
+        "import sys, watcher; " f"print([m for m in {heavy!r} if m in sys.modules])"
+    )
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+
+    # Assert
+    assert result.stdout.splitlines()[-1] == "[]"
 
 
 class TestPendingScanCoverage:
@@ -175,7 +193,7 @@ class TestProcessChanges:
         assert kwargs["scan_type"] == ScanType.QUICK
         assert kwargs["meta"]["task_name"] == "Quick Scan"
 
-    def test_a_platform_directory_change_schedules_a_full_rescan(
+    def test_a_platform_directory_change_schedules_a_quick_scan_of_that_platform(
         self, mocker, platform, enqueue_in
     ):
         patch_pending_jobs(mocker)
@@ -184,8 +202,39 @@ class TestProcessChanges:
 
         enqueue_in.assert_called_once()
         kwargs = enqueue_in.call_args.kwargs
+        assert kwargs["platform_ids"] == [platform.id]
+        assert kwargs["platform_fs_slugs"] == []
+        assert kwargs["scan_type"] == ScanType.QUICK
+
+    def test_a_new_platform_folder_is_quick_scanned_by_slug(self, mocker, enqueue_in):
+        patch_pending_jobs(mocker)
+        mocker.patch.object(
+            db_platform_handler,
+            "get_platform_by_fs_slug",
+            return_value=None,
+        )
+
+        process_changes([self.platform_dir_change("n64"), self.rom_change("n64")])
+
+        enqueue_in.assert_called_once()
+        kwargs = enqueue_in.call_args.kwargs
         assert kwargs["platform_ids"] == []
-        assert kwargs["scan_type"] == ScanType.UPDATE
+        assert kwargs["platform_fs_slugs"] == ["n64"]
+        assert kwargs["scan_type"] == ScanType.QUICK
+
+    def test_a_pending_scan_of_a_new_platform_folder_is_not_duplicated(
+        self, mocker, enqueue_in
+    ):
+        patch_pending_jobs(mocker, make_job(platform_fs_slugs=["n64"]))
+        mocker.patch.object(
+            db_platform_handler,
+            "get_platform_by_fs_slug",
+            return_value=None,
+        )
+
+        process_changes([self.rom_change("n64")])
+
+        enqueue_in.assert_not_called()
 
     def test_a_pending_full_rescan_absorbs_every_change(
         self, mocker, platform, enqueue_in
@@ -231,18 +280,6 @@ class TestProcessChanges:
         process_changes([self.rom_change()])
 
         enqueue_in.assert_called_once()
-
-    def test_a_platform_missing_from_the_database_is_skipped(self, mocker, enqueue_in):
-        patch_pending_jobs(mocker)
-        mocker.patch.object(
-            db_platform_handler,
-            "get_platform_by_fs_slug",
-            return_value=None,
-        )
-
-        process_changes([self.rom_change()])
-
-        enqueue_in.assert_not_called()
 
     def test_a_pending_scan_scoped_to_another_slug_does_not_block(
         self, mocker, platform, enqueue_in

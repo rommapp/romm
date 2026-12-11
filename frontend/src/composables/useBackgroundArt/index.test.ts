@@ -1,18 +1,29 @@
 /* eslint-disable vue/one-component-per-file */
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import {
+  type BackgroundArtPreview,
   provideBackgroundArt,
   type SetBackgroundArt,
   useBackgroundArt,
+  useBackgroundArtPreview,
 } from "./index";
 
 function mountLayout() {
   let set: SetBackgroundArt = () => undefined;
-  const Child = defineComponent({
+  let card!: BackgroundArtPreview;
+  const showView = ref(true);
+  const showCard = ref(true);
+  const View = defineComponent({
     setup() {
       set = useBackgroundArt();
+      return () => h("div");
+    },
+  });
+  const Card = defineComponent({
+    setup() {
+      card = useBackgroundArtPreview();
       return () => h("div");
     },
   });
@@ -20,7 +31,8 @@ function mountLayout() {
   const Layout = defineComponent({
     setup() {
       layers = provideBackgroundArt();
-      return () => h(Child);
+      return () =>
+        h("div", [showView.value && h(View), showCard.value && h(Card)]);
     },
   });
   const wrapper = mount(Layout);
@@ -28,7 +40,7 @@ function mountLayout() {
     layers.activeLayer.value === "a"
       ? layers.layerA.value
       : layers.layerB.value;
-  return { wrapper, set, shown };
+  return { wrapper, set, card: () => card, shown, showView, showCard };
 }
 
 describe("provideBackgroundArt", () => {
@@ -37,11 +49,11 @@ describe("provideBackgroundArt", () => {
   );
 
   it("cross-fades to the latest art once the pointer dwells", () => {
-    const { set, shown } = mountLayout();
+    const { card, shown } = mountLayout();
 
-    set("a.png");
+    card().preview("a.png");
     vi.advanceTimersByTime(40);
-    set("b.png");
+    card().preview("b.png");
     vi.advanceTimersByTime(79);
     expect(shown()).toBeNull();
 
@@ -69,5 +81,57 @@ describe("provideBackgroundArt", () => {
     vi.advanceTimersByTime(80);
 
     expect(shown()).toBeNull();
+  });
+
+  it("returns to the view's art when a preview ends", () => {
+    const { set, card, shown } = mountLayout();
+    set("view.png");
+    card().preview("card.png");
+    vi.advanceTimersByTime(80);
+    expect(shown()).toBe("card.png");
+
+    card().end();
+    vi.advanceTimersByTime(80);
+
+    expect(shown()).toBe("view.png");
+  });
+
+  it("ends a preview when its card unmounts", async () => {
+    const { set, card, shown, showCard } = mountLayout();
+    set("view.png");
+    card().preview("card.png");
+    vi.advanceTimersByTime(80);
+
+    showCard.value = false;
+    await nextTick();
+    vi.advanceTimersByTime(80);
+
+    expect(shown()).toBe("view.png");
+  });
+
+  it("keeps the previewed art when no view owns the backdrop", async () => {
+    const { set, card, shown, showView } = mountLayout();
+    set("view.png");
+    showView.value = false;
+    await nextTick();
+
+    card().preview("card.png");
+    card().end();
+    vi.advanceTimersByTime(80);
+
+    expect(shown()).toBe("card.png");
+  });
+
+  it("holds the view's new art until the preview ends", () => {
+    const { set, card, shown } = mountLayout();
+    card().preview("card.png");
+    set("view.png");
+    vi.advanceTimersByTime(80);
+    expect(shown()).toBe("card.png");
+
+    card().end();
+    vi.advanceTimersByTime(80);
+
+    expect(shown()).toBe("view.png");
   });
 });

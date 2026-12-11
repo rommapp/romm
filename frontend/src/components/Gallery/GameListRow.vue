@@ -16,11 +16,11 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import ProviderBadges from "@/components/Gallery/ProviderBadges.vue";
-import GameActionBtn from "@/components/GameActions/GameActionBtn.vue";
+import GameActionButton from "@/components/GameActions/GameActionButton.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
 import SiblingBadge from "@/components/GameCard/SiblingBadge.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
-import { useBackgroundArt } from "@/composables/useBackgroundArt";
+import { useBackgroundArtPreview } from "@/composables/useBackgroundArt";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
@@ -109,7 +109,7 @@ const selectionInput = useGallerySelectionInput();
 const platformsStore = storePlatforms();
 const collectionsStore = storeCollections();
 const { morphTransition } = useViewTransition();
-const setBgArt = useBackgroundArt();
+const bgArt = useBackgroundArtPreview();
 const { locale, t } = useI18n();
 
 const columns = computed(() => getListColumns(props.showPlatformColumn));
@@ -231,7 +231,7 @@ const providers = computed(() => {
 });
 
 // Status badge surfaces only when the rom actually has a play status
-// set: otherwise GameActionBtn would render the dashed-circle
+// set: otherwise GameActionButton would render the dashed-circle
 // "no status set" placeholder on every row, which reads as visual
 // noise across a tall list. Mirrors the flags `useGameActions`
 // inspects in `currentStatusKey`.
@@ -327,8 +327,20 @@ function onRowHighlight() {
   if (!item) return;
   const path = item.path_cover_large ?? item.path_cover_small ?? null;
   const coverUrl = path ? toWebpUrl(path, !!props.webp) : null;
-  if (coverUrl) setBgArt(coverUrl);
-  else if (item.url_cover) setBgArt(item.url_cover);
+  const url = coverUrl || item.url_cover;
+  if (url) bgArt.preview(url);
+}
+
+// The row stays highlighted while it has the pointer or the focus.
+function onRowPointerLeave(e: PointerEvent) {
+  const row = e.currentTarget as HTMLElement;
+  if (!row.contains(document.activeElement)) bgArt.end();
+}
+function onRowFocusOut(e: FocusEvent) {
+  const row = e.currentTarget as HTMLElement;
+  if (row.contains(e.relatedTarget as Node | null) || row.matches(":hover"))
+    return;
+  bgArt.end();
 }
 
 function onRowPointerDown(e: PointerEvent) {
@@ -362,6 +374,8 @@ function onRowPointerDown(e: PointerEvent) {
     :data-focus-key="rom ? `rom-${rom.id}` : undefined"
     @pointerenter="onRowHighlight"
     @focusin="onRowHighlight"
+    @pointerleave="onRowPointerLeave"
+    @focusout="onRowFocusOut"
     @pointerdown="onRowPointerDown"
     @animationend.self="endEntrance"
   >
@@ -436,7 +450,7 @@ function onRowPointerDown(e: PointerEvent) {
               </template>
             </div>
             <div class="game-list-row__badges" @click.stop>
-              <GameActionBtn
+              <GameActionButton
                 v-if="hasStatus"
                 :rom="rom"
                 action="status"
@@ -449,7 +463,7 @@ function onRowPointerDown(e: PointerEvent) {
           </div>
 
           <div class="game-list-row__actions" @click.stop>
-            <GameActionBtn
+            <GameActionButton
               :rom="rom"
               action="more"
               size="small"
@@ -555,7 +569,7 @@ function onRowPointerDown(e: PointerEvent) {
                 {{ romName }}
               </a>
               <div class="game-list-row__badges" @click.stop>
-                <GameActionBtn
+                <GameActionButton
                   v-if="hasStatus"
                   :rom="rom"
                   action="status"
@@ -689,13 +703,13 @@ function onRowPointerDown(e: PointerEvent) {
           :class="cellModifiers('actions')"
         >
           <div class="game-list-row__actions" @click.stop>
-            <GameActionBtn
+            <GameActionButton
               :rom="rom"
               action="favorite"
               size="small"
               variant="bare"
             />
-            <GameActionBtn
+            <GameActionButton
               :rom="rom"
               action="more"
               size="small"

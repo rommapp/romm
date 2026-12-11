@@ -1,7 +1,6 @@
 """Tests for the libretro thumbnails metadata handler."""
 
 import hashlib
-import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -9,7 +8,7 @@ import pytest
 from adapters.services.libretro_thumbnails import LibretroThumbnailsService
 from adapters.services.libretro_thumbnails_types import LibretroArtType
 from config.config_manager import MetadataMediaType
-from handler.metadata.base_handler import MAME_XML_KEY
+from handler.fixture_store import MAME_TABLE
 from handler.metadata.libretro_handler import (
     LIBRETRO_PLATFORM_LIST,
     LibretroHandler,
@@ -257,13 +256,12 @@ async def test_get_rom_matches_a_mame_shortname_by_its_full_title(
             return_value=[],
         ),
         patch(
-            "handler.metadata.base_handler.async_cache.hget",
-            AsyncMock(return_value=json.dumps(entry)),
-        ) as mock_hget,
+            "handler.metadata.base_handler.fixture_get", return_value=entry
+        ) as mock_get,
     ):
         result = await handler.get_rom("mvsc2.zip", "naomi")
 
-    mock_hget.assert_awaited_once_with(MAME_XML_KEY, "mvsc2")
+    mock_get.assert_called_once_with(MAME_TABLE, "mvsc2")
     assert result["libretro_id"] == libretro_id_for(NAOMI_LISTING[0])
 
 
@@ -277,13 +275,11 @@ async def test_get_rom_skips_the_mame_lookup_off_arcade(handler: LibretroHandler
             "handler.metadata.libretro_handler.get_preferred_media_types",
             return_value=[],
         ),
-        patch(
-            "handler.metadata.base_handler.async_cache.hget", AsyncMock()
-        ) as mock_hget,
+        patch("handler.metadata.base_handler.fixture_get") as mock_get,
     ):
         await handler.get_rom("Final Fantasy VII (USA).bin", "psx")
 
-    mock_hget.assert_not_awaited()
+    mock_get.assert_not_called()
 
 
 @pytest.mark.asyncio

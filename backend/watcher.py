@@ -17,11 +17,6 @@ from config import (
     TASK_RESULT_TTL,
 )
 from config.config_manager import config_manager as cm
-from endpoints.sockets.scan import report_scan_failure, scan_job_meta, scan_platforms
-from handler.database import db_platform_handler
-from handler.redis_handler import get_job_kwargs, scan_queue
-from handler.scan.sources import ScanType, get_enabled_metadata_sources
-from handler.scan_jobs import get_pending_scan_jobs
 from logger.formatter import CYAN
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -67,6 +62,9 @@ def get_pending_scan_coverage() -> PendingScanCoverage:
         PendingScanCoverage: How many pending scans cover the whole library, and
             the platforms and folders the rest are scoped to.
     """
+    from handler.redis_handler import get_job_kwargs
+    from handler.scan_jobs import get_pending_scan_jobs
+
     full_library = 0
     platform_ids: set[int] = set()
     platform_fs_slugs: set[str] = set()
@@ -141,7 +139,6 @@ def process_changes(changes: Sequence[Change]) -> None:
     with tracer.start_as_current_span("process_changes"):
         # Find affected platform slugs
         fs_slugs: set[str] = set()
-        changes_platform_directory = False
         for change in changes:
             event_type, change_path = change
             src_path = os.fsdecode(change_path)
@@ -153,15 +150,24 @@ def process_changes(changes: Sequence[Change]) -> None:
                 )
                 continue
 
-            if len(event_src_parts) == platform_segment + 1:
-                changes_platform_directory = True
-
             log.info(f"Filesystem event: {event_type} {event_src}")
             fs_slugs.add(event_src_parts[platform_segment])
 
         if not fs_slugs:
             log.info("No valid filesystem slugs found in changes, exiting...")
             return
+
+        # Deferred until a change passes the filters: these modules cost about 70 MB.
+        from rq import Callback
+
+        from handler.database import db_platform_handler
+        from handler.redis_handler import scan_queue
+        from handler.scan.sources import ScanType, get_enabled_metadata_sources
+        from handler.scan_jobs import (
+            REPORT_SCAN_FAILURE_FUNC,
+            SCAN_PLATFORMS_FUNC,
+            scan_job_meta,
+        )
 
         metadata_sources = get_enabled_metadata_sources()
         if not metadata_sources:
@@ -176,41 +182,39 @@ def process_changes(changes: Sequence[Change]) -> None:
         time_delta = timedelta(minutes=RESCAN_ON_FILESYSTEM_CHANGE_DELAY)
         rescan_in_msg = f"rescanning in {hl(str(RESCAN_ON_FILESYSTEM_CHANGE_DELAY), color=CYAN)} minutes."
 
-        def schedule_rescan(platform_ids: list[int], scan_type: ScanType) -> None:
+        def schedule_rescan(
+            platform_ids: list[int], platform_fs_slugs: list[str]
+        ) -> None:
             scan_queue.enqueue_in(
                 time_delta,
-                scan_platforms,
+                SCAN_PLATFORMS_FUNC,
                 platform_ids=platform_ids,
+                platform_fs_slugs=platform_fs_slugs,
                 metadata_sources=metadata_sources,
-                scan_type=scan_type,
-                on_failure=report_scan_failure,
+                scan_type=ScanType.QUICK,
+                on_failure=Callback(REPORT_SCAN_FAILURE_FUNC),
                 job_timeout=SCAN_TIMEOUT,
                 result_ttl=TASK_RESULT_TTL,
-                meta=scan_job_meta(scan_type),
+                meta=scan_job_meta(ScanType.QUICK),
             )
 
-        # Any change to a platform directory should trigger a full rescan
-        if changes_platform_directory:
-            log.info(f"Platform directory changed, {rescan_in_msg}")
-            schedule_rescan([], ScanType.UPDATE)
-            return
-
-        # Otherwise, process each platform slug
         for fs_slug in fs_slugs:
-            # TODO: Query platforms from the database in bulk
-            db_platform = db_platform_handler.get_platform_by_fs_slug(fs_slug)
-            if not db_platform:
+            if fs_slug in pending.platform_fs_slugs:
+                log.info(f"Scan already pending for {hl(fs_slug)}")
                 continue
 
-            if (
-                db_platform.id in pending.platform_ids
-                or fs_slug in pending.platform_fs_slugs
-            ):
+            # TODO: Query platforms from the database in bulk
+            db_platform = db_platform_handler.get_platform_by_fs_slug(fs_slug)
+            if db_platform and db_platform.id in pending.platform_ids:
                 log.info(f"Scan already pending for {hl(fs_slug)}")
                 continue
 
             log.info(f"Change detected in {hl(fs_slug)} folder, {rescan_in_msg}")
-            schedule_rescan([db_platform.id], ScanType.QUICK)
+            if db_platform:
+                schedule_rescan([db_platform.id], [])
+            else:
+                # A folder with no platform row is scanned by slug, which creates the platform.
+                schedule_rescan([], [fs_slug])
 
 
 if __name__ == "__main__":

@@ -38,6 +38,15 @@ def require_token_device(conn: HTTPConnection, device_id: str) -> None:
         )
 
 
+def require_unbound_token(conn: HTTPConnection, action: str) -> None:
+    """Refuse a client token bound to a device with a 403 naming the ``action``."""
+    if token_device_id(conn) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"A device-bound token can't {action}",
+        )
+
+
 def require_device(
     request: Request, device_id: str, device_only: bool = False
 ) -> Device:
@@ -73,13 +82,22 @@ def resolve_device(
     return require_device(request, device_id)
 
 
+# The 403 descriptions for a `device_id` that resolve_device refuses.
+DEVICE_READ_FORBIDDEN = (
+    f"The request sets `device_id` without the `{Scope.DEVICES_READ}` scope."
+)
+DEVICE_WRITE_FORBIDDEN = (
+    f"The request sets `device_id` without the `{Scope.DEVICES_WRITE}` scope."
+)
+
+
 def request_client_token_id(conn: HTTPConnection) -> int | None:
     """The id of the client token that authenticated the request, if any."""
     return getattr(conn.state, "client_token_id", None)
 
 
 def current_device_id(conn: HTTPConnection) -> str | None:
-    """The device a request comes from: its client token's, else its web session's."""
+    """The device a request comes from: its client token's, or else its web session's."""
     return token_device_id(conn) or (conn.scope.get("session") or {}).get("device_id")
 
 

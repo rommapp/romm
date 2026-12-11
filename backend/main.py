@@ -75,7 +75,6 @@ from handler.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
 from utils import get_version
 from utils.context import (
-    ctx_aiohttp_session,
     ctx_httpx_client,
     initialize_context,
     set_context_middleware,
@@ -90,7 +89,6 @@ logging.config.dictConfig(LOGGING_CONFIG)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     async with initialize_context():
-        app.state.aiohttp_session = ctx_aiohttp_session.get()
         app.state.httpx_client = ctx_httpx_client.get()
         await start_restart_grace()
 
@@ -115,8 +113,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 init_sentry()
 
+API_DESCRIPTION = """\
+Each route lists the errors it can return. A few come from middleware that runs
+before any route, so the routes don't list them:
+
+- **403**: a request that changes data does not send the token from the
+  `romm_csrftoken` cookie in the `x-csrftoken` header. A request that signs in
+  with a Bearer or Basic `Authorization` header and has no signed-in session is
+  exempt, and so are the token routes such as `/api/token`.
+- **400** or **413**: an upload to `/api/saves`, `/api/states`, `/api/screenshots`,
+  `/api/snapshots`, `/api/sync/retroarch` or `/api/memory-cards` has a
+  `Content-Length` header that is not a number (400), or a body larger than the
+  server allows (413).
+"""
+
 app = FastAPI(
     title="RomM API",
+    description=API_DESCRIPTION,
     version=get_version(),
     lifespan=lifespan,
     docs_url="/api/docs",
@@ -160,6 +173,7 @@ if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
         cookie_name="romm_csrftoken",
         secret=ROMM_AUTH_SECRET_KEY,
         cookie_secure=ROMM_SESSION_SECURE_COOKIE,
+        cookieless_urls=[re.compile(r"^/api/heartbeat/live$")],
         exempt_urls=[
             re.compile(r"^/api/token.*"),
             re.compile(r"^/api/client-tokens/exchange"),

@@ -31,30 +31,31 @@ lint:
     # Trunk's venv lacks the project's packages; mypy.yml runs it against uv's.
     - mypy
   enabled:
-    - zizmor@1.32.0
+    - zizmor@1.33.1
     # pinact 5 accepts only --format, but the Trunk plugin release passes -format.
     - pinact@4.1.1
     - dotenv-linter@4.0.0
     - hadolint@2.15.1
-    - markdownlint@0.50.0
-    - eslint@10.14.0
+    - markdownlint@0.50.1
+    - eslint@10.16.0
     - actionlint@1.7.12
     - bandit@1.9.4
-    - black@26.10.1
-    - checkov@3.4.3
+    - black@26.12.0
+    - checkov@3.4.14
     - git-diff-check
+    - prose-check
     - isort@9.0.2
     - osv-scanner@2.7.1
-    - prettier@3.9.10:
+    - prettier@3.10.2:
         packages:
-          - "@trivago/prettier-plugin-sort-imports@6.0.2"
-          - "@vue/compiler-sfc@3.5.45"
-    - ruff@0.17.4
-    - shellcheck@0.11.0
-    - shfmt@3.14.1
+          - "@trivago/prettier-plugin-sort-imports@6.0.3"
+          - "@vue/compiler-sfc@3.5.47"
+    - ruff@0.17.6
+    - shellcheck@0.12.0
+    - shfmt@3.15.0
     - taplo@0.10.0
-    - trivy@0.76.2
-    - trufflehog@3.99.8
+    - trivy@0.77.0
+    - trufflehog@3.100.1
     - yamllint@1.38.0
   ignore:
     - linters: [ALL]
@@ -64,8 +65,6 @@ lint:
         - docker/nginx/js/**
         # Vendored patcherjs library
         - backend/utils/rom_patcher/patcher.js
-        # Vendored humanizer skill, kept byte-identical to upstream
-        - .claude/skills/humanizer/**
         # Intentionally malformed YAML, used as a test fixture
         - backend/tests/config/fixtures/config/malformed_config.yml
         # Playwright reports, traces and saved sessions (also gitignored)
@@ -115,6 +114,25 @@ lint:
         - graphql
         - vue
         - prettier_supported_configs
+    # The regex-decidable rules of the plain-prose skill, run on comments,
+    # docstrings, API descriptions and en_US strings.
+    - name: prose-check
+      files: [python, typescript, vue, json]
+      description: Flags clipped sentences in comments and reader-facing text
+      runtime: python
+      commands:
+        - name: lint
+          output: regex
+          parse_regex: (?P<path>.*):(?P<line>\d+):(?P<col>\d+):\s+\[(?P<code>[^\]]+)\]\s+(?P<message>.*)
+          run: python3 ${workspace}/backend/tools/prose_check.py check ${target}
+          success_codes: [0, 1]
+          batch: true
+          cache_results: true
+          read_output_from: stdout
+      environment:
+        - name: PATH
+          list: ["${env.PATH}"]
+      known_good_version: ""
 actions:
   disabled:
     - trunk-check-pre-push

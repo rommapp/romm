@@ -101,8 +101,8 @@ export function coverRatio(style: BoxartStyle): number {
 }
 
 /** Pure per-context style resolution: the surface's style when it is a
- *  real one (legacy "inherit" / unknown values fall through), else the
- *  gallery-wide preference, else the default box art. */
+ *  real one (legacy "inherit" / unknown values fall through), or else the
+ *  gallery-wide preference, or else the default box art. */
 export function resolveBoxartStyle(
   context: BoxartContext,
   prefs: { gallery: unknown; details: unknown; player: unknown },
@@ -118,7 +118,7 @@ export function resolveBoxartStyle(
 }
 
 /** Resolved boxart style for a surface: the per-context user style when
- *  valid, else the gallery-wide `boxartStyle` preference. */
+ *  valid, or else the gallery-wide `boxartStyle` preference. */
 export function useBoxartStyle(
   context: MaybeRefOrGetter<BoxartContext | undefined> = "gallery",
 ): ComputedRef<BoxartStyle> {
