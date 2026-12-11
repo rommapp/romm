@@ -2,7 +2,8 @@
 // ManualSubtab: the Media tab's Manual panel. Surfaces the scraped primary
 // manual plus any manual-category files sitting in the ROM folder, picking the
 // viewer by extension (a comic book archive only downloads). An entry selector
-// appears when more than one manual exists. The panel doubles as a drag-and-drop upload target.
+// appears when more than one manual exists. The panel doubles as a
+// drag-and-drop upload target.
 //
 // Like ArtworkSubtab, it owns its own scroll (flex column filling the Media
 // tab's content height) so the viewer keeps its internal scroll and switching

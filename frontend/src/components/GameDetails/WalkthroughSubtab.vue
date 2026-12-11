@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // WalkthroughSubtab: the Media tab's Walkthrough panel. Surfaces
 // walkthrough-category files (uploaded, or fetched from a GameFAQs guide URL),
-// picking the viewer by extension (a comic book archive only downloads). Mirrors
-// ManualSubtab's chrome, plus an "add from GameFAQs URL" affordance.
+// picking the viewer by extension (a comic book archive only downloads).
+// Mirrors ManualSubtab's chrome, plus an "add from GameFAQs URL" affordance.
 import axios from "axios";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
