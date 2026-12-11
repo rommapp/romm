@@ -104,7 +104,7 @@ const RECENT_ACHIEVEMENTS_MAX_BATCHES = 4;
 const RA_MEDIA_URL = "https://media.retroachievements.org";
 const recentAchievements = ref<RecentAchievementItem[]>([]);
 
-// The path comes from the RA API; only a rooted path stays on the media host.
+// The path comes from the RA API, so a path that could leave the media host is dropped.
 function raMediaUrl(path: string | null | undefined): string | null {
   return path?.startsWith("/") && !path.startsWith("//")
     ? `${RA_MEDIA_URL}${path}`
@@ -114,7 +114,7 @@ function raMediaUrl(path: string | null | undefined): string | null {
 // RA progress covers every game the user played on RA, so the newest unlocks
 // are kept only for games this user can open in the library.
 let achievementsRun = 0;
-// Every user refetch yields a new progression object, so lookups outlive a run.
+// Each user refetch replaces the progression object, so lookups are cached across runs.
 const romsByRaId = new Map<number, DetailedRom | null>();
 async function loadRecentAchievements() {
   const run = ++achievementsRun;
