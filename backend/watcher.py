@@ -161,7 +161,7 @@ def process_changes(changes: Sequence[Change]) -> None:
             log.info("No valid filesystem slugs found in changes, exiting...")
             return
 
-        # Imported only once a change survives the filters: they cost ~70 MB.
+        # Deferred until a change passes the filters: these modules cost about 70 MB.
         from rq import Callback
 
         from handler.database import db_platform_handler

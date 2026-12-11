@@ -27,9 +27,8 @@ from tasks.tasks import TaskType
 if TYPE_CHECKING:
     from handler.scan.sources import ScanType
 
-# The names RQ records for a directly enqueued scan and its failure callback,
-# kept in step with the functions by a test rather than an import, which would
-# be a cycle.
+# The dotted paths of the scan job and its failure callback, checked by a test
+# because importing the functions here would be a cycle.
 SCAN_PLATFORMS_FUNC: Final = "endpoints.sockets.scan.scan_platforms"
 REPORT_SCAN_FAILURE_FUNC: Final = "endpoints.sockets.scan.report_scan_failure"
 

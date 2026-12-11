@@ -24,8 +24,8 @@ from handler.scan_jobs import SCAN_PLATFORMS_FUNC
     ],
 )
 def test_the_func_names_match_the_functions(name, func):
-    """The constants stand in for an import the other direction, so each has to
-    keep naming the function RQ actually records."""
+    """Each constant replaces an import in the other direction, so it has to keep
+    naming the function RQ records."""
     assert name == f"{func.__module__}.{func.__name__}"
 
 
