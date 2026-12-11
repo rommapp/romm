@@ -194,6 +194,7 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 3. uvicorn.run("main:app")       # Start ASGI server
    └── FastAPI lifespan
        ├── Create the SSRF-guarded httpx2.AsyncClient
+       ├── Create the HowLongToBeat client (browser TLS, HLTB origin only)
        └── Store in app.state + context vars
 ```
 
@@ -207,7 +208,7 @@ Request → Context Vars → Session (Redis) → Authentication → CSRF → Upl
 
 | Middleware                  | Purpose                                                     |
 | --------------------------- | ----------------------------------------------------------- |
-| `set_context_middleware`    | Inject the shared httpx2 client into a context var          |
+| `set_context_middleware`    | Inject the shared httpx2 clients into context vars          |
 | `RedisSessionMiddleware`    | Cookie-based sessions stored in Redis                       |
 | `AuthenticationMiddleware`  | `HybridAuthBackend`: session, Basic, Bearer, OIDC, kiosk    |
 | `CSRFMiddleware`            | Token-based CSRF protection; off in tests and when disabled |

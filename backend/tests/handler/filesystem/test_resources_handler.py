@@ -2914,3 +2914,36 @@ class TestConcurrentDownloads:
                 "roms/3/5/steam/achievements/a_gray.jpg",
             ),
         ]
+
+
+class TestCoverClient:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("url_cover", "via_hltb"),
+        [
+            ("https://howlongtobeat.com/games/1_Zelda.png", True),
+            ("https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg", False),
+            ("https://howlongtobeat.com.evil.test/games/1.png", False),
+        ],
+        ids=["hltb", "other", "lookalike"],
+    )
+    async def test_hltb_covers_use_the_hltb_client(
+        self, tmp_path, url_cover: str, via_hltb: bool
+    ):
+        # HLTB's CDN answers a non-browser TLS handshake with a challenge page.
+        handler = FSResourcesHandler()
+        handler.base_path = tmp_path
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+
+        with (
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as shared,
+            patch("handler.filesystem.resources_handler.ctx_hltb_client") as hltb,
+        ):
+            shared.get.return_value = _FakeHttpxClient(_DroppedResponse())
+            hltb.get.return_value = _FakeHttpxClient(_DroppedResponse())
+
+            await handler._store_cover(rom, url_cover)
+
+        assert hltb.get.called is via_hltb
+        assert shared.get.called is not via_hltb

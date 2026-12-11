@@ -46,16 +46,9 @@ def parse_session(data: object) -> HLTBSession | None:
     return HLTBSession(token, data.get("hpKey"), data.get("hpVal"))
 
 
-# HLTB's firewall rejects tool-style "Name/version" agents with a 403, so send a
-# browser's. The session is bound to it, so every call has to send the same one.
-HLTB_USER_AGENT: Final[str] = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-)
-
-
+# No User-Agent: curl_cffi sends the browser's own, to match its TLS handshake.
 def base_headers(base_url: str) -> dict[str, str]:
-    return {"Referer": base_url, "User-Agent": HLTB_USER_AGENT}
+    return {"Referer": base_url}
 
 
 def search_headers(base_url: str, session: HLTBSession) -> dict[str, str]:
