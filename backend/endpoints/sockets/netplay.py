@@ -142,7 +142,7 @@ def _socket_room(session_id: str) -> str:
 
 @netplay_socket_handler.on("connect")
 async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
-    """Accept every socket, since guests join by password, storing the session's or client token's user."""
+    """Accept every socket, since guests join by password, and store its session or client token user."""
     try:
         user = await netplay_socket_handler.authenticate(sid, environ)
         if user is not None:

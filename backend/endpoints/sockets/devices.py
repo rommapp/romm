@@ -130,7 +130,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     await socket_handler.socket_server.enter_room(
         sid, device_room(device_id), namespace=DEVICES_NAMESPACE
     )
-    # Each room carries events another scope gates on the REST side.
+    # Each room carries events that REST serves only under that scope.
     if Scope.ME_READ in bound.scopes:
         await socket_handler.socket_server.enter_room(
             sid, user_room(bound.user_id), namespace=DEVICES_NAMESPACE
