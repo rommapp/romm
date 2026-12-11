@@ -396,7 +396,7 @@ class HLTBHandler(MetadataHandler):
             response.raise_for_status()
             # The challenge page is a 200, so the status alone reads as healthy.
             if is_challenge_page(response):
-                raise _challenged()
+                raise RuntimeError(HLTB_CHALLENGED_DETAIL)
             return True
 
         return await self._heartbeat("HLTB API", probe)

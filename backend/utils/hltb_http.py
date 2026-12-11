@@ -1,7 +1,4 @@
-"""HTTP clients for HowLongToBeat, sent through curl_cffi with a browser's TLS handshake.
-
-HLTB's CDN answers any other handshake with a JavaScript challenge page, as a 200.
-"""
+"""HowLongToBeat clients with a browser's TLS handshake, which HLTB's CDN requires."""
 
 from typing import Final
 
@@ -50,8 +47,16 @@ def _check_origin(request: httpx2.Request) -> None:
         )
 
 
-def _request_kwargs(request: httpx2.Request) -> dict[str, object]:
+def _timeout(request: httpx2.Request) -> float | tuple[float, float]:
     timeout = request.extensions.get("timeout", {})
+    connect, read = timeout.get("connect"), timeout.get("read")
+    # curl bounds the whole transfer, so a pair keeps httpx's connect and read budgets.
+    if connect and read:
+        return connect, read
+    return read or connect or 30
+
+
+def _request_kwargs(request: httpx2.Request) -> dict[str, object]:
     return {
         "method": request.method,
         "url": str(request.url),
@@ -61,7 +66,7 @@ def _request_kwargs(request: httpx2.Request) -> dict[str, object]:
             if key.lower() not in _REQUEST_HEADERS_DROPPED
         ],
         "data": request.content or None,
-        "timeout": timeout.get("read") or timeout.get("connect") or 30,
+        "timeout": _timeout(request),
         # httpx follows redirects itself, so every hop passes _check_origin.
         "allow_redirects": False,
         # httpx keeps the cookie jar, and sends it on as a header.

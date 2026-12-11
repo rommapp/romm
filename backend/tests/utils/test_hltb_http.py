@@ -61,6 +61,26 @@ async def test_sends_hltb_requests_through_curl(
     assert kwargs["discard_cookies"] is True
 
 
+@pytest.mark.parametrize(
+    ("budget", "expected"),
+    [
+        (httpx2.Timeout(5.0), (5.0, 5.0)),
+        (httpx2.Timeout(60.0, connect=10.0), (10.0, 60.0)),
+        (httpx2.Timeout(None), 30),
+    ],
+    ids=["default", "split", "unbounded"],
+)
+async def test_keeps_the_connect_and_read_budgets(
+    client: httpx2.AsyncClient,
+    curl_request: AsyncMock,
+    budget: httpx2.Timeout,
+    expected: object,
+):
+    await client.get("https://howlongtobeat.com/", timeout=budget)
+
+    assert curl_request.await_args_list[-1].kwargs["timeout"] == expected
+
+
 async def test_leaves_the_browser_headers_to_curl(
     client: httpx2.AsyncClient, curl_request: AsyncMock
 ):

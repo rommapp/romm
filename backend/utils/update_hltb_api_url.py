@@ -10,7 +10,7 @@ import time
 import httpx2
 
 from logger.logger import log
-from utils.hltb_http import create_hltb_client
+from utils.hltb_http import create_hltb_client, is_challenge_page
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
@@ -39,6 +39,9 @@ def fetch_build_manifest(client: httpx2.Client, base_url: str) -> str | None:
     homepage_url = f"{base_url}/"
     response = client.get(homepage_url, headers=headers, timeout=15)
     response.raise_for_status()
+    if is_challenge_page(response):
+        log.warning("HowLongToBeat answered the homepage with a bot challenge page")
+        return None
     log.info("Fetched homepage: %s", homepage_url)
 
     match = BUILD_MANIFEST_REGEX.search(response.text)

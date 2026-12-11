@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 
 from utils.hltb_search import HLTB_BASE_URL, build_search_payload
@@ -7,6 +8,7 @@ from utils.update_hltb_api_url import (
     BUILD_MANIFEST_REGEX,
     VALIDATION_SEARCH_TERM,
     candidate_search_routes,
+    fetch_build_manifest,
     serves_game_search,
 )
 
@@ -47,6 +49,19 @@ def test_turbopack_chunks_are_not_mistaken_for_the_manifest():
     html = '<script src="/_next/static/chunks/turbopack-3c7ykt0_ogp3s.js"></script>'
 
     assert BUILD_MANIFEST_REGEX.search(html) is None
+
+
+def test_a_challenged_homepage_yields_no_manifest():
+    client = MagicMock()
+    client.get.return_value = httpx2.Response(
+        200,
+        headers={"content-type": "text/html"},
+        text="<html><title>Client Challenge</title></html>",
+        request=httpx2.Request("GET", f"{HLTB_BASE_URL}/"),
+    )
+
+    assert fetch_build_manifest(client, HLTB_BASE_URL) is None
+    client.get.assert_called_once()
 
 
 def _client(session: object, search_body: object) -> MagicMock:
