@@ -92,7 +92,7 @@ vi.mock("@/components/Home/RecentAchievementCard.vue", () => ({
   default: defineComponent({
     props: { item: { type: Object, required: true } },
     template:
-      '<div data-test="achievement">{{ item.title }} / {{ item.romName }}</div>',
+      '<div data-test="achievement" :data-icon="item.iconUrl">{{ item.title }} / {{ item.romName }}</div>',
   }),
 }));
 
@@ -329,6 +329,82 @@ describe("Home", () => {
     expect(
       wrapper.findAll('[data-test="achievement"]').map((c) => c.text()),
     ).toEqual(["New / Sonic", "Old / Sonic"]);
+  });
+
+  it("looks past recent games missing from the library", async () => {
+    stubHomeFetches(true);
+    // Twenty newer games are not in the library; game 1 is.
+    const results = Array.from({ length: 21 }, (_, i) => ({
+      rom_ra_id: i + 1,
+      max_possible: 1,
+      num_awarded: 1,
+      num_awarded_hardcore: 0,
+      earned_achievements: [
+        {
+          id: `b${i + 1}`,
+          ra_id: i + 1,
+          title: `A${i + 1}`,
+          date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        },
+      ],
+    }));
+    storeAuth().setCurrentUser(
+      userFixture({ ra_progression: { total: results.length, results } }),
+    );
+    getRomByMetadataProvider.mockImplementation(({ id }: { id: number }) =>
+      id === 1
+        ? Promise.resolve({
+            data: detailedRomFixture({ id: 7, name: "Sonic" }),
+          })
+        : Promise.reject(new Error("404")),
+    );
+
+    const wrapper = mountHome();
+    await flushPromises();
+
+    expect(
+      wrapper.findAll('[data-test="achievement"]').map((c) => c.text()),
+    ).toEqual(["A1 / Sonic"]);
+  });
+
+  it.each([
+    [
+      "/Images/000010.png",
+      "https://media.retroachievements.org/Images/000010.png",
+    ],
+    ["//evil.example/x.png", undefined],
+    ["@evil.example/x.png", undefined],
+  ])("keeps the game icon %s on the RA media host", async (path, expected) => {
+    stubHomeFetches(true);
+    storeAuth().setCurrentUser(
+      userFixture({
+        ra_progression: {
+          total: 1,
+          results: [
+            {
+              rom_ra_id: 10,
+              max_possible: 1,
+              num_awarded: 1,
+              num_awarded_hardcore: 0,
+              image_icon: path,
+              earned_achievements: [
+                { id: "a", ra_id: 1, title: "First", date: "2026-01-01" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    getRomByMetadataProvider.mockResolvedValue({
+      data: detailedRomFixture({ id: 7, name: "Sonic" }),
+    });
+
+    const wrapper = mountHome();
+    await flushPromises();
+
+    expect(
+      wrapper.find('[data-test="achievement"]').attributes("data-icon"),
+    ).toBe(expected);
   });
 
   it("never walks the filesystem for a populated library", async () => {
