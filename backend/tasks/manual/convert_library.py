@@ -73,9 +73,14 @@ def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
     for other in cue.parent.iterdir():
         if other == cue or other.suffix.lower() != CUE_EXT or not other.is_file():
             continue
-        with contextlib.suppress(OSError):
+        try:
             text = other.read_bytes().decode("utf-8-sig", errors="replace")
-            others.update(_folded_base_name(name) for name in cue_file_names(text))
+        except OSError:
+            return set(tracks)
+        # The CLI reads a FILE line behind a BOM, which cue_file_names misses.
+        if "\ufeff" in text:
+            return set(tracks)
+        others.update(_folded_base_name(name) for name in cue_file_names(text))
     return {track for track in tracks if track.name.casefold() in others}
 
 
@@ -116,6 +121,10 @@ def _sources(src: Path, final: Path, input_ext: str) -> list[Path]:
         raise FileExistsError(f"{final.name} already exists")
     if is_archive(src.name) or input_ext != CUE_EXT:
         return [src]
+    # The CLI skips a BOM at the start of each line and drops a FILE left without a
+    # TRACK, but cue_tracks only skips a leading one, so it could list a dropped track.
+    if "\ufeff" in src.read_bytes().decode("utf-8-sig", errors="replace"):
+        raise ValueError(f"{src.name} has a BOM inside")
     tracks = cue_tracks(src)
     if shared := _shared_tracks(src, tracks):
         raise ValueError(
@@ -149,8 +158,11 @@ def _archive_unsafe_reason(
         if image.lower().endswith(CUE_EXT):
             if image_size > MAX_CUE_BYTES:
                 return "its cue sheet is too large"
-            # The CLI reads the sheet as strict UTF-8 and keeps a BOM.
-            text = read_archive_member(src, image, MAX_CUE_BYTES).decode("utf-8")
+            # The CLI reads strict UTF-8 and skips a BOM at the start of each line (v0.25.0
+            # and later); only a leading one is skipped here, so any other is refused.
+            text = read_archive_member(src, image, MAX_CUE_BYTES).decode("utf-8-sig")
+            if "\ufeff" in text:
+                return "its cue sheet has a BOM inside"
             kept = {track.casefold() for track in cue_track_names(text, image)}
         # The CLI pulls a cue's tracks out by base name, so each must be unique.
         if len(others) != len(set(others)) or set(others) != kept:

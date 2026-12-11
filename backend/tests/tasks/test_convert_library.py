@@ -201,8 +201,24 @@ def _archive_rom(
                 "Game (Track 2).bin": b"y" * 50,
             },
         ),
+        (
+            "psx",
+            {
+                "Game.cue": (
+                    "\ufeff".encode()
+                    + (
+                        b'FILE "Game (Track 1).bin" BINARY\n'
+                        b"  TRACK 01 MODE2/2352\n"
+                        b'FILE "Game (Track 2).bin" BINARY\n'
+                        b"  TRACK 02 AUDIO\n"
+                    )
+                ),
+                "Game (Track 1).bin": b"x" * 50,
+                "Game (Track 2).bin": b"y" * 50,
+            },
+        ),
     ],
-    ids=["iso", "cue-tracks"],
+    ids=["iso", "cue-tracks", "bom-cue-tracks"],
 )
 async def test_archive_is_replaced_and_keeps_its_id(
     library: Path, admin_user: User, converto, converted, slug, members
@@ -238,7 +254,8 @@ async def test_archive_is_replaced_and_keeps_its_id(
         "duplicate-basename",
         "untracked-file",
         "separator-hidden-track",
-        "bom-cue",
+        "inner-bom-file",
+        "non-utf8-cue",
         "oversized-cue",
         "cue-read-overflow",
         "corrupt",
@@ -258,7 +275,8 @@ async def test_unsafe_archive_is_unsupported(
         "duplicate-basename",
         "untracked-file",
         "separator-hidden-track",
-        "bom-cue",
+        "inner-bom-file",
+        "non-utf8-cue",
         "oversized-cue",
         "cue-read-overflow",
     ):
@@ -290,9 +308,21 @@ async def test_unsafe_archive_is_unsupported(
                 members[
                     "Game.cue"
                 ] += b'FILE "Game (Track 3).bin" BINARY\n\x1cTRACK 03 AUDIO\n'
-        elif case == "bom-cue":
-            # The CLI keeps a BOM, so it doesn't see the first FILE line.
-            members["Game.cue"] = "\ufeff".encode() + members["Game.cue"]
+        elif case == "inner-bom-file":
+            # The CLI strips this BOM, so Track 2 takes TRACK 01 and Track 1 is dropped.
+            members["Game.cue"] = (
+                b'FILE "Game (Track 1).bin" BINARY\n'
+                + "\ufeff".encode()
+                + (
+                    b'FILE "Game (Track 2).bin" BINARY\n'
+                    b"  TRACK 01 MODE2/2352\n"
+                    b'FILE "Game (Track 2).bin" BINARY\n'
+                    b"  TRACK 02 AUDIO\n"
+                )
+            )
+        elif case == "non-utf8-cue":
+            # The CLI refuses a sheet that is not UTF-8.
+            members["Game.cue"] = b"REM \xff\n" + members["Game.cue"]
     else:
         slug = "psp"
         members = {"Game.iso": b"x" * 100}
@@ -707,6 +737,13 @@ async def test_a_track_another_cue_shares_is_refused(
         ),
         pytest.param(b'FILE "game.bin" BINARY\n', id="untracked"),
         pytest.param(b"FILE game.bin\n  TRACK 01 MODE2/2352\n", id="no-file-type"),
+        pytest.param(
+            # The CLI strips this BOM and reads the FILE line.
+            b"REM x\n"
+            + "\ufeff".encode()
+            + b'FILE "game.bin" BINARY\n  TRACK 01 MODE1/2352\n',
+            id="inner-bom",
+        ),
     ],
 )
 async def test_a_track_a_leniently_read_cue_shares_is_kept(
@@ -728,6 +765,78 @@ async def test_a_track_a_leniently_read_cue_shares_is_kept(
 
     assert (library / rom.full_path / "disc 1.cue").exists()
     assert (library / rom.full_path / "game.bin").exists()
+
+
+async def test_a_track_an_unreadable_cue_may_share_is_kept(
+    library: Path, admin_user: User, converto, converted, mocker
+):
+    track = b'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n'
+    rom = _rom(
+        library,
+        admin_user,
+        make_platform("psx"),
+        {"disc 1.cue": track, "disc 2.cue": track, "game.bin": b"x"},
+        folder=True,
+    )
+    read_bytes = Path.read_bytes
+
+    def unreadable(self: Path) -> bytes:
+        if self.name == "disc 2.cue":
+            raise PermissionError("Permission denied")
+        return read_bytes(self)
+
+    mocker.patch.object(Path, "read_bytes", autospec=True, side_effect=unreadable)
+
+    stats = await _run()
+
+    folder = library / rom.full_path
+    assert stats["failed"] >= 1
+    assert converted == []
+    assert read_bytes(folder / "disc 1.cue") == track
+    assert read_bytes(folder / "disc 2.cue") == track
+    assert read_bytes(folder / "game.bin") == b"x"
+
+
+async def test_an_on_disk_cue_with_a_bom_inside_is_refused(
+    library: Path, admin_user: User, converto, converted
+):
+    # The CLI strips this BOM, so Track 2 takes TRACK 01 and Track 1 is dropped.
+    cue = (
+        b'FILE "game (Track 1).bin" BINARY\n'
+        + "\ufeff".encode()
+        + (
+            b'FILE "game (Track 2).bin" BINARY\n'
+            b"  TRACK 01 MODE2/2352\n"
+            b'FILE "game (Track 2).bin" BINARY\n'
+            b"  TRACK 02 AUDIO\n"
+        )
+    )
+    rom = _rom(
+        library,
+        admin_user,
+        make_platform("psx"),
+        {
+            "game.cue": cue,
+            "game (Track 1).bin": b"x" * 50,
+            "game (Track 2).bin": b"y" * 50,
+        },
+        folder=True,
+    )
+
+    stats = await _run()
+
+    folder = library / rom.full_path
+    assert stats["failed"] == 1
+    assert stats["converted"] == 0
+    assert converted == []
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "game (Track 1).bin",
+        "game (Track 2).bin",
+        "game.cue",
+    ]
+    assert (folder / "game.cue").read_bytes() == cue
+    assert (folder / "game (Track 1).bin").read_bytes() == b"x" * 50
+    assert (folder / "game (Track 2).bin").read_bytes() == b"y" * 50
 
 
 async def test_a_stage_left_by_a_killed_conversion_is_removed(
