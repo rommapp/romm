@@ -56,6 +56,24 @@ def test_upload_walkthrough_file_success(
     assert created.doc_meta.title == "Full Walkthrough"
 
 
+@pytest.mark.parametrize("name", ["issue.cbz", "issue.cbr"])
+def test_upload_comic_archive_walkthrough(
+    client: TestClient,
+    access_token: str,
+    game_folder_rom: Rom,
+    walkthrough_fs: Path,
+    name: str,
+):
+    response = client.post(
+        f"/api/roms/{game_folder_rom.id}/walkthroughs/files",
+        headers={**bearer(access_token), "x-upload-filename": name},
+        files={name: (name, b"PK\x03\x04", "application/octet-stream")},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert (walkthrough_fs / name).exists()
+
+
 def test_upload_walkthrough_rejects_unsupported_extension(
     client: TestClient,
     access_token: str,

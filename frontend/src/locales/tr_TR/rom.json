@@ -68,6 +68,7 @@
   "collection-add-failed": "Koleksiyona eklenemedi",
   "collection-remove-failed": "Koleksiyondan kaldırılamadı",
   "collections": "Koleksiyonlar",
+  "comic-archive-hint": "RomM çizgi roman arşivlerini açamaz. Bir çizgi roman okuyucu uygulamasında okumak için bu dosyayı indirin.",
   "companies": "Şirketler",
   "completion": "Tamamlama",
   "completionist": "Yüzde yüz tamamlayıcı",

@@ -68,6 +68,7 @@
   "collection-add-failed": "无法添加到收藏",
   "collection-remove-failed": "无法从收藏中移除",
   "collections": "收藏",
+  "comic-archive-hint": "RomM 无法打开漫画压缩包。请下载此文件，在漫画阅读应用中阅读。",
   "companies": "公司",
   "completion": "完成度",
   "completionist": "完美主义者",

@@ -736,6 +736,38 @@ class TestFSRomsHandler:
         finally:
             test_file.unlink()
 
+    @pytest.mark.parametrize(
+        ("folder", "category"),
+        [
+            ("manual", RomFileCategory.MANUAL),
+            ("walkthrough", RomFileCategory.WALKTHROUGH),
+        ],
+    )
+    @pytest.mark.parametrize("file_name", ["guide.cbz", "guide.cbr"])
+    def test_build_rom_file_files_a_comic_archive_by_its_folder(
+        self,
+        rom_multi: Rom,
+        handler: FSRomsHandler,
+        folder: str,
+        category: RomFileCategory,
+        file_name: str,
+    ):
+        rom_path = Path(rom_multi.full_path, folder)
+        os.makedirs(handler.base_path / rom_path, exist_ok=True)
+        test_file = handler.base_path / rom_path / file_name
+        test_file.write_bytes(b"PK\x03\x04")
+        file_hash = FileHash(
+            {"crc_hash": "", "md5_hash": "", "sha1_hash": "", "chd_sha1_hash": ""}
+        )
+
+        try:
+            rom_file = handler._build_rom_file(
+                rom_multi, rom_path, file_name, file_hash
+            )
+            assert rom_file.category == category
+        finally:
+            test_file.unlink()
+
     @pytest.mark.asyncio
     async def test_get_roms(self, handler: FSRomsHandler, platform, config):
         """Test get_roms with actual files in the filesystem"""

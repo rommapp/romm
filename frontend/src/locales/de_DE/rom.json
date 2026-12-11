@@ -68,6 +68,7 @@
   "collection-add-failed": "Konnte nicht zur Sammlung hinzugefügt werden",
   "collection-remove-failed": "Konnte nicht aus der Sammlung entfernt werden",
   "collections": "Sammlungen",
+  "comic-archive-hint": "RomM kann Comic-Archive nicht öffnen. Lade diese Datei herunter, um sie in einer Comic-Reader-App zu lesen.",
   "companies": "Unternehmen",
   "completion": "Durchgespielt",
   "completionist": "Vollendung",

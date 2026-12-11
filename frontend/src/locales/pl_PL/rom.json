@@ -68,6 +68,7 @@
   "collection-add-failed": "Nie udało się dodać do kolekcji",
   "collection-remove-failed": "Nie udało się usunąć z kolekcji",
   "collections": "Kolekcje",
+  "comic-archive-hint": "RomM nie otwiera archiwów komiksów. Pobierz ten plik, aby przeczytać go w aplikacji do czytania komiksów.",
   "companies": "Firmy",
   "completion": "Ukończenie",
   "completionist": "Kompletista",

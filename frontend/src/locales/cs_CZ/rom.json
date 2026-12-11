@@ -68,6 +68,7 @@
   "collection-add-failed": "Nepodařilo se přidat do kolekce",
   "collection-remove-failed": "Nepodařilo se odebrat z kolekce",
   "collections": "Kolekce",
+  "comic-archive-hint": "RomM neumí otevřít archivy komiksů. Stáhněte si tento soubor a přečtěte si ho v aplikaci pro čtení komiksů.",
   "companies": "Společnosti",
   "completion": "Dokončení",
   "completionist": "Kompletista",

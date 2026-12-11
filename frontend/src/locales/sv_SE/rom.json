@@ -68,6 +68,7 @@
   "collection-add-failed": "Kunde inte lägga till i samlingen",
   "collection-remove-failed": "Kunde inte ta bort från samlingen",
   "collections": "Samlingar",
+  "comic-archive-hint": "RomM kan inte öppna seriearkiv. Ladda ner den här filen för att läsa den i en app för serier.",
   "companies": "Företag",
   "completion": "Slutförande",
   "completionist": "Fullföljare",
