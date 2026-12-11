@@ -23,6 +23,7 @@ import { useI18n } from "vue-i18n";
 import { useCan } from "@/composables/useCan";
 import { RBadge, RChip, RIcon } from "@/lib";
 import { ROUTES } from "@/plugins/router";
+import { canManageEmulators } from "@/services/native";
 import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
 import storeNotificationInbox from "@/stores/notificationInbox";
@@ -34,6 +35,8 @@ const auth = storeAuth();
 const { user, scopes } = storeToRefs(auth);
 const isAdmin = useCan("app.admin");
 const heartbeat = storeHeartbeat();
+// The desktop shell is the page's host or it is not, for the whole session.
+const showDesktopEmulators = canManageEmulators();
 const { unreadCount } = storeToRefs(storeNotificationInbox());
 interface Entry {
   icon: string;
@@ -79,6 +82,12 @@ const groups = computed<Group[]>(() => {
           to: { name: ROUTES.NOTIFICATIONS },
           visible: true,
           count: unreadCount.value,
+        },
+        {
+          icon: "mdi-controller",
+          label: t("settings.desktop-emulators"),
+          to: { name: ROUTES.DESKTOP_EMULATORS },
+          visible: showDesktopEmulators,
         },
       ],
     },
