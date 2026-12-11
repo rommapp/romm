@@ -397,7 +397,7 @@ def filed_emulator(
     emulator: str, core: str | None, library_name: str | None = None
 ) -> str:
     """The emulator a stream files a state or save under: RetroArch's folder for
-    the core, where every other client files it, else the core id."""
+    the core, where every other client files it, or else the core id."""
     # Without a recorded core, nothing would tell a state in the core's folder
     # from another client's.
     if emulator != "retroarch" or core is None:

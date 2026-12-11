@@ -1,7 +1,7 @@
 import asyncio
 import time
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, Mock, PropertyMock
 
 import pytest
@@ -48,7 +48,13 @@ from handler import notification_handler
 from handler import scan_handler as scan_handler_module
 from handler.audit_handler import SYSTEM_ACTOR
 from handler.auth.constants import Scope
-from handler.database import db_collection_handler, db_platform_handler, db_rom_handler
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from handler.database import (
+    db_collection_handler,
+    db_permission_handler,
+    db_platform_handler,
+    db_rom_handler,
+)
 from handler.database.roms_handler import SyncedRomFiles
 from handler.filesystem import fs_firmware_handler, fs_platform_handler, fs_rom_handler
 from handler.filesystem.roms_handler import (
@@ -60,9 +66,11 @@ from handler.filesystem.roms_handler import (
 from handler.metadata import meta_gamelist_handler
 from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.rom_files import RomFilesRefresh
+from handler.scan import reassociation as reassociation_module
+from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
-from handler.socket_handler import socket_handler
+from handler.socket_handler import socket_handler, user_room
 from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.notification import NotificationKind, NotificationLevel
@@ -74,6 +82,23 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 # A platform IGDB and MobyGames both cover, so rescans can consult either.
 N64 = Platform(slug="n64", igdb_id=4, moby_id=9)
+
+
+# The user every scan in this module reports to, who sees the whole library.
+VIEWER_ID = 1
+
+
+@pytest.fixture(autouse=True)
+def one_viewer(mocker):
+    mocker.patch.object(
+        db_permission_handler,
+        "get_user_visibilities",
+        return_value={VIEWER_ID: UNRESTRICTED},
+    )
+
+
+def _audience(socket_manager: socketio.AsyncRedisManager) -> ScanAudience:
+    return ScanAudience.load(socket_manager)
 
 
 @pytest.fixture
@@ -94,9 +119,10 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
+        audience = _audience(socket_manager)
 
         for _ in range(50):
-            await stats.increment(socket_manager=socket_manager, scanned_roms=1)
+            await stats.increment(audience=audience, scanned_roms=1)
 
         # The first increment reports, the rest ride along with it.
         socket_manager.emit.assert_awaited_once()
@@ -106,21 +132,23 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
+        audience = _audience(socket_manager)
         for _ in range(5):
-            await stats.increment(socket_manager=socket_manager, scanned_roms=1)
+            await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.flush(socket_manager)
+        await stats.flush(audience)
 
         assert socket_manager.emit.await_args.args[1]["scanned_roms"] == 5
 
     async def test_flush_is_quiet_with_nothing_held_back(self, mocker, socket_manager):
         mocker.patch.object(scan_module, "SCAN_STATS_PUBLISH_INTERVAL", 0)
         stats = ScanStats()
-        await stats.increment(socket_manager=socket_manager, scanned_roms=1)
+        audience = _audience(socket_manager)
+        await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.flush(socket_manager)
+        await stats.flush(audience)
 
         socket_manager.emit.assert_not_awaited()
 
@@ -128,10 +156,11 @@ class TestScanStatsPublishing:
         self, hold_everything_back, socket_manager
     ):
         stats = ScanStats()
-        await stats.increment(socket_manager=socket_manager, scanned_roms=1)
+        audience = _audience(socket_manager)
+        await stats.increment(audience=audience, scanned_roms=1)
         socket_manager.emit.reset_mock()
 
-        await stats.update(socket_manager=socket_manager, total_roms=12)
+        await stats.update(audience=audience, total_roms=12)
 
         assert socket_manager.emit.await_args.args[1]["total_roms"] == 12
 
@@ -142,8 +171,9 @@ class TestScanStatsPublishing:
         # the first report must not be coalesced against a scan that never ran.
         mocker.patch.object(time, "monotonic", return_value=0.01)
         stats = ScanStats()
+        audience = _audience(socket_manager)
 
-        await stats.increment(socket_manager=socket_manager, scanned_roms=1)
+        await stats.increment(audience=audience, scanned_roms=1)
 
         socket_manager.emit.assert_awaited_once()
 
@@ -191,7 +221,7 @@ async def test_merging_scan_stats():
     )
 
     await stats.update(
-        socket_manager=Mock(spec=socketio.AsyncRedisManager),
+        audience=_audience(Mock(spec=socketio.AsyncRedisManager)),
         scanned_platforms=stats.scanned_platforms + 10,
         new_platforms=stats.new_platforms + 11,
         identified_platforms=stats.identified_platforms + 12,
@@ -257,7 +287,7 @@ class TestScanFailureReporting:
 
         async def scan_then_fail(**kwargs):
             await kwargs["scan_stats"].increment(
-                socket_manager=kwargs["socket_manager"], scanned_roms=7
+                audience=kwargs["audience"], scanned_roms=7
             )
             raise RuntimeError("boom")
 
@@ -270,6 +300,169 @@ class TestScanFailureReporting:
 
         assert update_job_meta.call_args.args[0]["scan_stats"]["scanned_roms"] == 7
         assert patched.emit.await_args.args[0] == "scan:done_ko"
+
+
+class TestScanEventsReachOnlyTheirAudience:
+    """A user hears nothing of what is hidden from them, not even through counts."""
+
+    RESTRICTED_ID = 2
+
+    @pytest.fixture
+    def restricted_viewer(self, mocker):
+        mocker.patch.object(
+            db_permission_handler,
+            "get_user_visibilities",
+            return_value={
+                VIEWER_ID: UNRESTRICTED,
+                self.RESTRICTED_ID: RomVisibilityFilter(
+                    hidden_platform_ids=frozenset({99})
+                ),
+            },
+        )
+
+    @staticmethod
+    def _sent(socket_manager: AsyncMock, event: str) -> list[tuple[Any, list[str]]]:
+        return [
+            (call.args[1], call.kwargs["to"])
+            for call in socket_manager.emit.await_args_list
+            if call.args[0] == event
+        ]
+
+    @pytest.mark.parametrize("hidden", [True, False])
+    async def test_a_rom_is_reported_only_to_users_who_can_see_it(
+        self, rom: Rom, hidden: bool
+    ):
+        loaded = db_rom_handler.get_rom(rom.id)
+        assert loaded is not None
+        socket_manager = AsyncMock()
+        audience = ScanAudience(
+            socket_manager,
+            {
+                VIEWER_ID: UNRESTRICTED,
+                self.RESTRICTED_ID: RomVisibilityFilter(
+                    hidden_rom_ids=frozenset({rom.id} if hidden else ())
+                ),
+            },
+        )
+
+        await scan_handler_module.emit_scanning_rom(audience, loaded, is_new=False)
+
+        expected = [user_room(VIEWER_ID)]
+        if not hidden:
+            expected.append(user_room(self.RESTRICTED_ID))
+        assert [to for _, to in self._sent(socket_manager, "scan:scanning_rom")] == [
+            expected
+        ]
+
+    async def test_an_identifying_unrated_rom_is_held_from_age_ruled_users(
+        self, rom: Rom
+    ):
+        loaded = db_rom_handler.get_rom(rom.id)
+        assert loaded is not None
+        assert loaded.min_age is None
+        socket_manager = AsyncMock()
+        audience = ScanAudience(
+            socket_manager,
+            {
+                VIEWER_ID: UNRESTRICTED,
+                self.RESTRICTED_ID: RomVisibilityFilter(age_limit=13),
+            },
+        )
+
+        await scan_handler_module.emit_scanning_rom(
+            audience, loaded, is_new=True, identifying=True
+        )
+
+        assert self._sent(socket_manager, "scan:scanning_rom")[0][1] == [
+            user_room(VIEWER_ID)
+        ]
+
+    async def test_restricted_users_get_null_counts(
+        self, patched, restricted_viewer, mocker
+    ):
+        mocker.patch.object(scan_module, "update_job_meta")
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        totals, nulled = self._sent(patched, "scan:update_stats")
+        assert totals[0]["total_roms"] == 300
+        assert totals[1] == [user_room(VIEWER_ID)]
+        assert nulled[0] == dict.fromkeys(totals[0])
+        assert nulled[1] == [user_room(self.RESTRICTED_ID)]
+        (_, done_to), (nulled_done, _) = self._sent(patched, "scan:done")
+        assert done_to == [user_room(VIEWER_ID)]
+        assert set(nulled_done.values()) == {None}
+
+    async def test_restricted_users_are_not_told_why_a_scan_failed(
+        self, patched, restricted_viewer, mocker
+    ):
+        mocker.patch.object(
+            scan_module,
+            "_identify_platform",
+            side_effect=RuntimeError("cannot read /romm/library/secret"),
+        )
+
+        with pytest.raises(RuntimeError):
+            await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert self._sent(patched, "scan:done_ko") == [
+            ("cannot read /romm/library/secret", [user_room(VIEWER_ID)]),
+            (scan_module._SCAN_FAILED_REDACTED, [user_room(self.RESTRICTED_ID)]),
+        ]
+
+    async def test_a_user_restricted_during_the_last_platform_gets_null_counts(
+        self, patched, mocker
+    ):
+        mocker.patch.object(scan_module, "update_job_meta")
+        get_visibilities = mocker.patch.object(
+            db_permission_handler,
+            "get_user_visibilities",
+            return_value={VIEWER_ID: UNRESTRICTED, self.RESTRICTED_ID: UNRESTRICTED},
+        )
+
+        async def restrict_during_the_last_platform(**kwargs):
+            if kwargs["platform_slug"] == "new2":
+                get_visibilities.return_value = {
+                    VIEWER_ID: UNRESTRICTED,
+                    self.RESTRICTED_ID: RomVisibilityFilter(age_limit=13),
+                }
+            return kwargs["scan_stats"]
+
+        mocker.patch.object(
+            scan_module,
+            "_identify_platform",
+            side_effect=restrict_during_the_last_platform,
+        )
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        (_, done_to), (nulled_done, nulled_to) = self._sent(patched, "scan:done")
+        assert done_to == [user_room(VIEWER_ID)]
+        assert nulled_to == [user_room(self.RESTRICTED_ID)]
+        assert set(nulled_done.values()) == {None}
+
+    async def test_a_failed_reload_still_reports_the_failure(
+        self, patched, restricted_viewer, mocker
+    ):
+        async def lose_the_database(**kwargs):
+            mocker.patch.object(
+                db_permission_handler,
+                "get_user_visibilities",
+                side_effect=RuntimeError("database is gone"),
+            )
+            raise RuntimeError("database is gone")
+
+        mocker.patch.object(
+            scan_module, "_identify_platform", side_effect=lose_the_database
+        )
+
+        with pytest.raises(RuntimeError):
+            await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert self._sent(patched, "scan:done_ko") == [
+            ("database is gone", [user_room(VIEWER_ID)]),
+            (scan_module._SCAN_FAILED_REDACTED, [user_room(self.RESTRICTED_ID)]),
+        ]
 
 
 class TestScanEndNotification:
@@ -937,6 +1130,7 @@ class TestIdentifyRomTagReparse:
         mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
         db = mocker.patch.object(scan_module, "db_rom_handler")
+        mocker.patch.object(reassociation_module, "db_rom_handler", db)
         db.add_rom.return_value = MagicMock(
             is_identified=False,
             id=1,
@@ -986,7 +1180,7 @@ class TestIdentifyRomTagReparse:
             roms_ids=roms_ids,
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -1134,6 +1328,7 @@ def patch_identify_rom(
     )
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(is_identified=False, id=99)
 
     platform = Platform(name=platform_slug, slug=platform_slug, fs_slug=platform_slug)
@@ -1141,7 +1336,11 @@ def patch_identify_rom(
     return db, platform
 
 
-async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
+async def run_identify_rom(
+    platform: Platform,
+    fs_rom: FSRom,
+    shared_fs_names: frozenset[str] = frozenset(),
+) -> None:
     await _identify_rom(
         platform=platform,
         fs_rom=fs_rom,
@@ -1150,9 +1349,10 @@ async def run_identify_rom(platform: Platform, fs_rom: FSRom) -> None:
         roms_ids=[],
         metadata_sources=[],
         launchbox_remote_enabled=False,
-        socket_manager=AsyncMock(),
+        audience=_audience(AsyncMock()),
         scan_stats=AsyncMock(),
         scanned_rom_ids=set(),
+        shared_fs_names=shared_fs_names,
     )
 
 
@@ -1198,7 +1398,7 @@ async def test_a_rescan_keeps_the_stored_placeholder_of_an_unchanged_file(mocker
         roms_ids=[],
         metadata_sources=[],
         launchbox_remote_enabled=False,
-        socket_manager=AsyncMock(),
+        audience=_audience(AsyncMock()),
         scan_stats=AsyncMock(),
         scanned_rom_ids=set(),
     )
@@ -1247,14 +1447,26 @@ class TestIdentifyRomReassociation:
             md5_hash="md5",
             sha1_hash="sha1",
             title_id=None,
+            fs_name="New Name.zip",
         )
         db.update_rom.assert_called_once()
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
-        assert data["missing_from_fs"] is False
+        db.claim_missing_rom.assert_called_once_with(42)
         assert data["fs_name"] == "New Name.zip"
         # No brand-new row is inserted; add_rom only persists the scan result.
         assert db.add_rom.call_count == 1
+
+    async def test_creates_new_entry_when_another_file_claimed_the_match(self, patched):
+        db, platform = patched
+        db.get_matching_missing_rom.return_value = MagicMock(id=42)
+        db.claim_missing_rom.return_value = False
+
+        await self._run(platform)
+
+        db.update_rom.assert_not_called()
+        created = db.add_rom.call_args_list[0].args[0]
+        assert created.fs_name == "New Name.zip"
 
     async def test_a_file_that_moved_folders_is_relocated_in_place(self, patched):
         """Enabling a custom structure (or dropping one) moves every rom. The
@@ -1270,7 +1482,6 @@ class TestIdentifyRomReassociation:
         rom_id, data = db.update_rom.call_args.args
         assert rom_id == 42
         assert data["fs_path"] == "test/roms/Hacks"
-        assert data["missing_from_fs"] is False
         assert db.add_rom.call_count == 1
 
     async def test_title_id_is_offered_when_the_platform_is_not_hashed(
@@ -1306,6 +1517,7 @@ class TestIdentifyRomReassociation:
             md5_hash="",
             sha1_hash="",
             title_id="0100ABCD12340000",
+            fs_name="New Name.zip",
         )
 
     async def test_files_are_reconciled_in_place(self, patched):
@@ -1350,6 +1562,22 @@ class TestIdentifyRomReassociation:
         assert created.crc_hash is None
         assert created.fs_size_bytes is None
         assert created.title_id is None
+
+    async def test_shared_filename_is_not_offered_as_identity(self, patched):
+        db, platform = patched
+        missing = MagicMock(id=42, name="Old Game", fs_name="New Name.zip")
+        db.get_matching_missing_rom.side_effect = lambda **kwargs: (
+            missing if kwargs["fs_name"] else None
+        )
+
+        await run_identify_rom(
+            platform,
+            make_fs_rom("New Name.zip"),
+            shared_fs_names=frozenset({"New Name.zip"}),
+        )
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
+        db.update_rom.assert_not_called()
 
     async def test_new_entry_is_inserted_with_hashes(self, patched, mocker):
         db, platform = patched
@@ -1432,6 +1660,24 @@ class TestIdentifyRomTitleIdEmbedRename:
         created = db.add_rom.call_args_list[0].args[0]
         assert created.fs_name == self.NEW_NAME
         assert fs_rom["fs_name"] == self.NEW_NAME
+
+    async def test_missing_entry_is_looked_up_by_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(platform, make_fs_rom("Game.nsp"))
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] == "Game.nsp"
+
+    async def test_shared_check_reads_the_discovered_name(self, patched):
+        db, platform = patched
+
+        await run_identify_rom(
+            platform,
+            make_fs_rom("Game.nsp"),
+            shared_fs_names=frozenset({"Game.nsp"}),
+        )
+
+        assert db.get_matching_missing_rom.call_args.kwargs["fs_name"] is None
 
 
 class TestIdentifyRomPersistsFileCategory:
@@ -1557,13 +1803,62 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
             roms_ids=[],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
 
         assert "mark_missing" in calls and "identify" in calls
         assert calls.index("mark_missing") < calls.index("identify")
+
+    async def test_names_shared_by_discovered_files_are_passed_on(self, mocker):
+        mocker.patch.object(
+            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        )
+        platform = Platform(name="Test", slug="test", fs_slug="test")
+        platform.id = 1
+        platform.missing_from_fs = False
+        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
+        db_platform.get_platform_by_fs_slug.return_value = platform
+        mocker.patch.object(
+            scan_module, "scan_platform", AsyncMock(return_value=platform)
+        )
+        mocker.patch.object(
+            PlatformSchema,
+            "model_validate",
+            return_value=Mock(model_dump=Mock(return_value={})),
+        )
+        mocker.patch.object(
+            fs_firmware_handler, "get_firmware", AsyncMock(return_value=[])
+        )
+        fs_roms = [
+            make_fs_rom("Game.zip", "test/roms/a"),
+            make_fs_rom("Game.zip", "test/roms/b"),
+            make_fs_rom("Other.zip", "test/roms"),
+        ]
+        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+        db_rom.get_roms_by_fs_name.return_value = {}
+        db_rom.mark_missing_roms.return_value = []
+        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
+        db_firmware.mark_missing_firmware.return_value = []
+        identify = mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
+
+        await scan_module._identify_platform(
+            platform_slug="test",
+            scan_type=ScanType.QUICK,
+            fs_platforms=["test"],
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            audience=_audience(AsyncMock()),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        assert identify.await_count == 3
+        for call in identify.await_args_list:
+            assert call.kwargs["shared_fs_names"] == frozenset({"Game.zip"})
 
 
 class TestIdentifyPlatformSupersededFolders:
@@ -1624,7 +1919,7 @@ class TestIdentifyPlatformSupersededFolders:
             roms_ids=[],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -1739,7 +2034,7 @@ class TestIdentifyPlatformEmitsRestoredRoms:
             roms_ids=[],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=socket_manager,
+            audience=_audience(socket_manager),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -1876,7 +2171,7 @@ class TestIdentifyPlatformFirmwareReporting:
             roms_ids=[],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=socket_manager,
+            audience=_audience(socket_manager),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -2118,7 +2413,7 @@ class TestScanSelectedRoms:
             roms_ids=[rom.id],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -2154,7 +2449,7 @@ class TestScanSelectedRoms:
             roms_ids=[rom.id],
             metadata_sources=[MetadataSource.GAMELIST],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -2189,13 +2484,46 @@ class TestScanSelectedRoms:
             roms_ids=[rom.id],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
 
         identify.assert_not_called()
         db_rom.update_rom.assert_called_once_with(rom.id, {"missing_from_fs": True})
+
+    @pytest.mark.parametrize(
+        "fileless", [{"is_physical": True}, {"is_metadata_only": True}]
+    )
+    async def test_a_rom_without_a_file_by_design_is_scanned(
+        self, mocker, platform, rom, fileless
+    ):
+        for key, value in fileless.items():
+            setattr(rom, key, value)
+        mocker.patch.object(
+            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        )
+        file_exists = mocker.patch.object(fs_rom_handler, "file_exists", AsyncMock())
+        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+        identify = mocker.patch.object(
+            scan_module, "_identify_rom", side_effect=AsyncMock()
+        )
+
+        await _scan_selected_roms(
+            platform=platform,
+            roms=[rom],
+            scan_type=ScanType.COMPLETE,
+            roms_ids=[rom.id],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            audience=_audience(AsyncMock()),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        file_exists.assert_not_called()
+        db_rom.update_rom.assert_not_called()
+        identify.assert_called_once()
 
     async def test_a_multi_file_rom_is_reported_as_not_flat(
         self, mocker, platform, rom
@@ -2223,7 +2551,7 @@ class TestScanSelectedRoms:
             roms_ids=[rom.id],
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=AsyncMock(),
+            audience=_audience(AsyncMock()),
             scan_stats=AsyncMock(),
             scanned_rom_ids=set(),
         )
@@ -2252,7 +2580,7 @@ class TestScanSelectedRoms:
                 roms_ids=[rom.id],
                 metadata_sources=[],
                 launchbox_remote_enabled=False,
-                socket_manager=AsyncMock(),
+                audience=_audience(AsyncMock()),
                 scan_stats=AsyncMock(),
                 scanned_rom_ids=set(),
             )
@@ -2435,7 +2763,10 @@ class TestPostScanRecommendations:
 
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        assert patched.emit.await_args.args[0] == "scan:done"
+        emitted = patched.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:done"
+        assert emitted.kwargs["to"] == [user_room(VIEWER_ID)]
 
 
 class TestPostScanIdentityKeyStatistics:
@@ -3162,6 +3493,7 @@ def identify_harness(mocker):
     mocker.patch.object(scan_handler_module, "SimpleRomSchema", MagicMock())
 
     db = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(
         is_identified=False, id=1, url_cover="", url_manual="", url_screenshots=[]
     )
@@ -3188,7 +3520,7 @@ def identify_harness(mocker):
         rom: Rom | None,
         scan_type: ScanType,
         roms_ids: list[int],
-        socket_manager: AsyncMock | None = None,
+        audience: ScanAudience | None = None,
         scan_stats: AsyncMock | None = None,
         cnfg: MagicMock | None = None,
     ) -> None:
@@ -3212,7 +3544,7 @@ def identify_harness(mocker):
             roms_ids=roms_ids,
             metadata_sources=[],
             launchbox_remote_enabled=False,
-            socket_manager=socket_manager or AsyncMock(),
+            audience=audience or _audience(AsyncMock()),
             scan_stats=scan_stats or AsyncMock(),
             scanned_rom_ids=set(),
             cnfg=cnfg,
@@ -3238,13 +3570,14 @@ class TestIdentifyRomFiles:
     async def test_existing_rom_only_refreshes_its_files(self, identify_harness):
         rom = identify_harness.existing_rom()
         socket_manager = AsyncMock()
+        audience = _audience(socket_manager)
         scan_stats = AsyncMock()
 
         await identify_harness.run(
             rom,
             ScanType.QUICK,
             [],
-            socket_manager=socket_manager,
+            audience=audience,
             scan_stats=scan_stats,
         )
 
@@ -3252,11 +3585,14 @@ class TestIdentifyRomFiles:
         identify_harness.scan_rom.assert_not_called()
         identify_harness.db.add_rom.assert_not_called()
         scan_stats.increment.assert_awaited_once_with(
-            socket_manager=socket_manager, scanned_roms=1, updated_roms=1, new_files=2
+            audience=audience, scanned_roms=1, updated_roms=1, new_files=2
         )
         identify_harness.db.get_rom_simple.assert_called_once_with(rom.id)
         socket_manager.emit.assert_awaited_once()
-        assert socket_manager.emit.await_args.args[0] == "scan:scanning_rom"
+        emitted = socket_manager.emit.await_args
+        assert emitted is not None
+        assert emitted.args[0] == "scan:scanning_rom"
+        assert emitted.kwargs["to"] == [user_room(VIEWER_ID)]
 
     async def test_a_passed_config_is_not_reloaded(self, identify_harness):
         rom = identify_harness.existing_rom()
@@ -3267,23 +3603,61 @@ class TestIdentifyRomFiles:
         identify_harness.refresh.assert_awaited_once_with(rom, cnfg)
         identify_harness.get_config.assert_not_called()
 
+    async def test_a_quick_scan_leaves_a_rom_without_a_file_alone(
+        self, identify_harness
+    ):
+        rom = identify_harness.existing_rom()
+        rom.is_metadata_only = True
+        audience = _audience(AsyncMock())
+        scan_stats = AsyncMock()
+
+        await identify_harness.run(
+            rom,
+            ScanType.QUICK,
+            [],
+            audience=audience,
+            scan_stats=scan_stats,
+        )
+
+        identify_harness.refresh.assert_not_called()
+        identify_harness.scan_rom.assert_not_called()
+        scan_stats.increment.assert_awaited_once_with(audience=audience, scanned_roms=1)
+
+    @pytest.mark.parametrize(
+        "fileless", [{"is_physical": True}, {"is_metadata_only": True}]
+    )
+    async def test_a_selected_rom_without_a_file_gets_metadata_without_reading_disk(
+        self, identify_harness, fileless
+    ):
+        rom = identify_harness.existing_rom()
+        for key, value in fileless.items():
+            setattr(rom, key, value)
+
+        await identify_harness.run(rom, ScanType.UNMATCHED, [rom.id])
+
+        identify_harness.get_rom_files.assert_not_called()
+        identify_harness.refresh.assert_not_called()
+        identify_harness.db.sync_rom_files.assert_not_called()
+        identify_harness.scan_rom.assert_awaited_once()
+
     async def test_unchanged_rom_emits_nothing(self, identify_harness):
         identify_harness.refresh.return_value = RomFilesRefresh(
             new_files=0, updated_files=0, removed_files=0
         )
         socket_manager = AsyncMock()
+        audience = _audience(socket_manager)
         scan_stats = AsyncMock()
 
         await identify_harness.run(
             identify_harness.existing_rom(),
             ScanType.QUICK,
             [],
-            socket_manager=socket_manager,
+            audience=audience,
             scan_stats=scan_stats,
         )
 
         scan_stats.increment.assert_awaited_once_with(
-            socket_manager=socket_manager, scanned_roms=1, updated_roms=0, new_files=0
+            audience=audience, scanned_roms=1, updated_roms=0, new_files=0
         )
         identify_harness.db.get_rom_simple.assert_not_called()
         socket_manager.emit.assert_not_awaited()
@@ -3323,7 +3697,7 @@ class TestIdentifyRomEmitsNewFlag:
         rom = identify_harness.existing_rom() if case == "existing" else None
 
         await identify_harness.run(
-            rom, ScanType.COMPLETE, [], socket_manager=socket_manager
+            rom, ScanType.COMPLETE, [], audience=_audience(socket_manager)
         )
 
         payloads = [
@@ -3371,7 +3745,7 @@ class TestScanningRomFileFlags:
         socket_manager = AsyncMock()
 
         await scan_handler_module.emit_scanning_rom(
-            socket_manager, loaded, is_new=True, files=files
+            _audience(socket_manager), loaded, is_new=True, files=files
         )
 
         payload = socket_manager.emit.await_args.args[1]

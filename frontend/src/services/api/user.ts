@@ -1,13 +1,14 @@
-import { ref } from "vue";
-import api from "@/services/api";
 import type {
   Body_add_user_api_users_post as AddUserInput,
   Body_create_user_from_invite_api_users_register_post as RegisterUserInput,
   Body_refresh_retro_achievements_api_users__id__ra_refresh_post as RefreshRetroAchievementsInput,
-  EarnedAchievementsSchema,
   InviteLinkSchema,
+  RALoginPayload,
+  SteamLoginSchema,
+  TaskExecutionResponse,
   UserSchema,
 } from "@/__generated__";
+import api from "@/services/api";
 
 export const userApi = api;
 
@@ -98,52 +99,6 @@ async function deleteUser(user: UserSchema) {
   return api.delete(`/users/${user.id}`);
 }
 
-const earnedAchievementsPayload = ref<EarnedAchievementsSchema | null>(null);
-let earnedAchievementsInFlight: Promise<void> | null = null;
-let earnedAchievementsGeneration = 0;
-
-export function resetEarnedAchievements(): void {
-  earnedAchievementsGeneration += 1;
-  earnedAchievementsInFlight = null;
-  earnedAchievementsPayload.value = null;
-}
-
-export function useEarnedAchievementsState() {
-  return {
-    payload: earnedAchievementsPayload,
-    load: loadEarnedAchievements,
-  };
-}
-
-// Drops a request that started before a sync finished, then reloads.
-export function refreshEarnedAchievements(): Promise<void> {
-  earnedAchievementsGeneration += 1;
-  earnedAchievementsInFlight = null;
-  return loadEarnedAchievements();
-}
-
-// A failed request keeps the last results, so the Home row does not vanish.
-function loadEarnedAchievements(): Promise<void> {
-  if (earnedAchievementsInFlight) return earnedAchievementsInFlight;
-  const generation = earnedAchievementsGeneration;
-  earnedAchievementsInFlight = (async () => {
-    try {
-      const { data } = await api.get<EarnedAchievementsSchema>(
-        "/users/me/earned-achievements",
-      );
-      if (generation !== earnedAchievementsGeneration) return;
-      earnedAchievementsPayload.value = data;
-    } catch (error) {
-      console.error("Couldn't load earned achievements", error);
-    } finally {
-      if (generation === earnedAchievementsGeneration) {
-        earnedAchievementsInFlight = null;
-      }
-    }
-  })();
-  return earnedAchievementsInFlight;
-}
-
 async function refreshRetroAchievements({
   id,
   incremental = false,
@@ -153,6 +108,41 @@ async function refreshRetroAchievements({
 }) {
   const payload: RefreshRetroAchievementsInput = { incremental };
   return api.post<void>(`/users/${id}/ra/refresh`, payload);
+}
+
+async function startSteamLogin({ id, next }: { id: number; next: string }) {
+  return api.get<SteamLoginSchema>(`/users/${id}/steam/login`, {
+    params: { next },
+  });
+}
+
+async function unlinkSteamAccount({ id }: { id: number }) {
+  return api.delete<UserSchema>(`/users/${id}/steam`);
+}
+
+async function syncSteamLibrary({ id }: { id: number }) {
+  return api.post<TaskExecutionResponse>(`/users/${id}/steam/sync`);
+}
+
+async function fetchSteamLibrary({ id }: { id: number }) {
+  return api.get<number[]>(`/users/${id}/steam/library`);
+}
+
+async function linkRetroAchievements({
+  id,
+  username,
+  password,
+}: {
+  id: number;
+  username: string;
+  password: string;
+}) {
+  const payload: RALoginPayload = { username, password };
+  return api.post<UserSchema>(`/users/${id}/ra/login`, payload);
+}
+
+async function unlinkRetroAchievements({ id }: { id: number }) {
+  return api.delete<UserSchema>(`/users/${id}/ra/login`);
 }
 
 export default {
@@ -165,4 +155,10 @@ export default {
   updateUser,
   deleteUser,
   refreshRetroAchievements,
+  startSteamLogin,
+  unlinkSteamAccount,
+  syncSteamLibrary,
+  fetchSteamLibrary,
+  linkRetroAchievements,
+  unlinkRetroAchievements,
 };

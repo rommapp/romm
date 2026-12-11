@@ -9,22 +9,12 @@ Create Date: 2026-06-05 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import is_postgresql
+from utils.database import devices_id_collation
 
 revision = "0082_save_origin_device"
 down_revision = "0081_add_archive_members"
 branch_labels = None
 depends_on = None
-
-
-def _devices_id_collation(conn) -> str | None:
-    return conn.execute(
-        sa.text(
-            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
-            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'devices' "
-            "AND COLUMN_NAME = 'id'"
-        )
-    ).scalar()
 
 
 def upgrade() -> None:
@@ -34,7 +24,7 @@ def upgrade() -> None:
     # A new column inherits the saves table's collation, which can differ from
     # devices.id (e.g. saves predates the MariaDB 11.6+ uca1400 default while
     # devices does not), so pin it to the referenced column's collation.
-    collation = None if is_postgresql(conn) else _devices_id_collation(conn)
+    collation = devices_id_collation(conn)
     column_type = sa.String(length=255, collation=collation)
 
     # Order matters on MariaDB: the index must exist before the FK (it backs the

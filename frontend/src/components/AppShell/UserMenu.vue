@@ -24,7 +24,7 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import {
   RAvatar,
   RBadge,
-  RBtn,
+  RButton,
   RChip,
   RDivider,
   RIcon,
@@ -34,7 +34,6 @@ import {
 import { ROUTES } from "@/plugins/router";
 import { refetchCSRFToken } from "@/services/api";
 import identityApi from "@/services/api/identity";
-import { resetEarnedAchievements } from "@/services/api/user";
 import socket from "@/services/socket";
 import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
@@ -100,7 +99,6 @@ async function onLogout() {
   open.value = false;
   try {
     const { data } = await identityApi.logout();
-    resetEarnedAchievements();
     // The socket keeps the rooms it joined as this user until it reconnects.
     socket.disconnect();
     const oidcLogoutUrl = (data as { oidc_logout_url?: string })
@@ -137,7 +135,7 @@ async function onLogout() {
     sheet-full-height
   >
     <template #activator="{ props: menuProps }">
-      <RBtn
+      <RButton
         v-bind="menuProps"
         variant="text"
         class="r-user"
@@ -160,7 +158,7 @@ async function onLogout() {
           size="16"
           class="r-user__chevron r-chevron-toggle"
         />
-      </RBtn>
+      </RButton>
     </template>
 
     <!-- User header, inlined. The layout is feature-specific so it

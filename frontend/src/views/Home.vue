@@ -23,8 +23,6 @@ import RecentAchievementCard, {
 import WidgetBar from "@/components/Home/Widgets/WidgetBar.vue";
 import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import CardRow from "@/components/shared/CardRow.vue";
-import PageHeadBand from "@/components/shared/PageHeadBand.vue";
-import PageHeader from "@/components/shared/PageHeader.vue";
 import RecommendationReason from "@/components/shared/RecommendationReason.vue";
 import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
@@ -40,18 +38,16 @@ import romApi, {
   RECOMMENDED_ROMS_LIMIT,
 } from "@/services/api/rom";
 import setupApi from "@/services/api/setup";
-import {
-  refreshEarnedAchievements,
-  useEarnedAchievementsState,
-} from "@/services/api/user";
+import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
-import storeRoms, { type SimpleRom } from "@/stores/roms";
+import storeRoms, { type DetailedRom, type SimpleRom } from "@/stores/roms";
 import { useStreamingStore } from "@/stores/streaming";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
 const { t } = useI18n();
 
+const authStore = storeAuth();
 const romsStore = storeRoms();
 const platformsStore = storePlatforms();
 const collectionsStore = storeCollections();
@@ -82,40 +78,6 @@ const {
 
 const fetchingRecent = ref(false);
 const fetchingContinue = ref(false);
-const { payload: earnedAchievements, load: loadEarnedAchievements } =
-  useEarnedAchievementsState();
-useSocketEvent<{ ok: boolean }>("ra:synced", ({ ok }) => {
-  if (ok) void refreshEarnedAchievements();
-});
-
-const RECENT_ACHIEVEMENTS_LIMIT = 15;
-
-const recentAchievements = computed<RecentAchievementItem[]>(() => {
-  const games = earnedAchievements.value?.games ?? [];
-  const unlocked: Array<RecentAchievementItem & { earnedAt: string }> = [];
-  for (const game of games) {
-    for (const achievement of game.achievements) {
-      if (!achievement.earned || !achievement.earned_at) continue;
-      unlocked.push({
-        id: achievement.id,
-        title: achievement.title,
-        badgePath: achievement.badge_path,
-        badgeUrl: achievement.badge_url,
-        romId: game.rom_id,
-        romName: game.name,
-        gameIconUrl: game.cover_url,
-        pathCoverLarge: game.path_cover_large ?? null,
-        pathCoverSmall: game.path_cover_small ?? null,
-        urlCover: game.url_cover ?? null,
-        earnedAt: achievement.earned_at,
-      });
-    }
-  }
-  unlocked.sort((a, b) =>
-    a.earnedAt < b.earnedAt ? 1 : a.earnedAt > b.earnedAt ? -1 : 0,
-  );
-  return unlocked.slice(0, RECENT_ACHIEVEMENTS_LIMIT);
-});
 
 // Ranked server-side from the similarity index plus this user's play history,
 // so the row is fetched here rather than derived from the store's rails.
@@ -135,6 +97,65 @@ async function loadRecommendations() {
     fetchingRecommendations.value = false;
   }
 }
+
+const RECENT_ACHIEVEMENTS_LIMIT = 15;
+const RA_MEDIA_URL = "https://media.retroachievements.org";
+const recentAchievements = ref<RecentAchievementItem[]>([]);
+
+// RA progress covers every game the user played on RA, so the newest unlocks
+// are kept only for games this user can open in the library.
+let achievementsRun = 0;
+async function loadRecentAchievements() {
+  const run = ++achievementsRun;
+  const unlocks = (authStore.user?.ra_progression?.results ?? [])
+    .flatMap((game) => {
+      const gameId = game.rom_ra_id;
+      return gameId
+        ? game.earned_achievements.map((a) => ({ gameId, game, a }))
+        : [];
+    })
+    .sort((x, y) => (x.a.date < y.a.date ? 1 : x.a.date > y.a.date ? -1 : 0));
+  const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
+    0,
+    RECENT_ACHIEVEMENTS_LIMIT,
+  );
+  const roms = new Map<number, DetailedRom>();
+  await Promise.allSettled(
+    gameIds.map(async (id) => {
+      const { data } = await romApi.getRomByMetadataProvider({
+        field: "ra_id",
+        id,
+      });
+      roms.set(id, data);
+    }),
+  );
+  if (run !== achievementsRun) return;
+
+  const items: RecentAchievementItem[] = [];
+  for (const { gameId, game, a } of unlocks) {
+    const rom = roms.get(gameId);
+    if (!rom) continue;
+    const cover = rom.path_cover_large ?? rom.path_cover_small;
+    items.push({
+      key: `${rom.id}-${a.ra_id ?? a.id}`,
+      title: a.title || null,
+      badgeUrl: `${RA_MEDIA_URL}/Badge/${a.id}.png`,
+      iconUrl: game.image_icon ? `${RA_MEDIA_URL}${game.image_icon}` : null,
+      romId: rom.id,
+      romName: rom.name ?? rom.fs_name,
+      coverUrl: cover ? toWebp(cover) : rom.url_cover,
+    });
+    if (items.length === RECENT_ACHIEVEMENTS_LIMIT) break;
+  }
+  recentAchievements.value = items;
+}
+
+watch(() => authStore.user?.ra_progression, loadRecentAchievements, {
+  immediate: true,
+});
+useSocketEvent<{ ok: boolean }>("ra:synced", ({ ok }) => {
+  if (ok) void authStore.fetchCurrentUser();
+});
 
 /** A row's count, or `undefined` while its list is in flight so the chip does
  *  not read 0 and then jump to the real number. */
@@ -226,7 +247,6 @@ onMounted(async () => {
   if (showRecommendations.value) {
     void loadRecommendations();
   }
-  void loadEarnedAchievements();
 
   await Promise.allSettled(initialLoads);
   initialLoadDone.value = true;
@@ -322,10 +342,6 @@ function collectionCovers(c: {
 
 <template>
   <div class="r-home">
-    <PageHeadBand class="r-home__head">
-      <PageHeader :title="t('common.home')" />
-    </PageHeadBand>
-
     <div ref="gridRoot" class="r-home__sections">
       <!-- Empty library state, shown when nothing has been ingested
            yet. Hides every section underneath so the user lands on a
@@ -451,7 +467,7 @@ function collectionCovers(c: {
           </template>
           <RecentAchievementCard
             v-for="(item, i) in recentAchievements"
-            :key="`ach-${item.romId}-${item.id}`"
+            :key="`ach-${item.key}`"
             class="r-card-fade"
             :style="{ '--card-fade-i': i }"
             :item="item"
@@ -702,12 +718,11 @@ function collectionCovers(c: {
 
 <style scoped>
 .r-home {
+  padding-top: calc(var(--r-page-head-band-offset, 0px) + var(--r-space-8));
   padding-bottom: 48px;
 }
-
-/* The sections run to the screen edges, so only the head takes the gutter. */
-.r-home__head {
-  padding-inline: var(--r-row-pad);
+html[data-bp~="xs"] .r-home {
+  padding-top: calc(var(--r-page-head-band-offset, 0px) + var(--r-space-4));
 }
 
 .r-home__sections {
@@ -822,7 +837,7 @@ html[data-bp~="sm-and-down"] .r-home-empty__divider {
 /* Each choice is a router-link rendered as a card. The "feel" is
    close to a primary CTA: brand-tinted halo on hover, the trailing
    chevron in the CTA line nudges right so the click target reads
-   actionable without needing a separate <RBtn>. */
+   actionable without needing a separate <RButton>. */
 .r-home-empty__choice {
   display: flex;
   flex-direction: column;

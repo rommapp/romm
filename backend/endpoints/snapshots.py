@@ -3,6 +3,7 @@ import json
 import re
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Annotated, Any, Self
 
 from fastapi import HTTPException
@@ -27,7 +28,11 @@ from endpoints.responses.snapshots import (
     build_snapshot_schemas,
 )
 from handler.auth.constants import Scope
-from handler.auth.dependencies import assert_rom_visible, get_rom_visibility_filter
+from handler.auth.dependencies import (
+    assert_rom_visible,
+    get_rom_visibility_filter,
+    visible_rom_or_404,
+)
 from handler.database import (
     db_device_handler,
     db_rom_handler,
@@ -105,6 +110,62 @@ SlotName = Annotated[
 ]
 
 
+class ChannelKeyPayload(BaseModel):
+    """The game a channel belongs to, named by one of its files or, for a game without files, by its ID."""
+
+    rom_file_id: int | None = None
+    """The ID of the ROM file the channel belongs to."""
+    rom_id: int | None = None
+    """The ID of a game without files, such as a physical game or a Steam game imported from a library. Name any other game by one of its files in `rom_file_id`."""
+
+    @model_validator(mode="after")
+    def _one_key(self) -> Self:
+        if (self.rom_file_id is None) == (self.rom_id is None):
+            raise ValueError("name exactly one of `rom_file_id` and `rom_id`")
+        return self
+
+
+@dataclass(frozen=True)
+class ChannelKeyTarget:
+    rom: Rom
+    # None for a physical game.
+    rom_file: RomFile | None
+
+    @property
+    def key(self) -> FileKey:
+        return FileKey.of_game(self.rom, self.rom_file)
+
+
+def _physical_game_target(request: Request, rom: Rom | None) -> ChannelKeyTarget:
+    rom = visible_rom_or_404(request, rom, "ROM not found")
+    if not rom.never_has_file:
+        raise _unprocessable(
+            "rom_id",
+            "this game has files, so name one of them in `rom_file_id`",
+        )
+    return ChannelKeyTarget(rom, None)
+
+
+def channel_key_target(
+    request: Request, rom_file_id: int | None, rom_id: int | None
+) -> ChannelKeyTarget:
+    """The visible game and channel key named by a file ID or a physical game's ID.
+
+    Raises:
+        HTTPException: 404 when the file or game is missing or hidden, 422 when
+            `rom_id` names a game that has files.
+    """
+    if rom_file_id is not None:
+        found = db_rom_handler.get_rom_file_by_id(rom_file_id)
+        rom_file, rom = _visible_rom_file_or_404(
+            request, found, db_rom_handler.get_rom(found.rom_id) if found else None
+        )
+        return ChannelKeyTarget(rom, rom_file)
+    return _physical_game_target(
+        request, db_rom_handler.get_rom(rom_id) if rom_id else None
+    )
+
+
 class SaveEntryPayload(BaseModel):
     """A save by its hash, or by `copy_of`: a save of yours the server copies in."""
 
@@ -122,8 +183,7 @@ class SaveEntryPayload(BaseModel):
         return self
 
 
-class ManifestPayload(BaseModel):
-    rom_file_id: int
+class ManifestPayload(ChannelKeyPayload):
     channel_id: uuid.UUID | None = None
     label: str | None = Field(
         default=None, min_length=1, max_length=CHANNEL_LABEL_MAX_LENGTH
@@ -225,11 +285,15 @@ def readable_channel_or_404(
     return channel
 
 
-def channels_on_files(
-    request: Request, rom_file_ids: Iterable[int], channel_ids: Iterable[uuid.UUID]
+def channels_on_keys(
+    request: Request,
+    rom_file_ids: Iterable[int],
+    rom_ids: Iterable[int],
+    channel_ids: Iterable[uuid.UUID],
 ) -> dict[uuid.UUID, Channel]:
-    """The caller's readable channels on the named files, plus those named by id."""
-    channels: dict[uuid.UUID, Channel] = {}
+    """The caller's readable channels on the named files and physical games,
+    plus those named by id."""
+    keyed: list[tuple[int, FileKey]] = []
     file_ids = list(dict.fromkeys(rom_file_ids))
     files = {f.id: f for f in db_rom_handler.get_rom_files_by_ids(file_ids)}
     for file_id in file_ids:
@@ -237,8 +301,16 @@ def channels_on_files(
         rom_file, rom = _visible_rom_file_or_404(
             request, found, found.rom if found else None
         )
+        keyed.append((rom.platform_id, FileKey.of_file(rom_file)))
+    game_ids = list(dict.fromkeys(rom_ids))
+    games = {rom.id: rom for rom in db_rom_handler.get_roms_by_ids(game_ids)}
+    for rom_id in game_ids:
+        target = _physical_game_target(request, games.get(rom_id))
+        keyed.append((target.rom.platform_id, target.key))
+    channels: dict[uuid.UUID, Channel] = {}
+    for platform_id, key in keyed:
         for channel in db_snapshot_handler.get_channels_for_file(
-            request.user.id, rom.platform_id, FileKey.of_file(rom_file)
+            request.user.id, platform_id, key
         ):
             if readable_channel(request, channel):
                 channels[channel.id] = channel
@@ -265,12 +337,6 @@ def _readable_snapshot_or_404(
     return snapshot, channel
 
 
-def visible_rom_file(request: Request, rom_file_id: int) -> tuple[RomFile, Rom]:
-    rom_file = db_rom_handler.get_rom_file_by_id(rom_file_id)
-    rom = db_rom_handler.get_rom(rom_file.rom_id) if rom_file else None
-    return _visible_rom_file_or_404(request, rom_file, rom)
-
-
 def _visible_rom_file_or_404(
     request: Request, rom_file: RomFile | None, rom: Rom | None
 ) -> tuple[RomFile, Rom]:
@@ -294,7 +360,7 @@ def _own_device(request: Request, device_id: str | None) -> Device | None:
 
 def request_device(request: Request, device_id: str | None) -> Device | None:
     """The device a request acts for: `device_id`, on `_own_device`'s terms,
-    else the device its client token is bound to, which needs no `devices.write`."""
+    or else the device its client token is bound to, which needs no `devices.write`."""
     if device_id is not None:
         return _own_device(request, device_id)
     bound = token_device_id(request)
@@ -417,7 +483,7 @@ def get_snapshot(
     device_id: Annotated[
         str | None,
         Query(
-            description="The device `hold` records for, else the client token's; takes `devices.write`."
+            description="The device `hold` records for, which requires `devices.write`. Defaults to the client token's device."
         ),
     ] = None,
     hold: Annotated[
@@ -536,7 +602,7 @@ async def _read_push(
 
 
 def _named_parent(payload: ManifestPayload) -> Snapshot | None:
-    """The parent the push names, else the expected current it carries from."""
+    """The parent the push names, or else the expected current it carries from."""
     parent_id = (
         payload.parent_snapshot_id
         if "parent_snapshot_id" in payload.model_fields_set
@@ -552,7 +618,7 @@ def _clone_origin(
     source: Save | None,
 ) -> str:
     """The device a push with no device attributes its snapshot to: the
-    caller's device that wrote the bytes it copies or reuses, else the web UI."""
+    caller's device that wrote the bytes it copies or reuses, or else the web UI."""
     if source is not None:
         if source.origin_device_id:
             return source.origin_device_id
@@ -613,8 +679,8 @@ def _respond(result: WriteResult, viewer: User) -> JSONResponse:
         status.HTTP_403_FORBIDDEN: {"description": DEVICE_FORBIDDEN},
         status.HTTP_404_NOT_FOUND: {
             "description": (
-                "No rom file, channel, parent snapshot or `copy_of` save that the"
-                " caller can see has the given ID, the copied save's file is"
+                "No rom file, physical game, channel, parent snapshot or `copy_of`"
+                " save that the caller can see has the given ID, the copied save's file is"
                 " missing, or the caller has no device with this `device_id`."
             )
         },
@@ -649,7 +715,8 @@ async def push_snapshot(
     device = request_device(request, device_id)
     payload, parts, save_members = await _read_push(request)
     check_emulator_folder_name(payload.emulator)
-    rom_file, rom = visible_rom_file(request, payload.rom_file_id)
+    target = channel_key_target(request, payload.rom_file_id, payload.rom_id)
+    rom = target.rom
     save_part = parts.get(SAVE_PART)
     if (
         payload.save
@@ -686,7 +753,7 @@ async def push_snapshot(
     write = SnapshotWrite(
         author=viewer,
         rom=rom,
-        rom_file=rom_file,
+        rom_file=target.rom_file,
         visibility=get_rom_visibility_filter(request),
         manifest=payload.to_manifest(copied, source),
         channel=ChannelTarget(
@@ -719,7 +786,10 @@ async def push_snapshot(
     except NotVisible as exc:
         raise _not_found(exc.what.capitalize()) from exc
     except (FileMismatch, ContentMismatch, LabelRequired) as exc:
-        field = "rom_file_id" if isinstance(exc, FileMismatch) else "manifest"
+        if isinstance(exc, FileMismatch):
+            field = "rom_file_id" if payload.rom_file_id is not None else "rom_id"
+        else:
+            field = "manifest"
         raise _unprocessable(field, str(exc)) from exc
     except HardcoreDowngrade:
         return JSONResponse(

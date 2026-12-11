@@ -7,14 +7,21 @@ from typing import Any
 
 import pytest
 from redis.exceptions import RedisError
-from sqlalchemy import event
+from sqlalchemy import Connection, event, text
+from tests.factories import make_platform, make_rom
 from tools import generate_test_data
 
-from handler.database import db_rom_handler
+from handler.auth.permissions import resolve_permissions
+from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
-from models.rom import SEARCH_TITLE_SEPARATOR, Rom, fold_search_title
+from models.rom import (
+    SEARCH_TITLE_SEPARATOR,
+    Rom,
+    fold_search_title,
+    resolve_alternative_names,
+)
 
 IMAGE_FIELDS = {"path_cover_s", "path_cover_l", "path_screenshots"}
 # Drawn from the per-game metadata stream, or derived from what it draws.
@@ -170,6 +177,70 @@ def test_rom_rows_carry_their_aliases_and_min_age(
     assert any(row["min_age"] is not None for row in rows)
 
 
+def test_title_parts_rebuild_every_title() -> None:
+    rng = random.Random(5)
+    for _ in range(2000):
+        title = generate_test_data.make_title(rng)
+        prefix, noun, subtitle, sequel = generate_test_data.title_parts(title)
+
+        rebuilt = f"{prefix} {noun}" + (f": {subtitle}" if subtitle else "")
+        assert rebuilt + (f" {sequel}" if sequel else "") == title
+
+
+# One 39,657-ROM real library's longest folded titles ran past this many
+# characters (rommapp/romm#5880); seeded data has to reach it too.
+REAL_LIBRARY_LONG_TITLES = 600
+
+
+def _seeded_aliases(games: int) -> list[list[str]]:
+    """Each seeded game's resolved aliases, for the first `games` games of seed 1337."""
+    rng = random.Random(1337)
+    aliases = []
+    for _ in range(games):
+        facts = generate_test_data.make_facts(rng, {})
+        metadata = {
+            "igdb_metadata": generate_test_data.build_igdb_metadata(rng, facts),
+            "ss_metadata": generate_test_data.build_ss_metadata(rng, facts),
+        }
+        aliases.append(resolve_alternative_names(metadata))
+    return aliases
+
+
+def test_popular_games_carry_regional_titles_past_a_real_librarys_longest() -> None:
+    lengths = [
+        sum(len(fold_search_title(t)) + 1 for t in titles)
+        for titles in _seeded_aliases(4000)
+    ]
+
+    assert max(lengths) > REAL_LIBRARY_LONG_TITLES
+    assert sum(n > 300 for n in lengths) < len(lengths) * 0.05
+
+
+def test_the_most_popular_game_is_named_in_every_region_and_script() -> None:
+    titles = max(_seeded_aliases(4000), key=len)
+    text = " ".join(titles)
+
+    assert len(titles) >= 20
+    # Its subtitle in at least four of the five European languages.
+    assert any(
+        sum(translation in text for translation in translations[:5]) >= 4
+        for translations in generate_test_data.SUBTITLE_TRANSLATIONS.values()
+    )
+    assert generate_test_data.has_script(text, generate_test_data.KANA)
+    assert generate_test_data.has_script(text, generate_test_data.HANGUL_SYLLABLES)
+
+
+def test_seeded_titles_hold_kana_that_differ_only_by_voicing_marks() -> None:
+    text = " ".join(" ".join(titles) for titles in _seeded_aliases(4000))
+
+    # Bass (バス) and Puzzle (パズル): the roms collation, utf8mb4_uca1400_ai_ci,
+    # ignores voicing marks and kana type, so LIKE '%バス%' matches パズル and ぱずる.
+    assert "バス" in text and "パズル" in text
+    assert "ぱずる" in text or "ばす" in text
+    # Puzzle in Korean (퍼즐), as two whole Hangul syllables.
+    assert "퍼즐" in text
+
+
 def test_ss_metadata_links_every_media_kind() -> None:
     metadata = generate_test_data.build_ss_metadata(random.Random(1), _facts(1))
 
@@ -198,20 +269,52 @@ def test_the_longest_keyword_list_holds_distinct_keywords() -> None:
     assert len(set(keywords)) == len(keywords) >= top
 
 
-def test_a_wipe_clears_snapshots_before_the_saves_and_states_they_hold() -> None:
-    class _Recorder:
-        def __init__(self) -> None:
-            self.deleted: list[str] = []
+def _row_counts(conn: Connection, tables: tuple[str, ...]) -> dict[str, int]:
+    # nosec B608 - table names are the test's own literals
+    return {
+        t: conn.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one()  # nosec B608
+        for t in tables
+    }
 
-        def execute(self, statement: Any) -> None:
-            self.deleted.append(str(statement).removeprefix("DELETE FROM "))
 
-    conn = _Recorder()
+def test_a_wipe_empties_the_rows_a_cascade_would_have_removed() -> None:
+    make_rom(make_platform("snes"), "Bass Masters")
+    # roms_facets is filled by a trigger and emptied only by ON DELETE CASCADE.
+    tables = ("roms", "platforms", "roms_facets", "alembic_version")
 
-    generate_test_data._wipe(conn)  # type: ignore[arg-type]
+    with sync_engine.connect() as conn:
+        before = _row_counts(conn, tables)
+        generate_test_data._wipe(conn, sync_engine.dialect.name == "postgresql")
+        conn.commit()
+        after = _row_counts(conn, tables)
 
-    assert conn.deleted.index("snapshots") < conn.deleted.index("states")
-    assert conn.deleted.index("snapshots") < conn.deleted.index("saves")
+    assert before["roms_facets"] == 1
+    assert after == {"roms": 0, "platforms": 0, "roms_facets": 0, "alembic_version": 1}
+
+
+@pytest.mark.parametrize(("flags", "runs"), [((), 1), (("--dry-run",), 0)])
+def test_a_seed_ends_by_analyzing_its_tables(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: tuple[str, ...],
+    runs: int,
+) -> None:
+    analyzed: list[bool] = []
+    monkeypatch.setattr(generate_test_data, "_analyze", analyzed.append)
+
+    _rom_rows(monkeypatch, tmp_path, "--no-images", *flags)
+
+    assert len(analyzed) == runs
+
+
+def test_analyze_refreshes_the_seeded_tables(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    generate_test_data._analyze(sync_engine.dialect.name == "postgresql")
+
+    out = capsys.readouterr().out
+    assert "Analyzing" in out
+    assert "analyzed in" in out
 
 
 def test_igdb_metadata_always_has_ten_similar_games() -> None:
@@ -240,3 +343,48 @@ def test_metadata_builders_draw_a_fixed_count_from_the_main_stream() -> None:
     # A new draw on `rng` shifts every later row for a given --seed; draw from
     # `extra_rng` instead, or update this value if the shift is intended.
     assert rng.random() == 0.7712019761851616
+
+
+def test_the_child_sees_only_rated_roms_up_to_its_age_and_the_parent_sees_all(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(db_rom_handler, "invalidate_filter_values_cache", lambda: None)
+    monkeypatch.setattr(generate_test_data, "invalidate_all_cached_feeds", lambda: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "generate_test_data.py",
+            "--roms", "60",
+            "--platforms", "3",
+            "--users", "1",
+            "--collections", "1",
+            "--play-sessions", "2",
+            "--no-images",
+            "--wipe",
+            "--resources-path", str(tmp_path),
+        ],
+    )  # fmt: skip
+    assert generate_test_data.main() == 0
+
+    logins = [
+        line.split(":")[0].strip()
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(("  parent_", "  child_"))
+    ]
+    parent, child = (db_user_handler.get_user_by_username(name) for name in logins)
+    with sync_engine.connect() as conn:
+        roms = conn.execute(Rom.__table__.select()).all()
+    assert parent and child
+    limit = generate_test_data.CHILD_AGE_LIMIT
+    child_view = resolve_permissions(child).rom_visibility
+    child_sees = {r.id for r in roms if child_view.allows(r)}
+
+    assert {r.min_age is None for r in roms} == {True, False}
+    assert any(r.min_age is not None and r.min_age > limit for r in roms)
+    assert child_sees == {
+        r.id for r in roms if r.min_age is not None and r.min_age <= limit
+    }
+    assert all(resolve_permissions(parent).rom_visibility.allows(r) for r in roms)

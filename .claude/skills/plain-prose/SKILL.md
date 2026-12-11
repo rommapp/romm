@@ -1,23 +1,15 @@
 ---
 name: plain-prose
-description: Make every sentence a reader sees in RomM read on the first pass, without the code open. Catches compression rather than AI tells - clipped conditionals ("Unset, keeps the value"), "X, else Y" chains, dropped subjects ("Only the fields sent change"), label fragments where a sentence belongs ("Exact artist.", "Rom internal id."), slash lists and internal slang. Covers API descriptions, docstrings, comments, en_US UI strings and error messages, over a diff or the whole codebase, with backend/tools/prose_check.py to extract the prose and a Trunk check for the rules a regex can decide. Use before opening a PR, when reviewing reader-facing text, or when asked to clean up wording across an area.
+description: RomM's overlay on writing:plain-prose. Adds where reader-facing prose lives in RomM (route and schema docstrings, description= on Query, PathVar, Path, Header, Form and Field, HTTPException details, en_US locale strings), RomM's API phrasing and the responses= rule for route errors, backend/tools/prose_check.py to extract the prose, and the Trunk prose-check for the rules a regex can decide. Use before opening a PR, when reviewing reader-facing text, or when asked to clean up wording across an area.
 ---
 
-# Plain prose
+# Plain prose: RomM overlay
 
-Short is good. Clipped is not. A sentence is clipped when the writer dropped the
-words a reader needs to parse it: the subject, the verb, the "if", the "or". The
-writer still has the code in their head and doesn't notice. The reader has only
-the sentence.
+Apply `writing:plain-prose` first. Its rules ("What to fix") and its phrasing
+table hold here as written. This file adds where prose lives in RomM, RomM's
+API phrasing, and the tooling, and wins where the two disagree.
 
-The test for every sentence: **would someone reading the API docs, the UI or the
-file cold understand it on the first pass?** If they would have to reread it or
-open the code, rewrite it.
-
-`humanizer` looks for AI tells. This skill looks for compression. A string can
-pass one and fail the other, so run both: this one first, then `humanizer`.
-
-## Where it applies
+## Where prose lives in RomM
 
 | Surface                                                                                                            | Sentence or label?                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,72 +23,14 @@ commented-out code, provider text quoted verbatim, test fixtures, other locales
 (`en_US` is the source; see `frontend-i18n`), and `__generated__` files, which
 you regenerate instead.
 
-## What to fix
+## RomM's API phrasing
 
-Each example below is a string rewritten on #5660 or flagged on `master`.
+Two rows join the org skill's phrasing table:
 
-**1. Clipped conditionals.** A state word, a comma, then the result.
-`prose_check` flags these.
-
-- "Unset keeps the current value." becomes "Leave it out to keep the current value."
-- "Left out, the push expects..." becomes "If left out, the server uses..."
-- "Off, the chevron only keeps its..." becomes "When it is off, the chevron..."
-
-**2. "X, else Y" chains.** `prose_check` flags these too.
-
-- "The device to clear, else the client token's." becomes "The device to clear. Defaults to the client token's device."
-- "the latest save's screenshot, else the title screen, else the first gameplay screenshot" becomes "the screenshot of the latest save, or else the title screen, or else the first gameplay screenshot"
-
-**3. A missing subject, object or verb.**
-
-- "Update a device. Only the fields sent change." becomes "Update a device. Fields left out of the request keep their current values."
-- "The code is used up and the previous secret is replaced." becomes "The code cannot be used again, and the token's previous secret stops working."
-- "No hash returns 400" becomes "Returns 400 if no hash is given"
-- "Needs `device_id`." becomes "Requires `device_id`."
-
-**4. A label where a sentence belongs.** Mostly field and parameter descriptions.
-
-- "Exact artist." becomes "Only tracks by this artist, matched exactly."
-- "Page size limit" becomes "The maximum number of items per page."
-- "asc or desc." becomes "The sort direction, `asc` or `desc`."
-- "Rom internal id." becomes "The ID of the rom." (`prose_check` flags "internal id")
-
-**5. Slash lists in prose.** "title/artist/album/duration" becomes "`title`,
-`artist`, `album` or `duration`" for values, or "title, artist or album" for
-words. Paths, MIME types and `and/or` stay.
-
-**6. Internal slang.** Words that mean something only inside the code:
-"the row" (say what it is), "picks", "comes free" ("is filled in at no extra
-cost"), "the named device" ("the device given in `device_id`"), "minus any"
-("excluding any"), "a stale device" ("a device with an outdated copy"), "the
-watcher" ("the file watcher").
-
-**7. Verb-free noun stacks.** "Platform-native identity, e.g. SLUS-20152."
-becomes "The game's ID on its own platform, such as `SLUS-20152`."
-
-**8. Pronouns with two candidates.** "It looks up the title when no name is
-given." Does "it" mean the barcode or the server? Write "The barcode of a
-physical game, used to look up its title when no name is given."
-
-Keep a short sentence when it is complete: "Delete a device." is fine.
-
-## One phrasing per idea
-
-API text repeats the same ideas. Use the same words each time.
-
-| Idea                  | Phrasing                                                   |
-| --------------------- | ---------------------------------------------------------- |
-| An ID parameter       | The ID of the rom.                                         |
-| An optional parameter | If left out, ... / Leave it out to keep the current value. |
-| A partial update      | Fields left out of the request keep their current values.  |
-| A default             | Defaults to 50.                                            |
-| A filter              | Only tracks from this year or later.                       |
-| A request boolean     | Whether to include each rom's `files`.                     |
-| A response boolean    | True when at least one provider has matched the rom.       |
-| A route error         | See below.                                                 |
-| A parameter error     | An unknown or expired code returns 404.                    |
-| A nullable field      | Null when `with_total` is false.                           |
-| An example            | such as `snes` (not "e.g.")                                |
+| Idea              | Phrasing                                |
+| ----------------- | --------------------------------------- |
+| A route error     | See below.                              |
+| A parameter error | An unknown or expired code returns 404. |
 
 A route's error statuses go in `responses=` on its decorator, not in its
 docstring. FastAPI lists them in the Responses table, and the schema carries
@@ -127,7 +61,7 @@ Route and schema docstrings take no `Args:`, `Returns:` or `Raises:` blocks.
 FastAPI and Pydantic publish the docstring verbatim, so those sections reach
 the API docs as plain text.
 
-## How to run it
+## How to run it in RomM
 
 **1. Mechanical rules.** `trunk check` runs `prose-check` (defined in
 `.trunk/trunk.yaml`) on changed files and reports only new issues. Fix what it
@@ -145,11 +79,11 @@ python3 backend/tools/prose_check.py extract backend/endpoints/roms/   # an area
 `--diff` keeps only the units that overlap lines added since the base. Give it
 paths too, before or after the option, to limit the diff to them.
 
-**3. Review.** Read every unit against "What to fix". Up to about 150 units,
-do it yourself. Beyond that, split the JSONL into batches of about 100 by file,
-and give each batch to a subagent with this file's path and the instruction to
-return only the units that need a change, as `path`, `line`, the old text and
-the new text. A subagent proposes; you apply and check, because it cannot see
+**3. Review.** Read every unit against "What to fix" in `writing:plain-prose`.
+Up to about 150 units, do it yourself. Beyond that, split the JSONL into batches
+of about 100 by file, and give each batch to a subagent with both skills' rules
+and the instruction to return only the units that need a change, as `path`,
+`line`, the old text and the new text. A subagent proposes; you apply and check, because it cannot see
 the other batches and drifts from the phrasing table.
 
 **4. Apply.** Edit the source, never the extract. Then:
@@ -162,10 +96,21 @@ the other batches and drifts from the phrasing table.
 - `trunk fmt && trunk check`, and `backend/tests/endpoints/test_openapi_docs.py`
   when API text changed.
 
-**5. Run `humanizer`** over the same prose.
+**5. Run `writing:humanizer`** over the same prose, within the scope below.
 
 For a codebase-wide pass, go one area at a time (a router, a component folder,
 a locale file), one PR each, so a reviewer can read the rewrites.
+
+## Humanizer scope in RomM
+
+`writing:humanizer` runs after this pass. In file mode it edits the Markdown
+paragraphs a change touches, and comments and docstrings on added lines. Skip
+locale files, paths in the `.trunk/trunk.yaml` `ignore` list, test fixtures,
+response schema docstrings (they're API contract text), and lint or type
+directives (`# noqa`, `# type: ignore`, `eslint-disable`), whose dash separators
+are syntax. Rewritten text still meets the comment rules in `AGENTS.md`, and a
+file's existing headings and bold labels stay. Then run
+`trunk fmt && trunk check` on the files it touched.
 
 ## Adding a rule to `prose_check`
 

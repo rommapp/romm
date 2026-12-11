@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ManualMetadata } from './ManualMetadata';
+import type { ReleaseType } from './ReleaseType';
 import type { RomCsdbMetadata } from './RomCsdbMetadata';
 import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
@@ -152,7 +153,7 @@ export type SimpleRomSchema = {
      */
     csdb_metadata: (RomCsdbMetadata | null);
     /**
-     * The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     * The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
     /**
@@ -218,6 +219,10 @@ export type SimpleRomSchema = {
      * The other tags read from the file name.
      */
     tags: Array<string>;
+    /**
+     * The kinds of release the rom is, such as `homebrew` or `hack`, implied by its tags or set by an editor.
+     */
+    release_types: Array<ReleaseType>;
     crc_hash: (string | null);
     md5_hash: (string | null);
     sha1_hash: (string | null);
@@ -271,6 +276,10 @@ export type SimpleRomSchema = {
      * True for a physical copy with no file.
      */
     is_physical: boolean;
+    /**
+     * True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library.
+     */
+    is_metadata_only: boolean;
     /**
      * Whether a readable file backs the rom. False for physical games and for roms whose file is missing.
      */

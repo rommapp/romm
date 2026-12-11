@@ -15,6 +15,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from tests.factories import make_platform, make_rom
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_rom_handler,
@@ -121,9 +122,12 @@ def test_get_random_rom_scoped_to_collection(
     make_rom(platform, "out_of_collection")
 
     collection = db_collection_handler.add_collection(
-        Collection(name="Picks", description="", user_id=admin_user.id)
+        Collection(name="Picks", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [in_collection.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [in_collection.id], visibility=UNRESTRICTED
+    )
 
     for _ in range(10):
         response = client.get(
@@ -140,7 +144,8 @@ def test_get_random_rom_scoped_to_empty_collection_returns_null(
 ) -> None:
     """No sampled key can land in an empty scope, so this is the fallback's null."""
     collection = db_collection_handler.add_collection(
-        Collection(name="Empty", description="", user_id=admin_user.id)
+        Collection(name="Empty", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
 
     response = client.get(

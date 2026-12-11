@@ -20,6 +20,7 @@ from config import (
     ENABLE_SCHEDULED_PRUNE_SNAPSHOTS,
     ENABLE_SCHEDULED_RESCAN,
     ENABLE_SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC,
+    ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC,
     ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB,
     ENABLE_SYNC_FOLDER_WATCHER,
@@ -37,6 +38,7 @@ from config import (
     SCHEDULED_PRUNE_SNAPSHOTS_CRON,
     SCHEDULED_RESCAN_CRON,
     SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON,
+    SCHEDULED_STEAM_LIBRARY_SYNC_CRON,
     SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
     SNAPSHOT_BRANCH_LIFETIME_DAYS,
@@ -74,8 +76,8 @@ UPDATE_LAUNCHBOX_METADATA_SPEC: Final = TaskSpec(
     enabled=ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     cron_string=SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     manual_run=True,
-    # The store lives only in the cache, so with LaunchBox on admins must be
-    # able to fill it even while the scheduled update is off.
+    # Only this task builds the store, so when LaunchBox is enabled, admins must
+    # be able to fill it even while the scheduled update is off.
     manual_run_when_disabled=LAUNCHBOX_API_ENABLED,
     # Downloading ~100MB and parsing it takes far longer than an ordinary task.
     timeout=max(TASK_TIMEOUT, 30 * 60),
@@ -220,6 +222,17 @@ SYNC_RETROACHIEVEMENTS_PROGRESS_SPEC: Final = TaskSpec(
     cron_string=SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON,
 )
 
+# Also queued for a single user when they sync their linked Steam account.
+SYNC_STEAM_LIBRARIES_TASK: Final = "sync_steam_libraries"
+SYNC_STEAM_LIBRARIES_SPEC: Final = TaskSpec(
+    implementation="tasks.scheduled.sync_steam_libraries.sync_steam_libraries_task",
+    title="Steam library sync",
+    description="Imports the games each linked Steam account owns",
+    task_type=TaskType.UPDATE,
+    enabled=ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC,
+    cron_string=SCHEDULED_STEAM_LIBRARY_SYNC_CRON,
+)
+
 SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     implementation="tasks.sync_push_pull_task.sync_push_pull_task",
     title="Push-Pull Sync",
@@ -317,6 +330,7 @@ SCHEDULED_TASKS: Final[dict[str, TaskSpec]] = {
     "prune_snapshots": PRUNE_SNAPSHOTS_SPEC,
     "cleanup_audit_log": CLEANUP_AUDIT_LOG_SPEC,
     "sync_retroachievements_progress": SYNC_RETROACHIEVEMENTS_PROGRESS_SPEC,
+    SYNC_STEAM_LIBRARIES_TASK: SYNC_STEAM_LIBRARIES_SPEC,
     "sync_push_pull": SYNC_PUSH_PULL_SPEC,
 }
 

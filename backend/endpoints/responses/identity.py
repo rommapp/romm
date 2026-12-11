@@ -4,6 +4,7 @@ from pydantic import ConfigDict
 from starlette.requests import Request
 
 from handler.metadata.ra_handler import RAUserProgression
+from handler.steam_library.achievements import SteamUserProgression
 from models.user import Role, User
 from utils.auth import current_device_id
 from utils.urls import get_public_base_url
@@ -13,6 +14,11 @@ from .base import BaseModel, UTCDatetime
 RAProgression = TypedDict(  # type: ignore[misc]
     "RAProgression",
     {k: NotRequired[v] for k, v in get_type_hints(RAUserProgression).items()},
+    total=False,
+)
+SteamProgression = TypedDict(  # type: ignore[misc]
+    "SteamProgression",
+    {k: NotRequired[v] for k, v in get_type_hints(SteamUserProgression).items()},
     total=False,
 )
 
@@ -35,6 +41,11 @@ class UserSchema(BaseModel):
     last_active: UTCDatetime | None
     ra_username: str | None = None
     ra_progression: RAProgression | None = None
+    steam_id: str | None = None
+    steam_persona_name: str | None = None
+    steam_progression: SteamProgression | None = None
+    ra_login_stored: bool = False
+    """True when the user has linked a RetroAchievements account. The stored login is never sent."""
     ui_settings: dict[str, Any] | None = None
     current_device_id: str | None = None
     """The ID of the device making the request, when there is one."""
@@ -65,3 +76,9 @@ class InviteLinkSchema(BaseModel):
             token=token,
             url=f"{base_url}/register?token={token}" if base_url else None,
         )
+
+
+class SteamLoginSchema(BaseModel):
+    """Where to send the browser to sign in through Steam."""
+
+    url: str

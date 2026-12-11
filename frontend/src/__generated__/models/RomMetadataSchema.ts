@@ -15,7 +15,7 @@ export type RomMetadataSchema = {
     developers: Array<string>;
     game_modes: Array<string>;
     age_ratings: Array<string>;
-    player_count: string;
+    player_count: (string | null);
     /**
      * The first release date, as a Unix timestamp in milliseconds.
      */

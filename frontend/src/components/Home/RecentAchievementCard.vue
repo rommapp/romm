@@ -1,64 +1,32 @@
 <script setup lang="ts">
-// RecentAchievementCard: one freshly unlocked RetroAchievements badge on Home.
-// The art is the badge, the small mark is the game's ImageIcon, and clicking
-// it opens that game's achievements tab.
-import { computed, ref } from "vue";
+// RecentAchievementCard: one RetroAchievements unlock on Home. The art is the
+// badge, the small mark is the game's RA icon, and a click opens the game's
+// Achievements tab.
+import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RImage, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 
 export interface RecentAchievementItem {
-  id: string;
+  key: string;
   title: string | null;
-  badgePath: string | null;
-  badgeUrl: string | null;
+  badgeUrl: string;
+  iconUrl: string | null;
   romId: number;
   romName: string;
-  gameIconUrl: string | null;
-  pathCoverLarge: string | null;
-  pathCoverSmall: string | null;
-  urlCover: string | null;
+  coverUrl: string | null;
 }
 
 const props = defineProps<{ item: RecentAchievementItem }>();
 
 const router = useRouter();
 const setBgArt = useBackgroundArt();
-const { toWebp } = useWebpSupport();
 const badgeBroken = ref(false);
-const useRemoteBadge = ref(false);
 const iconBroken = ref(false);
 
-const badgeSrc = computed(() => {
-  if (badgeBroken.value) return "";
-  if (!useRemoteBadge.value && props.item.badgePath)
-    return props.item.badgePath;
-  return props.item.badgeUrl ?? "";
-});
-
-const showGameIcon = computed(
-  () => Boolean(props.item.gameIconUrl) && !iconBroken.value,
-);
-
-function onBadgeError() {
-  if (props.item.badgePath && props.item.badgeUrl && !useRemoteBadge.value) {
-    useRemoteBadge.value = true;
-    return;
-  }
-  badgeBroken.value = true;
-}
-
-function backdropUrl() {
-  const local = props.item.pathCoverLarge || props.item.pathCoverSmall;
-  if (local) return toWebp(local);
-  return props.item.urlCover || props.item.gameIconUrl || null;
-}
-
 function onHighlight() {
-  const url = backdropUrl();
-  if (url) setBgArt(url);
+  if (props.item.coverUrl) setBgArt(props.item.coverUrl);
 }
 
 function open() {
@@ -74,40 +42,36 @@ function open() {
   <button
     type="button"
     class="r-ach-card"
-    :data-focus-key="`ach-recent-${item.romId}-${item.id}`"
+    :data-focus-key="`ach-recent-${item.key}`"
     :aria-label="item.title ? `${item.title}, ${item.romName}` : item.romName"
     @click="open"
     @mouseenter="onHighlight"
     @focus="onHighlight"
   >
     <span class="r-ach-card__art">
-      <span v-if="badgeSrc" class="r-ach-card__badge">
+      <span v-if="!badgeBroken" class="r-ach-card__badge">
         <RImage
-          :src="badgeSrc"
+          :src="item.badgeUrl"
           alt=""
           width="100%"
           height="100%"
           contain
-          @error="onBadgeError"
+          @error="badgeBroken = true"
         >
           <template #loading>
             <RSkeletonBlock width="100%" height="100%" rounded="lg" />
           </template>
         </RImage>
       </span>
-      <span v-if="showGameIcon" class="r-ach-card__game-icon">
+      <span v-if="item.iconUrl && !iconBroken" class="r-ach-card__game-icon">
         <RImage
-          :src="item.gameIconUrl ?? ''"
+          :src="item.iconUrl"
           alt=""
           width="100%"
           height="100%"
           cover
           @error="iconBroken = true"
-        >
-          <template #loading>
-            <RSkeletonBlock width="100%" height="100%" rounded="none" />
-          </template>
-        </RImage>
+        />
       </span>
     </span>
     <span v-if="item.title" class="r-ach-card__title">{{ item.title }}</span>
@@ -136,8 +100,6 @@ function open() {
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  display: grid;
-  place-items: center;
   overflow: hidden;
   border-radius: var(--r-radius-lg);
   background: var(--r-color-surface);
@@ -147,22 +109,7 @@ function open() {
 
 .r-ach-card__badge {
   position: absolute;
-  left: 11%;
-  top: 11%;
-  width: 78%;
-  height: 78%;
-}
-
-.r-ach-card__badge :deep(.r-image) {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.r-ach-card__art :deep(.r-image__layer > .r-skeleton),
-.r-ach-card__game-icon :deep(.r-image__layer > .r-skeleton) {
-  position: absolute;
-  inset: 0;
+  inset: 11%;
 }
 
 .r-ach-card__game-icon {
@@ -171,17 +118,10 @@ function open() {
   bottom: 8px;
   width: 36px;
   height: 36px;
-  display: grid;
-  place-items: center;
   overflow: hidden;
   border-radius: var(--r-radius-md);
   background: var(--r-color-bg);
   box-shadow: 0 0 0 1px var(--r-color-border);
-}
-
-.r-ach-card__game-icon :deep(.r-image) {
-  position: absolute;
-  inset: 0;
 }
 
 html:not([data-input="pad"]) .r-ach-card:hover .r-ach-card__art,

@@ -2,10 +2,10 @@
 
 import json
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -320,7 +320,6 @@ def _rom(fs_name: str = "game.gba", ra_id: int | None = 5) -> MagicMock:
 DETAILS = {
     "ID": 42,
     "Title": "Game",
-    "ImageIcon": "/Images/047227.png",
     "ImageTitle": "/Images/title.png",
     "ImageIngame": "/Images/ingame.png",
     "Released": "1992-11-21 00:00:00",
@@ -401,7 +400,6 @@ class TestHelpers:
         )
 
         assert metadata["first_release_date"] is None
-        assert "image_icon" not in metadata
 
     def test_metadata_carries_credits_and_achievement_badges(self):
         metadata = ra_handler.extract_metadata_from_rom_details(
@@ -412,10 +410,6 @@ class TestHelpers:
         assert metadata["publishers"] == ["Pub"]
         assert metadata["developers"] == ["Dev"]
         assert metadata["companies"] == ["Pub", "Dev"]
-        assert metadata["image_icon"] == "/Images/047227.png"
-        assert metadata["image_title"] == "/Images/title.png"
-        assert metadata["image_ingame"] == "/Images/ingame.png"
-        assert "image_box_art" not in metadata
         [achievement] = metadata["achievements"]
         badges = fs_resource_handler.get_ra_badges_path(3, 7)
         assert achievement == {
@@ -527,6 +521,7 @@ class TestGetRom:
 def _completion(game_id: int, **overrides: object) -> dict[str, object]:
     return {
         "GameID": game_id,
+        "ImageIcon": "/Images/047227.png",
         "MaxPossible": 10,
         "NumAwarded": 2,
         "NumAwardedHardcore": 1,
@@ -568,9 +563,15 @@ class TestUserProgression:
         call = AsyncMock(
             return_value={
                 "Achievements": {
-                    "1": {"ID": 1, "BadgeName": "a", "DateEarned": "2026-01-01"},
+                    "1": {
+                        "ID": 1,
+                        "Title": "First",
+                        "BadgeName": "a",
+                        "DateEarned": "2026-01-01",
+                    },
                     "2": {
                         "ID": 2,
+                        "Title": "Second",
                         "BadgeName": "b",
                         "DateEarned": "2026-01-02",
                         "DateEarnedHardcore": "2026-01-02",
@@ -602,11 +603,18 @@ class TestUserProgression:
                     "num_awarded_hardcore": 1,
                     "most_recent_awarded_date": "2026-01-02T00:00:00+00:00",
                     "highest_award_kind": "beaten-softcore",
+                    "image_icon": "/Images/047227.png",
                     "earned_achievements": [
-                        {"id": "a", "ra_id": 1, "date": "2026-01-01"},
+                        {
+                            "id": "a",
+                            "ra_id": 1,
+                            "title": "First",
+                            "date": "2026-01-01",
+                        },
                         {
                             "id": "b",
                             "ra_id": 2,
+                            "title": "Second",
                             "date": "2026-01-02",
                             "date_hardcore": "2026-01-02",
                         },
@@ -625,6 +633,7 @@ class TestUserProgression:
         completion.append(_completion(42, HighestAwardKind="mastered"))
         previous = await handler.get_user_progression("me")
         previous["results"][0]["highest_award_kind"] = "beaten-hardcore"
+        del previous["results"][0]["image_icon"]
         game_progress.reset_mock()
 
         progression = await handler.get_user_progression("me", previous)
@@ -632,6 +641,7 @@ class TestUserProgression:
         game_progress.assert_not_awaited()
         [game] = progression["results"]
         assert game["highest_award_kind"] == "mastered"
+        assert game["image_icon"] == "/Images/047227.png"
         assert len(game["earned_achievements"]) == 2
 
     async def test_achievements_sharing_a_badge_are_each_earned(
@@ -657,23 +667,28 @@ class TestUserProgression:
         earned = progression["results"][0]["earned_achievements"]
         assert sorted(e["ra_id"] for e in earned) == [95204, 95207, 95217]
 
-    async def test_a_game_stored_without_achievement_ids_is_read_again(
+    @pytest.mark.parametrize("missing", ["ra_id", "title"])
+    async def test_a_game_stored_without_an_achievement_field_is_read_again(
         self,
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
+        missing: Literal["ra_id", "title"],
     ):
         completion.append(_completion(42))
         previous = await handler.get_user_progression("me")
         for entry in previous["results"][0]["earned_achievements"]:
-            del entry["ra_id"]
+            del entry[missing]
         game_progress.reset_mock()
 
         progression = await handler.get_user_progression("me", previous)
 
         game_progress.assert_awaited_once()
         earned = progression["results"][0]["earned_achievements"]
-        assert [e["ra_id"] for e in earned] == [1, 2]
+        assert [(e["ra_id"], e["title"]) for e in earned] == [
+            (1, "First"),
+            (2, "Second"),
+        ]
 
     @pytest.mark.parametrize(
         "change",
@@ -814,153 +829,3 @@ class TestUserProgression:
             await handler.get_user_progression("me")
 
         game_progress.assert_not_awaited()
-
-
-class TestMissingMedia:
-    async def test_one_reply_stores_the_icon_and_the_screen_art(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        saved_icons: list[Mapping[int, str]] = []
-        saved_arts: list[Mapping[int, Mapping[str, str]]] = []
-        get_game = AsyncMock(
-            return_value={
-                "ImageIcon": "/Images/027033.png",
-                "ImageTitle": "/Images/131676.png",
-                "ImageIngame": "/Images/131677.png",
-                "ImageBoxArt": "/Images/046985.png",
-            }
-        )
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [{"ra_id": 11388}],
-            saved_icons.append,
-            saved_arts.append,
-        )
-
-        get_game.assert_awaited_once_with(11388)
-        assert icons == {11388: "/Images/027033.png"}
-        assert saved_icons == [{11388: "/Images/027033.png"}]
-        assert saved_arts[0][11388]["image_title"] == "/Images/131676.png"
-        assert f"/Images/{11388:06d}.png" not in saved_arts[0][11388].values()
-
-    async def test_stored_icon_and_art_are_not_fetched_again(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        get_game = AsyncMock()
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        await handler.fill_missing_media(
-            [
-                {
-                    "ra_id": 42,
-                    "image_icon": "",
-                    "image_title": "",
-                    "image_ingame": "",
-                    "image_box_art": "",
-                }
-            ],
-            lambda _icons: None,
-            lambda _arts: None,
-        )
-
-        get_game.assert_not_awaited()
-
-    async def test_duplicate_games_are_fetched_once(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        get_game = AsyncMock(return_value={"ImageIcon": "/Images/047227.png"})
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [{"ra_id": 99}, {"ra_id": 99}],
-            lambda _icons: None,
-            lambda _arts: None,
-        )
-
-        get_game.assert_awaited_once_with(99)
-        assert icons == {99: "/Images/047227.png"}
-
-    async def test_a_cached_icon_with_stored_art_is_not_downloaded(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        saved_icons: list[Mapping[int, str]] = []
-        get_game = AsyncMock()
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [
-                {
-                    "ra_id": 42,
-                    "image_icon": None,
-                    "image_title": "",
-                    "image_ingame": "/Images/026547.png",
-                    "image_box_art": "",
-                }
-            ],
-            saved_icons.append,
-            lambda _arts: None,
-            {42: "/Images/047227.png"},
-        )
-
-        get_game.assert_not_awaited()
-        assert icons == {42: "/Images/047227.png"}
-        assert saved_icons == [{42: "/Images/047227.png"}]
-
-    async def test_a_failed_lookup_is_not_stored_as_empty(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        saved_icons: list[object] = []
-        saved_arts: list[object] = []
-        get_game = AsyncMock(side_effect=HTTPException(status_code=503))
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [{"ra_id": 99}], saved_icons.append, saved_arts.append
-        )
-
-        assert icons == {}
-        assert saved_icons == []
-        assert saved_arts == []
-
-    async def test_an_unknown_game_is_recorded_so_it_is_not_asked_again(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        saved_icons: list[Mapping[int, str]] = []
-        saved_arts: list[Mapping[int, Mapping[str, str]]] = []
-        get_game = AsyncMock(return_value=None)
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "present")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [{"ra_id": 99}], saved_icons.append, saved_arts.append
-        )
-
-        assert icons == {}
-        assert saved_icons == [{99: ""}]
-        assert saved_arts == [
-            {99: {"image_title": "", "image_ingame": "", "image_box_art": ""}}
-        ]
-
-    async def test_without_a_key_nothing_is_invented(
-        self, handler: RAHandler, monkeypatch: pytest.MonkeyPatch
-    ):
-        saved_icons: list[object] = []
-        saved_arts: list[object] = []
-        get_game = AsyncMock()
-        monkeypatch.setattr(ra_handler, "RETROACHIEVEMENTS_API_KEY", "")
-        monkeypatch.setattr(handler.ra_service, "get_game", get_game)
-
-        icons = await handler.fill_missing_media(
-            [{"ra_id": 11246}], saved_icons.append, saved_arts.append
-        )
-
-        get_game.assert_not_awaited()
-        assert icons == {}
-        assert saved_icons == []
-        assert saved_arts == []

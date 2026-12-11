@@ -107,8 +107,8 @@ class ActivityHandler:
             device = db_device_handler.get_device(device_id=device_id, user_id=user_id)
             device_type = device.client if device else None
 
-        # "Where they are" image - the player's latest save screenshot, else the
-        # title screen / first gameplay screenshot (frontend falls back to cover).
+        # "Where they are" image - the player's latest save screenshot, or else the
+        # title screen or first gameplay screenshot (frontend falls back to cover).
         latest_save = db_save_handler.get_latest_saves_for_roms(
             user_id=user_id, rom_ids=[rom_id]
         ).get(rom_id)

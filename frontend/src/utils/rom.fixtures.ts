@@ -20,7 +20,7 @@ export function romMetadataFixture(
     developers: [],
     game_modes: [],
     age_ratings: [],
-    player_count: "",
+    player_count: null,
     first_release_date: null,
     average_rating: null,
     ...overrides,
@@ -142,6 +142,7 @@ export function romFixture(overrides: Partial<SimpleRom> = {}): SimpleRom {
     regions: [],
     languages: [],
     tags: [],
+    release_types: [],
     crc_hash: null,
     md5_hash: null,
     sha1_hash: null,
@@ -159,6 +160,7 @@ export function romFixture(overrides: Partial<SimpleRom> = {}): SimpleRom {
     updated_at: WRITTEN_AT,
     missing_from_fs: false,
     is_physical: false,
+    is_metadata_only: false,
     has_file_on_disk: false,
     upc: null,
     has_notes: false,
@@ -188,6 +190,7 @@ export function detailedRomFixture(
     snapshot_save_ids: [],
     all_user_notes: [],
     download_formats: [],
+    resolved_artwork: [],
     ...overrides,
   };
 }

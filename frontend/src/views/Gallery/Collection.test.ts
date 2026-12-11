@@ -500,6 +500,62 @@ describe("Collection view query-only navigation", () => {
   });
 });
 
+describe("Collection view opened from a platforms link", () => {
+  beforeEach(openCachedCollection);
+
+  afterEach(() => {
+    delete routeState.query.platforms;
+  });
+
+  it("fetches only once the platform list has loaded", async () => {
+    routeState.query.platforms = "1,2";
+    const galleryRoms = storeGalleryRoms();
+    let release = () => {};
+    vi.spyOn(galleryRoms, "awaitPlatforms").mockImplementation(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const fetchInitialMetadata = vi
+      .spyOn(galleryRoms, "fetchInitialMetadata")
+      .mockResolvedValue();
+
+    mount(CollectionView);
+    await flushPromises();
+    expect(fetchInitialMetadata).not.toHaveBeenCalled();
+
+    release();
+    await flushPromises();
+    expect(fetchInitialMetadata).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetches nothing once the page is left while still waiting", async () => {
+    routeState.query.platforms = "1";
+    const galleryRoms = storeGalleryRoms();
+    let release = () => {};
+    vi.spyOn(galleryRoms, "awaitPlatforms").mockImplementation(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const fetchInitialMetadata = vi
+      .spyOn(galleryRoms, "fetchInitialMetadata")
+      .mockResolvedValue();
+
+    const wrapper = mount(CollectionView);
+    await flushPromises();
+    wrapper.unmount();
+    release();
+    await flushPromises();
+
+    expect(fetchInitialMetadata).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for platforms when the link names none", async () => {
+    const awaitPlatforms = vi.spyOn(storeGalleryRoms(), "awaitPlatforms");
+
+    await mountView();
+
+    expect(awaitPlatforms).not.toHaveBeenCalled();
+  });
+});
+
 describe("Collection view settings deep link", () => {
   beforeEach(() => {
     routeGuards.length = 0;

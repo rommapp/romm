@@ -141,6 +141,29 @@ class TestUpdateRomDerivedColumns:
             stored.igdb_metadata = {"age_ratings": []}
         assert db_rom_handler.get_rom(rom.id).min_age is None  # type: ignore[union-attr]
 
+    def test_update_resyncs_release_types(self, rom: Rom):
+        tagged = db_rom_handler.update_rom(
+            rom.id, {"tags": ["Hack"], "regions": ["Unlicensed"]}
+        )
+        assert tagged.release_types == ["hack", "unlicensed"]
+
+        # The tags the caller left out come from the stored row.
+        overridden = db_rom_handler.update_rom(
+            rom.id, {"manual_metadata": {"release_types": ["randomizer"]}}
+        )
+        assert overridden.release_types == ["randomizer"]
+
+    def test_release_types_are_set_on_insert_and_on_orm_update(
+        self, platform: Platform
+    ):
+        rom = make_rom(platform, "Tagged", tags=["Proto"])
+        assert rom.release_types == ["prototype"]
+
+        with sync_session.begin() as session:
+            stored = session.get_one(Rom, rom.id)
+            stored.tags = []
+        assert db_rom_handler.get_rom(rom.id).release_types == []  # type: ignore[union-attr]
+
 
 class TestAddRomMergesScannedTags:
     """`add_rom` merges the partially-populated Rom that `scan_rom` returns.
@@ -929,6 +952,16 @@ class TestScanFileLoaders:
         assert len(files) == 2
         assert all("track_meta" not in sa_inspect(f).unloaded for f in files)
 
+    def test_rom_files_for_rom_id_reads_every_page(
+        self, multi_file_rom: Rom, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr("handler.database.roms_handler._ROM_FILES_PAGE_SIZE", 1)
+
+        files = db_rom_handler.rom_files_for_rom_id(multi_file_rom.id)
+
+        assert sorted(f.file_name for f in files) == ["disc1.bin", "disc2.bin"]
+        assert all(f.rom.full_path == multi_file_rom.full_path for f in files)
+
 
 class TestSyncRomFilesWithReusedRows:
     def test_rows_handed_back_are_a_noop(self, rom: Rom):
@@ -1381,40 +1414,3 @@ class TestRomUserStatusWrites:
         rom_user = db_rom_handler.add_rom_user(rom.id, admin_user.id)
 
         assert rom_user.id == existing.id
-
-
-class TestRetroAchievementsArt:
-    def test_icon_merge_keeps_the_achievement_catalog(self, platform: Platform):
-        catalog = [{"ra_id": 1, "badge_id": "100"}]
-        rom = make_rom(
-            platform, "ra_icon", ra_id=4242, ra_metadata={"achievements": catalog}
-        )
-
-        updated = db_rom_handler.set_ra_image_icons({4242: "/Images/047227.png"})
-
-        saved = db_rom_handler.get_rom(rom.id)
-        assert updated == 1
-        assert saved is not None
-        assert saved.ra_metadata == {
-            "achievements": catalog,
-            "image_icon": "/Images/047227.png",
-        }
-
-    def test_art_merge_keeps_the_achievement_catalog(self, platform: Platform):
-        catalog = [{"ra_id": 1, "badge_id": "100"}]
-        rom = make_rom(
-            platform, "ra_art", ra_id=4343, ra_metadata={"achievements": catalog}
-        )
-
-        updated = db_rom_handler.set_ra_game_art(
-            {4343: {"image_title": "/Images/026546.png", "image_box_art": ""}}
-        )
-
-        saved = db_rom_handler.get_rom(rom.id)
-        assert updated == 1
-        assert saved is not None
-        assert saved.ra_metadata == {
-            "achievements": catalog,
-            "image_title": "/Images/026546.png",
-            "image_box_art": "",
-        }
