@@ -46,7 +46,7 @@ def parse_session(data: object) -> HLTBSession | None:
     return HLTBSession(token, data.get("hpKey"), data.get("hpVal"))
 
 
-# The User-Agent comes from utils.hltb_http, which must match it to the TLS handshake.
+# No User-Agent: curl_cffi sends the browser's own, to match its TLS handshake.
 def base_headers(base_url: str) -> dict[str, str]:
     return {"Referer": base_url}
 

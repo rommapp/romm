@@ -9,7 +9,7 @@ from curl_cffi.requests.exceptions import RequestException, Timeout
 from config import has_proxy_env
 from utils.hltb_search import HLTB_BASE_URL
 
-_IMPERSONATE: Final = "chrome"
+_IMPERSONATE: Final[str] = "chrome"
 
 # The transport reaches this origin only, so an endpoint read from GitHub cannot
 # point it at another host. httpcore's SSRF guard does not apply to libcurl.

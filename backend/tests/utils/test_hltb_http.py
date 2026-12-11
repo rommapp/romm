@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -35,7 +36,7 @@ def curl_request() -> AsyncMock:
 
 
 @pytest.fixture
-async def client(curl_request: AsyncMock):
+async def client(curl_request: AsyncMock) -> AsyncIterator[httpx2.AsyncClient]:
     client = create_hltb_async_client()
     transport = client._transport
     assert isinstance(transport, BrowserTLSAsyncTransport)
