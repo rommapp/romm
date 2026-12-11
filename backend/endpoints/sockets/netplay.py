@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 # server-side session dict, so every read goes through these names.
 AUTH_USER_SESSION_KEY = "netplay_auth_user_id"
 CLIENT_TOKEN_ID_SESSION_KEY: Final = "netplay_client_token_id"
+CLIENT_TOKEN_HASH_SESSION_KEY: Final = "netplay_client_token_hash"
 ROOM_SESSION_KEY = "session_id"
 PLAYER_SESSION_KEY = "player_id"
 
@@ -69,15 +70,17 @@ async def _save_session(sid: str, values: dict[str, Any]) -> None:
 
 
 async def _authenticated_identity(sid: str) -> tuple[User, set[str]] | None:
-    """The connect-time user and the scopes its credential holds, reloaded per call.
-
-    Reloading lets a disable, a scope change or a token's expiry land without a reconnect.
-    """
+    """The connect-time user and its credential's scopes, reloaded per call so a disable, expiry or scope change lands without a reconnect."""
     session = await netplay_socket_handler.get_session(sid)
     token_id = session.get(CLIENT_TOKEN_ID_SESSION_KEY)
     if token_id is not None:
         identity = resolve_client_token_id(int(token_id))
-        return (identity.user, set(identity.scopes)) if identity else None
+        # A regenerated token keeps its id but no longer holds the secret sent.
+        if identity is None or identity.token.hashed_token != session.get(
+            CLIENT_TOKEN_HASH_SESSION_KEY
+        ):
+            return None
+        return identity.user, set(identity.scopes)
 
     user_id = session.get(AUTH_USER_SESSION_KEY)
     if user_id is None:
@@ -167,7 +170,13 @@ async def _bind_client_token(sid: str, raw_token: str) -> None:
         return
 
     db_client_token_handler.update_last_used(token_id)
-    await _save_session(sid, {CLIENT_TOKEN_ID_SESSION_KEY: token_id})
+    await _save_session(
+        sid,
+        {
+            CLIENT_TOKEN_ID_SESSION_KEY: token_id,
+            CLIENT_TOKEN_HASH_SESSION_KEY: refreshed.token.hashed_token,
+        },
+    )
 
 
 def _player_info(

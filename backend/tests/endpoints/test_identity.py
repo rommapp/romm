@@ -571,7 +571,7 @@ def test_changing_a_users_role_closes_their_device_sockets(
     )
 
     assert response.status_code == HTTPStatus.OK
-    close.assert_awaited_once_with([token.id])
+    close.assert_awaited_once_with([token.id], netplay=False)
 
 
 @pytest.mark.parametrize("form", [{"ra_username": "someone"}, {"enabled": "true"}])

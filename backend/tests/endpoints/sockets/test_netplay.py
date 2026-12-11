@@ -10,6 +10,7 @@ from endpoints.netplay import DEFAULT_MAX_PLAYERS
 from endpoints.sockets import netplay as netplay_module
 from endpoints.sockets.netplay import (
     AUTH_USER_SESSION_KEY,
+    CLIENT_TOKEN_HASH_SESSION_KEY,
     CLIENT_TOKEN_ID_SESSION_KEY,
     RoomData,
     RoomDataExtra,
@@ -658,7 +659,10 @@ class TestClientTokenIdentity:
 
         await connect("sid", {"HTTP_AUTHORIZATION": f"Bearer {raw}"})
 
-        assert server.sessions["sid"] == {CLIENT_TOKEN_ID_SESSION_KEY: token.id}
+        assert server.sessions["sid"] == {
+            CLIENT_TOKEN_ID_SESSION_KEY: token.id,
+            CLIENT_TOKEN_HASH_SESSION_KEY: token.hashed_token,
+        }
         assert await self._tracked(token.id) == {"sid"}
 
     async def test_acts_within_the_tokens_scopes(self, server, admin_user: User):
@@ -678,6 +682,16 @@ class TestClientTokenIdentity:
         await connect("sid", {}, {"token": raw})
 
         db_client_token_handler.delete_token(token.id, admin_user.id)
+
+        assert await netplay_module._authenticated_identity("sid") is None
+
+    async def test_a_regenerated_token_stops_authorizing(
+        self, server, admin_user: User
+    ):
+        token, raw = make_device_token(admin_user, None)
+        await connect("sid", {}, {"token": raw})
+
+        db_client_token_handler.update_hashed_token(token.id, "0" * 64)
 
         assert await netplay_module._authenticated_identity("sid") is None
 

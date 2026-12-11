@@ -202,7 +202,7 @@ async def emit_install_cancelled(request: InstallRequestSchema) -> None:
 
 
 async def emit_install_updated(request: InstallRequestSchema) -> None:
-    """Tell the owner's open tabs a request changed."""
+    """Tell the owner's open tabs and connected devices a request changed."""
     await socket_handler.emit_to_user(
         request.user_id, "install:updated", request.model_dump(mode="json")
     )

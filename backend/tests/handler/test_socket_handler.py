@@ -322,6 +322,17 @@ class TestClientTokenSockets:
         close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
         close_netplay.assert_awaited_once_with("netplay_token_sockets:42")
 
+    async def test_can_leave_netplay_sockets_open(self, mocker):
+        close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
+        close_netplay = mocker.patch.object(
+            netplay_socket_handler, "close_tracked", AsyncMock()
+        )
+
+        await close_client_token_sockets([42], netplay=False)
+
+        close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
+        close_netplay.assert_not_awaited()
+
     async def test_a_broker_failure_moves_on_to_the_next_token(self, mocker, cache):
         await cache.sadd("device_token_sockets:1", "sid-1")
         await cache.sadd("device_token_sockets:2", "sid-2")

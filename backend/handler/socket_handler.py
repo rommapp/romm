@@ -271,12 +271,24 @@ async def close_login_session_sockets(session_ids: Iterable[str]) -> None:
     )
 
 
-async def close_client_token_sockets(token_ids: Iterable[int]) -> None:
-    """Disconnect every device and netplay socket the given client tokens opened, on any worker."""
+async def close_client_token_sockets(
+    token_ids: Iterable[int], *, netplay: bool = True
+) -> None:
+    """Disconnect every device and netplay socket the given client tokens opened, on any worker.
+
+    Args:
+        netplay: False to leave netplay sockets open, since they re-check access on every event.
+    """
     for token_id in token_ids:
-        await asyncio.gather(
+        closes = [
             socket_handler.close_tracked(
                 client_token_sockets_key(token_id), DEVICES_NAMESPACE
-            ),
-            netplay_socket_handler.close_tracked(netplay_token_sockets_key(token_id)),
-        )
+            )
+        ]
+        if netplay:
+            closes.append(
+                netplay_socket_handler.close_tracked(
+                    netplay_token_sockets_key(token_id)
+                )
+            )
+        await asyncio.gather(*closes)
