@@ -68,6 +68,7 @@
   "collection-add-failed": "Couldn't add to collection",
   "collection-remove-failed": "Couldn't remove from collection",
   "collections": "Collections",
+  "comic-archive-hint": "RomM can't open comic book archives. Download this one to read it in a comic reader app.",
   "companies": "Companies",
   "completion": "Completion",
   "completionist": "Completionist",

@@ -24,3 +24,10 @@ export function versionedResourceUrl(
 ): string {
   return `${FRONTEND_RESOURCES_PATH}/${path}?v=${encodeURIComponent(romUpdatedAt)}`;
 }
+
+const COMIC_ARCHIVE_EXTENSIONS: ReadonlySet<string> = new Set(["cbz", "cbr"]);
+
+/** Whether a document is a comic book archive, which the Media tab only downloads. */
+export function isComicArchive(name: string): boolean {
+  return COMIC_ARCHIVE_EXTENSIONS.has(fileExtension(name.split("?")[0] ?? ""));
+}

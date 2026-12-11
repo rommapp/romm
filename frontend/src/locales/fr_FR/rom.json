@@ -68,6 +68,7 @@
   "collection-add-failed": "Impossible d'ajouter à la collection",
   "collection-remove-failed": "Impossible de retirer de la collection",
   "collections": "Collections",
+  "comic-archive-hint": "RomM ne peut pas ouvrir les archives de bandes dessinées. Téléchargez celle-ci pour la lire dans une application de lecture de BD.",
   "companies": "Entreprises",
   "completion": "Complétion",
   "completionist": "Complétionniste",

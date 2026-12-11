@@ -68,6 +68,7 @@
   "collection-add-failed": "コレクションに追加できませんでした",
   "collection-remove-failed": "コレクションから削除できませんでした",
   "collections": "コレクション",
+  "comic-archive-hint": "RomM ではコミックアーカイブを開けません。ダウンロードしてコミックリーダーアプリで読んでください。",
   "companies": "会社",
   "completion": "完了度",
   "completionist": "コンプリート",

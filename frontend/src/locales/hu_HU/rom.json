@@ -68,6 +68,7 @@
   "collection-add-failed": "A gyűjteményhez adás sikertelen",
   "collection-remove-failed": "A gyűjteményből eltávolítás sikertelen",
   "collections": "Gyűjtemények",
+  "comic-archive-hint": "A RomM nem tudja megnyitni a képregényarchívumokat. Töltsd le ezt a fájlt, és olvasd egy képregényolvasó alkalmazásban.",
   "companies": "Cégek",
   "completion": "Befejezve",
   "completionist": "Completionista",

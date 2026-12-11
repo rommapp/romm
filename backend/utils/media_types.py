@@ -30,6 +30,9 @@ ALLOWED_IMAGE_EXTENSIONS = frozenset(
 SCREENSHOT_UPLOAD_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS - {".jxl"}
 ALLOWED_VIDEO_EXTENSIONS = frozenset({".mp4", ".webm", ".ogv", ".mov", ".m4v"})
 ALLOWED_DOCUMENT_EXTENSIONS = frozenset({".pdf", ".md", ".txt", ".html", ".htm"})
+# Comic book archives are kept as manuals and walkthroughs but only downloaded,
+# for reading in a dedicated app; nothing in RomM renders them.
+COMIC_ARCHIVE_EXTENSIONS = frozenset({".cbz", ".cbr"})
 
 # Document extensions that are HTML. Nothing sanitizes them on the way in, so
 # they require a sandboxing CSP when served inline.

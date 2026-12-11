@@ -68,6 +68,7 @@
   "collection-add-failed": "모음집에 추가할 수 없습니다",
   "collection-remove-failed": "모음집에서 제거할 수 없습니다",
   "collections": "시리즈",
+  "comic-archive-hint": "RomM에서는 만화책 아카이브를 열 수 없습니다. 다운로드한 후 만화 뷰어 앱에서 읽으세요.",
   "companies": "회사",
   "completion": "완료율",
   "completionist": "완주주의자",
