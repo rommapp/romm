@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.services.rom_converto import (
     CUE_EXT,
+    MAX_CUE_BYTES,
     Operation,
     RomConvertoError,
     RomConvertoUnsafeSourceError,
@@ -48,7 +49,6 @@ from utils.filesystem import LINK_FALLBACK_ERRNOS, TEMP_FILE_PREFIX
 
 _PLAYLIST_EXT: Final = ".m3u"
 _CONVERT_STAGE_PREFIX: Final = f"{TEMP_FILE_PREFIX}convert_"
-_MAX_CUE_BYTES: Final = 1 << 20
 
 
 @dataclass
@@ -147,10 +147,10 @@ def _archive_unsafe_reason(
         others = [_folded_base_name(member) for member in members if member != image]
         kept: set[str] = set()
         if image.lower().endswith(CUE_EXT):
-            if image_size > _MAX_CUE_BYTES:
+            if image_size > MAX_CUE_BYTES:
                 return "its cue sheet is too large"
             # The CLI reads the sheet as strict UTF-8 and keeps a BOM.
-            text = read_archive_member(src, image, _MAX_CUE_BYTES).decode("utf-8")
+            text = read_archive_member(src, image, MAX_CUE_BYTES).decode("utf-8")
             kept = {track.casefold() for track in cue_track_names(text, image)}
         # The CLI pulls a cue's tracks out by base name, so each must be unique.
         if len(others) != len(set(others)) or set(others) != kept:

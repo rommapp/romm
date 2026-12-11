@@ -4,6 +4,7 @@ import os
 import resource
 import stat
 import threading
+import zipfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -24,6 +25,7 @@ from adapters.services.rom_converto import (
     RomConvertoTimeoutError,
     RomConvertoUnsafeSourceError,
     canonical_format,
+    check_cue_tracks,
     conversion_source,
     cue_file_names,
     cue_track_names,
@@ -62,6 +64,13 @@ class FakeProc:
 
     def kill(self) -> None:
         self.killed = True
+
+
+@pytest.fixture
+def cueless_archives():
+    """Archive paths that don't exist on disk list no cue sheets."""
+    with patch.object(rom_converto, "list_archive_members", return_value=[]):
+        yield
 
 
 @pytest.fixture
@@ -296,6 +305,7 @@ class TestReadInfos:
         assert runs == [["/roms/a.chd", "/roms/b.chd"], ["/roms/c.chd"]]
         assert set(infos) == set(paths)
 
+    @pytest.mark.usefixtures("cueless_archives")
     async def test_archives_have_separate_runs(self, service: RomConvertoService):
         runs: list[list[str]] = []
         plain = [Path(f"/roms/plain-{i}.iso") for i in range(3)]
@@ -333,6 +343,7 @@ class TestReadInfos:
         assert sorted(p for run in plain_runs for p in run) == sorted(map(str, plain))
         assert infos == {path: RomConvertoInfo(title_id=path.stem) for path in paths}
 
+    @pytest.mark.usefixtures("cueless_archives")
     async def test_archive_runs_share_the_concurrency_cap(
         self, service: RomConvertoService
     ):
@@ -410,6 +421,7 @@ class TestReadInfos:
         ("file_name", "expected"),
         [("game.iso", {}), ("game.zip", {Path("/roms/game.zip"): None})],
     )
+    @pytest.mark.usefixtures("cueless_archives")
     async def test_timeout_stamps_only_archives(
         self, service: RomConvertoService, file_name: str, expected
     ):
@@ -468,6 +480,7 @@ class TestReadInfos:
             pytest.param({"info": {}}, id="no-ok"),
         ],
     )
+    @pytest.mark.usefixtures("cueless_archives")
     async def test_unread_archive_maps_to_none(
         self, service: RomConvertoService, record: dict[str, Any]
     ):
@@ -514,6 +527,15 @@ class TestReadInfos:
             await service.read_infos([unsafe, safe])
 
         assert listed == [str(safe)]
+
+    async def test_an_archived_cue_reaching_outside_its_folder_is_not_listed(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        unsafe = _zip(tmp_path / "unsafe.zip", {"g.cue": 'FILE "../s.bin" BINARY\n'})
+
+        with patch("asyncio.create_subprocess_exec") as spawn:
+            assert await service.read_infos([unsafe]) == {}
+        spawn.assert_not_called()
 
 
 class TestReadInfosFailures:
@@ -1352,6 +1374,87 @@ class TestConvert:
             pytest.raises(RomConvertoUnsafeSourceError),
         ):
             await service.convert(self._op(), cue, tmp_path / "stage" / "game.chd")
+
+    async def test_an_archived_cue_reaching_outside_its_folder_never_runs(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        archive = _zip(
+            tmp_path / "game.zip",
+            {
+                "disc/game.cue": '﻿FILE "/romm/config/config.yml" BINARY\n',
+                "disc/game.bin": "",
+            },
+        )
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            raise AssertionError("rom-converto must not run")
+
+        with (
+            patch.object(rom_converto, "_run", fake_run),
+            pytest.raises(RomConvertoUnsafeSourceError),
+        ):
+            await service.convert(self._op(), archive, tmp_path / "stage" / "g.chd")
+
+    async def test_an_unreadable_archive_never_runs(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        archive = tmp_path / "game.zip"
+        archive.write_bytes(b"not a zip")
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            raise AssertionError("rom-converto must not run")
+
+        with (
+            patch.object(rom_converto, "_run", fake_run),
+            pytest.raises(RomConvertoUnsafeSourceError),
+        ):
+            await service.convert(self._op(), archive, tmp_path / "stage" / "g.chd")
+
+
+def _zip(path: Path, members: dict[str, str]) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in members.items():
+            archive.writestr(name, text)
+    return path
+
+
+class TestCheckCueTracks:
+    def test_accepts_an_archived_cue_with_its_tracks_beside_it(self, tmp_path: Path):
+        archive = _zip(
+            tmp_path / "game.zip",
+            {"game.cue": 'FILE "game.bin" BINARY\n  TRACK 01 MODE1/2352\n'},
+        )
+        check_cue_tracks(archive)
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            pytest.param('FILE "../../secret.bin" BINARY', id="parent"),
+            pytest.param('FILE "/etc/passwd" BINARY', id="absolute"),
+            pytest.param('file "../x.bin" binary', id="lowercase"),
+        ],
+    )
+    def test_refuses_an_archived_cue_track_outside_its_folder(
+        self, tmp_path: Path, line: str
+    ):
+        archive = _zip(tmp_path / "game.zip", {"a.iso": "", "game.cue": line + "\n"})
+        with pytest.raises(RomConvertoUnsafeSourceError):
+            check_cue_tracks(archive)
+
+    def test_refuses_an_archived_cue_too_large_to_check(self, tmp_path: Path):
+        archive = _zip(tmp_path / "game.zip", {"game.cue": "REM x\n" * 10})
+        with (
+            patch.object(rom_converto, "MAX_CUE_BYTES", 8),
+            pytest.raises(RomConvertoUnsafeSourceError),
+        ):
+            check_cue_tracks(archive)
+
+    def test_ignores_an_archive_without_a_cue(self, tmp_path: Path):
+        check_cue_tracks(_zip(tmp_path / "game.zip", {"game.iso": ""}))
 
 
 class TestCueTracks:

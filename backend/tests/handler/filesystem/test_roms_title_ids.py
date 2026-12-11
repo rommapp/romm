@@ -579,7 +579,9 @@ class TestGetRomFilesWithConverto:
         rom = make_rom(platform, "Game")
         archive = scan_env.handler.base_path / "psp" / "roms" / "Game.zip"
         archive.parent.mkdir(parents=True)
-        archive.write_bytes(b"rom-bytes")
+        reload_zipfile()
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("game.iso", b"rom-bytes")
         records = [{"path": str(archive), "ok": False, "error": "could not detect"}]
         run = mocker.patch(
             "adapters.services.rom_converto._run",
@@ -634,7 +636,9 @@ class TestGetRomFilesWithConverto:
         rom = make_rom(platform, "Game")
         archive = scan_env.handler.base_path / "psp" / "roms" / "Game.zip"
         archive.parent.mkdir(parents=True)
-        archive.write_bytes(b"rom-bytes")
+        reload_zipfile()
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("game.iso", b"rom-bytes")
         records = [
             {
                 "path": str(archive),

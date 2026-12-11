@@ -337,9 +337,9 @@ async def test_unsafe_archive_is_unsupported(
             "tasks.manual.convert_library.list_archive_members", side_effect=error
         )
     elif case == "oversized-cue":
-        mocker.patch("tasks.manual.convert_library._MAX_CUE_BYTES", 1)
+        mocker.patch("tasks.manual.convert_library.MAX_CUE_BYTES", 1)
     elif case == "cue-read-overflow":
-        mocker.patch("tasks.manual.convert_library._MAX_CUE_BYTES", 1)
+        mocker.patch("tasks.manual.convert_library.MAX_CUE_BYTES", 1)
         recorded = rom.files[0].archive_members
         assert recorded is not None
         db_rom_handler.update_rom_file(

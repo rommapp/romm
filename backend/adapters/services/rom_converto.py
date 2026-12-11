@@ -22,6 +22,7 @@ from logger.formatter import LIGHTMAGENTA
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.limits import TITLE_ID_MAX_LENGTH
+from utils.archives import ArchiveReadError, list_archive_members, read_archive_member
 from utils.filesystem import SERVED_FILE_MODE
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
@@ -58,6 +59,7 @@ _STDERR_TAIL_BYTES = 400
 _BINARY: Final = "rom-converto"
 
 CUE_EXT: Final = ".cue"
+MAX_CUE_BYTES: Final = 1 << 20
 
 # The archives the CLI opens to read the image inside; a bare `.gz` is not a container.
 ARCHIVE_SUFFIXES: Final[tuple[str, ...]] = (
@@ -399,10 +401,31 @@ def cue_tracks(cue: Path) -> list[Path]:
     ]
 
 
+def check_cue_tracks(src: Path) -> None:
+    """Refuse `src` when it is, or is an archive holding, a cue with a track outside its folder.
+
+    Raises:
+        RomConvertoUnsafeSourceError: A track is not a plain file name, or an archive's cues can't be read.
+    """
+    name = src.name.lower()
+    if name.endswith(CUE_EXT):
+        cue_tracks(src)
+        return
+    if not is_archive(name):
+        return
+    # The CLI unpacks the cue as-is and joins its FILE names onto the unpack folder.
+    try:
+        for member in list_archive_members(src):
+            if member.lower().endswith(CUE_EXT):
+                text = read_archive_member(src, member, MAX_CUE_BYTES)
+                cue_track_names(text.decode("utf-8-sig", errors="replace"), member)
+    except ArchiveReadError as exc:
+        raise RomConvertoUnsafeSourceError(str(exc)) from exc
+
+
 def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue that reaches outside its folder."""
-    if src.name.lower().endswith(CUE_EXT):
-        cue_tracks(src)
+    check_cue_tracks(src)
     # The paths are absolute because the CLI runs from a different folder.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 
@@ -416,12 +439,11 @@ def _listable(path: Path) -> bool:
         name.encode("utf-8")
     except UnicodeEncodeError:
         return False
-    if name.lower().endswith(CUE_EXT):
-        try:
-            cue_tracks(path)
-        except (RomConvertoUnsafeSourceError, OSError) as exc:
-            log.warning(f"Skipping rom-converto info on {path}: {exc}")
-            return False
+    try:
+        check_cue_tracks(path)
+    except (RomConvertoUnsafeSourceError, OSError) as exc:
+        log.warning(f"Skipping rom-converto info on {path}: {exc}")
+        return False
     return True
 
 
