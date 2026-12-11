@@ -17,16 +17,12 @@ import type {
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
 import { GameCard, GameCardSkeleton } from "@/components/GameCard";
 import LiveSessionCard from "@/components/Home/LiveSessionCard.vue";
-import RecentAchievementCard, {
-  type RecentAchievementItem,
-} from "@/components/Home/RecentAchievementCard.vue";
 import WidgetBar from "@/components/Home/Widgets/WidgetBar.vue";
 import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import CardRow from "@/components/shared/CardRow.vue";
 import RecommendationReason from "@/components/shared/RecommendationReason.vue";
 import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
-import { useSocketEvent } from "@/composables/useSocketEvent";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
@@ -38,7 +34,6 @@ import romApi, {
   RECOMMENDED_ROMS_LIMIT,
 } from "@/services/api/rom";
 import setupApi from "@/services/api/setup";
-import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
@@ -47,7 +42,6 @@ import { collectionCoverList } from "@/utils/collectionCovers";
 
 const { t } = useI18n();
 
-const authStore = storeAuth();
 const romsStore = storeRoms();
 const platformsStore = storePlatforms();
 const collectionsStore = storeCollections();
@@ -57,7 +51,6 @@ const {
   showRecentRoms,
   showContinuePlaying,
   showRecommendations,
-  showRecentAchievements,
   showPlatforms,
   showCollections,
   showSmartCollections,
@@ -98,80 +91,6 @@ async function loadRecommendations() {
     fetchingRecommendations.value = false;
   }
 }
-
-const RECENT_ACHIEVEMENTS_LIMIT = 15;
-// Enough games to fill the row when most recent ones are outside the library.
-const RECENT_ACHIEVEMENT_GAMES_LIMIT = 100;
-const recentAchievements = ref<RecentAchievementItem[]>([]);
-
-// RA progress covers every game the user played on RA, so the newest unlocks
-// are kept only for games this user can open in the library.
-let achievementsRun = 0;
-async function loadRecentAchievements() {
-  const run = ++achievementsRun;
-  if (!showRecentAchievements.value) {
-    recentAchievements.value = [];
-    return;
-  }
-  const unlocks = (authStore.user?.ra_progression?.results ?? [])
-    .flatMap((game) => {
-      const gameId = game.rom_ra_id;
-      return gameId
-        ? game.earned_achievements.map((achievement) => ({
-            gameId,
-            game,
-            achievement,
-          }))
-        : [];
-    })
-    .sort((x, y) => y.achievement.date.localeCompare(x.achievement.date));
-  const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
-    0,
-    RECENT_ACHIEVEMENT_GAMES_LIMIT,
-  );
-
-  const romsByRaId = new Map<number, SimpleRom>();
-  if (gameIds.length) {
-    try {
-      const { data } = await romApi.getRomsByRaIds(gameIds);
-      for (const rom of data.items) {
-        if (rom.ra_id && !romsByRaId.has(rom.ra_id)) {
-          romsByRaId.set(rom.ra_id, rom);
-        }
-      }
-    } catch {
-      // The row is optional, so a failed lookup leaves it hidden.
-    }
-  }
-  if (run !== achievementsRun) return;
-
-  const items: RecentAchievementItem[] = [];
-  for (const { gameId, game, achievement } of unlocks) {
-    const rom = romsByRaId.get(gameId);
-    if (!rom) continue;
-    const cover = rom.path_cover_large ?? rom.path_cover_small;
-    items.push({
-      key: `${rom.id}-${achievement.ra_id ?? `n${items.length}`}`,
-      title: achievement.title || null,
-      badgeUrl: achievement.badge_url ?? null,
-      iconUrl: game.icon_url ?? null,
-      romId: rom.id,
-      romName: rom.name ?? rom.fs_name,
-      coverUrl: cover ? toWebp(cover) : rom.url_cover,
-    });
-    if (items.length === RECENT_ACHIEVEMENTS_LIMIT) break;
-  }
-  recentAchievements.value = items;
-}
-
-watch(
-  [showRecentAchievements, () => authStore.user?.ra_progression],
-  loadRecentAchievements,
-  { immediate: true },
-);
-useSocketEvent<{ ok: boolean }>("ra:synced", ({ ok }) => {
-  if (ok && showRecentAchievements.value) void authStore.fetchCurrentUser();
-});
 
 /** A row's count, or `undefined` while its list is in flight so the chip does
  *  not read 0 and then jump to the real number. */
@@ -470,23 +389,6 @@ function collectionCovers(c: {
             :style="{ '--card-fade-i': i }"
             :session="session"
             :webp="supportsWebp"
-          />
-        </CardRow>
-
-        <CardRow
-          v-if="showRecentAchievements && recentAchievements.length"
-          :title="t('home.recent-achievements')"
-          :count="recentAchievements.length"
-        >
-          <template #icon>
-            <RIcon icon="mdi-trophy" size="20" />
-          </template>
-          <RecentAchievementCard
-            v-for="(item, i) in recentAchievements"
-            :key="`ach-${item.key}`"
-            class="r-card-fade"
-            :style="{ '--card-fade-i': i }"
-            :item="item"
           />
         </CardRow>
 

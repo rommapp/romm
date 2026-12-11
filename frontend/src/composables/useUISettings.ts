@@ -21,10 +21,6 @@ export const UI_SETTINGS_KEYS = {
     key: "settings.showRecommendations",
     default: true,
   },
-  showRecentAchievements: {
-    key: "settings.showRecentAchievements",
-    default: false,
-  },
   showPlatforms: { key: "settings.showPlatforms", default: true },
   showCollections: { key: "settings.showCollections", default: true },
   showSmartCollections: {
@@ -55,6 +51,10 @@ export const UI_SETTINGS_KEYS = {
     key: "settings.widgetAnniversaries",
     default: true,
   },
+  widgetRecentAchievements: {
+    key: "settings.widgetRecentAchievements",
+    default: false,
+  },
   widgetPlayingNow: { key: "settings.widgetPlayingNow", default: true },
   libraryStatsMode: {
     key: "settings.libraryStatsMode",
@@ -67,7 +67,8 @@ export const UI_SETTINGS_KEYS = {
   // the registry doesn't leave dangling entries in user storage.
   widgetOrder: {
     key: "settings.widgetOrder",
-    default: "randomPick,anniversaries,playingNow,libraryStats",
+    default:
+      "randomPick,anniversaries,recentAchievements,playingNow,libraryStats",
   },
 
   // Gallery section

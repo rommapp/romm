@@ -15,7 +15,6 @@
   "live-session-live": "Наживо",
   "live-sessions": "Доступні сеанси спільної гри",
   "no-games-yet": "Ігор ще не додано.",
-  "recent-achievements": "Останні досягнення",
   "recently-added": "Нещодавно додані",
   "widget-anniversaries": "Річниці",
   "widget-anniversaries-error": "Не вдалося завантажити річниці",
@@ -31,5 +30,8 @@
   "widget-random-pick": "Випадкова гра",
   "widget-random-pick-empty": "Ігор ще немає",
   "widget-random-pick-error": "Не вдалося вибрати гру",
-  "widget-random-pick-reroll": "Вибрати іншу"
+  "widget-random-pick-reroll": "Вибрати іншу",
+  "widget-recent-achievements": "Останні досягнення",
+  "widget-recent-achievements-next": "Наступне досягнення",
+  "widget-recent-achievements-prev": "Попереднє досягнення"
 }

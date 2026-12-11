@@ -453,8 +453,6 @@
   "show-logo-title-desc": "Oyun sayfalarında, indirilmişse oyunun adı yerine logosunu göster",
   "show-platforms": "Platformları göster",
   "show-platforms-desc": "Ana sayfada platformlar bölümünü göster",
-  "show-recent-achievements": "Son kazanılan başarıları göster",
-  "show-recent-achievements-desc": "En son açtığın RetroAchievements başarılarını ana sayfada göster",
   "show-recently-added": "Son eklenen ROM'ları göster",
   "show-recently-added-desc": "Ana sayfada son eklenen ROM'lar bölümünü göster",
   "show-recommendations": "Önerileri göster",
@@ -570,5 +568,7 @@
   "widget-playing-now-desc": "Birinin şu anda oynadığı bir oyunu gösterir ve Aktif Oturumlar sayfasına bağlanır. Kimse oynamıyorken gizlenir.",
   "widget-random-pick": "Rastgele seçim",
   "widget-random-pick-desc": "Kütüphanenizden rastgele bir ROM öner, yeniden çevirmek için düğmeye basın.",
+  "widget-recent-achievements": "Son kazanılan başarılar",
+  "widget-recent-achievements-desc": "Kütüphanedeki oyunlarda en son açtığın RetroAchievements başarılarını, aralarında gezinmek için oklarla gösterir.",
   "widget-reorder-drag": "Yeniden sıralamak için sürükleyin"
 }

@@ -453,8 +453,6 @@
   "show-logo-title-desc": "Show the game's logo in place of its name on game pages, when one was scraped",
   "show-platforms": "Show platforms",
   "show-platforms-desc": "Show platforms section at the home page",
-  "show-recent-achievements": "Show recent achievements",
-  "show-recent-achievements-desc": "Show your newest RetroAchievements unlocks on the home page",
   "show-recently-added": "Show recently added ROMs",
   "show-recently-added-desc": "Show recently added ROMs section at the home page",
   "show-recommendations": "Show recommendations",
@@ -570,5 +568,7 @@
   "widget-playing-now-desc": "Show a game someone is playing right now, with a link to Active Sessions. The widget is hidden while nobody is playing.",
   "widget-random-pick": "Random pick",
   "widget-random-pick-desc": "Suggest a random ROM from your library, with a reroll button to shuffle again.",
+  "widget-recent-achievements": "Recent achievements",
+  "widget-recent-achievements-desc": "Show your newest RetroAchievements unlocks in library games, with arrows to page through them.",
   "widget-reorder-drag": "Drag to reorder"
 }

@@ -453,8 +453,6 @@
   "show-logo-title-desc": "Mostrar o logo do jogo no lugar do nome nas páginas de jogos, quando houver um obtido",
   "show-platforms": "Mostrar plataformas",
   "show-platforms-desc": "Mostrar seção de plataformas na página inicial",
-  "show-recent-achievements": "Mostrar conquistas recentes",
-  "show-recent-achievements-desc": "Mostrar suas conquistas do RetroAchievements desbloqueadas mais recentes na página inicial",
   "show-recently-added": "Mostrar ROMs adicionados recentemente",
   "show-recently-added-desc": "Mostrar seção de ROMs adicionados recentemente na página inicial",
   "show-recommendations": "Mostrar recomendações",
@@ -570,5 +568,7 @@
   "widget-playing-now-desc": "Mostra um jogo que alguém está jogando agora, com link para Sessões ativas. Oculto quando ninguém está jogando.",
   "widget-random-pick": "Escolha aleatória",
   "widget-random-pick-desc": "Sugere uma ROM aleatória da sua biblioteca, com um botão para sortear novamente.",
+  "widget-recent-achievements": "Conquistas recentes",
+  "widget-recent-achievements-desc": "Mostra suas conquistas do RetroAchievements mais recentes em jogos da biblioteca, com setas para navegar.",
   "widget-reorder-drag": "Arraste para reordenar"
 }

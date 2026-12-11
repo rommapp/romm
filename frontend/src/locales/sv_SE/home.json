@@ -15,7 +15,6 @@
   "live-session-live": "Direkt",
   "live-sessions": "Tillgängliga flerspelarsessioner",
   "no-games-yet": "Inga spel har lagts till ännu.",
-  "recent-achievements": "Senaste prestationerna",
   "recently-added": "Senast tillagda",
   "widget-anniversaries": "Årsdagar",
   "widget-anniversaries-error": "Kunde inte läsa in årsdagar",
@@ -31,5 +30,8 @@
   "widget-random-pick": "Slumpmässigt val",
   "widget-random-pick-empty": "Inga spel har lästs in ännu",
   "widget-random-pick-error": "Kunde inte välja ett spel",
-  "widget-random-pick-reroll": "Välj igen"
+  "widget-random-pick-reroll": "Välj igen",
+  "widget-recent-achievements": "Senaste prestationerna",
+  "widget-recent-achievements-next": "Nästa prestation",
+  "widget-recent-achievements-prev": "Föregående prestation"
 }

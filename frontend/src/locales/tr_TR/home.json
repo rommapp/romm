@@ -15,7 +15,6 @@
   "live-session-live": "Canlı",
   "live-sessions": "Kullanılabilir çok oyunculu oturumlar",
   "no-games-yet": "Henüz oyun eklenmedi.",
-  "recent-achievements": "Son kazanılan başarılar",
   "recently-added": "Son eklenenler",
   "widget-anniversaries": "Yıl dönümleri",
   "widget-anniversaries-error": "Yıl dönümleri yüklenemedi",
@@ -31,5 +30,8 @@
   "widget-random-pick": "Rastgele seçim",
   "widget-random-pick-empty": "Henüz oyun yüklenmedi",
   "widget-random-pick-error": "Oyun seçilemedi",
-  "widget-random-pick-reroll": "Yeniden çevir"
+  "widget-random-pick-reroll": "Yeniden çevir",
+  "widget-recent-achievements": "Son kazanılan başarılar",
+  "widget-recent-achievements-next": "Sonraki başarı",
+  "widget-recent-achievements-prev": "Önceki başarı"
 }

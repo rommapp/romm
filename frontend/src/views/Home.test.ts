@@ -8,7 +8,6 @@ import {
   RECENT_ROMS_LIMIT,
   RECOMMENDED_ROMS_LIMIT,
 } from "@/services/api/rom";
-import storeAuth from "@/stores/auth";
 import storeCollections, { type Collection } from "@/stores/collections";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
@@ -16,7 +15,6 @@ import { useStreamingStore, type JoinableSession } from "@/stores/streaming";
 import { collectionFixture } from "@/utils/collection.fixtures";
 import { platformFixture } from "@/utils/platform.fixtures";
 import { romFixture } from "@/utils/rom.fixtures";
-import { userFixture } from "@/utils/user.fixtures";
 import Home from "./Home.vue";
 
 vi.mock("vue-i18n", () => ({
@@ -28,13 +26,10 @@ vi.mock("vue-i18n", () => ({
   }),
 }));
 
-const { getLibraryInfo, getRecommendedRoms, getRomsByRaIds } = vi.hoisted(
-  () => ({
-    getLibraryInfo: vi.fn(),
-    getRecommendedRoms: vi.fn(),
-    getRomsByRaIds: vi.fn(),
-  }),
-);
+const { getLibraryInfo, getRecommendedRoms } = vi.hoisted(() => ({
+  getLibraryInfo: vi.fn(),
+  getRecommendedRoms: vi.fn(),
+}));
 
 vi.mock("@/services/api/setup", () => ({
   default: { getLibraryInfo },
@@ -44,14 +39,7 @@ vi.mock("@/services/api/setup", () => ({
 // module so these tests assert against the numbers the view actually reads.
 vi.mock("@/services/api/rom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/api/rom")>();
-  return {
-    ...actual,
-    default: {
-      ...actual.default,
-      getRecommendedRoms,
-      getRomsByRaIds,
-    },
-  };
+  return { ...actual, default: { ...actual.default, getRecommendedRoms } };
 });
 
 vi.mock("@/lib", () => ({
@@ -89,18 +77,6 @@ vi.mock("@/components/Home/LiveSessionCard.vue", () => ({
   default: defineComponent({ template: "<div data-test='live' />" }),
 }));
 
-vi.mock("@/components/Home/RecentAchievementCard.vue", () => ({
-  default: defineComponent({
-    props: { item: { type: Object, required: true } },
-    template:
-      '<div data-test="achievement" :data-icon="item.iconUrl" :data-badge="item.badgeUrl">{{ item.title }} / {{ item.romName }}</div>',
-  }),
-}));
-
-vi.mock("@/composables/useSocketEvent", () => ({
-  useSocketEvent: vi.fn(),
-}));
-
 vi.mock("@/components/Home/Widgets/WidgetBar.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
@@ -120,10 +96,8 @@ vi.mock("@/composables/useWebpSupport", () => ({
   }),
 }));
 
-const showRecentAchievements = ref(false);
 vi.mock("@/composables/useUISettings", () => ({
   useUISettings: () => ({
-    showRecentAchievements,
     showHomeWidgets: ref(true),
     showRecentRoms: ref(true),
     showContinuePlaying: ref(true),
@@ -274,124 +248,6 @@ describe("Home", () => {
     });
     getRecommendedRoms.mockReset();
     getRecommendedRoms.mockResolvedValue({ data: [] });
-    getRomsByRaIds.mockReset();
-    showRecentAchievements.value = true;
-  });
-
-  it("lists the newest unlocks of library games only", async () => {
-    stubHomeFetches(true);
-    storeAuth().setCurrentUser(
-      userFixture({
-        ra_progression: {
-          total: 2,
-          results: [
-            {
-              rom_ra_id: 10,
-              max_possible: 2,
-              num_awarded: 2,
-              num_awarded_hardcore: 0,
-              icon_url: "https://media.example/icon.png",
-              earned_achievements: [
-                {
-                  id: "a",
-                  ra_id: 1,
-                  title: "Old",
-                  badge_url: "https://media.example/a.png",
-                  date: "2026-01-01 10:00:00",
-                },
-                {
-                  id: "b",
-                  ra_id: 2,
-                  title: "New",
-                  badge_url: "https://media.example/b.png",
-                  date: "2026-03-01 10:00:00",
-                },
-              ],
-            },
-            {
-              rom_ra_id: 20,
-              max_possible: 1,
-              num_awarded: 1,
-              num_awarded_hardcore: 0,
-              earned_achievements: [
-                { id: "c", ra_id: 3, title: "Elsewhere", date: "2026-02-01" },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-    getRomsByRaIds.mockResolvedValue({
-      data: { items: [romFixture({ id: 7, name: "Sonic", ra_id: 10 })] },
-    });
-
-    const wrapper = mountHome();
-    await flushPromises();
-
-    expect(getRomsByRaIds).toHaveBeenCalledExactlyOnceWith([10, 20]);
-    const cards = wrapper.findAll('[data-test="achievement"]');
-    expect(cards.map((c) => c.text())).toEqual(["New / Sonic", "Old / Sonic"]);
-    expect(cards[0]!.attributes()).toMatchObject({
-      "data-badge": "https://media.example/b.png",
-      "data-icon": "https://media.example/icon.png",
-    });
-  });
-
-  it("hides the row when the lookup fails", async () => {
-    stubHomeFetches(true);
-    storeAuth().setCurrentUser(
-      userFixture({
-        ra_progression: {
-          total: 1,
-          results: [
-            {
-              rom_ra_id: 10,
-              max_possible: 1,
-              num_awarded: 1,
-              num_awarded_hardcore: 0,
-              earned_achievements: [
-                { id: "a", ra_id: 1, title: "First", date: "2026-01-01" },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-    getRomsByRaIds.mockRejectedValue(new Error("offline"));
-
-    const wrapper = mountHome();
-    await flushPromises();
-
-    expect(wrapper.find('[data-test="achievement"]').exists()).toBe(false);
-  });
-
-  it("skips the row and its lookup while the setting is off", async () => {
-    showRecentAchievements.value = false;
-    stubHomeFetches(true);
-    storeAuth().setCurrentUser(
-      userFixture({
-        ra_progression: {
-          total: 1,
-          results: [
-            {
-              rom_ra_id: 10,
-              max_possible: 1,
-              num_awarded: 1,
-              num_awarded_hardcore: 0,
-              earned_achievements: [
-                { id: "a", ra_id: 1, title: "First", date: "2026-01-01" },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-
-    const wrapper = mountHome();
-    await flushPromises();
-
-    expect(getRomsByRaIds).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-test="achievement"]').exists()).toBe(false);
   });
 
   it("never walks the filesystem for a populated library", async () => {

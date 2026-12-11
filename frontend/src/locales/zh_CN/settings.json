@@ -453,8 +453,6 @@
   "show-logo-title-desc": "如已抓取徽标，在游戏页面上显示游戏徽标而非游戏名称",
   "show-platforms": "显示平台",
   "show-platforms-desc": "在主页上显示平台部分",
-  "show-recent-achievements": "显示最近获得的成就",
-  "show-recent-achievements-desc": "在主页显示最近解锁的 RetroAchievements 成就",
   "show-recently-added": "显示最近添加的 Rom 文件",
   "show-recently-added-desc": "在主页上显示最近添加的 Rom 文件部分",
   "show-recommendations": "显示推荐",
@@ -570,5 +568,7 @@
   "widget-playing-now-desc": "显示某人正在游玩的游戏，并链接到活动会话。无人游玩时隐藏。",
   "widget-random-pick": "随机推荐",
   "widget-random-pick-desc": "从你的库中随机推荐一个 ROM，并提供重新抽取按钮。",
+  "widget-recent-achievements": "最近获得的成就",
+  "widget-recent-achievements-desc": "显示你在库中游戏里最近解锁的 RetroAchievements 成就，可用箭头翻阅。",
   "widget-reorder-drag": "拖动以重新排序"
 }

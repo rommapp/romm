@@ -453,8 +453,6 @@
   "show-logo-title-desc": "Visa spelets logotyp i stället för dess namn på spelsidor när en logotyp har hämtats.",
   "show-platforms": "Visa plattformar",
   "show-platforms-desc": "Visa avsnittet Plattformar på startsidan",
-  "show-recent-achievements": "Visa senaste prestationerna",
-  "show-recent-achievements-desc": "Visa dina senast upplåsta RetroAchievements-prestationer på startsidan",
   "show-recently-added": "Visa nyligen tillagda ROM-filer",
   "show-recently-added-desc": "Visa avsnittet Nyligen tillagda ROM-filer på startsidan",
   "show-recommendations": "Visa rekommendationer",
@@ -570,5 +568,7 @@
   "widget-playing-now-desc": "Visa ett spel som någon spelar just nu, med en länk till Aktiva sessioner. Dold när ingen spelar.",
   "widget-random-pick": "Slumpmässigt val",
   "widget-random-pick-desc": "Föreslå en slumpmässig ROM-fil från biblioteket med en knapp för att välja igen.",
+  "widget-recent-achievements": "Senaste prestationerna",
+  "widget-recent-achievements-desc": "Visa dina senast upplåsta RetroAchievements-prestationer i spel i biblioteket, med pilar för att bläddra mellan dem.",
   "widget-reorder-drag": "Dra för att ändra ordning"
 }

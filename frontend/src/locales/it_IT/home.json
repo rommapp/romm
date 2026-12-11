@@ -15,7 +15,6 @@
   "live-session-live": "Live",
   "live-sessions": "Sessioni multigiocatore disponibili",
   "no-games-yet": "Nessun gioco ancora aggiunto.",
-  "recent-achievements": "Obiettivi recenti",
   "recently-added": "Aggiunti recentemente",
   "widget-anniversaries": "Anniversari",
   "widget-anniversaries-error": "Impossibile caricare gli anniversari",
@@ -31,5 +30,8 @@
   "widget-random-pick": "Scelta casuale",
   "widget-random-pick-empty": "Nessun gioco ancora caricato",
   "widget-random-pick-error": "Impossibile scegliere un gioco",
-  "widget-random-pick-reroll": "Rilancia"
+  "widget-random-pick-reroll": "Rilancia",
+  "widget-recent-achievements": "Obiettivi recenti",
+  "widget-recent-achievements-next": "Obiettivo successivo",
+  "widget-recent-achievements-prev": "Obiettivo precedente"
 }

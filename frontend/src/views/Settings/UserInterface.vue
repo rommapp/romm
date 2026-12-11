@@ -54,7 +54,6 @@ const {
   showRecentRoms,
   showContinuePlaying,
   showRecommendations,
-  showRecentAchievements,
   showPlatforms,
   showCollections,
   showSmartCollections,
@@ -65,6 +64,7 @@ const {
   widgetRandomPick,
   widgetLibraryStats,
   widgetAnniversaries,
+  widgetRecentAchievements,
   widgetPlayingNow,
   libraryStatsMode,
   widgetOrder,
@@ -267,11 +267,6 @@ function onVirtualCollectionTypeChange(value: unknown) {
             :description="t('settings.show-recommendations-desc')"
           />
           <SettingsToggleRow
-            v-model="showRecentAchievements"
-            :title="t('settings.show-recent-achievements')"
-            :description="t('settings.show-recent-achievements-desc')"
-          />
-          <SettingsToggleRow
             v-model="showPlatforms"
             :title="t('settings.show-platforms')"
             :description="t('settings.show-platforms-desc')"
@@ -314,6 +309,12 @@ function onVirtualCollectionTypeChange(value: unknown) {
             v-model="widgetAnniversaries"
             :title="t('settings.widget-anniversaries')"
             :description="t('settings.widget-anniversaries-desc')"
+            :disabled="!showHomeWidgets"
+          />
+          <SettingsToggleRow
+            v-model="widgetRecentAchievements"
+            :title="t('settings.widget-recent-achievements')"
+            :description="t('settings.widget-recent-achievements-desc')"
             :disabled="!showHomeWidgets"
           />
           <SettingsToggleRow

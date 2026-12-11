@@ -15,7 +15,6 @@
   "live-session-live": "Live",
   "live-sessions": "Verfügbare Mehrspieler-Sitzungen",
   "no-games-yet": "Noch keine Spiele hinzugefügt.",
-  "recent-achievements": "Neueste Erfolge",
   "recently-added": "Kürzlich hinzugefügt",
   "widget-anniversaries": "Jahrestage",
   "widget-anniversaries-error": "Jahrestage konnten nicht geladen werden",
@@ -31,5 +30,8 @@
   "widget-random-pick": "Zufallsauswahl",
   "widget-random-pick-empty": "Noch keine Spiele geladen",
   "widget-random-pick-error": "Spiel konnte nicht ausgewählt werden",
-  "widget-random-pick-reroll": "Neu würfeln"
+  "widget-random-pick-reroll": "Neu würfeln",
+  "widget-recent-achievements": "Neueste Erfolge",
+  "widget-recent-achievements-next": "Nächster Erfolg",
+  "widget-recent-achievements-prev": "Vorheriger Erfolg"
 }

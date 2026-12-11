@@ -15,7 +15,6 @@
   "live-session-live": "直播中",
   "live-sessions": "可用的多人工作階段",
   "no-games-yet": "尚未加入任何遊戲。",
-  "recent-achievements": "最近獲得的成就",
   "recently-added": "最近新增",
   "widget-anniversaries": "週年紀念",
   "widget-anniversaries-error": "無法載入週年紀念",
@@ -31,5 +30,8 @@
   "widget-random-pick": "隨機推薦",
   "widget-random-pick-empty": "尚未載入遊戲",
   "widget-random-pick-error": "無法抽取遊戲",
-  "widget-random-pick-reroll": "重新抽取"
+  "widget-random-pick-reroll": "重新抽取",
+  "widget-recent-achievements": "最近獲得的成就",
+  "widget-recent-achievements-next": "下一個成就",
+  "widget-recent-achievements-prev": "上一個成就"
 }
