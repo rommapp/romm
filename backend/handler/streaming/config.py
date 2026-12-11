@@ -789,7 +789,7 @@ def containers_by_key() -> dict[str, list[ResolvedContainer]]:
 
 def container_names() -> dict[str, str]:
     """Each claimable container's key to the name URLs use for it: its own
-    label when that names it alone, else the key."""
+    label when that names it alone, or else the key."""
     resolved = resolve_containers()
     unique = _unique_labels(resolved)
     return {c.key: unique.get(c.key, c.key) for c in resolved if c.key}

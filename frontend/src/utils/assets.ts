@@ -79,7 +79,7 @@ export function emulatorKey(emulator: string | null | undefined): string {
   return (emulator ?? "").toLowerCase();
 }
 
-/** The label a map gives an emulator id, else the id as it stands. */
+/** The label a map gives an emulator id, or else the id as it stands. */
 export function emulatorLabelFrom(
   labels: Record<string, string>,
   emulator: string | null | undefined,

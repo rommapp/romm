@@ -163,6 +163,17 @@ describe("useRomSync", () => {
     expect(getRoms).not.toHaveBeenCalled();
   });
 
+  it("applyRomWrite marks the filter drawer's lists stale", () => {
+    const gallery = seedGallery(namedRom({ name_sort_key: "chrono trigger" }));
+    gallery.setOrderBy("name");
+
+    useRomSync().applyRomWrite(
+      namedRom({ name_sort_key: "chrono trigger", summary: "edited" }),
+    );
+
+    expect(gallery.filterValuesStale).toBe(true);
+  });
+
   // Collection heads and tiles read their count off the store, so the re-read
   // is owed even for a write from GameDetails.
   it("applyRomWrite re-reads the virtual collections when off the gallery", () => {

@@ -14,6 +14,7 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from tests._zipfile_shim import reload_zipfile
+from tests.factories import make_pkg_header
 
 from adapters.services.sigil import SigilExtractionResult
 from config import LIBRARY_BASE_PATH
@@ -31,6 +32,7 @@ from handler.filesystem.base_handler import (
 from handler.filesystem.roms_handler import (
     ARCHIVE_READERS,
     FileHash,
+    FileStat,
     FSRomsHandler,
     _TitleIdSource,
     category_for_path_parts,
@@ -1516,6 +1518,8 @@ class TestFSRomsHandler:
             (rom_dir, "b.bin"),
             (rom_dir / "sub", "c.bin"),
         ]
+        st = (rom_dir / "a.bin").stat()
+        assert entries[0][2] == FileStat(st.st_size, st.st_mtime)
 
     def test_plain_gzip_hashes_its_content(self, handler: FSRomsHandler, tmp_path):
         content = b"Plain gzip ROM content" * 32
@@ -1783,6 +1787,53 @@ class TestFSRomsHandler:
             **sha1_by_disc,
             "Final Fantasy VII.m3u": "",
         }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("slug", "file_sizes", "hashed"),
+        [
+            ("arcade", {"azumanga.zip": 4, "gdl-0018.chd": 64}, "azumanga.zip"),
+            ("arcade", {"azumanga.7z": 4, "gdl-0018.chd": 64}, "azumanga.7z"),
+            (
+                "arcade",
+                {"azumanga.zip": 4, "naomi.zip": 32, "gdl-0018.chd": 64},
+                "azumanga.zip",
+            ),
+            ("arcade", {"azumanga.zip": 4, "naomi.zip": 32}, "azumanga.zip"),
+            ("arcade", {"gdl-0018.chd": 64}, "gdl-0018.chd"),
+            ("psx", {"bonus.zip": 4, "game.chd": 64}, "game.chd"),
+        ],
+    )
+    async def test_get_rom_files_folder_ra_hash_is_the_arcade_sets(
+        self, tmp_path: Path, slug: str, file_sizes: dict[str, int], hashed: str
+    ):
+        """An arcade set's RA hash comes from its archive, not the CHD or BIOS beside it."""
+        platform = Platform(name=slug, slug=slug, fs_slug=slug)
+        game_dir = tmp_path / slug / "roms" / "azumanga"
+        game_dir.mkdir(parents=True)
+        for file_name, size in file_sizes.items():
+            magic = b"MComprHD" if file_name.endswith(".chd") else b""
+            (game_dir / file_name).write_bytes(magic.ljust(size, b"\0"))
+
+        test_handler = FSRomsHandler()
+        test_handler.base_path = tmp_path
+
+        rom = Rom(
+            id=1,
+            fs_name="azumanga",
+            fs_extension="",
+            fs_path=f"{slug}/roms",
+            platform=platform,
+        )
+
+        with patch(
+            "adapters.services.rahasher.RAHasherService.calculate_hash",
+            return_value="",
+        ) as mock_calculate:
+            await test_handler.get_rom_files(rom)
+
+        mock_calculate.assert_called_once()
+        assert mock_calculate.call_args.args[1] == f"{game_dir}/{hashed}"
 
     @staticmethod
     def _setup_archive_rom(
@@ -2167,6 +2218,10 @@ SIGIL_PATCH_TARGET = "adapters.services.sigil.SigilService.extract_title_id"
 
 SWITCH_PLATFORM = Platform(name="Nintendo Switch", slug="switch", fs_slug="switch")
 PS2_PLATFORM = Platform(name="PlayStation 2", slug="ps2", fs_slug="ps2")
+VITA_PLATFORM = Platform(name="PlayStation Vita", slug="psvita", fs_slug="psvita")
+VITA_EXTRACTION = SigilExtractionResult(
+    title_id="PCSE00640", save_target="PCSE00640", usage="folder-exact"
+)
 
 
 @pytest.fixture
@@ -2416,6 +2471,72 @@ class TestSigilTitleIdExtraction:
         assert mock_extract.await_count == 1
 
     @pytest.mark.asyncio
+    async def test_extracted_switch_files_are_not_read(
+        self, tmp_path: Path, sigil_config: Config
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(
+            tmp_path,
+            SWITCH_PLATFORM,
+            "Zelda",
+            [
+                "Zelda [update].nsp",
+                "exefs/main",
+                "exefs/main.npdm",
+                "romfs/Model/Link.bfres",
+                "base/RomFS/Sound/Bgm.bfstm",
+            ],
+        )
+
+        mock_extract = AsyncMock(side_effect=switch_family_extract)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(rom)
+
+        read = [Path(call.args[1]).name for call in mock_extract.await_args_list]
+        assert read == ["Zelda [update].nsp"]
+        assert len(parsed.rom_files) == 5
+
+    @pytest.mark.asyncio
+    async def test_extracted_switch_rom_is_not_reread_on_rescan(
+        self, tmp_path: Path, sigil_config: Config
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(
+            tmp_path,
+            SWITCH_PLATFORM,
+            "Zelda",
+            ["exefs/main", "exefs/main.npdm", "romfs/Model/Link.bfres"],
+        )
+        first = await handler.get_rom_files(rom)
+
+        mock_extract = AsyncMock(return_value=None)
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(
+                rom, existing_files=first.rom_files, reuse_title_ids=True
+            )
+
+        mock_extract.assert_not_awaited()
+        assert all(
+            new is old
+            for new, old in zip(parsed.rom_files, first.rom_files, strict=True)
+        )
+
+    @pytest.mark.asyncio
+    async def test_romfs_folder_is_read_outside_the_switch_family(
+        self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_multi_part_rom(tmp_path, PS2_PLATFORM, "Game", ["romfs/Game.iso"])
+
+        mock_extract = AsyncMock(return_value=None)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            await handler.get_rom_files(rom)
+
+        mock_extract.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_sidecar_files_are_not_read(
         self, tmp_path: Path, sigil_config: Config
     ):
@@ -2544,8 +2665,8 @@ class TestSigilTitleIdExtraction:
             ),
             # Turned off by config.
             (SWITCH_PLATFORM, "Game.nsp", True, False),
-            # An archive holds no ROM binary sigil can read.
-            (SWITCH_PLATFORM, "game.zip", True, True),
+            # Sigil opens no archive but a zip.
+            (SWITCH_PLATFORM, "game.7z", True, True),
         ],
     )
     async def test_extraction_is_skipped(
@@ -2574,7 +2695,7 @@ class TestSigilTitleIdExtraction:
         assert parsed.identity.save_target_layout is None
 
     @pytest.mark.asyncio
-    async def test_hashable_archive_rom_skips_extraction(
+    async def test_hashable_zip_rom_is_handed_to_sigil(
         self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
     ):
         import io
@@ -2583,16 +2704,50 @@ class TestSigilTitleIdExtraction:
         reload_zipfile()
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("game.bin", b"fake PSX disc content")
+            zf.writestr("app/PCSE00640/sce_sys/param.sfo", b"fake param.sfo")
 
-        platform = Platform(name="PlayStation", slug="psx", fs_slug="psx")
         handler = make_sigil_handler(tmp_path)
-        roms_path = tmp_path / "psx" / "roms"
+        roms_path = tmp_path / "psvita" / "roms"
         roms_path.mkdir(parents=True)
         (roms_path / "game.zip").write_bytes(buf.getvalue())
         rom = Rom(
             id=1,
             fs_name="game.zip",
+            fs_path="psvita/roms",
+            platform=VITA_PLATFORM,
+        )
+
+        mock_extract = AsyncMock(return_value=VITA_EXTRACTION)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(rom)
+
+        mock_extract.assert_awaited_once_with("psvita", str(roms_path / "game.zip"))
+        assert parsed.identity.title_id == "PCSE00640"
+        assert parsed.rom_files[0].archive_members is not None
+
+    @pytest.mark.asyncio
+    async def test_hashable_archive_sigil_cannot_open_skips_extraction(
+        self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
+    ):
+        import io
+        import tarfile
+
+        content = b"fake PSX disc content"
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            member = tarfile.TarInfo("game.bin")
+            member.size = len(content)
+            tf.addfile(member, io.BytesIO(content))
+
+        platform = Platform(name="PlayStation", slug="psx", fs_slug="psx")
+        handler = make_sigil_handler(tmp_path)
+        roms_path = tmp_path / "psx" / "roms"
+        roms_path.mkdir(parents=True)
+        (roms_path / "game.tar").write_bytes(buf.getvalue())
+        rom = Rom(
+            id=1,
+            fs_name="game.tar",
             fs_path="psx/roms",
             platform=platform,
         )
@@ -2604,6 +2759,7 @@ class TestSigilTitleIdExtraction:
 
         mock_extract.assert_not_awaited()
         assert parsed.identity.title_id is None
+        assert parsed.rom_files[0].archive_members is not None
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -2750,6 +2906,30 @@ class TestSigilTitleIdExtraction:
             parsed = await handler.get_rom_files(rom, existing_files=[row])
 
         assert parsed.identity.title_id == "SLUS-00001"
+
+    @pytest.mark.asyncio
+    async def test_incremental_rescan_reads_an_unchanged_zip(
+        self, tmp_path: Path, sigil_config: Config, stub_ra_hasher: None
+    ):
+        handler = make_sigil_handler(tmp_path)
+        rom = make_single_file_rom(tmp_path, VITA_PLATFORM, "Game.zip")
+        path = tmp_path / "psvita/roms/Game.zip"
+        st = path.stat()
+        row = RomFile(
+            rom_id=rom.id,
+            file_name=path.name,
+            file_path="psvita/roms",
+            file_size_bytes=st.st_size,
+            last_modified=st.st_mtime,
+            md5_hash="stored-md5",
+        )
+        mock_extract = AsyncMock(return_value=VITA_EXTRACTION)
+
+        with patch(SIGIL_PATCH_TARGET, mock_extract):
+            parsed = await handler.get_rom_files(rom, existing_files=[row])
+
+        mock_extract.assert_awaited_once_with("psvita", str(path))
+        assert parsed.identity.title_id == "PCSE00640"
 
     @pytest.mark.asyncio
     async def test_playlist_rom_is_handed_to_sigil(
@@ -3889,3 +4069,98 @@ def test_moved_file_location_leaves_the_platform_path_alone():
         "file_name": "N64 Game",
         "file_path": "n64/roms",
     }
+
+
+FLOW_CONTENT_ID = "UP9000-NPUA80001_00-FLOWPLAYSTATION3"
+
+
+@pytest.fixture
+def psn_handler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FSRomsHandler:
+    handler = FSRomsHandler()
+    monkeypatch.setattr(handler, "base_path", tmp_path)
+    return handler
+
+
+def _psn_rom(base: Path, files: dict[str, bytes]) -> Rom:
+    rom_dir = base / "ps3/roms/Flow"
+    rom_dir.mkdir(parents=True)
+    for name, data in files.items():
+        (rom_dir / name).write_bytes(data)
+    return Rom(
+        files=[RomFile(file_path="ps3/roms/Flow", file_name=name) for name in files]
+    )
+
+
+def test_read_package_content_id(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path, {"Flow.pkg": make_pkg_header(FLOW_CONTENT_ID)}
+    )
+
+    assert psn_handler.read_package_content_id(rom.files[0]) == FLOW_CONTENT_ID
+
+
+def test_read_package_content_id_skips_other_files(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path, {"Flow.zip": make_pkg_header(FLOW_CONTENT_ID)}
+    )
+
+    assert psn_handler.read_package_content_id(rom.files[0]) is None
+
+
+def test_find_rap_license_prefers_the_named_license(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path,
+        {
+            "UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16),
+            f"{FLOW_CONTENT_ID}.rap": bytes(range(16)),
+        },
+    )
+
+    found = psn_handler.find_rap_license(rom, FLOW_CONTENT_ID)
+
+    assert found is not None
+    rap, key = found
+    assert rap.file_name == f"{FLOW_CONTENT_ID}.rap"
+    assert key == "000102030405060708090A0B0C0D0E0F"
+
+
+def test_find_rap_license_uses_an_only_license(psn_handler: FSRomsHandler):
+    rom = _psn_rom(psn_handler.base_path, {"license.rap": bytes(16)})
+
+    found = psn_handler.find_rap_license(rom, FLOW_CONTENT_ID)
+
+    assert found is not None
+    assert found[0].file_name == "license.rap"
+
+
+def test_find_rap_license_matches_names_in_any_case(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path,
+        {
+            f"{FLOW_CONTENT_ID.lower()}.rap": bytes(range(16)),
+            "license.rap": bytes(16),
+        },
+    )
+
+    found = psn_handler.find_rap_license(rom, FLOW_CONTENT_ID)
+
+    assert found is not None
+    assert found[0].file_name == f"{FLOW_CONTENT_ID.lower()}.rap"
+
+
+def test_find_rap_license_skips_an_only_license_of_other_content(
+    psn_handler: FSRomsHandler,
+):
+    rom = _psn_rom(
+        psn_handler.base_path, {"UP9000-NPUA80002_00-SOMEOTHERLICENSE.rap": bytes(16)}
+    )
+
+    assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None
+
+
+def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler):
+    rom = _psn_rom(
+        psn_handler.base_path, {"first.rap": bytes(16), "second.rap": bytes(16)}
+    )
+
+    assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None

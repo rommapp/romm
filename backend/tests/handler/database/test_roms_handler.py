@@ -141,6 +141,29 @@ class TestUpdateRomDerivedColumns:
             stored.igdb_metadata = {"age_ratings": []}
         assert db_rom_handler.get_rom(rom.id).min_age is None  # type: ignore[union-attr]
 
+    def test_update_resyncs_release_types(self, rom: Rom):
+        tagged = db_rom_handler.update_rom(
+            rom.id, {"tags": ["Hack"], "regions": ["Unlicensed"]}
+        )
+        assert tagged.release_types == ["hack", "unlicensed"]
+
+        # The tags the caller left out come from the stored row.
+        overridden = db_rom_handler.update_rom(
+            rom.id, {"manual_metadata": {"release_types": ["randomizer"]}}
+        )
+        assert overridden.release_types == ["randomizer"]
+
+    def test_release_types_are_set_on_insert_and_on_orm_update(
+        self, platform: Platform
+    ):
+        rom = make_rom(platform, "Tagged", tags=["Proto"])
+        assert rom.release_types == ["prototype"]
+
+        with sync_session.begin() as session:
+            stored = session.get_one(Rom, rom.id)
+            stored.tags = []
+        assert db_rom_handler.get_rom(rom.id).release_types == []  # type: ignore[union-attr]
+
 
 class TestAddRomMergesScannedTags:
     """`add_rom` merges the partially-populated Rom that `scan_rom` returns.
@@ -914,18 +937,7 @@ class TestScanFileLoaders:
     """The scan loop reads rows off detached roms, so every relationship it
     touches has to be eager-loaded by the lookup."""
 
-    def test_get_roms_by_fs_name_with_files_loads_rows_and_backref(
-        self, multi_file_rom: Rom, platform: Platform
-    ):
-        rom = db_rom_handler.get_roms_by_fs_name(
-            platform_id=platform.id, fs_names={multi_file_rom.fs_name}, with_files=True
-        )[multi_file_rom.full_path]
-
-        assert {f.file_name for f in rom.files} == {"disc1.bin", "disc2.bin"}
-        assert all(f.track_meta is None for f in rom.files)
-        assert all(f.rom.fs_name == rom.fs_name for f in rom.files)
-
-    def test_get_roms_by_fs_name_leaves_files_unloaded_by_default(
+    def test_get_roms_by_fs_name_leaves_files_unloaded(
         self, multi_file_rom: Rom, platform: Platform
     ):
         rom = db_rom_handler.get_roms_by_fs_name(
@@ -939,6 +951,16 @@ class TestScanFileLoaders:
 
         assert len(files) == 2
         assert all("track_meta" not in sa_inspect(f).unloaded for f in files)
+
+    def test_rom_files_for_rom_id_reads_every_page(
+        self, multi_file_rom: Rom, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr("handler.database.roms_handler._ROM_FILES_PAGE_SIZE", 1)
+
+        files = db_rom_handler.rom_files_for_rom_id(multi_file_rom.id)
+
+        assert sorted(f.file_name for f in files) == ["disc1.bin", "disc2.bin"]
+        assert all(f.rom.full_path == multi_file_rom.full_path for f in files)
 
 
 class TestSyncRomFilesWithReusedRows:

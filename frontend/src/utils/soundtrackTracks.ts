@@ -86,7 +86,7 @@ export function panelTracksFromRom(
         id: file.id,
         romId: rom.id,
         fileName: file.file_name,
-        title: meta?.title ?? stripExtension(file.file_name),
+        title: meta?.title || stripExtension(file.file_name),
         subtitle: joinParts([meta?.artist, meta?.album]),
         url: romFileUrl(file.id, file.file_name),
         durationSeconds: meta?.duration_seconds ?? undefined,
@@ -144,7 +144,7 @@ export type NowPlayingTags = {
     TrackMetaSchema[K] | undefined;
 };
 
-/** The line under a now-playing title: the album, else the artist. */
+/** The line under a now-playing title: the album, or else the artist. */
 export function nowPlayingCaption(tags: NowPlayingTags | undefined): string {
   return tags?.album || tags?.artist || "";
 }

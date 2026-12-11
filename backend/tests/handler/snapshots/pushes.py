@@ -5,8 +5,10 @@ import uuid
 from pathlib import Path
 
 from sqlalchemy import func, select
+from tests.factories import make_platform, make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from handler.snapshots.manifest import Manifest, SaveEntry
@@ -33,6 +35,32 @@ def md5(data: bytes) -> str:
     return hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
+def red_ram(changes: dict[int, int] | None = None) -> bytes:
+    """A 32 KiB Pokemon Red RAM with `changes` written in and a valid main-data
+    checksum, the complement of the 8-bit sum of 0x2598-0x3522, stored at 0x3523."""
+    ram = bytearray((i * 31 + i // 97) & 0xFF for i in range(0x8000))
+    for offset, value in (changes or {}).items():
+        ram[offset] = value
+    ram[0x3523] = ~sum(ram[0x2598:0x3523]) & 0xFF
+    return bytes(ram)
+
+
+def pokemon_red(features: int) -> tuple[Rom, RomFile]:
+    """A Pokemon Red ROM on gb whose file carries the sigil cart `features`."""
+    rom = make_rom(make_platform("gb"), "Pokemon Red")
+    rom_file = db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=rom.id,
+            file_name="Pokemon Red.gb",
+            file_path=rom.fs_path,
+            file_size_bytes=1024,
+            sha1_hash="b" * 40,
+            sigil_features=features,
+        )
+    )
+    return rom, rom_file
+
+
 def stored_files(base: Path) -> list[Path]:
     return sorted(path for path in base.rglob("*") if path.is_file())
 
@@ -48,7 +76,7 @@ def save_entry(data: bytes = SRAM, fmt: SaveFormat = SaveFormat.NEUTRAL) -> Save
 def push(
     user: User,
     rom: Rom,
-    rom_file: RomFile,
+    rom_file: RomFile | None,
     manifest: Manifest,
     expected: int | None,
     channel_id: uuid.UUID | None = None,

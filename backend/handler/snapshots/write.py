@@ -113,7 +113,7 @@ INFER: Final = Infer.CURRENT
 
 @dataclass(frozen=True)
 class ChannelTarget:
-    # INFER takes the latest current the device knows, else the parent.
+    # INFER takes the latest current the device knows, or else the parent.
     expected_current_id: int | None | Literal[Infer.CURRENT]
     id: uuid.UUID | None = None
     label: str | None = None
@@ -125,10 +125,11 @@ class SnapshotWrite:
     rom: Rom
     manifest: Manifest
     channel: ChannelTarget
-    rom_file: RomFile
+    # None for a physical game, which has no file and keys by its name.
+    rom_file: RomFile | None
     # Hides the channel and the parent on a ROM the author may not see.
     visibility: RomVisibilityFilter
-    # Left out, the parent is the current the push expects.
+    # If left out, the parent is the current the push expects.
     parent_snapshot_id: int | None | Literal[Carry.PARENT] = CARRY
     # The device recorded as holding the new snapshot.
     device_id: str | None = None
@@ -137,6 +138,14 @@ class SnapshotWrite:
     parts: Mapping[str, UploadPart] = field(default_factory=dict)
     # A legacy row, held by no snapshot yet, to hold as the save.
     adopt_save: Save | None = None
+
+    @property
+    def file_key(self) -> FileKey:
+        return FileKey.of_game(self.rom, self.rom_file)
+
+    @property
+    def sigil_features(self) -> int | None:
+        return self.rom_file.sigil_features if self.rom_file else None
 
 
 @dataclass(frozen=True)
@@ -160,8 +169,8 @@ class _Plan:
     parent: Snapshot | None
     resolved: Resolved
     expected_current_id: int | None = None
-    # The current snapshot this push adds no progress to: the same content, or
-    # a save whose clock alone moved.
+    # The current snapshot this push adds no progress to: the content matches, or
+    # the save has the same identity hash because only a clock or scratch RAM moved.
     same_as: int | None = None
     saves: dict[str, Save] = field(default_factory=dict)
     states: dict[str, State] = field(default_factory=dict)
@@ -175,7 +184,7 @@ class _Plan:
     # Bank hashes to store, each with the part key it is stored under.
     uploaded_states: dict[str, str] = field(default_factory=dict)
     copied_states: dict[str, str] = field(default_factory=dict)
-    # The sent save part's identity hash, once `_clock_only` has computed it.
+    # The sent save part's identity hash, once `_same_save_identity` has computed it.
     sent_save_identity: str | None = None
     written_paths: list[str] = field(default_factory=list)
     # Screenshots for rows already stored, kept even when the push changes nothing.
@@ -207,8 +216,11 @@ def _content(write: SnapshotWrite, key: str) -> AssetContent | None:
     return part.content if part else None
 
 
-async def _clock_only(write: SnapshotWrite, plan: _Plan, current: Snapshot) -> bool:
-    """Whether the push differs from `current` only in its save's clock, in the same shape and format."""
+async def _same_save_identity(
+    write: SnapshotWrite, plan: _Plan, current: Snapshot
+) -> bool:
+    """Whether the push has `current`'s bank and a save with the same identity
+    hash, shape and format."""
     sent = _content(write, SAVE_PART)
     if plan.resolved.save is None or sent is None:
         return False
@@ -222,7 +234,10 @@ async def _clock_only(write: SnapshotWrite, plan: _Plan, current: Snapshot) -> b
     ):
         return False
     plan.sent_save_identity = await identity_hash(
-        await asyncio.to_thread(part_bytes, sent)
+        await asyncio.to_thread(part_bytes, sent),
+        platform_slug=write.rom.platform_slug,
+        features=write.sigil_features,
+        physical=write.rom.never_has_file,
     )
     return plan.sent_save_identity == held.save.identity_hash
 
@@ -291,8 +306,10 @@ def _target_channel(write: SnapshotWrite) -> Channel | None:
             raise LabelRequired("a new channel needs a label")
         return None
     _check_visible(channel, write)
-    if not FileKey.of_channel(channel).matches(FileKey.of_file(write.rom_file)):
-        raise FileMismatch("the ROM file does not match the channel's")
+    # A physical game's key is its name, which other platforms' games share.
+    same_platform = channel.platform_id == write.rom.platform_id
+    if not (same_platform and FileKey.of_channel(channel).matches(write.file_key)):
+        raise FileMismatch("the channel belongs to another game")
     return channel
 
 
@@ -344,7 +361,8 @@ async def _plan(write: SnapshotWrite, match_current: bool = True) -> _Plan:
         and current is not None
         and current.is_hardcore == write.manifest.is_hardcore
         and (
-            current.digest == resolved.digest or await _clock_only(write, plan, current)
+            current.digest == resolved.digest
+            or await _same_save_identity(write, plan, current)
         )
     ):
         plan.same_as = current.id
@@ -493,6 +511,7 @@ async def _store_part(
         "user_id": plan.owner.id,
         "emulator": write.manifest.emulator,
         "emulator_version": write.manifest.emulator_version,
+        "origin_device_id": write.origin_device_id or write.device_id,
     }
     row: Save | State
     if is_save:
@@ -503,11 +522,15 @@ async def _store_part(
             identity_hash=(
                 plan.sent_save_identity
                 if sent and plan.sent_save_identity
-                else await identity_hash_of_file(fs_asset_handler.validate_path(path))
+                else await identity_hash_of_file(
+                    fs_asset_handler.validate_path(path),
+                    platform_slug=write.rom.platform_slug,
+                    features=write.sigil_features,
+                    physical=write.rom.never_has_file,
+                )
             ),
             shape=entry.shape,
             format=entry.format,
-            origin_device_id=write.origin_device_id or write.device_id,
             core=write.manifest.core,
             core_version=write.manifest.core_version,
         )
@@ -667,7 +690,7 @@ def _lock_or_create_channel(
         # Deleted since the plan read it.
         raise NotVisible("channel")
     assert target.label, "the plan refused a new channel with no label"
-    channel = FileKey.of_file(write.rom_file).new_channel(
+    channel = write.file_key.new_channel(
         write.author.id,
         write.rom.id,
         write.rom.platform_id,

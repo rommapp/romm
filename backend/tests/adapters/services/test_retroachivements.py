@@ -4,23 +4,23 @@ from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
-import aiohttp
+import httpx2
 import pytest
 import pytest_asyncio
-import yarl
 from fastapi import HTTPException, status
 from tests.adapters.services.scripted_server import (
     DISCONNECT,
     Reply,
     ScriptedServer,
     scripted_server,
+    status_error,
 )
 
 from adapters.services import retroachievements
 from adapters.services.retroachievements import (
     RARequestRejectedError,
+    RetroAchievementsAuth,
     RetroAchievementsService,
-    auth_middleware,
 )
 from utils.rate_limiter import RateLimiter
 
@@ -63,51 +63,31 @@ UNCREDITED_GAME = {
 
 def _session_returning(body: dict[str, object]) -> MagicMock:
     mock_response = MagicMock()
-    mock_response.read = AsyncMock(return_value=json.dumps(body).encode())
+    mock_response.content = json.dumps(body).encode()
     mock_response.raise_for_status.return_value = None
     mock_session = AsyncMock()
-    mock_session.get.return_value = mock_response
+    mock_session.request.return_value = mock_response
     mock_context = MagicMock()
     mock_context.get.return_value = mock_session
     return mock_context
 
 
-class TestAuthMiddleware:
+class TestRetroAchievementsAuth:
     @patch("adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY", "test_key")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_adds_api_key(self):
-        """Test that auth middleware adds API key to request URL."""
-        # Create a real request-like object
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://retroachievements.org/API")
+    def test_adds_the_api_key_to_the_query(self):
+        request = httpx2.Request("GET", "https://retroachievements.org/API?i=1")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(RetroAchievementsAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        # Check that the URL now contains the API key
-        expected_url = yarl.URL("https://retroachievements.org/API").with_query(
-            y="test_key"
-        )
-        assert mock_request.url == expected_url
-        mock_handler.assert_called_once_with(mock_request)
-        assert result == mock_response
+        assert sent.url.params == httpx2.QueryParams({"i": "1", "y": "test_key"})
 
     @patch("adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY", None)
-    @pytest.mark.asyncio
-    async def test_auth_middleware_sends_empty_key_when_unset(self):
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://retroachievements.org/API")
-        mock_handler = AsyncMock()
+    def test_sends_an_empty_key_when_unset(self):
+        request = httpx2.Request("GET", "https://retroachievements.org/API")
 
-        await auth_middleware(mock_request, mock_handler)
+        sent = next(RetroAchievementsAuth().auth_flow(request))
 
-        assert mock_request.url == yarl.URL(
-            "https://retroachievements.org/API"
-        ).with_query(y="")
-        mock_handler.assert_called_once_with(mock_request)
+        assert sent.url.params == httpx2.QueryParams({"y": ""})
 
 
 class TestRetroAchievementsServiceUnit:
@@ -135,15 +115,11 @@ class TestRetroAchievementsServiceUnit:
     async def test_request_connection_error(self, service):
         """Test request with connection error."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientConnectionError(
-            "Connection failed"
-        )
+        mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session", mock_context
-        ):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request("https://retroachievements.org/API", object)
 
@@ -153,17 +129,13 @@ class TestRetroAchievementsServiceUnit:
     @pytest.mark.asyncio
     async def test_request_raises_when_ra_refuses(self, service):
         mock_response = MagicMock()
-        mock_response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=500
-        )
+        mock_response.raise_for_status.side_effect = status_error(500)
         mock_session = AsyncMock()
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session", mock_context
-        ):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request("https://retroachievements.org/API", object)
 
@@ -172,16 +144,14 @@ class TestRetroAchievementsServiceUnit:
     @pytest.mark.asyncio
     async def test_request_reads_an_unknown_id_as_none(self, service):
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=b"[]")
+        mock_response.content = b"[]"
         mock_response.raise_for_status.return_value = None
         mock_session = AsyncMock()
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session", mock_context
-        ):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             assert await service.get_game_extended_details(999999) is None
 
     @pytest.mark.asyncio
@@ -194,7 +164,7 @@ class TestRetroAchievementsServiceUnit:
         }
 
         with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
+            "adapters.services.provider_http.ctx_httpx_client",
             _session_returning(body),
         ):
             assert await service.get_game_extended_details(1) == body
@@ -212,7 +182,7 @@ class TestRetroAchievementsServiceUnit:
         }
 
         with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
+            "adapters.services.provider_http.ctx_httpx_client",
             _session_returning(body),
         ):
             assert await service.get_user_game_progress("user", 1) == body
@@ -234,7 +204,7 @@ class TestRetroAchievementsServiceUnit:
     async def test_request_acquires_rate_limiter(self, service):
         """Test that the request reserves a rate-limiter slot before sending."""
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({}).encode())
+        mock_response.content = json.dumps({}).encode()
         mock_response.raise_for_status.return_value = None
 
         # Record the order in which the rate limiter is acquired and the request is sent
@@ -247,19 +217,17 @@ class TestRetroAchievementsServiceUnit:
             return mock_response
 
         mock_session = AsyncMock()
-        mock_session.get.side_effect = record_get
+        mock_session.request.side_effect = record_get
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session", mock_context
-        ):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request("https://retroachievements.org/API", object)
 
         # The rate-limiter slot must be reserved, and before the request is sent.
         acquire_mock.assert_awaited_once()
-        mock_session.get.assert_awaited_once()
+        mock_session.request.assert_awaited_once()
         assert call_order == [
             "acquire",
             "get",
@@ -274,15 +242,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_extended_details_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_get_game_extended_details_real_api(self, service, real_httpx_client):
         """Test get_game_extended_details with real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_extended_details(1)
+        result = await service.get_game_extended_details(1)
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -292,13 +254,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_list_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_get_game_list_real_api(self, service, real_httpx_client):
         """Test get_game_list with real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_list(1, limit=5)
+        result = await service.get_game_list(1, limit=5)
 
         # Verify response structure
         assert isinstance(result, list)
@@ -310,20 +268,16 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_game_list_with_options_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test get_game_list with all options using real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_list(
-                1,
-                only_games_with_achievements=True,
-                include_hashes=True,
-                limit=3,
-                offset=0,
-            )
+        result = await service.get_game_list(
+            1,
+            only_games_with_achievements=True,
+            include_hashes=True,
+            limit=3,
+            offset=0,
+        )
 
         # Verify response structure
         assert isinstance(result, list)
@@ -332,32 +286,22 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_completion_progress_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test get_user_completion_progress with real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            # The recording caught RA rejecting the key, which is a failed request.
-            with pytest.raises(HTTPException) as exc_info:
-                await service.get_user_completion_progress("arcanecraeda", limit=5)
+        # The recording caught RA rejecting the key, which is a failed request.
+        with pytest.raises(HTTPException) as exc_info:
+            await service.get_user_completion_progress("arcanecraeda", limit=5)
 
         assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_completion_progress_with_pagination_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test get_user_completion_progress with pagination using real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_user_completion_progress(
-                "Scott", limit=3, offset=0
-            )
+        result = await service.get_user_completion_progress("Scott", limit=3, offset=0)
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -368,20 +312,16 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_iter_user_completion_progress_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test iter_user_completion_progress with real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            results = []
-            count = 0
-            async for result in service.iter_user_completion_progress("Scott"):
-                results.append(result)
-                count += 1
-                if count >= 5:  # Limit iterations for testing
-                    break
+        results = []
+        count = 0
+        async for result in service.iter_user_completion_progress("Scott"):
+            results.append(result)
+            count += 1
+            if count >= 5:  # Limit iterations for testing
+                break
 
         # Verify we got results
         assert len(results) > 0
@@ -393,15 +333,9 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_user_game_progress_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_get_user_game_progress_real_api(self, service, real_httpx_client):
         """Test get_user_game_progress with real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_user_game_progress("Scott", 1)
+        result = await service.get_user_game_progress("Scott", 1)
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -411,16 +345,12 @@ class TestRetroAchievementsServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_user_game_progress_with_award_metadata_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test get_user_game_progress with award metadata using real API call."""
-        with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_user_game_progress(
-                "Scott", 1, include_award_metadata=True
-            )
+        result = await service.get_user_game_progress(
+            "Scott", 1, include_award_metadata=True
+        )
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -428,19 +358,15 @@ class TestRetroAchievementsServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_error_handling_real_api(self, service, real_httpx_client):
         """Test error handling with real API calls."""
         with patch(
-            "adapters.services.retroachievements.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
+            "adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY",
+            "invalid_key",
         ):
-            with patch(
-                "adapters.services.retroachievements.RETROACHIEVEMENTS_API_KEY",
-                "invalid_key",
-            ):
-                # This should handle the error gracefully
-                result = await service.get_game_extended_details(INVALID_GAME_ID)
-                assert result is None
+            # This should handle the error gracefully
+            result = await service.get_game_extended_details(INVALID_GAME_ID)
+            assert result is None
 
 
 def _progress(game_id: int) -> dict[str, object]:
@@ -468,7 +394,7 @@ async def ra_server() -> AsyncIterator[tuple[ScriptedServer, RetroAchievementsSe
 @pytest.fixture
 def no_backoff(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    # Swap only this module's reference, so the test server and aiohttp still sleep.
+    # Swap only this module's reference, so the scripted transport still sleeps.
     monkeypatch.setattr(
         "adapters.services.provider_http.asyncio",
         MagicMock(wraps=asyncio, sleep=sleep),
@@ -489,7 +415,7 @@ class TestAgainstAServer:
         assert await service.get_game_list(1, include_hashes=True) == []
 
         [request] = fake.requests
-        assert dict(request.query) == {"i": "1", "h": "1", "y": "key"}
+        assert dict(request.url.params) == {"i": "1", "h": "1", "y": "key"}
         assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_timed_out_request_is_retried_once(
@@ -640,7 +566,7 @@ class TestAgainstAServer:
         first: Reply,
     ):
         fake, service = ra_server
-        # aiohttp itself resends an idempotent request once on a dropped connection.
+        # send_request resends a GET once on a dropped connection.
         fake.replies["API_GetAchievementOfTheWeek.php"] = [
             first,
             DISCONNECT,
@@ -689,7 +615,7 @@ class TestAgainstAServer:
 
         assert games == list(range(501))
         assert [
-            {k: v for k, v in r.query.items() if k != "y"} for r in fake.requests
+            {k: v for k, v in r.url.params.items() if k != "y"} for r in fake.requests
         ] == [{"u": "me", "c": "500"}, {"u": "me", "c": "500", "o": "500"}]
 
     async def test_an_unknown_user_ends_the_progress(

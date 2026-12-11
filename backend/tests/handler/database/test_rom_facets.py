@@ -44,6 +44,13 @@ class TestRomFacets:
         assert facets is not None
         assert facets.min_age == 15
 
+    def test_release_types_mirror_the_rom(self, rom: Rom):
+        db_rom_handler.update_rom(rom.id, {"tags": ["Translation"]})
+
+        facets = _facets(rom.id)
+        assert facets is not None
+        assert facets.release_types == ["translation"]
+
     def test_update_mirrors_derived_and_raw_values(self, rom: Rom):
         db_rom_handler.update_rom(
             rom.id,
@@ -79,7 +86,7 @@ class TestRomFacets:
 
     def test_every_provider_id_is_mirrored(self, rom: Rom):
         """Guards the trigger column list: a provider missed there mirrors null."""
-        # A string id for the providers whose column is a slug, else an int.
+        # A string id for the providers whose column is a slug, or else an int.
         values = {
             slug: f"{slug}-1" if isinstance(column.type, String) else index + 1
             for index, (slug, column) in enumerate(METADATA_SOURCE_COLUMNS.items())
@@ -143,6 +150,23 @@ class TestRomFacets:
         assert facets.developers == ["Team Cherry"]
         assert facets.publishers == ["Team Cherry"]
         assert facets.game_modes == ["Single player"]
+
+    def test_unrated_player_count_matches_no_player_count_filter(
+        self, rom: Rom, platform: Platform
+    ):
+        solo = make_rom(
+            platform,
+            "solo",
+            igdb_metadata={"player_count": "1"},
+        )
+
+        facets = _facets(rom.id)
+        assert facets is not None
+        assert facets.player_count is None
+        assert [r.id for r in db_rom_handler.get_roms_scalar(player_counts=["1"])] == [
+            solo.id
+        ]
+        assert db_rom_handler.get_rom_filters(UNRESTRICTED)["player_counts"] == ["1"]
 
     def test_delete_cascades(self, rom: Rom):
         rom_id = rom.id

@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, NotRequired, Self, TypedDict
+from typing import Any, Final, NamedTuple, NotRequired, Self, TypedDict
 
 from adapters.services.rom_converto import (
     CONVERTO_PLATFORM_SLUGS,
@@ -19,6 +19,7 @@ from adapters.services.rom_converto import (
 from adapters.services.sigil import (
     SIGIL_EXTRACT_PLATFORM_SLUGS,
     SWITCH_PLATFORM_SLUGS,
+    UNREADABLE_ARCHIVE_SUFFIXES,
     SigilExtractionResult,
     SigilService,
 )
@@ -71,17 +72,19 @@ from utils.filesystem import (
 )
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
+from utils.release_types import TRANSLATION_TAG
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
-    TRANSLATION_TAG,
     FSHandler,
     normalize_language,
     normalize_region,
     translation_language,
 )
+from .firmware_handler import platform_firmware_dir
 
 NON_HASHABLE_PLATFORMS = frozenset(
     (
@@ -300,7 +303,16 @@ class ParsedRomFiles:
 
 
 RomFileKey = tuple[str, str]
-DirEntry = tuple[Path, str, os.stat_result]
+
+
+class FileStat(NamedTuple):
+    """The stat fields a directory listing keeps, using far less memory than an `os.stat_result`."""
+
+    st_size: int
+    st_mtime: float
+
+
+DirEntry = tuple[Path, str, FileStat]
 
 
 def rom_file_key(rom_file: RomFile) -> RomFileKey:
@@ -361,6 +373,23 @@ def _top_level_changed(
     return any(key[0] == rel_rom_dir and key not in seen for key in existing_by_key)
 
 
+def _arcade_set_archive(
+    entries: Sequence[DirEntry], rom_dir: Path, set_name: str
+) -> Path | None:
+    """Return the top-level archive named after the set, or the largest archive if no name matches.
+
+    The name comes first because a BIOS or parent set kept beside it can be larger.
+    """
+    archives = [
+        (st.st_size, Path(f_path, file_name))
+        for f_path, file_name, st in entries
+        if f_path == rom_dir and file_name.lower().endswith(COMPRESSED_FILE_SUFFIXES)
+    ]
+    named = [a for a in archives if a[1].stem.lower() == set_name.lower()]
+    picked = max(named or archives, key=lambda a: a[0], default=None)
+    return picked[1] if picked else None
+
+
 # File categories that never hold a ROM binary, so sigil has nothing to read.
 NON_BINARY_FILE_CATEGORIES: Final = DOCUMENT_CATEGORIES | {
     RomFileCategory.SOUNDTRACK,
@@ -389,17 +418,17 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     """Whether sigil can read a title id from this file."""
     name = path.name.lower()
     return (
-        not name.endswith(COMPRESSED_FILE_SUFFIXES)
+        not name.endswith(UNREADABLE_ARCHIVE_SUFFIXES)
         and not name.endswith(SIDECAR_FILE_SUFFIXES)
         and category not in NON_BINARY_FILE_CATEGORIES
     )
 
 
-def _converto_may_read(path: Path, category: RomFileCategory | None) -> bool:
+def _converto_may_read(path: Path, rom_file: RomFile) -> bool:
     """Whether rom-converto can read a title id from this file."""
     return (
-        category not in NON_BINARY_FILE_CATEGORIES
-        and rom_converto_service.can_inspect(path)
+        rom_file.category not in NON_BINARY_FILE_CATEGORIES
+        and rom_converto_service.can_inspect(path, rom_file.archive_members)
     )
 
 
@@ -745,7 +774,8 @@ class FSRomsHandler(FSHandler):
             if self.is_excluded_multi_part(file_name, cnfg):
                 continue
             try:
-                entries.append((f_path, file_name, os.stat(Path(f_path, file_name))))
+                st = os.stat(Path(f_path, file_name))
+                entries.append((f_path, file_name, FileStat(st.st_size, st.st_mtime)))
             except OSError as exc:
                 log.warning(f"Skipping unreadable file {f_path / file_name}: {exc}")
         # Listing order is filesystem-specific; the ROM-level hash must not be.
@@ -762,7 +792,9 @@ class FSRomsHandler(FSHandler):
             and await rom_converto_service.is_enabled()
         )
 
-    async def _read_converto_infos(self, sources: list[tuple[Path, RomFile]]) -> bool:
+    async def _read_converto_infos(
+        self, sources: list[tuple[Path, RomFile]], firmware_dir: Path | None = None
+    ) -> bool:
         """Write title ids onto recognized files and mark stored rows it couldn't read.
 
         Returns:
@@ -770,7 +802,9 @@ class FSRomsHandler(FSHandler):
         """
         if not sources:
             return False
-        infos = await rom_converto_service.read_infos([p for p, _ in sources])
+        infos = await rom_converto_service.read_infos(
+            [p for p, _ in sources], firmware_dir=firmware_dir
+        )
         read_at = datetime.now(timezone.utc)
         recognized = False
         for path, rom_file in sources:
@@ -796,6 +830,7 @@ class FSRomsHandler(FSHandler):
         *,
         existing_files: Sequence[RomFile] | None = None,
         reuse_title_ids: bool = False,
+        rom_hashes: bool = True,
         cnfg: Config | None = None,
     ) -> ParsedRomFiles:
         """Build the ROM's file rows from disk.
@@ -807,9 +842,11 @@ class FSRomsHandler(FSHandler):
                 are only recomputed when a top-level file changed.
             reuse_title_ids: Keep the stored identity, without a parse, when no
                 file changed and sigil already read the ROM.
+            rom_hashes: False keeps a folder ROM's stored ROM-level hashes even
+                when its top level changed, so unchanged files are not reread.
             cnfg: The config to read, so a scan can load it once.
         """
-        from adapters.services.rahasher import RAHasherService
+        from adapters.services.rahasher import ARCADE_RA_ID, RAHasherService
         from handler.metadata import meta_ra_handler
 
         # The rom's stored directory is the source of truth for its location, so
@@ -847,6 +884,9 @@ class FSRomsHandler(FSHandler):
                 sigil_platform
                 and _may_hold_title_id(path, rom_file.category)
                 and not rom_file.n64_md5
+                and not (
+                    is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
+                )
             ):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
@@ -916,25 +956,36 @@ class FSRomsHandler(FSHandler):
                 top_level_changed = _top_level_changed(
                     entries, rom_dir, rel_rom_dir, existing_by_key, hashable_platform
                 )
+            if not rom_hashes:
+                top_level_changed = False
+                rom_md5_h = rom_sha1_h = None
 
             # Calculate the RA hash if the platform has a slug that matches a known RA slug
             if calculate_hashes and top_level_changed:
                 ra_platform = meta_ra_handler.get_platform(rom.platform_slug)
                 if ra_platform and ra_platform["ra_id"]:
+                    # Arcade is hashed by the set's name, which its archive carries. The
+                    # CHD beside it is named after the disc.
+                    set_archive = (
+                        _arcade_set_archive(entries, rom_dir, rom.fs_name)
+                        if ra_platform["ra_id"] == ARCADE_RA_ID
+                        else None
+                    )
                     # RAHasher can't process CHD files via the /* wildcard and instead expects
-                    # track files (bin/cue/etc.). For CHD-only folders, find the largest
-                    # CHD and pass it directly, matching single-file CHD behaviour.
+                    # track files (bin/cue/etc.). For a folder holding a CHD, pass the largest
+                    # one directly, matching single-file CHD behaviour.
                     top_level_chds = [
                         (st.st_size, Path(f_path, file_name))
                         for f_path, file_name, st in entries
                         if f_path == rom_dir and is_chd_file(Path(f_path, file_name))
                     ]
                     largest_chd = max(top_level_chds, key=lambda c: c[0], default=None)
-                    ra_path = (
-                        str(largest_chd[1])
-                        if largest_chd
-                        else f"{abs_fs_path}/{rom.fs_name}/*"
-                    )
+                    if set_archive is not None:
+                        ra_path = str(set_archive)
+                    elif largest_chd:
+                        ra_path = str(largest_chd[1])
+                    else:
+                        ra_path = f"{abs_fs_path}/{rom.fs_name}/*"
                     rom_ra_h = await RAHasherService().calculate_hash(
                         ra_platform,
                         ra_path,
@@ -1093,14 +1144,12 @@ class FSRomsHandler(FSHandler):
 
             if members:
                 rom_md5_h, rom_sha1_h = archive_md5_h, archive_sha1_h
-                rom_files.append(
-                    self._build_rom_file(
-                        rom=rom,
-                        rom_path=Path(rel_roms_path),
-                        file_name=rom.fs_name,
-                        file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
-                        archive_members=members,
-                    )
+                rom_file = self._build_rom_file(
+                    rom=rom,
+                    rom_path=Path(rel_roms_path),
+                    file_name=rom.fs_name,
+                    file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
+                    archive_members=members,
                 )
             else:
                 # Empty, malformed, unreadable, or all-excluded archive: hash the archive
@@ -1118,14 +1167,14 @@ class FSRomsHandler(FSHandler):
                     return crc
 
                 rom_crc_c = await asyncio.to_thread(_hash_raw_archive, rom_crc_c)
-                rom_files.append(
-                    self._build_rom_file(
-                        rom=rom,
-                        rom_path=Path(rel_roms_path),
-                        file_name=rom.fs_name,
-                        file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
-                    )
+                rom_file = self._build_rom_file(
+                    rom=rom,
+                    rom_path=Path(rel_roms_path),
+                    file_name=rom.fs_name,
+                    file_hash=_make_file_hash(rom_crc_c, rom_md5_h, rom_sha1_h),
                 )
+            rom_files.append(rom_file)
+            _record_title_id_source(rom_dir, rom_file)
         else:
             if hashable_platform:
                 crc_c, _, md5_h, _, sha1_h, _, chd_sha1_hash = await asyncio.to_thread(
@@ -1166,8 +1215,8 @@ class FSRomsHandler(FSHandler):
             rom_files.append(rom_file)
             _record_title_id_source(rom_dir, rom_file)
 
-        # New and changed rows were never read; reused ones only if rom-converto
-        # hasn't recognized them yet. Every row sits under the validated rom dir.
+        # rom-converto reads new and changed rows, and reused rows it hasn't read yet.
+        # Every row sits under the validated rom dir.
         converto_sources = [
             (path, rom_file)
             for rom_file in rom_files
@@ -1176,10 +1225,13 @@ class FSRomsHandler(FSHandler):
             and _converto_may_read(
                 path := abs_fs_path
                 / Path(rom_file.full_path).relative_to(rel_roms_path),
-                rom_file.category,
+                rom_file,
             )
         ]
-        converto_recognized = await self._read_converto_infos(converto_sources)
+        converto_recognized = await self._read_converto_infos(
+            converto_sources,
+            platform_firmware_dir(rom.platform_fs_slug, cnfg, rom.platform_slug),
+        )
 
         # Same bytes parse to the same ids, and the stored rows already hold
         # what an earlier parse settled, categories included.
@@ -1500,6 +1552,32 @@ class FSRomsHandler(FSHandler):
 
         log.info(f"Embedded Switch title id: renamed {name} to {new_name}")
         return new_name
+
+    def read_package_content_id(self, rom_file: RomFile) -> str | None:
+        """Return the content ID in the header of a PlayStation `.pkg` file, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
+        """Return the rom's `.rap` license for `content_id` and its key as hex.
+
+        The license named after `content_id` wins. A rom with one license uses it,
+        unless that license is named after another content ID.
+        """
+        raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
+        content_id = content_id.upper()
+        rap = next((f for f in raps if f.file_name_no_ext.upper() == content_id), None)
+        # A license named after another content ID holds that content's key
+        if (
+            not rap
+            and len(raps) == 1
+            and not CONTENT_ID_REGEX.match(raps[0].file_name_no_ext.upper())
+        ):
+            rap = raps[0]
+        if not rap:
+            return None
+        return rap, read_rap_key(self.validate_path(rap.full_path)) or ""
 
     def get_pico8_cover_url(
         self, platform_slug: str, fs_name: str, fs_path: str

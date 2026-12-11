@@ -1,13 +1,12 @@
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Generator
 from typing import Any, Final, get_origin
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 from fastapi import HTTPException, status
 
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from adapters.services.retroachievements_types import (
     RAGameExtendedDetails,
@@ -18,8 +17,6 @@ from adapters.services.retroachievements_types import (
 )
 from config import RETROACHIEVEMENTS_API_KEY
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import RateLimiter
 
 # RetroAchievements does not publish a fixed limit, try to stay
@@ -62,22 +59,26 @@ def _recover() -> None:
         )
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
-) -> aiohttp.ClientResponse:
+class RetroAchievementsAuth(httpx2.Auth):
     """RetroAchievements API authentication mechanism.
 
     Reference: https://api-docs.retroachievements.org/getting-started.html#quick-start-http-requests
     """
-    req.url = req.url.update_query({"y": RETROACHIEVEMENTS_API_KEY or ""})
-    return await handler(req)
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response]:
+        request.url = request.url.copy_merge_params(
+            {"y": RETROACHIEVEMENTS_API_KEY or ""}
+        )
+        yield request
 
 
 def _failed(reason: Exception) -> HTTPException:
     log.error("RetroAchievements request failed: %s", reason)
     rejected = isinstance(reason, json.JSONDecodeError) or (
-        isinstance(reason, aiohttp.ClientResponseError)
-        and reason.status not in RA_UNAVAILABLE_STATUSES
+        isinstance(reason, httpx2.HTTPStatusError)
+        and reason.response.status_code not in RA_UNAVAILABLE_STATUSES
     )
     return (RARequestRejectedError if rejected else HTTPException)(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -121,7 +122,6 @@ class RetroAchievementsService:
             HTTPException: RA is unavailable or throttling.
         """
         source = f"RetroAchievements {yarl.URL(url).name}"
-        aiohttp_session = ctx_aiohttp_session.get()
 
         async def send() -> T | None:
             log.debug(
@@ -130,15 +130,15 @@ class RetroAchievementsService:
                 request_timeout,
             )
             await _rate_limiter.acquire()
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                auth=RetroAchievementsAuth(),
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
             _recover()
-            return _parse(tp, await res.read(), source=source)
+            return _parse(tp, res.content, source=source)
 
         try:
             return await send_with_retries(
@@ -149,7 +149,7 @@ class RetroAchievementsService:
                 on_rate_limit=_throttle,
             )
         except (
-            aiohttp.ClientResponseError,
+            httpx2.HTTPStatusError,
             TimeoutError,
             json.JSONDecodeError,
         ) as err:

@@ -140,7 +140,7 @@ Logout calls `reset()` on every store that defines one. Per-user preferences are
 
 Three tiers, each importing only from the tiers below it:
 
-1. **`lib/` primitives** (`RBtn`, `RTextField`, `RSelect`, `RDialog`, `RTable`, ...). Presentation plus accessible behaviour only: no stores, no API calls. Each has a Storybook story, and an interactive one has a `play()` test that runs axe.
+1. **`lib/` primitives** (`RButton`, `RTextField`, `RSelect`, `RDialog`, `RTable`, ...). Presentation plus accessible behaviour only: no stores, no API calls. Each has a Storybook story, and an interactive one has a `play()` test that runs axe.
 2. **`components/shared/` composites**: reusable combinations of primitives that know about app concepts (a platform picker, a language selector).
 3. **Feature composites** under `components/<feature>/` and the `views/` that compose them. These own data fetching and store access.
 
@@ -199,7 +199,7 @@ All user-visible text is a message key, written `t("namespace.key")`. Locale fil
 
 **Scripts** live in `frontend/package.json`, and `frontend/AGENTS.md` explains the common ones. `typecheck` (`vue-tsc --build`) covers the app, the Node tooling and the e2e suite.
 
-**Vite** (`vite.config.js`): the Vue plugin, PWA, and project plugins from `scripts/` (`precompress` for static assets, `playerIsolationHeaders`, `previewAssets`, `platformIconManifest`, `trimMdiIcons`). The dev server proxies `/api`, `/ws`, `/netplay` and `/openapi.json` to the backend (`DEV_PORT` or `DEV_PROXY_TARGET`).
+**Vite** (`vite.config.js`): the Vue plugin, PWA, Vue DevTools (dev server only, behind `DEV_VUE_DEVTOOLS=true`, toggled with Alt+Shift+D), and project plugins from `scripts/` (`precompress` for static assets, `playerIsolationHeaders`, `previewAssets`, `platformIconManifest`, `trimMdiIcons`). The dev server proxies `/api`, `/ws`, `/netplay` and `/openapi.json` to the backend (`DEV_PORT` or `DEV_PROXY_TARGET`).
 
 **Tests** (`vitest.config.ts`, three projects):
 

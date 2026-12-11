@@ -6,7 +6,10 @@ import {
   pushEscapable,
 } from "@/lib/overlays/RDialog/escapeStack";
 import { dropSupersededSkip, isTransitionSkipped } from "@/plugins/transition";
-import { stubActiveViewTransition } from "@/test-utils/viewTransition";
+import {
+  stubActiveViewTransition,
+  stubStartViewTransition,
+} from "@/test-utils/viewTransition";
 import BottomNav from "./BottomNav.vue";
 
 type Target = { fullPath: string };
@@ -69,10 +72,24 @@ function tapRootOver(el: Element | undefined) {
   );
 }
 
+function rootTouch(type: string, clientX = 140) {
+  const touch = { identifier: 1, clientX, clientY: 726 };
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    touches: {
+      value: type === "touchstart" || type === "touchmove" ? [touch] : [],
+    },
+    changedTouches: { value: [touch] },
+  });
+  document.documentElement.dispatchEvent(event);
+  return event;
+}
+
 describe("BottomNav", () => {
   afterEach(() => {
     delete (document as { activeViewTransition?: unknown })
       .activeViewTransition;
+    Reflect.deleteProperty(document, "startViewTransition");
   });
 
   it("uses the filled glyph on every tab", () => {
@@ -232,6 +249,62 @@ describe("BottomNav", () => {
     dropSupersededSkip({ fullPath: "/elsewhere" });
     wrapper.unmount();
   });
+
+  it("follows a touch retargeted to <html> without waiting for a click", async () => {
+    const wrapper = mountNav();
+    const tab = wrapper.findAll("a")[1]!;
+    vi.spyOn(tab.element, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 700, 80, 52),
+    );
+    const skipTransition = stubActiveViewTransition();
+    pushed.length = 0;
+
+    expect(rootTouch("touchstart").defaultPrevented).toBe(false);
+    expect(rootTouch("touchend").defaultPrevented).toBe(true);
+    await wrapper.vm.$nextTick();
+
+    expect(skipTransition).toHaveBeenCalledOnce();
+    expect(pushed).toEqual(["/platforms"]);
+    expect(tab.attributes("aria-current")).toBe("page");
+    dropSupersededSkip({ fullPath: "/elsewhere" });
+    wrapper.unmount();
+  });
+
+  it("recovers retargeted touches when WebKit cannot expose its active transition", async () => {
+    await stubStartViewTransition(Promise.resolve());
+    const wrapper = mountNav();
+    const tab = wrapper.findAll("a")[1]!;
+    vi.spyOn(tab.element, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 700, 80, 52),
+    );
+    pushed.length = 0;
+
+    rootTouch("touchstart");
+    expect(rootTouch("touchend").defaultPrevented).toBe(true);
+    expect(pushed).toEqual(["/platforms"]);
+    dropSupersededSkip({ fullPath: "/elsewhere" });
+    wrapper.unmount();
+  });
+
+  it.each(["swipe", "cancel", "no transition"])(
+    "leaves the touch alone after %s",
+    (gesture) => {
+      const wrapper = mountNav();
+      const tab = wrapper.findAll("a")[1]!;
+      vi.spyOn(tab.element, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(100, 700, 80, 52),
+      );
+      if (gesture !== "no transition") stubActiveViewTransition();
+      pushed.length = 0;
+
+      rootTouch("touchstart");
+      if (gesture === "swipe") rootTouch("touchmove", 160);
+      if (gesture === "cancel") rootTouch("touchcancel");
+      expect(rootTouch("touchend").defaultPrevented).toBe(false);
+      expect(pushed).toEqual([]);
+      wrapper.unmount();
+    },
+  );
 
   it("ignores a tap on <html> outside every tab", () => {
     const wrapper = mountNav();

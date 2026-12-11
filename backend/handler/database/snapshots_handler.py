@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import (
+    channel_files,
     channel_label,
     may_load,
     slot_for_label,
@@ -36,6 +37,7 @@ from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotPin, SnapshotState
 from utils.database import is_postgresql
+from utils.sql_dialect import DialectCase
 
 from .base_handler import DBBaseHandler
 
@@ -98,8 +100,14 @@ class StoredContent:
 
 def _keyed_to(key: FileKey) -> ColumnElement[bool]:
     """Channels keyed to this file, in SQL, as `FileKey.matches` decides in Python."""
+    same_name = Channel.target_file_name == key.name
     by_name = and_(
-        Channel.target_file_name == key.name,
+        # MariaDB's collation ignores case and `matches` doesn't; the plain
+        # comparison still reads the index.
+        DialectCase(
+            postgresql=same_name,
+            mysql=and_(same_name, func.binary(Channel.target_file_name) == key.name),
+        ),
         Channel.target_file_size == key.size,
     )
     if not key.sha1:
@@ -143,12 +151,11 @@ def _reattach(
     )
 
 
-def link_channels_to_files(
-    session: Session, rom_id: int, platform_id: int, files: Sequence[RomFile]
+def link_channels_to_keys(
+    session: Session, rom_id: int, platform_id: int, keys: Sequence[FileKey]
 ) -> None:
-    """After a scan: reattach detached channels whose file is back, and rekey
-    the ROM's name-keyed channels to a hash the scan just computed."""
-    keys = [FileKey.of_file(rom_file) for rom_file in files]
+    """After a scan or a physical game's creation, reattach detached channels
+    whose key is back and rekey the ROM's name-keyed channels to a hash in `keys`."""
     if not keys:
         return
     candidates = session.scalars(
@@ -190,6 +197,57 @@ def reattach_archival_snapshots(
     ).all()
     if ids:
         _reattach(session, Snapshot.id.in_(ids), rom_id)
+
+
+def move_channels(
+    session: Session, rom_id: int, moves: Mapping[FileKey, Sequence[FileKey]]
+) -> int:
+    """Move the ROM's channels on each replaced file to the first of its targets
+    where the user has no channel of that label yet, or else to the last one."""
+    if not moves:
+        return 0
+    targets: dict[uuid.UUID, Sequence[FileKey]] = {}
+    channels = session.scalars(select(Channel).where(Channel.rom_id == rom_id)).all()
+    for channel in channels:
+        key = FileKey.of_channel(channel)
+        found = next((new for old, new in moves.items() if key.matches(old)), None)
+        if found:
+            targets[channel.id] = found
+    if not targets:
+        return 0
+    taken = [
+        (c.user_id, c.platform_id, c.label.lower(), FileKey.of_channel(c))
+        for c in session.scalars(
+            select(Channel).where(
+                Channel.id.not_in(targets),
+                or_(*(_keyed_to(t) for ts in targets.values() for t in ts)),
+            )
+        ).all()
+    ]
+    moving: dict[FileKey, list[uuid.UUID]] = {}
+    # A channel with one target goes first, so a preferred target can't take its label.
+    for channel in sorted(
+        (c for c in channels if c.id in targets), key=lambda c: len(targets[c.id])
+    ):
+        claim = (channel.user_id, channel.platform_id, channel.label.lower())
+        target = next(
+            (
+                t
+                for t in targets[channel.id]
+                if not any(o[:3] == claim and o[3].matches(t) for o in taken)
+            ),
+            targets[channel.id][-1],
+        )
+        taken.append((*claim, target))
+        moving.setdefault(target, []).append(channel.id)
+    for target, ids in moving.items():
+        session.execute(
+            update(Channel)
+            .where(Channel.id.in_(ids))
+            .values(**target.channel_columns(), updated_at=Channel.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+    return sum(len(ids) for ids in moving.values())
 
 
 def _stored_contents(
@@ -294,25 +352,37 @@ def channel_for_slot(
     if linked is not None:
         return linked
 
-    platform_id = session.scalar(select(Rom.platform_id).where(Rom.id == rom_id))
-    key = sync_key(session.scalars(select(RomFile).where(RomFile.rom_id == rom_id)))
-    if platform_id is None or key is None:
+    rom = session.get(Rom, rom_id)
+    if rom is None:
         return None
-    existing = session.scalar(
+    files = channel_files(
+        session.scalars(select(RomFile).where(RomFile.rom_id == rom_id))
+    )
+    key = FileKey.of_physical(rom) if rom.never_has_file else sync_key(files)
+    if key is None:
+        return None
+    named = (
         select(Channel.id)
         .where(
             Channel.user_id == user_id,
-            Channel.platform_id == platform_id,
+            Channel.platform_id == rom.platform_id,
             # Clients vary a slot's case; MariaDB's collation ignores it, PostgreSQL's doesn't.
             func.lower(Channel.label) == label.lower(),
-            _keyed_to(key),
         )
         .order_by(Channel.created_at)
         .limit(1)
     )
+    existing = session.scalar(named.where(_keyed_to(key)))
+    # A file added to the ROM can move its sync file, and the ROM's channel
+    # on another of its files is still the slot's.
+    others = [k for k in map(FileKey.of_file, files) if k != key]
+    if existing is None and others:
+        existing = session.scalar(
+            named.where(Channel.rom_id == rom_id, or_(*map(_keyed_to, others)))
+        )
     if existing is not None or not create:
         return existing
-    channel = key.new_channel(user_id, rom_id, platform_id, label)
+    channel = key.new_channel(user_id, rom_id, rom.platform_id, label)
     session.add(channel)
     session.flush()
     return channel.id
@@ -455,7 +525,7 @@ class DBSnapshotsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> set[tuple[int, str]]:
         """The (rom_id, slot) each of the user's channels with a current answers
-        to, on `rom_ids` or every ROM: its newest linked slot, else its label's."""
+        to, on `rom_ids` or every ROM: its newest linked slot, or else its label's."""
         query = select(Channel.id, Channel.rom_id, Channel.label).where(
             Channel.user_id == user_id,
             Channel.rom_id.is_not(None),
@@ -669,23 +739,68 @@ class DBSnapshotsHandler(DBBaseHandler):
         ).all()
 
     @begin_session
+    def link_channels_to_physical_rom(
+        self, rom: Rom, session: Session = INJECTED_SESSION
+    ) -> None:
+        """Reattach the detached channels keyed to a physical game's name."""
+        link_channels_to_keys(
+            session, rom.id, rom.platform_id, [FileKey.of_physical(rom)]
+        )
+
+    @begin_session
     def attach_channel(
         self,
         channel_id: uuid.UUID,
-        rom_file: RomFile,
+        rom_id: int,
+        key: FileKey,
         session: Session = INJECTED_SESSION,
     ) -> Channel:
-        """Key a detached channel to `rom_file` and bring its content back to
-        that file's ROM."""
+        """Key a detached channel to `key` and bring its content back to `rom_id`."""
         channel = session.get_one(Channel, channel_id)
-        channel.rom_id = rom_file.rom_id
-        for column, value in FileKey.of_file(rom_file).channel_columns().items():
+        channel.rom_id = rom_id
+        for column, value in key.channel_columns().items():
             setattr(channel, column, value)
-        _reattach(
-            session, Snapshot.channel_id == channel_id, rom_file.rom_id, channel_id
-        )
+        _reattach(session, Snapshot.channel_id == channel_id, rom_id, channel_id)
         session.flush()
         return channel
+
+    @begin_session
+    def move_to_replacements(
+        self,
+        rom_id: int,
+        channels: Mapping[FileKey, Sequence[FileKey]],
+        hashes: Mapping[str, str],
+        file_ids: Mapping[int, int],
+        session: Session = INJECTED_SESSION,
+    ) -> int:
+        """Move what the ROM keys to its replaced files onto their replacements,
+        all in one transaction, keeping `updated_at` since a move is not a play.
+
+        Args:
+            channels: Maps each replaced file's key to the keys its channels can
+                move to, most preferred first.
+            hashes: Maps each replaced file's SHA-1 to its replacement's, for
+                the ROM's snapshots.
+            file_ids: Maps each replaced file's row id to its replacement's,
+                for the disc each of the ROM's states was captured on.
+        Returns:
+            The number of channels moved.
+        """
+        for old_hash, new_hash in hashes.items():
+            session.execute(
+                update(Snapshot)
+                .where(Snapshot.rom_id == rom_id, Snapshot.rom_sha1 == old_hash)
+                .values(rom_sha1=new_hash, updated_at=Snapshot.updated_at)
+                .execution_options(synchronize_session=False)
+            )
+        for old_id, new_id in file_ids.items():
+            session.execute(
+                update(State)
+                .where(State.rom_id == rom_id, State.disc_file_id == old_id)
+                .values(disc_file_id=new_id, updated_at=State.updated_at)
+                .execution_options(synchronize_session=False)
+            )
+        return move_channels(session, rom_id, channels)
 
     @begin_session
     def count_snapshots_by_channel(
@@ -932,10 +1047,12 @@ class DBSnapshotsHandler(DBBaseHandler):
             (Screenshot, Screenshot.state_id, state_ids, public_states),
         ):
             if ids:
+                # Keeps `updated_at`, as `touch=False` does: sharing is not a write,
+                # and clients take the newest row by it.
                 session.execute(
                     update(model)
                     .where(column.in_(ids))
-                    .values(is_public=column.in_(public))
+                    .values(is_public=column.in_(public), updated_at=model.updated_at)
                     .execution_options(synchronize_session=False)
                 )
 

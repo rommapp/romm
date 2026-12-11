@@ -1,6 +1,6 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -43,7 +43,7 @@ interactions:
         code: 301
         message: Moved Permanently
   - request:
-      body: null
+      body: ""
       headers:
         Accept:
           - "*/*"
@@ -71,8 +71,6 @@ interactions:
           - DYNAMIC
         Connection:
           - keep-alive
-        Content-Encoding:
-          - br
         Content-Type:
           - application/json
         Date:

@@ -88,7 +88,7 @@ class SnapshotSchema(BaseModel):
     held_by: list[HeldBySchema]
     save: SnapshotSaveSchema | None
     states: dict[str, dict[str, SnapshotStateSchema]]
-    # The save's screenshot, else the `auto` state's, else none.
+    # The save's screenshot, or else the `auto` state's, or else none.
     thumbnail: ScreenshotRefSchema | None
 
 
@@ -117,6 +117,7 @@ class MissingContentSchema(BaseModel):
 class SnapshotConflictSchema(BaseModel):
     current: SnapshotSchema | None
     branch: SnapshotSchema
+    """The pushed snapshot, which the server stored as a branch."""
     reason: ConflictReason = Field(
         description=(
             "`moved`: the channel moved on from the current the push built on. "

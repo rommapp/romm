@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Final, get_type_hints
 
 # Allow running as `python3 tools/generate_test_data.py` from backend/.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -50,7 +50,10 @@ from config import RESOURCES_BASE_PATH  # noqa: E402
 from handler.database import db_rom_handler  # noqa: E402
 from handler.database.base_handler import sync_engine  # noqa: E402
 from handler.metadata.moby_handler import MOBYGAMES_PLATFORM_LIST  # noqa: E402
-from handler.metadata.ss_handler import SCREENSAVER_PLATFORM_LIST  # noqa: E402
+from handler.metadata.ss_handler import (  # noqa: E402
+    SCREENSAVER_PLATFORM_LIST,
+    SSMetadataMedia,
+)
 from handler.recommendation import invalidate_all_cached_feeds  # noqa: E402
 from models.assets import Save, Screenshot, State  # noqa: E402
 from models.base import BaseModel, compute_file_name_parts  # noqa: E402
@@ -68,7 +71,8 @@ from models.play_session import PlaySession  # noqa: E402
 
 # NOTE: `roms_metadata` and `sibling_roms` are DB VIEWS, not tables: the
 # aggregated metadata and sibling links are derived from each rom's provider
-# columns, so we populate those columns instead of inserting into the views.
+# columns, so we populate those columns instead of inserting into the views
+# (and rebuild `rom_sibling_groups` once the ROMs are in).
 # `roms_facets` is a real table, but triggers on `roms` fill it in.
 from models.rom import (  # noqa: E402
     Rom,
@@ -78,6 +82,7 @@ from models.rom import (  # noqa: E402
     RomUser,
     RomUserStatus,
     TrackMeta,
+    compute_derived_columns,
     compute_full_path_hash,
     compute_name_sort_key,
 )
@@ -202,6 +207,8 @@ TITLE_NOUNS = [
     "Crusade",
     "Arena",
     "Drifters",
+    "Bass",
+    "Puzzle",
 ]
 
 TITLE_SUBTITLES = [
@@ -227,6 +234,75 @@ TITLE_SUBTITLES = [
 ]
 
 SEQUEL_TAGS = ["", "", "", "II", "III", "IV", "2", "3", "64", "Advance", "DX"]
+
+# Unicode blocks by code point, so checking a script needs no reading knowledge of it.
+KANA = range(0x3040, 0x3100)  # Hiragana and Katakana
+HANGUL_SYLLABLES = range(0xAC00, 0xD7A4)
+
+
+def has_script(text: str, block: range) -> bool:
+    return any(ord(c) in block for c in text)
+
+
+# Each title word as Japanese (katakana) and Korean releases spell it.
+TITLE_WORDS_JA_KO: dict[str, tuple[str, str]] = {
+    "Super": ("スーパー", "슈퍼"), "Legend of": ("レジェンド・オブ", "레전드 오브"),
+    "Final": ("ファイナル", "파이널"), "Dark": ("ダーク", "다크"),
+    "Cosmic": ("コズミック", "코즈믹"), "Shadow": ("シャドウ", "섀도우"),
+    "Eternal": ("エターナル", "이터널"), "Ultimate": ("アルティメット", "얼티밋"),
+    "Mega": ("メガ", "메가"), "Hyper": ("ハイパー", "하이퍼"),
+    "Galactic": ("ギャラクティック", "갤럭틱"), "Mystic": ("ミスティック", "미스틱"),
+    "Crimson": ("クリムゾン", "크림슨"), "Golden": ("ゴールデン", "골든"),
+    "Silent": ("サイレント", "사일런트"), "Savage": ("サベージ", "새비지"),
+    "Phantom": ("ファントム", "팬텀"), "Turbo": ("ターボ", "터보"),
+    "Neo": ("ネオ", "네오"), "Quantum": ("クォンタム", "퀀텀"),
+    "Astral": ("アストラル", "아스트랄"), "Iron": ("アイアン", "아이언"),
+    "Blazing": ("ブレイジング", "블레이징"), "Frozen": ("フローズン", "프로즌"),
+    "Twilight": ("トワイライト", "트와일라잇"), "Radiant": ("レイディアント", "레이디언트"),
+    "Rogue": ("ローグ", "로그"), "Sacred": ("セイクリッド", "세이크리드"),
+    "Quest": ("クエスト", "퀘스트"), "Warriors": ("ウォリアーズ", "워리어즈"),
+    "Racing": ("レーシング", "레이싱"), "Fantasy": ("ファンタジー", "판타지"),
+    "Kingdom": ("キングダム", "킹덤"), "Empire": ("エンパイア", "엠파이어"),
+    "Galaxy": ("ギャラクシー", "갤럭시"), "Dungeon": ("ダンジョン", "던전"),
+    "Chronicles": ("クロニクル", "크로니클"), "Legends": ("レジェンズ", "레전드"),
+    "Saga": ("サーガ", "사가"), "Adventure": ("アドベンチャー", "어드벤처"),
+    "Heroes": ("ヒーローズ", "히어로즈"), "Force": ("フォース", "포스"),
+    "Strike": ("ストライク", "스트라이크"), "Tactics": ("タクティクス", "택틱스"),
+    "Odyssey": ("オデッセイ", "오디세이"), "Realm": ("レルム", "렐름"),
+    "Wars": ("ウォーズ", "워즈"), "Brigade": ("ブリゲード", "브리게이드"),
+    "Hunters": ("ハンターズ", "헌터즈"), "Conquest": ("コンクエスト", "컨퀘스트"),
+    "Frontier": ("フロンティア", "프론티어"), "Eclipse": ("エクリプス", "이클립스"),
+    "Horizon": ("ホライゾン", "호라이즌"), "Rampage": ("ランページ", "램페이지"),
+    "Circuit": ("サーキット", "서킷"), "Nightmare": ("ナイトメア", "나이트메어"),
+    "Paradise": ("パラダイス", "파라다이스"), "Inferno": ("インフェルノ", "인페르노"),
+    "Crusade": ("クルセイド", "크루세이드"), "Arena": ("アリーナ", "아레나"),
+    "Drifters": ("ドリフターズ", "드리프터즈"),
+    "Bass": ("バス", "배스"), "Puzzle": ("パズル", "퍼즐"),
+}  # fmt: skip
+
+# Each subtitle as the regional releases translate it, in `SUBTITLE_LANGUAGES` order.
+SUBTITLE_LANGUAGES = ("de", "fr", "es", "it", "pt", "ja", "ko")
+SUBTITLE_TRANSLATIONS: dict[str, tuple[str, ...]] = {
+    "The Awakening": ("Das Erwachen", "L'Éveil", "El Despertar", "Il Risveglio", "O Despertar", "目覚め", "각성"),
+    "Reborn": ("Wiedergeboren", "Renaissance", "Renacido", "Rinascita", "Renascido", "リボーン", "리본"),
+    "Final Strike": ("Der letzte Schlag", "L'Ultime Assaut", "El Golpe Final", "L'Ultimo Colpo", "O Golpe Final", "ファイナルストライク", "파이널 스트라이크"),
+    "Lost Worlds": ("Verlorene Welten", "Mondes Perdus", "Mundos Perdidos", "Mondi Perduti", "Mundos Perdidos", "失われた世界", "잃어버린 세계"),
+    "New Dawn": ("Neue Morgenröte", "Nouvelle Aube", "Nuevo Amanecer", "Nuova Alba", "Novo Amanhecer", "新たなる夜明け", "새로운 새벽"),
+    "Bloodlines": ("Blutlinien", "Lignées", "Linajes", "Stirpi", "Linhagens", "ブラッドライン", "혈통"),
+    "Revolution": ("Revolution", "Révolution", "Revolución", "Rivoluzione", "Revolução", "レボリューション", "레볼루션"),
+    "The Last Stand": ("Das letzte Gefecht", "Le Dernier Combat", "La Última Batalla", "L'Ultima Difesa", "A Última Batalha", "最後の戦い", "최후의 결전"),
+    "Ascension": ("Aufstieg", "L'Ascension", "Ascensión", "Ascesa", "Ascensão", "アセンション", "어센션"),
+    "Origins": ("Ursprünge", "Les Origines", "Orígenes", "Origini", "Origens", "オリジンズ", "오리진"),
+    "Vengeance": ("Vergeltung", "La Vengeance", "Venganza", "Vendetta", "Vingança", "復讐", "복수"),
+    "Eternal Night": ("Ewige Nacht", "Nuit Éternelle", "Noche Eterna", "Notte Eterna", "Noite Eterna", "永遠の夜", "영원한 밤"),
+    "Broken Seal": ("Das gebrochene Siegel", "Le Sceau Brisé", "El Sello Roto", "Il Sigillo Spezzato", "O Selo Quebrado", "破られた封印", "깨진 봉인"),
+    "Rising Sun": ("Aufgehende Sonne", "Soleil Levant", "Sol Naciente", "Sol Levante", "Sol Nascente", "ライジングサン", "떠오르는 태양"),
+    "Cold War": ("Kalter Krieg", "Guerre Froide", "Guerra Fría", "Guerra Fredda", "Guerra Fria", "コールドウォー", "냉전"),
+    "The Reckoning": ("Die Abrechnung", "Le Jugement", "El Juicio", "La Resa dei Conti", "O Acerto de Contas", "審判の時", "심판의 날"),
+    "Shattered Dreams": ("Zerbrochene Träume", "Rêves Brisés", "Sueños Rotos", "Sogni Infranti", "Sonhos Despedaçados", "砕かれた夢", "부서진 꿈"),
+    "Wild Hunt": ("Die wilde Jagd", "La Chasse Sauvage", "La Cacería Salvaje", "La Caccia Selvaggia", "A Caçada Selvagem", "ワイルドハント", "와일드 헌트"),
+    "Iron Throne": ("Der eiserne Thron", "Le Trône de Fer", "El Trono de Hierro", "Il Trono di Spade", "O Trono de Ferro", "鉄の玉座", "철의 왕좌"),
+}  # fmt: skip
 
 GENRES = [
     "Action",
@@ -379,10 +455,77 @@ EXTENSIONS_BY_SLUG: dict[str, list[str]] = {
 
 DISC_HINTS = ("ps", "dc", "saturn", "cd", "ngc", "wii", "psp", "3do", "cdi")
 
+_KEYWORD_TOPICS = [
+    "boss fight", "pixel art", "side-scrolling", "time limit", "power-ups",
+    "high score", "save point", "password system", "multiple endings",
+    "dungeon", "level selection", "unlockable content", "wall jump",
+    "difficulty level", "invincibility", "secret area", "sequel", "spin-off",
+]  # fmt: skip
+_KEYWORD_QUALIFIERS = [
+    "hidden", "timed", "optional", "scripted", "branching", "random", "classic",
+    "late-game", "early-game", "co-op", "bonus", "final", "chained", "layered",
+    "silent", "rare",
+]  # fmt: skip
+# Larger than the longest keyword list in `LIST_SHAPES`, so a draw without
+# replacement can fill it with distinct values.
+KEYWORDS = [
+    *_KEYWORD_TOPICS,
+    *(f"{q} {t}" for q in _KEYWORD_QUALIFIERS for t in _KEYWORD_TOPICS),
+]
+IGDB_THEMES = [
+    "Action", "Fantasy", "Science fiction", "Horror", "Thriller", "Survival",
+    "Historical", "Stealth", "Comedy", "Business", "Drama", "Non-fiction",
+    "Sandbox", "Educational", "Kids", "Open world", "Warfare", "Party", "4X",
+    "Mystery", "Romance",
+]  # fmt: skip
+IGDB_PLAYER_PERSPECTIVES = [
+    "First person", "Third person", "Bird view / Isometric", "Side view",
+    "Text", "Auditory", "Virtual Reality",
+]  # fmt: skip
+IGDB_PLATFORMS = [
+    {"igdb_id": p["id"], "name": p["name"]} for p in IGDB_PLATFORM_LIST.values()
+]
+# (least, p50, p90, p99, max) list lengths, measured 2026-11-17 on one
+# 9,172-game library.
+LIST_SHAPES: dict[str, tuple[int, int, int, int, int]] = {
+    "igdb.alternative_names": (0, 2, 6, 11, 16),
+    "igdb.keywords": (0, 5, 26, 80, 213),
+    "igdb.platforms": (0, 2, 5, 10, 17),
+    "ss.alternative_names": (0, 3, 4, 8, 12),
+}
+_SS_MEDIA_KEYS = get_type_hints(SSMetadataMedia)
+SS_MEDIA_KINDS = tuple(
+    key.removesuffix("_url") for key in _SS_MEDIA_KEYS if key.endswith("_url")
+)
+SS_PATH_KINDS = tuple(
+    kind for kind in SS_MEDIA_KINDS if f"{kind}_path" in _SS_MEDIA_KEYS
+)
+
 
 # ---------------------------------------------------------------------------
 # Small helpers.
 # ---------------------------------------------------------------------------
+
+
+def sample_length(rng: random.Random, key: str, u: float | None = None) -> int:
+    """A list length whose percentiles match `LIST_SHAPES[key]`, at quantile `u` if given."""
+    least, p50, p90, p99, top = LIST_SHAPES[key]
+    u = rng.random() if u is None else u
+    if u < 0.5:
+        return rng.randint(least, p50)
+    if u < 0.9:
+        return rng.randint(p50, p90)
+    if u < 0.99:
+        return rng.randint(p90, p99)
+    return rng.randint(p99, top)
+
+
+def extra_rng(f: dict[str, Any], provider: str) -> random.Random:
+    """A per-game stream for one provider's metadata, so the main stream never shifts."""
+    # Keyed on facts the main stream drew, so it follows `--seed` and siblings
+    # (which copy those facts) get the same metadata.
+    key = f"{provider}:{f['slug']}:{f['release_ts']}:{f['rating']}"
+    return random.Random(key)  # nosec B311
 
 
 def rand_hex(rng: random.Random, nbytes: int) -> str:
@@ -507,17 +650,125 @@ def _cover_url(rng: random.Random) -> str:
     )
 
 
+def _similar_game(rng: random.Random) -> dict[str, Any]:
+    game_id, name = rng.randint(1, 300000), make_title(rng)
+    make_title(rng)  # Discarded, to keep the main stream aligned for a given --seed.
+    return {
+        "id": game_id,
+        "name": name,
+        "slug": slugify(name),
+        "type": "similar",
+        "cover_url": _cover_url(rng),
+    }
+
+
+def _similar_games(rng: random.Random, more: random.Random) -> list[dict[str, Any]]:
+    games = [_similar_game(rng) for _ in range(rng.randint(0, 4))]
+    # Every measured IGDB match had ten.
+    return games + [_similar_game(more) for _ in range(10 - len(games))]
+
+
+def title_parts(title: str) -> tuple[str, str, str, str]:
+    """The prefix, noun, subtitle and sequel tag `make_title` built `title` from."""
+    main, _, subtitle = title.partition(": ")
+    rest = subtitle if subtitle else main
+    head, _, last = rest.rpartition(" ")
+    sequel = last if head and last in SEQUEL_TAGS else ""
+    if sequel:
+        rest = head
+    if subtitle:
+        subtitle = rest
+    else:
+        main = rest
+    prefix = next(p for p in TITLE_PREFIXES if main.startswith(f"{p} "))
+    return prefix, main.removeprefix(f"{prefix} "), subtitle, sequel
+
+
+def _to_hiragana(katakana: str) -> str:
+    # Katakana U+30A1 to U+30F6 each sit 0x60 above the hiragana for the same sound.
+    return "".join(
+        chr(ord(c) - 0x60) if 0x30A1 <= ord(c) <= 0x30F6 else c for c in katakana
+    )
+
+
+def regional_titles(more: random.Random, f: dict[str, Any]) -> list[str]:
+    """The names a game is released under around the world, most common first."""
+    # Europe keeps the title's words and translates the subtitle; Japan and
+    # Korea transliterate the whole title.
+    prefix, noun, subtitle, sequel = title_parts(f["title"])
+    seq = f" {sequel}" if sequel else ""
+    main = f"{prefix} {noun}{seq}"
+    translated = dict(
+        zip(SUBTITLE_LANGUAGES, SUBTITLE_TRANSLATIONS.get(subtitle, ()), strict=False)
+    )
+    ja = TITLE_WORDS_JA_KO[prefix][0] + TITLE_WORDS_JA_KO[noun][0] + sequel
+    ko = f"{TITLE_WORDS_JA_KO[prefix][1]} {TITLE_WORDS_JA_KO[noun][1]}{seq}"
+    if subtitle:
+        ja += f" 〜{translated['ja']}〜"
+        ko += f": {translated['ko']}"
+    europe = [
+        (
+            f"{main} : {translated[lang]}"
+            if lang == "fr"
+            else f"{main}: {translated[lang]}"
+        )
+        for lang in ("de", "fr", "es", "it", "pt")
+        if subtitle
+    ]
+    more.shuffle(europe)
+    first, *partners = f["companies"]
+    initials = "".join(
+        word[0] for word in f"{prefix} {noun}".split() if word[0].isupper()
+    )
+    names = [f"{initials} {sequel}" if len(sequel) > 3 else f"{initials}{sequel}"]
+    if subtitle:
+        names.append(main)
+    names += europe
+    names += [f"{first} {f['title']}", f"{first}'s {f['title']}"]
+    names += [f"{first}•{partner} {f['title']}" for partner in partners]
+    names += [ko, ja]
+    # A franchise's publisher brands every regional release too.
+    if f["franchises"]:
+        brands = [first, *(f"{first}-{partner}" for partner in partners)]
+        names += [f"{brand} {name}" for brand in brands for name in europe]
+    # Children's releases in Japan are often spelled in hiragana.
+    if more.random() < 0.3:
+        names.append(_to_hiragana(ja))
+    return names
+
+
+def _alternative_names(more: random.Random, f: dict[str, Any], shape: str) -> list[str]:
+    names = regional_titles(more, f)
+    if shape.startswith("ss."):
+        # ScreenScraper lists the Japanese name early and spaces its colons.
+        japanese = [name for name in names if has_script(name, KANA)]
+        names = japanese[:1] + [name.replace(": ", " : ") for name in names]
+        names += [name.replace(": ", " - ") for name in names if ": " in name]
+    # Every provider knows a popular game by many names, so they share its quantile.
+    popularity = extra_rng(f, "popularity").random()
+    return list(dict.fromkeys(names))[: sample_length(more, shape, popularity)]
+
+
 def build_igdb_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
+    more = extra_rng(f, "igdb")
     return {
         "total_rating": str(f["rating"]),
+        "total_rating_count": more.randint(1, 1000),
         "aggregated_rating": str(round(f["rating"] - rng.uniform(0, 8), 2)),
         "first_release_date": f["release_ts"],
         "youtube_video_id": rand_hex(rng, 6),
         "genres": f["genres"],
+        "keywords": more.sample(KEYWORDS, sample_length(more, "igdb.keywords")),
+        "themes": more.sample(IGDB_THEMES, more.randint(0, 3)),
+        "player_perspectives": more.sample(
+            IGDB_PLAYER_PERSPECTIVES, more.randint(1, 2)
+        ),
         "franchises": f["franchises"],
-        "alternative_names": [f["title"].split(":")[0]],
+        "alternative_names": _alternative_names(more, f, "igdb.alternative_names"),
         "collections": [f["franchises"][0]] if f["franchises"] else [],
         "companies": f["companies"],
+        "publishers": f["companies"][-1:],
+        "developers": f["companies"][:1],
         "game_modes": f["game_modes"],
         "age_ratings": [
             {
@@ -527,7 +778,7 @@ def build_igdb_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]
             }
             for r in f["age_ratings"]
         ],
-        "platforms": [],
+        "platforms": more.sample(IGDB_PLATFORMS, sample_length(more, "igdb.platforms")),
         "multiplayer_modes": [],
         "player_count": f["player_count"],
         "expansions": [],
@@ -536,16 +787,7 @@ def build_igdb_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]
         "remakes": [],
         "expanded_games": [],
         "ports": [],
-        "similar_games": [
-            {
-                "id": rng.randint(1, 300000),
-                "name": make_title(rng),
-                "slug": slugify(make_title(rng)),
-                "type": "similar",
-                "cover_url": _cover_url(rng),
-            }
-            for _ in range(rng.randint(0, 4))
-        ],
+        "similar_games": _similar_games(rng, more),
     }
 
 
@@ -565,21 +807,31 @@ def build_moby_metadata(
 
 
 def build_ss_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
+    more = extra_rng(f, "ss")
+    game_id, system_id = rng.randint(1, 999999), rng.randint(1, 999999)
+    media_url = (
+        "https://neoclone.screenscraper.fr/api2/mediaJeu.php?softname=romm"
+        f"&systemeid={system_id}&jeuid={game_id}&media="
+    )
     return {
+        **{f"{kind}_url": f"{media_url}{kind}(wor)" for kind in SS_MEDIA_KINDS},
+        **dict.fromkeys(f"{kind}_path" for kind in SS_PATH_KINDS),
+        "physical_disc": 1,
+        "physical_extra_discs": [],
         "ss_score": str(round(f["rating"] / 10, 1)),
         "first_release_date": f["release_ts"],
-        "alternative_names": [f["title"].split(":")[0]],
+        "alternative_names": _alternative_names(more, f, "ss.alternative_names"),
         "age_ratings": [
             {"rating": r.split(":")[1], "category": r.split(":")[0]}
             for r in f["age_ratings"]
         ],
         "companies": f["companies"],
+        "publishers": f["companies"][-1:],
+        "developers": f["companies"][:1],
         "franchises": f["franchises"],
         "game_modes": f["game_modes"],
         "genres": f["genres"],
         "player_count": f["player_count"],
-        "box2d_url": f"https://www.screenscraper.fr/image.php?gameid={rng.randint(1, 999999)}",
-        "screenshot_url": f"https://www.screenscraper.fr/image.php?gameid={rng.randint(1, 999999)}",
     }
 
 
@@ -860,6 +1112,45 @@ def _image_pool(args: argparse.Namespace) -> Iterator[ProcessPoolExecutor | None
     pool.shutdown()
 
 
+CHILD_AGE_LIMIT: Final = 10
+PERSONAS: Final = {
+    "parent": "admin, sees every ROM",
+    "child": f"age limit {CHILD_AGE_LIMIT}, unrated ROMs hidden",
+}
+
+
+def _persona_rows(ids: Ids, pw_hash: str, now: datetime) -> list[dict[str, Any]]:
+    """A parent admin and a child limited by age, to check visibility by hand."""
+    rows = []
+    for persona, role, age_limit, hide_unrated in (
+        ("parent", Role.ADMIN, None, None),
+        ("child", Role.USER, CHILD_AGE_LIMIT, True),
+    ):
+        uid = ids.take("users")
+        username = f"{persona}_{uid}"
+        rows.append(
+            {
+                "id": uid,
+                "username": username,
+                "hashed_password": pw_hash,
+                "email": f"{username}@example.com",
+                "enabled": True,
+                "role": role,
+                "avatar_path": "",
+                "last_login": now,
+                "last_active": now,
+                "ra_username": "",
+                "ra_progression": {},
+                "ui_settings": {"theme": "dark", "uiVersion": "v2"},
+                "age_limit": age_limit,
+                "hide_unrated_roms": hide_unrated,
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+    return rows
+
+
 def main() -> int:
     args = _parse_args()
     pin_utc = _pin_utc(is_postgresql(sync_engine))
@@ -918,7 +1209,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
     if not args.dry_run:
         with sync_engine.connect() as conn:
             if args.wipe:
-                _wipe(conn)
+                _wipe(conn, postgresql)
                 conn.commit()
             for name, model in id_tables.items():
                 current = conn.execute(select(func.max(model.__table__.c.id))).scalar()
@@ -993,10 +1284,15 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                     "theme": rng.choice(["dark", "light"]),
                     "uiVersion": rng.choice(["v1", "v2"]),
                 },
+                "age_limit": None,
+                "hide_unrated_roms": None,
                 "created_at": created,
                 "updated_at": created,
             }
         )
+    # Outside user_ids and the rng, so a persona changes no other seeded row.
+    persona_rows = _persona_rows(ids, pw_hash, now) if args.users else []
+    user_rows.extend(persona_rows)
 
     # ------------------------------ devices --------------------------------
     device_rows = []
@@ -1121,18 +1417,22 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                 f = make_facts(rng, platform)
             ext = rng.choice(platform["extensions"])
 
+            # Named the way No-Intro and Redump name dumps.
             tags = f" ({f['region']})"
+            if f["region"] == "Europe" and len(f["languages"]) > 1:
+                tags += f" ({','.join(lang.title() for lang in f['languages'])})"
             if f["revision"]:
                 tags += f" ({f['revision']})"
-            fs_name = f"{f['title']}{tags}.{ext}"[:445]
+            dump_title = f["title"].replace(": ", " - ")
+            fs_name = f"{dump_title}{tags}.{ext}"[:445]
             # `roms` is uniquely indexed on (platform_id, fs_name) and the title
             # pools are small enough to collide, so disambiguate repeats.
             used_names = fs_names_by_platform.setdefault(platform["id"], set())
             if fs_name in used_names:
                 dedupe = 2
-                while f"{f['title']}{tags} (v{dedupe}).{ext}"[:445] in used_names:
+                while f"{dump_title}{tags} (v{dedupe}).{ext}"[:445] in used_names:
                     dedupe += 1
-                fs_name = f"{f['title']}{tags} (v{dedupe}).{ext}"[:445]
+                fs_name = f"{dump_title}{tags} (v{dedupe}).{ext}"[:445]
             used_names.add(fs_name)
             parts = compute_file_name_parts(fs_name)
             multi_disc = rng.random() < 0.08
@@ -1255,6 +1555,8 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                     "updated_at": created,
                 }
             )
+            # A Core insert skips the mapper events that fill these on the model.
+            rom_rows[-1].update(compute_derived_columns(rom_rows[-1]))
 
             # Rom files: one per disc, plus the occasional manual.
             n_files = rng.randint(2, 4) if multi_disc else 1
@@ -1521,7 +1823,9 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
 
         if not args.dry_run:
             with sync_engine.begin() as conn:
-                bulk_insert(conn, Rom, rom_rows)
+                # Each rom row carries several KB of metadata JSON, and a
+                # 1000-row statement can drop the connection.
+                bulk_insert(conn, Rom, rom_rows, chunk=100)
                 bulk_insert(conn, RomFile, file_rows)
                 bulk_insert(conn, TrackMeta, track_rows)
                 bulk_insert(conn, RomUser, ru_rows)
@@ -1675,6 +1979,11 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
 
     list(drawing)
 
+    # The handlers group siblings on each ROM write, which the bulk insert skips.
+    if not args.dry_run:
+        db_rom_handler.rebuild_sibling_groups()
+        _analyze(postgresql)
+
     # Rows written straight to the database don't rotate the gallery and feed
     # caches in Redis, so rotate them here.
     if not args.dry_run:
@@ -1701,6 +2010,8 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
             f"\nLogin with username '{user_rows[0]['username']}' "
             "and the password passed via --password (default: 'password')."
         )
+        for row in persona_rows:
+            print(f"  {row['username']}: {PERSONAS[row['username'].split('_')[0]]}")
     return 0
 
 
@@ -1724,37 +2035,88 @@ def _advance_sequences(conn: Connection, models: Iterable[type[BaseModel]]) -> N
         )
 
 
-def _wipe(conn: Connection) -> None:
-    """Delete all rows from the tables this script populates (FK-safe order)."""
+# The tables this script populates. roms_metadata and sibling_roms are views.
+SEEDED_TABLES = (
+    "play_sessions",
+    "device_save_sync",
+    "sync_sessions",
+    "client_tokens",
+    "collections_roms",
+    "smart_collections",
+    "collections",
+    "rom_notes",
+    "rom_user",
+    "screenshots",
+    "snapshots",
+    "states",
+    "saves",
+    "track_meta",
+    "rom_files",
+    "roms",
+    "firmware",
+    "devices",
+    "users",
+    "platforms",
+)
+
+
+def _seed_tables(conn: Connection) -> list[str]:
+    """The seeded tables plus every table whose foreign keys lead to one of them."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(conn)
+    referrers: dict[str, set[str]] = {}
+    for table in inspector.get_table_names():
+        for fk in inspector.get_foreign_keys(table):
+            referrers.setdefault(fk["referred_table"], set()).add(table)
+
+    tables = set(SEEDED_TABLES)
+    pending = list(tables)
+    while pending:
+        for table in referrers.get(pending.pop(), set()) - tables:
+            tables.add(table)
+            pending.append(table)
+    return sorted(tables)
+
+
+def _wipe(conn: Connection, postgresql: bool) -> None:
+    """Empty the seeded tables with TRUNCATE, far faster than DELETE on a big library."""
     from sqlalchemy import text
 
-    # roms_metadata and sibling_roms are views, so they are intentionally
-    # absent: deleting their underlying roms clears them.
-    tables = [
-        "play_sessions",
-        "device_save_sync",
-        "sync_sessions",
-        "client_tokens",
-        "collections_roms",
-        "smart_collections",
-        "collections",
-        "rom_notes",
-        "rom_user",
-        "screenshots",
-        "states",
-        "saves",
-        "track_meta",
-        "rom_files",
-        "roms",
-        "firmware",
-        "devices",
-        "users",
-        "platforms",
-    ]
+    # TRUNCATE skips ON DELETE CASCADE, so the tables a cascade would have
+    # emptied are truncated too.
+    tables = _seed_tables(conn)
     print("Wiping existing rows from %d tables..." % len(tables))
-    for t in tables:
-        # nosec B608 - table names are from the hardcoded list above, not user input
-        conn.execute(text(f"DELETE FROM {t}"))  # nosec B608
+    # nosec B608 - table names come from the database's own catalog, not user input
+    if postgresql:
+        conn.execute(text(f"TRUNCATE {', '.join(tables)}"))  # nosec B608
+        return
+    conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+    try:
+        for t in tables:
+            conn.execute(text(f"TRUNCATE TABLE {t}"))  # nosec B608
+    finally:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+
+
+def _analyze(postgresql: bool) -> None:
+    """Refresh the planner statistics, which bulk inserts leave stale."""
+    from sqlalchemy import text
+
+    started = time.time()
+    with sync_engine.connect() as conn:
+        tables = _seed_tables(conn)
+        print(f"Analyzing {len(tables)} tables...", flush=True)
+        # nosec B608 - table names come from the database's own catalog, not user input
+        if postgresql:
+            conn.execute(text(f"ANALYZE {', '.join(tables)}"))  # nosec B608
+        else:
+            # MariaDB and MySQL answer with a status row per table.
+            conn.execute(
+                text(f"ANALYZE TABLE {', '.join(tables)}")
+            ).fetchall()  # nosec B608
+        conn.commit()
+    print(f"  analyzed in {time.time() - started:.1f}s")
 
 
 if __name__ == "__main__":

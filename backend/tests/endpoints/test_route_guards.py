@@ -36,7 +36,10 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.heartbeat.heartbeat",
         "endpoints.heartbeat.metadata_heartbeat",
         "endpoints.user.create_user_from_invite",
+        # Steam's return hop reads nothing; it only sends the browser on to a guarded route.
+        "endpoints.user.steam_login_return",
         # RetroArch's WebDAV verbs authenticate through _authorize in their module.
+        "endpoints.sync.retroarch.retroarch_sync_copy",
         "endpoints.sync.retroarch.retroarch_sync_delete",
         "endpoints.sync.retroarch.retroarch_sync_get",
         "endpoints.sync.retroarch.retroarch_sync_lock",

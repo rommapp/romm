@@ -77,7 +77,7 @@ export const useStreamingStore = defineStore("streaming", () => {
     return container.label || container.emulator || null;
   }
 
-  /** The backend's display name for an emulator id, else the id as it stands. */
+  /** The backend's display name for an emulator id, or else the id as it stands. */
   function emulatorLabel(emulator: string | null | undefined): string {
     return emulatorLabelFrom(config.value.emulator_labels, emulator);
   }
