@@ -27,6 +27,8 @@ from adapters.services.rom_converto import (
     cue_tracks,
     download_targets,
     file_format,
+    m3u_discs,
+    playlist_sources,
     resolve_operation,
 )
 from models.limits import TITLE_ID_MAX_LENGTH
@@ -1145,6 +1147,235 @@ class TestConvert:
         ):
             await service.convert(self._op(), cue, tmp_path / "stage" / "game.chd")
 
+    @pytest.mark.parametrize(
+        "playlist",
+        [
+            pytest.param("../other/Game (Disc 1).chd\n", id="disc-outside"),
+            pytest.param("Game (Disc 1).cue\n", id="listed-cue-track-outside"),
+            pytest.param(
+                "\ufeff\ufeff/romm/library/psx/private/Game.chd\n",
+                id="absolute-disc-behind-repeated-boms",
+            ),
+            pytest.param(
+                "\ufeff\ufeff../other/Game (Disc 1).chd\n",
+                id="parent-disc-behind-repeated-boms",
+            ),
+        ],
+    )
+    async def test_a_playlist_reaching_outside_its_folder_never_runs(
+        self, service: RomConvertoService, tmp_path: Path, playlist: str
+    ):
+        (tmp_path / "Game (Disc 1).cue").write_text(
+            'FILE "/romm/config/config.yml" BINARY\n'
+        )
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(playlist)
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            raise AssertionError("rom-converto must not run")
+
+        with (
+            patch.object(rom_converto, "_run", fake_run),
+            pytest.raises(RomConvertoUnsafeSourceError),
+        ):
+            await service.convert(_pbp_op(), m3u, tmp_path / "stage" / "Game.pbp")
+
+    async def test_a_playlist_inside_its_folder_runs_on_the_playlist(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        (tmp_path / "Game (Disc 2).cue").write_text('FILE "Game (Disc 2).bin" BINARY\n')
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("Game (Disc 1).chd\nGame (Disc 2).cue\n")
+        out = tmp_path / "stage" / "Game.pbp"
+        out.parent.mkdir()
+        recorded: list[list[str]] = []
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            recorded.append(argv)
+            out.write_bytes(b"converted")
+            return 0, "", ""
+
+        with patch.object(rom_converto, "_run", fake_run):
+            await service.convert(_pbp_op(), m3u, out)
+
+        assert recorded == [["psx", "to-pbp", str(m3u), str(out)]]
+
+
+def _pbp_op() -> Operation:
+    resolved = resolve_operation("psx", "pbp", "Game.m3u")
+    assert resolved is not None
+    return resolved[0]
+
+
+class TestM3uDiscs:
+    def test_reads_every_disc_in_order(self, tmp_path: Path):
+        (tmp_path / "Game (Disc 2).cue").write_text('FILE "Game (Disc 2).bin" BINARY\n')
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(
+            "\ufeff# Game\r\n\r\n  Game (Disc 1).chd  \r\nGame (Disc 2).cue\r\n"
+            ".hidden/Game (Disc 3).chd\r\n".encode()
+        )
+
+        assert m3u_discs(m3u) == [
+            tmp_path / "Game (Disc 1).chd",
+            tmp_path / "Game (Disc 2).cue",
+            tmp_path / ".hidden" / "Game (Disc 3).chd",
+        ]
+
+    def test_refuses_a_disc_with_a_nul_byte(self, tmp_path: Path):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(b"Game (Disc 1).chd\nGame\x00(Disc 2).chd\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="NUL byte"):
+            m3u_discs(m3u)
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            pytest.param("../Game (Disc 1).chd", id="parent"),
+            pytest.param(
+                "discs/../../Game (Disc 1).chd", id="climbs-out-of-a-subfolder"
+            ),
+            pytest.param("..", id="dotdot"),
+            pytest.param("/romm/library/psx/Game (Disc 1).chd", id="absolute"),
+        ],
+    )
+    def test_refuses_a_disc_outside_the_playlist_folder(
+        self, tmp_path: Path, entry: str
+    ):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(f"Game (Disc 1).chd\n{entry}\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="outside its folder"):
+            m3u_discs(m3u)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("\ufeff\ufeff\ufeffGame (Disc 1).chd\n", id="repeated-boms"),
+            pytest.param("Game (Disc 1).chd\x1c\n", id="non-rust-whitespace-kept"),
+            pytest.param("Game (Disc 1).chd\u2028\n", id="rust-whitespace-trimmed"),
+        ],
+    )
+    def test_reads_an_entry_the_way_the_cli_does(self, tmp_path: Path, text: str):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(text)
+
+        # The CLI drops every leading BOM, splits on "\n" alone, and trims Rust's whitespace.
+        expected = text.lstrip("\ufeff").rstrip("\n").rstrip("\u2028")
+        assert m3u_discs(m3u) == [tmp_path / expected]
+
+    def test_a_lone_carriage_return_stays_inside_the_entry_it_splits(
+        self, tmp_path: Path
+    ):
+        # The CLI opens this whole name, not a disc followed by a comment.
+        name = "Game (Disc 1).chd\r#Game (Disc 2).chd"
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(f"{name}\n".encode())
+
+        assert m3u_discs(m3u) == [tmp_path / name]
+
+    def test_refuses_more_discs_than_one_eboot_holds_before_reading_any_cue(
+        self, tmp_path: Path
+    ):
+        # Game.cue doesn't exist: reading it would raise FileNotFoundError instead.
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("Game.cue\n" * (rom_converto.PBP_MAX_DISCS + 1))
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="more discs"):
+            playlist_sources(m3u)
+
+    def test_takes_as_many_discs_as_one_eboot_holds(self, tmp_path: Path):
+        names = [
+            f"Game (Disc {n}).chd" for n in range(1, rom_converto.PBP_MAX_DISCS + 1)
+        ]
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("\n".join(names))
+
+        assert m3u_discs(m3u) == [tmp_path / name for name in names]
+
+
+class TestPlaylistSources:
+    @pytest.mark.parametrize(
+        ("playlist", "cue"),
+        [
+            pytest.param(
+                b"#" * rom_converto.SHEET_MAX_BYTES + b"\nGame.chd\n",
+                None,
+                id="playlist",
+            ),
+            pytest.param(
+                b"Game.cue\n",
+                b"REM" + b" " * rom_converto.SHEET_MAX_BYTES + b"\n",
+                id="listed-cue",
+            ),
+        ],
+    )
+    def test_refuses_a_sheet_larger_than_any_real_one(
+        self, tmp_path: Path, playlist: bytes, cue: bytes | None
+    ):
+        if cue is not None:
+            (tmp_path / "Game.cue").write_bytes(cue)
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(playlist)
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="larger than"):
+            playlist_sources(m3u)
+
+    def test_checks_a_cue_whose_name_holds_a_lone_carriage_return(self, tmp_path: Path):
+        name = "Game (Disc 1).chd\r#Game (Disc 2).cue"
+        (tmp_path / name).write_text('FILE "../secret.bin" BINARY\n')
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(f"{name}\n".encode())
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="references a track"):
+            playlist_sources(m3u)
+
+    def test_refuses_a_listed_cue_whose_track_is_outside_its_folder(
+        self, tmp_path: Path
+    ):
+        (tmp_path / "Game (Disc 1).cue").write_text('FILE "../secret.bin" BINARY\n')
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("Game (Disc 1).cue\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="references a track"):
+            playlist_sources(m3u)
+
+    def test_lists_each_disc_and_each_listed_cue_followed_by_its_tracks(
+        self, tmp_path: Path
+    ):
+        (tmp_path / "Game (Disc 1).cue").write_text(
+            'FILE "Game (Disc 1) (Track 1).bin" BINARY\n'
+            'FILE "Game (Disc 1) (Track 2).bin" BINARY\n'
+        )
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("Game (Disc 1).cue\nGame (Disc 2).chd\n")
+
+        assert playlist_sources(m3u) == [
+            tmp_path / "Game (Disc 1).cue",
+            tmp_path / "Game (Disc 1) (Track 1).bin",
+            tmp_path / "Game (Disc 1) (Track 2).bin",
+            tmp_path / "Game (Disc 2).chd",
+        ]
+
+    def test_refuses_a_playlist_reaching_outside_its_folder(self, tmp_path: Path):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("../Game (Disc 1).chd\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="outside its folder"):
+            playlist_sources(m3u)
+
+    def test_a_missing_listed_cue_is_an_os_error(self, tmp_path: Path):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text("Game (Disc 1).cue\n")
+
+        with pytest.raises(FileNotFoundError):
+            playlist_sources(m3u)
+
 
 class TestCueTracks:
     @pytest.mark.parametrize(
@@ -1153,6 +1384,7 @@ class TestCueTracks:
             pytest.param('FILE "game (Track 1).bin" BINARY', id="quoted"),
             pytest.param("FILE track.bin BINARY", id="bare"),
             pytest.param('  file "track.bin" BINARY', id="lowercase-indented"),
+            pytest.param('\ufeff\ufeffFILE "track.bin" BINARY', id="behind-boms"),
         ],
     )
     def test_reads_a_track_beside_the_cue(self, tmp_path: Path, line: str):
@@ -1163,6 +1395,33 @@ class TestCueTracks:
 
         assert track.parent == tmp_path
         assert track.name in ("game (Track 1).bin", "track.bin")
+
+    def test_refuses_a_track_with_a_nul_byte(self, tmp_path: Path):
+        cue = tmp_path / "game.cue"
+        cue.write_bytes(b'FILE "track\x00.bin" BINARY\n')
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="NUL byte"):
+            cue_tracks(cue)
+
+    def test_refuses_a_cue_larger_than_any_real_sheet(self, tmp_path: Path):
+        # Past the CLI's 16 MiB line cut, RomM and the CLI would read different tracks.
+        cue = tmp_path / "game.cue"
+        cue.write_bytes(
+            b"FILE track.bin BINARY"
+            + b" " * rom_converto.SHEET_MAX_BYTES
+            + b'"decoy.bin" BINARY\n'
+        )
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="larger than"):
+            cue_tracks(cue)
+
+    def test_a_bare_name_splits_only_on_what_the_cli_counts_as_whitespace(
+        self, tmp_path: Path
+    ):
+        cue = tmp_path / "game.cue"
+        cue.write_text("FILE tiny.bin\x1cactual.bin BINARY\n")
+
+        assert cue_tracks(cue) == [tmp_path / "tiny.bin\x1cactual.bin"]
 
     @pytest.mark.parametrize(
         "line",
@@ -1265,6 +1524,7 @@ class TestResolveOperation:
             ("psp", "chd", "Game.ISO", ("chd", "compress"), ".iso", "Game.chd"),
             ("psx", "pbp", "Game.chd", ("psx", "to-pbp"), ".chd", "Game.pbp"),
             ("psx", "pbp", "Game.cue", ("psx", "to-pbp"), ".cue", "Game.pbp"),
+            ("psx", "pbp", "Game.M3U", ("psx", "to-pbp"), ".m3u", "Game.pbp"),
         ],
     )
     def test_resolves_operation_and_output_name(
@@ -1349,6 +1609,7 @@ class TestDownloadTargets:
             ("xbox", "game.iso", ["xiso"]),
             ("psx", "game.chd", ["pbp"]),
             ("psx", "game.cue", ["chd", "pbp"]),
+            ("psx", "game.m3u", ["pbp"]),
             ("psx", "game.pbp", []),
             ("psp", "game.txt", []),
             ("gb", "game.gb", []),

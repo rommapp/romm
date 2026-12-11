@@ -2,6 +2,7 @@ import asyncio
 import fcntl
 import os
 import shutil
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -59,6 +60,18 @@ def _final_path(rom_file: RomFile) -> Path:
     return converted_file_path(1, rom_file, *resolved)
 
 
+def _playlist_file() -> RomFile:
+    return _rom_file(
+        file_name="Game.m3u", file_path="psx/roms/Game", file_size_bytes=40
+    )
+
+
+def _pbp_path(rom_file: RomFile) -> Path:
+    resolved = resolve_operation("psx", "pbp", rom_file.file_name)
+    assert resolved is not None
+    return converted_file_path(1, rom_file, *resolved)
+
+
 def _partial_path(final: Path) -> Path:
     return final.parent / PARTIAL_DIR / final.name
 
@@ -99,6 +112,16 @@ def converto(mocker) -> ConvertoConfig:
 def cache_root(tmp_path, mocker):
     mocker.patch.object(conversion_cache, "ROM_CONVERTO_CACHE_PATH", str(tmp_path))
     return tmp_path
+
+
+@pytest.fixture
+def game(tmp_path_factory, mocker) -> Path:
+    """The folder of `_playlist_file()`, in a library apart from the cache root that cleanup sweeps."""
+    library = tmp_path_factory.mktemp("library")
+    mocker.patch.object(conversion_cache, "LIBRARY_BASE_PATH", str(library))
+    game = library / "psx/roms/Game"
+    game.mkdir(parents=True)
+    return game
 
 
 @pytest.fixture
@@ -169,6 +192,71 @@ class TestGetOrConvert:
 
         assert await get_or_convert(1, f, "3ds", "z3ds") is None
         assert convert_outputs == []
+
+    @pytest.mark.parametrize(
+        ("disc_sizes", "converts"),
+        [
+            pytest.param((60, 50), False, id="discs-over-the-cap"),
+            pytest.param((40, 30), True, id="discs-within-the-cap"),
+        ],
+    )
+    async def test_admission_reserves_room_for_every_disc_a_playlist_lists(
+        self,
+        game: Path,
+        cache_root,
+        converto,
+        convert_outputs,
+        mocker,
+        disc_sizes: tuple[int, ...],
+        converts: bool,
+    ):
+        converto.cache_max_size_gb = 1
+        mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
+        names = [f"Game (Disc {n}).chd" for n in range(1, len(disc_sizes) + 1)]
+        for name, size in zip(names, disc_sizes, strict=True):
+            (game / name).write_bytes(b"x" * size)
+        (game / "Game.m3u").write_text("\n".join(names))
+
+        converted = await get_or_convert(1, _playlist_file(), "psx", "pbp")
+
+        assert (converted is not None) is converts
+        assert len(convert_outputs) == int(converts)
+
+    async def test_admission_counts_the_tracks_a_listed_cue_references(
+        self, game: Path, cache_root, converto, convert_outputs, mocker
+    ):
+        converto.cache_max_size_gb = 1
+        mocker.patch.object(conversion_cache, "BYTES_PER_GB", 100)
+        (game / "Game (Disc 1).cue").write_text('FILE "Game (Disc 1).bin" BINARY\n')
+        (game / "Game (Disc 1).bin").write_bytes(b"x" * 110)
+        (game / "Game.m3u").write_text("Game (Disc 1).cue\n")
+
+        assert await get_or_convert(1, _playlist_file(), "psx", "pbp") is None
+        assert convert_outputs == []
+
+    async def test_a_failed_playlist_converts_once_its_missing_disc_is_restored(
+        self, game: Path, cache_root, mocker
+    ):
+        disc_2 = game / "Game (Disc 2).chd"
+
+        async def convert(operation, src, out, firmware_dir=None) -> None:
+            if not disc_2.exists():
+                raise RomConvertoOperationError("Game (Disc 2).chd not found")
+            out.write_bytes(b"converted")
+
+        mocker.patch(
+            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+        )
+        (game / "Game (Disc 1).chd").write_bytes(b"x")
+        (game / "Game.m3u").write_text("Game (Disc 1).chd\nGame (Disc 2).chd\n")
+        f = _playlist_file()
+
+        assert await get_or_convert(1, f, "psx", "pbp") is None
+        assert (_pbp_path(f).parent / FAILED_FILE).exists()
+
+        disc_2.write_bytes(b"x")
+
+        assert await get_or_convert(1, f, "psx", "pbp") == _pbp_path(f)
 
     async def test_admission_evicts_an_older_copy_to_make_room(
         self, cache_root, converto, convert_outputs, mocker
@@ -611,6 +699,11 @@ class TestOfferedDownloadFormats:
             == []
         )
 
+    def test_nothing_for_a_lone_playlist(self):
+        files = [_rom_file(file_name="Game.m3u", file_path="psx/roms")]
+
+        assert offered_download_formats("psx", files, self._request()) == []
+
     def test_nothing_for_several_files(self):
         files = [_rom_file(file_name="a.chd"), _rom_file(file_name="b.chd")]
 
@@ -758,6 +851,61 @@ class TestHasRoomFor:
 
         assert conversion_cache.cache_size_bytes() == len(b"cached")
         assert survivor.read_bytes() == b"cached"
+
+
+def _replace_disc(game: Path) -> None:
+    (game / "Game (Disc 2).chd").write_bytes(b"redumped")
+
+
+def _touch_track(game: Path) -> None:
+    os.utime(game / "Game (Disc 1).bin", (1, 1))
+
+
+def _remove_disc(game: Path) -> None:
+    (game / "Game (Disc 2).chd").unlink()
+
+
+class TestConvertedFilePath:
+    @pytest.fixture
+    def playlist(self, game: Path) -> RomFile:
+        (game / "Game (Disc 1).cue").write_text('FILE "Game (Disc 1).bin" BINARY\n')
+        (game / "Game (Disc 1).bin").write_bytes(b"x")
+        (game / "Game (Disc 2).chd").write_bytes(b"x")
+        (game / "Game.m3u").write_text("Game (Disc 1).cue\nGame (Disc 2).chd\n")
+        return _playlist_file()
+
+    def test_a_playlist_keeps_its_key_while_its_discs_stay_put(self, playlist: RomFile):
+        assert _pbp_path(playlist) == _pbp_path(playlist)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(_replace_disc, id="replaced-disc"),
+            pytest.param(_touch_track, id="touched-cue-track"),
+            pytest.param(_remove_disc, id="removed-disc"),
+        ],
+    )
+    def test_a_playlist_key_follows_every_file_it_reads(
+        self, game: Path, playlist: RomFile, change
+    ):
+        before = _pbp_path(playlist)
+
+        change(game)
+
+        assert _pbp_path(playlist) != before
+
+    def test_a_playlist_listing_a_nul_byte_still_gets_a_key(self, game: Path):
+        # `Path.stat()` raises ValueError on a NUL byte, which would turn the download into a 500.
+        (game / "Game.m3u").write_bytes(b"Game\x00.chd\n")
+
+        assert _pbp_path(_playlist_file()).name == "Game.pbp"
+
+    def test_any_other_file_keys_on_itself_alone(self, mocker):
+        stat = mocker.patch.object(Path, "stat")
+
+        _final_path(_rom_file())
+
+        stat.assert_not_called()
 
 
 class TestGetRedirectPath:
@@ -996,6 +1144,88 @@ class TestResolveFormatDownload:
         return cast(
             Rom, SimpleNamespace(id=1, platform_slug="psp", platform_fs_slug="psp")
         )
+
+    @staticmethod
+    def _psx_rom(full_path: str) -> Rom:
+        return cast(
+            Rom,
+            SimpleNamespace(
+                id=1, platform_slug="psx", platform_fs_slug="psx", full_path=full_path
+            ),
+        )
+
+    async def test_a_playlist_that_is_the_whole_rom_is_never_converted_or_served(
+        self, game: Path, cache_root, convert_outputs
+    ):
+        # Beside other ROMs in the platform folder, it can list discs whose ROMs the caller can't see.
+        flat = _rom_file(file_name="Game.m3u", file_path="psx/roms/Game")
+        (game / "Hidden.chd").write_bytes(b"x")
+        (game / "Game.m3u").write_text("Hidden.chd\n")
+        cached = _pbp_path(flat)
+        cached.parent.mkdir(parents=True)
+        cached.write_bytes(b"cached")
+
+        resolution = await resolve_format_download(
+            self._psx_rom("psx/roms/Game/Game.m3u"),
+            flat,
+            ("pbp",),
+            allowed=True,
+            start=True,
+            touch=True,
+        )
+
+        assert resolution == FormatResolution(FormatOutcome.UNAVAILABLE)
+        assert convert_outputs == []
+
+    async def test_a_playlist_inside_its_own_folder_rom_converts(
+        self, game: Path, cache_root, convert_outputs
+    ):
+        (game / "Game (Disc 1).chd").write_bytes(b"x")
+        (game / "Game.m3u").write_text("Game (Disc 1).chd\n")
+        f = _playlist_file()
+
+        resolution = await resolve_format_download(
+            self._psx_rom("psx/roms/Game"),
+            f,
+            ("pbp",),
+            allowed=True,
+            start=True,
+            touch=True,
+        )
+
+        assert resolution == FormatResolution(FormatOutcome.CONVERTED, _pbp_path(f))
+        assert len(convert_outputs) == 1
+
+    async def test_reading_a_playlist_leaves_the_event_loop_free(
+        self, cache_root, mocker
+    ):
+        entered, release = threading.Event(), threading.Event()
+        released_in_time: list[bool] = []
+
+        def stalled_mount(rom_file: RomFile) -> list:
+            entered.set()
+            # Only the test below, running on the loop, can release this read.
+            released_in_time.append(release.wait(timeout=5))
+            return []
+
+        mocker.patch.object(
+            conversion_cache, "_playlist_state", side_effect=stalled_mount
+        )
+        download = asyncio.create_task(
+            resolve_format_download(
+                self._psx_rom("psx/roms/Game"),
+                _playlist_file(),
+                ("pbp",),
+                allowed=False,
+                start=False,
+                touch=False,
+            )
+        )
+        await asyncio.to_thread(entered.wait, 5)
+        release.set()
+
+        await download
+        assert released_in_time == [True]
 
     async def test_a_listed_stored_format_wins_over_a_cached_copy(self, cache_root):
         f = _rom_file()
