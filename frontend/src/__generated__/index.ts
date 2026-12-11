@@ -323,8 +323,12 @@ export type { SteamUserGameProgression } from './models/SteamUserGameProgression
 export type { StreamingConfigSchema } from './models/StreamingConfigSchema';
 export type { StreamingContainerSchema } from './models/StreamingContainerSchema';
 export type { StreamStatePicksSchema } from './models/StreamStatePicksSchema';
+export type { SwapCandidateSchema } from './models/SwapCandidateSchema';
+export type { SwapCandidatesResponse } from './models/SwapCandidatesResponse';
 export type { SwapDiscRequest } from './models/SwapDiscRequest';
 export type { SwapDiscResponse } from './models/SwapDiscResponse';
+export type { SwapGameRequest } from './models/SwapGameRequest';
+export type { SwapGameResponse } from './models/SwapGameResponse';
 export type { SyncCompletePayload } from './models/SyncCompletePayload';
 export type { SyncCompleteResponse } from './models/SyncCompleteResponse';
 export type { SyncMode } from './models/SyncMode';
