@@ -453,6 +453,8 @@
   "show-logo-title-desc": "ロゴを取得済みの場合、ゲームページでゲーム名の代わりにロゴを表示",
   "show-platforms": "プラットフォームを表示",
   "show-platforms-desc": "ホームにプラットフォームを表示",
+  "show-recent-achievements": "最近の実績を表示",
+  "show-recent-achievements-desc": "ホーム画面に最近解除した RetroAchievements の実績を表示します",
   "show-recently-added": "最近追加されたromを表示",
   "show-recently-added-desc": "ホームに最近追加されたromセクションを表示",
   "show-recommendations": "おすすめを表示",

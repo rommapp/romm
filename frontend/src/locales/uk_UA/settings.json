@@ -453,6 +453,8 @@
   "show-logo-title-desc": "Якщо для гри знайдено логотип, показувати його замість текстової назви на сторінці гри",
   "show-platforms": "Показувати платформи",
   "show-platforms-desc": "Показувати розділ платформ на головній",
+  "show-recent-achievements": "Показувати останні досягнення",
+  "show-recent-achievements-desc": "Показувати на головній ваші нещодавно отримані досягнення RetroAchievements",
   "show-recently-added": "Показувати нещодавно додані ігри",
   "show-recently-added-desc": "Показувати розділ нещодавно доданих ігор на головній",
   "show-recommendations": "Показувати рекомендації",

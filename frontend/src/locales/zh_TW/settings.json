@@ -453,6 +453,8 @@
   "show-logo-title-desc": "如已抓取標誌，在遊戲頁面上顯示遊戲標誌而非遊戲名稱",
   "show-platforms": "顯示平台",
   "show-platforms-desc": "在首頁上顯示平台",
+  "show-recent-achievements": "顯示最近獲得的成就",
+  "show-recent-achievements-desc": "在首頁顯示最近解鎖的 RetroAchievements 成就",
   "show-recently-added": "顯示最近新增的 Rom",
   "show-recently-added-desc": "在首頁上顯示最近新增的 Rom",
   "show-recommendations": "顯示推薦",

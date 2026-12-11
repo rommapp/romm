@@ -453,6 +453,8 @@
   "show-logo-title-desc": "如已抓取徽标，在游戏页面上显示游戏徽标而非游戏名称",
   "show-platforms": "显示平台",
   "show-platforms-desc": "在主页上显示平台部分",
+  "show-recent-achievements": "显示最近获得的成就",
+  "show-recent-achievements-desc": "在主页显示最近解锁的 RetroAchievements 成就",
   "show-recently-added": "显示最近添加的 Rom 文件",
   "show-recently-added-desc": "在主页上显示最近添加的 Rom 文件部分",
   "show-recommendations": "显示推荐",

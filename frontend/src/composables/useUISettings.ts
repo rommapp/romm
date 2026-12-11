@@ -21,6 +21,10 @@ export const UI_SETTINGS_KEYS = {
     key: "settings.showRecommendations",
     default: true,
   },
+  showRecentAchievements: {
+    key: "settings.showRecentAchievements",
+    default: false,
+  },
   showPlatforms: { key: "settings.showPlatforms", default: true },
   showCollections: { key: "settings.showCollections", default: true },
   showSmartCollections: {

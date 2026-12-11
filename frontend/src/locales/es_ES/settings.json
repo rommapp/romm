@@ -453,6 +453,8 @@
   "show-logo-title-desc": "Mostrar el logo del juego en lugar de su nombre en las páginas de juegos, si se ha obtenido uno",
   "show-platforms": "Mostrar plataformas",
   "show-platforms-desc": "Mostrar la sección de plataformas en la página principal",
+  "show-recent-achievements": "Mostrar logros recientes",
+  "show-recent-achievements-desc": "Mostrar tus logros de RetroAchievements desbloqueados más recientes en la página de inicio",
   "show-recently-added": "Mostrar ROMs añadidos recientemente",
   "show-recently-added-desc": "Mostrar la sección de ROMs añadidos recientemente en la página principal",
   "show-recommendations": "Mostrar recomendaciones",

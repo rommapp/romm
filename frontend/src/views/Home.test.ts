@@ -120,8 +120,10 @@ vi.mock("@/composables/useWebpSupport", () => ({
   }),
 }));
 
+const showRecentAchievements = ref(false);
 vi.mock("@/composables/useUISettings", () => ({
   useUISettings: () => ({
+    showRecentAchievements,
     showHomeWidgets: ref(true),
     showRecentRoms: ref(true),
     showContinuePlaying: ref(true),
@@ -273,6 +275,7 @@ describe("Home", () => {
     getRecommendedRoms.mockReset();
     getRecommendedRoms.mockResolvedValue({ data: [] });
     getRomsByRaIds.mockReset();
+    showRecentAchievements.value = true;
   });
 
   it("lists the newest unlocks of library games only", async () => {
@@ -359,6 +362,35 @@ describe("Home", () => {
     const wrapper = mountHome();
     await flushPromises();
 
+    expect(wrapper.find('[data-test="achievement"]').exists()).toBe(false);
+  });
+
+  it("skips the row and its lookup while the setting is off", async () => {
+    showRecentAchievements.value = false;
+    stubHomeFetches(true);
+    storeAuth().setCurrentUser(
+      userFixture({
+        ra_progression: {
+          total: 1,
+          results: [
+            {
+              rom_ra_id: 10,
+              max_possible: 1,
+              num_awarded: 1,
+              num_awarded_hardcore: 0,
+              earned_achievements: [
+                { id: "a", ra_id: 1, title: "First", date: "2026-01-01" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const wrapper = mountHome();
+    await flushPromises();
+
+    expect(getRomsByRaIds).not.toHaveBeenCalled();
     expect(wrapper.find('[data-test="achievement"]').exists()).toBe(false);
   });
 

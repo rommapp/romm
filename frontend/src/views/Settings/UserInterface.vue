@@ -54,6 +54,7 @@ const {
   showRecentRoms,
   showContinuePlaying,
   showRecommendations,
+  showRecentAchievements,
   showPlatforms,
   showCollections,
   showSmartCollections,
@@ -264,6 +265,11 @@ function onVirtualCollectionTypeChange(value: unknown) {
             v-model="showRecommendations"
             :title="t('settings.show-recommendations')"
             :description="t('settings.show-recommendations-desc')"
+          />
+          <SettingsToggleRow
+            v-model="showRecentAchievements"
+            :title="t('settings.show-recent-achievements')"
+            :description="t('settings.show-recent-achievements-desc')"
           />
           <SettingsToggleRow
             v-model="showPlatforms"

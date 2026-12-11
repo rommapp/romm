@@ -453,6 +453,8 @@
   "show-logo-title-desc": "Na stránkách her zobrazit místo názvu logo hry, pokud bylo staženo",
   "show-platforms": "Zobrazit platformy",
   "show-platforms-desc": "Zobrazit sekci platforem na hlavní stránce",
+  "show-recent-achievements": "Zobrazit nedávné úspěchy",
+  "show-recent-achievements-desc": "Zobrazit vaše nejnovější odemčené úspěchy z RetroAchievements na domovské stránce",
   "show-recently-added": "Zobrazit nedávno přidané ROM",
   "show-recently-added-desc": "Zobrazit sekci nedávno přidaných ROM na hlavní stránce",
   "show-recommendations": "Zobrazit doporučení",

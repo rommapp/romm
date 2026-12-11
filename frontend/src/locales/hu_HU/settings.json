@@ -453,6 +453,8 @@
   "show-logo-title-desc": "A játékoldalakon a játék neve helyett a logója jelenjen meg, ha letöltésre került",
   "show-platforms": "Platformok megjelenítése",
   "show-platforms-desc": "Platformok szekció megjelenítése a kezdőlapon",
+  "show-recent-achievements": "Legutóbbi trófeák megjelenítése",
+  "show-recent-achievements-desc": "A legutóbb feloldott RetroAchievements trófeák megjelenítése a kezdőlapon",
   "show-recently-added": "Nemrég hozzáadott ROM-ok megjelenítése",
   "show-recently-added-desc": "A nemrég hozzáadott ROM-ok szekció megjelenítése a kezdőlapon",
   "show-recommendations": "Ajánlások megjelenítése",

@@ -453,6 +453,8 @@
   "show-logo-title-desc": "Visa spelets logotyp i stället för dess namn på spelsidor när en logotyp har hämtats.",
   "show-platforms": "Visa plattformar",
   "show-platforms-desc": "Visa avsnittet Plattformar på startsidan",
+  "show-recent-achievements": "Visa senaste prestationerna",
+  "show-recent-achievements-desc": "Visa dina senast upplåsta RetroAchievements-prestationer på startsidan",
   "show-recently-added": "Visa nyligen tillagda ROM-filer",
   "show-recently-added-desc": "Visa avsnittet Nyligen tillagda ROM-filer på startsidan",
   "show-recommendations": "Visa rekommendationer",

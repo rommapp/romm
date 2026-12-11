@@ -57,6 +57,7 @@ const {
   showRecentRoms,
   showContinuePlaying,
   showRecommendations,
+  showRecentAchievements,
   showPlatforms,
   showCollections,
   showSmartCollections,
@@ -108,6 +109,10 @@ const recentAchievements = ref<RecentAchievementItem[]>([]);
 let achievementsRun = 0;
 async function loadRecentAchievements() {
   const run = ++achievementsRun;
+  if (!showRecentAchievements.value) {
+    recentAchievements.value = [];
+    return;
+  }
   const unlocks = (authStore.user?.ra_progression?.results ?? [])
     .flatMap((game) => {
       const gameId = game.rom_ra_id;
@@ -159,11 +164,13 @@ async function loadRecentAchievements() {
   recentAchievements.value = items;
 }
 
-watch(() => authStore.user?.ra_progression, loadRecentAchievements, {
-  immediate: true,
-});
+watch(
+  [showRecentAchievements, () => authStore.user?.ra_progression],
+  loadRecentAchievements,
+  { immediate: true },
+);
 useSocketEvent<{ ok: boolean }>("ra:synced", ({ ok }) => {
-  if (ok) void authStore.fetchCurrentUser();
+  if (ok && showRecentAchievements.value) void authStore.fetchCurrentUser();
 });
 
 /** A row's count, or `undefined` while its list is in flight so the chip does
@@ -467,7 +474,7 @@ function collectionCovers(c: {
         </CardRow>
 
         <CardRow
-          v-if="recentAchievements.length"
+          v-if="showRecentAchievements && recentAchievements.length"
           :title="t('home.recent-achievements')"
           :count="recentAchievements.length"
         >
