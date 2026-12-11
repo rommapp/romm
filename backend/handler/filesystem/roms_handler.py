@@ -130,6 +130,11 @@ class FSRom(TypedDict):
     identity: NotRequired[RomIdentity]
 
 
+def fs_rom_full_path(fs_rom: FSRom) -> str:
+    """The ROM's path in the library, in the same form as `Rom.full_path`."""
+    return f"{fs_rom['fs_path']}/{fs_rom['fs_name']}"
+
+
 def build_empty_fs_rom(fs_name: str, fs_path: str, *, flat: bool) -> FSRom:
     """An `FSRom` carrying only its location: no files listed, no hashes read."""
     return FSRom(
@@ -1437,7 +1442,7 @@ class FSRomsHandler(FSHandler):
         return [
             rom
             for rom in fs_roms
-            if rom["flat"] or f"{rom['fs_path']}/{rom['fs_name']}" not in grouping
+            if rom["flat"] or fs_rom_full_path(rom) not in grouping
         ]
 
     async def count_roms(self, platform: Platform) -> int:
