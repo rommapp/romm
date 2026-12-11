@@ -245,7 +245,7 @@ def is_archive(file_name: str) -> bool:
 
 
 def conversion_source(rom_file: RomFile) -> tuple[str, int] | None:
-    """The name and size of the file itself, or of an archive's only recorded image; None for an archive with none or several."""
+    """The name and size of the image a conversion reads: the file itself, or an archive's single recorded image."""
     if not is_archive(rom_file.file_name):
         return rom_file.file_name, rom_file.file_size_bytes
     source: tuple[str, int] | None = None
@@ -690,7 +690,7 @@ class RomConvertoService:
     def can_inspect(
         self, path: Path, members: list[RomArchiveMember] | None = None
     ) -> bool:
-        """Whether `info` recognizes this file's extension, or an archive's recorded member's; unrecorded archives are read."""
+        """Whether `info` recognizes this file, or for an archive one of its recorded members."""
         if self._info_extensions is None:
             return True
         if is_archive(path.name):
@@ -720,13 +720,18 @@ class RomConvertoService:
             infos.update(await self._read_run(list(chunk), firmware_dir))
         # An archive's image is unpacked into the temp dir before it is read, so each
         # gets its own run and timeout, and concurrent scans share a few slots.
-        for archive in archives:
-            async with self._archive_read_slots():
-                infos.update(await self._read_run([archive], firmware_dir))
+        slots = self._archive_read_slots()
+
+        async def read_archive(archive: Path) -> dict[Path, RomConvertoInfo | None]:
+            async with slots:
+                return await self._read_run([archive], firmware_dir, archive=True)
+
+        for result in await asyncio.gather(*map(read_archive, archives)):
+            infos.update(result)
         return infos
 
     async def _read_run(
-        self, listed: list[Path], firmware_dir: Path | None
+        self, listed: list[Path], firmware_dir: Path | None, *, archive: bool = False
     ) -> dict[Path, RomConvertoInfo | None]:
         log.debug(
             f"Executing {hl('rom-converto', color=LIGHTMAGENTA)} info on {len(listed)} file(s)"
@@ -743,12 +748,11 @@ class RomConvertoService:
                 ROM_CONVERTO_TIMEOUT,
                 firmware_dir=firmware_dir,
             )
-        except RomConvertoTimeoutError as exc:
-            log.warning(f"rom-converto info failed: {exc}")
-            # Stamped so an archive too slow to unpack doesn't stall every scan.
-            return {path: None for path in listed if is_archive(path.name)}
         except (RomConvertoError, OSError) as exc:
             log.warning(f"rom-converto info failed: {exc}")
+            # Stamped so an archive too slow to unpack doesn't stall every scan.
+            if archive and isinstance(exc, RomConvertoTimeoutError):
+                return dict.fromkeys(listed)
             return {}
         finally:
             if paths_file is not None:
@@ -775,7 +779,7 @@ class RomConvertoService:
             else:
                 # Only an explicit miss is a read; a malformed record is retried,
                 # but not an archive's, so an unchanged one isn't unpacked every scan.
-                if record.get("ok") is False or is_archive(str(record.get("path"))):
+                if record.get("ok") is False or archive:
                     infos[Path(str(record.get("path")))] = None
                 log.debug(
                     f"rom-converto did not recognize {record.get('path')}: "

@@ -836,7 +836,7 @@ def list_archive_members(file_path: Path) -> list[str]:
             if not entries:
                 raise ArchiveReadError(f"Could not list members of {file_path}")
             return [member for member, _ in entries]
-    except (zipfile.BadZipFile, tarfile.TarError, OSError, EOFError, zlib.error) as exc:
+    except (zipfile.BadZipFile, *_DECOMPRESS_ERRORS) as exc:
         raise ArchiveReadError(f"Error listing {file_path}: {exc}") from exc
     raise ArchiveReadError(f"Unsupported archive: {file_path}")
 
@@ -898,10 +898,7 @@ def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
         return data
     except (
         zipfile.BadZipFile,
-        tarfile.TarError,
-        OSError,
-        EOFError,
-        zlib.error,
+        *_DECOMPRESS_ERRORS,
         KeyError,
         RuntimeError,
         NotImplementedError,

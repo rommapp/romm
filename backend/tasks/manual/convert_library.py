@@ -62,6 +62,11 @@ class ConvertLibraryStats:
     bytes_saved: int = 0
 
 
+def _folded_base_name(name: str) -> str:
+    """The case-folded last part of `name`, splitting on either slash."""
+    return name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+
+
 def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
     """The tracks of `cue` another cue beside it may open, read leniently so a doubt keeps them."""
     others: set[str] = set()
@@ -70,10 +75,7 @@ def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
             continue
         with contextlib.suppress(OSError):
             text = other.read_bytes().decode("utf-8-sig", errors="replace")
-            others.update(
-                os.path.basename(name.replace("\\", "/")).casefold()
-                for name in cue_file_names(text)
-            )
+            others.update(_folded_base_name(name) for name in cue_file_names(text))
     return {track for track in tracks if track.name.casefold() in others}
 
 
@@ -142,11 +144,7 @@ def _archive_unsafe_reason(
         recorded = [member["name"] for member in rom_file.archive_members or []]
         if Counter(members) != Counter(recorded):
             return "holds files the scan did not record"
-        others = [
-            member.replace("\\", "/").rsplit("/", 1)[-1].casefold()
-            for member in members
-            if member != image
-        ]
+        others = [_folded_base_name(member) for member in members if member != image]
         kept: set[str] = set()
         if image.lower().endswith(CUE_EXT):
             if image_size > _MAX_CUE_BYTES:
