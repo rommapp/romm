@@ -75,7 +75,7 @@ async def _authenticated_identity(sid: str) -> tuple[User, set[str]] | None:
     token_id = session.get(CLIENT_TOKEN_ID_SESSION_KEY)
     if token_id is not None:
         identity = resolve_client_token_id(int(token_id))
-        # A regenerated token keeps its id but no longer holds the secret sent.
+        # Regenerating a token keeps its id, so the secret this socket sent is compared too.
         if identity is None or identity.token.hashed_token != session.get(
             CLIENT_TOKEN_HASH_SESSION_KEY
         ):
