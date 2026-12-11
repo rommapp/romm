@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from .platform import PlatformSchema
 
@@ -130,3 +130,7 @@ class SetupPlatformsResponse(TypedDict):
     success: bool
     created_count: int
     message: str
+
+
+class HeartbeatLiveResponse(TypedDict):
+    status: Literal["ok"]
