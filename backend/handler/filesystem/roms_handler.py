@@ -73,12 +73,12 @@ from utils.filesystem import (
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
+from utils.release_types import TRANSLATION_TAG
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
-    TRANSLATION_TAG,
     FSHandler,
     normalize_language,
     normalize_region,

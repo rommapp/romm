@@ -57,6 +57,7 @@ from models.rom import (
 )
 from utils.conversion_cache import offered_download_formats
 from utils.facets import facet_names
+from utils.release_types import ReleaseType
 from utils.rom_patcher import is_patch_file_name
 
 from .base import BaseModel, UTCDatetime
@@ -176,6 +177,7 @@ ManualMetadata = TypedDict(
         "first_release_date": int | None,
         "youtube_video_id": str | None,
         "alternative_names": list[str] | None,
+        "release_types": list[ReleaseType] | None,
     },
     total=False,
 )
@@ -529,6 +531,8 @@ class RomSchema(BaseModel):
     """The languages read from the file name tags."""
     tags: list[str]
     """The other tags read from the file name."""
+    release_types: list[ReleaseType]
+    """The kinds of release the rom is, such as `homebrew` or `hack`, implied by its tags or set by an editor."""
 
     crc_hash: str | None
     md5_hash: str | None

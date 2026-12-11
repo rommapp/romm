@@ -54,6 +54,10 @@ const pendingFormatDownloads = new Set<string>();
 const FLASHPOINT_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isSteamAppId(id: number | null | undefined): id is number {
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+}
+
 export function useGameActions(
   getRom: () => SimpleRom | null | undefined,
   options: GameActionsOptions = {},
@@ -321,6 +325,8 @@ export function useGameActions(
     );
   });
 
+  const canOpenInSteam = computed(() => isSteamAppId(getRom()?.steam_id));
+
   // Launching a game the user deliberately shelved asks first. `retired` /
   // `never_playing` encode an opt-in "don't play" intent; the prompt is
   // gated by a per-user preference (on by default).
@@ -332,27 +338,29 @@ export function useGameActions(
     );
   });
 
+  async function confirmLaunch(): Promise<boolean> {
+    const rom = getRom();
+    if (!rom || !needsLaunchConfirm.value) return true;
+    const status = rom.rom_user?.status;
+    return confirm({
+      title: t("rom.confirm-launch-protected-title"),
+      body: t("rom.confirm-launch-protected-body", {
+        name: rom.name ?? rom.fs_name_no_ext ?? "",
+        status: t(
+          status === "retired"
+            ? "rom.status-retired"
+            : "rom.status-never-playing",
+        ),
+      }),
+      confirmText: t("play.play"),
+      tone: "warning",
+    });
+  }
+
   async function play(player: PlayTarget = "auto") {
     const rom = getRom();
     if (!rom) return;
-
-    const status = rom.rom_user?.status;
-    if (needsLaunchConfirm.value) {
-      const ok = await confirm({
-        title: t("rom.confirm-launch-protected-title"),
-        body: t("rom.confirm-launch-protected-body", {
-          name: rom.name ?? rom.fs_name_no_ext ?? "",
-          status: t(
-            status === "retired"
-              ? "rom.status-retired"
-              : "rom.status-never-playing",
-          ),
-        }),
-        confirmText: t("play.play"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
+    if (!(await confirmLaunch())) return;
 
     const target = playPath(player);
     if (!target) return;
@@ -427,16 +435,19 @@ export function useGameActions(
     if (path) void router.push(path);
   }
 
-  function download() {
-    const rom = getRom();
-    if (!rom) return;
-    const href = getDownloadPath({ rom });
+  function clickLink(href: string, downloadName?: string) {
     const a = document.createElement("a");
     a.href = href;
-    a.download = rom.fs_name;
+    if (downloadName) a.download = downloadName;
     document.body.appendChild(a);
     a.click();
     a.remove();
+  }
+
+  function download() {
+    const rom = getRom();
+    if (!rom) return;
+    clickLink(getDownloadPath({ rom }), rom.fs_name);
   }
 
   async function downloadAs(format: string) {
@@ -516,16 +527,19 @@ export function useGameActions(
     emitter?.emit("showQRCodeDialog", rom);
   }
 
-  // Launch the game in installed Flashpoint
-  function openInFlashpoint() {
+  async function openInFlashpoint() {
     const rom = getRom();
     if (!rom?.flashpoint_id || !FLASHPOINT_ID_RE.test(rom.flashpoint_id))
       return;
-    const a = document.createElement("a");
-    a.href = `flashpoint://${rom.flashpoint_id}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if (!(await confirmLaunch())) return;
+    clickLink(`flashpoint://${rom.flashpoint_id}`);
+  }
+
+  async function openInSteam() {
+    const rom = getRom();
+    if (!rom || !isSteamAppId(rom.steam_id)) return;
+    if (!(await confirmLaunch())) return;
+    clickLink(`steam://run/${rom.steam_id}`);
   }
 
   // Copies the API download URL (origin + /api/roms/.../content/...) so
@@ -638,6 +652,7 @@ export function useGameActions(
     canShareQR,
     canInstallOnDevice,
     canOpenInFlashpoint,
+    canOpenInSteam,
     canDownload,
     downloadFormats,
     canPlay,
@@ -670,6 +685,7 @@ export function useGameActions(
     shareQR,
     installOnDevice,
     openInFlashpoint,
+    openInSteam,
     copyDownloadLink,
     manageCollections,
     refreshMetadata,
