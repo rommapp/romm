@@ -154,6 +154,14 @@ def read_basic_file(file_path: os.PathLike[str]) -> Iterator[bytes]:
             yield chunk
 
 
+def _format_by_suffix(file_path: Path) -> ArchiveFormat | None:
+    name = file_path.name.lower()
+    return next(
+        (fmt for suffix, fmt in ARCHIVE_FORMAT_BY_SUFFIX if name.endswith(suffix)),
+        None,
+    )
+
+
 def detect_archive_format(
     file_path: Path, mime_type: str | None = None
 ) -> ArchiveFormat | None:
@@ -162,10 +170,8 @@ def detect_archive_format(
     Args:
         mime_type: The file's libmagic MIME type, detected here when not given.
     """
-    name = file_path.name.lower()
-    for suffix, archive_format in ARCHIVE_FORMAT_BY_SUFFIX:
-        if name.endswith(suffix):
-            return archive_format
+    if archive_format := _format_by_suffix(file_path):
+        return archive_format
     if mime_type is None:
         mime_type = detect_mime_type(file_path)
     return ARCHIVE_FORMAT_BY_MIME.get(mime_type)
@@ -813,19 +819,19 @@ def _list_archive_file_members(file_path: Path) -> list[tuple[str, int]]:
 
 def list_archive_members(file_path: Path) -> list[str]:
     """List every non-directory member, raising ArchiveReadError on failure."""
-    name = file_path.name.lower()
+    archive_format = _format_by_suffix(file_path)
     try:
-        if name.endswith(".zip"):
+        if archive_format == "zip":
             with zipfile.ZipFile(file_path) as archive:
                 return [
                     entry.filename for entry in archive.infolist() if not entry.is_dir()
                 ]
-        if name.endswith((".tar", ".tar.gz", ".tgz")):
+        if archive_format == "tar":
             with tarfile.open(file_path, "r:*") as archive:
                 return [
                     entry.name for entry in archive.getmembers() if not entry.isdir()
                 ]
-        if name.endswith((".7z", ".rar")):
+        if archive_format in ("7z", "rar"):
             entries = _list_archive_file_members(file_path)
             if not entries:
                 raise ArchiveReadError(f"Could not list members of {file_path}")
@@ -837,9 +843,9 @@ def list_archive_members(file_path: Path) -> list[str]:
 
 def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
     """Read at most `limit` bytes from one member, raising ArchiveReadError on failure."""
-    name = file_path.name.lower()
+    archive_format = _format_by_suffix(file_path)
     try:
-        if name.endswith(".zip"):
+        if archive_format == "zip":
             with zipfile.ZipFile(file_path) as archive:
                 info = archive.getinfo(member)
                 # zipfile caps only stored and deflated reads; other codecs inflate whole chunks.
@@ -849,7 +855,7 @@ def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
                     )
                 with archive.open(info) as reader:
                     data = reader.read(limit + 1)
-        elif name.endswith((".tar", ".tar.gz", ".tgz")):
+        elif archive_format == "tar":
             with tarfile.open(file_path, "r:*") as tar_archive:
                 entry = tar_archive.getmember(member)
                 if not entry.isfile():
@@ -859,7 +865,7 @@ def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
                     raise ArchiveReadError(f"Could not read {member} from {file_path}")
                 with tar_reader:
                     data = tar_reader.read(limit + 1)
-        elif name.endswith((".7z", ".rar")):
+        elif archive_format in ("7z", "rar"):
             with (
                 subprocess.Popen(
                     _archive_member_command(file_path, member),

@@ -343,29 +343,34 @@ def _cue_file_name(line: str, *, any_case: bool = False) -> str | None:
     start, end = line.find('"'), line.rfind('"')
     if start != -1:
         return line[start + 1 : end] if start < end else ""
-    return parts[1] if len(parts) >= 3 else ""
+    # Lenient players also take a bare name with no file type after it.
+    return parts[1] if len(parts) >= (2 if any_case else 3) else ""
 
 
 def cue_track_names(text: str, cue_name: str) -> list[str]:
     """The safe FILE names owning at least one TRACK, in cue order.
 
     Raises:
-        RomConvertoUnsafeSourceError: A track is not a plain file name in the cue's folder.
+        RomConvertoUnsafeSourceError: A FILE line, in any keyword case, is not a plain file name in the cue's folder.
     """
     tracks: list[str] = []
     pending: str | None = None
     for line in text.split("\n"):
         name = _cue_file_name(line)
+        # The CLI joins the name onto the cue's folder, so `..` or `/` would read any
+        # file; the check reads every keyword case so it never trails the CLI's parse.
+        for candidate in (name, _cue_file_name(line, any_case=True)):
+            if candidate is not None and (
+                candidate in ("", ".", "..") or Path(candidate).name != candidate
+            ):
+                raise RomConvertoUnsafeSourceError(
+                    f"{cue_name} references a track outside its folder"
+                )
         if name is None:
             if pending is not None and _CUE_WORD.findall(line)[:1] == ["TRACK"]:
                 tracks.append(pending)
                 pending = None
             continue
-        # The CLI joins the name onto the cue's folder, so `..` or `/` would read any file.
-        if name in ("", ".", "..") or Path(name).name != name:
-            raise RomConvertoUnsafeSourceError(
-                f"{cue_name} references a track outside its folder"
-            )
         pending = name
     return tracks
 

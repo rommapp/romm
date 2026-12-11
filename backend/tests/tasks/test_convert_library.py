@@ -706,6 +706,7 @@ async def test_a_track_another_cue_shares_is_refused(
             b'file "GAME.BIN" binary\n  track 01 mode2/2352\n', id="lowercase"
         ),
         pytest.param(b'FILE "game.bin" BINARY\n', id="untracked"),
+        pytest.param(b"FILE game.bin\n  TRACK 01 MODE2/2352\n", id="no-file-type"),
     ],
 )
 async def test_a_track_a_leniently_read_cue_shares_is_kept(

@@ -1414,6 +1414,20 @@ class TestCueTracks:
 
         assert cue_file_names(text) == ["lower.bin", "untracked.bin"]
 
+    def test_file_names_take_a_bare_name_without_a_type(self):
+        assert cue_file_names("FILE track.bin\n") == ["track.bin"]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            pytest.param('file "../secret.bin" binary', id="lowercase"),
+            pytest.param("File /etc/passwd BINARY", id="mixed-case-bare"),
+        ],
+    )
+    def test_refuses_an_unsafe_name_in_any_keyword_case(self, line: str):
+        with pytest.raises(RomConvertoUnsafeSourceError):
+            cue_track_names(f"{line}\n  TRACK 01 MODE2/2352\n", "Game.cue")
+
     def test_skips_files_without_tracks(self):
         text = (
             'FILE "unused.bin" BINARY\n'
