@@ -195,8 +195,6 @@ def _shared_file(
     binding: Any, game: SigilGame, target: RestoreTarget, root: Path, path: str
 ) -> bool:
     """Whether sigil counts `path` under the save root as a file every game shares."""
-    if not path:
-        return False
     try:
         located = _locate(binding, game, target, root, listing=[path])
     except binding.SigilError:
@@ -245,8 +243,10 @@ def _restore_per_game(
             _restore(unit, game, target, root, companions)
         except SigilRefusal as refusal:
             # A refusal naming a file every game shares asks for the client's own.
-            if refusal.code is RefusalCode.NO_TARGET and _shared_file(
-                binding, game, target, root, refusal.problem
+            if (
+                refusal.code is RefusalCode.NO_TARGET
+                and refusal.problem
+                and _shared_file(binding, game, target, root, refusal.problem)
             ):
                 raise SharedContainerRequired(refusal.problem) from refusal
             raise

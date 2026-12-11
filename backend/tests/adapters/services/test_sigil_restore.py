@@ -348,8 +348,8 @@ async def test_a_ps1_shared_card_merge_keeps_another_games_save(
     }
 
 
-def xbox_game(binding: ModuleType, title_id: str, save_id: str) -> SigilGame:
-    return rom_game(binding, UPS.XBOX, title_id, save_id)
+def halo_game(binding: ModuleType) -> SigilGame:
+    return rom_game(binding, UPS.XBOX, "MS-004", "4D530004")
 
 
 def xbox_unit(save_id: str, files: dict[str, bytes]) -> bytes:
@@ -366,21 +366,22 @@ def xbox_saves(
     binding: ModuleType, game: SigilGame, image: bytes, tmp_path: Path
 ) -> dict[str, bytes]:
     """The game's files on a drive image, as sigil collects them off it."""
-    root = tmp_path / f"read-{game.result.save_id}"
-    root.mkdir(exist_ok=True)
-    (root / "xbox_hdd.qcow2").write_bytes(image)
-    unit = binding.collect(
-        game.result, "xemu", "Game.iso", root, options={"hdd_path": "xbox_hdd.qcow2"}
-    ).data
-    if unit is None:
-        return {}
+    unit = collected(
+        binding,
+        game,
+        "xemu",
+        "Game.iso",
+        {"xbox_hdd.qcow2": image},
+        tmp_path / f"read-{game.result.save_id}",
+        options={"hdd_path": "xbox_hdd.qcow2"},
+    )
     with zipfile.ZipFile(io.BytesIO(unit)) as archive:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
 @pytest.mark.asyncio
 async def test_an_xbox_save_names_the_drive_image_the_client_must_send(binding):
-    halo = xbox_game(binding, "MS-004", "4D530004")
+    halo = halo_game(binding)
     unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"})
 
     with pytest.raises(SharedContainerRequired) as excinfo:
@@ -399,7 +400,7 @@ async def test_an_xbox_save_names_the_drive_image_the_client_must_send(binding):
 @pytest.mark.asyncio
 async def test_an_xbox_save_for_xemu_needs_the_drive_images_path(binding):
     """xemu has no default drive image, so sigil names the setting a request lacks."""
-    halo = xbox_game(binding, "MS-004", "4D530004")
+    halo = halo_game(binding)
     unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"})
 
     with pytest.raises(SigilRefusal) as excinfo:
@@ -412,7 +413,7 @@ async def test_an_xbox_save_for_xemu_needs_the_drive_images_path(binding):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("core", ["xemu", "x1box"])
 async def test_companions_on_an_xbox_drive_keep_their_own_refusal(binding, core: str):
-    halo = xbox_game(binding, "MS-004", "4D530004")
+    halo = halo_game(binding)
     unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"})
 
     with pytest.raises(SigilRefusal) as excinfo:
@@ -432,8 +433,8 @@ async def test_companions_on_an_xbox_drive_keep_their_own_refusal(binding, core:
 async def test_an_xbox_drive_merge_changes_only_the_games_saves(
     binding, tmp_path: Path
 ):
-    halo = xbox_game(binding, "MS-004", "4D530004")
-    flatout = xbox_game(binding, "EM-009", "454D0009")
+    halo = halo_game(binding)
+    flatout = rom_game(binding, UPS.XBOX, "EM-009", "454D0009")
     theirs = {"1A3F1B2E4ADD/options.sav": bytes(range(256)) * 200}
     sent = await merge_into_container(
         xbox_unit("454D0009", theirs),
@@ -481,7 +482,7 @@ async def test_an_xbox_drive_merge_changes_only_the_games_saves(
 
 @pytest.mark.asyncio
 async def test_a_file_that_is_no_xbox_drive_is_refused_as_damaged(binding):
-    halo = xbox_game(binding, "MS-004", "4D530004")
+    halo = halo_game(binding)
 
     with pytest.raises(SigilRefusal) as excinfo:
         await merge_into_container(
