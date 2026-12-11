@@ -25,12 +25,12 @@ def _clear(user: User, device_id: str) -> None:
 def _captured_emits(namespace: str = "/"):
     """The emits sent on one namespace, without their ``namespace`` argument."""
     captured = AsyncMock()
+    wanted = namespace
 
     async def emit(*args: Any, namespace: str | None = None, **kwargs: Any) -> None:
         if (namespace or "/") == wanted:
             await captured(*args, **kwargs)
 
-    wanted = namespace
     with patch.object(socket_handler.socket_server, "emit", side_effect=emit):
         yield captured
 

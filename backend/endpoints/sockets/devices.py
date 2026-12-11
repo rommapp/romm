@@ -76,7 +76,7 @@ def _bound_token(raw_token: str) -> BoundToken | None:
 async def _keep_tracked(sid: str, bound: BoundToken) -> None:
     """Refresh the socket's tracking while connected, closing it once its token expires."""
     server = socket_handler.socket_server
-    token_id, device_id, expires_at, _, _ = bound
+    token_id, device_id, expires_at = bound.token_id, bound.device_id, bound.expires_at
     while True:
         await server.sleep(PRESENCE_REFRESH_SECONDS)
         if not server.manager.is_connected(sid, DEVICES_NAMESPACE):
@@ -111,7 +111,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     if bound is None:
         raise socketio_exceptions.ConnectionRefusedError("unauthorized")
 
-    token_id, device_id, _, user_id, scopes = bound
+    token_id, device_id = bound.token_id, bound.device_id
     tracking_key = client_token_sockets_key(token_id)
     await socket_handler.track(tracking_key, sid, SOCKET_TRACKING_TTL_SECONDS)
     # A revocation that ran before the socket was tracked found nothing to close.
@@ -131,13 +131,15 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
         sid, device_room(device_id), namespace=DEVICES_NAMESPACE
     )
     # Each room carries events another scope gates on the REST side.
-    if Scope.ME_READ in scopes:
+    if Scope.ME_READ in bound.scopes:
         await socket_handler.socket_server.enter_room(
-            sid, user_room(user_id), namespace=DEVICES_NAMESPACE
+            sid, user_room(bound.user_id), namespace=DEVICES_NAMESPACE
         )
-    if Scope.ROMS_USER_READ in scopes:
+    if Scope.ROMS_USER_READ in bound.scopes:
         await socket_handler.socket_server.enter_room(
-            sid, device_activity_room(user_room(user_id)), namespace=DEVICES_NAMESPACE
+            sid,
+            device_activity_room(user_room(bound.user_id)),
+            namespace=DEVICES_NAMESPACE,
         )
     fire_and_forget(_keep_tracked(sid, bound))
 

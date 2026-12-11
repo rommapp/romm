@@ -102,9 +102,11 @@ async def _playable_rom_id(
         owned: whether the room is the user's own, where an "own items only" grant counts.
     """
     authenticated = await _authenticated_identity(sid)
-    if authenticated is None or Scope.ROMS_READ not in authenticated[1]:
+    if authenticated is None:
         return None
-    user = authenticated[0]
+    user, scopes = authenticated
+    if Scope.ROMS_READ not in scopes:
+        return None
 
     perms = resolve_permissions(user)
     if not all(perms.allows(PermEntity.EMULATION, a, owned=owned) for a in actions):
