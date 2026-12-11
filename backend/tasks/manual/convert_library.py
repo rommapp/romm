@@ -68,7 +68,7 @@ def _folded_base_name(name: str) -> str:
 
 
 def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
-    """The tracks of `cue` another cue beside it may open, read leniently so a doubt keeps them."""
+    """The tracks of `cue` that another cue beside it may open, read leniently so a doubtful track is kept."""
     others: set[str] = set()
     for other in cue.parent.iterdir():
         if other == cue or other.suffix.lower() != CUE_EXT or not other.is_file():
@@ -140,7 +140,7 @@ def _archive_unsafe_reason(
         if not _archive_unchanged(src, rom_file):
             return "changed since the last scan"
         members = list_archive_members(src)
-        # The scan leaves junk such as logs out of the record; the archive holds them still.
+        # The scan leaves junk such as logs out of the record, but the archive still holds it.
         recorded = [member["name"] for member in rom_file.archive_members or []]
         if Counter(members) != Counter(recorded):
             return "holds files the scan did not record"
@@ -149,7 +149,7 @@ def _archive_unsafe_reason(
         if image.lower().endswith(CUE_EXT):
             if image_size > _MAX_CUE_BYTES:
                 return "its cue sheet is too large"
-            # Strict UTF-8 that keeps a BOM, as the CLI reads the sheet.
+            # The CLI reads the sheet as strict UTF-8 and keeps a BOM.
             text = read_archive_member(src, image, _MAX_CUE_BYTES).decode("utf-8")
             kept = {track.casefold() for track in cue_track_names(text, image)}
         # The CLI pulls a cue's tracks out by base name, so each must be unique.
@@ -360,7 +360,7 @@ class ConvertLibraryTask(Task):
             source = conversion_source(rom_file)
             if source is None:
                 log.info(
-                    f"Not converting {hl(rom_file.file_name)}: no recorded single image"
+                    f"Not converting {hl(rom_file.file_name)}: the scan recorded no single image"
                 )
                 stats.unsupported += 1
                 continue

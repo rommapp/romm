@@ -286,7 +286,7 @@ async def test_unsafe_archive_is_unsupported(
             if case == "untracked-file":
                 members["Game.cue"] += b'FILE "Game (Track 3).bin" BINARY\n'
             elif case == "separator-hidden-track":
-                # The CLI reads \x1c as part of the word, so this is no TRACK to it.
+                # The CLI reads \x1c as part of the word, so this line is not a TRACK to it.
                 members[
                     "Game.cue"
                 ] += b'FILE "Game (Track 3).bin" BINARY\n\x1cTRACK 03 AUDIO\n'

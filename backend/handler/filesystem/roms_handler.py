@@ -1215,8 +1215,8 @@ class FSRomsHandler(FSHandler):
             rom_files.append(rom_file)
             _record_title_id_source(rom_dir, rom_file)
 
-        # New and changed rows were never read; reused ones only if rom-converto
-        # hasn't read them yet. Every row sits under the validated rom dir.
+        # rom-converto reads new and changed rows, and reused rows it hasn't read yet.
+        # Every row sits under the validated rom dir.
         converto_sources = [
             (path, rom_file)
             for rom_file in rom_files

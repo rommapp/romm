@@ -59,7 +59,7 @@ _BINARY: Final = "rom-converto"
 
 CUE_EXT: Final = ".cue"
 
-# The archives the CLI opens to read the image inside; a bare `.gz` is no container.
+# The archives the CLI opens to read the image inside; a bare `.gz` is not a container.
 ARCHIVE_SUFFIXES: Final[tuple[str, ...]] = (
     ".tar.gz",
     ".tgz",
@@ -245,7 +245,7 @@ def is_archive(file_name: str) -> bool:
 
 
 def conversion_source(rom_file: RomFile) -> tuple[str, int] | None:
-    """The name and size of the image a conversion reads: the file itself, or an archive's single recorded image."""
+    """The name and size of the image a conversion reads (the file itself, or an archive's single recorded image), or None when an archive records no image or several."""
     if not is_archive(rom_file.file_name):
         return rom_file.file_name, rom_file.file_size_bytes
     source: tuple[str, int] | None = None
@@ -327,7 +327,7 @@ def download_targets(platform_slug: str, file_name: str) -> list[str]:
     )
 
 
-# Runs between the CLI's whitespace (Rust's char::is_whitespace); Python's str.split()
+# Splits on the CLI's whitespace (Rust's char::is_whitespace); Python's str.split()
 # also splits on \x1c-\x1f, so a crafted line would parse differently.
 _CUE_WORD: Final[re.Pattern[str]] = re.compile(
     "[^\t\n\x0b\x0c\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
@@ -335,7 +335,7 @@ _CUE_WORD: Final[re.Pattern[str]] = re.compile(
 
 
 def _cue_file_name(line: str, *, any_case: bool = False) -> str | None:
-    """The track a cue `FILE` line names, read the way the CLI reads it unless `any_case`, or None for another line."""
+    """The track a cue `FILE` line names, or None for any other line; `any_case` accepts the keyword in any letter case, unlike the CLI."""
     parts = _CUE_WORD.findall(line)
     if not parts or (parts[0].upper() if any_case else parts[0]) != "FILE":
         return None
@@ -690,7 +690,7 @@ class RomConvertoService:
     def can_inspect(
         self, path: Path, members: list[RomArchiveMember] | None = None
     ) -> bool:
-        """Whether `info` recognizes this file, or for an archive one of its recorded members."""
+        """Whether `info` recognizes the extension of this file or of an archive's recorded member; an archive with no recorded members always is."""
         if self._info_extensions is None:
             return True
         if is_archive(path.name):
@@ -703,7 +703,7 @@ class RomConvertoService:
     async def read_infos(
         self, paths: list[Path], firmware_dir: Path | None = None
     ) -> dict[Path, RomConvertoInfo | None]:
-        """Inspect plain files in `info` runs of up to `INFO_RUN_MAX_FILES` and archives alone; never raises.
+        """Run `info` over plain files in batches of up to `INFO_RUN_MAX_FILES` and over each archive alone; never raises.
 
         Returns:
             Every path a run inspected, mapped to None when it wasn't recognized.
@@ -777,8 +777,8 @@ class RomConvertoService:
             if record.get("ok") and isinstance(payload, dict):
                 infos[Path(str(record.get("path")))] = _parse_info(payload)
             else:
-                # Only an explicit miss is a read; a malformed record is retried,
-                # but not an archive's, so an unchanged one isn't unpacked every scan.
+                # Only an explicit miss counts as read. A malformed record is retried unless it is
+                # an archive's, so an unchanged archive isn't unpacked on every scan.
                 if record.get("ok") is False or archive:
                     infos[Path(str(record.get("path")))] = None
                 log.debug(
