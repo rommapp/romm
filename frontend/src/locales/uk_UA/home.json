@@ -30,5 +30,8 @@
   "widget-random-pick": "Випадкова гра",
   "widget-random-pick-empty": "Ігор ще немає",
   "widget-random-pick-error": "Не вдалося вибрати гру",
-  "widget-random-pick-reroll": "Вибрати іншу"
+  "widget-random-pick-reroll": "Вибрати іншу",
+  "widget-recent-achievements": "Останні досягнення",
+  "widget-recent-achievements-next": "Наступне досягнення",
+  "widget-recent-achievements-prev": "Попереднє досягнення"
 }

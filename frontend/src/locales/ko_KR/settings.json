@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "누군가 지금 플레이 중인 게임을 표시하고 활성 세션으로 연결합니다. 아무도 플레이하지 않을 때는 숨겨집니다.",
   "widget-random-pick": "랜덤 선택",
   "widget-random-pick-desc": "라이브러리에서 무작위 ROM을 추천하며, 다시 뽑기 버튼으로 다시 섞을 수 있습니다.",
+  "widget-recent-achievements": "최근 도전 과제",
+  "widget-recent-achievements-desc": "라이브러리 게임에서 최근 달성한 RetroAchievements 도전 과제를 표시하고, 화살표로 넘겨볼 수 있습니다.",
   "widget-reorder-drag": "드래그하여 순서 변경"
 }

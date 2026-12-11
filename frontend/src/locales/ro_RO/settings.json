@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Afișează un joc pe care cineva îl joacă acum, cu link către Sesiuni active. Ascuns cât timp nu joacă nimeni.",
   "widget-random-pick": "Alegere aleatorie",
   "widget-random-pick-desc": "Sugerează o ROM aleatorie din biblioteca ta, cu un buton pentru a alege din nou.",
+  "widget-recent-achievements": "Realizări recente",
+  "widget-recent-achievements-desc": "Afișează cele mai noi realizări RetroAchievements deblocate în jocurile din bibliotecă, cu săgeți pentru parcurgere.",
   "widget-reorder-drag": "Trage pentru a reordona"
 }

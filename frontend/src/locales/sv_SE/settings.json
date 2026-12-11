@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Visa ett spel som någon spelar just nu, med en länk till Aktiva sessioner. Dold när ingen spelar.",
   "widget-random-pick": "Slumpmässigt val",
   "widget-random-pick-desc": "Föreslå en slumpmässig ROM-fil från biblioteket med en knapp för att välja igen.",
+  "widget-recent-achievements": "Senaste prestationerna",
+  "widget-recent-achievements-desc": "Visa dina senast upplåsta RetroAchievements-prestationer i spel i biblioteket, med pilar för att bläddra mellan dem.",
   "widget-reorder-drag": "Dra för att ändra ordning"
 }

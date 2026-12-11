@@ -199,3 +199,47 @@ def test_an_invalid_window_is_refused(
     # Assert
     assert code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert any("rom_ids" in error["loc"] for error in body["detail"])
+
+
+def test_a_window_by_ra_id_keeps_the_order_given(
+    client: TestClient, headers: dict[str, str], platform: Platform
+):
+    # Arrange
+    first = make_rom(platform, "lima", ra_id=11)
+    second = make_rom(platform, "mike", ra_id=22)
+    make_rom(platform, "november", ra_id=33)
+
+    # Act
+    code, page = _get(client, headers, ra_ids=[22, 999, 11])
+
+    # Assert
+    assert code == status.HTTP_200_OK
+    assert _ids(page) == [second.id, first.id]
+
+
+def test_a_hidden_rom_is_left_out_of_a_window_by_ra_id(
+    client: TestClient, viewer_user: User, platform: Platform
+):
+    # Arrange
+    shown = make_rom(platform, "shown", ra_id=11)
+    hidden = make_rom(platform, "hidden", ra_id=22)
+    hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
+
+    # Act
+    _, page = _get(client, user_headers(viewer_user), ra_ids=[22, 11])
+
+    # Assert
+    assert _ids(page) == [shown.id]
+
+
+def test_rom_ids_and_ra_ids_are_refused_together(
+    client: TestClient, headers: dict[str, str], platform: Platform
+):
+    # Arrange
+    rom = make_rom(platform, "oscar", ra_id=11)
+
+    # Act
+    code, _ = _get(client, headers, rom_ids=[rom.id], ra_ids=[11])
+
+    # Assert
+    assert code == status.HTTP_400_BAD_REQUEST

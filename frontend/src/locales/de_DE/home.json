@@ -30,5 +30,8 @@
   "widget-random-pick": "Zufallsauswahl",
   "widget-random-pick-empty": "Noch keine Spiele geladen",
   "widget-random-pick-error": "Spiel konnte nicht ausgewählt werden",
-  "widget-random-pick-reroll": "Neu würfeln"
+  "widget-random-pick-reroll": "Neu würfeln",
+  "widget-recent-achievements": "Neueste Erfolge",
+  "widget-recent-achievements-next": "Nächster Erfolg",
+  "widget-recent-achievements-prev": "Vorheriger Erfolg"
 }

@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "誰かが今プレイしているゲームを表示し、アクティブなセッションへリンクします。誰もプレイしていないときは非表示になります。",
   "widget-random-pick": "ランダムピック",
   "widget-random-pick-desc": "ライブラリからランダムな ROM を提案します。引き直しボタンで再抽選できます。",
+  "widget-recent-achievements": "最近の実績",
+  "widget-recent-achievements-desc": "ライブラリのゲームで最近解除した RetroAchievements の実績を表示します。矢印で切り替えられます。",
   "widget-reorder-drag": "ドラッグして並べ替え"
 }

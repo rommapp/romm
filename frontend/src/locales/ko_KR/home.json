@@ -30,5 +30,8 @@
   "widget-random-pick": "랜덤 선택",
   "widget-random-pick-empty": "아직 불러온 게임이 없습니다",
   "widget-random-pick-error": "게임을 뽑지 못했습니다",
-  "widget-random-pick-reroll": "다시 뽑기"
+  "widget-random-pick-reroll": "다시 뽑기",
+  "widget-recent-achievements": "최근 도전 과제",
+  "widget-recent-achievements-next": "다음 도전 과제",
+  "widget-recent-achievements-prev": "이전 도전 과제"
 }

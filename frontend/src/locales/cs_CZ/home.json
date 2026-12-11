@@ -30,5 +30,8 @@
   "widget-random-pick": "Náhodný výběr",
   "widget-random-pick-empty": "Zatím nebyly načteny žádné hry",
   "widget-random-pick-error": "Nepodařilo se vybrat hru",
-  "widget-random-pick-reroll": "Vybrat znovu"
+  "widget-random-pick-reroll": "Vybrat znovu",
+  "widget-recent-achievements": "Nedávné úspěchy",
+  "widget-recent-achievements-next": "Další úspěch",
+  "widget-recent-achievements-prev": "Předchozí úspěch"
 }

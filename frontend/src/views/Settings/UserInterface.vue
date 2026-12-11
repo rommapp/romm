@@ -64,6 +64,7 @@ const {
   widgetRandomPick,
   widgetLibraryStats,
   widgetAnniversaries,
+  widgetRecentAchievements,
   widgetPlayingNow,
   libraryStatsMode,
   widgetOrder,
@@ -308,6 +309,12 @@ function onVirtualCollectionTypeChange(value: unknown) {
             v-model="widgetAnniversaries"
             :title="t('settings.widget-anniversaries')"
             :description="t('settings.widget-anniversaries-desc')"
+            :disabled="!showHomeWidgets"
+          />
+          <SettingsToggleRow
+            v-model="widgetRecentAchievements"
+            :title="t('settings.widget-recent-achievements')"
+            :description="t('settings.widget-recent-achievements-desc')"
             :disabled="!showHomeWidgets"
           />
           <SettingsToggleRow

@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Show a game someone is playing right now, with a link to Active Sessions. The widget is hidden while nobody is playing.",
   "widget-random-pick": "Random pick",
   "widget-random-pick-desc": "Suggest a random ROM from your library, with a reroll button to shuffle again.",
+  "widget-recent-achievements": "Recent achievements",
+  "widget-recent-achievements-desc": "Show your newest RetroAchievements unlocks in library games, with arrows to page through them.",
   "widget-reorder-drag": "Drag to reorder"
 }

@@ -30,5 +30,8 @@
   "widget-random-pick": "Selección aleatoria",
   "widget-random-pick-empty": "Aún no se han cargado juegos",
   "widget-random-pick-error": "No se pudo elegir un juego",
-  "widget-random-pick-reroll": "Volver a sortear"
+  "widget-random-pick-reroll": "Volver a sortear",
+  "widget-recent-achievements": "Logros recientes",
+  "widget-recent-achievements-next": "Logro siguiente",
+  "widget-recent-achievements-prev": "Logro anterior"
 }

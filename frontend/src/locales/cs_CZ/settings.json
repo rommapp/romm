@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Zobrazí hru, kterou někdo právě hraje, s odkazem na Aktivní relace. Skryto, když nikdo nehraje.",
   "widget-random-pick": "Náhodný výběr",
   "widget-random-pick-desc": "Navrhne náhodnou ROM z vaší knihovny s tlačítkem pro nový výběr.",
+  "widget-recent-achievements": "Nedávné úspěchy",
+  "widget-recent-achievements-desc": "Zobrazí vaše nejnovější odemčené úspěchy z RetroAchievements ve hrách z knihovny, se šipkami pro procházení.",
   "widget-reorder-drag": "Přetažením změníte pořadí"
 }

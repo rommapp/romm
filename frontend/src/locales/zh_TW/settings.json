@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "顯示某人正在遊玩的遊戲，並連結到活躍工作階段。無人遊玩時隱藏。",
   "widget-random-pick": "隨機推薦",
   "widget-random-pick-desc": "從你的庫中隨機推薦一個 ROM，並提供重新抽取按鈕。",
+  "widget-recent-achievements": "最近獲得的成就",
+  "widget-recent-achievements-desc": "顯示你在收藏庫遊戲中最近解鎖的 RetroAchievements 成就，可用箭頭翻閱。",
   "widget-reorder-drag": "拖曳以重新排序"
 }

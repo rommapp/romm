@@ -30,5 +30,8 @@
   "widget-random-pick": "随机推荐",
   "widget-random-pick-empty": "尚未加载游戏",
   "widget-random-pick-error": "无法抽取游戏",
-  "widget-random-pick-reroll": "重新抽取"
+  "widget-random-pick-reroll": "重新抽取",
+  "widget-recent-achievements": "最近获得的成就",
+  "widget-recent-achievements-next": "下一个成就",
+  "widget-recent-achievements-prev": "上一个成就"
 }

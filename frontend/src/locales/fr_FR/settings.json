@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Affiche un jeu auquel quelqu'un joue en ce moment, avec un lien vers Sessions actives. Masqué quand personne ne joue.",
   "widget-random-pick": "Choix aléatoire",
   "widget-random-pick-desc": "Suggère une ROM aléatoire de votre bibliothèque, avec un bouton pour relancer.",
+  "widget-recent-achievements": "Succès récents",
+  "widget-recent-achievements-desc": "Affiche vos derniers succès RetroAchievements débloqués dans les jeux de la bibliothèque, avec des flèches pour les parcourir.",
   "widget-reorder-drag": "Glissez pour réorganiser"
 }

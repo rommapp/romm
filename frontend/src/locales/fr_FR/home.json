@@ -30,5 +30,8 @@
   "widget-random-pick": "Choix aléatoire",
   "widget-random-pick-empty": "Aucun jeu chargé pour l'instant",
   "widget-random-pick-error": "Impossible de choisir un jeu",
-  "widget-random-pick-reroll": "Relancer"
+  "widget-random-pick-reroll": "Relancer",
+  "widget-recent-achievements": "Succès récents",
+  "widget-recent-achievements-next": "Succès suivant",
+  "widget-recent-achievements-prev": "Succès précédent"
 }

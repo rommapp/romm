@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Megjelenít egy játékot, amellyel valaki éppen játszik, és az Aktív munkamenetek oldalra mutat. Rejtve marad, amíg senki sem játszik.",
   "widget-random-pick": "Véletlen választás",
   "widget-random-pick-desc": "Véletlenszerű ROM-ot ajánl a könyvtáradból, újradobás gombbal.",
+  "widget-recent-achievements": "Legutóbbi trófeák",
+  "widget-recent-achievements-desc": "Megjeleníti a könyvtár játékaiban legutóbb feloldott RetroAchievements trófeákat, nyilakkal lapozva.",
   "widget-reorder-drag": "Húzd az átrendezéshez"
 }

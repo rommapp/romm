@@ -632,7 +632,16 @@ def parse_released_days(values: list[str] | None) -> list[tuple[int, int]]:
 ROM_FILTER_QUERY = as_query_dependency(RomFilterParams)
 
 
-@protected_route(router.get, "", [Scope.ROMS_READ])
+@protected_route(
+    router.get,
+    "",
+    [Scope.ROMS_READ],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The request sends both `rom_ids` and `ra_ids`."
+        },
+    },
+)
 def get_roms(
     request: Request,
     filters: Annotated[RomFilterParams, Depends(ROM_FILTER_QUERY)],
@@ -751,8 +760,19 @@ def get_roms(
             ),
         ),
     ] = None,
+    ra_ids: Annotated[
+        RomIdScope,
+        Query(
+            description=(
+                "Load the roms matched to these RetroAchievements game IDs,"
+                " in this order, instead of a page. It works like `rom_ids`,"
+                " with the same cap, and can't be combined with it. A game"
+                " matched by several roms returns each of them."
+            ),
+        ),
+    ] = None,
 ) -> CustomLimitOffsetPage[SimpleRomSchema]:
-    """Retrieve a page of roms, or the roms named by `rom_ids`."""
+    """Retrieve a page of roms, or the roms named by `rom_ids` or `ra_ids`."""
     perms = get_permissions(request)
 
     def _transform(session: Session, items: Sequence[Rom]) -> list[SimpleRomSchema]:
@@ -813,6 +833,22 @@ def get_roms(
         ).all()
         rows_by_id = {rom.id: rom for rom in page_rows}
         return _transform(session, [rows_by_id[i] for i in page_ids if i in rows_by_id])
+
+    if ra_ids is not None:
+        if rom_ids is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Send rom_ids or ra_ids, not both.",
+            )
+        rom_ids_by_ra_id: dict[int, list[int]] = {}
+        for rom_id, ra_id in db_rom_handler.get_roms_by_ra_ids(ra_ids):
+            if ra_id is not None:
+                rom_ids_by_ra_id.setdefault(ra_id, []).append(rom_id)
+        rom_ids = [
+            rom_id
+            for ra_id in ra_ids
+            for rom_id in sorted(rom_ids_by_ra_id.get(ra_id, []))
+        ]
 
     if rom_ids is not None:
         # The caller already holds the ordered list, so nothing spans the set.

@@ -30,5 +30,8 @@
   "widget-random-pick": "ランダムピック",
   "widget-random-pick-empty": "まだゲームが読み込まれていません",
   "widget-random-pick-error": "ゲームを選べませんでした",
-  "widget-random-pick-reroll": "引き直す"
+  "widget-random-pick-reroll": "引き直す",
+  "widget-recent-achievements": "最近の実績",
+  "widget-recent-achievements-next": "次の実績",
+  "widget-recent-achievements-prev": "前の実績"
 }

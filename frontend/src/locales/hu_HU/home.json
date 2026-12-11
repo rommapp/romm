@@ -30,5 +30,8 @@
   "widget-random-pick": "Véletlen választás",
   "widget-random-pick-empty": "Még nincsenek betöltve játékok",
   "widget-random-pick-error": "Nem sikerült játékot választani",
-  "widget-random-pick-reroll": "Újradobás"
+  "widget-random-pick-reroll": "Újradobás",
+  "widget-recent-achievements": "Legutóbbi trófeák",
+  "widget-recent-achievements-next": "Következő trófea",
+  "widget-recent-achievements-prev": "Előző trófea"
 }

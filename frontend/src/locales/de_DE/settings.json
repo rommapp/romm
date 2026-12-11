@@ -568,5 +568,7 @@
   "widget-playing-now-desc": "Zeigt ein Spiel, das gerade jemand spielt, mit Link zu Aktive Sitzungen. Ausgeblendet, solange niemand spielt.",
   "widget-random-pick": "Zufallsauswahl",
   "widget-random-pick-desc": "Schlägt eine zufällige ROM aus deiner Bibliothek vor, mit einer Schaltfläche zum neuen Würfeln.",
+  "widget-recent-achievements": "Neueste Erfolge",
+  "widget-recent-achievements-desc": "Zeigt deine neuesten freigeschalteten RetroAchievements-Erfolge in Spielen der Bibliothek, mit Pfeilen zum Durchblättern.",
   "widget-reorder-drag": "Zum Umsortieren ziehen"
 }

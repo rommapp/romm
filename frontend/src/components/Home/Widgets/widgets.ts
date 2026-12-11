@@ -9,9 +9,14 @@ import AnniversaryWidget from "./AnniversaryWidget.vue";
 import LibraryStatsWidget from "./LibraryStatsWidget.vue";
 import PlayingNowWidget from "./PlayingNowWidget.vue";
 import RandomPickWidget from "./RandomPickWidget.vue";
+import RecentAchievementsWidget from "./RecentAchievementsWidget.vue";
 
 export type WidgetId =
-  "randomPick" | "anniversaries" | "playingNow" | "libraryStats";
+  | "randomPick"
+  | "anniversaries"
+  | "recentAchievements"
+  | "playingNow"
+  | "libraryStats";
 
 export interface WidgetDef {
   id: WidgetId;
@@ -21,6 +26,7 @@ export interface WidgetDef {
   enabledKey:
     | "widgetRandomPick"
     | "widgetAnniversaries"
+    | "widgetRecentAchievements"
     | "widgetPlayingNow"
     | "widgetLibraryStats";
   /** i18n key for the user-facing label (settings reorder list). */
@@ -43,6 +49,13 @@ export const WIDGETS: readonly WidgetDef[] = [
     enabledKey: "widgetAnniversaries",
     labelKey: "settings.widget-anniversaries",
     icon: "mdi-calendar-star",
+  },
+  {
+    id: "recentAchievements",
+    component: RecentAchievementsWidget,
+    enabledKey: "widgetRecentAchievements",
+    labelKey: "settings.widget-recent-achievements",
+    icon: "mdi-trophy-outline",
   },
   {
     id: "playingNow",

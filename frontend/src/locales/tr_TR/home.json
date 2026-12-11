@@ -30,5 +30,8 @@
   "widget-random-pick": "Rastgele seçim",
   "widget-random-pick-empty": "Henüz oyun yüklenmedi",
   "widget-random-pick-error": "Oyun seçilemedi",
-  "widget-random-pick-reroll": "Yeniden çevir"
+  "widget-random-pick-reroll": "Yeniden çevir",
+  "widget-recent-achievements": "Son kazanılan başarılar",
+  "widget-recent-achievements-next": "Sonraki başarı",
+  "widget-recent-achievements-prev": "Önceki başarı"
 }
