@@ -188,7 +188,7 @@ def report_scan_failure(
         return
 
     reason = _SCAN_FAILURE_REASONS.get(exc_type, "it stopped unexpectedly")
-    # Only the log names the files: clients get the reason, and may not see them.
+    # Only the log names the files, since a client may not be allowed to see them.
     in_flight = job.meta.get(SCAN_IN_FLIGHT_META_KEY) or []
     scanning = f", while scanning {', '.join(in_flight)}" if in_flight else ""
     log.warning(f"{emoji.EMOJI_STOP_SIGN} Scan {job.id} is over: {reason}{scanning}")
