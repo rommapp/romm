@@ -648,7 +648,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
 async def test_a_volume_the_core_keeps_no_file_for_is_refused_by_name(
     binding, tmp_path: Path
 ):
-    """The unit member with nowhere to go is no shared file the client could send."""
+    """A save the core keeps no file for is refused, not asked of the client."""
     rayman = saturn_game(binding)
     unit = collected(
         binding,

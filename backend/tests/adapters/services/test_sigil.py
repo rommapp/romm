@@ -583,9 +583,7 @@ class TestStoredGame:
     ):
         files = [make_disc("Halo (USA).iso", "MS-004", features=0)]
 
-        game = SigilService.stored_game(
-            make_rom(UPS.XBOX, "MS-004", "4D530004"), files
-        )
+        game = SigilService.stored_game(make_rom(UPS.XBOX, "MS-004", "4D530004"), files)
 
         assert game is not None
         assert game.result["platform"] == "xbox"

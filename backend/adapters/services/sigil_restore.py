@@ -438,8 +438,8 @@ async def merge_into_container(
 
     Args:
         container_path: where the container sits under the save root; the caller
-            has checked it stays inside. An option sigil refuses for lacking
-            is taken to name it.
+            has checked it stays inside. When sigil refuses for a missing
+            option, that option is set to this path and the merge retried.
 
     Raises:
         ContainerMismatch: the restore wrote anywhere but `container_path`.
