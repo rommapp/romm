@@ -837,17 +837,19 @@ def build_ss_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
 
 def build_ra_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
     n = rng.randint(0, 12)
+    num_distinct_players = rng.randint(1, 50000)
     achievements = []
     for i in range(n):
         badge = str(rng.randint(10000, 99999))
+        num_awarded = rng.randint(0, num_distinct_players)
         achievements.append(
             {
                 "ra_id": rng.randint(1, 500000),
                 "title": f"{rng.choice(['First', 'Master', 'Hidden', 'Speed', 'No Damage'])} {rng.choice(['Blood', 'Run', 'Clear', 'Strike', 'Trophy'])}",
                 "description": "Complete a hidden in-game objective.",
                 "points": rng.choice([1, 2, 3, 5, 10, 25, 50, 100]),
-                "num_awarded": rng.randint(0, 50000),
-                "num_awarded_hardcore": rng.randint(0, 10000),
+                "num_awarded": num_awarded,
+                "num_awarded_hardcore": rng.randint(0, num_awarded),
                 "badge_id": badge,
                 "badge_url_lock": f"https://media.retroachievements.org/Badge/{badge}_lock.png",
                 "badge_path_lock": "",
@@ -862,6 +864,7 @@ def build_ra_metadata(rng: random.Random, f: dict[str, Any]) -> dict[str, Any]:
         "genres": f["genres"][:1],
         "companies": f["companies"],
         "achievements": achievements,
+        "num_distinct_players": num_distinct_players,
     }
 
 
