@@ -9,7 +9,7 @@ from curl_cffi.requests.exceptions import RequestException, Timeout
 from config import has_proxy_env
 from utils.hltb_search import HLTB_BASE_URL
 
-IMPERSONATE: Final = "chrome"
+_IMPERSONATE: Final = "chrome"
 
 # The transport reaches this origin only, so an endpoint read from GitHub cannot
 # point it at another host. httpcore's SSRF guard does not apply to libcurl.
@@ -26,13 +26,13 @@ _RESPONSE_HEADERS_DROPPED: Final[frozenset[str]] = frozenset(
     {"content-encoding", "content-length", "transfer-encoding"}
 )
 
-CHALLENGE_TITLE: Final[str] = "<title>Client Challenge</title>"
+_CHALLENGE_TITLE: Final[str] = "<title>Client Challenge</title>"
 
 
 def is_challenge_page(response: httpx2.Response) -> bool:
     """Whether HLTB's CDN answered with its bot challenge instead of the resource."""
     content_type = response.headers.get("content-type", "")
-    return content_type.startswith("text/html") and CHALLENGE_TITLE in response.text
+    return content_type.startswith("text/html") and _CHALLENGE_TITLE in response.text
 
 
 def is_hltb_url(url: str | httpx2.URL) -> bool:
@@ -100,7 +100,9 @@ def _to_httpx_error(exc: RequestException, request: httpx2.Request) -> httpx2.HT
 
 class BrowserTLSAsyncTransport(httpx2.AsyncBaseTransport):
     def __init__(self) -> None:
-        self._session = AsyncSession(impersonate=IMPERSONATE, trust_env=has_proxy_env())
+        self._session = AsyncSession(
+            impersonate=_IMPERSONATE, trust_env=has_proxy_env()
+        )
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         _check_origin(request)
@@ -117,7 +119,7 @@ class BrowserTLSAsyncTransport(httpx2.AsyncBaseTransport):
 
 class BrowserTLSTransport(httpx2.BaseTransport):
     def __init__(self) -> None:
-        self._session = Session(impersonate=IMPERSONATE, trust_env=has_proxy_env())
+        self._session = Session(impersonate=_IMPERSONATE, trust_env=has_proxy_env())
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         _check_origin(request)

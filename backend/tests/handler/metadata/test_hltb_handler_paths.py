@@ -3,7 +3,7 @@ client: search results, the picker list, transport failures, and the game page
 when its payload no longer parses."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -229,26 +229,24 @@ class TestSessionMint:
 
 
 class TestChallenge:
-    async def test_a_challenged_search_is_unavailable(
-        self, hltb: tuple[HLTBHandler, HLTBStub]
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda handler: handler.search_games("zelda", "n64"),
+            lambda handler: handler.get_rom_by_id(7169),
+        ],
+        ids=["search", "game_page"],
+    )
+    async def test_a_challenged_request_is_unavailable(
+        self,
+        hltb: tuple[HLTBHandler, HLTBStub],
+        call: Callable[[HLTBHandler], Awaitable[object]],
     ):
         handler, stub = hltb
         stub.replies = [_challenge()]
 
         with pytest.raises(HTTPException) as exc:
-            await handler.search_games("zelda", "n64")
-
-        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-        assert exc.value.detail == HLTB_CHALLENGED_DETAIL
-
-    async def test_a_challenged_game_page_is_unavailable(
-        self, hltb: tuple[HLTBHandler, HLTBStub]
-    ):
-        handler, stub = hltb
-        stub.replies = [_challenge()]
-
-        with pytest.raises(HTTPException) as exc:
-            await handler.get_rom_by_id(7169)
+            await call(handler)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert exc.value.detail == HLTB_CHALLENGED_DETAIL
