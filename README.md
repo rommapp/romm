@@ -23,7 +23,8 @@
 Scan, enrich, browse and play your ROM collection from one beautiful and free self-hosted app. It pulls metadata from 10+ providers, syncs saves across your devices, and supports over 400 platforms. RomM is a must-have for anyone who plays on emulators.
 
 <p align="center">
-  <a href="https://demo.romm.app/" target="_blank" rel="noopener noreferrer"><img src=".github/resources/screenshots/preview.gif" alt="Browsing a library and playing a game in RomM" width="1000" /></a>
+  <a href="https://demo.romm.app/" target="_blank" rel="noopener noreferrer"><img src=".github/resources/screenshots/home-recent-achievements.webp" alt="The RomM home page with a Recent achievements row showing a RetroAchievements unlock" width="1000" /></a>
+  <a href="https://demo.romm.app/" target="_blank" rel="noopener noreferrer"><img src=".github/resources/screenshots/game-achievements.webp" alt="The Achievements tab of Castlevania: Symphony of the Night, listing its RetroAchievements with one earned" width="1000" /></a>
 </p>
 
 ## Features
