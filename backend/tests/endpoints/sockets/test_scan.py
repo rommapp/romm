@@ -102,6 +102,26 @@ def _audience(socket_manager: socketio.AsyncRedisManager) -> ScanAudience:
 
 
 @pytest.fixture
+def scan_job(mocker):
+    """A current scan job whose meta updates land on `job.meta`."""
+    job = make_job(SCAN_PLATFORMS_FUNC)
+    mocker.patch.object(scan_module, "get_current_job", return_value=job)
+    mocker.patch.object(scan_module, "update_job_meta", side_effect=job.meta.update)
+    return job
+
+
+def record_in_flight(mocker, job) -> list[list[str]]:
+    """Patch `_identify_rom` to record the in-flight files it runs with."""
+    seen: list[list[str]] = []
+
+    async def fake_identify(**kwargs):
+        seen.append(list(job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY]))
+
+    mocker.patch.object(scan_module, "_identify_rom", side_effect=fake_identify)
+    return seen
+
+
+@pytest.fixture
 def hold_everything_back(mocker):
     """An interval no test can outrun, so coalescing is what decides."""
     mocker.patch.object(scan_module, "SCAN_STATS_PUBLISH_INTERVAL", 3600)
@@ -1860,7 +1880,9 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
         for call in identify.await_args_list:
             assert call.kwargs["shared_fs_names"] == frozenset({"Game.zip"})
 
-    async def test_lists_the_file_in_the_job_meta_while_scanning_it(self, mocker):
+    async def test_lists_the_file_in_the_job_meta_while_scanning_it(
+        self, mocker, scan_job
+    ):
         mocker.patch.object(
             scan_module, "redis_client", Mock(get=Mock(return_value=None))
         )
@@ -1890,15 +1912,7 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
         db_rom.mark_missing_roms.return_value = []
         db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
         db_firmware.mark_missing_firmware.return_value = []
-        job = make_job(SCAN_PLATFORMS_FUNC)
-        mocker.patch.object(scan_module, "get_current_job", return_value=job)
-        mocker.patch.object(scan_module, "update_job_meta", side_effect=job.meta.update)
-        seen: list[list[str]] = []
-
-        async def fake_identify(**kwargs):
-            seen.append(list(job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY]))
-
-        mocker.patch.object(scan_module, "_identify_rom", side_effect=fake_identify)
+        seen = record_in_flight(mocker, scan_job)
 
         await scan_module._identify_platform(
             platform_slug="test",
@@ -1913,7 +1927,6 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
         )
 
         assert seen == [["test/roms/Broken.chd"]]
-        assert job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY] == []
 
 
 class TestIdentifyPlatformSupersededFolders:
@@ -2485,22 +2498,14 @@ class TestScanSelectedRoms:
         db_rom.bulk_mark_present.assert_not_called()
 
     async def test_lists_the_rom_in_the_job_meta_while_scanning_it(
-        self, mocker, platform, rom
+        self, mocker, platform, rom, scan_job
     ):
         mocker.patch.object(
             scan_module, "redis_client", Mock(get=Mock(return_value=None))
         )
         mocker.patch.object(fs_rom_handler, "file_exists", AsyncMock(return_value=True))
         mocker.patch.object(scan_module, "db_rom_handler")
-        job = make_job(SCAN_PLATFORMS_FUNC)
-        mocker.patch.object(scan_module, "get_current_job", return_value=job)
-        mocker.patch.object(scan_module, "update_job_meta", side_effect=job.meta.update)
-        seen: list[list[str]] = []
-
-        async def fake_identify(**kwargs):
-            seen.append(list(job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY]))
-
-        mocker.patch.object(scan_module, "_identify_rom", side_effect=fake_identify)
+        seen = record_in_flight(mocker, scan_job)
 
         await _scan_selected_roms(
             platform=platform,
@@ -2515,7 +2520,6 @@ class TestScanSelectedRoms:
         )
 
         assert seen == [["roms/test/Game.zip"]]
-        assert job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY] == []
 
     async def test_reads_only_the_selected_roms_gamelist_entries(
         self, mocker, platform, rom
@@ -3500,30 +3504,21 @@ class TestReportScanFailure:
 class TestScanningFile:
     """The job meta lists the files a scan is reading, for a killed worker's report."""
 
-    @pytest.fixture
-    def job(self, mocker):
-        job = make_job(SCAN_PLATFORMS_FUNC)
-        mocker.patch.object(scan_module, "get_current_job", return_value=job)
-        mocker.patch.object(scan_module, "update_job_meta", side_effect=job.meta.update)
-        return job
-
-    def in_flight(self, job) -> list[str]:
-        return list(job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY])
-
-    def test_lists_each_file_until_its_scan_ends(self, job):
+    def test_lists_each_file_until_its_scan_ends(self, scan_job):
+        key = scan_module.SCAN_IN_FLIGHT_META_KEY
         with scan_module._scanning_file("ps2/A.chd"):
             with scan_module._scanning_file("ps2/B.chd"):
-                assert self.in_flight(job) == ["ps2/A.chd", "ps2/B.chd"]
-            assert self.in_flight(job) == ["ps2/A.chd"]
+                assert scan_job.meta[key] == ["ps2/A.chd", "ps2/B.chd"]
+            assert scan_job.meta[key] == ["ps2/A.chd"]
 
-        assert self.in_flight(job) == []
+        assert scan_job.meta[key] == []
 
-    def test_drops_a_file_whose_scan_raised(self, job):
+    def test_drops_a_file_whose_scan_raised(self, scan_job):
         with pytest.raises(RuntimeError):
             with scan_module._scanning_file("ps2/A.chd"):
                 raise RuntimeError("boom")
 
-        assert self.in_flight(job) == []
+        assert scan_job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY] == []
 
     def test_does_nothing_outside_a_job(self, mocker):
         mocker.patch.object(scan_module, "get_current_job", return_value=None)

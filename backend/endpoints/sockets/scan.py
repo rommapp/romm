@@ -163,14 +163,13 @@ def _scanning_file(path: str) -> Iterator[None]:
         return
 
     # The ROM coroutines share this dict on one thread, so no lock is needed.
-    def publish(paths: set[str]) -> None:
-        update_job_meta({SCAN_IN_FLIGHT_META_KEY: sorted(paths)})
-
-    publish(set(job.meta.get(SCAN_IN_FLIGHT_META_KEY) or []) | {path})
+    in_flight = set(job.meta.get(SCAN_IN_FLIGHT_META_KEY) or [])
+    update_job_meta({SCAN_IN_FLIGHT_META_KEY: sorted(in_flight | {path})})
     try:
         yield
     finally:
-        publish(set(job.meta.get(SCAN_IN_FLIGHT_META_KEY) or []) - {path})
+        in_flight = set(job.meta.get(SCAN_IN_FLIGHT_META_KEY) or [])
+        update_job_meta({SCAN_IN_FLIGHT_META_KEY: sorted(in_flight - {path})})
 
 
 def report_scan_failure(
