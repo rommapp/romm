@@ -41,7 +41,7 @@ import setupApi from "@/services/api/setup";
 import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
-import storeRoms, { type DetailedRom, type SimpleRom } from "@/stores/roms";
+import storeRoms, { type SimpleRom } from "@/stores/roms";
 import { useStreamingStore } from "@/stores/streaming";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
@@ -99,23 +99,13 @@ async function loadRecommendations() {
 }
 
 const RECENT_ACHIEVEMENTS_LIMIT = 15;
-// Bounds the lookups for a user whose RA history is mostly outside the library.
-const RECENT_ACHIEVEMENTS_MAX_BATCHES = 4;
-const RA_MEDIA_URL = "https://media.retroachievements.org";
+// Enough games to fill the row when most recent ones are outside the library.
+const RECENT_ACHIEVEMENT_GAMES_LIMIT = 100;
 const recentAchievements = ref<RecentAchievementItem[]>([]);
-
-// The path comes from the RA API, so a path that could leave the media host is dropped.
-function raMediaUrl(path: string | null | undefined): string | null {
-  return path?.startsWith("/") && !path.startsWith("//")
-    ? `${RA_MEDIA_URL}${path}`
-    : null;
-}
 
 // RA progress covers every game the user played on RA, so the newest unlocks
 // are kept only for games this user can open in the library.
 let achievementsRun = 0;
-// Each user refetch replaces the progression object, so lookups are cached across runs.
-const romsByRaId = new Map<number, DetailedRom | null>();
 async function loadRecentAchievements() {
   const run = ++achievementsRun;
   const unlocks = (authStore.user?.ra_progression?.results ?? [])
@@ -132,46 +122,38 @@ async function loadRecentAchievements() {
     .sort((x, y) => y.achievement.date.localeCompare(x.achievement.date));
   const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
     0,
-    RECENT_ACHIEVEMENTS_LIMIT * RECENT_ACHIEVEMENTS_MAX_BATCHES,
+    RECENT_ACHIEVEMENT_GAMES_LIMIT,
   );
-  let items: RecentAchievementItem[] = [];
-  // Games missing from the library drop out, so later batches fill the row.
-  for (let i = 0; i < gameIds.length; i += RECENT_ACHIEVEMENTS_LIMIT) {
-    const batch = gameIds.slice(i, i + RECENT_ACHIEVEMENTS_LIMIT);
-    await Promise.all(
-      batch
-        .filter((id) => !romsByRaId.has(id))
-        .map(async (id) => {
-          try {
-            const { data } = await romApi.getRomByMetadataProvider({
-              field: "ra_id",
-              id,
-            });
-            romsByRaId.set(id, data);
-          } catch {
-            romsByRaId.set(id, null);
-          }
-        }),
-    );
-    if (run !== achievementsRun) return;
 
-    items = [];
-    for (const { gameId, game, achievement } of unlocks) {
-      if (!romsByRaId.has(gameId)) break;
-      const rom = romsByRaId.get(gameId);
-      if (!rom) continue;
-      const cover = rom.path_cover_large ?? rom.path_cover_small;
-      items.push({
-        key: `${rom.id}-${achievement.ra_id ?? `${achievement.id}-${achievement.date}`}`,
-        title: achievement.title || null,
-        badgeUrl: `${RA_MEDIA_URL}/Badge/${achievement.id}.png`,
-        iconUrl: raMediaUrl(game.image_icon),
-        romId: rom.id,
-        romName: rom.name ?? rom.fs_name,
-        coverUrl: cover ? toWebp(cover) : rom.url_cover,
-      });
-      if (items.length === RECENT_ACHIEVEMENTS_LIMIT) break;
+  const romsByRaId = new Map<number, SimpleRom>();
+  if (gameIds.length) {
+    try {
+      const { data } = await romApi.getRomsByRaIds(gameIds);
+      for (const rom of data.items) {
+        if (rom.ra_id && !romsByRaId.has(rom.ra_id)) {
+          romsByRaId.set(rom.ra_id, rom);
+        }
+      }
+    } catch {
+      // The row is optional, so a failed lookup leaves it hidden.
     }
+  }
+  if (run !== achievementsRun) return;
+
+  const items: RecentAchievementItem[] = [];
+  for (const { gameId, game, achievement } of unlocks) {
+    const rom = romsByRaId.get(gameId);
+    if (!rom) continue;
+    const cover = rom.path_cover_large ?? rom.path_cover_small;
+    items.push({
+      key: `${rom.id}-${achievement.ra_id ?? `n${items.length}`}`,
+      title: achievement.title || null,
+      badgeUrl: achievement.badge_url ?? null,
+      iconUrl: game.icon_url ?? null,
+      romId: rom.id,
+      romName: rom.name ?? rom.fs_name,
+      coverUrl: cover ? toWebp(cover) : rom.url_cover,
+    });
     if (items.length === RECENT_ACHIEVEMENTS_LIMIT) break;
   }
   recentAchievements.value = items;

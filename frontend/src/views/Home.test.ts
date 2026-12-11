@@ -15,7 +15,7 @@ import storeRoms, { type SimpleRom } from "@/stores/roms";
 import { useStreamingStore, type JoinableSession } from "@/stores/streaming";
 import { collectionFixture } from "@/utils/collection.fixtures";
 import { platformFixture } from "@/utils/platform.fixtures";
-import { detailedRomFixture, romFixture } from "@/utils/rom.fixtures";
+import { romFixture } from "@/utils/rom.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 import Home from "./Home.vue";
 
@@ -28,12 +28,13 @@ vi.mock("vue-i18n", () => ({
   }),
 }));
 
-const { getLibraryInfo, getRecommendedRoms, getRomByMetadataProvider } =
-  vi.hoisted(() => ({
+const { getLibraryInfo, getRecommendedRoms, getRomsByRaIds } = vi.hoisted(
+  () => ({
     getLibraryInfo: vi.fn(),
     getRecommendedRoms: vi.fn(),
-    getRomByMetadataProvider: vi.fn(),
-  }));
+    getRomsByRaIds: vi.fn(),
+  }),
+);
 
 vi.mock("@/services/api/setup", () => ({
   default: { getLibraryInfo },
@@ -48,7 +49,7 @@ vi.mock("@/services/api/rom", async (importOriginal) => {
     default: {
       ...actual.default,
       getRecommendedRoms,
-      getRomByMetadataProvider,
+      getRomsByRaIds,
     },
   };
 });
@@ -92,7 +93,7 @@ vi.mock("@/components/Home/RecentAchievementCard.vue", () => ({
   default: defineComponent({
     props: { item: { type: Object, required: true } },
     template:
-      '<div data-test="achievement" :data-icon="item.iconUrl">{{ item.title }} / {{ item.romName }}</div>',
+      '<div data-test="achievement" :data-icon="item.iconUrl" :data-badge="item.badgeUrl">{{ item.title }} / {{ item.romName }}</div>',
   }),
 }));
 
@@ -271,7 +272,7 @@ describe("Home", () => {
     });
     getRecommendedRoms.mockReset();
     getRecommendedRoms.mockResolvedValue({ data: [] });
-    getRomByMetadataProvider.mockReset();
+    getRomsByRaIds.mockReset();
   });
 
   it("lists the newest unlocks of library games only", async () => {
@@ -286,18 +287,20 @@ describe("Home", () => {
               max_possible: 2,
               num_awarded: 2,
               num_awarded_hardcore: 0,
-              image_icon: "/Images/000010.png",
+              icon_url: "https://media.example/icon.png",
               earned_achievements: [
                 {
                   id: "a",
                   ra_id: 1,
                   title: "Old",
+                  badge_url: "https://media.example/a.png",
                   date: "2026-01-01 10:00:00",
                 },
                 {
                   id: "b",
                   ra_id: 2,
                   title: "New",
+                  badge_url: "https://media.example/b.png",
                   date: "2026-03-01 10:00:00",
                 },
               ],
@@ -315,66 +318,23 @@ describe("Home", () => {
         },
       }),
     );
-    getRomByMetadataProvider.mockImplementation(({ id }: { id: number }) =>
-      id === 10
-        ? Promise.resolve({
-            data: detailedRomFixture({ id: 7, name: "Sonic" }),
-          })
-        : Promise.reject(new Error("404")),
-    );
+    getRomsByRaIds.mockResolvedValue({
+      data: { items: [romFixture({ id: 7, name: "Sonic", ra_id: 10 })] },
+    });
 
     const wrapper = mountHome();
     await flushPromises();
 
-    expect(
-      wrapper.findAll('[data-test="achievement"]').map((c) => c.text()),
-    ).toEqual(["New / Sonic", "Old / Sonic"]);
+    expect(getRomsByRaIds).toHaveBeenCalledExactlyOnceWith([10, 20]);
+    const cards = wrapper.findAll('[data-test="achievement"]');
+    expect(cards.map((c) => c.text())).toEqual(["New / Sonic", "Old / Sonic"]);
+    expect(cards[0]!.attributes()).toMatchObject({
+      "data-badge": "https://media.example/b.png",
+      "data-icon": "https://media.example/icon.png",
+    });
   });
 
-  it("looks past recent games missing from the library", async () => {
-    stubHomeFetches(true);
-    // Twenty newer games are not in the library; game 1 is.
-    const results = Array.from({ length: 21 }, (_, i) => ({
-      rom_ra_id: i + 1,
-      max_possible: 1,
-      num_awarded: 1,
-      num_awarded_hardcore: 0,
-      earned_achievements: [
-        {
-          id: `b${i + 1}`,
-          ra_id: i + 1,
-          title: `A${i + 1}`,
-          date: `2026-01-${String(i + 1).padStart(2, "0")}`,
-        },
-      ],
-    }));
-    storeAuth().setCurrentUser(
-      userFixture({ ra_progression: { total: results.length, results } }),
-    );
-    getRomByMetadataProvider.mockImplementation(({ id }: { id: number }) =>
-      id === 1
-        ? Promise.resolve({
-            data: detailedRomFixture({ id: 7, name: "Sonic" }),
-          })
-        : Promise.reject(new Error("404")),
-    );
-
-    const wrapper = mountHome();
-    await flushPromises();
-
-    expect(
-      wrapper.findAll('[data-test="achievement"]').map((c) => c.text()),
-    ).toEqual(["A1 / Sonic"]);
-  });
-
-  it.each([
-    [
-      "/Images/000010.png",
-      "https://media.retroachievements.org/Images/000010.png",
-    ],
-    ["//evil.example/x.png", undefined],
-    ["@evil.example/x.png", undefined],
-  ])("keeps the game icon %s on the RA media host", async (path, expected) => {
+  it("hides the row when the lookup fails", async () => {
     stubHomeFetches(true);
     storeAuth().setCurrentUser(
       userFixture({
@@ -386,7 +346,6 @@ describe("Home", () => {
               max_possible: 1,
               num_awarded: 1,
               num_awarded_hardcore: 0,
-              image_icon: path,
               earned_achievements: [
                 { id: "a", ra_id: 1, title: "First", date: "2026-01-01" },
               ],
@@ -395,16 +354,12 @@ describe("Home", () => {
         },
       }),
     );
-    getRomByMetadataProvider.mockResolvedValue({
-      data: detailedRomFixture({ id: 7, name: "Sonic" }),
-    });
+    getRomsByRaIds.mockRejectedValue(new Error("offline"));
 
     const wrapper = mountHome();
     await flushPromises();
 
-    expect(
-      wrapper.find('[data-test="achievement"]').attributes("data-icon"),
-    ).toBe(expected);
+    expect(wrapper.find('[data-test="achievement"]').exists()).toBe(false);
   });
 
   it("never walks the filesystem for a populated library", async () => {

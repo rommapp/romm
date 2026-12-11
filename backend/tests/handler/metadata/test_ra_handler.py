@@ -16,7 +16,7 @@ from adapters.services.retroachievements import RARequestRejectedError
 from adapters.services.retroachievements_types import RAGameExtendedDetails
 from handler.filesystem import fs_resource_handler
 from handler.metadata import ra_handler
-from handler.metadata.ra_handler import RA_PLATFORM_LIST, RAHandler
+from handler.metadata.ra_handler import RA_PLATFORM_LIST, RAHandler, ra_media_url
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 
@@ -540,6 +540,20 @@ def _refuse_after_one(game_progress: AsyncMock) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("path", "url"),
+    [
+        ("/Images/047227.png", "https://media.retroachievements.org/Images/047227.png"),
+        ("//evil.example/x.png", None),
+        ("@evil.example/x.png", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_ra_media_url_stays_on_the_media_host(path: str | None, url: str | None):
+    assert ra_media_url(path) == url
+
+
 class TestUserProgression:
     @pytest.fixture
     def completion(
@@ -603,18 +617,20 @@ class TestUserProgression:
                     "num_awarded_hardcore": 1,
                     "most_recent_awarded_date": "2026-01-02T00:00:00+00:00",
                     "highest_award_kind": "beaten-softcore",
-                    "image_icon": "/Images/047227.png",
+                    "icon_url": "https://media.retroachievements.org/Images/047227.png",
                     "earned_achievements": [
                         {
                             "id": "a",
                             "ra_id": 1,
                             "title": "First",
+                            "badge_url": "https://media.retroachievements.org/Badge/a.png",
                             "date": "2026-01-01",
                         },
                         {
                             "id": "b",
                             "ra_id": 2,
                             "title": "Second",
+                            "badge_url": "https://media.retroachievements.org/Badge/b.png",
                             "date": "2026-01-02",
                             "date_hardcore": "2026-01-02",
                         },
@@ -633,7 +649,7 @@ class TestUserProgression:
         completion.append(_completion(42, HighestAwardKind="mastered"))
         previous = await handler.get_user_progression("me")
         previous["results"][0]["highest_award_kind"] = "beaten-hardcore"
-        del previous["results"][0]["image_icon"]
+        del previous["results"][0]["icon_url"]
         game_progress.reset_mock()
 
         progression = await handler.get_user_progression("me", previous)
@@ -641,7 +657,9 @@ class TestUserProgression:
         game_progress.assert_not_awaited()
         [game] = progression["results"]
         assert game["highest_award_kind"] == "mastered"
-        assert game["image_icon"] == "/Images/047227.png"
+        assert (
+            game["icon_url"] == "https://media.retroachievements.org/Images/047227.png"
+        )
         assert len(game["earned_achievements"]) == 2
 
     async def test_achievements_sharing_a_badge_are_each_earned(
@@ -667,13 +685,13 @@ class TestUserProgression:
         earned = progression["results"][0]["earned_achievements"]
         assert sorted(e["ra_id"] for e in earned) == [95204, 95207, 95217]
 
-    @pytest.mark.parametrize("missing", ["ra_id", "title"])
+    @pytest.mark.parametrize("missing", ["ra_id", "title", "badge_url"])
     async def test_a_game_stored_without_an_achievement_field_is_read_again(
         self,
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
-        missing: Literal["ra_id", "title"],
+        missing: Literal["ra_id", "title", "badge_url"],
     ):
         completion.append(_completion(42))
         previous = await handler.get_user_progression("me")

@@ -11,9 +11,9 @@ export type RAUserGameProgression = {
     most_recent_awarded_date?: (string | null);
     highest_award_kind?: (string | null);
     /**
-     * The game's icon, as a path on media.retroachievements.org such as /Images/047227.png.
+     * The game's icon on RetroAchievements.
      */
-    image_icon?: (string | null);
+    icon_url?: (string | null);
     earned_achievements: Array<EarnedAchievement>;
 };
 

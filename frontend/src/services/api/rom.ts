@@ -500,6 +500,11 @@ async function getRecentPlayedRoms() {
   });
 }
 
+/** The roms matched to these RetroAchievements game IDs, in that order. */
+async function getRomsByRaIds(raIds: number[]) {
+  return api.get<GetRomsResponse>("/roms", { params: { ra_ids: raIds } });
+}
+
 // IGDB's similar games list contains up to 10 entries.
 export const SIMILAR_ROMS_LIMIT = 10;
 export const RECOMMENDED_ROMS_LIMIT = 15;
@@ -1150,6 +1155,7 @@ export default {
   getRomSimple,
   getRandomRom,
   getRomByMetadataProvider,
+  getRomsByRaIds,
   downloadRom,
   probeFormatDownload,
   bulkDownloadRoms,

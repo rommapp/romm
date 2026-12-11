@@ -2,14 +2,14 @@
 // One RetroAchievements unlock on Home; a click opens the game's Achievements tab.
 import { ref } from "vue";
 import { useRouter } from "vue-router";
-import { useBackgroundArt } from "@/composables/useBackgroundArt";
+import { useBackgroundArtPreview } from "@/composables/useBackgroundArt";
 import { RImage, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 
 export interface RecentAchievementItem {
   key: string;
   title: string | null;
-  badgeUrl: string;
+  badgeUrl: string | null;
   iconUrl: string | null;
   romId: number;
   romName: string;
@@ -19,12 +19,12 @@ export interface RecentAchievementItem {
 const props = defineProps<{ item: RecentAchievementItem }>();
 
 const router = useRouter();
-const setBgArt = useBackgroundArt();
+const bgArt = useBackgroundArtPreview();
 const badgeBroken = ref(false);
 const iconBroken = ref(false);
 
 function onHighlight() {
-  if (props.item.coverUrl) setBgArt(props.item.coverUrl);
+  if (props.item.coverUrl) bgArt.preview(props.item.coverUrl);
 }
 
 function open() {
@@ -44,10 +44,12 @@ function open() {
     :aria-label="item.title ? `${item.title}, ${item.romName}` : item.romName"
     @click="open"
     @mouseenter="onHighlight"
+    @mouseleave="bgArt.end"
     @focus="onHighlight"
+    @blur="bgArt.end"
   >
     <span class="r-ach-card__art">
-      <span v-if="!badgeBroken" class="r-ach-card__badge">
+      <span v-if="item.badgeUrl && !badgeBroken" class="r-ach-card__badge">
         <RImage
           :src="item.badgeUrl"
           alt=""
