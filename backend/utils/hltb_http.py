@@ -11,12 +11,12 @@ from utils.hltb_search import HLTB_BASE_URL
 
 _IMPERSONATE: Final[str] = "chrome"
 
-# The transport reaches this origin only, so an endpoint read from GitHub cannot
-# point it at another host. httpcore's SSRF guard does not apply to libcurl.
+# httpcore's SSRF guard does not cover libcurl, so the transport only reaches this
+# origin, and an endpoint read from GitHub cannot point it at another host.
 _ALLOWED_ORIGIN: Final[httpx2.URL] = httpx2.URL(HLTB_BASE_URL)
 
-# httpx's defaults, which curl replaces with the impersonated browser's. The
-# session token is bound to that User-Agent, and the CDN checks it against the handshake.
+# curl replaces these httpx defaults with the impersonated browser's. The session
+# token is bound to that User-Agent, which the CDN checks against the handshake.
 _REQUEST_HEADERS_DROPPED: Final[frozenset[str]] = frozenset(
     {"accept", "accept-encoding", "connection", "content-length", "host", "user-agent"}
 )
@@ -30,7 +30,7 @@ _CHALLENGE_TITLE: Final[str] = "<title>Client Challenge</title>"
 
 
 def is_challenge_page(response: httpx2.Response) -> bool:
-    """Whether HLTB's CDN answered with its bot challenge instead of the resource."""
+    """True when HLTB's CDN answered with its bot challenge instead of the resource."""
     content_type = response.headers.get("content-type", "")
     return content_type.startswith("text/html") and _CHALLENGE_TITLE in response.text
 
@@ -48,7 +48,7 @@ def is_hltb_url(url: str | httpx2.URL) -> bool:
 def _check_origin(request: httpx2.Request) -> None:
     if not is_hltb_url(request.url):
         raise httpx2.UnsupportedProtocol(
-            f"The HowLongToBeat client only reaches {HLTB_BASE_URL}", request=request
+            f"The HowLongToBeat client can only reach {HLTB_BASE_URL}", request=request
         )
 
 
@@ -74,7 +74,7 @@ def _request_kwargs(request: httpx2.Request) -> dict[str, object]:
         "timeout": _timeout(request),
         # httpx follows redirects itself, so every hop passes _check_origin.
         "allow_redirects": False,
-        # httpx keeps the cookie jar, and sends it on as a header.
+        # httpx keeps the cookie jar and sends the cookies as a header.
         "discard_cookies": True,
     }
 

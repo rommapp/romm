@@ -532,7 +532,7 @@ async def test_heartbeat_leaves_the_user_agent_to_the_transport(mock_ctx_hltb_cl
     with patch.object(handler, "is_enabled", return_value=True):
         assert await handler.heartbeat() is True
 
-    # The transport sends the browser's own, which must match its TLS handshake.
+    # The transport sends the browser's User-Agent, which must match its TLS handshake.
     headers = mock_client.get.await_args.kwargs["headers"]
     assert "User-Agent" not in headers
     assert headers["Referer"] == "https://howlongtobeat.com"

@@ -228,7 +228,7 @@ HLTB_FORMAT_CHANGED_DETAIL: Final[str] = (
 
 
 HLTB_CHALLENGED_DETAIL: Final[str] = (
-    "HowLongToBeat answered with a bot challenge page, so RomM could not reach it"
+    "HowLongToBeat answered with a bot challenge page instead of the requested data"
 )
 
 
@@ -394,7 +394,7 @@ class HLTBHandler(MetadataHandler):
                 self.stats_endpoint, headers=self._base_headers()
             )
             response.raise_for_status()
-            # The challenge page is a 200, so the status alone reads as healthy.
+            # The challenge page comes with a 200, so the status alone looks healthy.
             if is_challenge_page(response):
                 raise RuntimeError(HLTB_CHALLENGED_DETAIL)
             return True
@@ -702,10 +702,8 @@ class HLTBHandler(MetadataHandler):
         await _rate_limiter.acquire()
 
         try:
-            # The canonical path, which answers directly today. Redirects are
-            # followed anyway because a 3xx does not raise, so a hop HLTB added
-            # later would otherwise read as a page we can no longer parse. The
-            # client refuses every hop off HLTB's origin, redirects included.
+            # A 3xx does not raise, so follow redirects rather than misread a hop as an
+            # unparseable page. The client refuses any hop off HLTB's origin.
             res = await hltb_client.get(
                 f"{self.base_url}/game/{hltb_id}",
                 headers=self._base_headers(),
