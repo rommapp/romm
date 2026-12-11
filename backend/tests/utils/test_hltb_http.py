@@ -13,6 +13,7 @@ from utils.hltb_http import (
     create_hltb_async_client,
     create_hltb_client,
     is_challenge_page,
+    is_hltb_url,
 )
 
 
@@ -202,3 +203,18 @@ def test_the_sync_client_goes_through_curl_too():
 )
 def test_is_challenge_page(response: httpx2.Response, challenged: bool):
     assert is_challenge_page(response) is challenged
+
+
+@pytest.mark.parametrize(
+    ("url", "on_origin"),
+    [
+        ("https://howlongtobeat.com/games/1.png", True),
+        ("https://HowLongToBeat.com:443/", True),
+        ("https://user:pass@howlongtobeat.com/", False),
+        ("https://howlongtobeat.com:8443/", False),
+        ("http://howlongtobeat.com/", False),
+        ("https://cdn.howlongtobeat.com/", False),
+    ],
+)
+def test_is_hltb_url(url: str, on_origin: bool):
+    assert is_hltb_url(url) is on_origin

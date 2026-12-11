@@ -35,13 +35,18 @@ def is_challenge_page(response: httpx2.Response) -> bool:
     return content_type.startswith("text/html") and CHALLENGE_TITLE in response.text
 
 
-def _check_origin(request: httpx2.Request) -> None:
-    url = request.url
-    if (url.scheme, url.host, url.port) != (
+def is_hltb_url(url: str | httpx2.URL) -> bool:
+    """True when `url` is on HowLongToBeat's origin, the only one its client reaches."""
+    url = httpx2.URL(url)
+    return not url.userinfo and (url.scheme, url.host, url.port) == (
         _ALLOWED_ORIGIN.scheme,
         _ALLOWED_ORIGIN.host,
         _ALLOWED_ORIGIN.port,
-    ):
+    )
+
+
+def _check_origin(request: httpx2.Request) -> None:
+    if not is_hltb_url(request.url):
         raise httpx2.UnsupportedProtocol(
             f"The HowLongToBeat client only reaches {HLTB_BASE_URL}", request=request
         )

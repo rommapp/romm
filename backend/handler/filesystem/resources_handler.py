@@ -23,7 +23,8 @@ from models.collection import Collection
 from models.rom import Rom, steam_achievement_icon_path
 from tasks.scheduled.convert_images_to_webp import ImageConverter
 from utils.concurrency import gather_all
-from utils.context import ctx_httpx_client
+from utils.context import ctx_hltb_client, ctx_httpx_client
+from utils.hltb_http import is_hltb_url
 from utils.images import (
     IMAGE_DECODE_ERRORS,
     MAX_TRIM_PIXELS,
@@ -382,8 +383,12 @@ class FSResourcesHandler(FSHandler):
                 await self._discard_file(big_path)
                 return None
         else:
-            # Handle HTTP URLs
-            httpx_client = ctx_httpx_client.get()
+            # Handle HTTP URLs. HLTB's CDN refuses covers to any but a browser handshake.
+            httpx_client = (
+                ctx_hltb_client.get()
+                if is_hltb_url(url_cover)
+                else ctx_httpx_client.get()
+            )
             downloaded = False
             try:
                 async with media_download_slot(url_cover) as timeout:
