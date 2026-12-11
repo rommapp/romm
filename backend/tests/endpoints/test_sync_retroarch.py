@@ -3,6 +3,7 @@ import hashlib
 import itertools
 import os
 import re
+import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import RedisError
 from tests import factories
 from tests.factories import make_platform, make_rom, make_save, make_screenshot
+from tests.handler.snapshots.pushes import SRAM, md5, part, push, save_entry
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
@@ -23,11 +25,15 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
+    db_snapshot_handler,
     db_state_handler,
 )
+from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.redis_handler import async_cache
+from handler.snapshots.manifest import Manifest
+from handler.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from handler.sync.retroarch import psp, sync_handler
 from handler.sync.retroarch.device import CLIENT_DEVICE_IDENTIFIER
 from handler.sync.retroarch.emulator_names import (
@@ -37,10 +43,12 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
-from models.assets import Save, Screenshot, State
+from models.assets import Save, SaveFormat, Screenshot, State
+from models.channel import DEFAULT_CHANNEL_LABEL, Channel
 from models.device import SyncMode
 from models.platform import Platform
 from models.rom import Rom, RomFile
+from models.snapshot import Snapshot, SnapshotKind, SnapshotState
 from models.user import User
 
 ADMIN_AUTH = ("test_admin", "test_admin_password")
@@ -163,6 +171,7 @@ class TestRetroArchSyncEmulatorNames:
         ("retroarch_dir_name", "romm_emulator"),
         [
             ("Snes9x", "snes9x"),
+            ("melonDS DS", "melondsds"),
             ("Genesis Plus GX", "genesis_plus_gx"),
             ("PCSX-ReARMed", "pcsx_rearmed"),
             # The web player stores the Beetle cores under their mednafen ids.
@@ -197,6 +206,8 @@ class TestRetroArchSyncEmulatorNames:
         ("romm_emulator", "retroarch_dir_name"),
         [
             ("snes9x", "Snes9x"),
+            ("melondsds", "melonDS DS"),
+            ("melonds_ds", "melonDS DS"),
             ("genesis_plus_gx", "Genesis Plus GX"),
             ("pcsx_rearmed", "PCSX-ReARMed"),
             # A core outside the table round-trips unchanged rather than
@@ -218,6 +229,10 @@ class TestRetroArchSyncEmulatorNames:
             "mednafen_psx_hw",
         )
 
+    @pytest.mark.parametrize("emulator", ["melondsds", "melonds_ds", "melonDS DS"])
+    def test_melonds_ds_aliases(self, emulator):
+        assert retroarch_aliases(emulator) == ("melonDS DS", "melonds_ds", "melondsds")
+
     def test_a_core_outside_the_table_is_its_only_alias(self):
         assert retroarch_aliases("retroarduous") == ("retroarduous",)
 
@@ -233,6 +248,10 @@ class TestRetroArchSyncEmulatorNames:
             ("DOSBox-pure", {"dos"}),
             ("stella2014", {"atari2600", "atari-2600-plus"}),
             ("melonDS", {"nds", "nintendo-ds-lite", "nintendo-dsi", "nintendo-dsi-xl"}),
+            (
+                "melonDS DS",
+                {"nds", "nintendo-ds-lite", "nintendo-dsi", "nintendo-dsi-xl"},
+            ),
             ("retroarduous", set()),
             (None, set()),
         ],
@@ -717,6 +736,228 @@ class TestRetroArchSyncStateScreenshots:
             user_id=admin_user.id,
             file_name=synced_state_screenshot.file_name,
         )
+
+
+class TestRetroArchSyncCopy:
+    path = "/api/sync/retroarch/saves/Snes9x/test_rom.sav"
+    backup = "/api/sync/retroarch/deleted/saves/Snes9x/test_rom.sav-261118-120000"
+    config = "/api/sync/retroarch/config/retroarch.cfg"
+
+    def _put(self, client, path: str, content: bytes) -> None:
+        response = client.put(path, content=content, auth=ADMIN_AUTH)
+        assert response.status_code in (201, 204)
+
+    def _copy(self, client, path: str, destination: str, **headers: str) -> int:
+        response = client.request(
+            "COPY",
+            path,
+            headers={"Destination": destination, **headers},
+            auth=ADMIN_AUTH,
+        )
+        status_code: int = response.status_code
+        return status_code
+
+    def test_first_upload_can_follow_a_missing_source(self, client, admin_user, rom):
+        assert self._copy(client, self.path, self.backup) == 404
+        assert (
+            client.put(self.path, content=b"first", auth=ADMIN_AUTH).status_code == 201
+        )
+
+    def test_previous_bytes_can_be_restored_after_replacement(
+        self, client, admin_user, editor_user, rom
+    ):
+        self._put(client, self.path, b"first")
+        assert self._copy(client, self.path, self.backup, Overwrite="F") == 201
+        self._put(client, self.path, b"second")
+        assert self._copy(client, self.path, self.backup, Overwrite="F") == 412
+        backup = client.get(self.backup, auth=ADMIN_AUTH)
+        assert backup.status_code == 200 and backup.content == b"first"
+        assert client.get(self.backup, auth=EDITOR_AUTH).status_code == 404
+        manifest = client.get(
+            f"/api/sync/retroarch/{sync_handler.MANIFEST_FILE_NAME}", auth=ADMIN_AUTH
+        )
+        assert manifest.status_code == 200 and "deleted/" not in manifest.text
+        assert client.get(self.path, auth=ADMIN_AUTH).content == b"second"
+        self._put(client, self.path, backup.content)
+        assert client.get(self.path, auth=ADMIN_AUTH).content == b"first"
+
+    def test_versioned_save_has_nothing_to_back_up(self, client, admin_user, rom):
+        path = "/api/sync/retroarch/saves/Snes9x/test_rom.srm"
+        backup = "/api/sync/retroarch/deleted/saves/Snes9x/test_rom.srm-261118-120000"
+        self._put(client, path, b"first")
+        assert self._copy(client, path, backup) == 404
+
+    @pytest.mark.parametrize(
+        "retention, kept", [(2, [False, True, True]), (0, [True, True, True])]
+    )
+    def test_backup_retention_follows_age_not_name(
+        self, client, admin_user, monkeypatch, retention, kept
+    ):
+        monkeypatch.setattr(
+            "handler.sync.retroarch.sync_handler.MAX_SAVES_PER_SLOT", retention
+        )
+        # Stamped in each client's own time zone, so a newer one can sort first.
+        backups = [
+            f"/api/sync/retroarch/deleted/config/retroarch.cfg-{stamp}"
+            for stamp in ("261118-120002", "261118-120000", "261118-120001")
+        ]
+        for age, backup in enumerate(backups):
+            self._put(client, self.config, f"v{age}".encode())
+            stored = fs_retroarch_sync_handler.validate_path(
+                sync_handler.user_blob_path(admin_user, "config/retroarch.cfg")
+            )
+            os.utime(stored, ns=(age * 10**9, age * 10**9))
+            assert self._copy(client, self.config, backup) == 201
+
+        for age, (backup, is_kept) in enumerate(zip(backups, kept, strict=True)):
+            response = client.get(backup, auth=ADMIN_AUTH)
+            if is_kept:
+                assert response.content == f"v{age}".encode()
+            else:
+                assert response.status_code == 404
+
+    def test_state_missing_from_disk_is_a_missing_source(
+        self, client, synced_state: State
+    ):
+        assert not fs_asset_handler.validate_path(synced_state.full_path).exists()
+        path = "/api/sync/retroarch/states/Snes9x/test_rom.state"
+        backup = (
+            "/api/sync/retroarch/deleted/states/Snes9x/test_rom.state-261118-120000"
+        )
+        assert self._copy(client, path, backup) == 404
+
+    def test_vanished_source_does_not_authorize_a_replacement(
+        self, client, admin_user, rom, monkeypatch
+    ):
+        self._put(client, self.path, b"first")
+        monkeypatch.setattr(
+            fs_retroarch_sync_handler,
+            "publish_backup",
+            mock.AsyncMock(return_value=None),
+        )
+        assert self._copy(client, self.path, self.backup) == 409
+
+    @pytest.mark.parametrize(
+        "destination",
+        [
+            "/api/sync/retroarch/deleted/saves/Snes9x/%2e%2e/test_rom.sav-261118-120000",
+            "/api/sync/retroarch/deleted/saves/Snes9x/other.sav-261118-120000",
+            "/api/sync/retroarch/deleted/saves/Snes9x/test_rom.sav-261118",
+        ],
+    )
+    def test_rejects_unrelated_destinations(self, client, admin_user, rom, destination):
+        self._put(client, self.path, b"first")
+        assert self._copy(client, self.path, destination) == 400
+
+    def test_destination_behind_a_reverse_proxy(self, client, admin_user, rom):
+        self._put(client, self.path, b"first")
+        destination = f"https://romm.example:8443/romm{self.backup}"
+        assert self._copy(client, self.path, destination) == 201
+        assert client.get(self.backup, auth=ADMIN_AUTH).content == b"first"
+
+    def test_overwrite_header_is_case_insensitive(self, client, admin_user, rom):
+        self._put(client, self.path, b"first")
+        statuses = [
+            self._copy(client, self.path, self.backup, Overwrite="f") for _ in range(2)
+        ]
+        assert statuses == [201, 412]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/api/sync/retroarch/saves/PPSSPP/PSP/SAVEDATA/TEST12345DATA0/SAVE.BIN",
+            "/api/sync/retroarch/saves/PPSSPP/PSP/SYSTEM/CACHE/shader.bin",
+        ],
+    )
+    def test_psp_member_lets_the_upload_proceed(self, client, admin_user, path):
+        backup = path.replace("retroarch/", "retroarch/deleted/", 1)
+        assert self._copy(client, path, f"{backup}-261118-120000") == 404
+
+    def test_state_backup_keeps_the_bytes_an_upload_replaces(
+        self, client, admin_user: User, rom: Rom, states_path: str
+    ):
+        now = datetime.now(timezone.utc)
+        on_disk = fs_asset_handler.base_path / states_path
+        on_disk.mkdir(parents=True)
+        (on_disk / "test_rom.state").write_bytes(b"own")
+        capture_name = "test_rom.2026-10-08_12-00-00.state"
+        (on_disk / capture_name).write_bytes(b"capt")
+        factories.make_state(
+            rom,
+            admin_user,
+            "test_rom.state",
+            file_path=states_path,
+            file_size_bytes=3,
+            emulator="snes9x",
+            updated_at=now - timedelta(hours=2),
+        )
+        factories.make_state(
+            rom,
+            admin_user,
+            capture_name,
+            file_path=states_path,
+            file_size_bytes=4,
+            emulator="snes9x",
+            core="snes9x",
+            updated_at=now - timedelta(hours=1),
+        )
+        path = "/api/sync/retroarch/states/Snes9x/test_rom.state"
+        backup = (
+            "/api/sync/retroarch/deleted/states/Snes9x/test_rom.state-261118-120000"
+        )
+        assert client.get(path, auth=ADMIN_AUTH).content == b"capt"
+
+        assert self._copy(client, path, backup) == 201
+        assert client.get(backup, auth=ADMIN_AUTH).content == b"own"
+
+
+class TestRetroArchSyncMoveToDeleted:
+    config = "/api/sync/retroarch/config/retroarch.cfg"
+    config_backup = "/api/sync/retroarch/deleted/config/retroarch.cfg-261118-120000"
+
+    def test_config_is_backed_up_then_dropped(self, client, admin_user):
+        assert (
+            client.put(self.config, content=b"settings", auth=ADMIN_AUTH).status_code
+            == 201
+        )
+
+        response = client.request(
+            "MOVE",
+            self.config,
+            headers={"Destination": self.config_backup},
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert client.get(self.config, auth=ADMIN_AUTH).status_code == 404
+        assert client.get(self.config_backup, auth=ADMIN_AUTH).content == b"settings"
+
+    def test_versioned_save_keeps_the_served_bytes(self, client, admin_user, rom):
+        path = "/api/sync/retroarch/saves/Snes9x/test_rom.srm"
+        backup = "/api/sync/retroarch/deleted/saves/Snes9x/test_rom.srm-261118-120000"
+        assert client.put(path, content=b"progress", auth=ADMIN_AUTH).status_code == 201
+
+        response = client.request(
+            "MOVE", path, headers={"Destination": backup}, auth=ADMIN_AUTH
+        )
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert client.get(path, auth=ADMIN_AUTH).status_code == 404
+        assert client.get(backup, auth=ADMIN_AUTH).content == b"progress"
+
+    def test_existing_backup_without_overwrite_keeps_the_file(self, client, admin_user):
+        assert (
+            client.put(self.config, content=b"settings", auth=ADMIN_AUTH).status_code
+            == 201
+        )
+        headers = {"Destination": self.config_backup, "Overwrite": "F"}
+        copy = client.request("COPY", self.config, headers=headers, auth=ADMIN_AUTH)
+        assert copy.status_code == 201
+
+        response = client.request("MOVE", self.config, headers=headers, auth=ADMIN_AUTH)
+
+        assert response.status_code == status.HTTP_412_PRECONDITION_FAILED
+        assert client.get(self.config, auth=ADMIN_AUTH).content == b"settings"
 
 
 class TestRetroArchSyncUpload:
@@ -1282,6 +1523,150 @@ class TestRetroArchSyncSaveSlots:
         assert re.fullmatch(r"test_rom \[2026-01-01_00-00-\d{2}\]\.srm", save.file_name)
         assert (save.slot, save.emulator) == ("autosave", "snes9x")
         assert self._get(client) == b"data"
+
+    @pytest.fixture
+    def sync_file(self, rom: Rom) -> RomFile:
+        return db_rom_handler.add_rom_file(
+            RomFile(
+                rom_id=rom.id,
+                file_name="test_rom.sfc",
+                file_path=rom.fs_path,
+                file_size_bytes=1024,
+                sha1_hash="d" * 40,
+            )
+        )
+
+    def _push_to_channel(
+        self,
+        admin_user: User,
+        rom: Rom,
+        rom_file: RomFile,
+        data: bytes,
+        channel_id: uuid.UUID | None = None,
+        fmt: SaveFormat = SaveFormat.NATIVE,
+        emulator: str = "snes9x",
+        with_part: bool = True,
+    ) -> WriteResult:
+        """Push `data` onto the default channel, starting it when `channel_id` is None."""
+        channel = db_snapshot_handler.get_channel(channel_id) if channel_id else None
+        return asyncio.run(
+            write_snapshot(
+                push(
+                    admin_user,
+                    rom,
+                    rom_file,
+                    Manifest(save=save_entry(data, fmt), emulator=emulator),
+                    expected=channel.current_snapshot_id if channel else None,
+                    channel_id=channel_id,
+                    parts={SAVE_PART: part(data)} if with_part else None,
+                )
+            )
+        )
+
+    def _manifest_save_hash(self, client: TestClient) -> str:
+        response = client.get("/api/sync/retroarch/manifest.server", auth=ADMIN_AUTH)
+        entries: list[dict[str, str]] = response.json()
+        [entry] = [e for e in entries if e["path"].startswith("saves/")]
+        assert entry["path"] == "saves/Snes9x/test_rom.srm"
+        return entry["hash"]
+
+    def test_upload_becomes_the_default_channels_next_snapshot(
+        self, client, admin_user: User, rom: Rom, sync_file: RomFile
+    ):
+        first = self._push_to_channel(admin_user, rom, sync_file, SRAM)
+
+        assert self._put(client, b"retroarch progress") == status.HTTP_201_CREATED
+
+        assert first.snapshot.channel_id is not None
+        channel = db_snapshot_handler.get_channel(first.snapshot.channel_id)
+        assert channel is not None and channel.label == DEFAULT_CHANNEL_LABEL
+        assert channel.current_snapshot_id is not None
+        current = db_snapshot_handler.get_snapshot(channel.current_snapshot_id)
+        assert current is not None and current.parent_snapshot_id == first.snapshot.id
+        held = db_snapshot_handler.get_stored_content(current).save
+        assert held is not None
+        assert held.content_hash == md5(b"retroarch progress")
+
+    def test_serves_newer_channel_progress_over_an_older_upload(
+        self, client, admin_user: User, rom: Rom, sync_file: RomFile
+    ):
+        first = self._push_to_channel(admin_user, rom, sync_file, SRAM)
+        self._put(client, b"retroarch progress")
+
+        self._push_to_channel(
+            admin_user, rom, sync_file, b"web progress", first.snapshot.channel_id
+        )
+
+        assert self._get(client) == b"web progress"
+        assert self._manifest_save_hash(client) == md5(b"web progress")
+        with mock.patch.object(fs_asset_handler, "write_file") as write_file:
+            assert self._put(client, b"web progress") == status.HTTP_204_NO_CONTENT
+        write_file.assert_not_called()
+
+    def test_restoring_an_older_snapshot_changes_what_it_serves(
+        self, client, admin_user: User, rom: Rom, sync_file: RomFile
+    ):
+        first = self._push_to_channel(admin_user, rom, sync_file, SRAM)
+        self._put(client, b"retroarch progress")
+
+        self._push_to_channel(
+            admin_user,
+            rom,
+            sync_file,
+            SRAM,
+            first.snapshot.channel_id,
+            with_part=False,
+        )
+
+        assert self._get(client) == SRAM
+        assert self._manifest_save_hash(client) == md5(SRAM)
+
+    @pytest.mark.parametrize(
+        ("fmt", "emulator"),
+        [(SaveFormat.NEUTRAL, "snes9x"), (SaveFormat.NATIVE, "mgba")],
+        ids=["neutral", "other_core"],
+    )
+    def test_an_unloadable_channel_current_falls_back_to_the_versions(
+        self,
+        client,
+        admin_user: User,
+        rom: Rom,
+        sync_file: RomFile,
+        fmt: SaveFormat,
+        emulator: str,
+    ):
+        first = self._push_to_channel(admin_user, rom, sync_file, SRAM)
+        self._put(client, b"retroarch progress")
+
+        self._push_to_channel(
+            admin_user,
+            rom,
+            sync_file,
+            b"elsewhere",
+            first.snapshot.channel_id,
+            fmt=fmt,
+            emulator=emulator,
+        )
+
+        assert self._get(client) == b"retroarch progress"
+        assert self._manifest_save_hash(client) == md5(b"retroarch progress")
+
+    def test_a_hardcore_channel_current_falls_back_to_the_versions(
+        self, client, admin_user: User, rom: Rom, sync_file: RomFile
+    ):
+        first = self._push_to_channel(admin_user, rom, sync_file, SRAM)
+        self._put(client, b"retroarch progress")
+        self._push_to_channel(
+            admin_user, rom, sync_file, b"hardcore run", first.snapshot.channel_id
+        )
+        assert first.snapshot.channel_id is not None
+        with sync_session.begin() as session:
+            channel = session.get(Channel, first.snapshot.channel_id)
+            assert channel is not None
+            channel.is_hardcore = True
+
+        assert self._get(client) == b"retroarch progress"
+        assert self._manifest_save_hash(client) == md5(b"retroarch progress")
 
     def test_upload_queries_and_writes_off_the_event_loop(
         self, client, rom: Rom, monkeypatch: pytest.MonkeyPatch
@@ -2238,6 +2623,194 @@ class TestRetroArchSyncDownload:
         assert response.content == b""
 
 
+def _hold(state: State) -> None:
+    """Hold `state` in a snapshot's bank, as a sync channel would."""
+    with sync_session.begin() as session:
+        snapshot = Snapshot(
+            user_id=state.user_id,
+            rom_id=state.rom_id,
+            kind=SnapshotKind.BRANCH,
+            digest="0" * 64,
+        )
+        snapshot.states = [SnapshotState(core="snes9x", slot="0", state_id=state.id)]
+        session.add(snapshot)
+
+
+def _hold_save(save: Save) -> None:
+    """Hold `save` in a snapshot, as a sync channel would."""
+    with sync_session.begin() as session:
+        session.add(
+            Snapshot(
+                user_id=save.user_id,
+                rom_id=save.rom_id,
+                kind=SnapshotKind.BRANCH,
+                digest="0" * 64,
+                save_id=save.id,
+            )
+        )
+
+
+class TestRetroArchSyncHeldState:
+    @mock.patch(
+        "endpoints.sync.retroarch.fs_asset_handler.write_file",
+        new_callable=mock.AsyncMock,
+    )
+    @mock.patch("endpoints.sync.retroarch.scan_state", new_callable=mock.AsyncMock)
+    def test_an_upload_files_a_new_state_beside_a_held_one(
+        self,
+        mock_scan_state: mock.AsyncMock,
+        mock_write_file: mock.AsyncMock,
+        client,
+        admin_user: User,
+        rom: Rom,
+        states_path: str,
+        make_state,
+    ):
+        held = make_state("test_rom [2026-07-24 12-04-52-733].state")
+        _hold(held)
+        mock_scan_state.return_value = State(
+            file_name="test_rom.state", file_path=states_path, file_size_bytes=8
+        )
+
+        response = client.put(
+            "/api/sync/retroarch/states/Snes9x/test_rom.state",
+            content=b"statedat",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        mock_write_file.assert_awaited_once()
+        assert mock_write_file.call_args.kwargs["filename"] == "test_rom.state"
+        kept = db_state_handler.get_state_by_id(held.id)
+        assert kept is not None and kept.file_size_bytes == 4
+
+    @mock.patch(
+        "endpoints.sync.retroarch.fs_asset_handler.write_file",
+        new_callable=mock.AsyncMock,
+    )
+    @mock.patch("endpoints.sync.retroarch.scan_state", new_callable=mock.AsyncMock)
+    def test_an_upload_onto_a_held_states_own_name_lands_beside_it(
+        self,
+        mock_scan_state: mock.AsyncMock,
+        mock_write_file: mock.AsyncMock,
+        client,
+        admin_user: User,
+        states_path: str,
+        make_state,
+    ):
+        held = make_state("test_rom.state")
+        _hold(held)
+        mock_scan_state.return_value = State(
+            file_name="test_rom [2026-07-24_12-04-52-733].state",
+            file_path=states_path,
+            file_size_bytes=8,
+        )
+
+        response = client.put(
+            "/api/sync/retroarch/states/Snes9x/test_rom.state",
+            content=b"statedat",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        written = mock_write_file.call_args.kwargs["filename"]
+        assert written != "test_rom.state"
+        assert written.startswith("test_rom [") and written.endswith("].state")
+
+    @mock.patch(
+        "endpoints.sync.retroarch.fs_asset_handler.write_file",
+        new_callable=mock.AsyncMock,
+    )
+    def test_an_upload_onto_a_held_unslotted_save_is_locked(
+        self,
+        mock_write_file: mock.AsyncMock,
+        client,
+        admin_user: User,
+        rom: Rom,
+        saves_path: str,
+    ):
+        held = make_save(
+            rom,
+            admin_user,
+            "test_rom.rtc",
+            file_path=saves_path,
+            emulator="snes9x",
+            slot=None,
+        )
+        _hold_save(held)
+
+        response = client.put(
+            "/api/sync/retroarch/saves/Snes9x/test_rom.rtc",
+            content=b"clock",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_423_LOCKED
+        mock_write_file.assert_not_awaited()
+
+    def test_an_upload_onto_a_held_save_ram_adds_a_version_beside_it(
+        self, client, admin_user: User, synced_save: Save
+    ):
+        _hold_save(synced_save)
+
+        response = client.put(
+            "/api/sync/retroarch/saves/Snes9x/test_rom.srm",
+            content=b"savedata",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        kept = db_save_handler.get_save(user_id=admin_user.id, id=synced_save.id)
+        assert kept is not None and kept.file_size_bytes == 4
+
+    @mock.patch(
+        "endpoints.sync.retroarch.fs_asset_handler.remove_file",
+        new_callable=mock.AsyncMock,
+    )
+    def test_a_delete_leaves_a_held_state(
+        self,
+        mock_remove_file: mock.AsyncMock,
+        client,
+        admin_user: User,
+        make_state,
+    ):
+        held = make_state("test_rom.state")
+        _hold(held)
+
+        response = client.request(
+            "DELETE",
+            "/api/sync/retroarch/states/Snes9x/test_rom.state",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_423_LOCKED
+        mock_remove_file.assert_not_awaited()
+        assert db_state_handler.get_state_by_id(held.id)
+
+    @mock.patch(
+        "handler.asset_store.fs_asset_handler.remove_file",
+        new_callable=mock.AsyncMock,
+    )
+    def test_a_delete_leaves_a_held_save(
+        self,
+        mock_remove_file: mock.AsyncMock,
+        client,
+        admin_user: User,
+        synced_save: Save,
+    ):
+        _hold_save(synced_save)
+
+        response = client.request(
+            "DELETE",
+            "/api/sync/retroarch/saves/Snes9x/test_rom.srm",
+            auth=ADMIN_AUTH,
+        )
+
+        assert response.status_code == status.HTTP_423_LOCKED
+        mock_remove_file.assert_not_awaited()
+        assert db_save_handler.get_save(user_id=admin_user.id, id=synced_save.id)
+
+
 class TestRetroArchSyncDelete:
     @mock.patch(
         "endpoints.sync.retroarch.fs_asset_handler.remove_file",
@@ -2439,6 +3012,63 @@ class TestRetroArchSyncPsp:
         )
         assert get_data.status_code == status.HTTP_200_OK
         assert get_data.content == b"the actual save data"
+
+    def test_a_held_bundle_is_never_rewritten(self, client, admin_user: User, rom: Rom):
+        save_path = "/api/sync/retroarch/saves/PPSSPP/PSP/SAVEDATA/TEST12345DATA0"
+        client.put(f"{save_path}/PARAM.SFO", content=b"sfo", auth=ADMIN_AUTH)
+        client.put(f"{save_path}/SAVE.BIN", content=b"first", auth=ADMIN_AUTH)
+        (held,) = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        held_hash = held.content_hash
+
+        with mock.patch(
+            "handler.database.db_snapshot_handler.get_frozen_save_ids",
+            side_effect=lambda ids: set(ids) & {held.id},
+        ):
+            response = client.put(
+                f"{save_path}/SAVE.BIN", content=b"second", auth=ADMIN_AUTH
+            )
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        get_data = client.get(f"{save_path}/SAVE.BIN", auth=ADMIN_AUTH)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert len(saves) == 2
+        kept = next(s for s in saves if s.id == held.id)
+        assert kept.content_hash == held_hash
+        assert fs_asset_handler.validate_path(kept.full_path).is_file()
+        assert get_data.content == b"second"
+
+    def test_emptying_a_bundle_a_backup_snapshot_holds_deletes_it(
+        self, client, admin_user: User, rom: Rom
+    ):
+        save_path = "/api/sync/retroarch/saves/PPSSPP/PSP/SAVEDATA/TEST12345DATA0"
+        client.put(f"{save_path}/SAVE.BIN", content=b"only", auth=ADMIN_AUTH)
+        (bundle,) = db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        with sync_session.begin() as session:
+            session.add(
+                Snapshot(
+                    user_id=admin_user.id,
+                    rom_id=rom.id,
+                    kind=SnapshotKind.ARCHIVAL,
+                    digest="0" * 64,
+                    save_id=bundle.id,
+                )
+            )
+
+        response = client.request("DELETE", f"{save_path}/SAVE.BIN", auth=ADMIN_AUTH)
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert (
+            db_save_handler.get_saves(
+                user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+            )
+            == []
+        )
 
     def test_manifest_lists_each_bundle_member_separately(
         self, client, admin_user: User

@@ -6,17 +6,21 @@
 import { storeToRefs } from "pinia";
 import { nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
 import GalleryShell from "@/components/Gallery/GalleryShell.vue";
 import PageHeader from "@/components/shared/PageHeader.vue";
+import { useIsAlive } from "@/composables/useIsAlive";
 import { RTag } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
 
 const { t } = useI18n();
+const route = useRoute();
 const galleryRoms = storeGalleryRoms();
-const { total, initialFetching } = storeToRefs(galleryRoms);
+const { total, metadataLoaded } = storeToRefs(galleryRoms);
 
 const initialSearch = ref(false);
 const shellRef = ref<InstanceType<typeof GalleryShell> | null>(null);
+const alive = useIsAlive();
 
 onMounted(async () => {
   // Global search: drop ALL gallery scoping from previous views, then
@@ -30,6 +34,13 @@ onMounted(async () => {
   // GameListRow's onMounted). No big initial batch.
   galleryRoms.resetGallery();
   galleryRoms.currentSearch = true;
+  // The platforms in a link apply only after the platform list loads, so
+  // fetching sooner would search the whole library first.
+  if (route.query.platforms) {
+    await galleryRoms.awaitPlatforms();
+    if (!alive.value) return;
+  }
+  // Does nothing if applying the platforms already started the fetch.
   await galleryRoms.fetchInitialMetadata();
   initialSearch.value = true;
   await nextTick();
@@ -53,7 +64,7 @@ onMounted(async () => {
     <template #header>
       <PageHeader :title="t('common.search')">
         <template #count>
-          <RTag v-if="initialSearch && !initialFetching" :text="total" />
+          <RTag v-if="initialSearch && metadataLoaded" :text="total" />
         </template>
       </PageHeader>
     </template>

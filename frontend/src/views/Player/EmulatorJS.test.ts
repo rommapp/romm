@@ -3,12 +3,21 @@ import mitt from "mitt";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
-import { RBtn, RSelect } from "@/lib";
+import type { SnapshotSchema } from "@/__generated__";
+import AssetPreview from "@/components/Player/AssetPreview.vue";
+import { RAlert, RButton, RSelect, RSegmentedControl } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import { propOf } from "@/test-utils/propOf";
+import { createTestRouter } from "@/test-utils/router";
 import type { Events } from "@/types/emitter";
 import type { LaunchState, SaveSyncOutcome } from "@/types/rommNative";
+import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
+import {
+  channelFixture,
+  snapshotFixture,
+  bankStateFixture,
+} from "@/utils/snapshots.fixtures";
 import EmulatorJS from "./EmulatorJS.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -30,10 +39,24 @@ const mocks = vi.hoisted(() => ({
   honoursDisc: false,
   // A box, like syncOutcome: the preference is a ref the view keeps, so a test
   // that flips it has to write through the same object.
-  fullscreen: { value: false },
+  // Not reactive, but it has to pass for a ref where the template binds it.
+  fullscreen: { __v_isRef: true, value: false },
   // A box rather than the value: the store's getter has to read something the
   // watcher can track, so the mock swaps this for a reactive object.
   syncOutcome: { value: null as SaveSyncOutcome | null },
+  route: { query: {} as Record<string, string> },
+  getSnapshot: vi.fn(),
+  snackbarError: vi.fn(),
+}));
+
+vi.mock("vue-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vue-router")>()),
+  useRoute: () => mocks.route,
+  onBeforeRouteLeave: vi.fn(),
+}));
+
+vi.mock("@/services/api/snapshot", () => ({
+  default: { getSnapshot: mocks.getSnapshot },
 }));
 
 vi.mock("vue-i18n", () => ({
@@ -164,7 +187,7 @@ vi.mock("@/composables/usePlayerNav", () => ({
 vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({
     success: vi.fn(),
-    error: vi.fn(),
+    error: mocks.snackbarError,
     info: vi.fn(),
   }),
 }));
@@ -219,6 +242,7 @@ async function launchScreen(): Promise<VueWrapper> {
   const wrapper = mount(EmulatorJS, {
     shallow: true,
     global: {
+      plugins: [createTestRouter()],
       renderStubDefaultSlot: true,
       stubs: { GameCover: GameCoverStub },
     },
@@ -233,20 +257,20 @@ function playLabels(wrapper: VueWrapper): string[] {
 
 function playDisabled(wrapper: VueWrapper): unknown[] {
   return wrapper
-    .findAllComponents(RBtn)
+    .findAllComponents(RButton)
     .filter((btn) => btn.classes().includes("r-ejs__play"))
     .map((btn) => btn.props("disabled"));
 }
 
 function cancelBtn(wrapper: VueWrapper) {
   return wrapper
-    .findAllComponents(RBtn)
+    .findAllComponents(RButton)
     .find((btn) => btn.classes().includes("r-ejs__native-cancel"));
 }
 
 function playIcons(wrapper: VueWrapper): unknown[] {
   return wrapper
-    .findAllComponents(RBtn)
+    .findAllComponents(RButton)
     .filter((btn) => btn.classes().includes("r-ejs__play"))
     .map((btn) => btn.props("prependIcon"));
 }
@@ -271,6 +295,9 @@ beforeEach(() => {
   mocks.honoursFullscreen = false;
   mocks.honoursDisc = false;
   mocks.fullscreen.value = false;
+  mocks.route.query = {};
+  mocks.getSnapshot.mockReset();
+  mocks.snackbarError.mockReset();
 });
 
 describe("EmulatorJS launch screen — play routes", () => {
@@ -626,6 +653,122 @@ describe("EmulatorJS launch screen — a save the shell moved", () => {
   });
 });
 
+describe("EmulatorJS launch screen, booting a snapshot", () => {
+  const channel = channelFixture({
+    id: "chan",
+    label: "Hard mode",
+    current_snapshot_id: 50,
+  });
+  const save = saveFixture({ id: 1911, channel_id: "chan" });
+  const auto = stateFixture({ id: 7, emulator: "snes9x", core: "snes9x" });
+  const zero = stateFixture({ id: 8, emulator: "snes9x", core: "snes9x" });
+  const SNAPSHOT_ROM = detailedRomFixture({
+    ...ROM,
+    user_channels: [channel],
+    user_saves: [save],
+    user_states: [auto, zero],
+  });
+
+  function snapshot(over: Partial<SnapshotSchema> = {}): SnapshotSchema {
+    return snapshotFixture({
+      id: 30,
+      channel_id: channel.id,
+      states: {
+        snes9x: {
+          auto: bankStateFixture("a1b2", { id: 7 }),
+          "0": bankStateFixture("c3d4", { id: 8 }),
+        },
+      },
+      ...over,
+    });
+  }
+
+  function previewed(wrapper: VueWrapper): unknown {
+    return propOf(wrapper.findComponent(AssetPreview), "asset");
+  }
+
+  function alerts(wrapper: VueWrapper): unknown[] {
+    return wrapper
+      .findAllComponents(RAlert)
+      .map((alert) => propOf(alert, "text"));
+  }
+
+  beforeEach(() => {
+    mocks.getRom.mockResolvedValue({ data: SNAPSHOT_ROM });
+    mocks.cores = ["snes9x"];
+    mocks.route.query = { snapshot: "30" };
+  });
+
+  it("files a session booted from a state under the snapshot's channel", async () => {
+    mocks.getSnapshot.mockResolvedValue({ data: snapshot() });
+    mocks.getRom.mockResolvedValue({
+      data: { ...SNAPSHOT_ROM, user_saves: [] },
+    });
+
+    const wrapper = await launchScreen();
+    await wrapper
+      .findComponent(RSegmentedControl)
+      .vm.$emit("update:modelValue", "save");
+    const slot = wrapper
+      .findAllComponents(RSelect)
+      .find((c) => propOf(c, "info") === "play.slot-tooltip");
+
+    expect(slot && propOf(slot, "modelValue")).toEqual({
+      kind: "existing",
+      slot: "Hard mode",
+    });
+  });
+
+  it("boots the snapshot's auto state over its raw save", async () => {
+    mocks.getSnapshot.mockResolvedValue({ data: snapshot() });
+
+    const wrapper = await launchScreen();
+
+    expect(previewed(wrapper)).toEqual(auto);
+  });
+
+  it("boots the state the link names", async () => {
+    mocks.route.query = { snapshot: "30", state: "8" };
+    mocks.getSnapshot.mockResolvedValue({ data: snapshot() });
+
+    const wrapper = await launchScreen();
+
+    expect(previewed(wrapper)).toEqual(zero);
+  });
+
+  it("falls back to the save without a state this player runs", async () => {
+    mocks.getSnapshot.mockResolvedValue({
+      data: snapshot({ states: { bsnes: { auto: bankStateFixture("e5f6") } } }),
+    });
+
+    const wrapper = await launchScreen();
+
+    expect(previewed(wrapper)).toEqual(save);
+  });
+
+  it("says saving rewinds the channel when the snapshot is not its current", async () => {
+    mocks.getSnapshot.mockResolvedValue({ data: snapshot() });
+
+    const wrapper = await launchScreen();
+
+    expect(alerts(wrapper)).toContain("play.snapshot-rewinds:Hard mode");
+  });
+
+  it("refuses a snapshot from a channel that is not the user's", async () => {
+    mocks.getSnapshot.mockResolvedValue({
+      data: snapshot({
+        channel_id: channelFixture({ id: "theirs" }).id,
+      }),
+    });
+
+    await launchScreen();
+
+    expect(mocks.snackbarError).toHaveBeenCalledWith(
+      "play.snapshot-unavailable",
+    );
+  });
+});
+
 // An icon class the font does not define renders as an empty circle rather
 // than failing, so the name alone is never evidence that a glyph exists.
 describe("the native affordances' icons", () => {
@@ -681,6 +824,7 @@ describe("EmulatorJS emitter listeners", () => {
     const wrapper = mount(EmulatorJS, {
       shallow: true,
       global: {
+        plugins: [createTestRouter()],
         provide: { emitter },
         stubs: { GameCover: GameCoverStub },
       },

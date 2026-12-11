@@ -13,6 +13,13 @@ from handler.redis_handler import sync_cache
 from utils import get_git_branch, get_version
 
 
+def test_heartbeat_live_answers_ok_without_auth(client):
+    response = client.get("/api/heartbeat/live")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"status": "ok"}
+
+
 def test_heartbeat(client):
     response = client.get("/api/heartbeat")
     assert response.status_code == status.HTTP_200_OK
@@ -68,6 +75,12 @@ def test_heartbeat(client):
     assert isinstance(oidc["RP_INITIATED_LOGOUT"], bool)
 
     assert isinstance(heartbeat["CONVERTO"]["ENABLED"], bool)
+    assert ".bps" in heartbeat["ROM_PATCHER"]["SUPPORTED_EXTENSIONS"]
+
+    assert heartbeat["SAVE_SYNC"] == {
+        "SNAPSHOT_RETENTION": 10,
+        "SNAPSHOT_BRANCH_LIFETIME_DAYS": 30,
+    }
 
 
 def test_heartbeat_maps_folders_to_builtin_slugs(client):

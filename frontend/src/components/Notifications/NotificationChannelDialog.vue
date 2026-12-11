@@ -16,7 +16,7 @@ import AppriseServiceFields from "@/components/Notifications/AppriseServiceField
 import { useCan } from "@/composables/useCan";
 import {
   RAlert,
-  RBtn,
+  RButton,
   RCheckbox,
   RDialog,
   RForm,
@@ -40,9 +40,11 @@ import {
   NOTIFICATION_CHANNEL_NAME_MAX_LENGTH,
   NOTIFICATION_CHANNEL_SECRET_MAX_LENGTH,
   NOTIFICATION_CHANNEL_URL_MAX_LENGTH,
+  PINNED_APPRISE_SERVICES,
   appriseFieldLabel,
   appriseFieldsPayload,
   initialAppriseValues,
+  pinAppriseServices,
 } from "@/utils/notificationChannels";
 import { email as emailRule, notBlank } from "@/utils/validation";
 
@@ -105,11 +107,25 @@ const typeItems = computed(() => [
     value: "email",
     disabled: !emailEnabled.value,
   },
-  ...(services.value ?? []).map((s) => ({
+  ...pinAppriseServices(services.value ?? []).map((s) => ({
     title: s.name,
     value: `${APPRISE_PREFIX}${s.id}`,
   })),
 ]);
+
+// Sets RomM's own channels, then the pinned services, apart from the rest.
+const lastPinned = computed(() =>
+  PINNED_APPRISE_SERVICES.findLast((id) =>
+    services.value?.some((s) => s.id === id),
+  ),
+);
+function dividerAfterType(item: { value: string }): boolean {
+  if (!services.value?.length) return false;
+  return (
+    item.value === "email" ||
+    item.value === `${APPRISE_PREFIX}${lastPinned.value}`
+  );
+}
 
 const levelItems = computed(() =>
   CHANNEL_LEVELS.map((value) => ({
@@ -423,6 +439,7 @@ async function save() {
             :loading="loadingServices"
             :searchable="isAdmin"
             :search-placeholder="t('notifications.channel-search-services')"
+            :divider-after="dividerAfterType"
             :hint="
               emailEnabled
                 ? undefined
@@ -516,7 +533,7 @@ async function save() {
               :stored="storedSecrets"
               :highlighted="filledFields"
             />
-            <RBtn
+            <RButton
               v-if="service.setup_url"
               class="r-channel-dialog__guide"
               variant="text"
@@ -531,7 +548,7 @@ async function save() {
                   service: service.name,
                 })
               }}
-            </RBtn>
+            </RButton>
           </template>
         </template>
 
@@ -584,7 +601,7 @@ async function save() {
     </template>
 
     <template #footer>
-      <RBtn
+      <RButton
         variant="flat"
         color="primary"
         prepend-icon="mdi-content-save-outline"
@@ -592,7 +609,7 @@ async function save() {
         @click="save"
       >
         {{ t("common.save") }}
-      </RBtn>
+      </RButton>
     </template>
   </RDialog>
 </template>

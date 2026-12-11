@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import TIMESTAMP, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from handler.auth.constants import DEVICE_EXCLUDED_SCOPES
 from models.base import BaseModel
 
 if TYPE_CHECKING:
@@ -35,5 +36,8 @@ class ClientToken(BaseModel):
     device: Mapped[Device | None] = relationship(lazy="select")
 
     def effective_scopes(self, user: User) -> set[str]:
-        """The token's scopes that its owner still holds."""
-        return set(self.scopes.split()) & {str(s) for s in user.oauth_scopes}
+        """The token's scopes that its owner still holds, without user management when it is device-bound."""
+        scopes = set(self.scopes.split()) & {str(s) for s in user.oauth_scopes}
+        if self.device_id is not None:
+            scopes -= DEVICE_EXCLUDED_SCOPES
+        return scopes

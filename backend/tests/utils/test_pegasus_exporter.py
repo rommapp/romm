@@ -47,6 +47,9 @@ def _mock_rom(**overrides) -> Rom:
         "path_screenshots": None,
         "path_video": None,
         "metadatum": None,
+        "hltb_metadata": None,
+        "ra_id": None,
+        "ra_metadata": None,
     }
     defaults.update(overrides)
     mock = MagicMock(spec=Rom)
@@ -313,6 +316,38 @@ class TestExportMetadata:
         assert "  ." in content
         assert "  Third line." in content
 
+    def test_line_breaks_cannot_add_fields(self, admin_user: User):
+        platform = make_platform(
+            "my-homebrew", name="Homebrew", custom_name="Homebrew\nlaunch: evil"
+        )
+        rom = make_rom(
+            platform,
+            "Innocent Game\nlaunch: /tmp/pwned.sh",
+            fs_stem="innocent",
+            fs_extension="nes",
+        )
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "manual_metadata": {
+                    "developers": ["Dev\r\nlaunch: dev"],
+                    "publishers": ["Pub launch: pub"],
+                    "genres": ["Action\rlaunch: genre"],
+                }
+            },
+        )
+
+        content = PegasusExporter(local_export=True).export_platform_to_pegasus(
+            platform.id, request=None
+        )
+        blocks = parse_pegasus(content)
+        assert all("launch" not in block.keys() for block in blocks)
+        assert "collection: Homebrew launch: evil" in content
+        assert "game: Innocent Game launch: /tmp/pwned.sh" in content
+        assert "developer: Dev launch: dev" in content
+        assert "publisher: Pub launch: pub" in content
+        assert "genre: Action launch: genre" in content
+
 
 class TestFormatHelpers:
     def test_format_rating(self):
@@ -439,6 +474,62 @@ class TestGameEntry:
         )
         for key, path in exported_assets.items():
             assert f"assets.{key}: {path}" in entry
+
+    def test_game_entry_with_hltb_and_retroachievements(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": 3600,
+                "main_plus_extra": 7200,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={
+                "achievements": [
+                    {"points": 10},
+                    {"points": 5},
+                    {"points": 0},
+                ]
+            },
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main: 3600" in entry
+        assert "x-hltb-extra: 7200" in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count: 3" in entry
+        assert "x-ra-points: 15" in entry
+
+    def test_game_entry_skips_malformed_hltb_and_ra_values(self):
+        rom = _mock_rom(
+            id=42,
+            hltb_metadata={
+                "main_story": "abc",
+                "main_plus_extra": True,
+                "completionist": 18000,
+            },
+            ra_id=123,
+            ra_metadata={"achievements": ["bad", {"points": "x"}, {"points": 7}]},
+        )
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-hltb-main" not in entry
+        assert "x-hltb-extra" not in entry
+        assert "x-hltb-100: 18000" in entry
+        assert "x-ra-count: 2" in entry
+        assert "x-ra-points: 7" in entry
+
+    def test_game_entry_ra_id_without_achievements(self):
+        rom = _mock_rom(id=42, ra_id=123, ra_metadata={"achievements": []})
+
+        entry = PegasusExporter(local_export=True)._create_game_entry(rom, request=None)
+
+        assert "x-ra-id: 123" in entry
+        assert "x-ra-count" not in entry
+        assert "x-ra-points" not in entry
 
 
 @pytest.fixture
@@ -593,6 +684,29 @@ file: hack.sfc
         assert mario["game"] == "Super Mario World"
         assert mario["file"] == "Super Mario World (USA).sfc"
         assert mario["x-note"] == "multi"
+
+    async def test_drops_stale_hltb_and_retroachievements_keys(
+        self, snes_platform: Platform, metadata_file: Path
+    ):
+        """A ROM with no HLTB or RA match loses the values an earlier export wrote."""
+        _write_metadata(
+            metadata_file,
+            "collection: SNES\nshortname: snes\n\n"
+            "game: Old\nfile: Super Mario World (USA).sfc\n"
+            "x-hltb-main: 3600\nx-hltb-extra: 7200\nx-hltb-100: 18000\n"
+            "x-ra-id: 123\nx-ra-count: 3\nx-ra-points: 15\nx-favorite: yes\n",
+        )
+
+        exporter = PegasusExporter(local_export=True)
+        assert (
+            await exporter.export_platform_to_file(snes_platform.id, request=None)
+            is True
+        )
+
+        content = _read_metadata(metadata_file)
+        assert "x-hltb-" not in content
+        assert "x-ra-" not in content
+        assert _parse_pegasus(content)["games"][0]["x-favorite"] == "yes"
 
     async def test_refuses_to_overwrite_undecodable_file(
         self, snes_platform: Platform, metadata_file: Path
@@ -755,6 +869,7 @@ asset.wheel: keep-logo.png
         monkeypatch,
         rom_fields: dict[str, object],
         sources: dict[str, bytes],
+        fs_stem: str = "Super Mario World (USA)",
     ) -> tuple[Path, str]:
         """Export one SNES ROM with ``rom_fields`` applied and ``sources``
         present under the resources base. Returns the platform dir and the
@@ -768,7 +883,7 @@ asset.wheel: keep-logo.png
         rom = make_rom(
             platform,
             "Super Mario World",
-            fs_stem="Super Mario World (USA)",
+            fs_stem=fs_stem,
             fs_extension="sfc",
             fs_name_no_tags="Super Mario World",
         )
@@ -834,6 +949,23 @@ asset.wheel: keep-logo.png
         written_dirs = [p.name for p in platform_dir.iterdir() if p.is_dir()]
         assert written_dirs
         assert fs_rom_handler.exclude_multi_roms(written_dirs) == []
+
+    async def test_line_breaks_in_file_names_cannot_add_fields(
+        self, admin_user: User, tmp_path, monkeypatch
+    ):
+        platform_dir, content = await self._export(
+            admin_user,
+            tmp_path,
+            monkeypatch,
+            {"path_cover_l": "snes/covers/smw.jpg"},
+            {"snes/covers/smw.jpg": b"cover"},
+            fs_stem="Game\nlaunch: evil\nend",
+        )
+
+        assert (platform_dir / "covers/Game\nlaunch: evil\nend.jpg").is_file()
+        assert all("launch" not in block.keys() for block in parse_pegasus(content))
+        assert "assets.box_front: covers/Game launch: evil end.jpg" in content
+        assert "file: Game launch: evil end.sfc" in content
 
     async def test_logo_and_marquee_both_survive(
         self, admin_user: User, tmp_path, monkeypatch

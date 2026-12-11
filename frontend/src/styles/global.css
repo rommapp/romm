@@ -30,6 +30,12 @@ html.r-app {
     var(--r-color-bg);
 }
 
+/* The top-nav pages keep a scrollbar's width free even when they fit, so a
+   short page lays out like a long one and switching between them holds still. */
+html.r-app:has(.r-home, .r-idx-shell, .r-shell, .gallery-tab-shell) {
+  scrollbar-gutter: stable;
+}
+
 /* Responsive page padding: `--r-row-pad` is consumed everywhere as the
    horizontal gutter for page rows / toolbars / nav / widgets. Shrinking
    it here tightens every consumer at once on narrower viewports, so
@@ -339,6 +345,17 @@ html.r-reduced-motion *::after {
 html.r-reduced-motion {
   --r-glass-bar-bg: var(--r-color-bg);
   --r-glass-bar-filter: none;
+}
+/* An iOS browser tab (WebKit-only property, not an installed app) fills the
+   status-bar strip with a flat copy of the top bar's colour, so it's solid. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    .r-app {
+      --r-glass-bar-bg: var(--r-color-bg);
+      --r-glass-bar-filter: none;
+      --r-nav-bar-solid-bg: var(--r-color-bg);
+    }
+  }
 }
 
 /* Toolbar pinned under the top bar (usePinnedToolbar). Once `--pinned`, its

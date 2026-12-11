@@ -2,6 +2,8 @@
 
 # Setting up RomM for development
 
+On Windows, develop inside [WSL](https://learn.microsoft.com/windows/wsl/install). The frontend dev dependencies include `@posthog/coherence`, which installs only on Linux and macOS, so `npm install` fails on native Windows.
+
 ## Option 1: Using Docker
 
 If you prefer to use Docker for development, you can set up RomM using the provided Docker Compose configuration. This method simplifies the setup process by encapsulating all dependencies within Docker containers.
@@ -207,7 +209,7 @@ cd backend
 uv run tools/generate_test_data.py --roms 2000 --image-fidelity 2 --wipe
 ```
 
-That seeds 2,000 roms in under a minute. It prints the seed it used and a login (every seeded user's password is `password`). Useful flags, all listed in `--help`:
+That seeds 2,000 roms in under a minute. It prints the seed it used and a login (every seeded user's password is `password`). Two extra users test visibility: `parent_N`, an admin who sees every ROM, and `child_N`, with an age limit of 10 and unrated ROMs hidden. Useful flags, all listed in `--help`:
 
 - `--wipe` deletes the rows the script populates before seeding.
 - `--seed N` reproduces the same rows and images (default `1337`).

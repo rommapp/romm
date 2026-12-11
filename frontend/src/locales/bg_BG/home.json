@@ -24,8 +24,14 @@
   "widget-library-favorites": "Любими",
   "widget-library-screenshots": "Екранни снимки",
   "widget-library-stats": "Статистика на библиотеката",
+  "widget-playing-now": "Играе се сега",
+  "widget-playing-now-more": "+{count} още",
+  "widget-playing-now-open": "Вижте кой играе",
   "widget-random-pick": "Случаен избор",
   "widget-random-pick-empty": "Все още няма заредени игри",
   "widget-random-pick-error": "Неуспешен избор на игра",
-  "widget-random-pick-reroll": "Избери отново"
+  "widget-random-pick-reroll": "Избери отново",
+  "widget-recent-achievements": "Скорошни постижения",
+  "widget-recent-achievements-next": "Следващо постижение",
+  "widget-recent-achievements-prev": "Предишно постижение"
 }

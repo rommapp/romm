@@ -13,7 +13,7 @@ const SOL_MAGIC = [0x00, 0xbf];
 const SOL_SIGNATURE = "TCSO";
 const SOL_SIGNATURE_OFFSET = 6;
 
-function fromBase64(value: string): Uint8Array | null {
+export function fromBase64(value: string): Uint8Array | null {
   try {
     return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
   } catch {

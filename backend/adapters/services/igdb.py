@@ -1,22 +1,18 @@
 import http
 import json
-from collections.abc import Sequence
-from functools import partial
+from collections.abc import AsyncGenerator, Sequence
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 from fastapi import HTTPException, status
 from unidecode import unidecode
 
 from adapters.services.igdb_types import Game, Platform, PlatformVersion
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import IGDB_CLIENT_ID
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 from utils.rate_limiter import RateLimiter
@@ -33,27 +29,29 @@ class IGDBInvalidCredentialsException(Exception):
     """Exception raised when IGDB credentials are invalid."""
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest,
-    handler: aiohttp.ClientHandlerType,
-    *,
-    twitch_auth: "TwitchAuth",
-) -> aiohttp.ClientResponse:
+class IGDBAuth(httpx2.Auth):
     """IGDB API authentication mechanism.
 
     Reference: https://api-docs.igdb.com/#authentication
     """
-    token = await twitch_auth.get_oauth_token()
-    if not token or not IGDB_CLIENT_ID:
-        raise IGDBInvalidCredentialsException()
-    req.headers.update(
-        {
-            "Accept": "application/json",
-            "Authorization": f"Bearer {token}",
-            "Client-ID": IGDB_CLIENT_ID,
-        }
-    )
-    return await handler(req)
+
+    def __init__(self, twitch_auth: "TwitchAuth") -> None:
+        self.twitch_auth = twitch_auth
+
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        token = await self.twitch_auth.get_oauth_token()
+        if not token or not IGDB_CLIENT_ID:
+            raise IGDBInvalidCredentialsException()
+        request.headers.update(
+            {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {token}",
+                "Client-ID": IGDB_CLIENT_ID,
+            }
+        )
+        yield request
 
 
 class PlatformDiscovery(TypedDict):
@@ -74,7 +72,7 @@ class IGDBService:
     ) -> None:
         self.url = yarl.URL(base_url or "https://api.igdb.com/v4")
         self.twitch_auth = twitch_auth
-        self.auth_middleware = partial(auth_middleware, twitch_auth=self.twitch_auth)
+        self.auth = IGDBAuth(self.twitch_auth)
 
     async def _request[T](
         self,
@@ -87,7 +85,6 @@ class IGDBService:
         request_timeout: float = 120,
     ) -> T | None:
         source = f"IGDB {yarl.URL(url).name}"
-        aiohttp_session = ctx_aiohttp_session.get()
 
         content = ""
         if search_term:
@@ -108,18 +105,19 @@ class IGDBService:
                 request_timeout,
             )
             await _rate_limiter.acquire()
-            res = await aiohttp_session.post(
+            res = await send_request(
+                "POST",
                 url,
-                data=content,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(self.auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                content=content,
+                headers={"content-type": "text/plain; charset=utf-8"},
+                auth=self.auth,
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
-            return parse_response(tp, await res.read(), source=source)
+            return parse_response(tp, res.content, source=source)
 
-        async def refresh_token(exc: aiohttp.ClientResponseError) -> bool:
-            if exc.status != http.HTTPStatus.UNAUTHORIZED:
+        async def refresh_token(exc: httpx2.HTTPStatusError) -> bool:
+            if exc.response.status_code != http.HTTPStatus.UNAUTHORIZED:
                 return False
             log.info("Twitch token invalid: fetching a new one...")
             await self.twitch_auth._update_twitch_token()
@@ -135,7 +133,7 @@ class IGDBService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Invalid IGDB credentials",
             ) from exc
-        except (aiohttp.ClientResponseError, TimeoutError) as exc:
+        except (httpx2.HTTPStatusError, TimeoutError) as exc:
             log.error(exc)
             return None
         except json.JSONDecodeError as exc:

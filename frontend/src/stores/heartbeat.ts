@@ -36,6 +36,7 @@ const defaultHeartbeat: Heartbeat = {
     POUET_API_ENABLED: false,
     CSDB_API_ENABLED: false,
     STEAM_API_ENABLED: false,
+    STEAM_LIBRARY_ENABLED: false,
     LIBRETRO_API_ENABLED: false,
   },
   FILESYSTEM: {
@@ -73,6 +74,13 @@ const defaultHeartbeat: Heartbeat = {
   },
   CONVERTO: {
     ENABLED: false,
+  },
+  SAVE_SYNC: {
+    SNAPSHOT_RETENTION: 10,
+    SNAPSHOT_BRANCH_LIFETIME_DAYS: 30,
+  },
+  ROM_PATCHER: {
+    SUPPORTED_EXTENSIONS: [],
   },
   TASKS: {
     ENABLE_SCHEDULED_RESCAN: false,
