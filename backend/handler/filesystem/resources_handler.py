@@ -33,7 +33,7 @@ from utils.images import (
     is_oversized_cover,
     webp_loop,
 )
-from utils.media_types import COMIC_ARCHIVE_EXTENSIONS
+from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS
 from utils.rate_limiter import ConcurrencyLimiter
 
 from .base_handler import CoverSize, FSHandler
@@ -41,7 +41,7 @@ from .base_handler import CoverSize, FSHandler
 LOCAL_FILE_SCHEMES = ("file://", "launchbox-file://")
 
 ALLOWED_MANUAL_EXTENSIONS = (
-    frozenset({".pdf", ".md", ".txt"}) | COMIC_ARCHIVE_EXTENSIONS
+    frozenset({".pdf", ".md", ".txt"}) | ALLOWED_COMIC_ARCHIVE_EXTENSIONS
 )
 
 # An achievement set runs to hundreds of images, so they are fetched a few at a

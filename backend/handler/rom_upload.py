@@ -18,9 +18,9 @@ from models.rom import DocSource, Rom, RomFile, RomFileCategory
 from utils.audio_tags import SOUNDTRACK_EXTENSIONS
 from utils.filesystem import CONTROL_CHARS
 from utils.media_types import (
+    ALLOWED_COMIC_ARCHIVE_EXTENSIONS,
     ALLOWED_DOCUMENT_EXTENSIONS,
     ALLOWED_IMAGE_EXTENSIONS,
-    COMIC_ARCHIVE_EXTENSIONS,
 )
 
 # The folder each media route uploads into. The scanner maps these names back to
@@ -39,7 +39,7 @@ CATEGORY_FILE_TYPES: dict[RomFileCategory, tuple[str, frozenset[str]]] = {
     RomFileCategory.MANUAL: ("manual", ALLOWED_MANUAL_EXTENSIONS),
     RomFileCategory.WALKTHROUGH: (
         "walkthrough",
-        ALLOWED_DOCUMENT_EXTENSIONS | COMIC_ARCHIVE_EXTENSIONS,
+        ALLOWED_DOCUMENT_EXTENSIONS | ALLOWED_COMIC_ARCHIVE_EXTENSIONS,
     ),
     RomFileCategory.SCREENSHOT: ("image", ALLOWED_IMAGE_EXTENSIONS),
     RomFileCategory.SOUNDTRACK: ("audio", SOUNDTRACK_EXTENSIONS),
