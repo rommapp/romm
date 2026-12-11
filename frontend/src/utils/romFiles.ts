@@ -25,9 +25,13 @@ export function versionedResourceUrl(
   return `${FRONTEND_RESOURCES_PATH}/${path}?v=${encodeURIComponent(romUpdatedAt)}`;
 }
 
-const COMIC_ARCHIVE_EXTENSIONS: ReadonlySet<string> = new Set(["cbz", "cbr"]);
+export type DocumentViewerKind = "pdf" | "md" | "text" | "comic";
 
-/** Whether a document is a comic book archive, which the Media tab only downloads. */
-export function isComicArchive(name: string): boolean {
-  return COMIC_ARCHIVE_EXTENSIONS.has(fileExtension(name.split("?")[0] ?? ""));
+/** How the Media tab shows a manual or walkthrough; a comic archive only downloads. */
+export function documentViewerKind(name: string): DocumentViewerKind {
+  const ext = fileExtension(name);
+  if (ext === "cbz" || ext === "cbr") return "comic";
+  if (ext === "md") return "md";
+  if (ext === "txt" || ext === "html" || ext === "htm") return "text";
+  return "pdf";
 }

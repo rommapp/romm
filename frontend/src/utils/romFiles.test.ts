@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RomFileSchema } from "@/__generated__";
 import { FRONTEND_RESOURCES_PATH } from "@/utils";
 import {
-  isComicArchive,
+  documentViewerKind,
   romFileUrl,
   versionedResourceUrl,
   versionedRomFileUrl,
@@ -60,12 +60,14 @@ describe("versionedResourceUrl", () => {
   });
 });
 
-describe("isComicArchive", () => {
-  it("matches .cbz and .cbr, ignoring case and a query", () => {
-    expect(isComicArchive("issue.cbz")).toBe(true);
-    expect(isComicArchive("Issue.CBR")).toBe(true);
-    expect(isComicArchive("roms/1/manual/1.cbz?v=2024")).toBe(true);
-    expect(isComicArchive("manual.pdf")).toBe(false);
-    expect(isComicArchive("cbz")).toBe(false);
+describe("documentViewerKind", () => {
+  it("picks the viewer by extension, ignoring case", () => {
+    expect(documentViewerKind("issue.cbz")).toBe("comic");
+    expect(documentViewerKind("Issue.CBR")).toBe("comic");
+    expect(documentViewerKind("roms/1/manual/1.cbz")).toBe("comic");
+    expect(documentViewerKind("guide.MD")).toBe("md");
+    expect(documentViewerKind("guide.htm")).toBe("text");
+    expect(documentViewerKind("manual.pdf")).toBe("pdf");
+    expect(documentViewerKind("cbz")).toBe("pdf");
   });
 });

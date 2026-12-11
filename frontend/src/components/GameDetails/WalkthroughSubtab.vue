@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // WalkthroughSubtab: the Media tab's Walkthrough panel. Surfaces
 // walkthrough-category files (uploaded, or fetched from a GameFAQs guide URL),
-// picking the viewer (PDF / Markdown / Text) by extension; a comic book archive
-// only downloads. Mirrors
+// picking the viewer by extension (a comic book archive only downloads). Mirrors
 // ManualSubtab's chrome, plus an "add from GameFAQs URL" affordance.
 import axios from "axios";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
@@ -18,7 +17,11 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RDropzone, RSelect, RTextField } from "@/lib";
 import romApi from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
-import { isComicArchive, versionedRomFileUrl } from "@/utils/romFiles";
+import {
+  type DocumentViewerKind,
+  documentViewerKind,
+  versionedRomFileUrl,
+} from "@/utils/romFiles";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
@@ -40,14 +43,13 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type ViewerKind = "pdf" | "md" | "text" | "comic";
 type WalkthroughEntry = {
   id: string;
   fileId: number;
   fileName: string;
   label: string;
   url: string;
-  kind: ViewerKind;
+  kind: DocumentViewerKind;
 };
 
 const props = defineProps<{
@@ -69,13 +71,6 @@ const { t } = useI18n();
 // the sibling manual routes.
 const canEdit = useCan("rom.edit");
 
-function kindFor(name: string): ViewerKind {
-  if (isComicArchive(name)) return "comic";
-  if (/\.md$/i.test(name)) return "md";
-  if (/\.(txt|html?|htm)$/i.test(name)) return "text";
-  return "pdf";
-}
-
 const entries = computed<WalkthroughEntry[]>(() => {
   const out: WalkthroughEntry[] = [];
   for (const file of props.rom.files ?? []) {
@@ -87,7 +82,7 @@ const entries = computed<WalkthroughEntry[]>(() => {
       // Prefer the scraped guide title when present, or else the file name.
       label: file.doc_meta?.title ?? file.file_name.replace(/\.[^.]+$/, ""),
       url: versionedRomFileUrl(file),
-      kind: kindFor(file.file_name),
+      kind: documentViewerKind(file.file_name),
     });
   }
   return out;

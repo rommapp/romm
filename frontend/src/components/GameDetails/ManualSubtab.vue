@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // ManualSubtab: the Media tab's Manual panel. Surfaces the scraped primary
 // manual plus any manual-category files sitting in the ROM folder, picking the
-// viewer (PDF, Markdown or text) by extension; a comic book archive only downloads. An entry selector appears when more
-// than one manual exists. The panel doubles as a drag-and-drop upload target.
+// viewer by extension (a comic book archive only downloads). An entry selector
+// appears when more than one manual exists. The panel doubles as a drag-and-drop upload target.
 //
 // Like ArtworkSubtab, it owns its own scroll (flex column filling the Media
 // tab's content height) so the viewer keeps its internal scroll and switching
@@ -19,7 +19,8 @@ import type { DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import { errorMessage } from "@/utils/errorMessage";
 import {
-  isComicArchive,
+  type DocumentViewerKind,
+  documentViewerKind,
   versionedResourceUrl,
   versionedRomFileUrl,
 } from "@/utils/romFiles";
@@ -63,14 +64,7 @@ type ManualEntry = {
   /** Backing rom file, absent for the scraped manual (a resource, not a file),
    *  which is what reading progress is keyed on. */
   fileId: number | null;
-  kind: "pdf" | "md" | "text" | "comic";
-};
-
-const kindFor = (name: string): ManualEntry["kind"] => {
-  if (isComicArchive(name)) return "comic";
-  if (/\.md$/i.test(name)) return "md";
-  if (/\.(txt|html?|htm)$/i.test(name)) return "text";
-  return "pdf";
+  kind: DocumentViewerKind;
 };
 
 const manualEntries = computed<ManualEntry[]>(() => {
@@ -83,7 +77,7 @@ const manualEntries = computed<ManualEntry[]>(() => {
       isPrimary: true,
       fileName: props.rom.path_manual.split("/").pop() ?? "",
       fileId: null,
-      kind: kindFor(props.rom.path_manual),
+      kind: documentViewerKind(props.rom.path_manual),
     });
   }
   for (const file of props.rom.files ?? []) {
@@ -95,7 +89,7 @@ const manualEntries = computed<ManualEntry[]>(() => {
         isPrimary: false,
         fileName: file.file_name,
         fileId: file.id,
-        kind: kindFor(file.file_name),
+        kind: documentViewerKind(file.file_name),
       });
     }
   }
