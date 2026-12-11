@@ -112,8 +112,10 @@ def test_publishing_stores_the_entry_and_broadcasts_it(admin_user: User, rom: Ro
     try:
         with _captured_emits() as emit:
             asyncio.run(activity_handler.publish_active(entry))
-        assert emit.await_args[0] == ("activity:update", dict(entry))
-        assert emit.await_args.kwargs == {"to": [f"user:{admin_user.id}"]}
+        call = emit.await_args
+        assert call is not None
+        assert call.args == ("activity:update", dict(entry))
+        assert call.kwargs == {"to": [f"user:{admin_user.id}"]}
         assert (
             asyncio.run(activity_handler.get_active(admin_user.id, "container-1"))
             == entry
@@ -143,7 +145,8 @@ def test_clearing_broadcasts_only_when_there_was_something_to_clear(
             asyncio.run(activity_handler.publish_clear(admin_user.id, "container-1"))
             == rom.id
         )
-        assert emit.await_args[0] == (
+        assert emit.await_args is not None
+        assert emit.await_args.args == (
             "activity:clear",
             {
                 "user_id": admin_user.id,
