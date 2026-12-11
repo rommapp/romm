@@ -6,3 +6,13 @@
   pitfall: a permission entity had no label, so the permissions matrix rendered the raw key settings.perm-entity.playlists (37b5b367f)
   learned: 37b5b367f, 5088a3bbc
   because: vue-i18n falls back to the raw key, so a missing locale entry shows users a dotted key instead of text
+- every home row has a setting: A new row on Home ships with its own show toggle in Settings > User Interface, so a user can hide it.
+  when: edit frontend/src/views/Home.vue adding <CardRow
+  step: add a show<Row> key to UI_SETTINGS_KEYS in src/composables/useUISettings.ts, with the default the product wants
+  step: add a SettingsToggleRow for it under the Home sections subsection of src/views/Settings/UserInterface.vue
+  step: gate the row's v-if on the toggle, and skip the row's fetch while the toggle is off
+  step: add show-<row> and show-<row>-desc to settings.json in every locale
+  step: test in src/views/Home.test.ts that the row and its request are skipped while the toggle is off
+  pitfall: the Recent achievements row shipped with no toggle, so users with RetroAchievements linked could not hide it (fce67777d)
+  learned: fce67777d
+  because: every other Home row can be turned off from Settings, and a row without a toggle is one users cannot remove
