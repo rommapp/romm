@@ -13,7 +13,8 @@ from adapters.services.response_validation import parse_response
 from config import HLTB_API_ENABLED
 from logger.logger import log
 from utils.arcade_platforms import arcade_fallbacks
-from utils.context import ctx_httpx_client
+from utils.context import ctx_hltb_client, ctx_httpx_client
+from utils.hltb_http import is_challenge_page
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
@@ -226,6 +227,19 @@ HLTB_FORMAT_CHANGED_DETAIL: Final[str] = (
 )
 
 
+HLTB_CHALLENGED_DETAIL: Final[str] = (
+    "HowLongToBeat answered with a bot challenge page, so RomM could not reach it"
+)
+
+
+def _challenged() -> HTTPException:
+    log.warning(HLTB_CHALLENGED_DETAIL)
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=HLTB_CHALLENGED_DETAIL,
+    )
+
+
 def _format_changed(reason: str) -> HTTPException:
     log.error("HowLongToBeat game page could not be read: %s", reason)
     return HTTPException(
@@ -346,7 +360,7 @@ class HLTBHandler(MetadataHandler):
         if not HLTB_API_ENABLED:
             return
 
-        httpx_client = ctx_httpx_client.get()
+        hltb_client = ctx_hltb_client.get()
         params = {"t": int(time.time())}
 
         # /init is HLTB traffic too, and a wave of concurrent renewals would
@@ -354,14 +368,18 @@ class HLTBHandler(MetadataHandler):
         await _rate_limiter.acquire()
 
         try:
-            response = await httpx_client.get(
+            response = await hltb_client.get(
                 self.search_init_url,
                 params=params,
                 headers=self._base_headers(),
                 timeout=10,
             )
             response.raise_for_status()
-            session = parse_session(response.json())
+            if is_challenge_page(response):
+                log.warning(HLTB_CHALLENGED_DETAIL)
+                session = None
+            else:
+                session = parse_session(response.json())
             self.security_token, self.hp_key, self.hp_val = session or (
                 None,
                 None,
@@ -372,10 +390,13 @@ class HLTBHandler(MetadataHandler):
 
     async def heartbeat(self) -> bool:
         async def probe() -> bool:
-            response = await ctx_httpx_client.get().get(
+            response = await ctx_hltb_client.get().get(
                 self.stats_endpoint, headers=self._base_headers()
             )
             response.raise_for_status()
+            # The challenge page is a 200, so the status alone reads as healthy.
+            if is_challenge_page(response):
+                raise _challenged()
             return True
 
         return await self._heartbeat("HLTB API", probe)
@@ -396,7 +417,7 @@ class HLTBHandler(MetadataHandler):
         if not await self._ensure_session():
             return {}
 
-        httpx_client = ctx_httpx_client.get()
+        hltb_client = ctx_hltb_client.get()
 
         for attempt in range(HLTB_MAX_REQUEST_ATTEMPTS):
             await _rate_limiter.acquire()
@@ -423,10 +444,12 @@ class HLTBHandler(MetadataHandler):
             )
 
             try:
-                res = await httpx_client.post(
+                res = await hltb_client.post(
                     url, json=body, headers=headers, timeout=60
                 )
                 res.raise_for_status()
+                if is_challenge_page(res):
+                    raise _challenged()
                 return (
                     parse_response(dict[str, Any], res.content, source="HowLongToBeat")
                     or {}
@@ -673,7 +696,7 @@ class HLTBHandler(MetadataHandler):
 
     async def _fetch_game_page(self, hltb_id: int) -> dict[str, Any]:
         """Fetch and parse a game page's hydration payload."""
-        httpx_client = ctx_httpx_client.get()
+        hltb_client = ctx_hltb_client.get()
 
         # The page is HLTB traffic like any other, so it respects the same cap.
         await _rate_limiter.acquire()
@@ -682,8 +705,8 @@ class HLTBHandler(MetadataHandler):
             # The canonical path, which answers directly today. Redirects are
             # followed anyway because a 3xx does not raise, so a hop HLTB added
             # later would otherwise read as a page we can no longer parse. The
-            # client validates every hop against SSRF, redirects included.
-            res = await httpx_client.get(
+            # client refuses every hop off HLTB's origin, redirects included.
+            res = await hltb_client.get(
                 f"{self.base_url}/game/{hltb_id}",
                 headers=self._base_headers(),
                 follow_redirects=True,
@@ -708,6 +731,9 @@ class HLTBHandler(MetadataHandler):
                 "Connection error: can't connect to HowLongToBeat", exc_info=True
             )
             raise unavailable("HowLongToBeat API") from exc
+
+        if is_challenge_page(res):
+            raise _challenged()
 
         match = NEXT_DATA_REGEX.search(res.text)
         if not match:

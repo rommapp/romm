@@ -1,0 +1,130 @@
+"""HTTP clients for HowLongToBeat, sent through curl_cffi with a browser's TLS handshake.
+
+HLTB's CDN answers any other handshake with a JavaScript challenge page, as a 200.
+"""
+
+from typing import Final
+
+import httpx2
+from curl_cffi.requests import AsyncSession, Response, Session
+from curl_cffi.requests.exceptions import RequestException, Timeout
+
+from config import has_proxy_env
+from utils.hltb_search import HLTB_BASE_URL
+
+IMPERSONATE: Final = "chrome"
+
+# The transport reaches this origin only, so an endpoint read from GitHub cannot
+# point it at another host. httpcore's SSRF guard does not apply to libcurl.
+_ALLOWED_ORIGIN: Final[httpx2.URL] = httpx2.URL(HLTB_BASE_URL)
+
+# httpx's defaults, which curl replaces with the impersonated browser's. The
+# session token is bound to that User-Agent, and the CDN checks it against the handshake.
+_REQUEST_HEADERS_DROPPED: Final[frozenset[str]] = frozenset(
+    {"accept", "accept-encoding", "connection", "content-length", "host", "user-agent"}
+)
+
+# curl has already decoded and de-chunked the body it hands back.
+_RESPONSE_HEADERS_DROPPED: Final[frozenset[str]] = frozenset(
+    {"content-encoding", "content-length", "transfer-encoding"}
+)
+
+CHALLENGE_TITLE: Final[str] = "<title>Client Challenge</title>"
+
+
+def is_challenge_page(response: httpx2.Response) -> bool:
+    """Whether HLTB's CDN answered with its bot challenge instead of the resource."""
+    content_type = response.headers.get("content-type", "")
+    return content_type.startswith("text/html") and CHALLENGE_TITLE in response.text
+
+
+def _check_origin(request: httpx2.Request) -> None:
+    url = request.url
+    if (url.scheme, url.host, url.port) != (
+        _ALLOWED_ORIGIN.scheme,
+        _ALLOWED_ORIGIN.host,
+        _ALLOWED_ORIGIN.port,
+    ):
+        raise httpx2.UnsupportedProtocol(
+            f"The HowLongToBeat client only reaches {HLTB_BASE_URL}", request=request
+        )
+
+
+def _request_kwargs(request: httpx2.Request) -> dict[str, object]:
+    timeout = request.extensions.get("timeout", {})
+    return {
+        "method": request.method,
+        "url": str(request.url),
+        "headers": [
+            (key, value)
+            for key, value in request.headers.multi_items()
+            if key.lower() not in _REQUEST_HEADERS_DROPPED
+        ],
+        "data": request.content or None,
+        "timeout": timeout.get("read") or timeout.get("connect") or 30,
+        # httpx follows redirects itself, so every hop passes _check_origin.
+        "allow_redirects": False,
+        # httpx keeps the cookie jar, and sends it on as a header.
+        "discard_cookies": True,
+    }
+
+
+def _to_httpx(response: Response, request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(
+        status_code=response.status_code,
+        headers=[
+            (key, value)
+            for key, value in response.headers.multi_items()
+            if value is not None and key.lower() not in _RESPONSE_HEADERS_DROPPED
+        ],
+        content=response.content,
+        request=request,
+    )
+
+
+def _to_httpx_error(exc: RequestException, request: httpx2.Request) -> httpx2.HTTPError:
+    if isinstance(exc, Timeout):
+        return httpx2.TimeoutException(str(exc), request=request)
+    return httpx2.ConnectError(str(exc), request=request)
+
+
+class BrowserTLSAsyncTransport(httpx2.AsyncBaseTransport):
+    def __init__(self) -> None:
+        self._session = AsyncSession(impersonate=IMPERSONATE, trust_env=has_proxy_env())
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        _check_origin(request)
+        await request.aread()
+        try:
+            response = await self._session.request(**_request_kwargs(request))  # type: ignore[arg-type]
+        except RequestException as exc:
+            raise _to_httpx_error(exc, request) from exc
+        return _to_httpx(response, request)
+
+    async def aclose(self) -> None:
+        await self._session.close()
+
+
+class BrowserTLSTransport(httpx2.BaseTransport):
+    def __init__(self) -> None:
+        self._session = Session(impersonate=IMPERSONATE, trust_env=has_proxy_env())
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        _check_origin(request)
+        request.read()
+        try:
+            response = self._session.request(**_request_kwargs(request))  # type: ignore[arg-type]
+        except RequestException as exc:
+            raise _to_httpx_error(exc, request) from exc
+        return _to_httpx(response, request)
+
+    def close(self) -> None:
+        self._session.close()
+
+
+def create_hltb_async_client() -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(transport=BrowserTLSAsyncTransport())
+
+
+def create_hltb_client() -> httpx2.Client:
+    return httpx2.Client(transport=BrowserTLSTransport())

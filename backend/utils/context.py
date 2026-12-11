@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypeVar
 import httpx2
 
 from config import has_proxy_env
+from utils.hltb_http import create_hltb_async_client
 from utils.ssrf import (
     INTERNAL_ORIGIN_ALLOWLIST,
     install_async_ssrf_protection,
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 ctx_httpx_client: ContextVar[httpx2.AsyncClient] = ContextVar("httpx_client")
+ctx_hltb_client: ContextVar[httpx2.AsyncClient] = ContextVar("hltb_client")
 
 
 def _validate_request_url_sync(request: httpx2.Request) -> None:
@@ -74,6 +76,8 @@ async def initialize_context() -> AsyncGenerator[None]:
     async with (
         create_httpx_async_client() as httpx_client,
         set_context_var(ctx_httpx_client, httpx_client),
+        create_hltb_async_client() as hltb_client,
+        set_context_var(ctx_hltb_client, hltb_client),
     ):
         yield
 
@@ -86,5 +90,8 @@ async def set_context_middleware(
     This middleware is needed because the context initialized during the lifespan
     process is not available in the request-response cycle.
     """
-    async with set_context_var(ctx_httpx_client, request.app.state.httpx_client):
+    async with (
+        set_context_var(ctx_httpx_client, request.app.state.httpx_client),
+        set_context_var(ctx_hltb_client, request.app.state.hltb_client),
+    ):
         return await call_next(request)

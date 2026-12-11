@@ -14,12 +14,13 @@ from fastapi import HTTPException, status
 
 from handler.metadata import hltb_handler
 from handler.metadata.hltb_handler import (
+    HLTB_CHALLENGED_DETAIL,
     HLTB_FORMAT_CHANGED_DETAIL,
     HLTBHandler,
     _release_year,
     _unavailable_detail,
 )
-from utils.context import ctx_httpx_client
+from utils.context import ctx_hltb_client
 from utils.hltb_search import SESSION_MINT_SUFFIX
 
 SEARCH_URL = "https://howlongtobeat.com/api/search"
@@ -59,16 +60,25 @@ async def hltb(
     handler.hp_val = "value"
     stub = HLTBStub()
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(stub))
-    token = ctx_httpx_client.set(client)
+    token = ctx_hltb_client.set(client)
     try:
         yield handler, stub
     finally:
-        ctx_httpx_client.reset(token)
+        ctx_hltb_client.reset(token)
         await client.aclose()
 
 
 def _json(body: object, status_code: int = 200) -> httpx2.Response:
     return httpx2.Response(status_code, json=body)
+
+
+# The CDN serves its bot challenge with a 200, in place of any resource.
+def _challenge() -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/html; charset=utf-8"},
+        text="<!doctype html><html><head><title>Client Challenge</title></head></html>",
+    )
 
 
 def _game(game_id: int, name: str) -> dict[str, Any]:
@@ -179,8 +189,9 @@ class TestHeartbeat:
             (_json({}), True),
             (_json({}, status_code=500), False),
             (httpx2.ConnectError("down"), False),
+            (_challenge(), False),
         ],
-        ids=["answers", "error", "down"],
+        ids=["answers", "error", "down", "challenged"],
     )
     async def test_reports_whether_hltb_answers(
         self,
@@ -205,6 +216,42 @@ class TestSessionMint:
 
         assert stub.requests[0].url.path.endswith(SESSION_MINT_SUFFIX)
         assert (handler.security_token, handler.hp_key) == ("token", "ign_key")
+
+    async def test_a_challenged_mint_drops_the_session(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        handler, stub = hltb
+        stub.replies = [_challenge()]
+
+        await handler._fetch_security_token()
+
+        assert not handler._has_session()
+
+
+class TestChallenge:
+    async def test_a_challenged_search_is_unavailable(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        handler, stub = hltb
+        stub.replies = [_challenge()]
+
+        with pytest.raises(HTTPException) as exc:
+            await handler.search_games("zelda", "n64")
+
+        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert exc.value.detail == HLTB_CHALLENGED_DETAIL
+
+    async def test_a_challenged_game_page_is_unavailable(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        handler, stub = hltb
+        stub.replies = [_challenge()]
+
+        with pytest.raises(HTTPException) as exc:
+            await handler.get_rom_by_id(7169)
+
+        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert exc.value.detail == HLTB_CHALLENGED_DETAIL
 
 
 def _page(script: str) -> httpx2.Response:

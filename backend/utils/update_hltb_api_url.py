@@ -10,7 +10,7 @@ import time
 import httpx2
 
 from logger.logger import log
-from utils.context import create_httpx_client
+from utils.hltb_http import create_hltb_client
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
@@ -133,7 +133,7 @@ def discover_hltb_endpoint(base_url: str = HLTB_BASE_URL) -> str | None:
     """Discover the current HLTB search endpoint from the site's route table."""
     base_url = base_url.rstrip("/")
     try:
-        with create_httpx_client() as client:
+        with create_hltb_client() as client:
             manifest = fetch_build_manifest(client, base_url)
             if not manifest:
                 return None
