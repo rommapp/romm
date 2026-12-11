@@ -96,7 +96,7 @@ class RAUserGameProgression(TypedDict):
     most_recent_awarded_date: NotRequired[str | None]
     highest_award_kind: NotRequired[str | None]
     image_icon: NotRequired[str | None]
-    """Path on media.retroachievements.org, such as /Images/047227.png."""
+    """The game's icon, as a path on media.retroachievements.org such as /Images/047227.png."""
     earned_achievements: list[EarnedAchievement]
 
 
@@ -396,7 +396,7 @@ class RAHandler(MetadataHandler):
             image_icon = rom.get("ImageIcon")
 
             game_current_progression = current_progression_by_game_id.get(rom_game_id)
-            # The completion row is current even when the stored entry is reused.
+            # Award kind and icon come from the fresh completion row, even for a reused entry.
             if game_current_progression:
                 game_current_progression = cast(
                     RAUserGameProgression,
@@ -412,7 +412,7 @@ class RAHandler(MetadataHandler):
             if (
                 not refresh_all
                 and game_current_progression
-                # Entries stored before `ra_id` or `title` existed are read again to gain them.
+                # Refetch when stored achievements predate the `ra_id` and `title` fields.
                 and all(
                     "ra_id" in e and "title" in e
                     for e in game_current_progression.get("earned_achievements", [])
