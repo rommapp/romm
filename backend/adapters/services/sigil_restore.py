@@ -383,7 +383,8 @@ def _merge_into_container(
             located = _merge(unit, game, target, companions, root, scratch)
         except SigilRefusal as refusal:
             option = refusal.problem if refusal.code is RefusalCode.INVALID_ARG else ""
-            if not option or target.options.get(option):
+            # Option values stay single path segments, as the endpoint requires.
+            if not option or target.options.get(option) or "/" in container_path:
                 raise
             # The option names the file the saves go in, which the client sent.
             target = replace(target, options={**target.options, option: container_path})
