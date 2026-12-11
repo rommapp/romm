@@ -192,7 +192,7 @@ const resolvedCover = computed(() => coverPath.value ?? coverFallback.value);
 
 // Tabs re-apply the cover: hovering a related game's card swaps the backdrop.
 watch(
-  [resolvedCover, () => tab.value],
+  [resolvedCover, tab],
   ([url]) => {
     if (url) setBgArt(url);
   },

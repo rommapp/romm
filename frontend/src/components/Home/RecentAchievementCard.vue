@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// RecentAchievementCard: one RetroAchievements unlock on Home, its badge
-// marked with the game's RA icon; a click opens the game's Achievements tab.
+// One RetroAchievements unlock on Home; a click opens the game's Achievements tab.
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";

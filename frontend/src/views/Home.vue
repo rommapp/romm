@@ -114,6 +114,8 @@ function raMediaUrl(path: string | null | undefined): string | null {
 // RA progress covers every game the user played on RA, so the newest unlocks
 // are kept only for games this user can open in the library.
 let achievementsRun = 0;
+// Every user refetch yields a new progression object, so lookups outlive a run.
+const romsByRaId = new Map<number, DetailedRom | null>();
 async function loadRecentAchievements() {
   const run = ++achievementsRun;
   const unlocks = (authStore.user?.ra_progression?.results ?? [])
@@ -123,33 +125,36 @@ async function loadRecentAchievements() {
         ? game.earned_achievements.map((a) => ({ gameId, game, a }))
         : [];
     })
-    .sort((x, y) => (x.a.date < y.a.date ? 1 : x.a.date > y.a.date ? -1 : 0));
+    .sort((x, y) => y.a.date.localeCompare(x.a.date));
   const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
     0,
     RECENT_ACHIEVEMENTS_LIMIT * RECENT_ACHIEVEMENTS_MAX_BATCHES,
   );
-  const looked = new Set<number>();
-  const roms = new Map<number, DetailedRom>();
   let items: RecentAchievementItem[] = [];
   // Games missing from the library drop out, so later batches fill the row.
   for (let i = 0; i < gameIds.length; i += RECENT_ACHIEVEMENTS_LIMIT) {
     const batch = gameIds.slice(i, i + RECENT_ACHIEVEMENTS_LIMIT);
-    await Promise.allSettled(
-      batch.map(async (id) => {
-        const { data } = await romApi.getRomByMetadataProvider({
-          field: "ra_id",
-          id,
-        });
-        roms.set(id, data);
-      }),
+    await Promise.all(
+      batch
+        .filter((id) => !romsByRaId.has(id))
+        .map(async (id) => {
+          try {
+            const { data } = await romApi.getRomByMetadataProvider({
+              field: "ra_id",
+              id,
+            });
+            romsByRaId.set(id, data);
+          } catch {
+            romsByRaId.set(id, null);
+          }
+        }),
     );
     if (run !== achievementsRun) return;
-    batch.forEach((id) => looked.add(id));
 
     items = [];
     for (const { gameId, game, a } of unlocks) {
-      if (!looked.has(gameId)) break;
-      const rom = roms.get(gameId);
+      if (!romsByRaId.has(gameId)) break;
+      const rom = romsByRaId.get(gameId);
       if (!rom) continue;
       const cover = rom.path_cover_large ?? rom.path_cover_small;
       items.push({
