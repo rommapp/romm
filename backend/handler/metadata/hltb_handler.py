@@ -283,6 +283,8 @@ class HLTBHandler(MetadataHandler):
         self.hp_val: str | None = None
         self._session_lock = asyncio.Lock()
         self._session_retry_after: float = 0
+        # Set while the last mint got the challenge page, so lookups fail loudly.
+        self._mint_challenged: bool = False
         self.min_similarity_score: Final[float] = 0.85
 
     @classmethod
@@ -375,7 +377,8 @@ class HLTBHandler(MetadataHandler):
                 timeout=10,
             )
             response.raise_for_status()
-            if is_challenge_page(response):
+            self._mint_challenged = is_challenge_page(response)
+            if self._mint_challenged:
                 log.warning(HLTB_CHALLENGED_DETAIL)
                 session = None
             else:
@@ -401,6 +404,13 @@ class HLTBHandler(MetadataHandler):
 
         return await self._heartbeat("HLTB API", probe)
 
+    def _no_session(self) -> dict[str, Any]:
+        """An empty answer, or a 503 when the mint was challenged."""
+        # A scan records an empty answer as "no match", so a challenge has to raise.
+        if self._mint_challenged:
+            raise _challenged()
+        return {}
+
     async def _request(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         """
         Sends a POST request to HowLongToBeat API.
@@ -415,7 +425,7 @@ class HLTBHandler(MetadataHandler):
         :raises HTTPException: If the request fails or the service is unavailable.
         """
         if not await self._ensure_session():
-            return {}
+            return self._no_session()
 
         hltb_client = ctx_hltb_client.get()
 
@@ -426,7 +436,7 @@ class HLTBHandler(MetadataHandler):
             # shared singleton, so a peer may have renewed (or lost) the session
             # while we were paced.
             if not self._has_session():
-                return {}
+                return self._no_session()
 
             session = HLTBSession(self.security_token or "", self.hp_key, self.hp_val)
             headers = search_headers(self.base_url, session)
@@ -462,7 +472,7 @@ class HLTBHandler(MetadataHandler):
                     log.warning("HowLongToBeat rejected the session, renewing it")
                     await self._fetch_security_token()
                     if not self._has_session():
-                        return {}
+                        return self._no_session()
                     continue
 
                 if (

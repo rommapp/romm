@@ -251,6 +251,43 @@ class TestChallenge:
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
         assert exc.value.detail == HLTB_CHALLENGED_DETAIL
 
+    async def test_a_challenged_first_mint_makes_lookups_unavailable(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        # A scan records an empty answer as "no match", so it must not get one.
+        handler, stub = hltb
+        handler.security_token = None
+        stub.replies = [_challenge()]
+
+        with pytest.raises(HTTPException) as exc:
+            await handler.search_games("zelda", "n64")
+
+        assert exc.value.detail == HLTB_CHALLENGED_DETAIL
+        assert stub.requests[0].url.path.endswith(SESSION_MINT_SUFFIX)
+
+    async def test_a_challenged_renewal_makes_the_lookup_unavailable(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        handler, stub = hltb
+        stub.replies = [_json({}, status_code=403), _challenge()]
+
+        with pytest.raises(HTTPException) as exc:
+            await handler.search_games("zelda", "n64")
+
+        assert exc.value.detail == HLTB_CHALLENGED_DETAIL
+
+    async def test_a_later_mint_clears_the_challenge(
+        self, hltb: tuple[HLTBHandler, HLTBStub]
+    ):
+        handler, stub = hltb
+        stub.replies = [_challenge(), _json({"token": "fresh"})]
+
+        await handler._fetch_security_token()
+        await handler._fetch_security_token()
+
+        assert handler.security_token == "fresh"
+        assert handler._no_session() == {}
+
 
 def _page(script: str) -> httpx2.Response:
     return httpx2.Response(200, text=f"<html>{script}</html>")
