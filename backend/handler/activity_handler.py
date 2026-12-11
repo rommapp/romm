@@ -26,7 +26,13 @@ from handler.database import (
     db_user_handler,
 )
 from handler.redis_handler import async_cache
-from handler.socket_handler import emit_to_rooms, socket_handler, user_room
+from handler.socket_handler import (
+    DEVICES_NAMESPACE,
+    device_activity_room,
+    emit_to_rooms,
+    socket_handler,
+    user_room,
+)
 from logger.logger import log
 from utils.screenshots import continue_playing_screenshot
 
@@ -177,6 +183,13 @@ class ActivityHandler:
             return
         try:
             await emit_to_rooms(socket_handler.socket_server, event, payload, rooms)
+            await emit_to_rooms(
+                socket_handler.socket_server,
+                event,
+                payload,
+                [device_activity_room(room) for room in rooms],
+                namespace=DEVICES_NAMESPACE,
+            )
         except Exception as e:  # noqa: BLE001
             log.warning(f"Failed to broadcast {event}: {e}")
 
@@ -211,6 +224,9 @@ class ActivityHandler:
             log.warning(f"Failed to release activity:refresh: {e}")
         try:
             await socket_handler.socket_server.emit("activity:refresh", {})
+            await socket_handler.socket_server.emit(
+                "activity:refresh", {}, namespace=DEVICES_NAMESPACE
+            )
         except Exception as e:  # noqa: BLE001
             log.warning(f"Failed to broadcast activity:refresh: {e}")
 

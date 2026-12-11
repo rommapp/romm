@@ -4,11 +4,13 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from tests.factories import make_device_token
 
 from endpoints.netplay import DEFAULT_MAX_PLAYERS
 from endpoints.sockets import netplay as netplay_module
 from endpoints.sockets.netplay import (
     AUTH_USER_SESSION_KEY,
+    CLIENT_TOKEN_ID_SESSION_KEY,
     RoomData,
     RoomDataExtra,
     connect,
@@ -20,10 +22,20 @@ from endpoints.sockets.netplay import (
     webrtc_signal,
 )
 from handler.auth.constants import Scope
-from handler.database import db_rom_handler, db_user_handler
+from handler.database import (
+    db_client_token_handler,
+    db_rom_handler,
+    db_user_handler,
+)
 from handler.netplay_handler import NetplayPlayerInfo, NetplayRoom
-from handler.socket_handler import netplay_socket_handler
+from handler.redis_handler import as_text, async_cache, sync_cache
+from handler.socket_handler import (
+    close_client_token_sockets,
+    netplay_socket_handler,
+    netplay_token_sockets_key,
+)
 from models.permission import PermAction, PermEntity
+from models.user import User
 
 ROM_ID = 42
 PLATFORM_ID = 7
@@ -47,6 +59,10 @@ def _user(*scopes: Scope) -> Mock:
     user.enabled = True
     user.oauth_scopes = list(scopes)
     return user
+
+
+def _identity(*scopes: Scope) -> tuple[Mock, set[str]]:
+    return _user(*scopes), {str(scope) for scope in scopes}
 
 
 def _player(socket_id: str, name: str, player_id: str) -> NetplayPlayerInfo:
@@ -160,15 +176,15 @@ def _join(*, password: str | None = None, player_id: str = "guest") -> RoomData:
 def authorized(mocker) -> None:
     mocker.patch.object(
         netplay_module,
-        "_authenticated_user",
-        AsyncMock(return_value=_user(Scope.ROMS_READ)),
+        "_authenticated_identity",
+        AsyncMock(return_value=_identity(Scope.ROMS_READ)),
     )
 
 
 class TestOpenRoomAuthorization:
     async def test_rejects_unauthenticated(self, mocker, server, rooms):
         mocker.patch.object(
-            netplay_module, "_authenticated_user", AsyncMock(return_value=None)
+            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
         )
 
         result = await open_room("sid", _open())
@@ -180,8 +196,8 @@ class TestOpenRoomAuthorization:
     async def test_rejects_missing_roms_read(self, mocker, server, rooms):
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ASSETS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ASSETS_READ)),
         )
 
         result = await open_room("sid", _open())
@@ -206,8 +222,8 @@ class TestOpenRoomAuthorization:
     async def test_rejects_hidden_rom(self, mocker, server, rooms):
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
 
@@ -219,8 +235,8 @@ class TestOpenRoomAuthorization:
     async def test_rejects_unknown_rom(self, mocker, server, rooms):
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
         mocker.patch.object(db_rom_handler, "get_rom_visibility", return_value=None)
 
@@ -232,8 +248,8 @@ class TestOpenRoomAuthorization:
     async def test_rejects_missing_game_id(self, mocker, server, rooms):
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
 
         result = await open_room("sid", _open(game_id=None))
@@ -244,8 +260,8 @@ class TestOpenRoomAuthorization:
     async def test_allows_visible_rom(self, mocker, server, rooms):
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
 
         assert await open_room("sid", _open()) is None
@@ -260,8 +276,8 @@ class TestOpenRoomAuthorization:
         """The room keys and the connect-time identity share one session dict."""
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
         server.sessions["sid"] = {AUTH_USER_SESSION_KEY: 1}
 
@@ -298,7 +314,7 @@ class TestJoinRoomAuthorization:
     async def test_rejects_guest_without_a_password(self, mocker, server, rooms):
         rooms.store["room-1"] = _room()
         mocker.patch.object(
-            netplay_module, "_authenticated_user", AsyncMock(return_value=None)
+            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
         )
 
         result = await join_room("sid", _join())
@@ -309,7 +325,7 @@ class TestJoinRoomAuthorization:
     async def test_rejects_guest_with_the_wrong_password(self, mocker, server, rooms):
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
-            netplay_module, "_authenticated_user", AsyncMock(return_value=None)
+            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
         )
 
         result = await join_room("sid", _join(password="guess"))
@@ -320,7 +336,7 @@ class TestJoinRoomAuthorization:
     async def test_allows_guest_with_the_correct_password(self, mocker, server, rooms):
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
-            netplay_module, "_authenticated_user", AsyncMock(return_value=None)
+            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
         )
 
         assert await join_room("sid", _join(password="s3cret")) is not None
@@ -332,8 +348,8 @@ class TestJoinRoomAuthorization:
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
 
         result = await join_room("sid", _join())
@@ -349,8 +365,8 @@ class TestJoinRoomAuthorization:
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user()),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity()),
         )
 
         assert await join_room("sid", _join(password="s3cret")) is not None
@@ -361,8 +377,8 @@ class TestJoinRoomAuthorization:
         rooms.store["room-1"] = _room()
         mocker.patch.object(
             netplay_module,
-            "_authenticated_user",
-            AsyncMock(return_value=_user(Scope.ROMS_READ)),
+            "_authenticated_identity",
+            AsyncMock(return_value=_identity(Scope.ROMS_READ)),
         )
 
         joined = await join_room("sid", _join())
@@ -490,7 +506,7 @@ class TestRoomPassword:
     async def test_join_accepts_the_password(self, mocker, server, rooms):
         rooms.store["room-1"] = _room(password="s3cret")
         mocker.patch.object(
-            netplay_module, "_authenticated_user", AsyncMock(return_value=None)
+            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
         )
 
         assert await join_room("sid", _join(password="s3cret")) is not None
@@ -619,3 +635,74 @@ class TestConnectIdentity:
 
         # socketio refuses the connection when the handler returns False.
         assert await connect("sid", {}) is None  # type: ignore[func-returns-value]
+
+
+class TestClientTokenIdentity:
+    """A launcher holding a client token rather than a login session."""
+
+    @pytest.fixture(autouse=True)
+    def no_session(self, mocker) -> None:
+        sync_cache.flushall()
+        mocker.patch.object(
+            netplay_socket_handler, "authenticate", AsyncMock(return_value=None)
+        )
+
+    async def _tracked(self, token_id: int) -> set[str]:
+        key = netplay_token_sockets_key(token_id)
+        return {as_text(member) for member in await async_cache.smembers(key)}
+
+    async def test_stores_the_token_and_tracks_the_socket(
+        self, server, admin_user: User
+    ):
+        token, raw = make_device_token(admin_user, None)
+
+        await connect("sid", {"HTTP_AUTHORIZATION": f"Bearer {raw}"})
+
+        assert server.sessions["sid"] == {CLIENT_TOKEN_ID_SESSION_KEY: token.id}
+        assert await self._tracked(token.id) == {"sid"}
+
+    async def test_acts_within_the_tokens_scopes(self, server, admin_user: User):
+        _, with_roms = make_device_token(admin_user, None, scopes="roms.read")
+        _, without_roms = make_device_token(admin_user, None, scopes="me.read")
+
+        await connect("sid-1", {}, {"token": with_roms})
+        await connect("sid-2", {}, {"token": without_roms})
+
+        for sid, scopes in (("sid-1", {"roms.read"}), ("sid-2", {"me.read"})):
+            identity = await netplay_module._authenticated_identity(sid)
+            assert identity is not None
+            assert (identity[0].id, identity[1]) == (admin_user.id, scopes)
+
+    async def test_a_deleted_token_stops_authorizing(self, server, admin_user: User):
+        token, raw = make_device_token(admin_user, None)
+        await connect("sid", {}, {"token": raw})
+
+        db_client_token_handler.delete_token(token.id, admin_user.id)
+
+        assert await netplay_module._authenticated_identity("sid") is None
+
+    async def test_ignores_an_unknown_token(self, server):
+        await connect("sid", {}, {"token": "rmm_unknown"})
+
+        assert "sid" not in server.sessions
+
+    async def test_revoking_the_token_closes_the_socket(
+        self, mocker, server, admin_user: User
+    ):
+        token, raw = make_device_token(admin_user, None)
+        await connect("sid", {}, {"token": raw})
+        close = mocker.patch.object(
+            netplay_socket_handler.socket_server, "disconnect", AsyncMock()
+        )
+
+        await close_client_token_sockets([token.id])
+
+        close.assert_awaited_once_with("sid", namespace=None)
+
+    async def test_disconnect_forgets_the_socket(self, server, rooms, admin_user: User):
+        token, raw = make_device_token(admin_user, None)
+        await connect("sid", {}, {"token": raw})
+
+        await disconnect("sid")
+
+        assert await self._tracked(token.id) == set()

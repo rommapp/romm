@@ -23,9 +23,30 @@ def client_token_sockets_key(token_id: int) -> str:
     return f"device_token_sockets:{token_id}"
 
 
+def netplay_token_sockets_key(token_id: int) -> str:
+    return f"netplay_token_sockets:{token_id}"
+
+
+def raw_client_token(environ: dict[str, Any], auth: Any) -> str | None:
+    """The token from the handshake's auth payload, or else from its bearer header."""
+    token = auth.get("token") if isinstance(auth, dict) else None
+    if isinstance(token, str):
+        return token
+
+    scheme, _, credentials = str(environ.get("HTTP_AUTHORIZATION", "")).partition(" ")
+    if scheme.lower() == "bearer" and credentials:
+        return credentials.strip()
+    return None
+
+
 def user_room(user_id: int) -> str:
     """The room every socket of the user joins on connect."""
     return f"user:{user_id}"
+
+
+def device_activity_room(room: str) -> str:
+    """The ``/devices`` room that gets the activity events sent to a user's room."""
+    return f"activity:{room}"
 
 
 async def emit_to_rooms(
@@ -33,10 +54,11 @@ async def emit_to_rooms(
     event: str,
     payload: Any,
     rooms: list[str],
+    namespace: str | None = None,
 ) -> None:
     # An empty `to` would broadcast to every socket.
     if rooms:
-        await emitter.emit(event, payload, to=rooms)
+        await emitter.emit(event, payload, to=rooms, namespace=namespace)
 
 
 class SocketHandler:
@@ -102,9 +124,13 @@ class SocketHandler:
     async def emit_to_user(
         self, user_id: int, event: str, payload: dict[str, Any]
     ) -> None:
-        """Push an event to every open tab of one user, logging a failure."""
+        """Push an event to every open tab and connected device of one user, logging a failure."""
         try:
-            await self.write_manager().emit(event, payload, room=user_room(user_id))
+            manager = self.write_manager()
+            await manager.emit(event, payload, room=user_room(user_id))
+            await manager.emit(
+                event, payload, room=user_room(user_id), namespace=DEVICES_NAMESPACE
+            )
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
 
@@ -246,8 +272,11 @@ async def close_login_session_sockets(session_ids: Iterable[str]) -> None:
 
 
 async def close_client_token_sockets(token_ids: Iterable[int]) -> None:
-    """Disconnect every device socket the given client tokens opened, on any worker."""
+    """Disconnect every device and netplay socket the given client tokens opened, on any worker."""
     for token_id in token_ids:
-        await socket_handler.close_tracked(
-            client_token_sockets_key(token_id), DEVICES_NAMESPACE
+        await asyncio.gather(
+            socket_handler.close_tracked(
+                client_token_sockets_key(token_id), DEVICES_NAMESPACE
+            ),
+            netplay_socket_handler.close_tracked(netplay_token_sockets_key(token_id)),
         )
