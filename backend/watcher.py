@@ -62,14 +62,14 @@ def get_pending_scan_coverage() -> PendingScanCoverage:
         PendingScanCoverage: How many pending scans cover the whole library, and
             the platforms and folders the rest are scoped to.
     """
-    from handler import scan_jobs
     from handler.redis_handler import get_job_kwargs
+    from handler.scan_jobs import get_pending_scan_jobs
 
     full_library = 0
     platform_ids: set[int] = set()
     platform_fs_slugs: set[str] = set()
 
-    for job in scan_jobs.get_pending_scan_jobs():
+    for job in get_pending_scan_jobs():
         kwargs = get_job_kwargs(job)
         if kwargs is None:
             # Nothing is known about what an unreadable scan covers, and a

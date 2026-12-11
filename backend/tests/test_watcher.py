@@ -51,8 +51,7 @@ def test_importing_the_watcher_skips_the_heavy_modules():
     # Arrange
     heavy = ("handler.database", "handler.scan.sources", "endpoints.sockets.scan")
     script = (
-        "import sys, watcher; "
-        f"print('LOADED:' + ','.join(m for m in {heavy!r} if m in sys.modules))"
+        "import sys, watcher; " f"print([m for m in {heavy!r} if m in sys.modules])"
     )
 
     # Act
@@ -61,7 +60,7 @@ def test_importing_the_watcher_skips_the_heavy_modules():
     )
 
     # Assert
-    assert "LOADED:" in result.stdout.splitlines()
+    assert result.stdout.splitlines()[-1] == "[]"
 
 
 class TestPendingScanCoverage:

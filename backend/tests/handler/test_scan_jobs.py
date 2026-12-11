@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import pytest
 from rq.job import JobStatus
 from tests.scan_job_stubs import (
     NON_SCAN_FUNC,
@@ -15,19 +16,17 @@ from handler.redis_handler import low_prio_queue, scan_queue
 from handler.scan_jobs import SCAN_PLATFORMS_FUNC
 
 
-def test_the_scan_func_name_matches_the_function():
-    """The constant stands in for an import the other direction, so it has to
+@pytest.mark.parametrize(
+    "name, func",
+    [
+        (scan_jobs.SCAN_PLATFORMS_FUNC, scan_platforms),
+        (scan_jobs.REPORT_SCAN_FAILURE_FUNC, report_scan_failure),
+    ],
+)
+def test_the_func_names_match_the_functions(name, func):
+    """The constants stand in for an import the other direction, so each has to
     keep naming the function RQ actually records."""
-    assert scan_jobs.SCAN_PLATFORMS_FUNC == (
-        f"{scan_platforms.__module__}.{scan_platforms.__name__}"
-    )
-
-
-def test_the_failure_callback_name_matches_the_function():
-    # Assert
-    assert scan_jobs.REPORT_SCAN_FAILURE_FUNC == (
-        f"{report_scan_failure.__module__}.{report_scan_failure.__name__}"
-    )
+    assert name == f"{func.__module__}.{func.__name__}"
 
 
 class TestIsScanJob:
