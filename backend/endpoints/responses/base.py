@@ -29,9 +29,9 @@ class BaseModel(PydanticBaseModel):
 
 
 class PageParams(BaseModel):
-    # Temporarily high until every app paginates
-    limit: int = Field(50, ge=1, le=10_000)
-    """The number of items to return, such as 72. Defaults to 50. The maximum is 10,000."""
+    # A worker keeps the memory of its largest response until it is recycled.
+    limit: int = Field(50, ge=1, le=1_000)
+    """The number of items to return, such as 72. Defaults to 50. The maximum is 1,000."""
     offset: int = Field(0, ge=0)
     """The number of items to skip. For example, 144 returns the third page of 72."""
 

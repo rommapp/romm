@@ -24,8 +24,14 @@
   "widget-library-favorites": "Favoriler",
   "widget-library-screenshots": "Ekran görüntüleri",
   "widget-library-stats": "Kütüphane istatistikleri",
+  "widget-playing-now": "Şu an oynanıyor",
+  "widget-playing-now-more": "+{count} daha",
+  "widget-playing-now-open": "Kimin oynadığını gör",
   "widget-random-pick": "Rastgele seçim",
   "widget-random-pick-empty": "Henüz oyun yüklenmedi",
   "widget-random-pick-error": "Oyun seçilemedi",
-  "widget-random-pick-reroll": "Yeniden çevir"
+  "widget-random-pick-reroll": "Yeniden çevir",
+  "widget-recent-achievements": "Son kazanılan başarılar",
+  "widget-recent-achievements-next": "Sonraki başarı",
+  "widget-recent-achievements-prev": "Önceki başarı"
 }

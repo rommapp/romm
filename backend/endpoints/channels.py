@@ -13,16 +13,16 @@ from endpoints.responses.snapshots import (
 )
 from endpoints.snapshots import (
     FEED_DEVICE_DESCRIPTION,
-    channels_on_files,
+    ChannelKeyPayload,
+    channel_key_target,
+    channels_on_keys,
     readable_channel_or_404,
     request_device,
     required_device,
-    visible_rom_file,
 )
 from handler.auth.constants import Scope
 from handler.database import db_snapshot_handler
 from handler.snapshots import retention
-from handler.snapshots.file_key import FileKey
 from models.channel import CHANNEL_LABEL_MAX_LENGTH, Channel
 from utils.router import APIRouter
 
@@ -31,8 +31,7 @@ router = APIRouter(prefix="/channels", tags=["channels"])
 Label = Annotated[str, Field(min_length=1, max_length=CHANNEL_LABEL_MAX_LENGTH)]
 
 
-class ChannelCreatePayload(BaseModel):
-    rom_file_id: int
+class ChannelCreatePayload(ChannelKeyPayload):
     label: Label
     # A client may mint the id itself, so a channel it made offline keeps it.
     id: uuid.UUID | None = None
@@ -43,8 +42,8 @@ class ChannelUpdatePayload(BaseModel):
     is_public: bool | None = None
 
 
-class ChannelAttachPayload(BaseModel):
-    rom_file_id: int
+class ChannelAttachPayload(ChannelKeyPayload):
+    pass
 
 
 @protected_route(
@@ -61,8 +60,15 @@ class ChannelAttachPayload(BaseModel):
         status.HTTP_404_NOT_FOUND: {
             "description": (
                 "No rom file the caller can see has the ID in `rom_file_id`, no"
+                " physical game the caller can see has the ID in `rom_id`, no"
                 " channel the caller can read has the ID in `channel_id`, or the caller"
                 " has no device with the ID in `device_id`."
+            )
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "A game in `rom_id` is not a physical game, so name one of its files"
+                " in `rom_file_id`."
             )
         },
     },
@@ -76,6 +82,17 @@ def get_channels(
                 "The ID of a rom file whose channels to list. Repeat the"
                 " parameter for several files. A file that is unknown or hidden"
                 " returns 404."
+            )
+        ),
+    ] = None,
+    rom_id: Annotated[
+        list[int] | None,
+        Query(
+            description=(
+                "The ID of a physical game whose channels to list. A physical game"
+                " has no files. Repeat the parameter for several games. A game that"
+                " is unknown or hidden returns 404, and one that is not physical"
+                " returns 422."
             )
         ),
     ] = None,
@@ -94,11 +111,11 @@ def get_channels(
     ] = None,
     device_id: Annotated[str | None, Query(description=FEED_DEVICE_DESCRIPTION)] = None,
 ) -> list[ChannelSchema]:
-    """List your channels on the named files, empty ones included, plus public channels named by id, each with its current snapshot or null."""
+    """List your channels on the given files and physical games, including empty ones, and the public channels given in `channel_id`, each with its current snapshot or null."""
     viewer = request.user
     device = request_device(request, device_id)
     channels: dict[uuid.UUID, Channel] = {}
-    fed = channels_on_files(request, rom_file_id or [], channel_id or [])
+    fed = channels_on_keys(request, rom_file_id or [], rom_id or [], channel_id or [])
     if detached_platform_id is not None:
         for channel in db_snapshot_handler.get_detached_channels(
             viewer.id, detached_platform_id
@@ -119,24 +136,34 @@ def get_channels(
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_404_NOT_FOUND: {
-            "description": "No rom file the caller can see has the ID in `rom_file_id`."
+            "description": (
+                "No rom file the caller can see has the ID in `rom_file_id`, or no"
+                " physical game the caller can see has the ID in `rom_id`."
+            )
         },
         status.HTTP_409_CONFLICT: {
             "description": "A channel with the requested `id` already exists."
         },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "The game in `rom_id` is not a physical game, so name one of its files"
+                " in `rom_file_id`."
+            )
+        },
     },
 )
 def create_channel(request: Request, payload: ChannelCreatePayload) -> ChannelSchema:
-    """Create an empty channel on a ROM file. A device's first push into an
-    unknown channel id creates it too; creating it first is recommended."""
+    """Create an empty channel on a ROM file or a physical game. A device's
+    first push to an unknown channel ID also creates it, but creating it first
+    is recommended."""
     viewer = request.user
-    rom_file, rom = visible_rom_file(request, payload.rom_file_id)
+    target = channel_key_target(request, payload.rom_file_id, payload.rom_id)
     if payload.id is not None and db_snapshot_handler.get_channel(payload.id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="That channel id is taken"
         )
-    channel = FileKey.of_file(rom_file).new_channel(
-        viewer.id, rom.id, rom.platform_id, payload.label, id=payload.id
+    channel = target.key.new_channel(
+        viewer.id, target.rom.id, target.rom.platform_id, payload.label, id=payload.id
     )
     return build_channel_schema(db_snapshot_handler.add_channel(channel), viewer)
 
@@ -171,12 +198,20 @@ def update_channel(
     responses={
         status.HTTP_404_NOT_FOUND: {
             "description": (
-                "No channel the caller owns and can see has this ID, or no rom"
-                " file the caller can see has the ID in `rom_file_id`."
+                "No channel the caller owns and can see has this ID, no rom file"
+                " the caller can see has the ID in `rom_file_id`, or no physical"
+                " game the caller can see has the ID in `rom_id`."
             )
         },
         status.HTTP_409_CONFLICT: {
             "description": "The channel is already attached to a rom."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "The game and the channel are on different platforms, or the game in"
+                " `rom_id` is not a physical game, so name one of its files in"
+                " `rom_file_id`."
+            )
         },
     },
 )
@@ -185,21 +220,21 @@ def attach_channel(
     id: uuid.UUID,
     payload: ChannelAttachPayload,
 ) -> ChannelSchema:
-    """Attach a channel whose ROM was removed to a file of the same platform.
-    Owner only."""
+    """Attach a channel whose ROM was removed to a file or physical game of the
+    same platform. Owner only."""
     channel = readable_channel_or_404(request, id, owner_only=True)
     if channel.rom_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The channel is already attached to a ROM",
         )
-    rom_file, rom = visible_rom_file(request, payload.rom_file_id)
-    if rom.platform_id != channel.platform_id:
+    target = channel_key_target(request, payload.rom_file_id, payload.rom_id)
+    if target.rom.platform_id != channel.platform_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="The file is on another platform than the channel",
+            detail="The game and the channel are on different platforms",
         )
-    attached = db_snapshot_handler.attach_channel(channel.id, rom_file)
+    attached = db_snapshot_handler.attach_channel(channel.id, target.rom.id, target.key)
     return build_channel_schema(attached, request.user)
 
 
@@ -235,7 +270,7 @@ def clear_held(
     device_id: Annotated[
         str | None,
         Query(
-            description="The device to clear, else the client token's; takes `devices.write`."
+            description="The device to clear, which requires `devices.write`. Defaults to the client token's device."
         ),
     ] = None,
 ) -> None:

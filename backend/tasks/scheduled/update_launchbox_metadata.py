@@ -1,62 +1,32 @@
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from io import BytesIO
-from typing import Any, Final
+from typing import IO, Any, Final
 
 from defusedxml import ElementTree as ET
-from redis.asyncio.client import Pipeline
 
-from handler.dump_cache import encode
+from handler.dump_store import DumpWriter
 from handler.metadata import meta_launchbox_handler
 from handler.metadata.launchbox_handler.types import (
+    LAUNCHBOX_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FILE_FIELDS,
-    LAUNCHBOX_FILES_KEY,
+    LAUNCHBOX_FILES_TABLE,
+    LAUNCHBOX_FOLDED_NAME_TABLE,
     LAUNCHBOX_IMAGE_FIELDS,
+    LAUNCHBOX_IMAGE_TABLE,
     LAUNCHBOX_MAME_FIELDS,
-    LAUNCHBOX_MAME_KEY,
-    LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY,
-    LAUNCHBOX_METADATA_DATABASE_ID_KEY,
-    LAUNCHBOX_METADATA_FOLDED_NAME_KEY,
-    LAUNCHBOX_METADATA_IMAGE_KEY,
-    LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY,
-    LAUNCHBOX_METADATA_NAME_KEY,
+    LAUNCHBOX_MAME_TABLE,
     LAUNCHBOX_METADATA_STORE,
-    LAUNCHBOX_PLATFORMS_KEY,
+    LAUNCHBOX_METADATA_TABLE,
+    LAUNCHBOX_NAME_TABLE,
 )
 from handler.metadata.launchbox_handler.utils import fold_title
-from handler.redis_handler import async_binary_cache, async_cache
 from logger.logger import log
 from tasks.registry import UPDATE_LAUNCHBOX_METADATA_SPEC
 from tasks.tasks import RemoteFilePullTask
-from utils.cache import drop_stale_cache_store, stamp_cache_schema
 from utils.context import initialize_context
 
 from . import UpdateStats
-
-# The dump is ~500MB across 600k+ entries. Buffering it into one pipeline peaks
-# well over a gigabyte of memory and discards everything if the job dies, so
-# writes go out in batches instead.
-CACHE_WRITE_BATCH_SIZE: Final[int] = 2000
-
-
-class BatchedCacheWriter:
-    """Queues cache writes on a pipeline, flushing every `batch_size` entries."""
-
-    def __init__(self, pipe: Pipeline, batch_size: int | None = None) -> None:
-        self._pipe = pipe
-        self._batch_size = batch_size or CACHE_WRITE_BATCH_SIZE
-        self._queued = 0
-
-    async def hset(self, key: str, field: str, value: Any) -> None:
-        await self._pipe.hset(key, mapping={field: encode(value)})
-        self._queued += 1
-        if self._queued >= self._batch_size:
-            await self.flush()
-
-    async def flush(self) -> None:
-        if self._queued:
-            await self._pipe.execute()
-            self._queued = 0
 
 
 def _element_to_dict(elem: Any, fields: frozenset[str] | None = None) -> dict[str, Any]:
@@ -92,6 +62,110 @@ def _iter_elements(source: Any) -> Iterator[Any]:
         root.clear()
 
 
+def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
+    current_game_image_db_id: str | None = None
+    current_game_images: list[dict[str, Any]] = []
+
+    for elem in _iter_elements(source):
+        if elem.tag == "Game":
+            database_id = (elem.findtext("DatabaseID") or "").strip()
+            if database_id:
+                writer.put(
+                    LAUNCHBOX_METADATA_TABLE, database_id, _element_to_dict(elem)
+                )
+
+            name = (elem.findtext("Name") or "").strip()
+            platform_name = (elem.findtext("Platform") or "").strip()
+            if database_id and name and platform_name:
+                # The title indexes hold the id, not a second copy of the record.
+                writer.put(
+                    LAUNCHBOX_NAME_TABLE,
+                    f"{name.lower()}:{platform_name}",
+                    database_id,
+                )
+
+                folded = fold_title(name)
+                if folded:
+                    writer.put(
+                        LAUNCHBOX_FOLDED_NAME_TABLE,
+                        f"{folded}:{platform_name}",
+                        database_id,
+                    )
+
+        elif elem.tag == "GameAlternateName":
+            alternate_name = (elem.findtext("AlternateName") or "").strip()
+            alternate_id = (elem.findtext("DatabaseID") or "").strip()
+            if alternate_name and alternate_id:
+                writer.put(
+                    LAUNCHBOX_ALTERNATE_NAME_TABLE,
+                    alternate_name.lower(),
+                    alternate_id,
+                )
+
+        elif elem.tag == "GameImage":
+            image_id = (elem.findtext("DatabaseID") or "").strip()
+            if not image_id:
+                continue
+
+            # A game's images are contiguous in the dump.
+            if (
+                current_game_image_db_id is not None
+                and image_id != current_game_image_db_id
+            ):
+                writer.put(
+                    LAUNCHBOX_IMAGE_TABLE,
+                    current_game_image_db_id,
+                    current_game_images,
+                )
+                current_game_images = []
+
+            current_game_image_db_id = image_id
+            current_game_images.append(_element_to_dict(elem, LAUNCHBOX_IMAGE_FIELDS))
+
+    if current_game_image_db_id is not None:
+        writer.put(LAUNCHBOX_IMAGE_TABLE, current_game_image_db_id, current_game_images)
+
+
+def _import_mame(source: IO[bytes], writer: DumpWriter) -> None:
+    for elem in _iter_elements(source):
+        if elem.tag != "MameFile":
+            continue
+
+        file_name = (elem.findtext("FileName") or "").strip()
+        if file_name:
+            writer.put(
+                LAUNCHBOX_MAME_TABLE,
+                file_name,
+                _element_to_dict(elem, LAUNCHBOX_MAME_FIELDS),
+            )
+
+
+def _import_files(source: IO[bytes], writer: DumpWriter) -> None:
+    for elem in _iter_elements(source):
+        if elem.tag != "File":
+            continue
+
+        file_name = (elem.findtext("FileName") or "").strip()
+        platform_name = (elem.findtext("Platform") or "").strip()
+        if file_name and platform_name:
+            # The same dump filename exists on several platforms, so the key
+            # has to carry the platform too.
+            writer.put(
+                LAUNCHBOX_FILES_TABLE,
+                f"{file_name.lower()}:{platform_name}",
+                _element_to_dict(elem, LAUNCHBOX_FILE_FIELDS),
+            )
+
+
+# Keys are stored the way lookups build them: stripped, and lowercased wherever
+# the lookup lowercases.
+ARCHIVE_IMPORTERS: Final[dict[str, Callable[[IO[bytes], DumpWriter], None]]] = {
+    "Metadata.xml": _import_metadata,
+    "Mame.xml": _import_mame,
+    "Files.xml": _import_files,
+}
+
+
 class UpdateLaunchboxMetadataTask(RemoteFilePullTask):
     def __init__(self) -> None:
         super().__init__(
@@ -109,198 +183,25 @@ class UpdateLaunchboxMetadataTask(RemoteFilePullTask):
 
         content = await super().run()
 
-        # A refresh keeps serving the previous dump, but a first import only
-        # holds the batches committed so far, so flag it to keep the provider
-        # from reporting healthy off a fraction of the entries.
-        if not await meta_launchbox_handler.is_remote_store_populated():
-            await async_cache.set(LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY, "1")
+        # Only archive errors are wrapped; a failure writing the store keeps its own.
+        with LAUNCHBOX_METADATA_STORE.build() as writer:
+            try:
+                with zipfile.ZipFile(BytesIO(content)) as z:
+                    file_list = z.namelist()
+                    update_stats.update(processed=0, total=len(file_list))
 
-        # An import merges into its hashes, so an older release's rows go first.
-        await drop_stale_cache_store(async_cache, LAUNCHBOX_METADATA_STORE)
+                    for processed_files, file in enumerate(file_list, start=1):
+                        importer = ARCHIVE_IMPORTERS.get(file)
+                        if importer is not None:
+                            with z.open(file, "r") as f:
+                                importer(f, writer)
 
-        try:
-            zip_file_bytes = BytesIO(content)
-            with zipfile.ZipFile(zip_file_bytes) as z:
-                file_list = z.namelist()
-                total_files = len(file_list)
-                processed_files = 0
+                        update_stats.update(processed=processed_files)
 
-                # Update initial progress
-                update_stats.update(processed=processed_files, total=total_files)
-
-                # Keys are stored the way lookups build them: stripped, and
-                # lowercased wherever the lookup lowercases.
-                for file in file_list:
-                    if file == "Platforms.xml":
-                        with z.open(file, "r") as f:
-                            async with async_binary_cache.pipeline() as pipe:
-                                writer = BatchedCacheWriter(pipe)
-
-                                for elem in _iter_elements(f):
-                                    if elem.tag == "Platform":
-                                        name_elem = elem.find("Name")
-                                        if name_elem is not None and name_elem.text:
-                                            await writer.hset(
-                                                LAUNCHBOX_PLATFORMS_KEY,
-                                                name_elem.text.strip(),
-                                                _element_to_dict(elem),
-                                            )
-
-                                await writer.flush()
-                                processed_files += 1
-                                update_stats.update(processed=processed_files)
-
-                    elif file == "Metadata.xml":
-                        with z.open(file, "r") as f:
-                            async with async_binary_cache.pipeline() as pipe:
-                                writer = BatchedCacheWriter(pipe)
-
-                                current_game_image_db_id = None
-                                current_game_images: list[dict[str, Any]] = []
-
-                                for elem in _iter_elements(f):
-                                    if elem.tag == "Game":
-                                        database_id = (
-                                            elem.findtext("DatabaseID") or ""
-                                        ).strip()
-                                        if database_id:
-                                            await writer.hset(
-                                                LAUNCHBOX_METADATA_DATABASE_ID_KEY,
-                                                database_id,
-                                                _element_to_dict(elem),
-                                            )
-
-                                        name = (elem.findtext("Name") or "").strip()
-                                        platform_name = (
-                                            elem.findtext("Platform") or ""
-                                        ).strip()
-                                        if database_id and name and platform_name:
-                                            # A full copy of the record here
-                                            # costs ~120MB of cache.
-                                            await writer.hset(
-                                                LAUNCHBOX_METADATA_NAME_KEY,
-                                                f"{name.lower()}:{platform_name}",
-                                                database_id,
-                                            )
-
-                                            folded = fold_title(name)
-                                            if folded:
-                                                await writer.hset(
-                                                    LAUNCHBOX_METADATA_FOLDED_NAME_KEY,
-                                                    f"{folded}:{platform_name}",
-                                                    database_id,
-                                                )
-
-                                    elif elem.tag == "GameAlternateName":
-                                        alternate_name = (
-                                            elem.findtext("AlternateName") or ""
-                                        ).strip()
-                                        alternate_id = (
-                                            elem.findtext("DatabaseID") or ""
-                                        ).strip()
-                                        if alternate_name and alternate_id:
-                                            await writer.hset(
-                                                LAUNCHBOX_METADATA_ALTERNATE_NAME_KEY,
-                                                alternate_name.lower(),
-                                                alternate_id,
-                                            )
-
-                                    elif elem.tag == "GameImage":
-                                        id_elem = elem.find("DatabaseID")
-                                        if id_elem is not None and id_elem.text:
-                                            image_id = id_elem.text.strip()
-
-                                            if (
-                                                current_game_image_db_id is not None
-                                                and image_id != current_game_image_db_id
-                                            ):
-                                                # Store the previous game's images
-                                                await writer.hset(
-                                                    LAUNCHBOX_METADATA_IMAGE_KEY,
-                                                    current_game_image_db_id,
-                                                    current_game_images,
-                                                )
-                                                current_game_images = []
-
-                                            current_game_image_db_id = image_id
-                                            current_game_images.append(
-                                                _element_to_dict(
-                                                    elem, LAUNCHBOX_IMAGE_FIELDS
-                                                )
-                                            )
-
-                                # Store the last game's images
-                                if current_game_image_db_id is not None:
-                                    await writer.hset(
-                                        LAUNCHBOX_METADATA_IMAGE_KEY,
-                                        current_game_image_db_id,
-                                        current_game_images,
-                                    )
-                                await writer.flush()
-                                processed_files += 1
-                                update_stats.update(processed=processed_files)
-
-                    elif file == "Mame.xml":
-                        with z.open(file, "r") as f:
-                            async with async_binary_cache.pipeline() as pipe:
-                                writer = BatchedCacheWriter(pipe)
-
-                                for elem in _iter_elements(f):
-                                    if elem.tag == "MameFile":
-                                        filename_elem = elem.find("FileName")
-                                        if (
-                                            filename_elem is not None
-                                            and filename_elem.text
-                                        ):
-                                            await writer.hset(
-                                                LAUNCHBOX_MAME_KEY,
-                                                filename_elem.text.strip(),
-                                                _element_to_dict(
-                                                    elem, LAUNCHBOX_MAME_FIELDS
-                                                ),
-                                            )
-
-                                await writer.flush()
-                                processed_files += 1
-                                update_stats.update(processed=processed_files)
-
-                    elif file == "Files.xml":
-                        with z.open(file, "r") as f:
-                            async with async_binary_cache.pipeline() as pipe:
-                                writer = BatchedCacheWriter(pipe)
-
-                                for elem in _iter_elements(f):
-                                    if elem.tag == "File":
-                                        filename_elem = elem.find("FileName")
-                                        platform_elem = elem.find("Platform")
-                                        if (
-                                            filename_elem is not None
-                                            and filename_elem.text
-                                            and platform_elem is not None
-                                            and platform_elem.text
-                                        ):
-                                            # The same dump filename exists on several platforms,
-                                            # so the key has to carry the platform too.
-                                            await writer.hset(
-                                                LAUNCHBOX_FILES_KEY,
-                                                f"{filename_elem.text.strip().lower()}"
-                                                f":{platform_elem.text.strip()}",
-                                                _element_to_dict(
-                                                    elem, LAUNCHBOX_FILE_FIELDS
-                                                ),
-                                            )
-
-                                await writer.flush()
-                                processed_files += 1
-                                update_stats.update(processed=processed_files)
-
-        except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
-            raise RuntimeError("Could not read the LaunchBox metadata archive") from exc
-
-        await stamp_cache_schema(async_cache, LAUNCHBOX_METADATA_STORE)
-
-        # Also clears a flag left behind by an earlier run that died partway.
-        await async_cache.delete(LAUNCHBOX_METADATA_INITIAL_IMPORT_KEY)
+            except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
+                raise RuntimeError(
+                    "Could not read the LaunchBox metadata archive"
+                ) from exc
 
         log.info("Scheduled launchbox metadata update completed!")
 

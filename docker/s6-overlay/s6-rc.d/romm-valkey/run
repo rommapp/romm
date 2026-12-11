@@ -18,14 +18,14 @@ fi
 
 info_log "Starting internal valkey"
 
-# Snapshots rewrite hundreds of MB of rebuildable metadata, so take them hourly
-# rather than valkey's every few minutes. An empty REDIS_SAVE_POLICY disables them.
-REDIS_SAVE_POLICY="${REDIS_SAVE_POLICY="3600 1"}"
-
-declare -a save_flags=(--save "")
-if [[ -n ${REDIS_SAVE_POLICY} ]]; then
-	# shellcheck disable=SC2206 # each "<seconds> <changes>" token is its own argument
-	save_flags=(--save ${REDIS_SAVE_POLICY})
+# Unset keeps valkey's own snapshot policy; an empty REDIS_SAVE_POLICY disables snapshots.
+declare -a save_flags=()
+if [[ -v REDIS_SAVE_POLICY ]]; then
+	save_flags=(--save "")
+	if [[ -n ${REDIS_SAVE_POLICY} ]]; then
+		# shellcheck disable=SC2206 # each "<seconds> <changes>" token is its own argument
+		save_flags=(--save ${REDIS_SAVE_POLICY})
+	fi
 fi
 
 # Valkey otherwise ignores SIGTERM when its exit snapshot can't be written (say,

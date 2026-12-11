@@ -1,13 +1,11 @@
 """Tests for the ScreenScraper metadata handler."""
 
-import json
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi import HTTPException, status
-from tests.handler.metadata.conftest import schema_stamp_get
 
 from adapters.services.screenscraper import (
     ScreenScraperCredentialsError,
@@ -17,8 +15,8 @@ from adapters.services.screenscraper import (
 )
 from adapters.services.screenscraper_types import SSGame, SSGameRom
 from config.config_manager import Config, MetadataMediaType
+from handler.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import ss_handler
-from handler.metadata.base_handler import PS1_SERIAL_INDEX_KEY
 from handler.metadata.ss_handler import (
     PS1_SS_ID,
     SCREENSAVER_PLATFORM_LIST,
@@ -47,7 +45,6 @@ from handler.metadata.ss_handler import (
     note_rate_limited_rom,
     reset_rate_limited_roms,
 )
-from handler.redis_handler import async_cache
 from models.rom import LookupHashes, Rom
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -1319,7 +1316,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             result, is_not_game = await handler.lookup_rom(
@@ -1457,7 +1453,6 @@ class TestLookupRom:
         async def capture(**kwargs):
             nonlocal called
             called = True
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             result, is_not_game = await handler.lookup_rom(
@@ -1503,7 +1498,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             await handler.lookup_rom(MagicMock(platform_slug="n64"), 14, [mock_file])
@@ -1534,7 +1528,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             await handler.lookup_rom(MagicMock(platform_slug="psx"), 57, [mock_file])
@@ -1569,7 +1562,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             await handler.lookup_rom(MagicMock(platform_slug="psx"), 57, [mock_file])
@@ -1588,7 +1580,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             await handler.lookup_rom(MagicMock(platform_slug="n64"), 14, [mock_file])
@@ -1604,7 +1595,6 @@ class TestLookupRom:
 
         async def capture(**kwargs):
             captured.update(kwargs)
-            return None
 
         with patch.object(handler.ss_service, "get_game_info", side_effect=capture):
             await handler.lookup_rom(MagicMock(platform_slug="n64"), 14, [mock_file])
@@ -1665,11 +1655,11 @@ class TestLookupRom:
                     )
                 ),
             ),
+            pytest.raises(HTTPException),
         ):
-            with pytest.raises(HTTPException):
-                await handler.lookup_rom(
-                    MagicMock(platform_slug="snes"), 3, [self._make_mock_file()]
-                )
+            await handler.lookup_rom(
+                MagicMock(platform_slug="snes"), 3, [self._make_mock_file()]
+            )
 
 
 class TestScreenScraperQuotaFallback:
@@ -1792,9 +1782,9 @@ class TestScreenScraperCredentialFallback:
                     side_effect=ScreenScraperCredentialsError(SSCredentialSet.USER)
                 ),
             ),
+            pytest.raises(ScreenScraperExhaustedError) as exc_info,
         ):
-            with pytest.raises(ScreenScraperExhaustedError) as exc_info:
-                await handler.lookup_rom(rom, 1, [self._make_file()])
+            await handler.lookup_rom(rom, 1, [self._make_file()])
 
         assert exc_info.value.fallback["ss_id"] is None
 
@@ -1812,9 +1802,9 @@ class TestScreenScraperCredentialFallback:
                     side_effect=ScreenScraperCredentialsError(SSCredentialSet.USER)
                 ),
             ),
+            pytest.raises(ScreenScraperExhaustedError) as exc_info,
         ):
-            with pytest.raises(ScreenScraperExhaustedError) as exc_info:
-                await handler.get_rom(rom, "Sonic.bin", platform_ss_id=3)
+            await handler.get_rom(rom, "Sonic.bin", platform_ss_id=3)
 
         assert exc_info.value.fallback["ss_id"] is None
 
@@ -1831,9 +1821,9 @@ class TestScreenScraperCredentialFallback:
                     side_effect=ScreenScraperCredentialsError(SSCredentialSet.USER)
                 ),
             ),
+            pytest.raises(ScreenScraperExhaustedError) as exc_info,
         ):
-            with pytest.raises(ScreenScraperExhaustedError) as exc_info:
-                await handler.get_rom_by_id(MagicMock(), 1234)
+            await handler.get_rom_by_id(MagicMock(), 1234)
 
         assert exc_info.value.fallback["ss_id"] is None
 
@@ -2196,15 +2186,15 @@ class TestSonySerialFilenames:
                 "handler.metadata.ss_handler.SSHandler.is_enabled",
                 return_value=True,
             ),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch("handler.metadata.base_handler.fixture_get") as mock_get,
             patch.object(
                 SSHandler, "_search_rom", new_callable=AsyncMock, return_value=None
             ),
         ):
-            mock_hget.return_value = json.dumps({"title": "Gran Turismo"})
+            mock_get.return_value = {"title": "Gran Turismo"}
             result = await handler.get_rom(MagicMock(), "SCUS-94163.bin", PS1_SS_ID)
 
-        mock_hget.assert_awaited_once_with(PS1_SERIAL_INDEX_KEY, "SCUS-94163")
+        mock_get.assert_called_once_with(PS1_SERIAL_TABLE, "SCUS-94163")
         assert result.get("name") == "Gran Turismo"
         assert result["ss_id"] is None
 
@@ -2220,21 +2210,17 @@ class TestSonySerialFilenames:
                 "handler.metadata.ss_handler.SSHandler.is_enabled",
                 return_value=True,
             ),
-            patch.object(async_cache, "exists", new_callable=AsyncMock) as mock_exists,
-            patch.object(async_cache, "get", schema_stamp_get(SWITCH_TITLEDB_STORE)),
-            patch.object(async_cache, "hget", new_callable=AsyncMock) as mock_hget,
+            patch.object(SWITCH_TITLEDB_STORE, "exists", return_value=True),
+            patch.object(SWITCH_TITLEDB_STORE, "get") as mock_get,
             patch.object(
                 SSHandler, "_search_rom", new_callable=AsyncMock, return_value=None
             ),
         ):
-            mock_exists.return_value = True
-            mock_hget.return_value = json.dumps(
-                {
-                    "name": "Switch Game",
-                    "description": "A game",
-                    "iconUrl": "https://example.net/icon.png",
-                }
-            )
+            mock_get.return_value = {
+                "name": "Switch Game",
+                "description": "A game",
+                "iconUrl": "https://example.net/icon.png",
+            }
             result = await handler.get_rom(
                 Rom(fs_name="70123456789012.nsp"), "70123456789012.nsp", SWITCH_SS_ID
             )

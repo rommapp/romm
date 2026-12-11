@@ -5,6 +5,7 @@ import {
   keepArcadeBiosWhole,
   pointSystemDirectoryAtFirmware,
 } from "@/utils/playerFirmware";
+import { writeShaderImagesAsBytes } from "@/utils/playerShaders";
 import { bytesEqual } from "@/utils/saveSync/hash";
 import type { SessionFile } from "@/utils/saveSync/snapshotSession";
 
@@ -382,6 +383,52 @@ function lookUpGamepadsByBrowserIndex(emulator: any) {
   }
 }
 
+// GamepadHandler labels an axis past half travel as pointing a direction.
+function axisDirection(value: number): -1 | 0 | 1 {
+  if (value > 0.5) return 1;
+  if (value < -0.5) return -1;
+  return 0;
+}
+
+/** Whether an axis jumped between opposite directions without reading 0. */
+export function axisSkippedZero(oldValue: number, value: number): boolean {
+  const direction = axisDirection(value);
+  return direction !== 0 && direction + axisDirection(oldValue) === 0;
+}
+
+interface AxisEvent {
+  gamepadIndex: number;
+  axis: string;
+  value?: number;
+  oldValue?: number;
+}
+
+// 4.2.3 releases an axis-mapped button only when the axis reads 0, so a
+// trigger resting at -1 stays held after a press (fixed in EmulatorJS#1198).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function releaseAxisButtonsOnSkippedZero(emulator: any) {
+  const handler = emulator.gamepad;
+  const listener = handler?.listeners?.axischanged;
+  if (emulator.__rommAxisReleasePatched || typeof listener !== "function")
+    return;
+  emulator.__rommAxisReleasePatched = true;
+
+  const lastValues = new Map<string, number>();
+  handler.listeners.axischanged = (event: AxisEvent) => {
+    const key = `${event.gamepadIndex}:${event.axis}`;
+    const value = event.value || 0;
+    const oldValue = lastValues.get(key) ?? 0;
+    lastValues.set(key, value);
+    // Builds that send oldValue already release on a skip.
+    if (!("oldValue" in event) && axisSkippedZero(oldValue, value)) {
+      // A 0 reading releases every button on the axis, then the real reading
+      // presses the one it points at, all before the core polls input.
+      listener({ ...event, value: 0 });
+    }
+    listener(event);
+  };
+}
+
 // GamepadHandler polls before EmulatorJS registers its "connected" listener,
 // so pads it already saw (e.g. the one that pressed Play) get no player.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -454,12 +501,14 @@ export function installEJSDefaultOptionsTrap() {
       if (!value) return;
       installDefaultOptionsFallback(value);
       lookUpGamepadsByBrowserIndex(value);
+      releaseAxisButtonsOnSkippedZero(value);
       replayConnectedGamepads(value);
       keepArcadeBiosWhole(value);
       pointSystemDirectoryAtFirmware(value);
       writeArrayBuffersAsBytes();
       applyOnlyEnabledCheats(value);
       skipDiskSelectionBeforeStart(value);
+      writeShaderImagesAsBytes(value);
     },
   });
 }

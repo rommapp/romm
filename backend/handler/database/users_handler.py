@@ -27,6 +27,7 @@ class DBUsersHandler(DBBaseHandler):
         emails: Sequence[str] = (),
         roles: Sequence[Role] = (),
         has_ra_username: bool | None = None,
+        has_steam_id: bool | None = None,
     ) -> QueryT:
         if ids:
             query = query.filter(User.id.in_(ids))
@@ -45,6 +46,10 @@ class DBUsersHandler(DBBaseHandler):
             if not has_ra_username:
                 predicate = not_(predicate)
             query = query.filter(predicate)
+        if has_steam_id is not None:
+            query = query.filter(
+                User.steam_id.isnot(None) if has_steam_id else User.steam_id.is_(None)
+            )
         return query
 
     @begin_session
@@ -153,6 +158,52 @@ class DBUsersHandler(DBBaseHandler):
         return affected_rows(result) > 0
 
     @begin_session
+    def clear_ra_login_sealed(
+        self,
+        id: int,
+        sealed: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Set `ra_login_sealed` to null if it still holds `sealed`, and return whether it did."""
+        result = session.execute(
+            update(User)
+            .where(User.id == id, User.ra_login_sealed == sealed)
+            .values(ra_login_sealed=None)
+            .execution_options(synchronize_session=False)
+        )
+        return affected_rows(result) > 0
+
+    @begin_session
+    def set_ra_link(
+        self,
+        id: int,
+        ra_username: str,
+        sealed: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Store a linked RA login and its username, resetting progression when the locked row names another account.
+
+        Returns:
+            Whether the user still exists and was written.
+        """
+        row = session.execute(
+            select(User.ra_username).where(User.id == id).with_for_update()
+        ).one_or_none()
+        if row is None:
+            return False
+        values: dict[str, Any] = {"ra_login_sealed": sealed, "ra_username": ra_username}
+        if (row.ra_username or "").casefold() != ra_username.casefold():
+            # The synced progression belongs to the previously linked profile.
+            values["ra_progression"] = {}
+        session.execute(
+            update(User)
+            .where(User.id == id)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return True
+
+    @begin_session
     def replace_avatar_path(
         self,
         id: int,
@@ -203,6 +254,7 @@ class DBUsersHandler(DBBaseHandler):
         emails: Sequence[str] = (),
         roles: Sequence[Role] = (),
         has_ra_username: bool | None = None,
+        has_steam_id: bool | None = None,
         only_fields: Sequence[QueryableAttribute[Any]] | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[User]:
@@ -213,6 +265,7 @@ class DBUsersHandler(DBBaseHandler):
             emails=emails,
             roles=roles,
             has_ra_username=has_ra_username,
+            has_steam_id=has_steam_id,
         )
 
         if only_fields:

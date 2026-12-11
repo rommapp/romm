@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // ManualSubtab: the Media tab's Manual panel. Surfaces the scraped primary
 // manual plus any manual-category files sitting in the ROM folder, picking the
-// viewer (PDF or Markdown) by extension. An entry selector appears when more
-// than one manual exists. The panel doubles as a drag-and-drop upload target.
+// viewer by extension. A comic book archive is only offered for download. An
+// entry selector appears when more than one manual exists. The panel doubles
+// as a drag-and-drop upload target.
 //
 // Like ArtworkSubtab, it owns its own scroll (flex column filling the Media
 // tab's content height) so the viewer keeps its internal scroll and switching
@@ -18,7 +19,13 @@ import romApi from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import { errorMessage } from "@/utils/errorMessage";
-import { versionedResourceUrl, versionedRomFileUrl } from "@/utils/romFiles";
+import {
+  type DocumentViewerKind,
+  documentViewerKind,
+  versionedResourceUrl,
+  versionedRomFileUrl,
+} from "@/utils/romFiles";
+import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
   () => import("@/components/GameDetails/PdfViewer.vue"),
@@ -54,18 +61,11 @@ type ManualEntry = {
   label: string;
   url: string;
   isPrimary: boolean;
+  fileName: string;
   /** Backing rom file, absent for the scraped manual (a resource, not a file),
    *  which is what reading progress is keyed on. */
   fileId: number | null;
-  // Manuals can be PDF, Markdown, or plain text; the viewer is picked by
-  // extension.
-  kind: "pdf" | "md" | "text";
-};
-
-const kindFor = (name: string): ManualEntry["kind"] => {
-  if (/\.md$/i.test(name)) return "md";
-  if (/\.(txt|html?|htm)$/i.test(name)) return "text";
-  return "pdf";
+  kind: DocumentViewerKind;
 };
 
 const manualEntries = computed<ManualEntry[]>(() => {
@@ -76,8 +76,9 @@ const manualEntries = computed<ManualEntry[]>(() => {
       label: t("rom.scraped-manual"),
       url: versionedResourceUrl(props.rom.path_manual, props.rom.updated_at),
       isPrimary: true,
+      fileName: props.rom.path_manual.split("/").pop() ?? "",
       fileId: null,
-      kind: kindFor(props.rom.path_manual),
+      kind: documentViewerKind(props.rom.path_manual),
     });
   }
   for (const file of props.rom.files ?? []) {
@@ -87,8 +88,9 @@ const manualEntries = computed<ManualEntry[]>(() => {
         label: file.file_name.replace(/\.[^.]+$/, ""),
         url: versionedRomFileUrl(file),
         isPrimary: false,
+        fileName: file.file_name,
         fileId: file.id,
-        kind: kindFor(file.file_name),
+        kind: documentViewerKind(file.file_name),
       });
     }
   }
@@ -219,7 +221,7 @@ function requestDeleteManual() {
       :hint="t('common.dropzone-hint')"
       :active-title="t('common.dropzone-drag-over')"
       :input-label="t('rom.upload-manual')"
-      accept="application/pdf,.md,.txt"
+      accept="application/pdf,.md,.txt,.cbz,.cbr"
       multiple
       @files="handleManualFiles"
     >
@@ -244,7 +246,7 @@ function requestDeleteManual() {
       class="r-manual__fill"
       :release-label="t('common.dropzone-drag-over')"
       :input-label="t('rom.upload-manual')"
-      accept="application/pdf,.md,.txt"
+      accept="application/pdf,.md,.txt,.cbz,.cbr"
       multiple
       @files="handleManualFiles"
     >
@@ -260,6 +262,13 @@ function requestDeleteManual() {
           :redownloading="redownloadingManual"
           @delete="requestDeleteManual"
           @redownload="redownloadManual"
+        />
+        <ComicArchivePanel
+          v-else-if="selectedManual.kind === 'comic'"
+          :url="selectedManual.url"
+          :file-name="selectedManual.fileName"
+          :deletable="canEdit"
+          @delete="requestDeleteManual"
         />
         <TextViewer
           v-else-if="selectedManual.kind === 'text'"

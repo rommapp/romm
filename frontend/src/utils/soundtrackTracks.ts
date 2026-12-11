@@ -144,7 +144,7 @@ export type NowPlayingTags = {
     TrackMetaSchema[K] | undefined;
 };
 
-/** The line under a now-playing title: the album, else the artist. */
+/** The line under a now-playing title: the album, or else the artist. */
 export function nowPlayingCaption(tags: NowPlayingTags | undefined): string {
   return tags?.album || tags?.artist || "";
 }

@@ -244,7 +244,7 @@ async def add_rom_manual_file(
 async def delete_rom_manual_file(
     request: Request,
     id: RomIdPath,
-    file_id: Annotated[int, PathVar(description="Rom file internal id.", ge=1)],
+    file_id: Annotated[int, PathVar(description="The ID of the rom file.", ge=1)],
 ) -> Response:
     """Delete a single manual file from a ROM's manual/ subfolder."""
 

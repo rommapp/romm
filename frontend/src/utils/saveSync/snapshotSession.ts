@@ -49,8 +49,8 @@ interface SessionTargetInput {
 }
 
 /**
- * The channel a session writes to: the booted snapshot's, else the booted
- * save's, else the one its slot names on the ROM's channel file.
+ * The channel a session writes to: the booted snapshot's, or else the
+ * booted save's, or else the one its slot names on the ROM's channel file.
  *
  * Returns:
  *   Null when the ROM has no file a channel can key to.

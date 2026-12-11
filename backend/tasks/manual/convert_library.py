@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
@@ -14,17 +15,25 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.services.rom_converto import (
     CUE_EXT,
+    MAX_CUE_BYTES,
     Operation,
     RomConvertoError,
     RomConvertoUnsafeSourceError,
+    conversion_source,
+    cue_file_names,
+    cue_track_names,
     cue_tracks,
     file_format,
+    is_archive,
     resolve_operation,
     rom_converto_service,
 )
+from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from handler.database import db_platform_handler, db_rom_handler, db_snapshot_handler
 from handler.filesystem import fs_rom_handler
+from handler.filesystem.firmware_handler import platform_firmware_dir
+from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.rom_files import refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
@@ -34,6 +43,7 @@ from models.rom import Rom, RomFile, RomFileCategory
 from tasks.registry import CONVERT_LIBRARY_SPEC
 from tasks.scheduled.convert_images_to_webp import ConversionStats
 from tasks.tasks import Task
+from utils.archives import ArchiveReadError, list_archive_members, read_archive_member
 from utils.context import initialize_context
 from utils.filesystem import LINK_FALLBACK_ERRNOS, TEMP_FILE_PREFIX
 
@@ -52,15 +62,26 @@ class ConvertLibraryStats:
     bytes_saved: int = 0
 
 
+def _folded_base_name(name: str) -> str:
+    """The case-folded last part of `name`, splitting on either slash."""
+    return name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+
+
 def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
-    """The tracks of `cue` that another cue beside it also references."""
-    others: set[Path] = set()
+    """The tracks of `cue` that another cue beside it may open, read leniently so a doubtful track is kept."""
+    others: set[str] = set()
     for other in cue.parent.iterdir():
         if other == cue or other.suffix.lower() != CUE_EXT or not other.is_file():
             continue
-        with contextlib.suppress(OSError, RomConvertoUnsafeSourceError):
-            others.update(cue_tracks(other))
-    return set(tracks) & others
+        try:
+            text = other.read_bytes().decode("utf-8-sig", errors="replace")
+        except OSError:
+            return set(tracks)
+        # The CLI reads a FILE line behind a BOM, which cue_file_names misses.
+        if "\ufeff" in text:
+            return set(tracks)
+        others.update(_folded_base_name(name) for name in cue_file_names(text))
+    return {track for track in tracks if track.name.casefold() in others}
 
 
 def _renamed_entry(line: str, renames: dict[str, str]) -> str:
@@ -98,14 +119,57 @@ def _sources(src: Path, final: Path, input_ext: str) -> list[Path]:
     """The files a conversion of `src` replaces, refusing one that would overwrite."""
     if final.exists():
         raise FileExistsError(f"{final.name} already exists")
-    if input_ext != CUE_EXT:
+    if is_archive(src.name) or input_ext != CUE_EXT:
         return [src]
+    # The CLI skips a BOM at the start of each line and drops a FILE left without a
+    # TRACK, but cue_tracks only skips a leading one, so it could list a dropped track.
+    if "\ufeff" in src.read_bytes().decode("utf-8-sig", errors="replace"):
+        raise ValueError(f"{src.name} has a BOM inside")
     tracks = cue_tracks(src)
     if shared := _shared_tracks(src, tracks):
         raise ValueError(
             f"{src.name} shares {sorted(p.name for p in shared)} with another cue"
         )
     return [src, *tracks]
+
+
+def _archive_unchanged(src: Path, rom_file: RomFile) -> bool:
+    """Whether archive `src` still matches its recorded size and modification time."""
+    st = os.stat(src)
+    return rom_file_unchanged(
+        rom_file, size=st.st_size, mtime=st.st_mtime, hashable=False
+    )
+
+
+def _archive_unsafe_reason(
+    src: Path, rom_file: RomFile, image: str, image_size: int
+) -> str | None:
+    """Why deleting archive `src` once its `image` is converted could lose data, or None."""
+    try:
+        if not _archive_unchanged(src, rom_file):
+            return "changed since the last scan"
+        members = list_archive_members(src)
+        # The scan leaves junk such as logs out of the record, but the archive still holds it.
+        recorded = [member["name"] for member in rom_file.archive_members or []]
+        if Counter(members) != Counter(recorded):
+            return "holds files the scan did not record"
+        others = [_folded_base_name(member) for member in members if member != image]
+        kept: set[str] = set()
+        if image.lower().endswith(CUE_EXT):
+            if image_size > MAX_CUE_BYTES:
+                return "its cue sheet is too large"
+            # The CLI reads strict UTF-8 and skips a BOM at the start of each line (v0.25.0
+            # and later); only a leading one is skipped here, so any other is refused.
+            text = read_archive_member(src, image, MAX_CUE_BYTES).decode("utf-8-sig")
+            if "\ufeff" in text:
+                return "its cue sheet has a BOM inside"
+            kept = {track.casefold() for track in cue_track_names(text, image)}
+        # The CLI pulls a cue's tracks out by base name, so each must be unique.
+        if len(others) != len(set(others)) or set(others) != kept:
+            return "holds files the conversion would not keep"
+        return None
+    except (ArchiveReadError, OSError, RomConvertoUnsafeSourceError, ValueError) as exc:
+        return str(exc)
 
 
 def _drop_stale_stages(folder: Path) -> None:
@@ -130,12 +194,18 @@ def _publish(stage_dir: Path, final: Path) -> None:
         os.replace(staged, final)
 
 
-def _replace_sources(sources: list[Path], final: Path) -> int:
+def _replace_sources(sources: list[Path], final: Path, rom_file: RomFile) -> int:
     """Delete the converted files and return the bytes the conversion saved."""
     saved = sum(p.stat().st_size for p in sources if p.exists()) - final.stat().st_size
     for path in sources:
         try:
+            if is_archive(path.name) and not _archive_unchanged(path, rom_file):
+                log.warning(f"Kept {hl(path.name)}: it changed during the conversion")
+                saved -= path.stat().st_size
+                continue
             path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            continue
         except OSError as exc:
             log.warning(
                 f"Converted to {hl(final.name)} but could not delete {path}: {exc}"
@@ -144,7 +214,11 @@ def _replace_sources(sources: list[Path], final: Path) -> int:
 
 
 async def _convert_beside(
-    src: Path, final: Path, operation: Operation, stage_parent: Path
+    src: Path,
+    final: Path,
+    operation: Operation,
+    stage_parent: Path,
+    firmware_dir: Path | None,
 ) -> None:
     """Convert `src` to `final` beside it, staging in `stage_parent` and leaving `src` in place."""
     stage_dir = Path(
@@ -154,7 +228,7 @@ async def _convert_beside(
     )
     try:
         await rom_converto_service.convert(
-            operation, src=src, out=stage_dir / final.name
+            operation, src=src, out=stage_dir / final.name, firmware_dir=firmware_dir
         )
         await asyncio.to_thread(_publish, stage_dir, final)
     finally:
@@ -243,7 +317,7 @@ async def _move_to_outputs(rom: Rom, replaced: dict[Path, Path]) -> int:
 
 async def _restore(
     rom: Rom,
-    published: list[tuple[Path, Path, list[Path]]],
+    published: list[tuple[Path, Path, list[Path], RomFile]],
     playlists: dict[Path, bytes],
     renamed: bool,
 ) -> None:
@@ -260,7 +334,7 @@ async def _restore(
                 await asyncio.to_thread(staged.write_bytes, data)
         except OSError as exc:
             log.warning(f"Could not restore {playlist}: {exc}")
-    for _, final, _ in published:
+    for _, final, _, _ in published:
         try:
             final.unlink(missing_ok=True)
         except OSError as exc:
@@ -287,16 +361,24 @@ class ConvertLibraryTask(Task):
         super().__init__(CONVERT_LIBRARY_SPEC)
 
     async def _convert_rom(
-        self, rom: Rom, target: str, stats: ConvertLibraryStats
+        self, rom: Rom, target: str, stats: ConvertLibraryStats, cnfg: Config
     ) -> None:
         single_file = rom.has_simple_single_file
-        planned: list[tuple[RomFile, Operation, str]] = []
+        planned: list[tuple[RomFile, Operation, str, str, int]] = []
         for rom_file in _game_files(rom):
             if file_format(rom_file.file_name) == target:
                 stats.already_converted += 1
                 continue
+            source = conversion_source(rom_file)
+            if source is None:
+                log.info(
+                    f"Not converting {hl(rom_file.file_name)}: the scan recorded no single image"
+                )
+                stats.unsupported += 1
+                continue
+            source_name, source_size = source
             resolved = resolve_operation(
-                rom.platform_slug, target, rom_file.file_name, lossless=True
+                rom.platform_slug, target, source_name, lossless=True
             )
             if resolved is None:
                 stats.unsupported += 1
@@ -308,7 +390,7 @@ class ConvertLibraryTask(Task):
                 )
                 stats.failed += 1
                 continue
-            planned.append((rom_file, *resolved))
+            planned.append((rom_file, *resolved, source_name, source_size))
         if not planned:
             return
         if not rom.is_identified:
@@ -318,10 +400,21 @@ class ConvertLibraryTask(Task):
         # A rom folder lists dot-prefixed subfolders as its files, so stage beside it.
         stage_parent = fs_rom_handler.validate_path(rom.fs_path)
         await asyncio.to_thread(_drop_stale_stages, stage_parent)
+        firmware_dir = platform_firmware_dir(
+            rom.platform_fs_slug, cnfg, rom.platform_slug
+        )
         # Originals go only once the rom and its playlists point at the new files.
-        published: list[tuple[Path, Path, list[Path]]] = []
-        for rom_file, operation, input_ext in planned:
+        published: list[tuple[Path, Path, list[Path], RomFile]] = []
+        for rom_file, operation, input_ext, source_name, source_size in planned:
             src = fs_rom_handler.validate_path(rom_file.full_path)
+            if is_archive(src.name):
+                reason = await asyncio.to_thread(
+                    _archive_unsafe_reason, src, rom_file, source_name, source_size
+                )
+                if reason is not None:
+                    log.info(f"Not converting {hl(rom_file.file_name)}: {reason}")
+                    stats.unsupported += 1
+                    continue
             final = src.with_name(operation.output_name(src, input_ext))
             try:
                 sources = await asyncio.to_thread(_sources, src, final, input_ext)
@@ -329,17 +422,19 @@ class ConvertLibraryTask(Task):
                     taken := _names_taken(rom, [t.name for t in sources[1:]])
                 ):
                     raise ValueError(f"{taken} belong to other roms")
-                await _convert_beside(src, final, operation, stage_parent)
+                await _convert_beside(src, final, operation, stage_parent, firmware_dir)
             except (RomConvertoError, OSError, ValueError) as exc:
                 log.warning(f"Could not convert {hl(rom_file.file_name)}: {exc}")
                 stats.failed += 1
                 continue
-            published.append((src, final, sources))
+            published.append((src, final, sources, rom_file))
 
         if not published:
             return
-        renames = {src.name: final.name for src, final, _ in published}
-        replaced = {path: final for _, final, sources in published for path in sources}
+        renames = {src.name: final.name for src, final, _, _ in published}
+        replaced = {
+            path: final for _, final, sources, _ in published for path in sources
+        }
         playlists: dict[Path, bytes] = {}
         try:
             if single_file:
@@ -356,9 +451,9 @@ class ConvertLibraryTask(Task):
             await _restore(rom, published, playlists, single_file)
             return
 
-        for src, final, sources in published:
+        for src, final, sources, rom_file in published:
             stats.bytes_saved += await asyncio.to_thread(
-                _replace_sources, sources, final
+                _replace_sources, sources, final, rom_file
             )
             stats.converted += 1
             log.info(f"Converted {hl(src.name)} to {hl(final.name)}")
@@ -379,7 +474,8 @@ class ConvertLibraryTask(Task):
             )
             return asdict(stats)
 
-        formats = cm.get_config().CONVERTO.platform_formats
+        cnfg = cm.get_config()
+        formats = cnfg.CONVERTO.platform_formats
         rom_ids: list[tuple[int, str]] = []
         for platform in db_platform_handler.get_platforms():
             if platform_id is not None and platform.id != platform_id:
@@ -397,7 +493,7 @@ class ConvertLibraryTask(Task):
             rom = db_rom_handler.get_rom(rom_id)
             if rom is not None:
                 try:
-                    await self._convert_rom(rom, target, stats)
+                    await self._convert_rom(rom, target, stats, cnfg)
                 except Exception as exc:
                     log.exception(f"Could not convert {hl(rom.fs_name)}: {exc}")
                     stats.failed += 1

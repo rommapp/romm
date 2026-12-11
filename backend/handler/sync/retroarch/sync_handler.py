@@ -496,7 +496,7 @@ def resolve_save(
     user: User, rom: Rom, emulator: str | None, requested_file_name: str
 ) -> Save | None:
     """The save a RetroArch path serves: its channel's current or newest `autosave`
-    version, else the unslotted save there."""
+    version, or else the unslotted save there."""
     lineage = save_lineage(rom, emulator, requested_file_name)
     head = served_head(user, rom, lineage) if lineage else None
     return head or _unslotted_save_at(user, rom, emulator, requested_file_name)

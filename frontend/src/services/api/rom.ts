@@ -193,6 +193,7 @@ export interface GetRomsParams {
   filterSoundtrack?: boolean | null;
   filterMissing?: boolean | null;
   filterPhysical?: boolean | null;
+  filterOwnedOnSteam?: boolean | null;
   filterVerified?: boolean | null;
   groupByMetaId?: boolean;
   // Multi-value filters
@@ -208,6 +209,7 @@ export interface GetRomsParams {
   selectedPlayerCounts?: string[] | null;
   selectedMetadataProviders?: string[] | null;
   selectedTags?: string[] | null;
+  selectedReleaseTypes?: string[] | null;
   selectedStatuses?: string[] | null;
   // HowLongToBeat main-story bounds, in seconds (the unit the backend stores).
   hltbMainStoryMin?: number | null;
@@ -227,12 +229,12 @@ export interface GetRomsParams {
   playerCountsLogic?: string | null;
   metadataProvidersLogic?: string | null;
   tagsLogic?: string | null;
+  releaseTypesLogic?: string | null;
   /** Days of the year the rom released on, as "M-D". Matches any year. */
   releasedDays?: string[] | null;
   /** Exclusive upper bound on the years `releasedDays` matches. */
   releasedBeforeYear?: number | null;
   withCharIndex?: boolean;
-  withFilterValues?: boolean;
   withRomIdIndex?: boolean;
   withTotal?: boolean;
   /** Load exactly these roms, in this order; the backend skips the filtered
@@ -264,6 +266,7 @@ export function buildGetRomsQuery({
   filterSoundtrack = null,
   filterMissing = null,
   filterPhysical = null,
+  filterOwnedOnSteam = null,
   filterVerified = null,
   groupByMetaId = false,
   selectedGenres = null,
@@ -278,6 +281,7 @@ export function buildGetRomsQuery({
   selectedPlayerCounts = null,
   selectedMetadataProviders = null,
   selectedTags = null,
+  selectedReleaseTypes = null,
   selectedStatuses = null,
   hltbMainStoryMin = null,
   hltbMainStoryMax = null,
@@ -295,10 +299,10 @@ export function buildGetRomsQuery({
   playerCountsLogic = null,
   metadataProvidersLogic = null,
   tagsLogic = null,
+  releaseTypesLogic = null,
   releasedDays = null,
   releasedBeforeYear = null,
   withCharIndex = undefined,
-  withFilterValues = undefined,
   withRomIdIndex = undefined,
   withTotal = undefined,
   romIds = null,
@@ -366,6 +370,10 @@ export function buildGetRomsQuery({
         ? selectedMetadataProviders
         : undefined,
     tags: selectedTags && selectedTags.length > 0 ? selectedTags : undefined,
+    release_types:
+      selectedReleaseTypes && selectedReleaseTypes.length > 0
+        ? selectedReleaseTypes
+        : undefined,
     // Logic operators
     genres_logic:
       selectedGenres && selectedGenres.length > 0
@@ -417,6 +425,10 @@ export function buildGetRomsQuery({
         : undefined,
     tags_logic:
       selectedTags && selectedTags.length > 0 ? tagsLogic || "any" : undefined,
+    release_types_logic:
+      selectedReleaseTypes && selectedReleaseTypes.length > 0
+        ? releaseTypesLogic || "any"
+        : undefined,
     ...(hltbMainStoryMin !== null
       ? { hltb_main_story_min: hltbMainStoryMin }
       : {}),
@@ -429,6 +441,9 @@ export function buildGetRomsQuery({
     ...(filterPlayables !== null ? { playable: filterPlayables } : {}),
     ...(filterMissing !== null ? { missing: filterMissing } : {}),
     ...(filterPhysical !== null ? { physical: filterPhysical } : {}),
+    ...(filterOwnedOnSteam !== null
+      ? { owned_on_steam: filterOwnedOnSteam }
+      : {}),
     ...(filterRA !== null ? { has_ra: filterRA } : {}),
     ...(filterSaves !== null ? { has_saves: filterSaves } : {}),
     ...(filterStates !== null ? { has_states: filterStates } : {}),
@@ -440,9 +455,6 @@ export function buildGetRomsQuery({
     released_before_year:
       releasedDays && releasedDays.length > 0 ? releasedBeforeYear : undefined,
     ...(withCharIndex !== undefined ? { with_char_index: withCharIndex } : {}),
-    ...(withFilterValues !== undefined
-      ? { with_filter_values: withFilterValues }
-      : {}),
     ...(withRomIdIndex !== undefined
       ? { with_rom_id_index: withRomIdIndex }
       : {}),
@@ -468,7 +480,6 @@ async function getRecentRoms() {
       order_dir: "desc",
       limit: RECENT_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
     },
@@ -482,12 +493,16 @@ async function getRecentPlayedRoms() {
       order_dir: "desc",
       limit: RECENT_PLAYED_ROMS_LIMIT,
       with_char_index: false,
-      with_filter_values: false,
       with_rom_id_index: false,
       with_total: false,
       last_played: true,
     },
   });
+}
+
+/** The roms matched to these RetroAchievements game IDs, in that order. */
+async function getRomsByRaIds(raIds: number[]) {
+  return api.get<GetRomsResponse>("/roms", { params: { ra_ids: raIds } });
 }
 
 // IGDB's similar games list contains up to 10 entries.
@@ -1100,6 +1115,35 @@ async function getRomFilters() {
   return api.get<RomFiltersDict>("/roms/filters");
 }
 
+/** The scope a gallery's filter dropdowns draw their options from. */
+export type FilterValuesParams = Pick<
+  GetRomsParams,
+  | "searchTerm"
+  | "platformIds"
+  | "platformsLogic"
+  | "collectionId"
+  | "virtualCollectionId"
+  | "smartCollectionId"
+>;
+
+async function getFilterValues({
+  signal,
+  ...params
+}: FilterValuesParams & { signal?: AbortSignal }) {
+  const query = buildGetRomsQuery(params);
+  return api.get<RomFiltersDict>("/roms/filter-values", {
+    params: {
+      search_term: query.search_term,
+      platform_ids: query.platform_ids,
+      platforms_logic: query.platforms_logic,
+      collection_id: query.collection_id,
+      virtual_collection_id: query.virtual_collection_id,
+      smart_collection_id: query.smart_collection_id,
+    },
+    ...(signal ? { signal } : {}),
+  });
+}
+
 export default {
   uploadRoms,
   getRoms,
@@ -1111,6 +1155,7 @@ export default {
   getRomSimple,
   getRandomRom,
   getRomByMetadataProvider,
+  getRomsByRaIds,
   downloadRom,
   probeFormatDownload,
   bulkDownloadRoms,
@@ -1138,4 +1183,5 @@ export default {
   deleteRomNote,
   getRomNotes,
   getRomFilters,
+  getFilterValues,
 };

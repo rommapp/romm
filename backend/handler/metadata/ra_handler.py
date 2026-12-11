@@ -38,6 +38,14 @@ from .base_handler import (
 
 # Regex to detect RetroAchievements ID tags in filenames like (ra-12345)
 RA_TAG_REGEX = provider_tag_regex("ra")
+RA_MEDIA_URL = "https://media.retroachievements.org"
+
+
+def ra_media_url(path: str | None) -> str | None:
+    """A media URL for an RA API path, or None if the path could leave the host."""
+    if not path or not path.startswith("/") or path.startswith("//"):
+        return None
+    return f"{RA_MEDIA_URL}{path}"
 
 
 class RAGamesPlatform(TypedDict):
@@ -69,6 +77,8 @@ class RAMetadata(TypedDict):
     publishers: list[str]
     developers: list[str]
     achievements: list[RAGameRomAchievement]
+    # RetroAchievements' player count for the game, the base of unlock rates.
+    num_distinct_players: int | None
     # The ROM's RA hash is one RetroAchievements lists for this game.
     hash_match: NotRequired[bool]
 
@@ -83,6 +93,8 @@ class EarnedAchievement(TypedDict):
     id: Annotated[str, Field(deprecated=True)]
     """The badge name. Several achievements can share one, so use `ra_id` to identify an achievement."""
     ra_id: NotRequired[int]
+    title: NotRequired[str]
+    badge_url: NotRequired[str]
     date: str
     date_hardcore: NotRequired[str]
 
@@ -94,6 +106,8 @@ class RAUserGameProgression(TypedDict):
     num_awarded_hardcore: int | None
     most_recent_awarded_date: NotRequired[str | None]
     highest_award_kind: NotRequired[str | None]
+    icon_url: NotRequired[str | None]
+    """The game's icon on RetroAchievements."""
     earned_achievements: list[EarnedAchievement]
 
 
@@ -135,15 +149,16 @@ def extract_metadata_from_rom_details(
                 num_awarded=achievement.get("NumAwarded", None),
                 num_awarded_hardcore=achievement.get("NumAwardedHardcore", None),
                 badge_id=achievement.get("BadgeName", ""),
-                badge_url_lock=f"https://media.retroachievements.org/Badge/{achievement.get('BadgeName', '')}_lock.png",
+                badge_url_lock=f"{RA_MEDIA_URL}/Badge/{achievement.get('BadgeName', '')}_lock.png",
                 badge_path_lock=f"{fs_resource_handler.get_ra_badges_path(rom.platform.id, rom.id)}/{achievement.get('BadgeName', '')}_lock.png",
-                badge_url=f"https://media.retroachievements.org/Badge/{achievement.get('BadgeName', '')}.png",
+                badge_url=f"{RA_MEDIA_URL}/Badge/{achievement.get('BadgeName', '')}.png",
                 badge_path=f"{fs_resource_handler.get_ra_badges_path(rom.platform.id, rom.id)}/{achievement.get('BadgeName', '')}.png",
                 display_order=achievement.get("DisplayOrder", None),
                 type=achievement.get("type", ""),
             )
             for achievement in rom_details.get("Achievements", {}).values()
         ],
+        num_distinct_players=rom_details.get("NumDistinctPlayers", None),
         hash_match=hash_match,
     )
 
@@ -340,14 +355,14 @@ class RAHandler(MetadataHandler):
                 ra_id=game_id,
                 name=rom_details.get("Title", ""),
                 url_cover=(
-                    f"https://media.retroachievements.org{rom_details['ImageTitle']}"
+                    f"{RA_MEDIA_URL}{rom_details['ImageTitle']}"
                     if rom_details.get("ImageTitle")
                     else ""
                 ),
                 url_screenshots=pydash.compact(
                     [
                         (
-                            f"https://media.retroachievements.org{rom_details['ImageIngame']}"
+                            f"{RA_MEDIA_URL}{rom_details['ImageIngame']}"
                             if rom_details.get("ImageIngame")
                             else None
                         )
@@ -390,15 +405,17 @@ class RAHandler(MetadataHandler):
         for rom in completion:
             rom_game_id = rom.get("GameID")
             highest_award_kind = rom.get("HighestAwardKind", None)
+            icon_url = ra_media_url(rom.get("ImageIcon"))
 
             game_current_progression = current_progression_by_game_id.get(rom_game_id)
-            # The completion row's award kind is current even when the stored entry is reused.
+            # Award kind and icon come from the fresh completion row, even for a reused entry.
             if game_current_progression:
                 game_current_progression = cast(
                     RAUserGameProgression,
                     {
                         **game_current_progression,
                         "highest_award_kind": highest_award_kind,
+                        "icon_url": icon_url,
                     },
                 )
 
@@ -407,9 +424,10 @@ class RAHandler(MetadataHandler):
             if (
                 not refresh_all
                 and game_current_progression
-                # Entries stored before `ra_id` existed are read again to gain it.
+                # Refetch when stored achievements predate the `ra_id`, `title`
+                # and `badge_url` fields.
                 and all(
-                    "ra_id" in e
+                    "ra_id" in e and "title" in e and "badge_url" in e
                     for e in game_current_progression.get("earned_achievements", [])
                 )
                 and rom["NumAwarded"] == game_current_progression.get("num_awarded")
@@ -463,6 +481,10 @@ class RAHandler(MetadataHandler):
                         )
                         if achievement.get("ID") is not None:
                             earned_achievement["ra_id"] = achievement["ID"]
+                        earned_achievement["title"] = achievement.get("Title") or ""
+                        earned_achievement["badge_url"] = (
+                            f"{RA_MEDIA_URL}/Badge/{badge_name}.png"
+                        )
                         if date_earned_hardcore:
                             earned_achievement["date_hardcore"] = date_earned_hardcore
                         earned_achievements.append(earned_achievement)
@@ -475,6 +497,7 @@ class RAHandler(MetadataHandler):
                     num_awarded_hardcore=rom.get("NumAwardedHardcore", None),
                     most_recent_awarded_date=rom.get("MostRecentAwardedDate", None),
                     highest_award_kind=highest_award_kind,
+                    icon_url=icon_url,
                     earned_achievements=earned_achievements,
                 )
             )

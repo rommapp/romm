@@ -100,6 +100,7 @@ from handler.streaming.config import (
     first_claim_targets,
     streaming_enabled,
 )
+from handler.streaming.notices import record_termination
 from handler.streaming.protocol import room_url_on
 from handler.streaming.session_store import (
     STREAMING_SESSION_DRAIN_SECONDS,
@@ -117,7 +118,6 @@ from handler.streaming.session_store import (
     iter_live_sessions,
     iter_session_keys,
     mutate_session,
-    record_termination,
     refresh_session,
     release_own_session,
     same_claim,
@@ -439,7 +439,7 @@ def _import_spec(c: ResolvedContainer) -> Awaitable[webstation.ImportSpec | None
 def _streamable_rom(
     request: Request, rom_id: int
 ) -> tuple[Rom, list[ResolvedContainer]]:
-    """The ROM and the containers serving its platform, else a 404 (the same one
+    """The ROM and the containers serving its platform, or else a 404 (the same one
     for a hidden ROM, so its id can't launch it)."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(rom_id), "ROM not found")
     platform = rom.platform_slug

@@ -4,6 +4,8 @@
 /* eslint-disable */
 import type { ChannelSchema } from './ChannelSchema';
 import type { ManualMetadata } from './ManualMetadata';
+import type { ReleaseType } from './ReleaseType';
+import type { RomArtworkSchema } from './RomArtworkSchema';
 import type { RomCsdbMetadata } from './RomCsdbMetadata';
 import type { RomDemozooMetadata } from './RomDemozooMetadata';
 import type { RomFileSchema } from './RomFileSchema';
@@ -161,7 +163,7 @@ export type DetailedRomSchema = {
      */
     csdb_metadata: (RomCsdbMetadata | null);
     /**
-     * The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     * The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     steam_metadata: (RomSteamMetadata | null);
     /**
@@ -227,6 +229,10 @@ export type DetailedRomSchema = {
      * The other tags read from the file name.
      */
     tags: Array<string>;
+    /**
+     * The kinds of release the rom is, such as `homebrew` or `hack`, implied by its tags or set by an editor.
+     */
+    release_types: Array<ReleaseType>;
     crc_hash: (string | null);
     md5_hash: (string | null);
     sha1_hash: (string | null);
@@ -280,6 +286,10 @@ export type DetailedRomSchema = {
      * True for a physical copy with no file.
      */
     is_physical: boolean;
+    /**
+     * True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library.
+     */
+    is_metadata_only: boolean;
     /**
      * Whether a readable file backs the rom. False for physical games and for roms whose file is missing.
      */
@@ -360,5 +370,9 @@ export type DetailedRomSchema = {
      * The formats the caller can request with `?format=` when downloading the rom's file. Only set for roms with a single file.
      */
     download_formats: Array<string>;
+    /**
+     * The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files.
+     */
+    resolved_artwork: Array<RomArtworkSchema>;
 };
 

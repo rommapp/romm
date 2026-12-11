@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, NotRequired, Self, TypedDict
+from typing import Any, Final, NamedTuple, NotRequired, Self, TypedDict
 
 from adapters.services.rom_converto import (
     CONVERTO_PLATFORM_SLUGS,
@@ -72,17 +72,19 @@ from utils.filesystem import (
 )
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
+from utils.release_types import TRANSLATION_TAG
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
-    TRANSLATION_TAG,
     FSHandler,
     normalize_language,
     normalize_region,
     translation_language,
 )
+from .firmware_handler import platform_firmware_dir
 
 NON_HASHABLE_PLATFORMS = frozenset(
     (
@@ -126,6 +128,11 @@ class FSRom(TypedDict):
     sha1_hash: str
     ra_hash: str
     identity: NotRequired[RomIdentity]
+
+
+def fs_rom_full_path(fs_rom: FSRom) -> str:
+    """The ROM's path in the library, in the same form as `Rom.full_path`."""
+    return f"{fs_rom['fs_path']}/{fs_rom['fs_name']}"
 
 
 def build_empty_fs_rom(fs_name: str, fs_path: str, *, flat: bool) -> FSRom:
@@ -301,7 +308,16 @@ class ParsedRomFiles:
 
 
 RomFileKey = tuple[str, str]
-DirEntry = tuple[Path, str, os.stat_result]
+
+
+class FileStat(NamedTuple):
+    """The stat fields a directory listing keeps, using far less memory than an `os.stat_result`."""
+
+    st_size: int
+    st_mtime: float
+
+
+DirEntry = tuple[Path, str, FileStat]
 
 
 def rom_file_key(rom_file: RomFile) -> RomFileKey:
@@ -413,11 +429,11 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     )
 
 
-def _converto_may_read(path: Path, category: RomFileCategory | None) -> bool:
+def _converto_may_read(path: Path, rom_file: RomFile) -> bool:
     """Whether rom-converto can read a title id from this file."""
     return (
-        category not in NON_BINARY_FILE_CATEGORIES
-        and rom_converto_service.can_inspect(path)
+        rom_file.category not in NON_BINARY_FILE_CATEGORIES
+        and rom_converto_service.can_inspect(path, rom_file.archive_members)
     )
 
 
@@ -763,7 +779,8 @@ class FSRomsHandler(FSHandler):
             if self.is_excluded_multi_part(file_name, cnfg):
                 continue
             try:
-                entries.append((f_path, file_name, os.stat(Path(f_path, file_name))))
+                st = os.stat(Path(f_path, file_name))
+                entries.append((f_path, file_name, FileStat(st.st_size, st.st_mtime)))
             except OSError as exc:
                 log.warning(f"Skipping unreadable file {f_path / file_name}: {exc}")
         # Listing order is filesystem-specific; the ROM-level hash must not be.
@@ -780,7 +797,9 @@ class FSRomsHandler(FSHandler):
             and await rom_converto_service.is_enabled()
         )
 
-    async def _read_converto_infos(self, sources: list[tuple[Path, RomFile]]) -> bool:
+    async def _read_converto_infos(
+        self, sources: list[tuple[Path, RomFile]], firmware_dir: Path | None = None
+    ) -> bool:
         """Write title ids onto recognized files and mark stored rows it couldn't read.
 
         Returns:
@@ -788,7 +807,9 @@ class FSRomsHandler(FSHandler):
         """
         if not sources:
             return False
-        infos = await rom_converto_service.read_infos([p for p, _ in sources])
+        infos = await rom_converto_service.read_infos(
+            [p for p, _ in sources], firmware_dir=firmware_dir
+        )
         read_at = datetime.now(timezone.utc)
         recognized = False
         for path, rom_file in sources:
@@ -868,6 +889,9 @@ class FSRomsHandler(FSHandler):
                 sigil_platform
                 and _may_hold_title_id(path, rom_file.category)
                 and not rom_file.n64_md5
+                and not (
+                    is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
+                )
             ):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
@@ -1196,8 +1220,8 @@ class FSRomsHandler(FSHandler):
             rom_files.append(rom_file)
             _record_title_id_source(rom_dir, rom_file)
 
-        # New and changed rows were never read; reused ones only if rom-converto
-        # hasn't recognized them yet. Every row sits under the validated rom dir.
+        # rom-converto reads new and changed rows, and reused rows it hasn't read yet.
+        # Every row sits under the validated rom dir.
         converto_sources = [
             (path, rom_file)
             for rom_file in rom_files
@@ -1206,10 +1230,13 @@ class FSRomsHandler(FSHandler):
             and _converto_may_read(
                 path := abs_fs_path
                 / Path(rom_file.full_path).relative_to(rel_roms_path),
-                rom_file.category,
+                rom_file,
             )
         ]
-        converto_recognized = await self._read_converto_infos(converto_sources)
+        converto_recognized = await self._read_converto_infos(
+            converto_sources,
+            platform_firmware_dir(rom.platform_fs_slug, cnfg, rom.platform_slug),
+        )
 
         # Same bytes parse to the same ids, and the stored rows already hold
         # what an earlier parse settled, categories included.
@@ -1415,7 +1442,7 @@ class FSRomsHandler(FSHandler):
         return [
             rom
             for rom in fs_roms
-            if rom["flat"] or f"{rom['fs_path']}/{rom['fs_name']}" not in grouping
+            if rom["flat"] or fs_rom_full_path(rom) not in grouping
         ]
 
     async def count_roms(self, platform: Platform) -> int:
@@ -1530,6 +1557,32 @@ class FSRomsHandler(FSHandler):
 
         log.info(f"Embedded Switch title id: renamed {name} to {new_name}")
         return new_name
+
+    def read_package_content_id(self, rom_file: RomFile) -> str | None:
+        """Return the content ID in the header of a PlayStation `.pkg` file, or None."""
+        if rom_file.file_extension.lower() != "pkg":
+            return None
+        return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
+        """Return the rom's `.rap` license for `content_id` and its key as hex.
+
+        The license named after `content_id` wins. A rom with one license uses it,
+        unless that license is named after another content ID.
+        """
+        raps = [f for f in rom.files if f.file_extension.lower() == "rap"]
+        content_id = content_id.upper()
+        rap = next((f for f in raps if f.file_name_no_ext.upper() == content_id), None)
+        # A license named after another content ID holds that content's key
+        if (
+            not rap
+            and len(raps) == 1
+            and not CONTENT_ID_REGEX.match(raps[0].file_name_no_ext.upper())
+        ):
+            rap = raps[0]
+        if not rap:
+            return None
+        return rap, read_rap_key(self.validate_path(rap.full_path)) or ""
 
     def get_pico8_cover_url(
         self, platform_slug: str, fs_name: str, fs_path: str

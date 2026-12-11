@@ -20,7 +20,7 @@ import GameActionButton from "@/components/GameActions/GameActionButton.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
 import SiblingBadge from "@/components/GameCard/SiblingBadge.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
-import { useBackgroundArt } from "@/composables/useBackgroundArt";
+import { useBackgroundArtPreview } from "@/composables/useBackgroundArt";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
@@ -109,7 +109,7 @@ const selectionInput = useGallerySelectionInput();
 const platformsStore = storePlatforms();
 const collectionsStore = storeCollections();
 const { morphTransition } = useViewTransition();
-const setBgArt = useBackgroundArt();
+const bgArt = useBackgroundArtPreview();
 const { locale, t } = useI18n();
 
 const columns = computed(() => getListColumns(props.showPlatformColumn));
@@ -327,8 +327,20 @@ function onRowHighlight() {
   if (!item) return;
   const path = item.path_cover_large ?? item.path_cover_small ?? null;
   const coverUrl = path ? toWebpUrl(path, !!props.webp) : null;
-  if (coverUrl) setBgArt(coverUrl);
-  else if (item.url_cover) setBgArt(item.url_cover);
+  const url = coverUrl || item.url_cover;
+  if (url) bgArt.preview(url);
+}
+
+// The row stays highlighted while it has the pointer or the focus.
+function onRowPointerLeave(e: PointerEvent) {
+  const row = e.currentTarget as HTMLElement;
+  if (!row.contains(document.activeElement)) bgArt.end();
+}
+function onRowFocusOut(e: FocusEvent) {
+  const row = e.currentTarget as HTMLElement;
+  if (row.contains(e.relatedTarget as Node | null) || row.matches(":hover"))
+    return;
+  bgArt.end();
 }
 
 function onRowPointerDown(e: PointerEvent) {
@@ -362,6 +374,8 @@ function onRowPointerDown(e: PointerEvent) {
     :data-focus-key="rom ? `rom-${rom.id}` : undefined"
     @pointerenter="onRowHighlight"
     @focusin="onRowHighlight"
+    @pointerleave="onRowPointerLeave"
+    @focusout="onRowFocusOut"
     @pointerdown="onRowPointerDown"
     @animationend.self="endEntrance"
   >

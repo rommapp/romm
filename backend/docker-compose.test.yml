@@ -3,7 +3,7 @@
 #        uv run pytest
 services:
   mariadb:
-    image: mariadb:13.0.2
+    image: mariadb:13.1.2
     ports:
       - "3306:3306"
     environment:

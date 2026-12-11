@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  axisSkippedZero,
   buildStateFormData,
   captureScreenshot,
   dumpSaveFile,
@@ -444,6 +445,56 @@ describe("installEJSDefaultOptionsTrap", () => {
       window.EJS_emulator = emulator;
 
       expect(emulator.gamepad.listeners.buttondown).toBe(listener);
+    });
+  });
+
+  describe("with a button mapped to an axis direction", () => {
+    type AxisEvent = {
+      gamepadIndex: number;
+      axis: string;
+      value: number;
+      oldValue?: number;
+    };
+
+    // Mirrors the 4.2.3 gamepadEvent branch for a button mapped to an axis.
+    function makeAxisEmulator(mapping: string) {
+      const emulator = makeEmulator({});
+      const inputs: number[] = [];
+      emulator.gamepad = {
+        gamepads: [{ index: 0, id: "pad" }],
+        listeners: {} as Record<string, (event: AxisEvent) => void>,
+      };
+      emulator.gamepad.listeners.axischanged = (event: AxisEvent) => {
+        const value = Math.abs(event.value) > 0.5 ? Math.sign(event.value) : 0;
+        if (value === 0 || mapping === `${event.axis}:${value}`)
+          inputs.push(value === 0 ? 0 : 1);
+      };
+      const move = (value: number, extra: Partial<AxisEvent> = {}) =>
+        emulator.gamepad.listeners.axischanged({
+          gamepadIndex: 0,
+          axis: "EXTRA_STICK_4",
+          value,
+          ...extra,
+        });
+      return { emulator, inputs, move };
+    }
+
+    it("releases a trigger that rests at the opposite extreme", () => {
+      const { emulator, inputs, move } = makeAxisEmulator("EXTRA_STICK_4:1");
+      window.EJS_emulator = emulator;
+
+      move(1);
+      move(-1);
+      expect(inputs).toEqual([1, 0]);
+    });
+
+    it("leaves builds that send oldValue to release on their own", () => {
+      const { emulator, inputs, move } = makeAxisEmulator("EXTRA_STICK_4:1");
+      window.EJS_emulator = emulator;
+
+      move(1, { oldValue: -1 });
+      move(-1, { oldValue: 1 });
+      expect(inputs).toEqual([1]);
     });
   });
 
@@ -1018,5 +1069,19 @@ describe("buildStateFormData", () => {
     ).toBeInstanceOf(Blob);
     expect(buildStateFormData(bytes).get("screenshotFile")).toBeNull();
     expect(buildStateFormData(bytes).get("stateFile")).toBeInstanceOf(Blob);
+  });
+});
+
+describe("axisSkippedZero", () => {
+  it("detects a jump between opposite directions", () => {
+    expect(axisSkippedZero(-1, 1)).toBe(true);
+    expect(axisSkippedZero(0.9, -0.8)).toBe(true);
+  });
+
+  it("ignores moves through or into the dead zone", () => {
+    expect(axisSkippedZero(-1, 0)).toBe(false);
+    expect(axisSkippedZero(0, 1)).toBe(false);
+    expect(axisSkippedZero(-0.4, 1)).toBe(false);
+    expect(axisSkippedZero(1, 0.7)).toBe(false);
   });
 });

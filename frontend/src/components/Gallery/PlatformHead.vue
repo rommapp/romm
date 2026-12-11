@@ -102,7 +102,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
       </div>
     </template>
 
-    <template v-if="tags.length || description || mode" #tags>
+    <template v-if="tags.length || mode" #tags>
       <RChip
         v-if="mode"
         size="small"
@@ -124,14 +124,10 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
       >
         {{ tag }}
       </RChip>
-      <RChip
-        v-if="description"
-        size="small"
-        variant="translucent"
-        :rounded="20"
-      >
-        {{ description }}
-      </RChip>
+    </template>
+
+    <template v-if="description" #description>
+      {{ description }}
     </template>
 
     <template v-if="stats.length" #stats>

@@ -4,9 +4,11 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any, Final, NotRequired, TypedDict, get_type_hints
+from urllib.parse import quote
 
 from fastapi import Request
 from pydantic import (
+    AliasChoices,
     ConfigDict,
     Field,
     ValidationInfo,
@@ -15,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
     SaveSchema,
@@ -54,6 +57,7 @@ from models.rom import (
 )
 from utils.conversion_cache import offered_download_formats
 from utils.facets import facet_names
+from utils.release_types import ReleaseType
 from utils.rom_patcher import is_patch_file_name
 
 from .base import BaseModel, UTCDatetime
@@ -173,6 +177,7 @@ ManualMetadata = TypedDict(
         "first_release_date": int | None,
         "youtube_video_id": str | None,
         "alternative_names": list[str] | None,
+        "release_types": list[ReleaseType] | None,
     },
     total=False,
 )
@@ -369,7 +374,7 @@ class RomMetadataSchema(BaseModel):
     developers: list[str]
     game_modes: list[str]
     age_ratings: list[str]
-    player_count: str
+    player_count: str | None
     first_release_date: int | None
     """The first release date, as a Unix timestamp in milliseconds."""
     average_rating: float | None
@@ -484,8 +489,10 @@ class RomSchema(BaseModel):
     """The raw Pouët metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     csdb_metadata: RomCsdbMetadata | None
     """The raw CSDb metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
-    steam_metadata: RomSteamMetadata | None
-    """The raw Steam metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    steam_metadata: RomSteamMetadata | None = Field(
+        validation_alias=AliasChoices("merged_steam_metadata", "steam_metadata")
+    )
+    """The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None
@@ -524,6 +531,8 @@ class RomSchema(BaseModel):
     """The languages read from the file name tags."""
     tags: list[str]
     """The other tags read from the file name."""
+    release_types: list[ReleaseType]
+    """The kinds of release the rom is, such as `homebrew` or `hack`, implied by its tags or set by an editor."""
 
     crc_hash: str | None
     md5_hash: str | None
@@ -555,6 +564,8 @@ class RomSchema(BaseModel):
     """True when the file or folder is gone from disk. The record stays until the missing-roms cleanup runs."""
     is_physical: bool
     """True for a physical copy with no file."""
+    is_metadata_only: bool
+    """True for a game RomM only has metadata for, with no file and no physical copy, such as one imported from a Steam library."""
     has_file_on_disk: bool
     """Whether a readable file backs the rom. False for physical games and for roms whose file is missing."""
     upc: str | None
@@ -679,6 +690,96 @@ PROVIDER_METADATA_FIELDS: Final = (
 )
 
 
+class RomMediaSchema(BaseModel):
+    type: str
+    """The kind of media: a `MetadataMediaType` value, `cover_large` or `cover_small`, or `image` or `video` for a library file."""
+    source: str
+    """Where the file came from: a metadata source (`ss`, `gamelist` or `launchbox`), `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom."""
+    path: str
+    """The server path the file is served from."""
+    size_bytes: int = Field(json_schema_extra={"format": "int64"})
+    format: str | None
+    """The file's extension, in lowercase."""
+    modified_at: UTCDatetime | None
+    """When the file last changed on disk. Library files report the time of their last scan."""
+    disc: int | None
+    """The disc that per-disc art shows."""
+    index: int | None
+    """The screenshot's position among the rom's screenshots."""
+    file_id: int | None
+    """The id of the rom file that a library entry comes from."""
+    md5: str | None
+    """The MD5 hash of a library file, when the scan computed one."""
+    shadowed: bool
+    """Whether RomM shows a different copy in this file's place, or doesn't show this kind of media from this source at all."""
+
+
+class RomMediaSetSchema(BaseModel):
+    rom_id: int
+    total_bytes: int = Field(json_schema_extra={"format": "int64"})
+    """The combined size of the files in `media`."""
+    media: list[RomMediaSchema]
+    """The rom's media files that are on disk, in source priority order."""
+
+
+class RomArtworkSchema(BaseModel):
+    slot: str
+    """The slot the file fills: `cover`, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    url: str
+    """The URL to load the file from, versioned so a changed file isn't served from cache."""
+    is_video: bool = False
+    disc: int | None = None
+    """The disc that per-disc art shows."""
+    file_id: int | None = None
+    """The id of the rom file that a library entry comes from."""
+    file_name: str | None = None
+    """The name of the rom file that a library entry comes from."""
+
+    @classmethod
+    def for_rom(cls, db_rom: Rom) -> list[RomArtworkSchema]:
+        from handler.media.artwork import (
+            SURFACED_ELSEWHERE,
+            library_media,
+            pick_artwork,
+            rom_file_content_path,
+        )
+
+        artwork: list[RomArtworkSchema] = []
+        if (
+            cover := db_rom.path_cover_large
+            or db_rom.path_cover_small
+            or db_rom.url_cover
+        ):
+            artwork.append(cls(slot="cover", url=cover))
+        artwork += [
+            cls(
+                slot=pick.slot,
+                url=f"{FRONTEND_RESOURCES_PATH}/{pick.path}?ts={quote(str(db_rom.updated_at))}",
+                is_video=pick.is_video,
+                disc=pick.disc,
+            )
+            for pick in pick_artwork(db_rom)
+        ]
+        library = [
+            (file, is_video)
+            for file, is_video in library_media(db_rom.files)
+            if file.category not in SURFACED_ELSEWHERE
+        ]
+        # Images before videos; the sort is stable, so each group keeps its order.
+        library.sort(key=lambda entry: entry[1])
+        artwork += [
+            cls(
+                slot="file",
+                url=f"{rom_file_content_path(file)}?ts={quote(str(file.updated_at))}",
+                is_video=is_video,
+                file_id=file.id,
+                file_name=file.file_name,
+            )
+            for file, is_video in library
+        ]
+        return artwork
+
+
 class SimpleRomSchema(RomSchema):
     screenshot_path: str | None = None
     """An image of where the user left off: the screenshot of the latest save, or else the title screen, or else the first gameplay screenshot. Only set when `last_played` is true."""
@@ -799,6 +900,8 @@ class DetailedRomSchema(RomSchema):
     """The notes the caller can see, most recently updated first."""
     download_formats: list[str]
     """The formats the caller can request with `?format=` when downloading the rom's file. Only set for roms with a single file."""
+    resolved_artwork: list[RomArtworkSchema]
+    """The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files."""
 
     @classmethod
     def from_orm_with_request(cls, db_rom: Rom, request: Request) -> DetailedRomSchema:
@@ -823,6 +926,7 @@ class DetailedRomSchema(RomSchema):
         db_rom.download_formats = offered_download_formats(  # type: ignore[attr-defined]
             db_rom.platform_slug, db_rom.files, request
         )
+        db_rom.resolved_artwork = RomArtworkSchema.for_rom(db_rom)  # type: ignore[attr-defined]
 
         db_rom.user_saves = [  # type: ignore[attr-defined]
             SaveSchema.model_validate(s) for s in db_rom.saves if s.user_id == user_id

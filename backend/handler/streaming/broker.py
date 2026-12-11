@@ -321,9 +321,16 @@ def _str_or_none(value: Any) -> str | None:
     return value if isinstance(value, str) or value is None else str(value)
 
 
-def raise_http_error(exc: urllib.error.HTTPError) -> NoReturn:
+def raise_http_error(
+    exc: urllib.error.HTTPError, *, show_detail: bool = True
+) -> NoReturn:
     """Translate a broker error response into the 502 the frontend parses, or
-    an ImportRefusedError when the broker refused a declared import."""
+    an ImportRefusedError when the broker refused a declared import.
+
+    Args:
+        show_detail: Whether the 502 quotes the broker's reply. Pass False when
+            the request carried a secret the broker may echo back.
+    """
     error_body = broker_error_body(exc)
     log.error(
         "broker HTTP error %d: %s", exc.code, error_body[:_BROKER_ERROR_SHOWN_CHARS]
@@ -355,6 +362,10 @@ def raise_http_error(exc: urllib.error.HTTPError) -> NoReturn:
         truncated_raw = refusal.get("truncated", 0)
         truncated = truncated_raw if isinstance(truncated_raw, int) else 0
         raise ImportRefusedError(refusals, truncated) from exc
+    if not show_detail:
+        raise HTTPException(
+            status_code=502, detail=f"Broker returned {exc.code}"
+        ) from exc
     raise HTTPException(
         status_code=502,
         detail=f"Broker returned {exc.code}: {str(detail)[:_BROKER_ERROR_SHOWN_CHARS]}",

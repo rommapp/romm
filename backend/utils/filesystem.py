@@ -52,8 +52,10 @@ def iter_files(path: str, recursive: bool = False) -> Iterator[tuple[Path, str]]
     and the second element is the name of the file.
     """
     for root, _, files in os.walk(path, topdown=True):
+        # Files in one folder share a single Path, to save memory when a caller keeps the listing.
+        root_path = Path(root)
         for file in files:
-            yield Path(root), file
+            yield root_path, file
         if not recursive:
             break
 

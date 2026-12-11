@@ -2,12 +2,6 @@ name: Run Migrations
 
 on:
   pull_request:
-    paths:
-      - "backend/alembic/versions/**"
-      - ".github/workflows/migrations.yml"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
@@ -18,7 +12,29 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "backend/alembic/versions/**"
+              - ".github/workflows/migrations.yml"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+
   migrate-postgres:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -58,6 +74,8 @@ jobs:
         run: uv run alembic upgrade head
 
   migrate-mariadb:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     # A server configured for utf8mb3 makes the roms table, the view literals
     # and the JSON_TABLE columns utf8mb3, which breaks collation-sensitive
     # migration SQL that a default utf8mb4 server accepts (issue #4350).
@@ -69,11 +87,11 @@ jobs:
       matrix:
         include:
           # renovate: datasource=docker depName=mariadb
-          - mariadb: "13.0.2"
+          - mariadb: "13.1.2"
             charset: utf8mb4
             collation: utf8mb4_general_ci
           # renovate: datasource=docker depName=mariadb
-          - mariadb: "13.0.2"
+          - mariadb: "13.1.2"
             charset: utf8mb3
             collation: utf8mb3_unicode_ci
           # Oldest supported LTS, and the only leg still on the pre-uca1400
@@ -130,3 +148,15 @@ jobs:
           ROMM_AUTH_SECRET_KEY: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
           ROMM_BASE_PATH: romm_test
         run: uv run alembic upgrade head
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  migrations-ok:
+    name: Migrations Pass
+    if: always()
+    needs: [changes, migrate-postgres, migrate-mariadb]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

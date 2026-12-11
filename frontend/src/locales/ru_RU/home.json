@@ -24,8 +24,14 @@
   "widget-library-favorites": "Избранное",
   "widget-library-screenshots": "Скриншоты",
   "widget-library-stats": "Статистика библиотеки",
+  "widget-playing-now": "Сейчас играют",
+  "widget-playing-now-more": "+{count} ещё",
+  "widget-playing-now-open": "Посмотреть, кто играет",
   "widget-random-pick": "Случайный выбор",
   "widget-random-pick-empty": "Игры ещё не загружены",
   "widget-random-pick-error": "Не удалось выбрать игру",
-  "widget-random-pick-reroll": "Выбрать заново"
+  "widget-random-pick-reroll": "Выбрать заново",
+  "widget-recent-achievements": "Недавние достижения",
+  "widget-recent-achievements-next": "Следующее достижение",
+  "widget-recent-achievements-prev": "Предыдущее достижение"
 }

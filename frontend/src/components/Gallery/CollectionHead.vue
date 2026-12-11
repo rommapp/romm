@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // CollectionHead: the collection-context strip that sits above the
 // gallery / settings tab body. Mirrors `PlatformHead` in shape: an
-// InfoPanel (4-cover mosaic + eyebrow + name + description chip +
+// InfoPanel (4-cover mosaic + eyebrow + name + description +
 // stats) plus the RTabNav underneath. Re-used in two render branches
 // inside Collection.vue:
 //
@@ -14,7 +14,7 @@ import { useI18n } from "vue-i18n";
 import CollectionMosaic from "@/components/Collections/CollectionMosaic.vue";
 import InfoPanel from "@/components/Gallery/InfoPanel.vue";
 import Stat from "@/components/shared/Stat.vue";
-import { RButton, RChip, RTabNav } from "@/lib";
+import { RButton, RTabNav } from "@/lib";
 import type { RTabNavItem } from "@/lib";
 import type {
   Collection,
@@ -67,10 +67,8 @@ defineEmits<{
       <span class="r-eyebrow">{{ kindLabel }}</span>
     </template>
 
-    <template v-if="description" #tags>
-      <RChip size="small" variant="translucent" :rounded="20">
-        {{ description }}
-      </RChip>
+    <template v-if="description" #description>
+      {{ description }}
     </template>
 
     <template #stats>
