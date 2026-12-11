@@ -15,6 +15,7 @@ from handler.auth.hybrid_auth import resolve_client_token, resolve_client_token_
 from handler.auth.permissions import resolve_permissions
 from handler.database import (
     db_client_token_handler,
+    db_device_handler,
     db_rom_handler,
     db_user_handler,
 )
@@ -172,6 +173,8 @@ async def _bind_client_token(sid: str, raw_token: str) -> None:
         return
 
     db_client_token_handler.update_last_used(token_id)
+    if refreshed.token.device_id:
+        db_device_handler.update_last_seen_debounced(refreshed.token.device_id)
     await _save_session(
         sid,
         {

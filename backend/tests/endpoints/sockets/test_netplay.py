@@ -25,6 +25,7 @@ from endpoints.sockets.netplay import (
 from handler.auth.constants import Scope
 from handler.database import (
     db_client_token_handler,
+    db_device_handler,
     db_rom_handler,
     db_user_handler,
 )
@@ -35,6 +36,7 @@ from handler.socket_handler import (
     netplay_socket_handler,
     netplay_token_sockets_key,
 )
+from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import User
 
@@ -694,6 +696,19 @@ class TestClientTokenIdentity:
         db_client_token_handler.update_hashed_token(token.id, "0" * 64)
 
         assert await netplay_module._authenticated_identity("sid") is None
+
+    async def test_marks_a_bound_tokens_device_as_seen(
+        self, mocker, server, admin_user: User
+    ):
+        device = db_device_handler.add_device(
+            Device(id="dev-netplay", user_id=admin_user.id, name="Handheld")
+        )
+        _, raw = make_device_token(admin_user, device.id)
+        seen = mocker.patch.object(db_device_handler, "update_last_seen_debounced")
+
+        await connect("sid", {}, {"token": raw})
+
+        seen.assert_called_once_with("dev-netplay")
 
     async def test_ignores_an_unknown_token(self, server):
         await connect("sid", {}, {"token": "rmm_unknown"})
