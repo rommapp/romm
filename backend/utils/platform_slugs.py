@@ -452,6 +452,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM = (
         "visual-memory-unit-slash-visual-memory-system"
     )
+    VISUAL_PINBALL = "visual-pinball"
     VMU = "vmu"
     VSMILE = "vsmile"
     WANG2200 = "wang2200"

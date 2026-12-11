@@ -105,6 +105,11 @@ def test_a_binding_to_an_alias_resolves_to_its_platform():
     assert resolve_fs_slug(UPS.SMS.value, config) == "sega"
 
 
+def test_resolves_vpinball_to_visual_pinball():
+    assert resolve_platform_slug("vpinball", _config()) == UPS.VISUAL_PINBALL.value
+    assert resolve_fs_slug(UPS.VISUAL_PINBALL.value, _config()) == "vpinball"
+
+
 def test_binding_and_version_win_over_alias():
     bound = _config(bindings={"gamecube": "arcade"})
     assert resolve_platform_slug("gamecube", bound) == "arcade"
