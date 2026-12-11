@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// ComicArchivePanel: stands in for a viewer when a manual or walkthrough is a
-// comic book archive (.cbz/.cbr), offering the file to a dedicated reader app.
+// Shown in place of a viewer when a manual or walkthrough is a comic book
+// archive (.cbz or .cbr), so the user can download it for a comic reader app.
 import { useI18n } from "vue-i18n";
 import { RButton, REmptyState } from "@/lib";
 

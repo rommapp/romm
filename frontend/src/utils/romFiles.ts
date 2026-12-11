@@ -27,7 +27,8 @@ export function versionedResourceUrl(
 
 export type DocumentViewerKind = "pdf" | "md" | "text" | "comic";
 
-/** How the Media tab shows a manual or walkthrough; a comic archive only downloads. */
+/** How the Media tab shows a manual or walkthrough. A comic book archive is
+ *  only offered for download. */
 export function documentViewerKind(name: string): DocumentViewerKind {
   const ext = fileExtension(name);
   if (ext === "cbz" || ext === "cbr") return "comic";
