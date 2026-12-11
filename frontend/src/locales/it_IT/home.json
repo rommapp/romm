@@ -24,8 +24,14 @@
   "widget-library-favorites": "Preferiti",
   "widget-library-screenshots": "Screenshot",
   "widget-library-stats": "Statistiche della libreria",
+  "widget-playing-now": "In gioco ora",
+  "widget-playing-now-more": "+{count} altro | +{count} altri",
+  "widget-playing-now-open": "Guarda chi sta giocando",
   "widget-random-pick": "Scelta casuale",
   "widget-random-pick-empty": "Nessun gioco ancora caricato",
   "widget-random-pick-error": "Impossibile scegliere un gioco",
-  "widget-random-pick-reroll": "Rilancia"
+  "widget-random-pick-reroll": "Rilancia",
+  "widget-recent-achievements": "Obiettivi recenti",
+  "widget-recent-achievements-next": "Obiettivo successivo",
+  "widget-recent-achievements-prev": "Obiettivo precedente"
 }

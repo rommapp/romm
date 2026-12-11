@@ -26,6 +26,7 @@ function emptySnapshot(): GalleryFilterSnapshot {
     filterSoundtrack: null,
     filterMissing: null,
     filterPhysical: null,
+    filterOwnedOnSteam: null,
     filterVerified: null,
     selectedPlatforms: [],
     platformsLogic: "any",
@@ -53,6 +54,8 @@ function emptySnapshot(): GalleryFilterSnapshot {
     metadataProvidersLogic: "any",
     selectedTags: [],
     tagsLogic: "any",
+    selectedReleaseTypes: [],
+    releaseTypesLogic: "any",
     selectedStatuses: [],
     statusesLogic: "any",
     selectedLengthMinHours: null,
@@ -213,6 +216,29 @@ describe("buildSmartFilterCriteria — tags", () => {
   });
 });
 
+describe("buildSmartFilterCriteria: release types", () => {
+  it("serializes selected release types with their logic operator", () => {
+    const out = buildSmartFilterCriteria({
+      ...emptySnapshot(),
+      selectedReleaseTypes: ["hack", "translation"],
+      releaseTypesLogic: "none",
+    });
+
+    expect(out.release_types).toEqual(["hack", "translation"]);
+    expect(out.release_types_logic).toBe("none");
+  });
+
+  it("labels each release type through its locale key", () => {
+    const rows = summarizeSmartFilterCriteria(
+      { release_types: ["color_patch"], release_types_logic: "any" },
+      ((key: string) => key) as unknown as Composer["t"],
+    );
+
+    const row = rows.find((r) => r.key === "release_types");
+    expect(row?.values).toEqual(["rom.release-type-color-patch"]);
+  });
+});
+
 describe("buildSmartFilterCriteria — soundtrack", () => {
   it("serializes the soundtrack filter", () => {
     const out = buildSmartFilterCriteria({
@@ -252,6 +278,20 @@ describe("buildSmartFilterCriteria — saves and states", () => {
 
     expect(rows).toContainEqual(expect.objectContaining({ key: "has_saves" }));
     expect(rows).toContainEqual(expect.objectContaining({ key: "has_states" }));
+  });
+});
+
+describe("buildSmartFilterCriteria: owned on Steam", () => {
+  it("serializes the filter and summarizes it", () => {
+    const out = buildSmartFilterCriteria({
+      ...emptySnapshot(),
+      filterOwnedOnSteam: true,
+    });
+
+    expect(out.owned_on_steam).toBe(true);
+    expect(summarizeSmartFilterCriteria(out, tStub)).toContainEqual(
+      expect.objectContaining({ key: "owned_on_steam" }),
+    );
   });
 });
 

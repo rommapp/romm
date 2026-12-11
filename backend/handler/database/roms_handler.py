@@ -79,6 +79,7 @@ from models.rom import (
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
     SEARCH_TITLE_SEPARATOR,
+    TOP_LEVEL_FILE_CLAUSE,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -101,7 +102,9 @@ from models.rom import (
     compute_name_sort_key,
     compute_search_titles,
     fold_search_title,
+    rom_without_file,
 )
+from models.steam_library import SteamLibraryEntry
 from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
@@ -123,7 +126,9 @@ from utils.fulltext import (
     fulltext_settings,
     split_fulltext_words,
 )
+from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
@@ -329,6 +334,15 @@ def _search_relevance(phrases: Sequence[str]) -> ColumnElement[Any]:
     )
 
 
+# (column, the columns it is computed from, how) for the `roms` columns a
+# mapper event keeps in sync, which `update_rom` has to recompute itself.
+_DERIVED_ROM_COLUMNS: tuple[
+    tuple[str, tuple[str, ...], Callable[[Mapping[str, Any]], Any]], ...
+] = (
+    ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
+    ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
+)
+
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,
 # whose rows carry the raw metadata blobs. Keys are `RomFiltersDict` fields.
 _FILTER_JSON_COLUMNS = {
@@ -343,6 +357,7 @@ _FILTER_JSON_COLUMNS = {
     "regions": RomFacets.regions,
     "languages": RomFacets.languages,
     "tags": RomFacets.tags,
+    "release_types": RomFacets.release_types,
 }
 # Cast to text in SQL: PostgreSQL's driver would otherwise decode JSONB itself.
 _FILTER_VALUES_SELECT = select(
@@ -1095,6 +1110,89 @@ class DBRomsHandler(DBBaseHandler):
 
         return buckets
 
+    def get_roms_for_media(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+        limit: int,
+        offset: int,
+        session: Session,
+    ) -> tuple[Sequence[Rom], int]:
+        """A page of visible roms by id, with only the columns media resolution reads.
+
+        Returns:
+            The page's roms, and how many roms match across all pages.
+        """
+        clauses = list(visibility.clauses())
+        if rom_ids is not None:
+            clauses.append(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            clauses.append(Rom.platform_id == platform_id)
+
+        total = session.scalar(select(func.count(Rom.id)).where(*clauses)) or 0
+        roms = session.scalars(
+            select(Rom)
+            .where(*clauses)
+            .options(
+                load_only(
+                    Rom.platform_id,
+                    Rom.fs_path,
+                    Rom.fs_name,
+                    Rom.path_cover_l,
+                    Rom.path_cover_s,
+                    Rom.path_manual,
+                    Rom.path_screenshots,
+                    Rom.ss_metadata,
+                    Rom.gamelist_metadata,
+                    Rom.launchbox_metadata,
+                ),
+                raiseload("*"),
+            )
+            .order_by(Rom.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return roms, total
+
+    def get_library_media_files_for_roms(
+        self,
+        rom_ids: list[int],
+        *,
+        session: Session,
+    ) -> dict[int, list[RomFile]]:
+        """The top-level image and video files of each rom, keyed by rom id.
+
+        Nested files are filtered out in SQL, so a large folder dump loads only
+        the few files beside its rom.
+        """
+        if not rom_ids:
+            return {}
+
+        extensions = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS
+        files = session.scalars(
+            select(RomFile)
+            .join(Rom, Rom.id == RomFile.rom_id)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                RomFile.missing_from_fs.is_(False),
+                TOP_LEVEL_FILE_CLAUSE,
+                or_(
+                    *(
+                        func.lower(RomFile.file_name).like(f"%{extension}")
+                        for extension in sorted(extensions)
+                    )
+                ),
+            )
+            .options(raiseload(RomFile.track_meta), raiseload(RomFile.doc_meta))
+        ).all()
+
+        buckets: dict[int, list[RomFile]] = {rom_id: [] for rom_id in rom_ids}
+        for file in files:
+            buckets[file.rom_id].append(file)
+        return buckets
+
     def get_siblings_for_roms(
         self,
         rom_ids: list[int],
@@ -1536,6 +1634,25 @@ class DBRomsHandler(DBBaseHandler):
             predicate = not_(predicate)
         return query.filter(predicate)
 
+    def _filter_by_owned_on_steam[S: Select[*tuple[Any, ...]]](
+        self, query: S, value: bool, user_id: int | None = None
+    ) -> S:
+        """Filter based on whether the current user's Steam account owns the
+        rom's Steam app."""
+        if not user_id:
+            return query
+        predicate: ColumnElement[bool] = (
+            select(SteamLibraryEntry.id)
+            .where(
+                SteamLibraryEntry.user_id == user_id,
+                SteamLibraryEntry.steam_app_id == Rom.steam_id,
+            )
+            .exists()
+        )
+        if not value:
+            predicate = not_(predicate)
+        return query.filter(predicate)
+
     def _filter_by_has_states[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool, user_id: int | None = None
     ) -> S:
@@ -1556,10 +1673,10 @@ class DBRomsHandler(DBBaseHandler):
         # though, and this filter backs the Missing tab's whole-library scan.
         if not value:
             return query.filter(Rom.missing_from_fs == false())
-        # Physical games are never "missing"; exclude them so a stray flag can
+        # A game without a file is never "missing"; exclude it so a stray flag can
         # never make one eligible for the missing-roms cleanup that hard-deletes.
         return query.filter(
-            and_(Rom.missing_from_fs == true(), Rom.is_physical.is_(False))
+            and_(Rom.missing_from_fs == true(), not_(rom_without_file()))
         )
 
     def _filter_by_verified[S: Select[*tuple[Any, ...]]](
@@ -1779,6 +1896,11 @@ class DBRomsHandler(DBBaseHandler):
                 query, value=filters.has_saves, user_id=user_id
             )
 
+        if filters.owned_on_steam is not None:
+            query = self._filter_by_owned_on_steam(
+                query, value=filters.owned_on_steam, user_id=user_id
+            )
+
         if filters.has_states is not None:
             query = self._filter_by_has_states(
                 query, value=filters.has_states, user_id=user_id
@@ -1789,6 +1911,9 @@ class DBRomsHandler(DBBaseHandler):
 
         if filters.physical is not None:
             query = query.filter(Rom.is_physical.is_(filters.physical))
+
+        if filters.metadata_only is not None:
+            query = query.filter(Rom.is_metadata_only.is_(filters.metadata_only))
 
         if filters.verified is not None:
             query = self._filter_by_verified(query, value=filters.verified)
@@ -2610,21 +2735,28 @@ class DBRomsHandler(DBBaseHandler):
                 ),
             }
 
-        if data.keys() & MIN_AGE_SOURCE_COLUMNS:
-            # The bulk update() skips the mapper event that keeps this in sync.
-            missing = [c for c in MIN_AGE_SOURCE_COLUMNS if c not in data]
-            sources: dict[str, Any] = {
-                c: data[c] for c in MIN_AGE_SOURCE_COLUMNS if c in data
-            }
-            if missing:
-                sources |= (
-                    session.execute(
-                        select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
-                    )
-                    .one()
-                    ._asdict()
-                )
-            data = {**data, "min_age": compute_min_age(sources)}
+        # The bulk update() skips the mapper events that keep these in sync.
+        derived = [d for d in _DERIVED_ROM_COLUMNS if data.keys() & d[1]]
+        missing = list(
+            dict.fromkeys(c for _, cols, _ in derived for c in cols if c not in data)
+        )
+        stored_sources: dict[str, Any] = (
+            session.execute(
+                select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
+            )
+            .one()
+            ._asdict()
+            if missing
+            else {}
+        )
+        sources = {**stored_sources, **data}
+        data = {
+            **data,
+            **{
+                target: compute({c: sources[c] for c in cols})
+                for target, cols, compute in derived
+            },
+        }
 
         if "fs_name" in data:
             parts = compute_file_name_parts(data["fs_name"])
@@ -2647,7 +2779,10 @@ class DBRomsHandler(DBBaseHandler):
                     data.get("fs_name", stored.fs_name),
                 ),
             }
-            if stored.is_physical and data.get("fs_name") not in (None, stored.fs_name):
+            if stored.never_has_file and data.get("fs_name") not in (
+                None,
+                stored.fs_name,
+            ):
                 physical_key = FileKey.of_physical(stored)
 
         session.execute(
@@ -2823,12 +2958,12 @@ class DBRomsHandler(DBBaseHandler):
         changes, so a re-scan of an unchanged platform issues no updates.
         """
         keep_set = set(fs_roms_to_keep)
-        # Physical games have no file on disk, so they must never be flagged missing.
+        # Games without a file on disk must never be flagged missing.
         rows = session.execute(
             select(Rom.id, Rom.fs_path, Rom.fs_name, Rom.missing_from_fs).where(
                 and_(
                     Rom.platform_id == platform_id,
-                    Rom.is_physical.is_(False),
+                    not_(rom_without_file()),
                 )
             )
         ).all()
@@ -2858,7 +2993,7 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        Rom.is_physical.is_(False),
+                        not_(rom_without_file()),
                     )
                 )
                 .order_by(Rom.fs_name.asc())
@@ -4295,8 +4430,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        # A physical game has no file to reassociate.
-                        Rom.is_physical.is_(False),
+                        # A physical or metadata-only game has no file to reassociate.
+                        not_(rom_without_file()),
                         *identity,
                     )
                 )

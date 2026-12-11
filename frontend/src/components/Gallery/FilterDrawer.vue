@@ -4,7 +4,8 @@
 //
 // Surface area (matches v1 1:1 so URLs stay compatible):
 //   • Tri-state boolean filters: matched / favourites / duplicates /
-//     playables / missing / physical / verified / RA. Each maps null → "all",
+//     playables / missing / physical / verified / RA, plus owned on Steam
+//     for a linked account. Each maps null → "all",
 //     true → positive, false → negative.
 //   • Optional platform multi-select with an ANY/NONE toggle, the first
 //     attribute row (only on Search / Collection views where you can mix
@@ -37,6 +38,7 @@ import {
   RTag,
   RTextField,
 } from "@/lib";
+import storeAuth from "@/stores/auth";
 import storeGalleryFilter, {
   type FilterLogicOperator,
   type PlatformFilterLogic,
@@ -46,6 +48,7 @@ import storePlatforms, { type Platform } from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 
 defineOptions({ inheritAttrs: false });
 
@@ -66,6 +69,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const emitter = inject<Emitter<Events>>("emitter");
 const filter = storeGalleryFilter();
+const auth = storeAuth();
 const platformsStore = storePlatforms();
 const { filterValuesLoading } = storeToRefs(storeGalleryRoms());
 const {
@@ -75,6 +79,7 @@ const {
   filterPlayables,
   filterMissing,
   filterPhysical,
+  filterOwnedOnSteam,
   filterVerified,
   filterRA,
   filterSaves,
@@ -117,6 +122,9 @@ const {
   filterTags,
   selectedTags,
   tagsLogic,
+  filterReleaseTypes,
+  selectedReleaseTypes,
+  releaseTypesLogic,
   filterStatuses,
   selectedStatuses,
   statusesLogic,
@@ -163,7 +171,7 @@ interface BoolFilterConfig {
   value: { value: boolean | null };
 }
 
-const boolFilters: BoolFilterConfig[] = [
+const baseBoolFilters: BoolFilterConfig[] = [
   {
     label: t("platform.show-matched"),
     icon: "mdi-link-variant",
@@ -264,6 +272,24 @@ const boolFilters: BoolFilterConfig[] = [
     value: filterSoundtrack,
   },
 ];
+
+const ownedOnSteamFilter: BoolFilterConfig = {
+  label: t("platform.show-owned-on-steam"),
+  icon: "mdi-steam",
+  yesIcon: "mdi-steam",
+  noIcon: "mdi-minus-circle-outline",
+  yesAria: t("platform.show-owned-on-steam-only"),
+  noAria: t("platform.show-not-owned-on-steam-only"),
+  value: filterOwnedOnSteam,
+};
+
+// Only a linked Steam account has a library to filter by. A filter already set
+// (from a shared link, say) stays listed so it can be cleared.
+const boolFilters = computed(() =>
+  auth.user?.steam_id || filterOwnedOnSteam.value !== null
+    ? [...baseBoolFilters, ownedOnSteamFilter]
+    : baseBoolFilters,
+);
 
 function setTri(cfg: BoolFilterConfig, v: TriValue) {
   cfg.value.value = triToBool(v);
@@ -394,6 +420,15 @@ const multiSections = computed<MultiConfig[]>(() => [
     setLogic: (l) => filter.setTagsLogic(l),
   },
   {
+    label: t("platform.release-type"),
+    icon: "mdi-shape-plus-outline",
+    items: filterReleaseTypes,
+    selected: selectedReleaseTypes,
+    logic: releaseTypesLogic,
+    setLogic: (l) => filter.setReleaseTypesLogic(l),
+    toTitle: (raw) => releaseTypeLabel(raw, t),
+  },
+  {
     label: t("platform.player-count"),
     icon: "mdi-account-group",
     items: filterPlayerCounts,
@@ -498,7 +533,7 @@ const hasLengthFilter = computed(
 // ── Active-filter count (footer badge) ────────────────────────
 const activeCount = computed(() => {
   let n = 0;
-  for (const f of boolFilters) if (f.value.value !== null) n += 1;
+  for (const f of boolFilters.value) if (f.value.value !== null) n += 1;
   if (selectedPlatforms.value.length > 0) n += 1;
   for (const s of multiSections.value) if (s.selected.value.length > 0) n += 1;
   if (hasLengthFilter.value) n += 1;
@@ -510,7 +545,7 @@ function close() {
 }
 
 function resetAll() {
-  for (const f of boolFilters) f.value.value = null;
+  for (const f of boolFilters.value) f.value.value = null;
   filter.setSelectedFilterPlatforms([]);
   filter.setPlatformsLogic("any");
   for (const s of multiSections.value) {

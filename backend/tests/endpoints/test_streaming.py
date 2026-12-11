@@ -118,6 +118,7 @@ from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from models.user import Role, User
 from utils.memory_cards import content_hash_of_bytes
+from utils.secret_box import seal
 from utils.uploads import apply_datetime_tag
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────────
@@ -11463,6 +11464,14 @@ def test_raise_http_error_still_raises_502_for_a_plain_broker_error():
     assert raised.value.status_code == 502
 
 
+def test_raise_http_error_can_leave_the_broker_reply_out_of_the_502():
+    exc = _http_error(500)
+    with patch.object(exc, "read", side_effect=_reads(b"boom")):
+        with pytest.raises(HTTPException) as raised:
+            broker.raise_http_error(exc, show_detail=False)
+    assert raised.value.detail == "Broker returned 500"
+
+
 def test_broker_error_body_gives_up_on_a_slow_body():
     exc = _http_error(500)
     with (
@@ -13184,6 +13193,248 @@ def test_the_activate_body_carries_the_rom_language(client, access_token, rom: R
     db_rom_handler.update_rom(rom.id, {"languages": ["French"]})
 
     assert _activate_body(client, access_token, rom)["rom"]["language"] == "fr"
+
+
+# ── RetroAchievements login on activate ──────────────────────────────────────
+
+RA_TOKEN = "tok456secret"  # nosec B105
+
+
+def _seal_login_for(user_id: int, username: str = "alice") -> str:
+    """Store a linked login the way `ra_login.link` does; returns the sealed value."""
+    sealed = seal({"username": username, "token": RA_TOKEN})
+    db_user_handler.update_user(
+        user_id, {"ra_login_sealed": sealed, "ra_username": username}
+    )
+    return sealed
+
+
+def _sealed_of(user_id: int) -> str | None:
+    user = db_user_handler.get_user(user_id)
+    assert user is not None
+    return user.ra_login_sealed
+
+
+def test_the_activate_body_carries_the_linked_ra_login(
+    client, access_token, admin_user: User, rom: Rom
+):
+    """Every game session gets the login, whatever the emulator: the broker
+    decides which emulator can use it."""
+    _seal_login_for(admin_user.id)
+
+    body = _activate_body(client, access_token, rom)
+
+    assert body["retroachievements"] == {"username": "alice", "token": RA_TOKEN}
+    assert "retroachievements" not in body["user"]
+
+
+def test_the_activate_body_has_no_login_block_when_none_is_linked(
+    client, access_token, rom: Rom
+):
+    assert "retroachievements" not in _activate_body(client, access_token, rom)
+
+
+def test_the_activate_body_has_no_login_block_after_unlinking(
+    client, access_token, admin_user: User, rom: Rom
+):
+    _seal_login_for(admin_user.id)
+    response = client.delete(
+        f"/api/users/{admin_user.id}/ra/login", headers=bearer(access_token)
+    )
+    assert response.status_code == 200, response.text
+
+    assert "retroachievements" not in _activate_body(client, access_token, rom)
+
+
+def test_an_unsealable_login_sends_nothing_and_still_launches(
+    client, access_token, admin_user: User, rom: Rom, caplog
+):
+    db_user_handler.update_user(admin_user.id, {"ra_login_sealed": "not-a-seal"})
+    romm_logger = logging.getLogger("romm")
+    romm_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger="romm"):
+            with _streaming(_ws_for(rom)):
+                with patch(
+                    "handler.streaming.broker.request", return_value={"url": "/room/x"}
+                ) as request:
+                    response = client.post(
+                        "/api/streaming/sessions",
+                        json={"rom_id": rom.id},
+                        headers=bearer(access_token),
+                    )
+    finally:
+        romm_logger.removeHandler(caplog.handler)
+
+    assert response.status_code == 202, response.text
+    assert "retroachievements" not in request.call_args.kwargs["body"]
+    assert "could not unseal" in caplog.text
+    assert "not-a-seal" not in caplog.text
+
+
+def test_the_desktop_activate_carries_no_ra_login(
+    client, access_token, admin_user: User
+):
+    _seal_login_for(admin_user.id)
+    with _streaming(_webstation()):
+        with patch(
+            "handler.streaming.broker.request", return_value={"url": "/room/x"}
+        ) as request:
+            response = client.post(
+                "/api/streaming/desktop",
+                json={"container": _key_of(_webstation())},
+                headers=bearer(access_token),
+            )
+
+    assert response.status_code == 200, response.text
+    assert request.call_args.kwargs["body"]["emulator"] == "desktop"
+    assert "retroachievements" not in request.call_args.kwargs["body"]
+
+
+def test_activate_sends_a_login_linked_after_the_user_was_loaded(admin_user: User):
+    """The claim loads the user before it launches; a link in between counts."""
+    user = db_user_handler.get_user(admin_user.id)
+    assert user is not None
+    _seal_login_for(admin_user.id)
+
+    with patch(
+        "handler.streaming.broker.request", return_value={"url": "/room/x"}
+    ) as request:
+        webstation.activate(
+            _snes("retroarch"),
+            session_id="s",
+            user=user,
+            emulator="retroarch",
+            rom={"id": 1, "name": "Game", "platform": "snes"},
+        )
+
+    assert request.call_args.kwargs["body"]["retroachievements"] == {
+        "username": "alice",
+        "token": RA_TOKEN,
+    }
+
+
+def test_activate_and_its_failure_log_no_ra_token(
+    client, access_token, admin_user: User, rom: Rom, caplog
+):
+    _seal_login_for(admin_user.id)
+    romm_logger = logging.getLogger("romm")
+    romm_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.DEBUG, logger="romm"):
+            _activate_body(client, access_token, rom)
+            with _streaming(_ws_for(rom)):
+                with patch(
+                    "handler.streaming.broker.request",
+                    side_effect=OSError("refused"),
+                ):
+                    failed = client.post(
+                        "/api/streaming/sessions",
+                        json={"rom_id": rom.id},
+                        headers=bearer(access_token),
+                    )
+    finally:
+        romm_logger.removeHandler(caplog.handler)
+
+    assert RA_TOKEN not in caplog.text
+    assert RA_TOKEN not in failed.text
+
+
+def test_a_broker_echoing_the_ra_token_leaves_it_out_of_the_502_and_logs(
+    admin_user: User, caplog
+):
+    user = db_user_handler.get_user(admin_user.id)
+    assert user is not None
+    _seal_login_for(admin_user.id)
+    echo = json.dumps(
+        {"detail": {"retroachievements": {"username": "alice", "token": RA_TOKEN}}}
+    ).encode()
+    exc = _http_error(422)
+    romm_logger = logging.getLogger("romm")
+    romm_logger.addHandler(caplog.handler)
+    try:
+        with (
+            caplog.at_level(logging.ERROR, logger="romm"),
+            patch.object(exc, "read", side_effect=_reads(echo)),
+            patch("handler.streaming.broker.request", side_effect=exc),
+            pytest.raises(HTTPException) as raised,
+        ):
+            webstation.activate(
+                _snes("retroarch"),
+                session_id="s",
+                user=user,
+                emulator="retroarch",
+                rom={"id": 1, "name": "Game", "platform": "snes"},
+            )
+    finally:
+        romm_logger.removeHandler(caplog.handler)
+
+    assert raised.value.status_code == 502
+    assert raised.value.detail == "Broker returned 422"
+    assert "broker HTTP error 422" in caplog.text
+    assert RA_TOKEN not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "how", ["release", "save-and-exit", "release-all", "abandoned"]
+)
+def test_no_exit_path_touches_the_linked_login(
+    client, access_token, admin_user: User, rom: Rom, how: str
+):
+    """The login flows one way, RomM to broker: no exit asks the broker for it
+    or writes the column."""
+    sealed = _seal_login_for(admin_user.id)
+    container = _webstation_for(rom)
+    with _streaming(container):
+        _claim_webstation_ok(client, access_token, rom.id)
+        with (
+            patch(
+                "handler.streaming.webstation.exit_session",
+                return_value={"state_saved": False},
+            ),
+            patch("handler.streaming.background.spawn_sync_task") as spawn,
+            patch("handler.streaming.broker.request_safe", return_value={}) as safe,
+            patch(
+                "handler.streaming.broker.request", return_value={"state_saved": False}
+            ) as request,
+        ):
+            if how == "release":
+                response = client.delete(
+                    f"/api/streaming/sessions/{rom.platform_slug}",
+                    headers=bearer(access_token),
+                )
+            elif how == "save-and-exit":
+                response = client.post(
+                    f"/api/streaming/sessions/{rom.platform_slug}/save-and-exit",
+                    json={"wait": False},
+                    headers=bearer(access_token),
+                )
+            elif how == "release-all":
+                response = client.delete(
+                    "/api/streaming/sessions", headers=bearer(access_token)
+                )
+            else:
+                _age_session_on(
+                    container, session_store._STREAMING_SESSION_STALE_SECONDS + 60
+                )
+                session = json.loads(_session_raw(container))
+                asyncio.run(
+                    lifecycle.teardown_abandoned_session(
+                        _resolved(container),
+                        _key_of(container),
+                        session,
+                        claimed_by=admin_user.id,
+                    )
+                )
+                response = None
+            for spawned in (c.args[0] for c in spawn.call_args_list):
+                spawned.close()
+
+    if response is not None:
+        assert response.status_code == 200, response.text
+    paths = [c.args[1] for c in safe.call_args_list + request.call_args_list]
+    assert not [p for p in paths if "retroachievements" in p]
+    assert _sealed_of(admin_user.id) == sealed
 
 
 def test_the_rom_language_is_reduced_to_an_iso_code(client, access_token, rom: Rom):

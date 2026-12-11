@@ -113,6 +113,13 @@ useGridNav(rootEl, {
       variant="surface"
     />
     <GameActionButton
+      v-if="actions.canOpenInSteam.value"
+      :rom="rom"
+      action="steam"
+      :size="btnSize"
+      variant="surface"
+    />
+    <GameActionButton
       :rom="rom"
       action="favorite"
       :size="btnSize"

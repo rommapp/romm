@@ -5,6 +5,7 @@ import {
   keepArcadeBiosWhole,
   pointSystemDirectoryAtFirmware,
 } from "@/utils/playerFirmware";
+import { writeShaderImagesAsBytes } from "@/utils/playerShaders";
 import { bytesEqual } from "@/utils/saveSync/hash";
 import type { SessionFile } from "@/utils/saveSync/snapshotSession";
 
@@ -507,6 +508,7 @@ export function installEJSDefaultOptionsTrap() {
       writeArrayBuffersAsBytes();
       applyOnlyEnabledCheats(value);
       skipDiskSelectionBeforeStart(value);
+      writeShaderImagesAsBytes(value);
     },
   });
 }

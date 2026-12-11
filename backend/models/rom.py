@@ -30,6 +30,7 @@ from sqlalchemy import (
     false,
     func,
     inspect,
+    not_,
     or_,
     select,
 )
@@ -57,6 +58,7 @@ from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, is_non_blank
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
@@ -460,7 +462,7 @@ class RomFile(BaseModel):
     title_id: Mapped[str | None] = mapped_column(String(length=TITLE_ID_MAX_LENGTH))
     # BigInteger because Switch title versions exceed int32
     title_version: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    # When rom-converto last recognized the file; NULL queues it on the next scan.
+    # When rom-converto last read the file, recognized or not; NULL queues it on the next scan.
     converto_read_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), default=None
     )
@@ -753,6 +755,7 @@ class RomFacets(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # Provider match ids, mirrored so the Server Stats coverage breakdown counts
     # them here instead of scanning `roms`. A populated column means a match.
@@ -834,6 +837,21 @@ class RomDeletionTarget(NamedTuple):
 def rom_fs_resources_path(platform_id: int, id: int) -> str:
     """Resources subfolder a rom's artwork and documents are written to."""
     return f"roms/{platform_id}/{id}"
+
+
+# Steam names an icon by a content hash, or by a developer-chosen file name.
+_STEAM_ICON_FILENAME = re.compile(r"[\w-]+\.(?:jpe?g|png|gif)", re.IGNORECASE)
+
+
+def steam_achievement_icon_path(
+    platform_id: int, rom_id: int, icon_file: object
+) -> str | None:
+    """Where a Steam achievement icon is stored, or None for an unusable name."""
+    if not isinstance(icon_file, str) or not _STEAM_ICON_FILENAME.fullmatch(icon_file):
+        return None
+    return (
+        f"{rom_fs_resources_path(platform_id, rom_id)}/steam/achievements/{icon_file}"
+    )
 
 
 _ROM_RESOURCE_URL_ID = re.compile(
@@ -1134,6 +1152,8 @@ class Rom(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    # `ReleaseType` values, recomputed by `compute_release_types` on every write.
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # STORED generated column over regions[0], carried by idx_roms_sibling_cover
     # so the dedup window can rank regions without reading the JSON.
@@ -1174,6 +1194,8 @@ class Rom(BaseModel):
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
+    # A game RomM only has metadata for: owned in a store library, or not owned yet.
+    is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
@@ -1374,15 +1396,20 @@ class Rom(BaseModel):
         )
 
     @property
+    def never_has_file(self) -> bool:
+        """Whether this row stands for a game with no file at all."""
+        return self.is_physical or self.is_metadata_only
+
+    @property
     def has_file_on_disk(self) -> bool:
         """Whether a readable file backs this rom.
 
         False for two different reasons that every file-dependent surface
         (download, playback, the ES-DE and Pegasus exporters, the device feeds)
-        needs to treat alike: a physical game never had a file, and a missing
-        one no longer does.
+        needs to treat alike: a physical or metadata-only game never had a file,
+        and a missing one no longer does.
         """
-        return not self.is_physical and not self.missing_from_fs
+        return not self.never_has_file and not self.missing_from_fs
 
     def has_m3u_file(self) -> bool:
         """Whether the base game's discs come with their own .m3u playlist."""
@@ -1434,6 +1461,30 @@ class Rom(BaseModel):
         ]
         return {**self.ra_metadata, "achievements": achievements}
 
+    @cached_property
+    def merged_steam_metadata(self) -> dict[str, Any] | None:
+        if not self.steam_metadata:
+            return self.steam_metadata
+        # `raw_steam_metadata` stores any JSON object, so the shape is not given.
+        stored = self.steam_metadata.get("achievements")
+        if not isinstance(stored, list):
+            return self.steam_metadata
+
+        def resource_url(icon_file: object) -> str | None:
+            path = steam_achievement_icon_path(self.platform_id, self.id, icon_file)
+            return f"{FRONTEND_RESOURCES_PATH}/{path}" if path else None
+
+        achievements = [
+            {
+                **achievement,
+                "icon_path": resource_url(achievement.get("icon_file")),
+                "icon_gray_path": resource_url(achievement.get("icon_gray_file")),
+            }
+            for achievement in stored
+            if isinstance(achievement, Mapping)
+        ]
+        return {**self.steam_metadata, "achievements": achievements}
+
     # Used only during scan process
     @property
     def is_identifying(self) -> bool:
@@ -1452,7 +1503,7 @@ class Rom(BaseModel):
 _rom_full_path = func.concat(Rom.fs_path, "/", Rom.fs_name)
 
 # `RomFile.is_top_level` in SQL.
-_is_top_level_file = or_(
+TOP_LEVEL_FILE_CLAUSE = or_(
     func.concat(RomFile.file_path, "/", RomFile.file_name) == _rom_full_path,
     RomFile.file_path == _rom_full_path,
 )
@@ -1487,7 +1538,7 @@ Rom.multi_file = column_property(
 
 Rom.top_level_file_count = column_property(
     select(func.count(RomFile.id))
-    .where(and_(RomFile.rom_id == Rom.id, _is_top_level_file))
+    .where(and_(RomFile.rom_id == Rom.id, TOP_LEVEL_FILE_CLAUSE))
     .correlate_except(RomFile)
     .scalar_subquery(),
     deferred=True,
@@ -1503,11 +1554,21 @@ Rom.is_easyrpg_game = column_property(
 
 Rom.has_jsdos_bundle = column_property(
     _rom_has_present_file(
-        _is_top_level_file,
+        TOP_LEVEL_FILE_CLAUSE,
         func.lower(RomFile.file_name).like(f"%{JSDOS_BUNDLE_EXTENSION}"),
     ),
     deferred=True,
 )
+
+
+def rom_without_file() -> ColumnElement[bool]:
+    """Matches rows that never had a file: physical games and metadata-only ones."""
+    return or_(Rom.is_physical.is_(True), Rom.is_metadata_only.is_(True))
+
+
+def rom_has_file_on_disk() -> ColumnElement[bool]:
+    """Matches rows a readable file backs, as `Rom.has_file_on_disk` does in Python."""
+    return and_(not_(rom_without_file()), Rom.missing_from_fs.is_(False))
 
 
 def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
@@ -1559,7 +1620,11 @@ def rom_search_titles(rom: Rom) -> str:
     return compute_search_titles(rom.name, alternative_name_metadata(rom))
 
 
-DERIVED_SOURCE_COLUMNS = (*SEARCH_TITLE_COLUMNS, *MIN_AGE_SOURCE_COLUMNS)
+DERIVED_SOURCE_COLUMNS = (
+    *SEARCH_TITLE_COLUMNS,
+    *MIN_AGE_SOURCE_COLUMNS,
+    *RELEASE_TYPE_SOURCE_COLUMNS,
+)
 
 
 def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -1571,6 +1636,7 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "search_titles": compute_search_titles(values.get("name"), values),
         "min_age": compute_min_age(values),
+        "release_types": compute_release_types(values),
     }
 
 
@@ -1606,8 +1672,26 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
         rom.min_age = rom_min_age(rom)
 
 
+def rom_release_types(rom: Rom) -> list[str]:
+    """Run `compute_release_types` over the ROM's manual metadata, tags and regions."""
+    return compute_release_types(
+        {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
+    )
+
+
+@event.listens_for(Rom, "before_update")
+def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
+    state = inspect(rom)
+    if any(
+        state.attrs[column].history.has_changes()
+        for column in RELEASE_TYPE_SOURCE_COLUMNS
+    ):
+        rom.release_types = rom_release_types(rom)
+
+
 class HasFileOnDiskFilters(TypedDict):
     physical: bool
+    metadata_only: bool
     missing: bool
 
 
@@ -1615,6 +1699,7 @@ class HasFileOnDiskFilters(TypedDict):
 # want the file-less ones dropped by the database rather than after loading.
 HAS_FILE_ON_DISK_FILTERS: Final[HasFileOnDiskFilters] = {
     "physical": False,
+    "metadata_only": False,
     "missing": False,
 }
 

@@ -574,6 +574,7 @@ export default defineStore("v2GalleryRoms", {
         filterSoundtrack: galleryFilter.filterSoundtrack,
         filterMissing: galleryFilter.filterMissing,
         filterPhysical: galleryFilter.filterPhysical,
+        filterOwnedOnSteam: galleryFilter.filterOwnedOnSteam,
         filterVerified: galleryFilter.filterVerified,
         selectedGenres: galleryFilter.selectedGenres,
         selectedFranchises: galleryFilter.selectedFranchises,
@@ -587,6 +588,7 @@ export default defineStore("v2GalleryRoms", {
         selectedPlayerCounts: galleryFilter.selectedPlayerCounts,
         selectedMetadataProviders: galleryFilter.selectedMetadataProviders,
         selectedTags: galleryFilter.selectedTags,
+        selectedReleaseTypes: galleryFilter.selectedReleaseTypes,
         selectedStatuses: galleryFilter.selectedStatuses,
         genresLogic: galleryFilter.genresLogic,
         franchisesLogic: galleryFilter.franchisesLogic,
@@ -601,6 +603,7 @@ export default defineStore("v2GalleryRoms", {
         playerCountsLogic: galleryFilter.playerCountsLogic,
         metadataProvidersLogic: galleryFilter.metadataProvidersLogic,
         tagsLogic: galleryFilter.tagsLogic,
+        releaseTypesLogic: galleryFilter.releaseTypesLogic,
         hltbMainStoryMin: playtimeHoursToSeconds(
           galleryFilter.selectedLengthMinHours,
         ),
@@ -655,6 +658,7 @@ export default defineStore("v2GalleryRoms", {
       galleryFilter.setFilterLanguages(values.languages);
       galleryFilter.setFilterPlayerCounts(values.player_counts);
       galleryFilter.setFilterTags(values.tags);
+      galleryFilter.setFilterReleaseTypes(values.release_types);
     },
 
     /** Lightweight bootstrap: fetch only the gallery's metadata (total,

@@ -175,6 +175,7 @@ const {
   filterPlayables,
   filterMissing,
   filterPhysical,
+  filterOwnedOnSteam,
   filterVerified,
   filterRA,
   filterSaves,
@@ -194,6 +195,7 @@ const {
   selectedPlayerCounts,
   selectedMetadataProviders,
   selectedTags,
+  selectedReleaseTypes,
   selectedStatuses,
   genresLogic,
   franchisesLogic,
@@ -207,6 +209,7 @@ const {
   playerCountsLogic,
   metadataProvidersLogic,
   tagsLogic,
+  releaseTypesLogic,
   statusesLogic,
   selectedLengthMinHours,
   selectedLengthMaxHours,
@@ -240,6 +243,7 @@ const filterActiveCount = computed(() => {
   if (filterPlayables.value !== null) n += 1;
   if (filterMissing.value !== null) n += 1;
   if (filterPhysical.value !== null) n += 1;
+  if (filterOwnedOnSteam.value !== null) n += 1;
   if (filterVerified.value !== null) n += 1;
   if (filterRA.value !== null) n += 1;
   if (filterSaves.value !== null) n += 1;
@@ -259,6 +263,7 @@ const filterActiveCount = computed(() => {
     selectedPlayerCounts,
     selectedMetadataProviders,
     selectedTags,
+    selectedReleaseTypes,
     selectedStatuses,
   ]) {
     if (arr.value.length > 0) n += 1;
@@ -283,6 +288,7 @@ watch(
     filterPlayables,
     filterMissing,
     filterPhysical,
+    filterOwnedOnSteam,
     filterVerified,
     filterRA,
     filterSaves,
@@ -302,6 +308,7 @@ watch(
     selectedPlayerCounts,
     selectedMetadataProviders,
     selectedTags,
+    selectedReleaseTypes,
     selectedStatuses,
     genresLogic,
     franchisesLogic,
@@ -315,6 +322,7 @@ watch(
     playerCountsLogic,
     metadataProvidersLogic,
     tagsLogic,
+    releaseTypesLogic,
     statusesLogic,
     selectedLengthMinHours,
     selectedLengthMaxHours,

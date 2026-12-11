@@ -61,6 +61,7 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
     RomFilterSpec("metadata_providers", FilterKind.PROVIDER_IDS),
     RomFilterSpec("tags", FilterKind.JSON_ARRAY, RomFacets.tags),
     RomFilterSpec("game_modes", FilterKind.JSON_ARRAY, RomFacets.game_modes),
+    RomFilterSpec("release_types", FilterKind.JSON_ARRAY, RomFacets.release_types),
 )
 
 # `statuses` is absent above on purpose: it matches against RomUser, after the
@@ -81,6 +82,7 @@ class RomFiltersDict(TypedDict):
     regions: list[str]
     languages: list[str]
     tags: list[str]
+    release_types: list[str]
     platforms: list[int]
 
 
@@ -193,6 +195,14 @@ class RomFilterParams(BaseModel):
     physical: Annotated[
         bool | None,
         Field(description="Whether the rom is a physical copy with no file."),
+    ] = None
+    metadata_only: Annotated[
+        bool | None,
+        Field(description="Whether the rom is a metadata-only game with no file."),
+    ] = None
+    owned_on_steam: Annotated[
+        bool | None,
+        Field(description="Whether the current user owns the rom on Steam."),
     ] = None
     has_ra: Annotated[
         bool | None,
@@ -320,6 +330,12 @@ class RomFilterParams(BaseModel):
             description="Logic operator for game modes filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
+    release_types: Annotated[
+        list[str] | None,
+        Field(
+            description="Release type, such as `homebrew`, `hack`, `translation` or `prototype`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+        ),
+    ] = None
     genres_logic: Annotated[
         FilterLogic,
         Field(
@@ -396,6 +412,12 @@ class RomFilterParams(BaseModel):
         FilterLogic,
         Field(
             description="Logic operator for tags filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
+        ),
+    ] = "any"
+    release_types_logic: Annotated[
+        FilterLogic,
+        Field(
+            description="Logic operator for release types filter: 'any' (OR), 'all' (AND) or 'none' (NOT)."
         ),
     ] = "any"
     hltb_main_story_min: Annotated[

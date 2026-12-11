@@ -67,6 +67,56 @@ def test_config_parse_error_gated_by_auth(client, access_token: str):
         )
 
 
+SHADER_PRESET = {
+    "shader": {"type": "text", "value": "shaders = 0\n"},
+    "resources": [],
+}
+
+
+def test_config_resolves_shader_settings(client):
+    cfg = cm.get_config()
+    settings = {
+        "snes": {"shader": "crt-geom", "vsync": "enabled"},
+        "nes": {"shader": "custom.glslp"},
+        "gba": {"shader": "missing.glslp"},
+        "n64": {"vsync": "disabled"},
+    }
+    presets = {"crt/custom.glslp": SHADER_PRESET}
+
+    with (
+        patch.object(cfg, "EJS_SETTINGS", settings),
+        patch.object(cm, "get_config", return_value=cfg),
+        patch.object(cm, "get_ejs_shaders", return_value=presets),
+    ):
+        response = client.get("/api/config")
+
+    assert response.json()["EJS_SETTINGS"] == {
+        "snes": {"shader": "crt-geom.glslp", "vsync": "enabled"},
+        "nes": {"shader": "crt/custom.glslp"},
+        "gba": {"shader": "disabled"},
+        "n64": {"vsync": "disabled"},
+    }
+    assert "EJS_SHADERS" not in response.json()
+    assert settings["gba"]["shader"] == "missing.glslp"
+
+
+def test_get_shaders(client, access_token: str):
+    presets = {"crt/custom.glslp": SHADER_PRESET}
+    with patch.object(cm, "get_ejs_shaders", return_value=presets):
+        response = client.get(
+            "/api/config/shaders",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == presets
+
+
+def test_get_shaders_requires_auth(client):
+    response = client.get("/api/config/shaders")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
 def test_add_platform_binding_payload_shape(client, access_token: str):
     with patch.object(cm, "add_platform_binding") as add_platform_binding:
         response = client.post(
