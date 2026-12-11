@@ -51,6 +51,8 @@ _BINARY: Final = "rom-converto"
 CUE_EXT: Final = ".cue"
 M3U_EXT: Final = ".m3u"
 BOM: Final = "\ufeff"
+# No file name holds it, and `Path.stat()` raises ValueError, not OSError, on one.
+NUL: Final = chr(0)
 # What the CLI trims and splits words on (Rust's Unicode White_Space); Python's
 # str.strip and str.split also take \x1c-\x1f.
 RUST_WHITESPACE: Final = (
@@ -321,13 +323,17 @@ def cue_tracks(cue: Path) -> list[Path]:
 
     Raises:
         RomConvertoUnsafeSourceError: A track is not a plain file name in the cue's folder,
-            or the cue is larger than `SHEET_MAX_BYTES`.
+            holds a NUL byte, or the cue is larger than `SHEET_MAX_BYTES`.
     """
     tracks: list[Path] = []
     for line in _cli_lines(cue):
         name = _cue_file_name(line)
         if name is None:
             continue
+        if NUL in name:
+            raise RomConvertoUnsafeSourceError(
+                f"{cue.name} names a track with a NUL byte"
+            )
         # The CLI joins the name onto the cue's folder, so `..` or `/` would read any file.
         if name in ("", ".", "..") or Path(name).name != name:
             raise RomConvertoUnsafeSourceError(
@@ -338,14 +344,12 @@ def cue_tracks(cue: Path) -> list[Path]:
 
 
 def m3u_discs(m3u: Path) -> list[Path]:
-    """The discs an .m3u playlist lists, all inside its folder, at most `PBP_MAX_DISCS`.
-
-    An entry may name a subfolder, as RomM's own playlists do with `.hidden/`.
+    """The discs an .m3u playlist lists, at most `PBP_MAX_DISCS`, each inside its folder or a subfolder such as `.hidden/`.
 
     Raises:
-        RomConvertoUnsafeSourceError: An entry is absolute or climbs out with `..`, the
-            playlist lists more than `PBP_MAX_DISCS` discs, or it is larger than
-            `SHEET_MAX_BYTES`.
+        RomConvertoUnsafeSourceError: An entry is absolute, climbs out with `..` or holds
+            a NUL byte, the playlist lists more than `PBP_MAX_DISCS` discs, or it is larger
+            than `SHEET_MAX_BYTES`.
     """
     # Read as the CLI reads it, so the entry checked is the path it opens: every leading
     # BOM dropped, lines split on "\n" alone, each trimmed of Rust's whitespace.
@@ -361,6 +365,10 @@ def m3u_discs(m3u: Path) -> list[Path]:
             f"{m3u.name} lists more discs than one EBOOT holds"
         )
     for entry in entries:
+        if NUL in entry:
+            raise RomConvertoUnsafeSourceError(
+                f"{m3u.name} lists a disc with a NUL byte"
+            )
         # The CLI joins the entry onto the playlist's folder and keeps `..` and absolute paths.
         relative = PurePosixPath(entry)
         if relative.is_absolute() or ".." in relative.parts:

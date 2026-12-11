@@ -71,14 +71,12 @@ _started_conversions: set[asyncio.Task[Path | None]] = set()
 
 
 def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None]]:
-    """Each file converting `rom_file` reads when it is a playlist, with its stat or None when missing.
-
-    Empty for any other file, and for a playlist the conversion refuses, which records why.
-    """
+    """Each file a playlist's conversion reads with its stat (None when missing), or nothing for any other file."""
     if not rom_file.file_name.lower().endswith(M3U_EXT):
         return []
     try:
         sources = playlist_sources(Path(LIBRARY_BASE_PATH) / rom_file.full_path)
+    # The conversion refuses this playlist too, and records why.
     except OSError, RomConvertoUnsafeSourceError:
         return []
     state: list[tuple[Path, os.stat_result | None]] = []
@@ -93,10 +91,7 @@ def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None
 def converted_file_path(
     rom_id: int, rom_file: RomFile, operation: Operation, input_ext: str
 ) -> Path:
-    """Deterministic cache path for a converted ROM file.
-
-    A playlist's key covers the files it lists, so replacing or restoring a disc converts anew.
-    """
+    """Deterministic cache path for a converted ROM file, keyed on every file a playlist lists."""
     sources = "".join(
         f"|{path}:{st.st_mtime_ns}:{st.st_size}" if st else f"|{path}:missing"
         for path, st in _playlist_state(rom_file)
@@ -187,23 +182,17 @@ def has_room_for(size_bytes: int) -> bool:
 
 
 def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
-    """Whether converting `rom_file` reads only `rom`'s files, so `rom`'s visibility covers them.
-
-    A playlist's discs sit in its folder, which a folder ROM owns alone, while a
-    single-file ROM shares its platform folder with other ROMs.
-    """
+    """Whether converting `rom_file` reads only `rom`'s files, so `rom`'s visibility covers them."""
     if not rom_file.file_name.lower().endswith(M3U_EXT):
         return True
+    # A folder ROM owns its folder alone, but a single-file ROM's folder holds other ROMs.
     return PurePosixPath(rom_file.file_path).is_relative_to(rom.full_path)
 
 
 def _lookup(
     rom_id: int, rom_file: RomFile, platform_slug: str, target: str
 ) -> tuple[Operation, Path] | None:
-    """The operation bringing `rom_file` to `target` and its cache path.
-
-    Reads a playlist and stats its discs, so async callers run it in a thread.
-    """
+    """The operation bringing `rom_file` to `target` and its cache path, read in a thread by async callers."""
     resolved = resolve_operation(platform_slug, target, rom_file.file_name)
     if resolved is None:
         return None

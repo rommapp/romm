@@ -894,6 +894,12 @@ class TestConvertedFilePath:
 
         assert _pbp_path(playlist) != before
 
+    def test_a_playlist_listing_a_nul_byte_still_gets_a_key(self, game: Path):
+        # `Path.stat()` raises ValueError on a NUL byte, which would turn the download into a 500.
+        (game / "Game.m3u").write_bytes(b"Game\x00.chd\n")
+
+        assert _pbp_path(_playlist_file()).name == "Game.pbp"
+
     def test_any_other_file_keys_on_itself_alone(self, mocker):
         stat = mocker.patch.object(Path, "stat")
 

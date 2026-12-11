@@ -1226,6 +1226,13 @@ class TestM3uDiscs:
             tmp_path / ".hidden" / "Game (Disc 3).chd",
         ]
 
+    def test_refuses_a_disc_with_a_nul_byte(self, tmp_path: Path):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_bytes(b"Game (Disc 1).chd\nGame\x00(Disc 2).chd\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="NUL byte"):
+            m3u_discs(m3u)
+
     @pytest.mark.parametrize(
         "entry",
         [
@@ -1388,6 +1395,13 @@ class TestCueTracks:
 
         assert track.parent == tmp_path
         assert track.name in ("game (Track 1).bin", "track.bin")
+
+    def test_refuses_a_track_with_a_nul_byte(self, tmp_path: Path):
+        cue = tmp_path / "game.cue"
+        cue.write_bytes(b'FILE "track\x00.bin" BINARY\n')
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="NUL byte"):
+            cue_tracks(cue)
 
     def test_refuses_a_cue_larger_than_any_real_sheet(self, tmp_path: Path):
         # Past the CLI's 16 MiB line cut, RomM and the CLI would read different tracks.
