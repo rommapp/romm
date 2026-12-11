@@ -399,7 +399,7 @@ async def test_an_xbox_save_names_the_drive_image_the_client_must_send(binding):
 
 @pytest.mark.asyncio
 async def test_an_xbox_save_for_xemu_needs_the_drive_images_path(binding):
-    """xemu has no default drive image, so sigil names the setting a request lacks."""
+    """xemu has no default drive image, so sigil names the missing setting."""
     halo = halo_game(binding)
     unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"})
 

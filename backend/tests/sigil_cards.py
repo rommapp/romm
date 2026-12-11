@@ -57,8 +57,9 @@ def saturn_volume(
     size: int = SATURN_VOLUME,
     block_size: int = SATURN_BLOCK,
 ) -> bytes:
-    """A Saturn backup RAM volume, the 32 KiB internal one by default: `saves`
-    is (name, fill byte) each, one block apiece filled past SATURN_DATA_OFFSET."""
+    """A Saturn backup RAM volume, the 32 KiB internal one by default. Each
+    (name, fill byte) in `saves` gets one block, filled with that byte past
+    SATURN_DATA_OFFSET."""
     data = block_size - SATURN_DATA_OFFSET
     volume = bytearray(size)
     volume[:block_size] = b"BackUpRam Format" * (block_size // 16)

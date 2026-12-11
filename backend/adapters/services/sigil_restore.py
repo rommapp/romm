@@ -242,7 +242,7 @@ def _restore_per_game(
         try:
             _restore(unit, game, target, root, companions)
         except SigilRefusal as refusal:
-            # A refusal naming a file every game shares asks for the client's own.
+            # A missing file every game shares must come from the client.
             if (
                 refusal.code is RefusalCode.NO_TARGET
                 and refusal.problem
@@ -324,7 +324,7 @@ def _merge(
     root: Path,
     scratch: Path,
 ) -> Any:
-    """Merge the unit into what the save root holds; return what sigil locates there.
+    """Merge the unit into the save root and return what sigil located there first.
 
     Raises:
         SigilRefusal: sigil refused the merge and wrote nothing.
@@ -386,7 +386,7 @@ def _merge_into_container(
             # Option values stay single path segments, as the endpoint requires.
             if not option or target.options.get(option) or "/" in container_path:
                 raise
-            # The option names the file the saves go in, which the client sent.
+            # The missing option names the saves' file, which the client sent.
             target = replace(target, options={**target.options, option: container_path})
             located = _merge(unit, game, target, companions, root, scratch)
 
