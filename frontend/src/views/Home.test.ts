@@ -8,13 +8,15 @@ import {
   RECENT_ROMS_LIMIT,
   RECOMMENDED_ROMS_LIMIT,
 } from "@/services/api/rom";
+import storeAuth from "@/stores/auth";
 import storeCollections, { type Collection } from "@/stores/collections";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
 import { useStreamingStore, type JoinableSession } from "@/stores/streaming";
 import { collectionFixture } from "@/utils/collection.fixtures";
 import { platformFixture } from "@/utils/platform.fixtures";
-import { romFixture } from "@/utils/rom.fixtures";
+import { detailedRomFixture, romFixture } from "@/utils/rom.fixtures";
+import { userFixture } from "@/utils/user.fixtures";
 import Home from "./Home.vue";
 
 vi.mock("vue-i18n", () => ({
@@ -26,10 +28,12 @@ vi.mock("vue-i18n", () => ({
   }),
 }));
 
-const { getLibraryInfo, getRecommendedRoms } = vi.hoisted(() => ({
-  getLibraryInfo: vi.fn(),
-  getRecommendedRoms: vi.fn(),
-}));
+const { getLibraryInfo, getRecommendedRoms, getRomByMetadataProvider } =
+  vi.hoisted(() => ({
+    getLibraryInfo: vi.fn(),
+    getRecommendedRoms: vi.fn(),
+    getRomByMetadataProvider: vi.fn(),
+  }));
 
 vi.mock("@/services/api/setup", () => ({
   default: { getLibraryInfo },
@@ -39,7 +43,14 @@ vi.mock("@/services/api/setup", () => ({
 // module so these tests assert against the numbers the view actually reads.
 vi.mock("@/services/api/rom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/api/rom")>();
-  return { ...actual, default: { ...actual.default, getRecommendedRoms } };
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      getRecommendedRoms,
+      getRomByMetadataProvider,
+    },
+  };
 });
 
 vi.mock("@/lib", () => ({
@@ -75,6 +86,18 @@ vi.mock("@/components/shared/CardRow.vue", () => ({
 
 vi.mock("@/components/Home/LiveSessionCard.vue", () => ({
   default: defineComponent({ template: "<div data-test='live' />" }),
+}));
+
+vi.mock("@/components/Home/RecentAchievementCard.vue", () => ({
+  default: defineComponent({
+    props: { item: { type: Object, required: true } },
+    template:
+      '<div data-test="achievement">{{ item.title }} / {{ item.romName }}</div>',
+  }),
+}));
+
+vi.mock("@/composables/useSocketEvent", () => ({
+  useSocketEvent: vi.fn(),
 }));
 
 vi.mock("@/components/Home/Widgets/WidgetBar.vue", () => ({
@@ -248,6 +271,64 @@ describe("Home", () => {
     });
     getRecommendedRoms.mockReset();
     getRecommendedRoms.mockResolvedValue({ data: [] });
+    getRomByMetadataProvider.mockReset();
+  });
+
+  it("lists the newest unlocks of library games only", async () => {
+    stubHomeFetches(true);
+    storeAuth().setCurrentUser(
+      userFixture({
+        ra_progression: {
+          total: 2,
+          results: [
+            {
+              rom_ra_id: 10,
+              max_possible: 2,
+              num_awarded: 2,
+              num_awarded_hardcore: 0,
+              image_icon: "/Images/000010.png",
+              earned_achievements: [
+                {
+                  id: "a",
+                  ra_id: 1,
+                  title: "Old",
+                  date: "2026-01-01 10:00:00",
+                },
+                {
+                  id: "b",
+                  ra_id: 2,
+                  title: "New",
+                  date: "2026-03-01 10:00:00",
+                },
+              ],
+            },
+            {
+              rom_ra_id: 20,
+              max_possible: 1,
+              num_awarded: 1,
+              num_awarded_hardcore: 0,
+              earned_achievements: [
+                { id: "c", ra_id: 3, title: "Elsewhere", date: "2026-02-01" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    getRomByMetadataProvider.mockImplementation(({ id }: { id: number }) =>
+      id === 10
+        ? Promise.resolve({
+            data: detailedRomFixture({ id: 7, name: "Sonic" }),
+          })
+        : Promise.reject(new Error("404")),
+    );
+
+    const wrapper = mountHome();
+    await flushPromises();
+
+    expect(
+      wrapper.findAll('[data-test="achievement"]').map((c) => c.text()),
+    ).toEqual(["New / Sonic", "Old / Sonic"]);
   });
 
   it("never walks the filesystem for a populated library", async () => {

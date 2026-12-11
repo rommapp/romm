@@ -17,12 +17,16 @@ import type {
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
 import { GameCard, GameCardSkeleton } from "@/components/GameCard";
 import LiveSessionCard from "@/components/Home/LiveSessionCard.vue";
+import RecentAchievementCard, {
+  type RecentAchievementItem,
+} from "@/components/Home/RecentAchievementCard.vue";
 import WidgetBar from "@/components/Home/Widgets/WidgetBar.vue";
 import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import CardRow from "@/components/shared/CardRow.vue";
 import RecommendationReason from "@/components/shared/RecommendationReason.vue";
 import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
+import { useSocketEvent } from "@/composables/useSocketEvent";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
@@ -34,14 +38,16 @@ import romApi, {
   RECOMMENDED_ROMS_LIMIT,
 } from "@/services/api/rom";
 import setupApi from "@/services/api/setup";
+import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
-import storeRoms, { type SimpleRom } from "@/stores/roms";
+import storeRoms, { type DetailedRom, type SimpleRom } from "@/stores/roms";
 import { useStreamingStore } from "@/stores/streaming";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
 const { t } = useI18n();
 
+const authStore = storeAuth();
 const romsStore = storeRoms();
 const platformsStore = storePlatforms();
 const collectionsStore = storeCollections();
@@ -91,6 +97,65 @@ async function loadRecommendations() {
     fetchingRecommendations.value = false;
   }
 }
+
+const RECENT_ACHIEVEMENTS_LIMIT = 15;
+const RA_MEDIA_URL = "https://media.retroachievements.org";
+const recentAchievements = ref<RecentAchievementItem[]>([]);
+
+// RA progress covers every game the user played on RA, so the newest unlocks
+// are kept only for games this user can open in the library.
+let achievementsRun = 0;
+async function loadRecentAchievements() {
+  const run = ++achievementsRun;
+  const unlocks = (authStore.user?.ra_progression?.results ?? [])
+    .flatMap((game) => {
+      const gameId = game.rom_ra_id;
+      return gameId
+        ? game.earned_achievements.map((a) => ({ gameId, game, a }))
+        : [];
+    })
+    .sort((x, y) => (x.a.date < y.a.date ? 1 : x.a.date > y.a.date ? -1 : 0));
+  const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
+    0,
+    RECENT_ACHIEVEMENTS_LIMIT,
+  );
+  const roms = new Map<number, DetailedRom>();
+  await Promise.allSettled(
+    gameIds.map(async (id) => {
+      const { data } = await romApi.getRomByMetadataProvider({
+        field: "ra_id",
+        id,
+      });
+      roms.set(id, data);
+    }),
+  );
+  if (run !== achievementsRun) return;
+
+  const items: RecentAchievementItem[] = [];
+  for (const { gameId, game, a } of unlocks) {
+    const rom = roms.get(gameId);
+    if (!rom) continue;
+    const cover = rom.path_cover_large ?? rom.path_cover_small;
+    items.push({
+      key: `${rom.id}-${a.ra_id ?? a.id}`,
+      title: a.title || null,
+      badgeUrl: `${RA_MEDIA_URL}/Badge/${a.id}.png`,
+      iconUrl: game.image_icon ? `${RA_MEDIA_URL}${game.image_icon}` : null,
+      romId: rom.id,
+      romName: rom.name ?? rom.fs_name,
+      coverUrl: cover ? toWebp(cover) : rom.url_cover,
+    });
+    if (items.length === RECENT_ACHIEVEMENTS_LIMIT) break;
+  }
+  recentAchievements.value = items;
+}
+
+watch(() => authStore.user?.ra_progression, loadRecentAchievements, {
+  immediate: true,
+});
+useSocketEvent<{ ok: boolean }>("ra:synced", ({ ok }) => {
+  if (ok) void authStore.fetchCurrentUser();
+});
 
 /** A row's count, or `undefined` while its list is in flight so the chip does
  *  not read 0 and then jump to the real number. */
@@ -389,6 +454,23 @@ function collectionCovers(c: {
             :style="{ '--card-fade-i': i }"
             :session="session"
             :webp="supportsWebp"
+          />
+        </CardRow>
+
+        <CardRow
+          v-if="recentAchievements.length"
+          :title="t('home.recent-achievements')"
+          :count="recentAchievements.length"
+        >
+          <template #icon>
+            <RIcon icon="mdi-trophy" size="20" />
+          </template>
+          <RecentAchievementCard
+            v-for="(item, i) in recentAchievements"
+            :key="`ach-${item.key}`"
+            class="r-card-fade"
+            :style="{ '--card-fade-i': i }"
+            :item="item"
           />
         </CardRow>
 

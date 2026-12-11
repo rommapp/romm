@@ -83,6 +83,7 @@ class EarnedAchievement(TypedDict):
     id: Annotated[str, Field(deprecated=True)]
     """The badge name. Several achievements can share one, so use `ra_id` to identify an achievement."""
     ra_id: NotRequired[int]
+    title: NotRequired[str]
     date: str
     date_hardcore: NotRequired[str]
 
@@ -94,6 +95,8 @@ class RAUserGameProgression(TypedDict):
     num_awarded_hardcore: int | None
     most_recent_awarded_date: NotRequired[str | None]
     highest_award_kind: NotRequired[str | None]
+    image_icon: NotRequired[str | None]
+    """Path on media.retroachievements.org, such as /Images/047227.png."""
     earned_achievements: list[EarnedAchievement]
 
 
@@ -390,15 +393,17 @@ class RAHandler(MetadataHandler):
         for rom in completion:
             rom_game_id = rom.get("GameID")
             highest_award_kind = rom.get("HighestAwardKind", None)
+            image_icon = rom.get("ImageIcon")
 
             game_current_progression = current_progression_by_game_id.get(rom_game_id)
-            # The completion row's award kind is current even when the stored entry is reused.
+            # The completion row is current even when the stored entry is reused.
             if game_current_progression:
                 game_current_progression = cast(
                     RAUserGameProgression,
                     {
                         **game_current_progression,
                         "highest_award_kind": highest_award_kind,
+                        "image_icon": image_icon,
                     },
                 )
 
@@ -407,9 +412,9 @@ class RAHandler(MetadataHandler):
             if (
                 not refresh_all
                 and game_current_progression
-                # Entries stored before `ra_id` existed are read again to gain it.
+                # Entries stored before `ra_id` or `title` existed are read again to gain them.
                 and all(
-                    "ra_id" in e
+                    "ra_id" in e and "title" in e
                     for e in game_current_progression.get("earned_achievements", [])
                 )
                 and rom["NumAwarded"] == game_current_progression.get("num_awarded")
@@ -463,6 +468,7 @@ class RAHandler(MetadataHandler):
                         )
                         if achievement.get("ID") is not None:
                             earned_achievement["ra_id"] = achievement["ID"]
+                        earned_achievement["title"] = achievement.get("Title") or ""
                         if date_earned_hardcore:
                             earned_achievement["date_hardcore"] = date_earned_hardcore
                         earned_achievements.append(earned_achievement)
@@ -475,6 +481,7 @@ class RAHandler(MetadataHandler):
                     num_awarded_hardcore=rom.get("NumAwardedHardcore", None),
                     most_recent_awarded_date=rom.get("MostRecentAwardedDate", None),
                     highest_award_kind=highest_award_kind,
+                    image_icon=image_icon,
                     earned_achievements=earned_achievements,
                 )
             )

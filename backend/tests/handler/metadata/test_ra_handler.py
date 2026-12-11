@@ -5,7 +5,7 @@ import os
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -521,6 +521,7 @@ class TestGetRom:
 def _completion(game_id: int, **overrides: object) -> dict[str, object]:
     return {
         "GameID": game_id,
+        "ImageIcon": "/Images/047227.png",
         "MaxPossible": 10,
         "NumAwarded": 2,
         "NumAwardedHardcore": 1,
@@ -562,9 +563,15 @@ class TestUserProgression:
         call = AsyncMock(
             return_value={
                 "Achievements": {
-                    "1": {"ID": 1, "BadgeName": "a", "DateEarned": "2026-01-01"},
+                    "1": {
+                        "ID": 1,
+                        "Title": "First",
+                        "BadgeName": "a",
+                        "DateEarned": "2026-01-01",
+                    },
                     "2": {
                         "ID": 2,
+                        "Title": "Second",
                         "BadgeName": "b",
                         "DateEarned": "2026-01-02",
                         "DateEarnedHardcore": "2026-01-02",
@@ -596,11 +603,18 @@ class TestUserProgression:
                     "num_awarded_hardcore": 1,
                     "most_recent_awarded_date": "2026-01-02T00:00:00+00:00",
                     "highest_award_kind": "beaten-softcore",
+                    "image_icon": "/Images/047227.png",
                     "earned_achievements": [
-                        {"id": "a", "ra_id": 1, "date": "2026-01-01"},
+                        {
+                            "id": "a",
+                            "ra_id": 1,
+                            "title": "First",
+                            "date": "2026-01-01",
+                        },
                         {
                             "id": "b",
                             "ra_id": 2,
+                            "title": "Second",
                             "date": "2026-01-02",
                             "date_hardcore": "2026-01-02",
                         },
@@ -619,6 +633,7 @@ class TestUserProgression:
         completion.append(_completion(42, HighestAwardKind="mastered"))
         previous = await handler.get_user_progression("me")
         previous["results"][0]["highest_award_kind"] = "beaten-hardcore"
+        del previous["results"][0]["image_icon"]
         game_progress.reset_mock()
 
         progression = await handler.get_user_progression("me", previous)
@@ -626,6 +641,7 @@ class TestUserProgression:
         game_progress.assert_not_awaited()
         [game] = progression["results"]
         assert game["highest_award_kind"] == "mastered"
+        assert game["image_icon"] == "/Images/047227.png"
         assert len(game["earned_achievements"]) == 2
 
     async def test_achievements_sharing_a_badge_are_each_earned(
@@ -651,23 +667,28 @@ class TestUserProgression:
         earned = progression["results"][0]["earned_achievements"]
         assert sorted(e["ra_id"] for e in earned) == [95204, 95207, 95217]
 
-    async def test_a_game_stored_without_achievement_ids_is_read_again(
+    @pytest.mark.parametrize("missing", ["ra_id", "title"])
+    async def test_a_game_stored_without_an_achievement_field_is_read_again(
         self,
         handler: RAHandler,
         completion: list[dict[str, object]],
         game_progress: AsyncMock,
+        missing: Literal["ra_id", "title"],
     ):
         completion.append(_completion(42))
         previous = await handler.get_user_progression("me")
         for entry in previous["results"][0]["earned_achievements"]:
-            del entry["ra_id"]
+            del entry[missing]
         game_progress.reset_mock()
 
         progression = await handler.get_user_progression("me", previous)
 
         game_progress.assert_awaited_once()
         earned = progression["results"][0]["earned_achievements"]
-        assert [e["ra_id"] for e in earned] == [1, 2]
+        assert [(e["ra_id"], e["title"]) for e in earned] == [
+            (1, "First"),
+            (2, "Second"),
+        ]
 
     @pytest.mark.parametrize(
         "change",

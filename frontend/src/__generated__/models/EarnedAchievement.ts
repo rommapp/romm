@@ -9,6 +9,7 @@ export type EarnedAchievement = {
      */
     id: string;
     ra_id?: number;
+    title?: string;
     date: string;
     date_hardcore?: string;
 };
