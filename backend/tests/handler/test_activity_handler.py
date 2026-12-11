@@ -22,10 +22,9 @@ def _clear(user: User, device_id: str) -> None:
 
 
 @contextmanager
-def _captured_emits(namespace: str = "/"):
+def _captured_emits(wanted: str = "/") -> Iterator[AsyncMock]:
     """The emits sent on one namespace, without their ``namespace`` argument."""
     captured = AsyncMock()
-    wanted = namespace
 
     async def emit(*args: Any, namespace: str | None = None, **kwargs: Any) -> None:
         if (namespace or "/") == wanted:
