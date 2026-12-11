@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://api.mobygames.com/v1/games?format=normal&limit=2&offset=0
+      uri: https://api.mobygames.com/v1/games?format=normal&limit=2&offset=0&api_key=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string:

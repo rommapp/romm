@@ -83,11 +83,13 @@ from handler.auth.dependencies import (
     visible_platform_or_404,
     visible_rom_or_404,
 )
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
+    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.rom_filters import RomFilterParams, RomFiltersDict
@@ -150,6 +152,7 @@ from models.collection import (
     VirtualCollection,
     VirtualCollectionId,
 )
+from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
 from models.rom import (
     HAS_FILE_ON_DISK_FILTERS,
@@ -158,7 +161,6 @@ from models.rom import (
     PINNED_MEDIA_KEY_PATTERN,
     PINNED_MEDIA_MAX_ITEMS,
     PROVIDER_METADATA_COLUMNS,
-    TITLE_ID_MAX_LENGTH,
     Rom,
     RomFile,
     RomIdentity,
@@ -167,7 +169,7 @@ from models.rom import (
     apply_file_stats,
     compute_name_sort_key,
 )
-from utils import switch
+from utils import int_or_none, safe_str_to_bool, switch
 from utils.background_tasks import fire_and_forget
 from utils.conversion_cache import (
     RETRY_AFTER_SECONDS,
@@ -177,7 +179,6 @@ from utils.conversion_cache import (
     parse_formats,
     resolve_format_download,
 )
-from utils.database import safe_int, safe_str_to_bool
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
 from utils.m3u import generate_m3u_content, needs_generated_playlist
@@ -209,6 +210,7 @@ from .easyrpg import router as easyrpg_router
 from .files import router as files_router
 from .installs import router as installs_router
 from .manual import router as manual_router
+from .media import router as media_router
 from .notes import router as notes_router
 from .patch import router as patch_router
 from .screenshot import router as screenshot_router
@@ -225,6 +227,7 @@ router.include_router(files_router)
 router.include_router(easyrpg_router)
 router.include_router(installs_router)
 router.include_router(manual_router)
+router.include_router(media_router)
 router.include_router(walkthrough_router)
 router.include_router(soundtrack_router)
 router.include_router(screenshot_router)
@@ -234,13 +237,6 @@ router.include_router(patch_router)
 
 # RomUser fields the statuses filter branches on.
 STATUS_MEMBERSHIP_FIELDS = frozenset({"status", "now_playing", "backlogged", "hidden"})
-
-
-def safe_int_or_none(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-
-    return safe_int(value)
 
 
 def refresh_affected_smart_collections(
@@ -596,8 +592,6 @@ class CustomLimitOffsetPage[T: PydanticBaseModel](LimitOffsetPage[T]):
     """For each first letter, the position in the full result where roms starting with it begin. Empty when `with_char_index` is false, the sort is not alphabetical, or a search ranks by relevance."""
     rom_id_index: list[int]
     """The IDs of every matching rom, in order. Empty when `with_rom_id_index` is false."""
-    filter_values: RomFiltersDict
-    """The options for the filter dropdowns. Every list is empty when `with_filter_values` is false."""
 
 
 # Month 1-12 and day 1-31, so a match is already a calendar day.
@@ -638,7 +632,16 @@ def parse_released_days(values: list[str] | None) -> list[tuple[int, int]]:
 ROM_FILTER_QUERY = as_query_dependency(RomFilterParams)
 
 
-@protected_route(router.get, "", [Scope.ROMS_READ])
+@protected_route(
+    router.get,
+    "",
+    [Scope.ROMS_READ],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The request sends both `rom_ids` and `ra_ids`."
+        },
+    },
+)
 def get_roms(
     request: Request,
     filters: Annotated[RomFilterParams, Depends(ROM_FILTER_QUERY)],
@@ -652,20 +655,6 @@ def get_roms(
                 ' jump bar. `{"A": 0, "B": 38}` means the first rom starting with'
                 " B is at position 38. It is empty when the sort is not"
                 " alphabetical or a search is ranked by relevance."
-            )
-        ),
-    ] = True,
-    with_filter_values: Annotated[
-        bool,
-        Query(
-            description=(
-                "Whether to return `filter_values`: the options for the filter"
-                " dropdowns, as lists of the distinct genres, franchises,"
-                " collections, companies, publishers, developers, game modes, age"
-                " ratings, player counts, regions, languages, tags and platforms."
-                " The values come from all roms in the current platform, collection"
-                " or search, ignoring the other filters, so selecting a value"
-                " never removes the other options from the same dropdown."
             )
         ),
     ] = True,
@@ -771,8 +760,19 @@ def get_roms(
             ),
         ),
     ] = None,
+    ra_ids: Annotated[
+        RomIdScope,
+        Query(
+            description=(
+                "Load the roms matched to these RetroAchievements game IDs,"
+                " in this order, instead of a page. It works like `rom_ids`,"
+                " with the same cap, and can't be combined with it. A game"
+                " matched by several roms returns each of them."
+            ),
+        ),
+    ] = None,
 ) -> CustomLimitOffsetPage[SimpleRomSchema]:
-    """Retrieve a page of roms, or the roms named by `rom_ids`."""
+    """Retrieve a page of roms, or the roms named by `rom_ids` or `ra_ids`."""
     perms = get_permissions(request)
 
     def _transform(session: Session, items: Sequence[Rom]) -> list[SimpleRomSchema]:
@@ -834,21 +834,21 @@ def get_roms(
         rows_by_id = {rom.id: rom for rom in page_rows}
         return _transform(session, [rows_by_id[i] for i in page_ids if i in rows_by_id])
 
-    empty_filter_values = RomFiltersDict(
-        genres=[],
-        franchises=[],
-        collections=[],
-        companies=[],
-        publishers=[],
-        developers=[],
-        game_modes=[],
-        age_ratings=[],
-        player_counts=[],
-        regions=[],
-        languages=[],
-        tags=[],
-        platforms=[],
-    )
+    if ra_ids is not None:
+        if rom_ids is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Send rom_ids or ra_ids, not both.",
+            )
+        rom_ids_by_ra_id: dict[int, list[int]] = {}
+        for rom_id, ra_id in db_rom_handler.get_roms_by_ra_ids(ra_ids):
+            if ra_id is not None:
+                rom_ids_by_ra_id.setdefault(ra_id, []).append(rom_id)
+        rom_ids = [
+            rom_id
+            for ra_id in ra_ids
+            for rom_id in sorted(rom_ids_by_ra_id.get(ra_id, []))
+        ]
 
     if rom_ids is not None:
         # The caller already holds the ordered list, so nothing spans the set.
@@ -860,7 +860,6 @@ def get_roms(
                 offset=0,
                 char_index={},
                 rom_id_index=[],
-                filter_values=empty_filter_values,
             )
 
     parsed_released_days = parse_released_days(released_days)
@@ -876,18 +875,21 @@ def get_roms(
         search_term=filters.search_term,
     )
 
+    filter_kwargs: dict[str, Any] = {
+        "sort_key": sort_key,
+        "order_by": order_by,
+        "order_dir": order_dir,
+        "user_id": request.user.id,
+        "visibility": perms.rom_visibility,
+        "updated_after": updated_after,
+        "released_days": parsed_released_days,
+        "released_before_year": released_before_year,
+    }
     # Filter down the query
     query = db_rom_handler.filter_roms(
         query=unfiltered_query,
         filters=filters,
-        sort_key=sort_key,
-        order_by=order_by,
-        order_dir=order_dir,
-        user_id=request.user.id,
-        visibility=perms.rom_visibility,
-        updated_after=updated_after,
-        released_days=parsed_released_days,
-        released_before_year=released_before_year,
+        **filter_kwargs,
         # Only ids, letters and counts are selected from it; the page's rows load
         # through get_page_rows_query below.
         include_related=False,
@@ -897,14 +899,10 @@ def get_roms(
     # keyed by its platform): the sidecar cache key encodes user/order/grouping
     # but not the filters, so anything that narrows `query` has to gate caching
     # or a narrowed list leaks under the shared "all" key.
-    #
-    # The filter-value list is gated on the scope alone: it is computed with
-    # only the scope applied, so a filter it never applies cannot stale it.
-    is_unscoped_scope = not filters.has_scope()
     is_unfiltered = (
         not filters.has_filters() and not updated_after and not parsed_released_days
     )
-    is_unscoped = is_unscoped_scope and is_unfiltered
+    is_unscoped = not filters.has_scope() and is_unfiltered
 
     # One key for both ordered sidecars: the same request must not read the
     # char index and the id index under different per-user versions.
@@ -926,47 +924,19 @@ def get_roms(
             request.user.id, order_by, order_dir, filters.platform_ids[0]
         )
 
-    # Get the char index for the roms. Relevance order has no letter runs.
-    char_index_dict = {}
-    if with_char_index and not db_rom_handler.search_relevance_leads(
-        order_by, filters.search_term
-    ):
-        char_index = db_rom_handler.with_char_index(
-            query=query,
-            order_by_attr=sort_key.column,
-            order_dir=order_dir,
-            cache_key=sidecar_cache_key,
-        )
-        char_index_dict = {char: index for (char, index) in char_index}
-
-    filter_values = empty_filter_values
-    if with_filter_values:
-        # We use the unfiltered query so applied filters don't affect the list
-        filter_query = db_rom_handler.filter_roms(
-            query=unfiltered_query,
-            # Scope only: the dropdowns list what the applied filters could
-            # still narrow to, so the applied filters themselves are left out.
-            filters=filters.scope_only(),
-            user_id=request.user.id,
-            visibility=perms.rom_visibility,
-        )
-        # `hidden`, the only RomUser column filter values read, already
-        # bumps the global version, so no per-user version is embedded.
-        filter_values = db_rom_handler.with_filter_values(
-            query=filter_query,
-            cache_key=build_unscoped_filter_values_cache_key(
-                request.user.id, is_unscoped_scope
-            ),
-        )
-
     # The full ordered id list backs virtual scroll, so it's computed over the
-    # whole result set. Callers that only need a page (e.g. the home rails) opt
-    # out with with_rom_id_index=false and avoid the full-library scan.
-    rom_id_index: list[int] = []
-    if with_rom_id_index:
-        rom_id_index = db_rom_handler.get_rom_id_index(
-            query=query, cache_key=sidecar_cache_key
-        )
+    # whole result set. Callers that only need a page (such as the home rails)
+    # opt out with `with_rom_id_index=false` and skip the full scan.
+    rom_id_index, char_index = db_rom_handler.get_gallery_index(
+        query,
+        unfiltered_query,
+        filters,
+        with_ids=with_rom_id_index,
+        with_letters=with_char_index,
+        cache_key=sidecar_cache_key,
+        **filter_kwargs,
+    )
+    char_index_dict = dict(char_index)
 
     # A grouped page reads its window of the list the index request cached,
     # since the live page runs the grouping window over the whole set.
@@ -1016,7 +986,6 @@ def get_roms(
             offset=params.offset,
             char_index=char_index_dict,
             rom_id_index=rom_id_index,
-            filter_values=filter_values,
         )
 
 
@@ -1046,15 +1015,15 @@ def get_random_rom(
     ] = None,
     collection_id: Annotated[
         int | None,
-        Query(description="Collection internal id.", ge=1),
+        Query(description="The ID of the collection.", ge=1),
     ] = None,
     virtual_collection_id: Annotated[
         VirtualCollectionId,
-        Query(description="Virtual collection internal id."),
+        Query(description="The ID of the virtual collection."),
     ] = None,
     smart_collection_id: Annotated[
         int | None,
-        Query(description="Smart collection internal id.", ge=1),
+        Query(description="The ID of the smart collection.", ge=1),
     ] = None,
 ) -> SimpleRomSchema | None:
     """Retrieve one rom picked at random, or null when the scope holds none.
@@ -1114,7 +1083,9 @@ def _bulk_download_target(
         )
     collection: Collection | SmartCollection | None
     if collection_id:
-        collection = db_collection_handler.get_collection(collection_id)
+        collection = db_collection_handler.get_collection(
+            collection_id, visibility=UNRESTRICTED
+        )
     elif smart_collection_id:
         collection = db_collection_handler.get_smart_collection(smart_collection_id)
     else:
@@ -1423,6 +1394,35 @@ def get_rom_filters(request: Request) -> RomFiltersDict:
     return db_rom_handler.get_rom_filters(get_rom_visibility_filter(request))
 
 
+@protected_route(router.get, "/filter-values", [Scope.ROMS_READ])
+def get_gallery_filter_values(
+    request: Request,
+    filters: Annotated[RomFilterParams, Depends(ROM_FILTER_QUERY)],
+) -> RomFiltersDict:
+    """List the options for the gallery's filter dropdowns from every rom the caller can see in the current platform, collection or search, ignoring the other filters so that selecting a value never removes the other options from its dropdown."""
+    perms = get_permissions(request)
+    unfiltered_query, _ = db_rom_handler.get_roms_query(
+        user_id=request.user.id,
+        search_term=filters.search_term,
+    )
+    scoped_query = db_rom_handler.filter_roms(
+        query=unfiltered_query,
+        filters=filters.scope_only(),
+        user_id=request.user.id,
+        visibility=perms.rom_visibility,
+        # The filter values only select ids from this query.
+        include_related=False,
+    )
+    # The only RomUser column these values read is `hidden`, and changing it
+    # already bumps the global version, so the key needs no per-user version.
+    return db_rom_handler.with_filter_values(
+        query=scoped_query,
+        cache_key=build_unscoped_filter_values_cache_key(
+            request.user.id, not filters.has_scope()
+        ),
+    )
+
+
 @protected_route(
     router.get,
     "/{id}/simple",
@@ -1517,8 +1517,8 @@ FormatQuery = Annotated[
     Query(
         alias="format",
         description="Comma-separated formats the client can read, such as "
-        "`zso,iso`. The stored file is served when its format is listed, else "
-        "a converted copy: 202 with Retry-After while it converts, 406 when no "
+        "`zso,iso`. The stored file is served when its format is listed. "
+        "Otherwise, a converted copy is served: 202 with Retry-After while it converts, 406 when no "
         "listed format can be produced. Single-file downloads only.",
     ),
 ]
@@ -2009,6 +2009,7 @@ async def create_physical_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
         )
+        db_snapshot_handler.link_channels_to_physical_rom(added_rom)
     except Exception:
         db_rom_handler.delete_rom(rom.id)
         try:
@@ -2045,10 +2046,12 @@ _MEDIA_RAW_METADATA_FORM_KEYS: Final = frozenset(
 
 def _parse_match_id(field: str, value: str | None) -> int | str | None:
     if field in _STRING_MATCH_ID_FIELDS:
-        return value or None
+        return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
         return scene_id_or_none(value, field.removesuffix("_id"))
-    return safe_int_or_none(value)
+    parsed = int_or_none(value)
+    # No provider issues a zero or negative id, so one clears the match.
+    return parsed if parsed is not None and parsed > 0 else None
 
 
 async def _refetch_launchbox(rom: Rom, launchbox_id: Any) -> Mapping[str, object]:
@@ -2068,20 +2071,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
-def _ra_miss(rom: Rom) -> dict[str, Any]:
-    # The kept blob's hash match was earned against the previous game.
-    if rom.ra_metadata and rom.ra_metadata.get("hash_match"):
-        return {"ra_metadata": {**rom.ra_metadata, "hash_match": False}}
-    return {}
-
-
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
 
     source: MetadataSource
     fetch: Callable[[Rom, Any], Awaitable[Mapping[str, object]]]
-    on_miss: Callable[[Rom], dict[str, Any]] = lambda _rom: {}
 
     @property
     def id_field(self) -> str:
@@ -2102,7 +2097,6 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(
         MetadataSource.RA,
         lambda rom, i: meta_ra_handler.get_rom_by_id(rom, ra_id=i, ra_hash=rom.ra_hash),
-        on_miss=_ra_miss,
     ),
     _MatchRefetch(
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
@@ -2138,7 +2132,7 @@ async def _refetch_changed_matches(
     rom: Rom, cleaned_data: dict[str, Any]
 ) -> frozenset[str]:
     """Refetch each provider whose id the edit set or replaced, and drop the
-    metadata of each provider whose id it cleared.
+    metadata of each provider whose id it cleared or whose refetch missed.
 
     Returns:
         The id fields that were refetched.
@@ -2150,9 +2144,12 @@ async def _refetch_changed_matches(
         new_id = cleaned_data[refetch.id_field]
         if new_id:
             fetched = await refetch.fetch(rom, new_id)
-            cleaned_data.update(
-                fetched if fetched.get(refetch.id_field) else refetch.on_miss(rom)
-            )
+            if fetched.get(refetch.id_field):
+                cleaned_data.update(fetched)
+            elif refetch.metadata_field:
+                # The typed id is kept, so the previous game's metadata must not
+                # ride along; raw metadata sent with the same edit still stands.
+                cleaned_data.setdefault(refetch.metadata_field, {})
             refetched.add(refetch.id_field)
         else:
             cleaned_data[refetch.id_field] = None
@@ -2457,6 +2454,10 @@ async def update_rom(
     if "ra_id" in refetched:
         await fs_resource_handler.store_ra_badges(
             cleaned_data.get("ra_metadata", {}).get("achievements", [])
+        )
+    if "steam_id" in refetched:
+        await fs_resource_handler.store_steam_achievement_icons(
+            rom, (cleaned_data.get("steam_metadata") or {}).get("achievements", [])
         )
 
     # A changed or cleared match changes which provider supplies shared media.

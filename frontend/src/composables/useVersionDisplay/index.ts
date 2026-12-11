@@ -1,5 +1,5 @@
 // The version to display and where it links: the branch on a dev build when
-// known, the commit on a nightly build (`nightly-<short sha>`), else the release.
+// known, the commit on a nightly build (`nightly-<short sha>`), or else the release.
 import { computed } from "vue";
 import storeHeartbeat from "@/stores/heartbeat";
 

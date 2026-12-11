@@ -366,7 +366,7 @@ const startOptions = computed<StartOption[]>(() =>
     : [],
 );
 
-/** The ROM's file a new channel keys to: the one existing channels use, else the server's pick. */
+/** The ROM's file a new channel keys to: the one existing channels use, or else the one the server chooses. */
 const defaultRomFileId = computed(
   () =>
     props.channels.find((c) => c.is_own && c.rom_file_id != null)

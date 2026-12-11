@@ -159,6 +159,22 @@ describe("installScanLifecycle", () => {
     expect(scanning.scanStats.scanned_roms).toBe(12);
   });
 
+  it("keeps null counts and still ends the scan for a user with hidden entries", () => {
+    install();
+    const scanning = storeScanning();
+    const hidden = Object.fromEntries(
+      Object.keys(makeStats()).map((key) => [key, null]),
+    );
+
+    fire("scan:update_stats", hidden);
+    expect(scanning.scanning).toBe(true);
+    expect(scanning.scanStats.scanned_roms).toBeNull();
+
+    fire("scan:done", hidden);
+    expect(scanning.scanning).toBe(false);
+    expect(scanning.scanStats.total_roms).toBeNull();
+  });
+
   it.each([
     ["scan:done", makeStats()],
     ["scan:done_ko", "disk gone"],
@@ -243,6 +259,31 @@ describe("installScanLifecycle", () => {
     await drainRomBatch();
 
     expect(platforms.get(1)?.rom_count).toBe(3);
+  });
+
+  it("reconciles against a list read after the scan, not one already loading", async () => {
+    let answerStale = () => {};
+    vi.mocked(platformApi.getPlatforms)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerStale = () =>
+              resolve({ data: [platform({ rom_count: 2 })] } as never);
+          }),
+      )
+      .mockResolvedValueOnce({
+        data: [platform({ rom_count: 5 })],
+      } as never);
+    install();
+    const platforms = storePlatforms();
+    void platforms.fetchPlatforms();
+
+    fire("scan:done", makeStats());
+    answerStale();
+    await flushPromises();
+
+    expect(platformApi.getPlatforms).toHaveBeenCalledTimes(2);
+    expect(platforms.get(1)?.rom_count).toBe(5);
   });
 
   it("counts a new ROM once when a scan fails with its next emit queued", async () => {

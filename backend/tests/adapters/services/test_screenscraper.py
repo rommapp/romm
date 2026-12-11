@@ -6,16 +6,16 @@ from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
+import httpx2
 import pytest
 import pytest_asyncio
-import yarl
 from fastapi import HTTPException, status
 from tests.adapters.services.scripted_server import (
     DISCONNECT,
     Reply,
     ScriptedServer,
     scripted_server,
+    status_error,
 )
 
 import adapters.services.screenscraper as ss_module
@@ -26,12 +26,12 @@ from adapters.services.screenscraper import (
     SS_MAX_MEDIA_TIMEOUT,
     SS_QUOTA_TRIP_THRESHOLD,
     SS_UNPACED_REQUESTS_PER_SECOND,
+    ScreenScraperAuth,
     ScreenScraperCredentialsError,
     ScreenScraperRateLimitError,
     ScreenScraperService,
     SSCredentialSet,
     _parse_lenient,
-    auth_middleware,
     get_account_limits,
     is_daily_quota_exhausted,
     is_screenscraper_url,
@@ -82,16 +82,15 @@ def mock_log(monkeypatch):
 
 
 def _session(*responses) -> tuple[AsyncMock, MagicMock]:
-    """A patched aiohttp session answering the given responses in order.
+    """Patch the shared client to answer with the given responses in order.
 
-    A lone response is repeatable; an exception is always raised rather than
-    returned, and a lone one is not repeated.
+    A single response is returned on every call. An exception is raised once.
     """
     session = AsyncMock()
     if len(responses) == 1 and not isinstance(responses[0], BaseException):
-        session.get.return_value = responses[0]
+        session.request.return_value = responses[0]
     else:
-        session.get.side_effect = list(responses)
+        session.request.side_effect = list(responses)
 
     context = MagicMock()
     context.get.return_value = session
@@ -101,7 +100,7 @@ def _session(*responses) -> tuple[AsyncMock, MagicMock]:
 def _ok_response(payload: dict[str, Any]) -> MagicMock:
     """A 200 carrying the given JSON body."""
     response = MagicMock()
-    response.text = AsyncMock(return_value=json.dumps(payload))
+    response.text = json.dumps(payload)
     response.raise_for_status.return_value = None
     return response
 
@@ -109,13 +108,8 @@ def _ok_response(payload: dict[str, Any]) -> MagicMock:
 def _forbidden_response(body: str = SS_LOGIN_ERROR_BODY) -> MagicMock:
     """A response whose body carries the login error, as a 403 does."""
     response = MagicMock()
-    response.text = AsyncMock(return_value=body)
-    response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-        request_info=MagicMock(),
-        history=(),
-        status=http.HTTPStatus.FORBIDDEN,
-        message="Forbidden",
-    )
+    response.text = body
+    response.raise_for_status.side_effect = status_error(http.HTTPStatus.FORBIDDEN)
     return response
 
 
@@ -128,10 +122,8 @@ def _account(**fields: str) -> MagicMock:
     return _ok_response(_ssuser_response(**fields))
 
 
-def _client_error(status_code: int) -> aiohttp.ClientResponseError:
-    return aiohttp.ClientResponseError(
-        request_info=MagicMock(), history=(), status=status_code
-    )
+def _client_error(status_code: int) -> httpx2.HTTPStatusError:
+    return status_error(status_code)
 
 
 def _rendered(mock_call) -> str:
@@ -164,26 +156,18 @@ class TestScreenScraperConstants:
         assert LOGIN_ERROR_CHECK == "Erreur de login"
 
 
-class TestAuthMiddleware:
+class TestScreenScraperAuth:
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_ID", "dev_id")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_PASSWORD", "dev_pass")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_USER", "test_user")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_PASSWORD", "test_pass")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_adds_auth_params(self):
-        """Test that auth middleware adds all required authentication parameters."""
-        # Create a real request-like object
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://api.screenscraper.fr/api2/jeuInfos.php")
+    def test_adds_the_auth_params(self):
+        request = httpx2.Request("GET", f"{GAME_URL}?gameid=1")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(ScreenScraperAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        # Check that the URL now contains all auth parameters
-        expected_params = {
+        assert dict(sent.url.params) == {
+            "gameid": "1",
             "devid": "dev_id",
             "devpassword": "dev_pass",
             "output": "json",
@@ -191,30 +175,17 @@ class TestAuthMiddleware:
             "ssid": "test_user",
             "sspassword": "test_pass",
         }
-        expected_url = yarl.URL(
-            "https://api.screenscraper.fr/api2/jeuInfos.php"
-        ).with_query(**expected_params)
-        assert mock_request.url == expected_url
-        mock_handler.assert_called_once_with(mock_request)
-        assert result == mock_response
 
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_ID", None)
     @patch("adapters.services.screenscraper.SCREENSCRAPER_DEV_PASSWORD", None)
     @patch("adapters.services.screenscraper.SCREENSCRAPER_USER", "")
     @patch("adapters.services.screenscraper.SCREENSCRAPER_PASSWORD", "")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_with_empty_credentials(self):
-        """Test that auth middleware adds empty credentials when none configured."""
-        mock_request = MagicMock()
-        mock_request.url = yarl.URL("https://api.screenscraper.fr/api2/jeuInfos.php")
+    def test_adds_empty_credentials_when_none_are_configured(self):
+        request = httpx2.Request("GET", GAME_URL)
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(ScreenScraperAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        expected_params = {
+        assert dict(sent.url.params) == {
             "devid": "",
             "devpassword": "",
             "output": "json",
@@ -222,11 +193,6 @@ class TestAuthMiddleware:
             "ssid": "",
             "sspassword": "",
         }
-        expected_url = yarl.URL(
-            "https://api.screenscraper.fr/api2/jeuInfos.php"
-        ).with_query(**expected_params)
-        assert mock_request.url == expected_url
-        assert result == mock_response
 
 
 class TestScreenScraperServiceUnit:
@@ -263,24 +229,21 @@ class TestScreenScraperServiceUnit:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"jeu": {"id": "1", "noms": []}}})
-        )
+        mock_response.text = json.dumps({"response": {"jeu": {"id": "1", "noms": []}}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
 
         assert result == {"response": {"jeu": {"id": "1", "noms": []}}}
-        mock_session.get.assert_called_once()
+        mock_session.request.assert_called_once()
         mock_response.raise_for_status.assert_called_once()
-        mock_response.text.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_request_holds_concurrency_slot(self, service, monkeypatch):
@@ -294,14 +257,14 @@ class TestScreenScraperServiceUnit:
 
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(return_value=json.dumps({"response": {}}))
+        mock_response.text = json.dumps({"response": {}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -318,16 +281,14 @@ class TestScreenScraperServiceUnit:
 
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"ssuser": {"maxthreads": "5"}}})
-        )
+        mock_response.text = json.dumps({"response": {"ssuser": {"maxthreads": "5"}}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -338,10 +299,10 @@ class TestScreenScraperServiceUnit:
     @pytest.mark.usefixtures("lenient")
     async def test_request_reads_a_body_of_the_wrong_shape_as_none(self, service):
         response = _ok_response({})
-        response.text = AsyncMock(return_value=json.dumps([{"jeu": {}}]))
+        response.text = json.dumps([{"jeu": {}}])
         _, context = _session(response)
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php",
                 SSResponse[SSGameInfoResult],
@@ -356,18 +317,16 @@ class TestScreenScraperServiceUnit:
 
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps(
-                {"response": {"ssuser": {"maxthreads": "not-a-number"}}}
-            )
+        mock_response.text = json.dumps(
+            {"response": {"ssuser": {"maxthreads": "not-a-number"}}}
         )
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -379,16 +338,14 @@ class TestScreenScraperServiceUnit:
         """Test request with login error in response text."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value="Erreur de login: invalid credentials"
-        )
+        mock_response.text = "Erreur de login: invalid credentials"
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -401,13 +358,11 @@ class TestScreenScraperServiceUnit:
     async def test_request_connection_error(self, service):
         """Test request with connection error."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientConnectionError(
-            "Connection failed"
-        )
+        mock_session.request.side_effect = httpx2.ConnectError("Connection failed")
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -421,50 +376,42 @@ class TestScreenScraperServiceUnit:
         """Test request timeout with successful retry."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"jeu": {}}})
-        )
+        mock_response.text = json.dumps({"response": {"jeu": {}}})
         mock_response.raise_for_status.return_value = None
 
         # First call times out, second succeeds
-        mock_session.get.side_effect = [
-            aiohttp.ServerTimeoutError("Timeout"),
+        mock_session.request.side_effect = [
+            httpx2.ReadTimeout("Timeout"),
             mock_response,
         ]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
 
         assert result == {"response": {"jeu": {}}}
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_request_rate_limit_with_retry(self, service):
         """A single rate-limit refusal backs off and the retry succeeds."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"jeu": {"id": "1"}}})
-        )
+        mock_response.text = json.dumps({"response": {"jeu": {"id": "1"}}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.side_effect = [
-            aiohttp.ClientResponseError(
-                request_info=MagicMock(),
-                history=(),
-                status=http.HTTPStatus.TOO_MANY_REQUESTS,
-            ),
+        mock_session.request.side_effect = [
+            status_error(http.HTTPStatus.TOO_MANY_REQUESTS),
             mock_response,
         ]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with patch("asyncio.sleep") as mock_sleep:
                 result = await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -478,16 +425,14 @@ class TestScreenScraperServiceUnit:
         """A refusal that survives the retry must surface, not be swallowed into
         an empty response that saves the ROM with no ScreenScraper data."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.TOO_MANY_REQUESTS,
+        mock_session.request.side_effect = status_error(
+            http.HTTPStatus.TOO_MANY_REQUESTS
         )
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with patch("asyncio.sleep"):
                 with pytest.raises(ScreenScraperRateLimitError) as exc_info:
                     await service._request(
@@ -496,7 +441,7 @@ class TestScreenScraperServiceUnit:
 
         assert exc_info.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert "rate limit" in exc_info.value.detail.lower()
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
         # The per-minute limit clears on its own, so it must not short-circuit
         # the rest of the scan the way an exhausted daily quota does.
         assert is_daily_quota_exhausted() is False
@@ -509,14 +454,14 @@ class TestScreenScraperServiceUnit:
 
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(return_value=json.dumps({"response": {}}))
+        mock_response.text = json.dumps({"response": {}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -529,18 +474,14 @@ class TestScreenScraperServiceUnit:
         mock_session = AsyncMock()
 
         # First call timeout, second call unauthorized
-        timeout_error = aiohttp.ServerTimeoutError("Timeout")
-        unauthorized_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.UNAUTHORIZED,
-        )
-        mock_session.get.side_effect = [timeout_error, unauthorized_error]
+        timeout_error = httpx2.ReadTimeout("Timeout")
+        unauthorized_error = status_error(http.HTTPStatus.UNAUTHORIZED)
+        mock_session.request.side_effect = [timeout_error, unauthorized_error]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -552,14 +493,14 @@ class TestScreenScraperServiceUnit:
         """Test handling of JSON decode error."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(return_value="Valid response text")
+        mock_response.text = "Valid response text"
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -570,17 +511,13 @@ class TestScreenScraperServiceUnit:
     async def test_request_other_client_error(self, service):
         """Test handling of other client errors."""
         mock_session = AsyncMock()
-        client_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.BAD_REQUEST,
-        )
-        mock_session.get.side_effect = client_error
+        client_error = status_error(http.HTTPStatus.BAD_REQUEST)
+        mock_session.request.side_effect = client_error
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -591,13 +528,11 @@ class TestScreenScraperServiceUnit:
     async def test_request_blacklisted_raises_403(self, service):
         """Test that HTTP 426 (blacklisted version) raises HTTP 403."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=426
-        )
+        mock_session.request.side_effect = status_error(426)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -610,13 +545,11 @@ class TestScreenScraperServiceUnit:
     async def test_request_daily_quota_exhausted_raises_429(self, service):
         """Test that HTTP 430 (daily scrape quota) raises HTTP 429."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=430
-        )
+        mock_session.request.side_effect = status_error(430)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -630,13 +563,11 @@ class TestScreenScraperServiceUnit:
         """HTTP 431 means this ROM did not match and the daily cap on proposing
         unknown ROMs is reached. Scraping is unaffected, so it is a not-found."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=431
-        )
+        mock_session.request.side_effect = status_error(431)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -649,16 +580,14 @@ class TestScreenScraperServiceUnit:
         """Test that HTTP 430 on the retry attempt still raises HTTP 429."""
         mock_session = AsyncMock()
         # First call times out, retry hits the daily quota.
-        mock_session.get.side_effect = [
-            aiohttp.ServerTimeoutError("Timeout"),
-            aiohttp.ClientResponseError(
-                request_info=MagicMock(), history=(), status=430
-            ),
+        mock_session.request.side_effect = [
+            httpx2.ReadTimeout("Timeout"),
+            status_error(430),
         ]
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -673,13 +602,11 @@ class TestScreenScraperServiceUnit:
         short-circuit without hitting the API, but still raise 429 so callers see
         the message."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=430
-        )
+        mock_session.request.side_effect = status_error(430)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             for _ in range(SS_QUOTA_TRIP_THRESHOLD):
                 with pytest.raises(HTTPException):
                     await service._request(
@@ -687,7 +614,7 @@ class TestScreenScraperServiceUnit:
                     )
 
             assert is_daily_quota_exhausted() is True
-            assert mock_session.get.call_count == SS_QUOTA_TRIP_THRESHOLD
+            assert mock_session.request.call_count == SS_QUOTA_TRIP_THRESHOLD
 
             # The breaker is tripped: the next request must not hit the API, but
             # must still raise 429 so manual search surfaces a clear message.
@@ -698,19 +625,17 @@ class TestScreenScraperServiceUnit:
 
         assert exc_info.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert "daily scrape quota" in exc_info.value.detail
-        assert mock_session.get.call_count == SS_QUOTA_TRIP_THRESHOLD
+        assert mock_session.request.call_count == SS_QUOTA_TRIP_THRESHOLD
 
     @pytest.mark.asyncio
     async def test_reset_daily_quota_clears_breaker(self, service):
         """reset_daily_quota() re-enables requests after the breaker tripped."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=430
-        )
+        mock_session.request.side_effect = status_error(430)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             for _ in range(SS_QUOTA_TRIP_THRESHOLD):
                 with pytest.raises(HTTPException):
                     await service._request(
@@ -724,14 +649,12 @@ class TestScreenScraperServiceUnit:
 
         # After reset, a fresh request reaches the API again.
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"jeu": {"id": "1"}}})
-        )
+        mock_response.text = json.dumps({"response": {"jeu": {"id": "1"}}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.side_effect = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.side_effect = None
+        mock_session.request.return_value = mock_response
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
@@ -742,13 +665,11 @@ class TestScreenScraperServiceUnit:
     async def test_request_api_offline_raises_503(self, service):
         """Test that HTTP 423 (API offline) raises HTTP 503."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=423
-        )
+        mock_session.request.side_effect = status_error(423)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -761,21 +682,17 @@ class TestScreenScraperServiceUnit:
     async def test_request_cpu_throttle_returns_empty_dict(self, service):
         """Test that HTTP 401 (server CPU throttle) returns empty dict without retrying."""
         mock_session = AsyncMock()
-        mock_session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.UNAUTHORIZED,
-        )
+        mock_session.request.side_effect = status_error(http.HTTPStatus.UNAUTHORIZED)
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             )
 
         assert result is None
-        assert mock_session.get.call_count == 1
+        assert mock_session.request.call_count == 1
 
     @pytest.mark.asyncio
     async def test_get_game_info_with_crc(self, service):
@@ -1046,17 +963,18 @@ class TestScreenScraperServiceIntegration:
         """Create a ScreenScraperService instance for integration testing."""
         return ScreenScraperService()
 
+    @pytest.fixture(autouse=True)
+    def dev_credentials(self, monkeypatch):
+        """Send developer credentials, as the cassettes were recorded with them."""
+        # VCR drops a blank `devid=` when matching, so unset credentials never match.
+        monkeypatch.setattr(ss_module, "SCREENSCRAPER_DEV_ID", "devid")
+        monkeypatch.setattr(ss_module, "SCREENSCRAPER_DEV_PASSWORD", "devpassword")
+
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_by_crc_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_get_game_info_by_crc_real_api(self, service, real_httpx_client):
         """Test get_game_info with CRC using real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_info(crc="abc123", system_id=1)
+        result = await service.get_game_info(crc="abc123", system_id=1)
 
         # Verify response structure (might be None if game not found)
         if result is not None:
@@ -1065,15 +983,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_by_game_id_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_get_game_info_by_game_id_real_api(self, service, real_httpx_client):
         """Test get_game_info with game ID using real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_info(game_id=1)
+        result = await service.get_game_info(game_id=1)
 
         # Verify response structure
         if result is not None:
@@ -1083,13 +995,9 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_search_games_real_api(self, service, real_httpx_client):
         """Test search_games with real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.search_games(term="Mario")
+        result = await service.search_games(term="Mario")
 
         # Verify response structure
         assert isinstance(result, list)
@@ -1101,14 +1009,10 @@ class TestScreenScraperServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_search_games_with_system_filter_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test search_games with system filter using real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.search_games(term="Sonic", system_id=1)
+        result = await service.search_games(term="Sonic", system_id=1)
 
         # Verify response structure
         assert isinstance(result, list)
@@ -1119,56 +1023,40 @@ class TestScreenScraperServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_error_handling_real_api(self, service, real_httpx_client):
         """Test error handling with real API calls."""
         with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
+            "adapters.services.screenscraper.SCREENSCRAPER_USER", "invalid_user"
         ):
             with patch(
-                "adapters.services.screenscraper.SCREENSCRAPER_USER", "invalid_user"
+                "adapters.services.screenscraper.SCREENSCRAPER_PASSWORD",
+                "invalid_pass",
             ):
-                with patch(
-                    "adapters.services.screenscraper.SCREENSCRAPER_PASSWORD",
-                    "invalid_pass",
-                ):
-                    # This should handle the error gracefully
-                    try:
-                        result = await service.get_game_info(game_id=INVALID_GAME_ID)
-                        # Should either return None or handle auth error
-                        assert result is None or isinstance(result, dict)
-                    except HTTPException as e:
-                        # Should be authentication error
-                        assert e.status_code in [401, 503]
+                # This should handle the error gracefully
+                try:
+                    result = await service.get_game_info(game_id=INVALID_GAME_ID)
+                    # Should either return None or handle auth error
+                    assert result is None or isinstance(result, dict)
+                except HTTPException as e:
+                    # Should be authentication error
+                    assert e.status_code in [401, 503]
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_game_info_not_found_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_get_game_info_not_found_real_api(self, service, real_httpx_client):
         """Test get_game_info with non-existent game using real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_game_info(
-                crc="FFFFFFFFFFFFFFFF", system_id=INVALID_SYSTEM_ID
-            )
+        result = await service.get_game_info(
+            crc="FFFFFFFFFFFFFFFF", system_id=INVALID_SYSTEM_ID
+        )
 
         # Should return None for non-existent game
         assert result is None
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_no_results_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_search_games_no_results_real_api(self, service, real_httpx_client):
         """Test search_games with term that returns no results using real API call."""
-        with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.search_games(term="ZZZNonexistentGameZZZ")
+        result = await service.search_games(term="ZZZNonexistentGameZZZ")
 
         # Should return empty list for no results
         assert result == []
@@ -1206,19 +1094,17 @@ class TestScreenScraperServicePerformance:
         mock_session = AsyncMock()
 
         # Simulate timeout on first call, success on retry
-        timeout_error = aiohttp.ServerTimeoutError("Request timeout")
+        timeout_error = httpx2.ReadTimeout("Request timeout")
         success_response = MagicMock()
-        success_response.text = AsyncMock(
-            return_value=json.dumps({"response": {"jeu": {}}})
-        )
+        success_response.text = json.dumps({"response": {"jeu": {}}})
         success_response.raise_for_status.return_value = None
 
-        mock_session.get.side_effect = [timeout_error, success_response]
+        mock_session.request.side_effect = [timeout_error, success_response]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php",
                 object,
@@ -1226,7 +1112,7 @@ class TestScreenScraperServicePerformance:
             )
 
         assert result == {"response": {"jeu": {}}}
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_concurrent_search_requests(self, service):
@@ -1317,14 +1203,14 @@ class TestScreenScraperServiceEdgeCases:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.text = AsyncMock(return_value=json.dumps({"response": {}}))
+        mock_response.text = json.dumps({"response": {}})
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php",
                 object,
@@ -1333,8 +1219,8 @@ class TestScreenScraperServiceEdgeCases:
 
         assert result == {"response": {}}
         # Verify timeout was passed correctly
-        call_kwargs = mock_session.get.call_args[1]
-        assert call_kwargs["timeout"].total == 30
+        call_kwargs = mock_session.request.call_args[1]
+        assert call_kwargs["timeout"] == 30
 
     @pytest.mark.asyncio
     async def test_login_error_in_retry_attempt(self, service):
@@ -1342,17 +1228,17 @@ class TestScreenScraperServiceEdgeCases:
         mock_session = AsyncMock()
 
         # First call times out, second call has login error
-        timeout_error = aiohttp.ServerTimeoutError("Timeout")
+        timeout_error = httpx2.ReadTimeout("Timeout")
         login_error_response = MagicMock()
-        login_error_response.text = AsyncMock(return_value="Erreur de login detected")
+        login_error_response.text = "Erreur de login detected"
         login_error_response.raise_for_status.return_value = None
 
-        mock_session.get.side_effect = [timeout_error, login_error_response]
+        mock_session.request.side_effect = [timeout_error, login_error_response]
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1360,7 +1246,7 @@ class TestScreenScraperServiceEdgeCases:
 
         assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
         assert "RomM developer credentials" in exc_info.value.detail
-        assert mock_session.get.call_count == 2
+        assert mock_session.request.call_count == 2
 
 
 class TestCredentialErrors:
@@ -1376,7 +1262,7 @@ class TestCredentialErrors:
     async def test_the_account_endpoint_reports_the_account_sign_in(self, service):
         _, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(ACCOUNT_URL, object)
 
@@ -1389,7 +1275,7 @@ class TestCredentialErrors:
     async def test_a_scraping_endpoint_reports_romms_own_credentials(self, service):
         _, context = _session(_forbidden_response(SS_DEV_ERROR_BODY))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1404,7 +1290,7 @@ class TestCredentialErrors:
         looking for them."""
         _, context = _session(_forbidden_response(SS_DEV_ERROR_BODY))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1419,7 +1305,7 @@ class TestCredentialErrors:
         account password, so the endpoint settles it rather than the wording."""
         _, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1434,11 +1320,9 @@ class TestCredentialErrors:
         response = _forbidden_response()
         _, context = _session(response)
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(ACCOUNT_URL, object)
-
-        response.text.assert_awaited()
         # ScreenScraper's own wording, carried through under RomM's summary.
         assert "identifiants utilisateurs" in exc_info.value.detail
 
@@ -1452,7 +1336,7 @@ class TestCredentialErrors:
             )
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1465,7 +1349,7 @@ class TestCredentialErrors:
     async def test_forbidden_without_a_body_still_names_a_set(self, service):
         _, context = _session(_forbidden_response(""))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(ACCOUNT_URL, object)
 
@@ -1476,34 +1360,34 @@ class TestCredentialErrors:
         """Nothing about a wrong password clears on a second attempt."""
         session, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError):
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
                 )
 
-        assert session.get.call_count == 1
+        assert session.request.call_count == 1
 
     @pytest.mark.asyncio
     async def test_forbidden_on_the_retry_attempt_is_reported(self, service):
         session, context = _session(
-            aiohttp.ServerTimeoutError("Timeout"), _forbidden_response()
+            httpx2.ReadTimeout("Timeout"), _forbidden_response()
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError):
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
                 )
 
-        assert session.get.call_count == 2
+        assert session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_later_requests_short_circuit(self, service):
         """Every remaining ROM would be refused the same way, so stop asking."""
         session, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError):
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1513,7 +1397,7 @@ class TestCredentialErrors:
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
                 )
 
-        assert session.get.call_count == 1
+        assert session.request.call_count == 1
 
     @pytest.mark.asyncio
     async def test_the_failure_is_logged_once(self, service, monkeypatch):
@@ -1521,7 +1405,7 @@ class TestCredentialErrors:
         monkeypatch.setattr(ss_module, "log", mock_log)
         _, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(2):
                 with pytest.raises(ScreenScraperCredentialsError):
                     await service._request(
@@ -1536,7 +1420,7 @@ class TestCredentialErrors:
         """Credentials are read at startup, so a restart is what clears this."""
         _, context = _session(_forbidden_response())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError):
                 await service._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
@@ -1545,16 +1429,16 @@ class TestCredentialErrors:
         reset_scan_state()
 
         ok_response = MagicMock()
-        ok_response.text = AsyncMock(return_value=json.dumps({"response": {}}))
+        ok_response.text = json.dumps({"response": {}})
         ok_response.raise_for_status.return_value = None
         session, context = _session(ok_response)
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await service._request(
                 "https://api.screenscraper.fr/api2/jeuInfos.php", object
             ) == {"response": {}}
 
-        session.get.assert_called_once()
+        session.request.assert_called_once()
 
 
 class TestSubmissionLimit:
@@ -1563,7 +1447,7 @@ class TestSubmissionLimit:
     the scan, so it is a not-found that costs a contribution."""
 
     @staticmethod
-    def _refused() -> aiohttp.ClientResponseError:
+    def _refused() -> httpx2.HTTPStatusError:
         return _client_error(431)
 
     @staticmethod
@@ -1576,13 +1460,13 @@ class TestSubmissionLimit:
         every ROM that would have matched."""
         session, context = _session(self._refused(), self._matched())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await service._request(GAME_URL, object) is None
             assert await service._request(GAME_URL, object) == {
                 "response": {"jeu": {"id": "1"}}
             }
 
-        assert session.get.call_count == 2
+        assert session.request.call_count == 2
         assert ss_module.is_breaker_tripped() is False
 
     @pytest.mark.asyncio
@@ -1590,11 +1474,11 @@ class TestSubmissionLimit:
         """Every unmatched ROM in a scan gets the same 431, so say it once."""
         session, context = _session(*(self._refused() for _ in range(4)))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(4):
                 assert await service._request(GAME_URL, object) is None
 
-        assert session.get.call_count == 4
+        assert session.request.call_count == 4
         assert mock_log.warning.call_count == 0
         assert mock_log.info.call_count == 1
         assert "submitting unknown ROMs" in _rendered(mock_log.info.call_args)
@@ -1603,7 +1487,7 @@ class TestSubmissionLimit:
     async def test_a_new_scan_reports_it_again(self, service, mock_log):
         _, context = _session(self._refused(), self._refused())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             await service._request(GAME_URL, object)
             reset_scan_state()
             await service._request(GAME_URL, object)
@@ -1615,7 +1499,7 @@ class TestSubmissionLimit:
         """A library of unmatched ROMs would otherwise arm the scrape breaker."""
         _, context = _session(*(self._refused() for _ in range(5)))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(5):
                 await service._request(GAME_URL, object)
 
@@ -1630,7 +1514,7 @@ class TestDailyQuotaBreaker:
     web process never starts a scan and so never resets it."""
 
     @staticmethod
-    def _refused() -> aiohttp.ClientResponseError:
+    def _refused() -> httpx2.HTTPStatusError:
         return _client_error(430)
 
     @staticmethod
@@ -1643,7 +1527,7 @@ class TestDailyQuotaBreaker:
             *(self._refused() for _ in range(SS_QUOTA_TRIP_THRESHOLD))
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(SS_QUOTA_TRIP_THRESHOLD):
                 with pytest.raises(HTTPException):
                     await service._request(GAME_URL, object)
@@ -1656,7 +1540,7 @@ class TestDailyQuotaBreaker:
         one of them must not cost the scan the provider."""
         session, context = _session(self._refused(), _account())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
 
@@ -1664,13 +1548,13 @@ class TestDailyQuotaBreaker:
 
             await service._request(GAME_URL, object)
 
-        assert session.get.call_count == 2
+        assert session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_a_response_in_between_clears_the_count(self, service):
         _, context = _session(self._refused(), _account(), self._refused())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
             await service._request(GAME_URL, object)
@@ -1685,7 +1569,7 @@ class TestDailyQuotaBreaker:
         of the scrape allowance may arm the breaker."""
         _, context = _session(self._refused(), _client_error(431), self._refused())
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
             await service._request(GAME_URL, object)
@@ -1698,13 +1582,13 @@ class TestDailyQuotaBreaker:
     async def test_a_refusal_on_the_retry_leg_counts(self, service):
         """The first attempt can time out, and the retry is where the wall shows."""
         _, context = _session(
-            aiohttp.ServerTimeoutError("Timeout"),
+            httpx2.ReadTimeout("Timeout"),
             self._refused(),
-            aiohttp.ServerTimeoutError("Timeout"),
+            httpx2.ReadTimeout("Timeout"),
             self._refused(),
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(SS_QUOTA_TRIP_THRESHOLD):
                 with pytest.raises(HTTPException):
                     await service._request(GAME_URL, object)
@@ -1734,11 +1618,11 @@ class TestDailyQuotaBreaker:
             raise self._refused()
 
         session = AsyncMock()
-        session.get.side_effect = refuse_once
+        session.request.side_effect = refuse_once
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             results = await asyncio.gather(
                 *(service._request(GAME_URL, object) for _ in range(in_flight)),
                 return_exceptions=True,
@@ -1753,7 +1637,7 @@ class TestDailyQuotaBreaker:
         await self._arm(service)
         _, context = _session()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
 
@@ -1772,15 +1656,15 @@ class TestDailyQuotaBreaker:
         )
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await service._request(GAME_URL, object) == _ssuser_response(
                 maxrequestsperday="20000", requeststoday="11"
             )
 
         assert is_daily_quota_exhausted() is False
         # The re-check itself, then the request that was asking.
-        assert session.get.call_count == 2
-        assert session.get.call_args_list[0][0][0].endswith("ssuserInfos.php")
+        assert session.request.call_count == 2
+        assert session.request.call_args_list[0][0][1].endswith("ssuserInfos.php")
 
     @pytest.mark.asyncio
     async def test_it_stays_armed_while_the_allowance_is_still_spent(
@@ -1793,12 +1677,12 @@ class TestDailyQuotaBreaker:
         )
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
 
         assert is_daily_quota_exhausted() is True
-        assert session.get.call_count == 1
+        assert session.request.call_count == 1
         messages = [_rendered(call) for call in mock_log.warning.call_args_list]
         assert sum("pausing ScreenScraper" in message for message in messages) == 1
 
@@ -1812,19 +1696,19 @@ class TestDailyQuotaBreaker:
         )
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             results = await asyncio.gather(
                 *(service._request(GAME_URL, object) for _ in range(4)),
                 return_exceptions=True,
             )
 
         assert all(isinstance(result, HTTPException) for result in results)
-        assert session.get.call_count == 1
+        assert session.request.call_count == 1
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "failure",
-        (aiohttp.ServerTimeoutError("Timeout"), aiohttp.ClientConnectionError("nope")),
+        (httpx2.ReadTimeout("Timeout"), httpx2.ConnectError("nope")),
         ids=("timeout", "connection-error"),
     )
     async def test_a_failed_re_check_never_reaches_the_caller(self, service, failure):
@@ -1835,7 +1719,7 @@ class TestDailyQuotaBreaker:
         _, context = _session(failure)
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(GAME_URL, object)
 
@@ -1857,7 +1741,7 @@ class TestDailyQuotaBreaker:
             *(self._refused() for _ in range(SS_QUOTA_TRIP_THRESHOLD)),
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             await service._request(GAME_URL, object)
             for _ in range(SS_QUOTA_TRIP_THRESHOLD):
                 with pytest.raises(HTTPException):
@@ -1866,13 +1750,13 @@ class TestDailyQuotaBreaker:
         session, context = _session(probe())
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException):
                 await service._request(GAME_URL, object)
 
         assert is_daily_quota_exhausted() is True
         # The probe went out, but the caller's request did not follow it.
-        assert session.get.call_count == 1
+        assert session.request.call_count == 1
 
     @pytest.mark.asyncio
     async def test_a_refusal_that_keeps_not_sticking_is_reported_once(
@@ -1885,7 +1769,7 @@ class TestDailyQuotaBreaker:
             responses += [self._refused(), _account()]
         _, context = _session(*responses)
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             for _ in range(6):
                 with pytest.raises(HTTPException):
                     await service._request(GAME_URL, object)
@@ -1904,7 +1788,7 @@ class TestDailyQuotaBreaker:
         _, context = _session(_forbidden_response())
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(GAME_URL, object)
 
@@ -1919,11 +1803,11 @@ class TestDailyQuotaBreaker:
         )
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             await service._request(GAME_URL, object)
 
         assert is_daily_quota_exhausted() is False
-        assert session.get.call_count == 2
+        assert session.request.call_count == 2
 
     @pytest.mark.asyncio
     async def test_a_refused_credential_set_is_not_re_checked(self, service):
@@ -1935,13 +1819,13 @@ class TestDailyQuotaBreaker:
         session, context = _session(_forbidden_response())
         self._due_for_a_recheck()
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             with pytest.raises(ScreenScraperCredentialsError) as exc_info:
                 await service._request(GAME_URL, object)
 
         assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
         assert ss_module._state.credentials_rejected is SSCredentialSet.DEVELOPER
-        session.get.assert_not_called()
+        session.request.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_the_credentials_breaker_still_stands_on_its_own(self, service):
@@ -1985,11 +1869,7 @@ class TestApiClosedForAccount:
 
     def _unauthorized_session(self) -> MagicMock:
         session = AsyncMock()
-        session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.UNAUTHORIZED,
-        )
+        session.request.side_effect = status_error(http.HTTPStatus.UNAUTHORIZED)
         context = MagicMock()
         context.get.return_value = session
         return context
@@ -2000,7 +1880,7 @@ class TestApiClosedForAccount:
         monkeypatch.setattr(ss_module, "log", mock_log)
 
         with patch(
-            "adapters.services.screenscraper.ctx_aiohttp_session",
+            "adapters.services.provider_http.ctx_httpx_client",
             self._unauthorized_session(),
         ):
             assert (
@@ -2196,9 +2076,9 @@ class TestPrimingAccountLimits:
     def _mock_session(self, payload: dict[str, Any]) -> tuple[MagicMock, MagicMock]:
         session = AsyncMock()
         response = MagicMock()
-        response.text = AsyncMock(return_value=json.dumps(payload))
+        response.text = json.dumps(payload)
         response.raise_for_status.return_value = None
-        session.get.return_value = response
+        session.request.return_value = response
 
         context = MagicMock()
         context.get.return_value = session
@@ -2225,7 +2105,7 @@ class TestPrimingAccountLimits:
             )
         )
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             limits = await prime_account_limits()
 
         assert limits is not None
@@ -2233,7 +2113,7 @@ class TestPrimingAccountLimits:
         assert limits.remaining_requests == 18500
         assert ss_module._concurrency_limiter.max_concurrency == 5
         assert ss_module._rate_limiter.requests_per_second == pytest.approx(250 / 60)
-        session.get.assert_called_once()
+        session.request.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_priming_is_skipped_without_credentials(self, monkeypatch):
@@ -2241,10 +2121,10 @@ class TestPrimingAccountLimits:
         monkeypatch.setattr(ss_module, "SCREENSCRAPER_PASSWORD", "")
         session, context = self._mock_session(_ssuser_response(maxthreads="5"))
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await prime_account_limits() is None
 
-        session.get.assert_not_called()
+        session.request.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_priming_never_fails_the_scan(self, monkeypatch):
@@ -2253,13 +2133,11 @@ class TestPrimingAccountLimits:
         monkeypatch.setattr(ss_module, "log", mock_log)
 
         session = AsyncMock()
-        session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=423
-        )
+        session.request.side_effect = status_error(423)
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await prime_account_limits() is None
 
         assert mock_log.warning.called
@@ -2272,15 +2150,11 @@ class TestPrimingAccountLimits:
         monkeypatch.setattr(ss_module, "log", mock_log)
 
         session = AsyncMock()
-        session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.BAD_REQUEST,
-        )
+        session.request.side_effect = status_error(http.HTTPStatus.BAD_REQUEST)
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await prime_account_limits() is None
 
         assert mock_log.warning.called
@@ -2291,18 +2165,14 @@ class TestPrimingAccountLimits:
         monkeypatch.setattr(ss_module, "log", mock_log)
 
         response = MagicMock()
-        response.text = AsyncMock(return_value=SS_LOGIN_ERROR_BODY)
-        response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.FORBIDDEN,
-        )
+        response.text = SS_LOGIN_ERROR_BODY
+        response.raise_for_status.side_effect = status_error(http.HTTPStatus.FORBIDDEN)
         session = AsyncMock()
-        session.get.return_value = response
+        session.request.return_value = response
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             assert await prime_account_limits() is None
 
         # The full explanation is the error the service already logged; the
@@ -2318,13 +2188,11 @@ class TestPrimingAccountLimits:
         take the provider out. A scan that starts with the breaker already armed
         scrapes nothing at all."""
         session = AsyncMock()
-        session.get.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(), history=(), status=refused_with
-        )
+        session.request.side_effect = status_error(refused_with)
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             await prime_account_limits()
 
         assert is_daily_quota_exhausted() is False
@@ -2336,31 +2204,27 @@ class TestPrimingAccountLimits:
         the scraping endpoints keep answering, so a scan whose scraping still works
         must not lose it to the account check."""
         response = MagicMock()
-        response.text = AsyncMock(return_value=SS_LOGIN_ERROR_BODY)
-        response.raise_for_status.side_effect = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.FORBIDDEN,
-        )
+        response.text = SS_LOGIN_ERROR_BODY
+        response.raise_for_status.side_effect = status_error(http.HTTPStatus.FORBIDDEN)
         session = AsyncMock()
-        session.get.return_value = response
+        session.request.return_value = response
         context = MagicMock()
         context.get.return_value = session
 
-        with patch("adapters.services.screenscraper.ctx_aiohttp_session", context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
             await prime_account_limits()
 
             assert ss_module._state.credentials_rejected is None
 
             # The next request is made rather than short-circuited, and it is the
             # one that arms the breaker.
-            session.get.reset_mock()
+            session.request.reset_mock()
             with pytest.raises(ScreenScraperCredentialsError):
                 await ScreenScraperService()._request(
                     "https://api.screenscraper.fr/api2/jeuInfos.php", object
                 )
 
-        session.get.assert_called_once()
+        session.request.assert_called_once()
         assert ss_module._state.credentials_rejected is SSCredentialSet.DEVELOPER
 
 
@@ -2584,7 +2448,7 @@ async def ss_server() -> AsyncIterator[tuple[ScriptedServer, ScreenScraperServic
 @pytest.fixture
 def no_backoff(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     sleep = AsyncMock()
-    # Swap only this module's reference, so the test server and aiohttp still sleep.
+    # Swap only this module's reference, so the scripted transport still sleeps.
     monkeypatch.setattr(
         "adapters.services.provider_http.asyncio",
         MagicMock(wraps=asyncio, sleep=sleep),
@@ -2611,8 +2475,8 @@ class TestAgainstAServer:
         assert await service.get_infra_info() == INFRA
 
         [request] = fake.requests
-        assert request.query["output"] == "json"
-        assert request.query["softname"] == "romm"
+        assert request.url.params["output"] == "json"
+        assert request.url.params["softname"] == "romm"
         assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_timed_out_request_is_retried_once(
@@ -2651,7 +2515,7 @@ class TestAgainstAServer:
         first: Reply,
     ):
         fake, service = ss_server
-        # aiohttp itself resends an idempotent request once on a dropped connection.
+        # send_request resends a GET once on a dropped connection.
         fake.replies["ssinfraInfos.php"] = [first, DISCONNECT, DISCONNECT]
 
         with pytest.raises(HTTPException) as exc:

@@ -1,12 +1,11 @@
 // What the Overview tab shows: the user's pinned media, or a default
 // selection (screenshots and videos) until they pin or unpin anything.
-import type { RomFileSchema } from "@/__generated__";
+import type { RomArtworkSchema, RomFileSchema } from "@/__generated__";
 import type { MediaShelfItem } from "@/components/GameDetails/MediaShelf.vue";
 import i18n from "@/locales";
 import type { DetailedRom } from "@/stores/roms";
-import { isRenderableImageExtension } from "@/utils/imageSupport";
+import { canRenderJxl, isRenderableImageExtension } from "@/utils/imageSupport";
 import { mediaKey } from "@/utils/mediaKeys";
-import { resolveRomArtwork } from "@/utils/romArtwork";
 import { versionedRomFileUrl } from "@/utils/romFiles";
 
 // Mirrors PINNED_MEDIA_MAX_ITEMS in backend/models/rom.py.
@@ -68,8 +67,82 @@ function mediaSources(rom: DetailedRom) {
       (shot) => mediaKey.screenshot(shot.id),
       (shot) => shot.download_path,
     ),
-    artwork: resolveRomArtwork(rom),
+    artwork: romArtworkItems(rom),
   };
+}
+
+const SLOT_LABEL_KEYS: Record<string, string> = {
+  cover: "rom.media-cover",
+  title_screen: "rom.media-title-screen",
+  logo: "rom.media-logo",
+  marquee: "rom.media-marquee",
+  bezel: "rom.media-bezel",
+  fanart: "rom.media-fanart",
+  box3d: "rom.media-box3d",
+  box2d: "rom.media-box2d",
+  box2d_back: "rom.media-box2d-back",
+  box2d_side: "rom.media-box2d-side",
+  physical: "rom.media-physical",
+  miximage: "rom.media-miximage",
+  miximage_v2: "rom.media-miximage-v2",
+  video: "rom.media-video",
+  video_normalized: "rom.media-video-normalized",
+};
+
+const EXTRA_DISC_SLOT = /_disc(\d+)$/;
+
+function artworkLabel(entry: RomArtworkSchema, hasExtraDiscs: boolean): string {
+  if (entry.slot === "file") {
+    return (entry.file_name ?? "").replace(/\.[^.]+$/, "");
+  }
+  const isDiscArt =
+    EXTRA_DISC_SLOT.test(entry.slot) ||
+    (entry.slot === "physical" && entry.disc != null && hasExtraDiscs);
+  if (isDiscArt && entry.disc != null) {
+    return i18n.global.t("rom.media-physical-disc", { n: entry.disc });
+  }
+  const key = SLOT_LABEL_KEYS[entry.slot];
+  return key ? i18n.global.t(key) : entry.slot;
+}
+
+// The backend picks which file fills each slot; this adds labels, clip posters
+// and the YouTube embed. The Media tab's Artwork subtab lists the same items.
+export function romArtworkItems(rom: DetailedRom): MediaShelfItem[] {
+  const artwork = (rom.resolved_artwork ?? []).filter(
+    (entry) =>
+      !entry.file_name?.toLowerCase().endsWith(".jxl") || canRenderJxl(),
+  );
+  const hasExtraDiscs = artwork.some((entry) =>
+    EXTRA_DISC_SLOT.test(entry.slot),
+  );
+  // A still shown in each clip's box until it plays.
+  const poster =
+    artwork.find((entry) => entry.slot === "title_screen")?.url ??
+    rom.merged_screenshots?.[0];
+
+  const items = artwork.map((entry): MediaShelfItem => ({
+    key:
+      entry.slot === "file" && entry.file_id != null
+        ? mediaKey.file(entry.file_id)
+        : mediaKey.artwork(entry.slot),
+    label: artworkLabel(entry, hasExtraDiscs),
+    url: entry.url,
+    isVideo: entry.is_video ?? false,
+    ...(entry.is_video && poster ? { poster } : {}),
+  }));
+
+  const youtubeId =
+    rom.manual_metadata?.youtube_video_id || rom.youtube_video_id;
+  if (youtubeId) {
+    const firstFile = artwork.findIndex((entry) => entry.slot === "file");
+    items.splice(firstFile === -1 ? items.length : firstFile, 0, {
+      key: mediaKey.artwork("youtube"),
+      label: i18n.global.t("rom.media-youtube"),
+      url: "",
+      youtubeId,
+    });
+  }
+  return items;
 }
 
 // Capped so the first toggle can always save the defaults it starts from.
@@ -77,7 +150,10 @@ function defaultKeys({
   screenshots,
   artwork,
 }: ReturnType<typeof mediaSources>): string[] {
-  return [...screenshots, ...artwork.filter((entry) => entry.isVideo)]
+  return [
+    ...screenshots,
+    ...artwork.filter((entry) => entry.isVideo || entry.youtubeId),
+  ]
     .map((item) => item.key)
     .slice(0, PINNED_MEDIA_MAX_ITEMS);
 }

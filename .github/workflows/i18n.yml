@@ -2,9 +2,6 @@ name: I18N Localization Check
 
 on:
   pull_request:
-    paths:
-      - "frontend/src/locales/**/*.json"
-      - "frontend/src/locales/*.py"
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
@@ -15,7 +12,26 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "frontend/src/locales/**/*.json"
+              - "frontend/src/locales/*.py"
+
   check-translations:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -26,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install python
         run: uv python install
@@ -40,3 +56,15 @@ jobs:
 
       - name: Test the localization checks
         run: uv run --no-project python -B -m unittest discover -s frontend/src/locales -p "test_*.py"
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  i18n-ok:
+    name: I18N Check Pass
+    if: always()
+    needs: [changes, check-translations]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

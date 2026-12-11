@@ -99,22 +99,24 @@ function onSort(col: ListColumn, dir: RSortDir) {
 
 <template>
   <div v-if="smAndDown" class="game-list-header game-list-header--compact">
-    <RCheckbox
-      class="game-list-header__check"
-      :model-value="selectionState === 'all'"
-      :indeterminate="selectionState === 'some'"
-      shape="circle"
-      size="sm"
-      color="primary"
-      bare
-      hide-details
-      :aria-label="
-        selectionState === 'all'
-          ? t('gallery.selection-deselect-all')
-          : t('gallery.selection-select-all')
-      "
-      @click="onSelectAllClick"
-    />
+    <div class="game-list-header__select" @click="onSelectAllClick">
+      <RCheckbox
+        class="game-list-header__check"
+        :model-value="selectionState === 'all'"
+        :indeterminate="selectionState === 'some'"
+        shape="circle"
+        size="sm"
+        color="primary"
+        bare
+        hide-details
+        :aria-label="
+          selectionState === 'all'
+            ? t('gallery.selection-deselect-all')
+            : t('gallery.selection-select-all')
+        "
+        @click="onSelectAllClick"
+      />
+    </div>
 
     <ListSortMenu
       :options="sortOptions"
@@ -185,7 +187,7 @@ function onSort(col: ListColumn, dir: RSortDir) {
   gap: var(--r-space-3);
   padding: 0 var(--r-row-pad);
 }
-.game-list-header--compact .game-list-header__check {
+.game-list-header--compact .game-list-header__select {
   flex: none;
   width: var(--r-list-select-w);
 }

@@ -32,7 +32,6 @@ from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
 from handler.filesystem import fs_resource_handler
 from handler.filesystem.base_handler import (
-    TRANSLATION_TAG,
     normalize_provider_languages,
     normalize_provider_regions,
     preferred_region_codes,
@@ -40,11 +39,12 @@ from handler.filesystem.base_handler import (
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import LookupHashes, Rom, RomFile
-from utils.database import safe_int
+from utils import safe_int
 from utils.datetime import parse_utc_timestamp
 from utils.html_text import html_to_text
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
+from utils.release_types import TRANSLATION_TAG
 
 from .base_handler import (
     BaseRom,

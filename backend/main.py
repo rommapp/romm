@@ -75,7 +75,6 @@ from handler.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
 from utils import get_version
 from utils.context import (
-    ctx_aiohttp_session,
     ctx_httpx_client,
     initialize_context,
     set_context_middleware,
@@ -90,7 +89,6 @@ logging.config.dictConfig(LOGGING_CONFIG)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     async with initialize_context():
-        app.state.aiohttp_session = ctx_aiohttp_session.get()
         app.state.httpx_client = ctx_httpx_client.get()
         await start_restart_grace()
 
@@ -175,6 +173,7 @@ if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
         cookie_name="romm_csrftoken",
         secret=ROMM_AUTH_SECRET_KEY,
         cookie_secure=ROMM_SESSION_SECURE_COOKIE,
+        cookieless_urls=[re.compile(r"^/api/heartbeat/live$")],
         exempt_urls=[
             re.compile(r"^/api/token.*"),
             re.compile(r"^/api/client-tokens/exchange"),

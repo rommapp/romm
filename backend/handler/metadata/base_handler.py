@@ -5,7 +5,6 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Mapping, NotRequired, TypedDict, cast
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -13,18 +12,24 @@ import httpx2
 from strsimpy.jaro_winkler import JaroWinkler
 
 from adapters.services.provider_http import unavailable
-from handler.dump_cache import hget_json
-from handler.redis_handler import async_cache
+from handler.fixture_store import (
+    MAME_TABLE,
+    PS1_SERIAL_TABLE,
+    PS2_OPL_TABLE,
+    PS2_SERIAL_TABLE,
+    PSP_SERIAL_TABLE,
+    SCUMMVM_TABLE,
+    fixture_get,
+)
 from logger.formatter import SENSITIVE_KEYS
 from logger.logger import log
 from tasks.scheduled.update_switch_titledb import (
-    SWITCH_PRODUCT_ID_KEY,
-    SWITCH_TITLEDB_INDEX_KEY,
+    SWITCH_PRODUCT_ID_TABLE,
     SWITCH_TITLEDB_STORE,
+    SWITCH_TITLEDB_TABLE,
 )
 from utils import get_version, int_or_none
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
-from utils.cache import is_cache_store_ready
 from utils.context import ctx_httpx_client
 from utils.switch import derive_base_title_id
 
@@ -33,8 +38,6 @@ if TYPE_CHECKING:
 
 jarowinkler = JaroWinkler()
 
-METADATA_FIXTURES_DIR: Final = Path(__file__).parent / "fixtures"
-
 # An error status, or a request that never got an answer.
 HTTPX_REQUEST_ERRORS: Final = (httpx2.HTTPStatusError, httpx2.TransportError)
 
@@ -42,27 +45,14 @@ HTTPX_REQUEST_ERRORS: Final = (httpx2.HTTPStatusError, httpx2.TransportError)
 MAX_RESPONSE_BYTES: Final[int] = 1_000_000
 REQUEST_TIMEOUT: Final[int] = 25
 
-# These are loaded in cache in update_switch_titledb_task
+# Matches are looked up in the store that update_switch_titledb_task builds.
 SWITCH_TITLEDB_REGEX: Final = re.compile(r"(70[0-9]{12})")
 SWITCH_PRODUCT_ID_REGEX: Final = re.compile(r"(0100[0-9A-F]{12})")
 
-
-# No regex needed for MAME
-MAME_XML_KEY: Final = "romm:mame_xml"
-
-# ScummVM
-SCUMMVM_INDEX_KEY: Final = "romm:scummvm_index"
-
-# PS2 OPL
 PS2_OPL_REGEX: Final = re.compile(r"^([A-Z]{4}_\d{3}\.\d{2})\..*$")
-PS2_OPL_KEY: Final = "romm:ps2_opl_index"
 
 # Sony serial codes for PS1, PS2, PS3 and PSP
 SONY_SERIAL_REGEX: Final = re.compile(r".*([a-zA-Z]{4}-\d{5}).*$")
-
-PS1_SERIAL_INDEX_KEY: Final = "romm:ps1_serial_index"
-PS2_SERIAL_INDEX_KEY: Final = "romm:ps2_serial_index"
-PSP_SERIAL_INDEX_KEY: Final = "romm:psp_serial_index"
 
 LEADING_ARTICLE_PATTERN = re.compile(r"^(a|an|the)\b", re.IGNORECASE)
 COMMA_ARTICLE_PATTERN = re.compile(r",\s(a|an|the)\b(?=\s*[^\w\s]|$)", re.IGNORECASE)
@@ -110,8 +100,8 @@ def _fill_from_switch_entry(fallback_rom: BaseRom, index_entry: dict[str, Any]) 
 
 async def mame_title(shortname: str) -> str | None:
     """MAME's full title for a set, region and revision tags included."""
-    entry = await async_cache.hget(MAME_XML_KEY, shortname)
-    return json.loads(entry).get("description") if entry else None
+    entry = fixture_get(MAME_TABLE, shortname)
+    return entry.get("description") if entry else None
 
 
 class CoverResource(TypedDict):
@@ -134,6 +124,49 @@ class CoverResource(TypedDict):
 class CoverResult(TypedDict):
     name: str
     resources: list[CoverResource]
+
+
+# Words a title can carry as a sequel number: roman numerals, and "zero". A lone
+# "I", "V" or "X" is too often a word, so those are left out.
+_SEQUEL_WORDS: Final[dict[str, int]] = {
+    "zero": 0,
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+}
+
+
+# A number written onto its word, as in "Portal2" or "Mega Man X2".
+_JOINED_NUMBER: Final = re.compile(r"[a-z]+(\d{1,2})")
+_DISC_WORDS: Final = frozenset({"disc", "disk", "cd"})
+_DISC_COUNT_WORDS: Final = frozenset({"discs", "disks", "cds"})
+
+
+def sequel_numbers(name: str) -> tuple[int, ...]:
+    """The sequel numbers in a title, ignoring a bare 1, disc counts and years."""
+    tokens = re.findall(r"[a-z0-9]+", name.lower())
+    numbers = []
+    for i, token in enumerate(tokens):
+        number: int | None
+        joined = _JOINED_NUMBER.fullmatch(token)
+        if joined:
+            number = int(joined.group(1))
+        elif token.isdigit() and len(token) <= 2:
+            number = int(token)
+        else:
+            number = _SEQUEL_WORDS.get(token)
+        if number is None or number == 1:
+            continue
+        before = tokens[i - 1] if i else ""
+        after = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if before in _DISC_WORDS or after in _DISC_COUNT_WORDS:
+            continue
+        numbers.append(number)
+    return tuple(numbers)
 
 
 # This caches results to avoid repeated normalization of the same search term
@@ -321,6 +354,7 @@ class MetadataHandler(abc.ABC):
         best_match = None
         best_score = 0.0
         search_term_normalized = self.normalize_search_term(search_term)
+        wanted_numbers = sequel_numbers(search_term_normalized)
 
         for game_name in game_names:
             game_name_normalized = self.normalize_search_term(game_name)
@@ -330,6 +364,10 @@ class MetadataHandler(abc.ABC):
                 game_name_normalized = self.normalize_search_term(
                     re.split(self.SEARCH_TERM_SPLIT_PATTERN, game_name)[-1]
                 )
+
+            # A sequel scores nearly as high as its original.
+            if sequel_numbers(game_name_normalized) != wanted_numbers:
+                continue
 
             score = jarowinkler.similarity(search_term_normalized, game_name_normalized)
             if score > best_score:
@@ -407,17 +445,15 @@ class MetadataHandler(abc.ABC):
 
     async def _ps2_opl_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
-        index_entry = await async_cache.hget(PS2_OPL_KEY, serial_code)
+        index_entry = fixture_get(PS2_OPL_TABLE, serial_code)
         if index_entry:
-            index_entry = json.loads(index_entry)
             search_term = index_entry["Name"]
 
         return search_term
 
-    async def _sony_serial_format(self, index_key: str, serial_code: str) -> str | None:
-        index_entry = await async_cache.hget(index_key, serial_code.upper())
+    async def _sony_serial_format(self, table: str, serial_code: str) -> str | None:
+        index_entry = fixture_get(table, serial_code.upper())
         if index_entry:
-            index_entry = json.loads(index_entry)
             return cast(str | None, index_entry["title"])
 
         return None
@@ -425,22 +461,19 @@ class MetadataHandler(abc.ABC):
     async def _ps1_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PS1_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PS1_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _ps2_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PS2_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PS2_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _psp_serial_format(self, match: re.Match[str], search_term: str) -> str:
         serial_code = match.group(1)
         return (
-            await self._sony_serial_format(PSP_SERIAL_INDEX_KEY, serial_code)
-            or search_term
+            await self._sony_serial_format(PSP_SERIAL_TABLE, serial_code) or search_term
         )
 
     async def _switch_titledb_format(
@@ -449,7 +482,7 @@ class MetadataHandler(abc.ABC):
         title_id = match.group(1)
 
         if not await self._is_switch_titledb_current():
-            log.error("Could not find a current Switch titleID index in cache")
+            log.error("Could not find a current Switch TitleDB store")
             return search_term, None
 
         index_entry = await self._switch_titledb_entry(title_id)
@@ -476,7 +509,7 @@ class MetadataHandler(abc.ABC):
         product_id = derive_base_title_id(product_id) or product_id
 
         if not await self._is_switch_titledb_current():
-            log.error("Could not find a current Switch productID index in cache")
+            log.error("Could not find a current Switch TitleDB store")
             return search_term, None
 
         index_entry = await self._switch_product_id_entry(product_id)
@@ -487,21 +520,20 @@ class MetadataHandler(abc.ABC):
 
     @staticmethod
     async def _is_switch_titledb_current() -> bool:
-        """Whether the titleID index was written by the current import."""
-        return await is_cache_store_ready(
-            async_cache, SWITCH_TITLEDB_STORE, SWITCH_TITLEDB_INDEX_KEY
-        )
+        """Whether an import has built the store this release reads."""
+        return SWITCH_TITLEDB_STORE.exists()
 
     @staticmethod
     async def _switch_titledb_entry(title_id: str) -> dict[str, Any] | None:
         return cast(
-            dict[str, Any] | None, await hget_json(SWITCH_TITLEDB_INDEX_KEY, title_id)
+            dict[str, Any] | None,
+            SWITCH_TITLEDB_STORE.get(SWITCH_TITLEDB_TABLE, title_id),
         )
 
     @classmethod
     async def _switch_product_id_entry(cls, product_id: str) -> dict[str, Any] | None:
         """Resolve a Switch product id to the titleID entry its index points at."""
-        title_id = await hget_json(SWITCH_PRODUCT_ID_KEY, product_id)
+        title_id = SWITCH_TITLEDB_STORE.get(SWITCH_PRODUCT_ID_TABLE, product_id)
         if not title_id:
             return None
 
@@ -519,9 +551,8 @@ class MetadataHandler(abc.ABC):
         from handler.filesystem import fs_rom_handler
 
         search_term = fs_rom_handler.get_file_name_with_no_extension(search_term)
-        index_entry = await async_cache.hget(SCUMMVM_INDEX_KEY, search_term)
+        index_entry = fixture_get(SCUMMVM_TABLE, search_term)
         if index_entry:
-            index_entry = json.loads(index_entry)
             search_term = index_entry["name"]
 
         return search_term

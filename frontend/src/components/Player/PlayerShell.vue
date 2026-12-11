@@ -13,7 +13,7 @@ import { RButton, RCard, RSpinner } from "@/lib";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
 
 interface Props {
-  /** Full rom once loaded, else the cover-only seed during the morph-in. */
+  /** Full rom once loaded, or else the cover-only seed during the morph-in. */
   heroRom: DetailedRom | SimpleRom | null;
   title: string;
   platformLabel: string;

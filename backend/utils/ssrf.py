@@ -32,9 +32,9 @@ from urllib.parse import urlparse
 
 import httpcore2
 import pydash
+from httpcore2 import SOCKET_OPTION
 from httpcore2._backends.auto import AutoBackend
 from httpcore2._backends.base import (
-    SOCKET_OPTION,
     AsyncNetworkBackend,
     AsyncNetworkStream,
     NetworkBackend,

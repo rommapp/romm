@@ -364,7 +364,7 @@ def test_facet_search_matches_wildcards_literally(
 @pytest.mark.parametrize(
     "path", ["/api/roms", "/api/music/tracks", "/api/music/artists"]
 )
-@pytest.mark.parametrize("query", ["limit=0", "limit=10001", "offset=-1"])
+@pytest.mark.parametrize("query", ["limit=0", "limit=1001", "offset=-1"])
 def test_page_params_out_of_bounds_422(
     client: TestClient, access_token: str, path: str, query: str
 ):

@@ -24,3 +24,15 @@ export function versionedResourceUrl(
 ): string {
   return `${FRONTEND_RESOURCES_PATH}/${path}?v=${encodeURIComponent(romUpdatedAt)}`;
 }
+
+export type DocumentViewerKind = "pdf" | "md" | "text" | "comic";
+
+/** How the Media tab shows a manual or walkthrough. A comic book archive is
+ *  only offered for download. */
+export function documentViewerKind(name: string): DocumentViewerKind {
+  const ext = fileExtension(name);
+  if (ext === "cbz" || ext === "cbr") return "comic";
+  if (ext === "md") return "md";
+  if (ext === "txt" || ext === "html" || ext === "htm") return "text";
+  return "pdf";
+}

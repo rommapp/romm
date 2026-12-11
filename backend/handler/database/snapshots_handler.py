@@ -37,6 +37,7 @@ from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotPin, SnapshotState
 from utils.database import is_postgresql
+from utils.sql_dialect import DialectCase
 
 from .base_handler import DBBaseHandler
 
@@ -99,8 +100,14 @@ class StoredContent:
 
 def _keyed_to(key: FileKey) -> ColumnElement[bool]:
     """Channels keyed to this file, in SQL, as `FileKey.matches` decides in Python."""
+    same_name = Channel.target_file_name == key.name
     by_name = and_(
-        Channel.target_file_name == key.name,
+        # MariaDB's collation ignores case and `matches` doesn't; the plain
+        # comparison still reads the index.
+        DialectCase(
+            postgresql=same_name,
+            mysql=and_(same_name, func.binary(Channel.target_file_name) == key.name),
+        ),
         Channel.target_file_size == key.size,
     )
     if not key.sha1:
@@ -144,12 +151,11 @@ def _reattach(
     )
 
 
-def link_channels_to_files(
-    session: Session, rom_id: int, platform_id: int, files: Sequence[RomFile]
+def link_channels_to_keys(
+    session: Session, rom_id: int, platform_id: int, keys: Sequence[FileKey]
 ) -> None:
-    """After a scan: reattach detached channels whose file is back, and rekey
-    the ROM's name-keyed channels to a hash the scan just computed."""
-    keys = [FileKey.of_file(rom_file) for rom_file in files]
+    """After a scan or a physical game's creation, reattach detached channels
+    whose key is back and rekey the ROM's name-keyed channels to a hash in `keys`."""
     if not keys:
         return
     candidates = session.scalars(
@@ -193,7 +199,7 @@ def reattach_archival_snapshots(
         _reattach(session, Snapshot.id.in_(ids), rom_id)
 
 
-def _move_channels(
+def move_channels(
     session: Session, rom_id: int, moves: Mapping[FileKey, Sequence[FileKey]]
 ) -> int:
     """Move the ROM's channels on each replaced file to the first of its targets
@@ -346,18 +352,20 @@ def channel_for_slot(
     if linked is not None:
         return linked
 
-    platform_id = session.scalar(select(Rom.platform_id).where(Rom.id == rom_id))
+    rom = session.get(Rom, rom_id)
+    if rom is None:
+        return None
     files = channel_files(
         session.scalars(select(RomFile).where(RomFile.rom_id == rom_id))
     )
-    key = sync_key(files)
-    if platform_id is None or key is None:
+    key = FileKey.of_physical(rom) if rom.never_has_file else sync_key(files)
+    if key is None:
         return None
     named = (
         select(Channel.id)
         .where(
             Channel.user_id == user_id,
-            Channel.platform_id == platform_id,
+            Channel.platform_id == rom.platform_id,
             # Clients vary a slot's case; MariaDB's collation ignores it, PostgreSQL's doesn't.
             func.lower(Channel.label) == label.lower(),
         )
@@ -374,7 +382,7 @@ def channel_for_slot(
         )
     if existing is not None or not create:
         return existing
-    channel = key.new_channel(user_id, rom_id, platform_id, label)
+    channel = key.new_channel(user_id, rom_id, rom.platform_id, label)
     session.add(channel)
     session.flush()
     return channel.id
@@ -517,7 +525,7 @@ class DBSnapshotsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> set[tuple[int, str]]:
         """The (rom_id, slot) each of the user's channels with a current answers
-        to, on `rom_ids` or every ROM: its newest linked slot, else its label's."""
+        to, on `rom_ids` or every ROM: its newest linked slot, or else its label's."""
         query = select(Channel.id, Channel.rom_id, Channel.label).where(
             Channel.user_id == user_id,
             Channel.rom_id.is_not(None),
@@ -731,21 +739,28 @@ class DBSnapshotsHandler(DBBaseHandler):
         ).all()
 
     @begin_session
+    def link_channels_to_physical_rom(
+        self, rom: Rom, session: Session = INJECTED_SESSION
+    ) -> None:
+        """Reattach the detached channels keyed to a physical game's name."""
+        link_channels_to_keys(
+            session, rom.id, rom.platform_id, [FileKey.of_physical(rom)]
+        )
+
+    @begin_session
     def attach_channel(
         self,
         channel_id: uuid.UUID,
-        rom_file: RomFile,
+        rom_id: int,
+        key: FileKey,
         session: Session = INJECTED_SESSION,
     ) -> Channel:
-        """Key a detached channel to `rom_file` and bring its content back to
-        that file's ROM."""
+        """Key a detached channel to `key` and bring its content back to `rom_id`."""
         channel = session.get_one(Channel, channel_id)
-        channel.rom_id = rom_file.rom_id
-        for column, value in FileKey.of_file(rom_file).channel_columns().items():
+        channel.rom_id = rom_id
+        for column, value in key.channel_columns().items():
             setattr(channel, column, value)
-        _reattach(
-            session, Snapshot.channel_id == channel_id, rom_file.rom_id, channel_id
-        )
+        _reattach(session, Snapshot.channel_id == channel_id, rom_id, channel_id)
         session.flush()
         return channel
 
@@ -785,7 +800,7 @@ class DBSnapshotsHandler(DBBaseHandler):
                 .values(disc_file_id=new_id, updated_at=State.updated_at)
                 .execution_options(synchronize_session=False)
             )
-        return _move_channels(session, rom_id, channels)
+        return move_channels(session, rom_id, channels)
 
     @begin_session
     def count_snapshots_by_channel(

@@ -2,7 +2,6 @@ import dataclasses
 import enum
 import functools
 import glob
-import json
 import os
 import posixpath
 import sys
@@ -11,21 +10,20 @@ from pathlib import Path
 from typing import Any, Final, NotRequired, Self, TextIO, TypedDict
 
 import yaml
-from sqlalchemy import URL
 from yaml.loader import SafeLoader
 
 from adapters.services.rom_converto import normalize_platform_formats
 from config import (
-    DB_HOST,
-    DB_NAME,
-    DB_PASSWD,
-    DB_PORT,
-    DB_QUERY_JSON,
-    DB_USER,
     LIBRARY_BASE_PATH,
     ROM_UPLOAD_ASSEMBLING_EXT,
     ROMM_BASE_PATH,
-    ROMM_DB_DRIVER,
+)
+from config.ejs_shaders import (
+    EjsShaderPreset,
+    ejs_shaders_signature,
+    load_ejs_shader_presets,
+    presets_named,
+    resolve_ejs_shader,
 )
 from exceptions.config_exceptions import ConfigNotWritableException
 from logger.formatter import BLUE
@@ -615,6 +613,9 @@ class ConfigManager:
     _config_file_mounted: bool = False
     _config_file_writable: bool = False
     _config_file_parse_error: str | None = None
+    _ejs_shaders_signature: tuple[tuple[str, int, int], ...] | None = None
+    _ejs_shaders_cache: dict[str, EjsShaderPreset] = {}
+    _ejs_shaders_checked: tuple[object, ...] | None = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         if cls._self is None:
@@ -687,48 +688,6 @@ class ConfigManager:
             log.critical(
                 "Config file not found and could not be created! Any changes made to the configuration will not persist after the application restarts."
             )
-
-    @staticmethod
-    def get_db_engine() -> URL:
-        """Builds the database connection string using environment variables
-
-        Returns:
-            str: database connection string
-        """
-
-        if ROMM_DB_DRIVER == "mariadb":
-            driver = "mariadb+mariadbconnector"
-        elif ROMM_DB_DRIVER == "mysql":
-            driver = "mysql+mysqlconnector"
-        elif ROMM_DB_DRIVER == "postgresql":
-            driver = "postgresql+psycopg"
-        else:
-            log.critical(f"{hl(ROMM_DB_DRIVER)} database not supported")
-            sys.exit(3)
-
-        if not DB_USER or not DB_PASSWD:
-            log.critical(
-                "Missing database credentials, check your environment variables!"
-            )
-            sys.exit(3)
-
-        query: dict[str, str] = {}
-        if DB_QUERY_JSON:
-            try:
-                query = json.loads(DB_QUERY_JSON)
-            except ValueError as exc:
-                log.critical(f"Invalid JSON in DB_QUERY_JSON: {exc}")
-                sys.exit(3)
-
-        return URL.create(
-            drivername=driver,
-            username=DB_USER,
-            password=DB_PASSWD,
-            host=DB_HOST,
-            port=DB_PORT,
-            database=DB_NAME,
-            query=query,
-        )
 
     def _raw_value(self, path: str, default: Any = None) -> Any:
         """Read a dot-separated config.yml key, or `default` when it is missing, exiting when a parent block is not a dictionary."""
@@ -960,6 +919,43 @@ class ConfigManager:
             )
 
         return controls
+
+    def get_ejs_shaders(self) -> dict[str, EjsShaderPreset]:
+        """Custom shader presets from the shaders folder next to config.yml, reread when a file changes."""
+        shaders_dir = (Path(self.config_file).parent / "shaders").resolve()
+        signature = ejs_shaders_signature(shaders_dir)
+        if signature != self._ejs_shaders_signature:
+            self._ejs_shaders_cache = load_ejs_shader_presets(shaders_dir)
+            self._ejs_shaders_signature = signature
+        self._warn_unknown_ejs_shaders()
+        return self._ejs_shaders_cache
+
+    def _warn_unknown_ejs_shaders(self) -> None:
+        """Warn once about each configured shader that matches nothing, until the setup changes."""
+        configured = sorted(
+            (core, options["shader"])
+            for core, options in self.config.EJS_SETTINGS.items()
+            if isinstance(options, dict) and isinstance(options.get("shader"), str)
+        )
+        checked = (self._ejs_shaders_signature, *configured)
+        if checked == self._ejs_shaders_checked:
+            return
+        self._ejs_shaders_checked = checked
+
+        for core, shader in configured:
+            if resolve_ejs_shader(shader, self._ejs_shaders_cache):
+                continue
+            matches = presets_named(shader, self._ejs_shaders_cache)
+            if matches:
+                log.warning(
+                    f"Ambiguous shader name '{shader}' for core '{core}'. "
+                    f"It matches several files: {matches}. Use the full path instead."
+                )
+            else:
+                log.warning(
+                    f"Unknown shader '{shader}' configured for core '{core}'. "
+                    "Use a built-in shader name or a preset in config/shaders/."
+                )
 
     def _format_ejs_controls_for_yaml(
         self,
@@ -1228,6 +1224,14 @@ class ConfigManager:
                         f"Invalid config.yml: emulatorjs.settings.{core} must be a dictionary"
                     )
                     sys.exit(3)
+
+                if "shader" in options:
+                    shader_value = options["shader"]
+                    if not isinstance(shader_value, str):
+                        log.critical(
+                            f"Invalid config.yml: emulatorjs.settings.{core}.shader must be a string"
+                        )
+                        sys.exit(3)
 
         if not isinstance(self.config.EJS_CONTROLS, dict):
             log.critical("Invalid config.yml: emulatorjs.controls must be a dictionary")

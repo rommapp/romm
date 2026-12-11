@@ -127,7 +127,7 @@ def add_playlist(
 )
 def get_playlist(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
 ) -> MusicPlaylistSchema:
     """Get one of your playlists, or another user's public playlist."""
     playlist = _get_visible_playlist(request, id)
@@ -151,7 +151,7 @@ def get_playlist(
 )
 def update_playlist(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
     payload: MusicPlaylistUpdateRequest,
 ) -> MusicPlaylistSchema:
     """Update one of your playlists. Fields left out of the request keep their current values."""
@@ -189,7 +189,7 @@ def update_playlist(
 )
 def delete_playlist(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
 ) -> Response:
     """Delete one of your playlists."""
     _get_owned_playlist(request, id)
@@ -208,7 +208,7 @@ def delete_playlist(
 def get_playlist_tracks(
     request: Request,
     params: Annotated[MusicPageParams, Depends(MUSIC_PAGE_QUERY)],
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
     order_by: Annotated[
         str,
         Query(description="position/title/artist/album/duration/year/platform."),
@@ -245,7 +245,7 @@ def get_playlist_tracks(
 )
 def add_playlist_tracks(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
     payload: MusicTrackIdsPayload,
 ) -> dict[str, Any]:
     """Append tracks to the playlist; tracks already present are ignored."""
@@ -268,7 +268,7 @@ def add_playlist_tracks(
 )
 def remove_playlist_tracks(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
     payload: MusicTrackIdsPayload,
 ) -> dict[str, Any]:
     """Remove tracks from one of your playlists."""
@@ -295,7 +295,7 @@ def remove_playlist_tracks(
 )
 def set_playlist_track_order(
     request: Request,
-    id: Annotated[int, PathVar(description="Playlist internal id.", ge=1)],
+    id: Annotated[int, PathVar(description="The ID of the playlist.", ge=1)],
     payload: MusicTrackIdsPayload,
 ) -> Response:
     """Reorder the playlist to match the given rom_file_ids.

@@ -1161,3 +1161,22 @@ def test_sorting_articles_survive_saving_another_setting(tmp_path):
         "die",
         "das",
     ]
+
+
+def test_ejs_settings_shader_must_be_a_string(tmp_path, critical):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("emulatorjs:\n  settings:\n    snes:\n      shader: 123\n")
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+    assert excinfo.value.code == 3
+    assert "emulatorjs.settings.snes.shader must be a string" in critical()
+
+
+def test_ejs_settings_shader_is_kept_as_written(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(
+        "emulatorjs:\n  settings:\n    snes:\n      shader: missing.glslp\n"
+    )
+    loader = ConfigManager(str(config_file))
+    loader.get_ejs_shaders()
+    assert loader.config.EJS_SETTINGS["snes"]["shader"] == "missing.glslp"

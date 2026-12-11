@@ -2,8 +2,6 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict
 
-import socketio
-
 from config.config_manager import config_manager as cm
 from endpoints.responses.rom import SimpleRomSchema
 from handler.database import db_platform_handler, db_rom_handler
@@ -48,6 +46,7 @@ from handler.metadata.ss_handler import (
     get_preferred_media_types,
 )
 from handler.metadata.steam_handler import SteamRom
+from handler.scan.audience import ScanAudience
 from handler.scan.lookups import RomLookups
 from handler.scan.merge import (
     apply_artwork_priority,
@@ -98,11 +97,9 @@ from utils.platform_aliases import (
 PHYSICAL_FS_SUBDIR = ".physical"
 
 
-def build_physical_fs_path(platform: Platform) -> str:
-    """Sentinel `fs_path` for a file-less physical game on the given platform."""
-    return (
-        f"{fs_rom_handler.get_roms_fs_structure(platform.fs_slug)}/{PHYSICAL_FS_SUBDIR}"
-    )
+def build_physical_fs_path(platform: Platform, subdir: str = PHYSICAL_FS_SUBDIR) -> str:
+    """Sentinel `fs_path` for a file-less game on the given platform."""
+    return f"{fs_rom_handler.get_roms_fs_structure(platform.fs_slug)}/{subdir}"
 
 
 def build_physical_fs_name(name: str) -> str:
@@ -253,7 +250,9 @@ async def scan_firmware(
     file_name: str,
     firmware: Firmware | None = None,
 ) -> Firmware:
-    firmware_path = fs_firmware_handler.get_firmware_fs_structure(platform.fs_slug)
+    firmware_path = fs_firmware_handler.get_firmware_fs_structure(
+        platform.fs_slug, platform.slug
+    )
 
     # Set default properties
     firmware_attrs: dict[str, Any] = {
@@ -294,16 +293,18 @@ _SCANNING_ROM_EXCLUDE: Final = {
 
 
 async def emit_scanning_rom(
-    socket_manager: socketio.AsyncRedisManager,
+    audience: ScanAudience,
     rom: Rom,
     *,
     is_new: bool,
     files: Sequence[RomFile] | None = None,
+    identifying: bool = False,
 ) -> None:
     """Report a scanned rom; `is_new` lets clients count only roms the scan added.
 
     Args:
-        files: The rom's scanned files, when its stored file rows are not written yet.
+        files: The rom's scanned files, passed when the database doesn't hold them yet.
+        identifying: True when the rom is reported before its metadata lookup.
     """
     if files is not None:
         apply_file_stats(rom, files)
@@ -311,7 +312,9 @@ async def emit_scanning_rom(
         exclude=_SCANNING_ROM_EXCLUDE
     )
     payload["is_new"] = is_new
-    await socket_manager.emit("scan:scanning_rom", payload)
+    await audience.emit_rom(
+        "scan:scanning_rom", payload, rom, rating_pending=identifying
+    )
 
 
 def _log_unidentified(
@@ -356,7 +359,7 @@ async def scan_rom(
     metadata_sources: list[str],
     newly_added: bool,
     launchbox_remote_enabled: bool = True,
-    socket_manager: socketio.AsyncRedisManager | None = None,
+    audience: ScanAudience | None = None,
     scanned_files: Sequence[RomFile] | None = None,
 ) -> Rom:
     rom_attrs = seed_rom_attrs(scan_type, platform, rom, fs_rom, newly_added)
@@ -378,9 +381,13 @@ async def scan_rom(
     scanning_rom = rom if newly_added else db_rom_handler.add_rom(Rom(**rom_attrs))
     scanning_rom.is_identifying = True
 
-    if socket_manager:
+    if audience:
         await emit_scanning_rom(
-            socket_manager, scanning_rom, is_new=newly_added, files=scanned_files
+            audience,
+            scanning_rom,
+            is_new=newly_added,
+            files=scanned_files,
+            identifying=True,
         )
 
     # Run hash fetches concurrently
@@ -630,8 +637,13 @@ async def download_rom_resources(
         if added_rom.ra_metadata and MetadataSource.RA in metadata_sources
         else []
     )
+    steam_achievements = (
+        added_rom.steam_metadata.get("achievements", [])
+        if added_rom.steam_metadata and MetadataSource.STEAM in metadata_sources
+        else []
+    )
 
-    # ScreenScraper media and RA badges are bounded by their own limiters. What
+    # ScreenScraper media and achievement images have their own limiters. What
     # landed is saved even when another download failed, then that failure raised.
     outcomes: tuple[Any, ...] = await asyncio.gather(
         gather_all(
@@ -653,6 +665,9 @@ async def download_rom_resources(
         ),
         store_provider_media(),
         fs_resource_handler.store_ra_badges(achievements),
+        fs_resource_handler.store_steam_achievement_icons(
+            added_rom, steam_achievements
+        ),
         return_exceptions=True,
     )
     paths = outcomes[0]

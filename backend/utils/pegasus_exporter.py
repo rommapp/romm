@@ -11,6 +11,7 @@ from handler.filesystem import fs_platform_handler, fs_resource_handler
 from logger.logger import log
 from models.platform import Platform
 from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
+from utils import safe_int
 from utils.datetime import format_utc
 from utils.filesystem import join_rel_path, place_export_asset, rel_platform_folder
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -184,6 +185,23 @@ PEGASUS_ASSET_ALIASES: Final[dict[str, str]] = {
 }
 
 COLLECTION_HEADER_KEYS: Final = frozenset({"collection", "shortname"})
+
+# Maps each `x-hltb-*` suffix to the HLTB duration field it exports.
+HLTB_PEGASUS_FIELDS: Final[dict[str, str]] = {
+    "main": "main_story",
+    "extra": "main_plus_extra",
+    "100": "completionist",
+}
+
+# Existing values for these keys are never kept, so one the export omits is dropped.
+ROMM_OWNED_GAME_KEYS: Final = frozenset(
+    {
+        *(f"x-hltb-{key}" for key in HLTB_PEGASUS_FIELDS),
+        "x-ra-id",
+        "x-ra-count",
+        "x-ra-points",
+    }
+)
 
 
 def canonical_pegasus_key(key: str) -> str:
@@ -465,6 +483,29 @@ class PegasusExporter:
 
         lines.append(f"x-romm-id: {rom.id}")
 
+        # Metadata edited as raw JSON is not validated, so malformed values are skipped.
+        hltb = rom.hltb_metadata if isinstance(rom.hltb_metadata, dict) else {}
+        for key, hltb_field in HLTB_PEGASUS_FIELDS.items():
+            value = hltb.get(hltb_field)
+            seconds = 0 if isinstance(value, bool) else safe_int(value)
+            if seconds > 0:
+                lines.append(f"x-hltb-{key}: {seconds}")
+
+        if rom.ra_id:
+            lines.append(f"x-ra-id: {rom.ra_id}")
+
+        ra = rom.ra_metadata if isinstance(rom.ra_metadata, dict) else {}
+        achievements = ra.get("achievements")
+        entries = (
+            [item for item in achievements if isinstance(item, dict)]
+            if isinstance(achievements, list)
+            else []
+        )
+        if entries:
+            points = sum(safe_int(item.get("points")) for item in entries)
+            lines.append(f"x-ra-count: {len(entries)}")
+            lines.append(f"x-ra-points: {points}")
+
         return "\n".join(lines)
 
     def _build_pegasus(
@@ -558,7 +599,9 @@ class PegasusExporter:
                 )
             if existing_game is not None:
                 emitted_keys = parse_pegasus(entry)[-1].keys()
-                entry_lines.extend(existing_game.lines(skip=emitted_keys))
+                entry_lines.extend(
+                    existing_game.lines(skip=emitted_keys | ROMM_OWNED_GAME_KEYS)
+                )
 
             if game_count > 0:
                 lines.append("")

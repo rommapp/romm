@@ -2,15 +2,6 @@ name: Run E2E Tests
 
 on:
   pull_request:
-    paths:
-      - "frontend/**"
-      - "backend/**"
-      - ".github/workflows/e2e.yml"
-      - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
   push:
     branches:
       - "master"
@@ -19,7 +10,7 @@ on:
       - "backend/**"
       - ".github/workflows/e2e.yml"
       - ".github/actions/setup-frontend/**"
-      - ".github/scripts/**"
+      - ".github/scripts/seed_e2e_*.py"
       - pyproject.toml
       - uv.lock
       - .python-version
@@ -33,12 +24,39 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      # The push trigger's own `paths:` already scoped a push.
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "frontend/**"
+              - "backend/**"
+              - ".github/workflows/e2e.yml"
+              - ".github/actions/setup-frontend/**"
+              - ".github/scripts/seed_e2e_*.py"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+
   e2e:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       mariadb:
-        image: mariadb:13.0.2
+        image: mariadb:13.1.2
         ports:
           - 3306
         env:
@@ -170,3 +188,15 @@ jobs:
       - name: Stop the backend
         if: always()
         run: pkill -f "main.py" || true
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  e2e-ok:
+    name: E2E Tests Pass
+    if: always()
+    needs: [changes, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
