@@ -114,6 +114,15 @@ async def test_drops_the_encoding_curl_already_decoded(
     assert "content-encoding" not in response.headers
 
 
+async def test_the_body_can_be_streamed_raw(client: httpx2.AsyncClient):
+    async with client.stream(
+        "GET", "https://howlongtobeat.com/games/1.png"
+    ) as response:
+        body = b"".join([chunk async for chunk in response.aiter_raw()])
+
+    assert body == b'{"token": "t"}'
+
+
 @pytest.mark.parametrize(
     "url",
     [

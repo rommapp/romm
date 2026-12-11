@@ -87,7 +87,9 @@ def _to_httpx(response: Response, request: httpx2.Request) -> httpx2.Response:
             for key, value in response.headers.multi_items()
             if value is not None and key.lower() not in _RESPONSE_HEADERS_DROPPED
         ],
-        content=response.content,
+        # A stream, not content=, which httpx marks as already read, so
+        # callers can still iterate the body with aiter_raw().
+        stream=httpx2.ByteStream(response.content),
         request=request,
     )
 
