@@ -122,10 +122,14 @@ async function loadRecentAchievements() {
     .flatMap((game) => {
       const gameId = game.rom_ra_id;
       return gameId
-        ? game.earned_achievements.map((a) => ({ gameId, game, a }))
+        ? game.earned_achievements.map((achievement) => ({
+            gameId,
+            game,
+            achievement,
+          }))
         : [];
     })
-    .sort((x, y) => y.a.date.localeCompare(x.a.date));
+    .sort((x, y) => y.achievement.date.localeCompare(x.achievement.date));
   const gameIds = [...new Set(unlocks.map((u) => u.gameId))].slice(
     0,
     RECENT_ACHIEVEMENTS_LIMIT * RECENT_ACHIEVEMENTS_MAX_BATCHES,
@@ -152,15 +156,15 @@ async function loadRecentAchievements() {
     if (run !== achievementsRun) return;
 
     items = [];
-    for (const { gameId, game, a } of unlocks) {
+    for (const { gameId, game, achievement } of unlocks) {
       if (!romsByRaId.has(gameId)) break;
       const rom = romsByRaId.get(gameId);
       if (!rom) continue;
       const cover = rom.path_cover_large ?? rom.path_cover_small;
       items.push({
-        key: `${rom.id}-${a.ra_id ?? `${a.id}-${a.date}`}`,
-        title: a.title || null,
-        badgeUrl: `${RA_MEDIA_URL}/Badge/${a.id}.png`,
+        key: `${rom.id}-${achievement.ra_id ?? `${achievement.id}-${achievement.date}`}`,
+        title: achievement.title || null,
+        badgeUrl: `${RA_MEDIA_URL}/Badge/${achievement.id}.png`,
         iconUrl: raMediaUrl(game.image_icon),
         romId: rom.id,
         romName: rom.name ?? rom.fs_name,
