@@ -241,6 +241,7 @@ export type { RelatedGame } from './models/RelatedGame';
 export type { ReleaseSessionResponse } from './models/ReleaseSessionResponse';
 export type { ReleaseType } from './models/ReleaseType';
 export type { Role } from './models/Role';
+export type { RomArcadeDBMetadata } from './models/RomArcadeDBMetadata';
 export type { RomArchiveMember } from './models/RomArchiveMember';
 export type { RomArtworkSchema } from './models/RomArtworkSchema';
 export type { RomCsdbMetadata } from './models/RomCsdbMetadata';

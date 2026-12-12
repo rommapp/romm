@@ -122,6 +122,7 @@ export const colorProvider = {
   hltb: "#22C55E",
   steam: "#66C0F4",
   gog: "#7E41BC",
+  arcadedb: "#EAB308",
 } as const;
 
 // Dark (default) palette: the mockup is dark-only, so light uses an

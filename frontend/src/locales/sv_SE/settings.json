@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Den här RomM-versionen levereras utan utvecklaruppgifter för ScreenScraper. Därför avvisar ScreenScraper varje begäran även när ditt konto är giltigt. Ange SCREENSCRAPER_DEV_ID och SCREENSCRAPER_DEV_PASSWORD i miljön med uppgifter från ditt eget ScreenScraper-utvecklarkonto.",
   "metadata-ss-dev-credentials-title": "Utvecklaruppgifter för ScreenScraper saknas",
   "metadata-subtitle-achievements": "Utmärkelser",
+  "metadata-subtitle-arcade": "Arkadspel",
   "metadata-subtitle-completion": "Tider för slutförande",
   "metadata-subtitle-cover-art": "Omslagsbilder",
   "metadata-subtitle-demoscene": "Demoscenen",

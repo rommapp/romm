@@ -146,6 +146,14 @@ export const PROVIDERS: Provider[] = [
     },
   },
   {
+    key: "arcadedb_id",
+    name: "Arcade Database",
+    color: "var(--r-color-provider-arcadedb)",
+    logo: "/assets/scrappers/arcadedb.png",
+    url: (id) =>
+      `https://adb.arcadeitalia.net/?mame=${encodeURIComponent(String(id))}`,
+  },
+  {
     key: "gamelist_id",
     name: "ES-DE",
     color: "var(--r-color-provider-hltb)",
@@ -189,6 +197,7 @@ const RATING_SCORES: Partial<
   steam_id: (rom) => parseFloat(rom.steam_metadata?.total_rating ?? ""),
   // GOG carries the gamesdb critic score, also on a 0-100 scale.
   gog_id: (rom) => rom.gog_metadata?.total_rating ?? Number.NaN,
+  arcadedb_id: (rom) => rom.arcadedb_metadata?.rating ?? Number.NaN,
 };
 
 /**

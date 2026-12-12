@@ -20,7 +20,7 @@ from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import FULL_PATH_HASH_LENGTH, RomFacets
+from models.rom import ARCADEDB_ID_MAX_LENGTH, FULL_PATH_HASH_LENGTH, RomFacets
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
@@ -63,6 +63,7 @@ SAVE_TARGET_LAYOUT_VALUES = (
 
 STEAM_METADATA_COLUMN = "steam_metadata"
 GOG_METADATA_COLUMN = "gog_metadata"
+ARCADEDB_METADATA_COLUMN = "arcadedb_metadata"
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
 # appended Steam at the lowest precedence, and 0169 GOG after it.
@@ -135,10 +136,19 @@ _DATE_SOURCES = [
 ]
 _STEAM_DATE = (STEAM_METADATA_COLUMN, 1000)
 _GOG_DATE = (GOG_METADATA_COLUMN, 1000)
+_ARCADEDB_DATE = (ARCADEDB_METADATA_COLUMN, 1000)
 # The providers that revisions after 0112 appended to the chains.
-_LATE_SOURCES = (STEAM_METADATA_COLUMN, GOG_METADATA_COLUMN)
+_LATE_SOURCES = (STEAM_METADATA_COLUMN, GOG_METADATA_COLUMN, ARCADEDB_METADATA_COLUMN)
 
-# 0098's franchise precedence, which 0169 extends with GOG. Steam has no series.
+# The array chains 0171 appended Arcade Database to, after GOG.
+_ARCADEDB_FED_ARRAYS = (
+    "generated_genres",
+    "generated_companies",
+    "generated_franchises",
+)
+
+# 0098's franchise precedence, which 0169 extends with GOG and 0171 with Arcade
+# Database. Steam has no series.
 _FRANCHISE_SOURCES = [
     "manual_metadata",
     "igdb_metadata",
@@ -209,6 +219,12 @@ INDEXED_GENERATED_COLUMNS = [
 STORE_FED_COLUMNS = [*STORE_FED_ARRAY_SOURCES, *INDEXED_GENERATED_COLUMNS]
 # The 0098 columns that 0169 redefined to read GOG, which Steam does not feed.
 GOG_ONLY_FED_COLUMNS = ["generated_franchises", "generated_age_ratings"]
+# The columns 0171 redefined to read Arcade Database.
+ARCADEDB_FED_COLUMNS = [
+    *_ARCADEDB_FED_ARRAYS,
+    "generated_first_release_date",
+    PLAYER_COUNT_COLUMN,
+]
 
 # 0112 added the other two store-fed columns; these predate 5.3.0, so this
 # module redefines them but never adds or drops them.
@@ -341,13 +357,17 @@ def _maria_gamelist_date_branch() -> str:
     )
 
 
-def _maria_first_release_date(with_steam: bool, with_gog: bool) -> str:
+def _maria_first_release_date(
+    with_steam: bool, with_gog: bool, with_arcadedb: bool
+) -> str:
     branches = [_maria_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     branches.append(_maria_gamelist_date_branch())
     if with_steam:
         branches.append(_maria_int_date_branch(*_STEAM_DATE))
     if with_gog:
         branches.append(_maria_int_date_branch(*_GOG_DATE))
+    if with_arcadedb:
+        branches.append(_maria_int_date_branch(*_ARCADEDB_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -447,7 +467,9 @@ def _postgres_int_date_branch(src: str, mult: int) -> str:
     )
 
 
-def _postgres_first_release_date(with_steam: bool, with_gog: bool) -> str:
+def _postgres_first_release_date(
+    with_steam: bool, with_gog: bool, with_arcadedb: bool
+) -> str:
     branches = [_postgres_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     gl = "gamelist_metadata ->> 'first_release_date'"
     # romm_gamelist_epoch_ms is the IMMUTABLE parser 0098 installed.
@@ -461,6 +483,8 @@ def _postgres_first_release_date(with_steam: bool, with_gog: bool) -> str:
         branches.append(_postgres_int_date_branch(*_STEAM_DATE))
     if with_gog:
         branches.append(_postgres_int_date_branch(*_GOG_DATE))
+    if with_arcadedb:
+        branches.append(_postgres_int_date_branch(*_ARCADEDB_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -514,15 +538,21 @@ def _postgres_age_ratings(with_gog: bool) -> str:
 # ---------------------------------------------------------------------------
 
 
-def player_count_column(pg: bool, *, legacy: bool = False) -> GeneratedColumn:
+def player_count_column(
+    pg: bool, *, legacy: bool = False, arcadedb: bool = True
+) -> GeneratedColumn:
     """The first player count above one, or else the first count, or NULL if none.
 
     Args:
         legacy: Build 0098's chain, which reads "1" when no source has a count.
+        arcadedb: Read Arcade Database last, as the chain does from 0171 on.
     """
+    sources = _PLAYER_COUNT_SOURCES + (
+        [ARCADEDB_METADATA_COLUMN] if arcadedb and not legacy else []
+    )
     raw = [
         f"{src} ->> 'player_count'" if pg else _maria_text(src, "$.player_count")
-        for src in _PLAYER_COUNT_SOURCES
+        for src in sources
     ]
     if legacy:
         branches = [f"NULLIF({value}, '1')" for value in raw] + ["'1'"]
@@ -547,13 +577,19 @@ def _average_expr(ratings: list[str]) -> str:
 
 
 def store_fed_columns(
-    pg: bool, *, with_steam: bool, with_gog: bool | None = None
+    pg: bool,
+    *,
+    with_steam: bool,
+    with_gog: bool | None = None,
+    with_arcadedb: bool = False,
 ) -> list[GeneratedColumn]:
-    """The columns 0123 redefined, with or without Steam and GOG in their chains.
+    """The columns 0123 redefined, with or without Steam, GOG and Arcade Database in their chains.
 
     Args:
         with_gog: Defaults to `with_steam`, since every table that reads Steam
             reads GOG as well once 0169 has run.
+        with_arcadedb: Whether the genre, company and release date chains read
+            Arcade Database, as they do from 0171 on.
     """
     if with_gog is None:
         with_gog = with_steam
@@ -563,15 +599,18 @@ def store_fed_columns(
     columns = []
     for name, sources in STORE_FED_ARRAY_SOURCES.items():
         key = name[len("generated_") :]
+        chain = sources + late_sources
+        if with_arcadedb and name in _ARCADEDB_FED_ARRAYS:
+            chain = chain + [ARCADEDB_METADATA_COLUMN]
         columns.append(
-            GeneratedColumn(
-                name, "JSONB" if pg else "JSON", array_expr(key, sources + late_sources)
-            )
+            GeneratedColumn(name, "JSONB" if pg else "JSON", array_expr(key, chain))
         )
 
     date_expr = _postgres_first_release_date if pg else _maria_first_release_date
     release_date = GeneratedColumn(
-        "generated_first_release_date", "BIGINT", date_expr(with_steam, with_gog)
+        "generated_first_release_date",
+        "BIGINT",
+        date_expr(with_steam, with_gog, with_arcadedb),
     )
 
     rating_expr = _postgres_rating if pg else _maria_rating
@@ -591,10 +630,18 @@ def store_fed_columns(
     return columns
 
 
-def gog_fed_columns(pg: bool, *, with_gog: bool) -> list[GeneratedColumn]:
-    """The 0098 columns only GOG extends, with or without it in their chains."""
+def gog_fed_columns(
+    pg: bool, *, with_gog: bool, with_arcadedb: bool = False
+) -> list[GeneratedColumn]:
+    """The 0098 columns only GOG extends, with or without it in their chains.
+
+    Args:
+        with_arcadedb: Whether the franchise chain reads Arcade Database after
+            GOG, as it does from 0171 on.
+    """
     array_expr = _postgres_array_expr if pg else _maria_array_expr
     franchise_sources = _FRANCHISE_SOURCES + ([GOG_METADATA_COLUMN] if with_gog else [])
+    franchise_sources += [ARCADEDB_METADATA_COLUMN] if with_arcadedb else []
     return [
         GeneratedColumn(
             "generated_franchises",
@@ -610,10 +657,29 @@ def gog_fed_columns(pg: bool, *, with_gog: bool) -> list[GeneratedColumn]:
 
 
 def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
-    """Every column Steam or GOG feeds, reading both when `current` is true."""
+    """Every array, date and rating column Steam, GOG or Arcade Database feeds.
+
+    Args:
+        current: Read all three providers, or none of them.
+    """
     return [
-        *store_fed_columns(pg, with_steam=current),
-        *gog_fed_columns(pg, with_gog=current),
+        *store_fed_columns(pg, with_steam=current, with_arcadedb=current),
+        *gog_fed_columns(pg, with_gog=current, with_arcadedb=current),
+    ]
+
+
+def arcadedb_fed_columns(pg: bool, *, with_arcadedb: bool) -> list[GeneratedColumn]:
+    """The columns 0171 redefined, with or without Arcade Database in their chains."""
+    columns = [
+        *store_fed_columns(pg, with_steam=True, with_arcadedb=with_arcadedb),
+        *gog_fed_columns(pg, with_gog=True, with_arcadedb=with_arcadedb),
+    ]
+    names = {
+        *ARCADEDB_FED_COLUMNS,
+        rom_unset_flag_column("generated_first_release_date"),
+    }
+    return [column for column in columns if column.name in names] + [
+        player_count_column(pg, arcadedb=with_arcadedb)
     ]
 
 
@@ -696,6 +762,8 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
     # GOG product IDs already pass 1.9 billion, close to the INTEGER ceiling.
     sa.Column("gog_id", sa.BigInteger()),
     sa.Column("gog_metadata", CustomJSON()),
+    sa.Column("arcadedb_id", sa.String(length=ARCADEDB_ID_MAX_LENGTH)),
+    sa.Column("arcadedb_metadata", CustomJSON()),
 ]
 
 
@@ -947,7 +1015,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         column for column in generated_columns(pg) if column.name not in present
     ]
     # The engine reports a generated column's expression, so a chain that
-    # predates 0123 or 0169 is recognisable by the provider it does not read yet.
+    # predates 0123, 0169 or 0171 is recognisable by the provider it does not read yet.
     outdated = [
         column
         for column in provider_fed_columns(pg, current=True)
@@ -958,9 +1026,9 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
             for source in _LATE_SOURCES
         )
     ]
-    player_count_outdated = (
-        PLAYER_COUNT_COLUMN in present
-        and _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+    player_count_outdated = PLAYER_COUNT_COLUMN in present and (
+        _counts_unrated_as_single_player(present[PLAYER_COUNT_COLUMN])
+        or not _reads_source(present[PLAYER_COUNT_COLUMN], ARCADEDB_METADATA_COLUMN)
     )
     if player_count_outdated:
         outdated.append(player_count_column(pg))

@@ -38,6 +38,7 @@ const defaultHeartbeat: Heartbeat = {
     STEAM_API_ENABLED: false,
     GOG_API_ENABLED: false,
     STEAM_LIBRARY_ENABLED: false,
+    ARCADEDB_API_ENABLED: false,
     LIBRETRO_API_ENABLED: false,
   },
   FILESYSTEM: {
@@ -263,6 +264,14 @@ export default defineStore("heartbeat", {
           value: "gog",
           logo_path: "/assets/scrappers/gog.png",
           disabled: !this.value.METADATA_SOURCES?.GOG_API_ENABLED
+            ? i18n.global.t("scan.disabled-by-admin")
+            : "",
+        },
+        {
+          name: "Arcade Database",
+          value: "arcadedb",
+          logo_path: "/assets/scrappers/arcadedb.png",
+          disabled: !this.value.METADATA_SOURCES?.ARCADEDB_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
         },

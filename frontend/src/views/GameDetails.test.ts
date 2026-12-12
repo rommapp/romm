@@ -95,6 +95,7 @@ vi.mock("@/lib", () => ({
 vi.mock("@/components/GameDetails/AchievementsTab.vue", () =>
   panel("achievements"),
 );
+vi.mock("@/components/GameDetails/ArcadeTab.vue", () => panel("arcade"));
 vi.mock("@/components/GameDetails/CoverColumn.vue", () => panel("cover"));
 vi.mock("@/components/GameDetails/FilesTab/FilesTab.vue", () => panel("files"));
 vi.mock("@/components/GameDetails/GameHeader.vue", () => panel("header"));
@@ -410,5 +411,27 @@ describe("GameDetails Steam achievements", () => {
     const wrapper = await mountDetails(steamRom([achievement]));
 
     expect(badge(wrapper)).toBe("2/4");
+  });
+});
+
+describe("GameDetails arcade tab", () => {
+  it("offers the tab for a romset Arcade Database matched", async () => {
+    const wrapper = await mountDetails(
+      detailedRomFixture({
+        arcadedb_id: "sf2ce",
+        arcadedb_metadata: { emulation_status: "GOOD" },
+      }),
+      "arcade",
+    );
+
+    expect(tabIds(wrapper)).toContain("arcade");
+    expect(wrapper.find('[data-test="panel-arcade"]').exists()).toBe(true);
+  });
+
+  it("hides the tab without a match", async () => {
+    const wrapper = await mountDetails(detailedRomFixture(), "arcade");
+
+    expect(tabIds(wrapper)).not.toContain("arcade");
+    expect(wrapper.find('[data-test="panel-arcade"]').exists()).toBe(false);
   });
 });

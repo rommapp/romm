@@ -2,6 +2,7 @@ from typing import Any, Callable, Final
 
 from utils import int_or_none
 
+from .arcadedb_handler import ArcadeDBHandler
 from .csdb_handler import CsdbHandler, csdb_id_from_url
 from .demozoo_handler import DemozooHandler, demozoo_id_from_url
 from .flashpoint_handler import FlashpointHandler
@@ -40,6 +41,7 @@ meta_pouet_handler = PouetHandler()
 meta_csdb_handler = CsdbHandler()
 meta_steam_handler = SteamHandler()
 meta_gog_handler = GogHandler()
+meta_arcadedb_handler = ArcadeDBHandler()
 meta_upc_handler = UPCHandler()
 
 _SCENE_ID_PARSERS: Final[dict[str, Callable[[str], int | None]]] = {

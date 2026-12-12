@@ -56,6 +56,7 @@ from handler.auth.dependencies import get_rom_visibility_filter
 from handler.database import db_stats_handler, db_user_handler
 from handler.filesystem import fs_platform_handler
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
@@ -131,6 +132,7 @@ async def heartbeat() -> HeartbeatResponse:
     gog_enabled = meta_gog_handler.is_enabled()
     # The store API needs no key; only libraries and achievements do.
     steam_library_enabled = bool(STEAM_API_KEY)
+    arcadedb_enabled = meta_arcadedb_handler.is_enabled()
     tgdb_enabled = meta_tgdb_handler.is_enabled()
     libretro_enabled = meta_libretro_handler.is_enabled()
 
@@ -158,6 +160,7 @@ async def heartbeat() -> HeartbeatResponse:
                 or csdb_enabled
                 or steam_enabled
                 or gog_enabled
+                or arcadedb_enabled
                 or libretro_enabled
             ),
             "IGDB_API_ENABLED": igdb_enabled,
@@ -178,6 +181,7 @@ async def heartbeat() -> HeartbeatResponse:
             "STEAM_API_ENABLED": steam_enabled,
             "GOG_API_ENABLED": gog_enabled,
             "STEAM_LIBRARY_ENABLED": steam_library_enabled,
+            "ARCADEDB_API_ENABLED": arcadedb_enabled,
             "LIBRETRO_API_ENABLED": libretro_enabled,
         },
         "FILESYSTEM": {
@@ -332,6 +336,8 @@ async def _probe_metadata_source(metadata_source: MetadataSource) -> bool:
             return await meta_steam_handler.heartbeat()
         case MetadataSource.GOG:
             return await meta_gog_handler.heartbeat()
+        case MetadataSource.ARCADEDB:
+            return await meta_arcadedb_handler.heartbeat()
         case MetadataSource.GAMELIST:
             return await meta_gamelist_handler.heartbeat()
         case MetadataSource.LIBRETRO:
