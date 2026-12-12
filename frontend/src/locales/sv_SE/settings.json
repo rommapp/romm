@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Den här RomM-versionen levereras utan utvecklaruppgifter för ScreenScraper. Därför avvisar ScreenScraper varje begäran även när ditt konto är giltigt. Ange SCREENSCRAPER_DEV_ID och SCREENSCRAPER_DEV_PASSWORD i miljön med uppgifter från ditt eget ScreenScraper-utvecklarkonto.",
   "metadata-ss-dev-credentials-title": "Utvecklaruppgifter för ScreenScraper saknas",
   "metadata-subtitle-achievements": "Utmärkelser",
+  "metadata-subtitle-arcade": "Arkadspel",
   "metadata-subtitle-completion": "Tider för slutförande",
   "metadata-subtitle-cover-art": "Omslagsbilder",
   "metadata-subtitle-demoscene": "Demoscenen",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "Översikt över antalen i biblioteket: spel, plattformar, favoriter med mera.",
   "widget-library-stats-extended": "Utökad (sparfiler, sparlägen, skärmbilder, disk)",
   "widget-library-stats-mode": "Detaljnivå för biblioteksstatistik",
+  "widget-playing-now": "Spelas nu",
+  "widget-playing-now-desc": "Visa ett spel som någon spelar just nu, med en länk till Aktiva sessioner. Dold när ingen spelar.",
   "widget-random-pick": "Slumpmässigt val",
   "widget-random-pick-desc": "Föreslå en slumpmässig ROM-fil från biblioteket med en knapp för att välja igen.",
+  "widget-recent-achievements": "Senaste prestationerna",
+  "widget-recent-achievements-desc": "Visa dina senast upplåsta RetroAchievements-prestationer i spel i biblioteket, med pilar för att bläddra mellan dem.",
   "widget-reorder-drag": "Dra för att ändra ordning"
 }

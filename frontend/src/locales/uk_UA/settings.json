@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Ця збірка RomM не містить облікових даних розробника ScreenScraper, тому ScreenScraper відхиляє всі запити, навіть якщо ваш акаунт дійсний. Задайте змінні середовища SCREENSCRAPER_DEV_ID і SCREENSCRAPER_DEV_PASSWORD, використовуючи дані власного акаунта розробника ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Відсутні облікові дані розробника ScreenScraper",
   "metadata-subtitle-achievements": "Досягнення",
+  "metadata-subtitle-arcade": "Аркадні ігри",
   "metadata-subtitle-completion": "Час завершення",
   "metadata-subtitle-cover-art": "Зображення обкладинки",
   "metadata-subtitle-demoscene": "Демосцена",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "Показувати кількість ігор, платформ, позицій в обраному та інші показники бібліотеки.",
   "widget-library-stats-extended": "Докладний вигляд (збереження, збережені стани, знімки екрана, диск)",
   "widget-library-stats-mode": "Рівень деталізації статистики",
+  "widget-playing-now": "Зараз грають",
+  "widget-playing-now-desc": "Показувати гру, у яку хтось грає просто зараз, із посиланням на «Активні сеанси». Віджет приховано, поки ніхто не грає.",
   "widget-random-pick": "Випадкова гра",
   "widget-random-pick-desc": "Пропонувати випадкову гру з бібліотеки з кнопкою для повторного вибору.",
+  "widget-recent-achievements": "Останні досягнення",
+  "widget-recent-achievements-desc": "Показувати ваші нещодавно отримані досягнення RetroAchievements в іграх бібліотеки. Для перегляду використовуйте стрілки.",
   "widget-reorder-drag": "Перетягніть, щоб змінити порядок"
 }

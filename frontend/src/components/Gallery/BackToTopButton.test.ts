@@ -53,7 +53,6 @@ afterEach(() => {
   document.body.innerHTML = "";
   reducedMotion.value = false;
   setPageScroll(0);
-  vi.restoreAllMocks();
 });
 
 describe("BackToTopButton", () => {

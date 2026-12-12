@@ -24,7 +24,6 @@ from handler.metadata.demozoo_handler import (
     splice_csdb_url,
     splice_pouet_vote,
 )
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -424,7 +423,7 @@ SECOND_REALITY = {"id": 108, "title": "Second Reality"}
 
 
 class TestRequest:
-    async def test_asks_for_json_as_romm_with_the_api_key(
+    async def test_asks_for_json_with_the_api_key(
         self, demozoo: tuple[DemozooHandler, DemozooStub]
     ):
         handler, stub = demozoo
@@ -433,7 +432,6 @@ class TestRequest:
         assert await handler._request("https://demozoo.org/api/v1/x") == SECOND_REALITY
 
         [request] = stub.requests
-        assert request.headers["User-Agent"] == f"RomM/{get_version()}"
         assert request.headers["Accept"] == "application/json"
         assert request.headers["Authorization"] == "Api-Key test-key"
         assert "api_key" not in request.url.params

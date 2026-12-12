@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
@@ -22,6 +22,7 @@ from main import app
 from sqlalchemy import update
 from tests.auth_helpers import bearer, hide
 from tests.factories import (
+    make_firmware,
     make_platform,
     make_rom,
     make_save,
@@ -40,6 +41,7 @@ from handler.activity_handler import activity_handler
 from handler.auth.base_handler import oauth_handler
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
+    db_collection_handler,
     db_container_adoption_handler,
     db_memory_card_handler,
     db_notification_handler,
@@ -58,6 +60,7 @@ from handler.streaming import (
     archive,
     broker,
     commands,
+    game_swap,
     imports,
     launch,
     lifecycle,
@@ -106,6 +109,7 @@ from models.assets import (
     Screenshot,
     State,
 )
+from models.collection import Collection
 from models.notification import NotificationKind
 from models.permission import (
     PermAction,
@@ -758,12 +762,13 @@ def _snes(value, **container) -> ResolvedContainer:
     return _resolved(_webstation(platforms={"snes": value}, **container))
 
 
-def _warnings_of(caplog, build):
-    """Run `build` with the romm logger captured, returning its result."""
+def _warnings_of(caplog, build, level=logging.WARNING):
+    """Run `build` with the romm logger captured from `level` (warnings
+    unless a lower level is asked for), returning its result."""
     romm_logger = logging.getLogger("romm")
     romm_logger.addHandler(caplog.handler)
     try:
-        with caplog.at_level(logging.WARNING, logger="romm"):
+        with caplog.at_level(level, logger="romm"):
             return build()
     finally:
         romm_logger.removeHandler(caplog.handler)
@@ -13172,9 +13177,10 @@ def test_the_activate_body_carries_the_multiplayer_flag(client, access_token, ro
     assert request.call_args.kwargs["body"]["multiplayer"] is True
 
 
-def _activate_body(client, token, rom: Rom) -> dict[str, Any]:
-    """Claim through the webstation protocol and return the activate body."""
-    with _streaming(_ws_for(rom)):
+def _activate_body(client, token, rom: Rom, **overrides) -> dict[str, Any]:
+    """Claim through the webstation protocol and return the activate body,
+    with `overrides` applied to the container entry."""
+    with _streaming({**_ws_for(rom), **overrides}):
         with patch(
             "handler.streaming.broker.request", return_value={"url": "/room/x"}
         ) as request:
@@ -13501,6 +13507,315 @@ def test_the_interface_language_sits_beside_the_rom_not_inside_it(
     body = _activate_body(client, access_token, rom)
 
     assert "gui_language" not in body["rom"]
+
+
+def test_the_activate_body_carries_the_platforms_firmware(
+    client, access_token, rom: Rom, platform: Platform
+):
+    """The broker copies each BIOS to where the emulator looks for it, so a
+    player who uploaded them to the platform has nothing to set up by hand."""
+    make_firmware(
+        platform,
+        "dc_boot.bin",
+        md5_hash="e10c53c2f8b90bab96ead2d368858623",
+        sha1_hash="8951d1bb219ab2ff8583033d2119c899cc81f18c",
+        file_size_bytes=2097152,
+    )
+
+    body = _activate_body(client, access_token, rom)
+
+    assert body["firmware"] == [
+        {
+            "file_name": "dc_boot.bin",
+            "path": f"{LIBRARY_BASE_PATH}/{platform.fs_slug}/bios/dc_boot.bin",
+            "size": 2097152,
+            "md5": "e10c53c2f8b90bab96ead2d368858623",
+            "sha1": "8951d1bb219ab2ff8583033d2119c899cc81f18c",
+        }
+    ]
+
+
+def test_firmware_paths_follow_the_containers_library_path(
+    client, access_token, rom: Rom, platform: Platform
+):
+    """A container that mounts the library elsewhere gets paths valid inside it,
+    the same as the rom path."""
+    make_firmware(platform, "bios.bin")
+
+    body = _activate_body(client, access_token, rom, library_path="/mnt/games/")
+
+    assert body["firmware"][0]["path"] == f"/mnt/games/{platform.fs_slug}/bios/bios.bin"
+
+
+def test_firmware_missing_from_the_library_is_left_out(
+    client, access_token, rom: Rom, firmware, missing_firmware
+):
+    """A file the last scan could not find would only fail on the broker."""
+    body = _activate_body(client, access_token, rom)
+
+    assert [entry["file_name"] for entry in body["firmware"]] == ["present.bin"]
+
+
+def test_firmware_of_other_platforms_is_left_out(
+    client, access_token, rom: Rom, other_platform: Platform
+):
+    """Only the launched game's platform is copied in."""
+    make_firmware(other_platform, "other.bin")
+
+    assert _activate_body(client, access_token, rom)["firmware"] == []
+
+
+def test_firmware_without_hashes_sends_none(
+    client, access_token, rom: Rom, platform: Platform
+):
+    """An empty hash column is no hash, so the broker reads the file instead of
+    checking it against an empty string."""
+    make_firmware(platform, "bios.bin", md5_hash="", sha1_hash="")
+
+    entry = _activate_body(client, access_token, rom)["firmware"][0]
+
+    assert entry["md5"] is None
+    assert entry["sha1"] is None
+
+
+def test_a_failing_firmware_lookup_still_launches(
+    client, access_token, rom: Rom, platform: Platform, caplog
+):
+    """The firmware is optional, so a lookup that breaks on that one query
+    leaves the list off and the game still starts."""
+    with patch(
+        "handler.streaming.webstation.db_firmware_handler.list_firmware",
+        side_effect=RuntimeError("db down"),
+    ):
+        body = _warnings_of(caplog, lambda: _activate_body(client, access_token, rom))
+
+    assert "firmware" not in body
+    assert body["rom"]["id"] == rom.id
+    logged = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+        and f"could not list firmware for platform {platform.id}" in r.getMessage()
+    ]
+    assert logged
+    assert all(r.exc_info is not None for r in logged)
+
+
+def test_a_container_on_another_protocol_is_sent_no_firmware(
+    client, access_token, rom: Rom
+):
+    """Only the webstation broker places firmware, so no other container
+    triggers the lookup."""
+    with (
+        _streaming(_container_for(rom)),
+        patch("handler.streaming.commands.launch"),
+        patch("handler.streaming.webstation.firmware_payload") as payload,
+    ):
+        r = _claim(client, access_token, rom.id)
+
+    assert r.status_code == 202
+    payload.assert_not_called()
+
+
+def _dc_flycast() -> ResolvedContainer:
+    return _resolved(_webstation(platforms={"dc": "flycast"}))
+
+
+def _activate_flycast(firmware: webstation.FirmwarePayload | None) -> dict[str, Any]:
+    return webstation.activate(
+        _dc_flycast(),
+        session_id="s",
+        user=MagicMock(id=1, username="u"),
+        emulator="flycast",
+        rom={"id": 1, "name": "Game", "platform": "dc"},
+        firmware=firmware,
+    )
+
+
+def test_activate_leaves_the_firmware_key_off_when_there_is_no_list():
+    """An older broker never sees a field it does not know."""
+    with patch(
+        "handler.streaming.broker.request", return_value={"url": "/room/x"}
+    ) as request:
+        _activate_flycast(None)
+
+    assert "firmware" not in request.call_args.kwargs["body"]
+
+
+def _activate_with_report(
+    caplog, report: Any, level: int = logging.WARNING
+) -> list[logging.LogRecord]:
+    """Activate against a broker that answers with this firmware report and
+    return the romm log records at `level` or above."""
+    with patch(
+        "handler.streaming.broker.request",
+        return_value={"url": "/room/x", "firmware": report},
+    ):
+        _warnings_of(caplog, lambda: _activate_flycast([]), level)
+    return [r for r in caplog.records if r.levelno >= level]
+
+
+def _counts_lines(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
+    return [r for r in records if "broker firmware on" in r.getMessage()]
+
+
+def _report(**buckets: list[Any]) -> dict[str, list[Any]]:
+    """A broker firmware report: all five lists, empty unless given."""
+    return {key: buckets.get(key, []) for key in webstation._FIRMWARE_BUCKETS}
+
+
+def test_a_broker_report_with_failed_firmware_is_logged_as_a_warning(caplog):
+    """The broker skips a BIOS it cannot place without failing the launch, so
+    RomM's log is where an admin finds out, and which container it was."""
+    warnings = _activate_with_report(caplog, _report(failed=["dc_boot.bin"]))
+
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert (
+        f"broker on {_dc_flycast().key} could not place 1 firmware file(s) for flycast"
+        in message
+    )
+    assert "dc_boot.bin" in message
+
+
+def test_a_long_failed_list_is_cut_short_in_the_warning(caplog):
+    """A whole platform outside ROM_ROOT fails every launch; one line says so
+    without listing every file."""
+    names = [f"bios{i:02}.bin" for i in range(25)]
+    warnings = _activate_with_report(caplog, _report(failed=names))
+
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "could not place 25 firmware file(s)" in message
+    assert "bios09.bin" in message
+    assert "bios10.bin" not in message
+    assert "and 15 more" in message
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {**_report(), "failed": "dc_boot.bin"},
+        {"placed": ["/config/dc_boot.bin"]},
+        {key: [] for key in webstation._FIRMWARE_BUCKETS if key != "failed"},
+        {**_report(), "placed": "oops"},
+        "garbage",
+        ["dc_boot.bin"],
+    ],
+    ids=[
+        "failed-not-a-list",
+        "only-placed",
+        "no-failed-key",
+        "placed-not-a-list",
+        "a-string",
+        "a-list",
+    ],
+)
+def test_a_report_that_is_not_five_lists_is_warned_about(caplog, report):
+    """The broker always sends all five lists, so any other shape is not read
+    as a clean report."""
+    records = _activate_with_report(caplog, report, logging.INFO)
+
+    warnings = [r for r in records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "unreadable firmware report" in warnings[0].getMessage()
+    assert not _counts_lines(records)
+
+
+def test_failed_names_in_the_warning_are_quoted_and_cut_short(caplog):
+    """A broker name is shown quoted and at most 128 characters long, and any
+    value that is not a string is shown by its type name, so nothing the broker
+    sends can forge or flood the log line."""
+    long_name = "x" * 500
+    warnings = _activate_with_report(
+        caplog,
+        _report(failed=["evil\nINFO forged line", long_name, 7, {"x": "Q" * 999}]),
+    )
+
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "\n" not in message
+    assert "'evil\\nINFO forged line'" in message
+    assert f"'{'x' * 128}'" in message
+    assert "x" * 129 not in message
+    assert "<int>" in message
+    assert "<dict>" in message
+    assert "Q" not in message
+
+
+def test_the_counts_line_names_only_the_report_buckets(caplog):
+    """Keys the broker adds beyond its five lists stay out of the log line, and
+    the full report is not repeated in the activation line."""
+    records = _activate_with_report(
+        caplog,
+        {**_report(placed=["/config/dc_boot.bin"]), "x" * 300: [1, 2]},
+        logging.INFO,
+    )
+
+    lines = _counts_lines(records)
+    assert len(lines) == 1
+    assert lines[0].levelno == logging.INFO
+    args = lines[0].args
+    assert isinstance(args, tuple)
+    assert args[2] == {
+        "placed": 1,
+        "unchanged": 0,
+        "kept": 0,
+        "skipped": 0,
+        "failed": 0,
+    }
+    activated = [
+        r.getMessage()
+        for r in records
+        if r.getMessage().startswith("broker activated session")
+    ]
+    assert len(activated) == 1
+    assert "firmware" not in activated[0]
+
+
+def test_a_report_with_nothing_in_it_logs_at_debug_only(caplog):
+    """An emulator or platform with no firmware adds no info line per launch;
+    the counts still go to the debug log."""
+    records = _activate_with_report(caplog, _report(), logging.DEBUG)
+
+    assert [r.levelno for r in _counts_lines(records)] == [logging.DEBUG]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        _report(placed=["/config/dc_boot.bin"]),
+        _report(kept=["/config/dc_flash.bin"]),
+        _report(skipped=["b.bin"]),
+        None,
+    ],
+    ids=["clean", "kept-only", "skipped-only", "sync-off"],
+)
+def test_a_broker_report_without_failures_raises_no_warning(caplog, report):
+    """A player's own dump is kept on every launch by design, and an older or
+    sync-disabled broker sends no report, so none of these is worth a warning."""
+    assert not _activate_with_report(caplog, report)
+
+
+def test_the_fallback_activate_after_a_refused_save_still_carries_the_firmware(
+    client, access_token, rom: Rom, admin_user: User, platform: Platform
+):
+    """When the broker refuses the default save and RomM boots the newest
+    archive instead, the second activate sends the same firmware list."""
+    _add_save(rom, admin_user, "Game [retroarch a].saves.zip", "retroarch", "h1")
+    _add_save(rom, admin_user, "Game [2026-10-06_10-00-00].srm", "mgba", "h2")
+    make_firmware(platform, "bios.bin")
+
+    resp, activate, _hydrate, _sent, _session = _claim_refused_once(
+        client, access_token, rom, _refused_save(".import/save/Game.srm"), None
+    )
+
+    assert resp.status_code == 202
+    sent = [c.kwargs["firmware"] for c in activate.call_args_list]
+    assert len(sent) == 2
+    # Each activate is checked on its own, not one shared list against itself.
+    for firmware in sent:
+        assert [entry["file_name"] for entry in firmware] == ["bios.bin"]
 
 
 def test_a_claim_on_a_container_that_cannot_seat_a_joiner_stays_solo(
@@ -14825,3 +15140,1029 @@ def test_a_revoked_player_can_still_leave_their_session(
             )
     assert r.status_code == 200
     assert r.json()["status"] == "released"
+
+
+# ── In-session game swap: swap-game and swap-candidates ─────────────────────
+
+
+def _swap_station(**overrides: Any) -> dict[str, Any]:
+    """One webstation container serving PS2 (PCSX2) and GameCube (Dolphin)."""
+    station: dict[str, Any] = _nested(protocol="webstation", **overrides)
+    return station
+
+
+def _elsewhere() -> dict[str, Any]:
+    """Another container, serving a platform the swap station does not."""
+    return {
+        "platform": "snes",
+        "host": "http://192.168.1.20:3000",
+        "broker_host": "http://192.168.1.20:8000",
+        "protocol": "webstation",
+    }
+
+
+def _collection_of(owner: User, *roms: Rom) -> Collection:
+    collection = db_collection_handler.add_collection(
+        Collection(name="Game Night", description="", user_id=owner.id),
+        visibility=UNRESTRICTED,
+    )
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [r.id for r in roms], visibility=UNRESTRICTED
+    )
+    return collection
+
+
+def _candidates(
+    client: TestClient,
+    token: str,
+    platform: str,
+    collection_id: int,
+    can_swap: bool = True,
+    viewers: list[dict[str, Any]] | None = None,
+) -> httpx2.Response:
+    with patch(
+        "handler.streaming.webstation.session_status",
+        return_value={
+            "active": True,
+            "supports_game_swap": can_swap,
+            "viewers": viewers or [],
+        },
+    ):
+        return client.get(
+            f"/api/streaming/sessions/{platform}/swap-candidates",
+            params={"collection_id": collection_id},
+            headers=bearer(token),
+        )
+
+
+class _SwapBroker(NamedTuple):
+    swap_out: MagicMock
+    swap_in: MagicMock
+    pull_state: AsyncMock
+    phases: list[str]
+
+
+@contextmanager
+def _swap_broker(
+    out_report: dict[str, Any] | None = None,
+    out_error: Exception | None = None,
+    in_game_id: str = "r1-g1",
+    status: dict[str, Any] | None = None,
+) -> Iterator[_SwapBroker]:
+    """Stub the broker's swap-out, swap-in and status, and record the phase pushes."""
+    phases: list[str] = []
+
+    async def _capture(user_id: Any, event: str, payload: dict[str, Any]) -> None:
+        if event == "streaming:swap-phase":
+            phases.append(payload["phase"])
+
+    report = out_report or {"game_id": "r1", "state_saved": True, "state_slot": 0}
+    with (
+        patch(
+            "handler.streaming.webstation.swap_out",
+            side_effect=out_error,
+            return_value=report,
+        ) as swap_out,
+        patch(
+            "handler.streaming.webstation.swap_in",
+            return_value={"game_id": in_game_id, "url": "/room/x"},
+        ) as swap_in,
+        patch(
+            "handler.streaming.states.pull_state_to_library", new=AsyncMock()
+        ) as pull_state,
+        patch("handler.streaming.game_swap.push_to_user", new=_capture),
+        patch(
+            "handler.streaming.webstation.session_status",
+            return_value=status or {"active": True, "viewers": []},
+        ),
+    ):
+        yield _SwapBroker(swap_out, swap_in, pull_state, phases)
+
+
+def _swap(
+    client: TestClient, token: str, platform: str, rom_id: int, **params: Any
+) -> httpx2.Response:
+    return client.post(
+        f"/api/streaming/sessions/{platform}/swap-game",
+        json={"rom_id": rom_id},
+        params=params,
+        headers=bearer(token),
+    )
+
+
+def test_archive_match_is_exact_on_the_game_id():
+    """A room's later game is `<room>-g1`, which a prefix match would also take."""
+    assert saves.archive_belongs_to("room-1700000000.zip", "room")
+    assert not saves.archive_belongs_to("room-g1-1700000000.zip", "room")
+    assert saves.archive_belongs_to("room-g1-1700000000.zip", "room-g1")
+    assert not saves.archive_belongs_to("room-g10-1700000000.zip", "room-g1")
+    assert not saves.archive_belongs_to("room-1700000000.zip.part", "room")
+    assert not saves.archive_belongs_to("xroom-1700000000.zip", "room")
+
+
+def test_fetch_save_archive_takes_only_its_own_game_archive():
+    with _streaming(_swap_station()):
+        container = _first_container("ps2")
+    assert container is not None
+    listing = [{"name": "room-g1-1700000100.zip"}, {"name": "room-1700000000.zip"}]
+    with (
+        patch("handler.streaming.webstation.exports", return_value=listing),
+        patch(
+            "handler.streaming.webstation.collect_export",
+            side_effect=lambda _c, name: name.encode(),
+        ),
+    ):
+        first = saves.fetch_save_archive(container, "room")
+        second = saves.fetch_save_archive(container, "room-g1")
+        third = saves.fetch_save_archive(container, "room-g2")
+    assert first == b"room-1700000000.zip"
+    assert second == b"room-g1-1700000100.zip"
+    assert third is None
+
+
+def test_swap_game_relaunches_in_the_same_room(client, access_token, admin_user):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        before = json.loads(_session_raw(station))
+        assert (
+            _candidates(client, access_token, "ps2", collection.id).status_code == 200
+        )
+        with _swap_broker(
+            {
+                "game_id": before["broker_session_id"],
+                "state_saved": True,
+                "state_slot": 0,
+            }
+        ) as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = json.loads(_session_raw(station))
+
+    assert r.status_code == 200, r.text
+    assert r.json()["platform"] == "ngc"
+    assert r.json()["rom_id"] == game_b.id
+    # The claim, and so the room, is the same one.
+    assert after["claimed_at"] == before["claimed_at"]
+    assert after["broker_session_id"] == before["broker_session_id"]
+    assert after["rom_id"] == game_b.id
+    assert after["platform"] == "ngc"
+    assert after["game_id"] == "r1-g1"
+    assert after["swapping"] is False
+    # A's state was filed under A before B launched, from the slot swap-out used.
+    fake.pull_state.assert_awaited_once()
+    pulled = fake.pull_state.await_args
+    assert pulled is not None
+    assert pulled.args[1] == game_a.id
+    assert pulled.args[3] == 0
+    launched = fake.swap_in.call_args.kwargs
+    assert launched["emulator"] == "dolphin"
+    assert launched["rom"]["id"] == game_b.id
+    # The new platform's firmware goes with it, as on a claim.
+    assert "firmware" in launched
+    assert launched["rom"]["path"].endswith(game_b.full_path)
+    assert fake.phases == ["saving", "launching", "ready"]
+
+
+def test_swap_game_refuses_a_non_host(
+    client, access_token, viewer_access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        before = _session_raw(station)
+        with _swap_broker() as fake:
+            r = _swap(client, viewer_access_token, "ps2", game_b.id)
+        after = _session_raw(station)
+    assert r.status_code == 403
+    fake.swap_out.assert_not_called()
+    assert after == before
+
+
+def test_swap_game_refuses_an_admin_driving_someone_elses_room(
+    client, access_token, editor_access_token, editor_user
+):
+    """An admin may control another player's session, but only the host can
+    change its game."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    _collection_of(editor_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        claimed = _claim_webstation_ok(client, editor_access_token, game_a.id)
+        assert claimed.status_code == 202, claimed.text
+        with _swap_broker() as fake:
+            r = _swap(
+                client, access_token, "ps2", game_b.id, container=_key_of(station)
+            )
+    assert r.status_code == 403
+    fake.swap_out.assert_not_called()
+
+
+def test_swap_game_refuses_a_rom_another_container_serves(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    other = _rom_on("snes")
+    _collection_of(admin_user, game_a, other)
+    with _streaming(_swap_station(), _elsewhere()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        with _swap_broker() as fake:
+            r = _swap(client, access_token, "ps2", other.id)
+    assert r.status_code == 400
+    assert "not served by this station" in r.json()["detail"]
+    fake.swap_out.assert_not_called()
+
+
+def test_swap_game_keeps_the_session_when_the_swap_out_fails(
+    client, access_token, admin_user
+):
+    """A state that did not save leaves A running, the session unchanged, and
+    the broker's error returned to the host."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        before = _session_raw(station)
+        failure = HTTPException(
+            status_code=502,
+            detail="the state did not save; the current game keeps running",
+        )
+        with _swap_broker(out_error=failure) as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = _session_raw(station)
+    assert r.status_code == 502
+    assert "did not save" in r.json()["detail"]
+    assert after == before
+    assert json.loads(after)["rom_id"] == game_a.id
+    fake.swap_in.assert_not_called()
+    fake.pull_state.assert_not_awaited()
+    assert fake.phases == ["saving", "failed"]
+
+
+@contextmanager
+def _card_hydrate() -> Iterator[None]:
+    """Let a card-sync claim and swap-in lay a card without a broker."""
+    with (
+        patch("handler.streaming.memory_cards.fetch_card", return_value=None),
+        patch(
+            "handler.streaming.memory_cards.hydrate_card_to_broker",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        yield
+
+
+def test_swap_game_stops_when_the_memory_card_could_not_be_saved(
+    client, access_token, admin_user
+):
+    """Swap-in would put an older stored card over the unfiled one, so the swap
+    stops and the session keeps the card ID for an exit to retry."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station(memory_card_sync=True)
+    with _streaming(station):
+        with _card_hydrate():
+            _claim_webstation_ok(client, access_token, game_a.id)
+        card_id = json.loads(_session_raw(station))["memory_card_id"]
+        assert isinstance(card_id, int)
+        _candidates(client, access_token, "ps2", collection.id)
+        with (
+            _swap_broker() as fake,
+            _card_hydrate(),
+            patch(
+                "handler.streaming.memory_cards.evacuate_card",
+                new=AsyncMock(return_value=False),
+            ),
+            patch(
+                "handler.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+            ) as wipe,
+        ):
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = json.loads(_session_raw(station))
+    assert r.status_code == 502
+    assert "memory card" in r.json()["detail"]
+    fake.swap_out.assert_called_once()
+    fake.swap_in.assert_not_called()
+    wipe.assert_not_awaited()
+    assert after["swapping"] is True
+    assert after["rom_id"] is None
+    assert after["memory_card_id"] == card_id
+    assert fake.phases == ["saving", "failed"]
+
+
+def test_swap_game_clears_the_wiped_card_from_the_row_between_games(
+    client, access_token, admin_user
+):
+    """Once the card is filed and the slot blanked, an exit between games must
+    not evacuate the blank card as the user's newest version."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station(memory_card_sync=True)
+    between: list[Any] = []
+
+    def _launch_fails(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        between.append(json.loads(_session_raw(station)).get("memory_card_id"))
+        raise HTTPException(status_code=502, detail="the emulator did not start")
+
+    with _streaming(station):
+        with _card_hydrate():
+            _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with (
+            _swap_broker() as fake,
+            _card_hydrate(),
+            patch(
+                "handler.streaming.memory_cards.evacuate_card",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "handler.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+            ) as wipe,
+        ):
+            fake.swap_in.side_effect = _launch_fails
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = json.loads(_session_raw(station))
+    assert r.status_code == 502
+    wipe.assert_awaited_once()
+    assert between == [None]
+    assert after["swapping"] is True
+    assert after["memory_card_id"] is None
+
+
+def test_swap_game_retry_after_a_failed_launch_skips_the_swap_out(
+    client, access_token, admin_user
+):
+    """A failed swap-in leaves the room between games; the host's next pick
+    launches straight into it, with nothing left to save."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with _swap_broker() as fake:
+            fake.swap_in.side_effect = [
+                HTTPException(status_code=502, detail="the emulator did not start"),
+                {"game_id": "r1-g1", "url": "/room/x"},
+            ]
+            first = _swap(client, access_token, "ps2", game_b.id)
+            stuck = json.loads(_session_raw(station))
+            second = _swap(client, access_token, "ps2", game_b.id)
+        after = json.loads(_session_raw(station))
+    assert first.status_code == 502
+    assert stuck["swapping"] is True
+    assert stuck["rom_id"] is None
+    assert second.status_code == 200, second.text
+    fake.swap_out.assert_called_once()
+    assert fake.swap_in.call_count == 2
+    assert after["swapping"] is False
+    assert after["rom_id"] == game_b.id
+    assert fake.phases == ["saving", "launching", "failed", "launching", "ready"]
+
+
+def test_swap_game_reports_an_unexpected_launch_error_as_failed(
+    client, access_token, admin_user
+):
+    """A failure that is not an HTTPException still reaches the host's tabs."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.launch.hydrate_saves",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            _swap(client, access_token, "ps2", game_b.id)
+    fake.swap_in.assert_not_called()
+    assert fake.phases == ["saving", "launching", "failed"]
+
+
+def test_swap_game_lays_nothing_once_the_claim_ends_mid_swap(
+    client, access_token, admin_user
+):
+    """A teardown that takes the room during the swap-out leaves the container
+    to it: the next game's card and saves are never laid there."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+
+        def _released(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            _drain(station)
+            return {"game_id": "r1", "state_saved": False}
+
+        with (
+            _swap_broker() as fake,
+            patch("handler.streaming.launch.hydrate_saves", new=AsyncMock()) as hydrate,
+        ):
+            fake.swap_out.side_effect = _released
+            r = _swap(client, access_token, "ps2", game_b.id)
+    assert r.status_code == 404, r.text
+    hydrate.assert_not_awaited()
+    fake.swap_in.assert_not_called()
+    assert fake.phases == ["saving", "failed"]
+
+
+def test_swap_game_refuses_an_unresumable_pick_before_stopping_the_game(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        before = _session_raw(station)
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.launch.plan_resume",
+                new=AsyncMock(
+                    side_effect=HTTPException(
+                        status_code=400,
+                        detail="This container cannot resume the picked state",
+                    )
+                ),
+            ),
+        ):
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = _session_raw(station)
+    assert r.status_code == 400
+    fake.swap_out.assert_not_called()
+    assert after == before
+    assert fake.phases == []
+
+
+def test_swap_game_refuses_a_slot_past_the_platform_ceiling(
+    client, access_token, admin_user
+):
+    """Slot 9 passes the request's union bound but is past Dolphin's slots, so
+    the outgoing GameCube game must not be asked to save there."""
+    game_a = _rom_on("ngc")
+    game_b = _rom_on("ps2")
+    collection = _collection_of(admin_user, game_a, game_b)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ngc", collection.id)
+        with _swap_broker() as fake:
+            r = client.post(
+                "/api/streaming/sessions/ngc/swap-game",
+                json={"rom_id": game_b.id, "slot": 9},
+                headers=bearer(access_token),
+            )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Slot 9 is not available for platform 'ngc'"
+    fake.swap_out.assert_not_called()
+
+
+def test_swap_candidates_give_a_reason_for_each_greyed_out_game(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    other = _rom_on("snes")
+    collection = _collection_of(admin_user, game_a, game_b, other)
+    with _streaming(_swap_station(), _elsewhere()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        able = _candidates(client, access_token, "ps2", collection.id)
+        unable = _candidates(client, access_token, "ps2", collection.id, can_swap=False)
+
+    assert able.status_code == 200, able.text
+    reasons = {
+        c["rom_id"]: (c["swappable"], c["reason"]) for c in able.json()["candidates"]
+    }
+    assert reasons == {
+        game_a.id: (False, "current_game"),
+        game_b.id: (True, None),
+        other.id: (False, "not_on_this_station"),
+    }
+    stuck = {c["rom_id"]: c["reason"] for c in unable.json()["candidates"]}
+    assert stuck[game_b.id] == "emulator_cannot_swap"
+    assert able.json()["collection_name"] == "Game Night"
+
+
+def test_swap_candidates_grey_out_a_game_a_guest_cannot_see(
+    client, access_token, admin_user, viewer_user: User
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    shared = _rom_on("ps2")
+    collection = _collection_of(admin_user, game_a, game_b, shared)
+    hide(PermEntity.ROMS, game_b.id, user_id=viewer_user.id)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(
+            client,
+            access_token,
+            "ps2",
+            collection.id,
+            viewers=[
+                {"user_id": admin_user.id, "permission": "controller"},
+                {"user_id": viewer_user.id, "permission": "participant"},
+            ],
+        )
+
+    assert r.status_code == 200, r.text
+    reasons = {c["rom_id"]: c["reason"] for c in r.json()["candidates"]}
+    assert reasons[game_b.id] == "hidden_from_guests"
+    assert reasons[shared.id] is None
+
+
+@pytest.mark.parametrize("guest_id", [999999, None])
+def test_swap_candidates_grey_out_every_game_for_a_guest_romm_cannot_check(
+    client, access_token, admin_user, guest_id: int | None
+):
+    """A guest RomM has no user for may be hidden from anything."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(
+            client, access_token, "ps2", collection.id, viewers=[{"user_id": guest_id}]
+        )
+    reasons = {c["rom_id"]: c["reason"] for c in r.json()["candidates"]}
+    assert reasons[game_b.id] == "hidden_from_guests"
+
+
+def test_swap_game_refuses_a_game_a_guest_cannot_see(
+    client, access_token, admin_user, viewer_user: User
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    hide(PermEntity.ROMS, game_b.id, user_id=viewer_user.id)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        before = _session_raw(station)
+        guest = {"active": True, "viewers": [{"user_id": viewer_user.id}]}
+        with _swap_broker(status=guest) as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+        after = _session_raw(station)
+
+    assert r.status_code == 409
+    assert "cannot see" in r.json()["detail"]
+    assert after == before
+    fake.swap_out.assert_not_called()
+
+
+def test_swap_game_checks_a_guest_who_joined_during_the_swap_out(
+    client, access_token, admin_user, viewer_user: User
+):
+    """The guest list is read again right before swap-in, and the room is left
+    waiting between games rather than launching a game hidden from them."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    hide(PermEntity.ROMS, game_b.id, user_id=viewer_user.id)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        before = json.loads(_session_raw(station))
+        with _swap_broker(
+            {"game_id": before["broker_session_id"], "state_saved": False}
+        ) as fake:
+
+            def status(_container: Any) -> dict[str, Any]:
+                joined = fake.swap_out.called
+                return {
+                    "active": True,
+                    "viewers": [{"user_id": viewer_user.id}] if joined else [],
+                }
+
+            with patch("handler.streaming.webstation.session_status", new=status):
+                r = _swap(client, access_token, "ps2", game_b.id)
+        after = json.loads(_session_raw(station))
+
+    assert r.status_code == 409
+    fake.swap_out.assert_called_once()
+    fake.swap_in.assert_not_called()
+    assert after["swapping"] is True
+    assert fake.phases == ["saving", "launching", "failed"]
+
+
+def test_swap_game_carries_on_from_a_swap_out_that_finished_after_a_timeout(
+    client, access_token, admin_user
+):
+    """The broker finished the swap-out after the request gave up, so the
+    host's swap goes on instead of failing until they exit."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        room = json.loads(_session_raw(station))["broker_session_id"]
+        status = {
+            "active": True,
+            "phase": "swapping",
+            "last_exit": {"game_id": room, "state_saved": True},
+            "viewers": [],
+        }
+        timeout = HTTPException(
+            status_code=503, detail="Could not reach the webstation broker"
+        )
+        with _swap_broker(out_error=timeout, status=status) as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+
+    assert r.status_code == 200, r.text
+    fake.pull_state.assert_awaited_once()
+    pulled = fake.pull_state.await_args
+    assert pulled is not None
+    assert pulled.args[1] == game_a.id
+    fake.swap_in.assert_called_once()
+
+
+def test_swap_game_does_not_take_another_games_exit_for_its_swap_out(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        status = {
+            "active": True,
+            "phase": "swapping",
+            "last_exit": {"game_id": "an-older-room", "state_saved": True},
+            "viewers": [],
+        }
+        busy = HTTPException(status_code=409, detail="another operation is running")
+        with _swap_broker(out_error=busy, status=status) as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+
+    assert r.status_code == 409
+    fake.pull_state.assert_not_awaited()
+    fake.swap_in.assert_not_called()
+
+
+def test_swap_game_ends_the_session_when_the_broker_closed_the_room(
+    client, access_token, admin_user
+):
+    """A swap-in the broker answers by ending the room (a wrong core) leaves no
+    room to wait in, so the claim is released instead of left between games."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with _swap_broker() as fake:
+            fake.swap_in.side_effect = HTTPException(
+                status_code=502, detail="the emulator booted the wrong core"
+            )
+
+            def status(_container: Any) -> dict[str, Any]:
+                return {"active": not fake.swap_in.called, "viewers": []}
+
+            with patch("handler.streaming.webstation.session_status", new=status):
+                r = _swap(client, access_token, "ps2", game_b.id)
+        after = _session_raw(station)
+
+    assert r.status_code == 502
+    assert "start the game again" in r.json()["detail"]
+    assert after is None
+    assert fake.phases == ["saving", "launching", "failed"]
+
+
+def test_join_refuses_a_session_between_two_games(
+    client, access_token, viewer_access_token
+):
+    game_a = _rom_on("ps2")
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        asyncio.run(
+            session_store.mutate_session(
+                _key_of(station),
+                {"multiplayer": True, "swapping": True, "rom_id": None},
+            )
+        )
+        with patch("handler.streaming.webstation.join") as join_broker:
+            r = _join(client, viewer_access_token, "ps2")
+
+    assert r.status_code == 409
+    assert "changing games" in r.json()["detail"]
+    join_broker.assert_not_called()
+
+
+@contextmanager
+def _swap_running(station: dict[str, Any]) -> Iterator[None]:
+    """Hold the room's swap lock, as a swap in progress does."""
+    key = f"{game_swap._SWAP_LOCK_KEY_PREFIX}{_key_of(station)}"
+    asyncio.run(async_cache.set(key, "swap", ex=60))
+    try:
+        yield
+    finally:
+        asyncio.run(async_cache.delete(key))
+
+
+def test_join_refuses_while_a_swap_runs(client, access_token, viewer_access_token):
+    """During the swap-out the session still names the old game, so only the
+    lock keeps a join from landing after the next game's guest check."""
+    game_a = _rom_on("ps2")
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        asyncio.run(
+            session_store.mutate_session(_key_of(station), {"multiplayer": True})
+        )
+        with (
+            _swap_running(station),
+            patch("handler.streaming.webstation.join") as join_broker,
+        ):
+            r = _join(client, viewer_access_token, "ps2")
+
+    assert r.status_code == 409
+    assert "changing games" in r.json()["detail"]
+    join_broker.assert_not_called()
+
+
+@pytest.mark.parametrize("route", ["save-and-exit", "release"])
+def test_exit_refuses_while_a_swap_runs(client, access_token, route):
+    """An exit mid-swap would free the container the swap is still launching on."""
+    game_a = _rom_on("ps2")
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        before = _session_raw(station)
+        with (
+            _swap_running(station),
+            patch("handler.streaming.commands.save_and_exit") as save_and_exit,
+            _stub_stop() as stop,
+        ):
+            if route == "save-and-exit":
+                r = client.post(
+                    "/api/streaming/sessions/ps2/save-and-exit",
+                    json={"slot": 0, "wait": True},
+                    headers=bearer(access_token),
+                )
+            else:
+                r = client.delete(
+                    "/api/streaming/sessions/ps2", headers=bearer(access_token)
+                )
+        after = _session_raw(station)
+
+    assert r.status_code == 409, r.text
+    assert "changing games" in r.json()["detail"]
+    assert after == before
+    save_and_exit.assert_not_called()
+    stop.assert_not_called()
+
+
+def test_swap_game_remounts_the_disc_a_resumed_state_was_saved_on(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    picked = _state_for(game_b, admin_user, "Game B.state", "dolphin")
+    picked.disc_file_id = 77
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.states.resolve_resume_state",
+                return_value=(picked, 1, False),
+            ),
+            patch(
+                "handler.streaming.launch.plan_resume",
+                new=AsyncMock(return_value=launch.ResumePlan(1, False, False)),
+            ),
+            patch(
+                "handler.streaming.launch.state_resumed",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "handler.streaming.states.restore_session_disc", new=MagicMock()
+            ) as restore,
+            patch("handler.streaming.background.spawn_sync_task"),
+        ):
+            r = client.post(
+                "/api/streaming/sessions/ps2/swap-game",
+                json={"rom_id": game_b.id, "state_id": 1},
+                headers=bearer(access_token),
+            )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["resume"] is True
+    fake.swap_in.assert_called_once()
+    restore.assert_called_once()
+    assert restore.call_args.args[:3] == (game_b.id, ANY, _key_of(station))
+    assert restore.call_args.kwargs["file_id"] == 77
+
+
+def test_swap_game_lays_nothing_once_a_force_release_takes_the_room(
+    client, access_token, admin_user
+):
+    """A force-release does not wait for the swap lock, so the swap checks the
+    claim again before it launches the next game."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+
+        # Runs in a worker thread after the saves are laid, just before the launch.
+        def _released(*_args: Any, **_kwargs: Any) -> None:
+            _drain(station)
+
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.webstation.firmware_payload", side_effect=_released
+            ),
+        ):
+            r = _swap(client, access_token, "ps2", game_b.id)
+
+    assert r.status_code == 404, r.text
+    fake.swap_in.assert_not_called()
+    assert fake.phases == ["saving", "launching", "failed"]
+
+
+def test_a_swapped_in_game_without_an_id_collects_no_archive():
+    """Falling back to the room's ID would file its first game's archive."""
+    room: session_store.StreamingSession = {"broker_session_id": "room"}
+    assert session_store.session_game_id(room) == "room"
+    assert session_store.session_game_id({**room, "game_id": "room-g1"}) == "room-g1"
+    assert session_store.session_game_id({**room, "game_id": None}) is None
+
+
+def test_swap_candidates_refuse_a_non_host(
+    client, access_token, viewer_access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    collection = _collection_of(admin_user, game_a)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(client, viewer_access_token, "ps2", collection.id)
+    assert r.status_code == 403
+
+
+def test_swap_candidates_hide_another_users_private_collection(
+    client, access_token, editor_user
+):
+    """Answered like a missing collection, so its id cannot be probed."""
+    game_a = _rom_on("ps2")
+    private = _collection_of(editor_user, game_a)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(client, access_token, "ps2", private.id)
+    assert r.status_code == 404
+
+
+def test_swap_candidates_reflect_a_game_added_after_the_first_call(
+    client, access_token, admin_user
+):
+    """Only the collection ID is stored, so a game added during the session
+    appears on the next fetch."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        first = _candidates(client, access_token, "ps2", collection.id)
+        db_collection_handler.add_roms_to_collection(
+            collection.id, [game_b.id], visibility=UNRESTRICTED
+        )
+        second = _candidates(client, access_token, "ps2", collection.id)
+        stored = json.loads(_session_raw(station))
+
+    assert [c["rom_id"] for c in first.json()["candidates"]] == [game_a.id]
+    assert {c["rom_id"] for c in second.json()["candidates"]} == {game_a.id, game_b.id}
+    assert stored["swap_collection_id"] == collection.id
+    assert "candidates" not in stored
+
+
+def test_swap_game_refuses_a_game_removed_after_listing(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        listed = _candidates(client, access_token, "ps2", collection.id)
+        assert game_b.id in {c["rom_id"] for c in listed.json()["candidates"]}
+        db_collection_handler.remove_roms_from_collection(
+            collection.id, [game_b.id], visibility=UNRESTRICTED
+        )
+        with _swap_broker() as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "That game is no longer in the collection"
+    fake.swap_out.assert_not_called()
+
+
+def test_swap_game_needs_a_collection_picked_first(client, access_token):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        with _swap_broker() as fake:
+            r = _swap(client, access_token, "ps2", game_b.id)
+    assert r.status_code == 409
+    fake.swap_out.assert_not_called()
+
+
+def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
+    client, access_token, admin_user
+):
+    """Game A's archive was left on the container (a failed upload), so the
+    final exit's pull must take B's `-g1` archive only and file it under B."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        room = json.loads(_session_raw(station))["broker_session_id"]
+        _candidates(client, access_token, "ps2", collection.id)
+        # Each exit pull is spawned, so it runs inside its block while the
+        # patches still hold: A's finds nothing, and B's finds its archive.
+        spawned: list[object] = []
+        with (
+            _swap_broker(
+                {"game_id": room, "state_saved": True, "state_slot": 0},
+                in_game_id=f"{room}-g1",
+            ),
+            patch("handler.streaming.webstation.exports", return_value=[]),
+            patch(
+                "handler.streaming.background.spawn_sync_task",
+                side_effect=spawned.append,
+            ),
+        ):
+            assert _swap(client, access_token, "ps2", game_b.id).status_code == 200
+            asyncio.run(_run_spawned(spawned))
+            spawned.clear()
+        assert json.loads(_session_raw(station))["game_id"] == f"{room}-g1"
+        listing = [
+            {"name": f"{room}-1700000000.zip"},
+            {"name": f"{room}-g1-1700000100.zip"},
+        ]
+        stored: list[tuple[int, bytes]] = []
+
+        async def _store(_user: User, rom: Rom, _emulator: str, content: bytes) -> bool:
+            stored.append((rom.id, content))
+            return True
+
+        with (
+            patch(
+                "handler.streaming.webstation.exit_session",
+                return_value={"state_saved": False},
+            ),
+            patch("handler.streaming.webstation.exports", return_value=listing),
+            patch(
+                "handler.streaming.webstation.collect_export",
+                side_effect=lambda _c, name: name.encode(),
+            ),
+            patch("handler.streaming.saves._importable_raw_exit", return_value=None),
+            patch("handler.streaming.saves.store_save_asset", new=_store),
+            patch(
+                "handler.streaming.background.spawn_sync_task",
+                side_effect=spawned.append,
+            ),
+        ):
+            r = client.post(
+                "/api/streaming/sessions/ngc/save-and-exit",
+                json={},
+                headers=bearer(access_token),
+            )
+            asyncio.run(_run_spawned(spawned))
+    assert r.status_code == 200, r.text
+    assert stored == [(game_b.id, f"{room}-g1-1700000100.zip".encode())]

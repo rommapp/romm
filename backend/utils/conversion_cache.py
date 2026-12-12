@@ -21,8 +21,10 @@ from adapters.services.rom_converto import (
     RomConvertoTimeoutError,
     RomConvertoUnsafeSourceError,
     canonical_format,
+    conversion_source,
     download_targets,
     file_format,
+    is_archive,
     playlist_sources,
     resolve_operation,
     rom_converto_service,
@@ -191,19 +193,26 @@ def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
 
 def _lookup(
     rom_id: int, rom_file: RomFile, platform_slug: str, target: str
-) -> tuple[Operation, Path] | None:
-    """The operation bringing `rom_file` to `target` and its cache path, read in a thread by async callers."""
-    resolved = resolve_operation(platform_slug, target, rom_file.file_name)
+) -> tuple[Operation, Path, int] | None:
+    """The operation bringing `rom_file` to `target`, its cache path and the bytes it reads, read in a thread by async callers."""
+    source = conversion_source(rom_file)
+    if source is None:
+        return None
+    name, size = source
+    if is_archive(rom_file.file_name):
+        # A cue image brings its tracks along, so count every recorded member.
+        size = sum(member["size"] for member in rom_file.archive_members or [])
+    resolved = resolve_operation(platform_slug, target, name)
     if resolved is None:
         return None
     operation, input_ext = resolved
-    return operation, converted_file_path(rom_id, rom_file, operation, input_ext)
+    return operation, converted_file_path(rom_id, rom_file, operation, input_ext), size
 
 
-def _source_bytes(rom_file: RomFile) -> int:
-    """Bytes a conversion reads: every disc a playlist lists and their cues' tracks, else the file itself."""
+def _source_bytes(rom_file: RomFile, source_size: int) -> int:
+    """Bytes a conversion reads: every disc a playlist lists and their cues' tracks, else `source_size`."""
     if not rom_file.file_name.lower().endswith(M3U_EXT):
-        return rom_file.file_size_bytes or 0
+        return source_size
     return sum(st.st_size for _, st in _playlist_state(rom_file) if st)
 
 
@@ -298,7 +307,8 @@ def offered_download_formats(
         or files[0].file_name.lower().endswith(M3U_EXT)
     ):
         return []
-    return download_targets(platform_slug, files[0].file_name)
+    source = conversion_source(files[0])
+    return download_targets(platform_slug, source[0]) if source is not None else []
 
 
 async def resolve_format_download(
@@ -386,7 +396,7 @@ async def get_or_convert(
     found = await asyncio.to_thread(_lookup, rom_id, rom_file, platform_slug, target)
     if found is None:
         return None
-    operation, final_path = found
+    operation, final_path, source_size = found
 
     try:
         if cached := _serve_cached(final_path, touch=True):
@@ -414,7 +424,9 @@ async def get_or_convert(
                     reserve_factor = DECRYPT_RESERVE_FACTOR
                 else:
                     reserve_factor = 1
-                source_bytes = await asyncio.to_thread(_source_bytes, rom_file)
+                source_bytes = await asyncio.to_thread(
+                    _source_bytes, rom_file, source_size
+                )
                 size_bytes = source_bytes * reserve_factor
                 await asyncio.to_thread(cleanup_stale_conversions, size_bytes)
                 if not await asyncio.to_thread(has_room_for, size_bytes):

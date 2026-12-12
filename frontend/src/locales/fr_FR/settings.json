@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Cette version de RomM ne contient pas d'identifiants développeur ScreenScraper : ScreenScraper refuse donc toutes les requêtes, même avec un compte valide. Définissez SCREENSCRAPER_DEV_ID et SCREENSCRAPER_DEV_PASSWORD dans l'environnement avec les identifiants de votre propre compte développeur ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Identifiants développeur ScreenScraper manquants",
   "metadata-subtitle-achievements": "Succès",
+  "metadata-subtitle-arcade": "Jeux d'arcade",
   "metadata-subtitle-completion": "Temps de complétion",
   "metadata-subtitle-cover-art": "Jaquettes",
   "metadata-subtitle-demoscene": "Démoscène",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "Aperçu chiffré de votre bibliothèque : jeux, plateformes, favoris, et plus.",
   "widget-library-stats-extended": "Étendu (sauvegardes, états, captures d'écran, disque)",
   "widget-library-stats-mode": "Détail des statistiques de la bibliothèque",
+  "widget-playing-now": "En cours de jeu",
+  "widget-playing-now-desc": "Affiche un jeu auquel quelqu'un joue en ce moment, avec un lien vers Sessions actives. Masqué quand personne ne joue.",
   "widget-random-pick": "Choix aléatoire",
   "widget-random-pick-desc": "Suggère une ROM aléatoire de votre bibliothèque, avec un bouton pour relancer.",
+  "widget-recent-achievements": "Succès récents",
+  "widget-recent-achievements-desc": "Affiche vos derniers succès RetroAchievements débloqués dans les jeux de la bibliothèque, avec des flèches pour les parcourir.",
   "widget-reorder-drag": "Glissez pour réorganiser"
 }

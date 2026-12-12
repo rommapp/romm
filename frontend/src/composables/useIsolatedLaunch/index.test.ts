@@ -104,6 +104,17 @@ describe("useIsolatedLaunch", () => {
   });
 
   // A player has to open even where storage access is denied outright.
+  // A reloaded view can still boot the next one, as a save switch needs.
+  it("keeps an intent for the next load without reloading itself", () => {
+    launch().relaunch({ saveId: 3 });
+    reload.mockClear();
+
+    expect(launch().keep({ saveId: 5 })).toBe(true);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(launch().intent).toEqual({ saveId: 5 });
+  });
+
   it("opens with no intent when storage cannot be read", () => {
     blockStorage();
 

@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "This RomM build ships without ScreenScraper developer credentials, so ScreenScraper refuses every request even when your account is valid. Set SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD in the environment with credentials from your own ScreenScraper developer account.",
   "metadata-ss-dev-credentials-title": "ScreenScraper developer credentials missing",
   "metadata-subtitle-achievements": "Achievements",
+  "metadata-subtitle-arcade": "Arcade games",
   "metadata-subtitle-completion": "Completion times",
   "metadata-subtitle-cover-art": "Cover art",
   "metadata-subtitle-demoscene": "Demoscene",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "Counts overview of your library: games, platforms, favourites, and more.",
   "widget-library-stats-extended": "Extended (saves, states, screenshots, disk)",
   "widget-library-stats-mode": "Library stats detail",
+  "widget-playing-now": "Playing now",
+  "widget-playing-now-desc": "Show a game someone is playing right now, with a link to Active Sessions. The widget is hidden while nobody is playing.",
   "widget-random-pick": "Random pick",
   "widget-random-pick-desc": "Suggest a random ROM from your library, with a reroll button to shuffle again.",
+  "widget-recent-achievements": "Recent achievements",
+  "widget-recent-achievements-desc": "Show your newest RetroAchievements unlocks in library games, with arrows to page through them.",
   "widget-reorder-drag": "Drag to reorder"
 }

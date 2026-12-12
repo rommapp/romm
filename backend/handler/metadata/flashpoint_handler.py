@@ -7,7 +7,7 @@ import yarl
 from adapters.services.provider_http import unavailable
 from config import FLASHPOINT_API_ENABLED
 from logger.logger import log
-from utils import get_version, is_valid_uuid
+from utils import is_valid_uuid
 from utils.context import ctx_httpx_client
 from utils.datetime import parse_utc_timestamp
 from utils.html_text import html_to_text
@@ -132,10 +132,8 @@ class FlashpointHandler(MetadataHandler):
             60,
         )
 
-        headers = {"user-agent": f"RomM/{get_version()}"}
-
         try:
-            res = await httpx_client.get(url, headers=headers, timeout=60)
+            res = await httpx_client.get(url, timeout=60)
             res.raise_for_status()
             return res.json()
         except HTTPX_REQUEST_ERRORS as exc:

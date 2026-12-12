@@ -1,5 +1,6 @@
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx2
 import pytest
 
 from utils.hltb_search import HLTB_BASE_URL, build_search_payload
@@ -7,6 +8,7 @@ from utils.update_hltb_api_url import (
     BUILD_MANIFEST_REGEX,
     VALIDATION_SEARCH_TERM,
     candidate_search_routes,
+    fetch_build_manifest,
     serves_game_search,
 )
 
@@ -49,9 +51,22 @@ def test_turbopack_chunks_are_not_mistaken_for_the_manifest():
     assert BUILD_MANIFEST_REGEX.search(html) is None
 
 
-def _client(session: object, search_body: object) -> MagicMock:
+async def test_a_challenged_homepage_yields_no_manifest():
+    client = AsyncMock()
+    client.get.return_value = httpx2.Response(
+        200,
+        headers={"content-type": "text/html"},
+        text="<html><title>Client Challenge</title></html>",
+        request=httpx2.Request("GET", f"{HLTB_BASE_URL}/"),
+    )
+
+    assert await fetch_build_manifest(client, HLTB_BASE_URL) is None
+    client.get.assert_awaited_once()
+
+
+def _client(session: object, search_body: object) -> AsyncMock:
     """A stand-in HLTB whose /init and search responses the test controls."""
-    client = MagicMock()
+    client = AsyncMock()
     client.get.return_value = _json_response(session)
     client.post.return_value = _json_response(search_body)
     return client
@@ -67,11 +82,13 @@ SESSION = {"token": "t", "hpKey": "ign_k", "hpVal": "v"}
 GAME = {"game_id": 6909, "game_name": "Paper Mario"}
 
 
-def test_a_route_serving_real_games_is_accepted():
+async def test_a_route_serving_real_games_is_accepted():
     client = _client(SESSION, {"data": [GAME]})
 
     assert (
-        serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
+        await serves_game_search(
+            client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site"
+        )
         is True
     )
 
@@ -86,11 +103,14 @@ def test_a_route_serving_real_games_is_accepted():
         pytest.param([GAME], id="not-a-json-object"),
     ],
 )
-def test_a_route_that_mints_but_does_not_serve_games_is_rejected(search_body: object):
+async def test_a_route_that_mints_but_does_not_serve_games_is_rejected(
+    search_body: object,
+):
     client = _client(SESSION, search_body)
 
     assert (
-        serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/other") is False
+        await serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/other")
+        is False
     )
 
 
@@ -101,20 +121,22 @@ def test_a_route_that_mints_but_does_not_serve_games_is_rejected(search_body: ob
         pytest.param([SESSION], id="not-a-json-object"),
     ],
 )
-def test_an_incomplete_session_is_rejected_before_searching(session: object):
+async def test_an_incomplete_session_is_rejected_before_searching(session: object):
     client = _client(session, {"data": [GAME]})
 
     assert (
-        serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
+        await serves_game_search(
+            client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site"
+        )
         is False
     )
-    client.post.assert_not_called()
+    client.post.assert_not_awaited()
 
 
-def test_the_search_carries_the_session_and_honeypot_key():
+async def test_the_search_carries_the_session_and_honeypot_key():
     client = _client(SESSION, {"data": [GAME]})
 
-    serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
+    await serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
 
     kwargs = client.post.call_args.kwargs
     assert kwargs["headers"]["x-auth-token"] == "t"
@@ -123,11 +145,13 @@ def test_the_search_carries_the_session_and_honeypot_key():
     assert kwargs["json"]["searchTerms"] == [VALIDATION_SEARCH_TERM]
 
 
-def test_a_token_only_session_searches_without_a_honeypot_key():
+async def test_a_token_only_session_searches_without_a_honeypot_key():
     client = _client({"token": "t"}, {"data": [GAME]})
 
     assert (
-        serves_game_search(client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site")
+        await serves_game_search(
+            client, HLTB_BASE_URL, f"{HLTB_BASE_URL}/api/search/site"
+        )
         is True
     )
     post_call = client.post.call_args

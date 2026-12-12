@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from handler.database.rom_filters import (
+from handler.database.roms.rom_filters import (
     _SCOPE_FIELDS,
     _UNFILTERED_FIELDS,
     ROM_FILTER_SPECS,

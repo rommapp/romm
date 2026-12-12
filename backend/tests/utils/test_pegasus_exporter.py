@@ -43,6 +43,7 @@ def _mock_rom(**overrides) -> Rom:
         "ss_metadata": None,
         "gamelist_metadata": None,
         "launchbox_metadata": None,
+        "gog_metadata": None,
         "path_cover_l": None,
         "path_screenshots": None,
         "path_video": None,
@@ -412,6 +413,16 @@ class TestCollectAssets:
         rom = _mock_rom(ss_metadata={ss_key: ss_value}, gamelist_metadata=None)
         assets = PegasusExporter(local_export=True)._collect_assets(rom)
         assert assets[expected_pegasus_key] == f
+
+    def test_gog_logo_when_screenscraper_has_none(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
+        f = tmp_path / "roms/1/1/logo/logo.png"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+
+        rom = _mock_rom(gog_metadata={"logo_path": "roms/1/1/logo/logo.png"})
+        assets = PegasusExporter(local_export=True)._collect_assets(rom)
+        assert assets["logo"] == f
 
     @pytest.mark.parametrize(
         "gl_key, gl_value, expected_pegasus_key",

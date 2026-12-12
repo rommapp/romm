@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Questa build di RomM non include le credenziali sviluppatore di ScreenScraper, quindi ScreenScraper rifiuta ogni richiesta anche con un account valido. Imposta SCREENSCRAPER_DEV_ID e SCREENSCRAPER_DEV_PASSWORD nell'ambiente con le credenziali del tuo account sviluppatore ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Credenziali sviluppatore ScreenScraper mancanti",
   "metadata-subtitle-achievements": "Obiettivi",
+  "metadata-subtitle-arcade": "Giochi arcade",
   "metadata-subtitle-completion": "Tempi di completamento",
   "metadata-subtitle-cover-art": "Copertine",
   "metadata-subtitle-demoscene": "Demoscene",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "Panoramica numerica della tua libreria: giochi, piattaforme, preferiti e altro.",
   "widget-library-stats-extended": "Esteso (salvataggi, stati, screenshot, disco)",
   "widget-library-stats-mode": "Dettaglio statistiche della libreria",
+  "widget-playing-now": "In gioco ora",
+  "widget-playing-now-desc": "Mostra un gioco a cui qualcuno sta giocando ora, con un link a Sessioni attive. Nascosto quando nessuno sta giocando.",
   "widget-random-pick": "Scelta casuale",
   "widget-random-pick-desc": "Suggerisce una ROM casuale dalla tua libreria, con un pulsante per rilanciare.",
+  "widget-recent-achievements": "Obiettivi recenti",
+  "widget-recent-achievements-desc": "Mostra gli obiettivi RetroAchievements sbloccati più di recente nei giochi della libreria, con le frecce per scorrerli.",
   "widget-reorder-drag": "Trascina per riordinare"
 }

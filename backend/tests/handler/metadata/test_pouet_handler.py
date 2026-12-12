@@ -16,7 +16,6 @@ from handler.metadata.pouet_handler import (
     pouet_id_from_location,
     production_to_rom,
 )
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -208,9 +207,7 @@ def _prod(**fields: object) -> httpx2.Response:
 
 
 class TestRequest:
-    async def test_asks_for_json_with_a_romm_user_agent(
-        self, pouet: tuple[PouetHandler, PouetStub]
-    ):
+    async def test_asks_for_json(self, pouet: tuple[PouetHandler, PouetStub]):
         handler, stub = pouet
         stub.replies = [httpx2.Response(200, json={"success": True})]
 
@@ -218,7 +215,6 @@ class TestRequest:
 
         [request] = stub.requests
         assert request.headers["Accept"] == "application/json"
-        assert request.headers["User-Agent"] == f"RomM/{get_version()}"
 
     @pytest.mark.parametrize(
         "reply",

@@ -13,6 +13,7 @@ from utils.rate_limiter import ConcurrencyLimiter
 def disable_metadata_rate_limiters(monkeypatch):
     """Neutralize the pre-emptive rate limiters during tests."""
     for module in (
+        "adapters.services.gog",
         "adapters.services.igdb",
         "adapters.services.mobygames",
         "adapters.services.retroachievements",

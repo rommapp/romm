@@ -67,6 +67,9 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
 # `statuses` is absent above on purpose: it matches against RomUser, after the
 # grouping window, carrying the default "hide hidden roms" behaviour.
 
+# The `statuses` value matching a rom the user has given no play status.
+NO_STATUS = "no_status"
+
 
 # Values each filter dropdown can offer; every key is always a list.
 class RomFiltersDict(TypedDict):
@@ -285,7 +288,7 @@ class RomFilterParams(BaseModel):
     statuses: Annotated[
         list[str] | None,
         Field(
-            description="Game status, set by the current user. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description=f"Game status, set by the current user. Use `{NO_STATUS}` to match games with no status set. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     regions: Annotated[
@@ -309,7 +312,7 @@ class RomFilterParams(BaseModel):
     metadata_providers: Annotated[
         list[str] | None,
         Field(
-            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gog, arcadedb, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     tags: Annotated[

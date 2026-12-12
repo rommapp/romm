@@ -30,7 +30,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from config import FRONTEND_RESOURCES_PATH
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.collection import (
     MAX_COLLECTION_COVERS,
     Collection,

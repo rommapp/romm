@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "此 RomM 建置未包含 ScreenScraper 開發者憑證，因此即使帳號有效，ScreenScraper 仍會拒絕所有請求。請使用你自己的 ScreenScraper 開發者帳號，在環境變數中設定 SCREENSCRAPER_DEV_ID 與 SCREENSCRAPER_DEV_PASSWORD。",
   "metadata-ss-dev-credentials-title": "缺少 ScreenScraper 開發者憑證",
   "metadata-subtitle-achievements": "成就",
+  "metadata-subtitle-arcade": "街機遊戲",
   "metadata-subtitle-completion": "完成時間",
   "metadata-subtitle-cover-art": "封面圖片",
   "metadata-subtitle-demoscene": "演示場景",
@@ -564,7 +565,11 @@
   "widget-library-stats-desc": "你的庫的數量概覽：遊戲、平台、收藏等。",
   "widget-library-stats-extended": "擴充（存檔、即時存檔、螢幕截圖、磁碟）",
   "widget-library-stats-mode": "庫統計詳情",
+  "widget-playing-now": "正在遊玩",
+  "widget-playing-now-desc": "顯示某人正在遊玩的遊戲，並連結到活躍工作階段。無人遊玩時隱藏。",
   "widget-random-pick": "隨機推薦",
   "widget-random-pick-desc": "從你的庫中隨機推薦一個 ROM，並提供重新抽取按鈕。",
+  "widget-recent-achievements": "最近獲得的成就",
+  "widget-recent-achievements-desc": "顯示你在收藏庫遊戲中最近解鎖的 RetroAchievements 成就，可用箭頭翻閱。",
   "widget-reorder-drag": "拖曳以重新排序"
 }

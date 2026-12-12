@@ -20,6 +20,7 @@ export type CoverProvider = SearchCoverSchema["provider"];
 const ALL_PROVIDERS_ACTIVE: Record<CoverProvider, boolean> = {
   sgdb: true,
   steam: true,
+  gog: true,
 };
 
 const CONTENT_DEFAULTS = { nsfw: false, humor: true, epilepsy: true };
