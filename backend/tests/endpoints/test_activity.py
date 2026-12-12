@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import httpx2
 import pytest
@@ -10,7 +10,7 @@ from tests.auth_helpers import hide, user_headers
 from tests.factories import make_device_token
 
 from handler.database import db_device_handler
-from handler.socket_handler import socket_handler
+from handler.socket_handler import DEVICES_NAMESPACE, socket_handler
 from models.device import Device
 from models.permission import PermEntity
 from models.platform import Platform
@@ -56,9 +56,15 @@ class TestHeartbeat:
         assert body["rom_id"] == rom.id
         assert body["device_id"] == "deck"
         assert body["device_type"] == "grout"
-        emit.assert_awaited_once_with(
-            "activity:update", body, to=[f"user:{admin_user.id}"]
-        )
+        assert emit.await_args_list == [
+            call("activity:update", body, to=[f"user:{admin_user.id}"], namespace=None),
+            call(
+                "activity:update",
+                body,
+                to=[f"activity:user:{admin_user.id}"],
+                namespace=DEVICES_NAMESPACE,
+            ),
+        ]
         listed = client.get("/api/activity", headers=user_headers(admin_user)).json()
         assert listed == [body]
 
@@ -192,11 +198,18 @@ class TestClear:
         )
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
-        emit.assert_awaited_once_with(
-            "activity:clear",
-            {"user_id": admin_user.id, "device_id": "deck", "rom_id": rom.id},
-            to=[f"user:{admin_user.id}"],
-        )
+        payload = {"user_id": admin_user.id, "device_id": "deck", "rom_id": rom.id}
+        assert emit.await_args_list == [
+            call(
+                "activity:clear", payload, to=[f"user:{admin_user.id}"], namespace=None
+            ),
+            call(
+                "activity:clear",
+                payload,
+                to=[f"activity:user:{admin_user.id}"],
+                namespace=DEVICES_NAMESPACE,
+            ),
+        ]
         assert (
             client.get("/api/activity", headers=user_headers(admin_user)).json() == []
         )
