@@ -61,7 +61,7 @@ _BINARY: Final = "rom-converto"
 CUE_EXT: Final = ".cue"
 M3U_EXT: Final = ".m3u"
 BOM: Final = "\ufeff"
-# No file name holds it, and `Path.stat()` raises ValueError, not OSError, on one.
+# No file name can contain it, and `Path.stat()` raises ValueError, not OSError, on one.
 NUL: Final = chr(0)
 # What the CLI trims and splits words on (Rust's Unicode White_Space); Python's
 # str.strip and str.split also take \x1c-\x1f.
@@ -72,8 +72,8 @@ RUST_WHITESPACE: Final = (
 )
 # A run of anything else is one word of a cue line.
 _CUE_WORD: Final = re.compile(f"[^{re.escape(RUST_WHITESPACE)}]+")
-# Cue sheets and playlists run to a few KiB. The cap keeps each read small and far
-# below the 16 MiB at which the CLI cuts a line, past which the two would read it apart.
+# Cue sheets and playlists run to a few KiB. The cap keeps reads small and far below
+# the CLI's 16 MiB line cut, past which RomM and the CLI would parse a line differently.
 SHEET_MAX_BYTES: Final = 1024**2
 # The most discs one EBOOT holds (rom-converto's MAX_DISCS), so the most a playlist
 # converting to one may list.
@@ -357,7 +357,7 @@ def download_targets(platform_slug: str, file_name: str) -> list[str]:
 
 
 def _read_sheet(path: Path) -> str:
-    """`path` decoded, refusing one larger than `SHEET_MAX_BYTES`.
+    """The text of `path`, refusing a file larger than `SHEET_MAX_BYTES`.
 
     Raises:
         RomConvertoUnsafeSourceError: `path` is larger than `SHEET_MAX_BYTES`.
@@ -366,7 +366,7 @@ def _read_sheet(path: Path) -> str:
         data = sheet.read(SHEET_MAX_BYTES + 1)
     if len(data) > SHEET_MAX_BYTES:
         raise RomConvertoUnsafeSourceError(
-            f"{path.name} is larger than a cue sheet or playlist runs"
+            f"{path.name} is larger than RomM allows for a cue sheet or playlist"
         )
     return data.decode("utf-8", errors="replace")
 
@@ -385,7 +385,7 @@ def _cue_file_name(line: str, *, any_case: bool = False) -> str | None:
 
 
 def cue_track_names(text: str, cue_name: str) -> list[str]:
-    """The safe FILE names owning at least one TRACK, in cue order.
+    """The safe FILE names that own at least one TRACK, in cue order.
 
     Raises:
         RomConvertoUnsafeSourceError: A FILE line, in any keyword case, is not a plain file name in the cue's folder or holds a NUL byte.
@@ -504,7 +504,7 @@ def m3u_discs(m3u: Path) -> list[Path]:
 
 
 def playlist_sources(m3u: Path) -> list[Path]:
-    """Every file converting playlist `m3u` reads: each disc it lists, each listed cue followed by its tracks.
+    """Every file that converting playlist `m3u` reads: each disc it lists, and each listed cue followed by its tracks.
 
     Raises:
         RomConvertoUnsafeSourceError: As `m3u_discs`, a disc is not a .cue or .chd, or a
@@ -527,7 +527,7 @@ def playlist_sources(m3u: Path) -> list[Path]:
 
 
 def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
-    """The arguments running `operation` on `src`, refusing a cue or playlist reaching outside its folder."""
+    """The CLI arguments that run `operation` on `src`, refusing a cue or playlist that reaches outside its folder."""
     if is_playlist(src.name):
         playlist_sources(src)
     else:

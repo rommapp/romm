@@ -1256,7 +1256,7 @@ class TestResolveFormatDownload:
     async def test_a_playlist_that_is_the_whole_rom_is_never_converted_or_served(
         self, game: Path, cache_root, convert_outputs
     ):
-        # Beside other ROMs in the platform folder, it can list discs whose ROMs the caller can't see.
+        # Beside other ROMs in the platform folder, the playlist can list discs whose ROMs the caller can't see.
         flat = _playlist_file()
         (game / "Hidden.chd").write_bytes(b"x")
         (game / "Game.m3u").write_text("Hidden.chd\n")

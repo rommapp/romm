@@ -73,7 +73,7 @@ _started_conversions: set[asyncio.Task[Path | None]] = set()
 
 
 def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None]]:
-    """Each file a playlist's conversion reads with its stat (None when missing), or nothing for any other file."""
+    """Each file a playlist's conversion reads, with its stat (None when missing); empty for any other file."""
     if not is_playlist(rom_file.file_name):
         return []
     try:
@@ -204,7 +204,7 @@ def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
 def _lookup(
     rom_id: int, rom_file: RomFile, platform_slug: str, target: str
 ) -> tuple[Operation, Path, int] | None:
-    """The operation bringing `rom_file` to `target`, its cache path and the bytes it reads; it stats files, so async callers run it in a thread."""
+    """The operation that brings `rom_file` to `target`, its cache path and the bytes it reads; it stats files, so async callers run it in a thread."""
     source = conversion_source(rom_file)
     if source is None:
         return None
