@@ -162,7 +162,7 @@ def assign(gh: GitHub, pull: dict[str, Any]) -> None:
     granted: dict[str, Footprint] = {}
     refused: dict[str, Footprint] = {}
     skipped: list[Footprint] = []
-    # A refused owner's files fall to the next owner of each path, as an author's do.
+    # A refused owner's files go to the next owner of each path, as the author's files do.
     while found := footprints(files, resolutions, author, refused.keys()):
         chosen, skipped = choose(found)
         fresh = [f.login for f in chosen if f.login.lower() not in granted]
@@ -186,7 +186,7 @@ def assign(gh: GitHub, pull: dict[str, Any]) -> None:
 
 
 def author_allowed(gh: GitHub, event: dict[str, Any]) -> bool:
-    """Tell whether vouch-check-pr keeps the PR open, so a closed one pings nobody."""
+    """Return whether vouch-check-pr keeps the PR open, so a PR it closes requests no reviews."""
     pull = event["pull_request"]
     author = pull["user"]["login"]
     vouch_list, _ = gh.load_list(event["repository"]["default_branch"])
@@ -213,7 +213,9 @@ def main(argv: list[str]) -> int:
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
     # A PR that got as far as ready_for_review already passed the vouch check.
     if event["action"] == "opened" and not author_allowed(gh, event):
-        print("The author is not vouched, so the vouch check closes this PR")
+        print(
+            "No reviews requested: the author is not vouched, so vouch-check-pr closes this PR"
+        )
         return 0
     assign(gh, event["pull_request"])
     return 0
