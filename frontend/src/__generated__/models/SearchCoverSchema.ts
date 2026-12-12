@@ -4,7 +4,7 @@
 /* eslint-disable */
 import type { CoverResource } from './CoverResource';
 export type SearchCoverSchema = {
-    provider: 'sgdb' | 'steam';
+    provider: 'sgdb' | 'steam' | 'gog';
     name: string;
     resources: Array<CoverResource>;
 };

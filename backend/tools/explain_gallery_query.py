@@ -37,7 +37,7 @@ from handler.database import db_rom_handler, db_user_handler  # noqa: E402
 # Imported after handler.database, which it would otherwise import half-built.
 from handler.auth.permissions import resolve_permissions  # noqa: E402  # isort: skip
 from handler.database.base_handler import sync_session  # noqa: E402
-from handler.database.rom_filters import RomFilterParams  # noqa: E402
+from handler.database.roms.rom_filters import RomFilterParams  # noqa: E402
 from models.rom import Rom  # noqa: E402
 
 TOP_NODES = 5

@@ -102,6 +102,15 @@ def _audience(socket_manager: socketio.AsyncRedisManager) -> ScanAudience:
 
 
 @pytest.fixture
+def scan_job(mocker):
+    """A current scan job whose meta updates land on `job.meta`."""
+    job = make_job(SCAN_PLATFORMS_FUNC)
+    mocker.patch.object(scan_module, "get_current_job", return_value=job)
+    mocker.patch.object(scan_module, "update_job_meta", side_effect=job.meta.update)
+    return job
+
+
+@pytest.fixture
 def hold_everything_back(mocker):
     """An interval no test can outrun, so coalescing is what decides."""
     mocker.patch.object(scan_module, "SCAN_STATS_PUBLISH_INTERVAL", 3600)
@@ -1369,6 +1378,52 @@ def make_fs_rom(fs_name: str, fs_path: str = "test/roms") -> FSRom:
     }
 
 
+def patch_identify_platform(mocker, fs_roms: list[FSRom]) -> tuple[Mock, Mock]:
+    """Stub what `_identify_platform` reaches for a `test` platform holding `fs_roms`.
+
+    Returns:
+        The patched ROM and firmware db handlers, for a test to adjust.
+    """
+    mocker.patch.object(scan_module, "redis_client", Mock(get=Mock(return_value=None)))
+    platform = Platform(name="Test", slug="test", fs_slug="test")
+    platform.id = 1
+    platform.missing_from_fs = False
+    db_platform = mocker.patch.object(scan_module, "db_platform_handler")
+    db_platform.get_platform_by_fs_slug.return_value = platform
+    db_platform.add_platform.return_value = platform
+    mocker.patch.object(scan_module, "scan_platform", AsyncMock(return_value=platform))
+    # The scanning_platform emit serializes the platform.
+    mocker.patch.object(
+        PlatformSchema,
+        "model_validate",
+        return_value=Mock(model_dump=Mock(return_value={"id": platform.id})),
+    )
+    mocker.patch.object(fs_firmware_handler, "get_firmware", AsyncMock(return_value=[]))
+    mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
+    db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+    db_rom.get_roms_by_fs_name.return_value = {}
+    db_rom.mark_missing_roms.return_value = []
+    db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
+    db_firmware.mark_missing_firmware.return_value = []
+    return db_rom, db_firmware
+
+
+async def run_identify_platform(
+    socket_manager: AsyncMock | None = None, scan_type: ScanType = ScanType.QUICK
+) -> None:
+    await scan_module._identify_platform(
+        platform_slug="test",
+        scan_type=scan_type,
+        fs_platforms=["test"],
+        roms_ids=[],
+        metadata_sources=[],
+        launchbox_remote_enabled=False,
+        audience=_audience(socket_manager or AsyncMock()),
+        scan_stats=AsyncMock(),
+        scanned_rom_ids=set(),
+    )
+
+
 async def test_a_rescan_keeps_the_stored_placeholder_of_an_unchanged_file(mocker):
     """`keep_base_fields` reads the stored placeholder, so rebuilding the files
     must not re-derive it from a file name that has not changed."""
@@ -1741,120 +1796,36 @@ class TestIdentifyPlatformMarksMissingBeforeScan:
 
     async def test_mark_missing_runs_before_identify(self, mocker):
         calls: list[str] = []
-
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
-        )
-
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        db_platform.add_platform.return_value = platform
-
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        # The scanning_platform emit serializes the platform; stub it out.
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={})),
-        )
-        mocker.patch.object(
-            fs_firmware_handler,
-            "get_firmware",
-            AsyncMock(return_value=[]),
-        )
-        fs_rom: FSRom = {
-            "fs_name": "New Name.zip",
-            "fs_path": "test/roms",
-            "flat": True,
-            "files": [],
-            "crc_hash": "",
-            "md5_hash": "",
-            "sha1_hash": "",
-            "ra_hash": "",
-        }
-        mocker.patch.object(
-            fs_rom_handler, "get_roms", AsyncMock(return_value=[fs_rom])
-        )
+        db_rom, _ = patch_identify_platform(mocker, [make_fs_rom("New Name.zip")])
 
         def record_mark_missing(*args, **kwargs):
             calls.append("mark_missing")
             return []
 
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
-        db_rom.get_roms_by_fs_name.return_value = {}
         db_rom.mark_missing_roms.side_effect = record_mark_missing
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
 
         async def fake_identify(**kwargs):
             calls.append("identify")
 
         mocker.patch.object(scan_module, "_identify_rom", side_effect=fake_identify)
 
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=ScanType.QUICK,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            audience=_audience(AsyncMock()),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
+        await run_identify_platform()
 
         assert "mark_missing" in calls and "identify" in calls
         assert calls.index("mark_missing") < calls.index("identify")
 
     async def test_names_shared_by_discovered_files_are_passed_on(self, mocker):
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        patch_identify_platform(
+            mocker,
+            [
+                make_fs_rom("Game.zip", "test/roms/a"),
+                make_fs_rom("Game.zip", "test/roms/b"),
+                make_fs_rom("Other.zip", "test/roms"),
+            ],
         )
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={})),
-        )
-        mocker.patch.object(
-            fs_firmware_handler, "get_firmware", AsyncMock(return_value=[])
-        )
-        fs_roms = [
-            make_fs_rom("Game.zip", "test/roms/a"),
-            make_fs_rom("Game.zip", "test/roms/b"),
-            make_fs_rom("Other.zip", "test/roms"),
-        ]
-        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
-        db_rom.get_roms_by_fs_name.return_value = {}
-        db_rom.mark_missing_roms.return_value = []
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
         identify = mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
 
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=ScanType.QUICK,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            audience=_audience(AsyncMock()),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
+        await run_identify_platform()
 
         assert identify.await_count == 3
         for call in identify.await_args_list:
@@ -1865,40 +1836,14 @@ class TestIdentifyPlatformSupersededFolders:
     """A missing entry whose path is an ancestor of a discovered ROM is flagged as superseded."""
 
     async def test_flags_only_entries_holding_discovered_roms(self, mocker):
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
+        db_rom, _ = patch_identify_platform(
+            mocker,
+            [
+                make_fs_rom("Game.zip", "test/roms/Collection"),
+                make_fs_rom("Game.zip", "test/roms/Bundle/"),
+                make_fs_rom("Game.zip", "test/roms/Saga Deluxe"),
+            ],
         )
-
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        db_platform.add_platform.return_value = platform
-
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={})),
-        )
-        mocker.patch.object(
-            fs_firmware_handler,
-            "get_firmware",
-            AsyncMock(return_value=[]),
-        )
-
-        fs_roms = [
-            make_fs_rom("Game.zip", "test/roms/Collection"),
-            make_fs_rom("Game.zip", "test/roms/Bundle/"),
-            make_fs_rom("Game.zip", "test/roms/Saga Deluxe"),
-        ]
-        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
-
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
-        db_rom.get_roms_by_fs_name.return_value = {}
         db_rom.mark_missing_roms.return_value = [
             Rom(fs_path="test/roms", fs_name="Collection"),
             Rom(fs_path="test", fs_name="roms"),
@@ -1906,23 +1851,10 @@ class TestIdentifyPlatformSupersededFolders:
             Rom(fs_path="test/roms", fs_name="Saga"),
             Rom(fs_path="test/roms", fs_name="Other"),
         ]
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
-
         mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
         mock_log = mocker.patch.object(scan_module, "log")
 
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=ScanType.QUICK,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            audience=_audience(AsyncMock()),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
+        await run_identify_platform()
 
         stale = (
             " (now scanned as a folder of roms, delete this stale entry to clean up)"
@@ -1965,56 +1897,11 @@ class TestIdentifyPlatformEmitsRestoredRoms:
 
     @pytest.fixture
     def patched(self, mocker):
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
-        )
-
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        db_platform.add_platform.return_value = platform
-
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={})),
-        )
-        mocker.patch.object(
-            fs_firmware_handler,
-            "get_firmware",
-            AsyncMock(return_value=[]),
-        )
-
-        fs_rom: FSRom = {
-            "fs_name": "Game.zip",
-            "fs_path": "test/roms",
-            "flat": True,
-            "files": [],
-            "crc_hash": "",
-            "md5_hash": "",
-            "sha1_hash": "",
-            "ra_hash": "",
-        }
-        mocker.patch.object(
-            fs_rom_handler, "get_roms", AsyncMock(return_value=[fs_rom])
-        )
-
-        rom = Rom(fs_name="Game.zip", platform_id=platform.id)
+        db_rom, _ = patch_identify_platform(mocker, [make_fs_rom("Game.zip")])
+        rom = Rom(fs_name="Game.zip", platform_id=1)
         rom.id = 42
-
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
         db_rom.get_roms_by_fs_name.return_value = {"test/roms/Game.zip": rom}
-        db_rom.mark_missing_roms.return_value = []
         db_rom.get_roms_simple_by_ids.return_value = [rom]
-
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
-
         mocker.patch.object(
             SimpleRomSchema,
             "from_orm_with_factory",
@@ -2023,21 +1910,10 @@ class TestIdentifyPlatformEmitsRestoredRoms:
             ),
         )
         mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
-
         return db_rom
 
     async def _run(self, socket_manager, scan_type=ScanType.UPDATE):
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=scan_type,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            audience=_audience(socket_manager),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
+        await run_identify_platform(socket_manager, scan_type)
 
     async def test_emits_for_rom_that_is_no_longer_missing(self, patched):
         patched.get_missing_rom_ids.return_value = {42}
@@ -2114,25 +1990,8 @@ class TestIdentifyPlatformFirmwareReporting:
 
     @pytest.fixture
     def patched(self, mocker):
-        mocker.patch.object(
-            scan_module, "redis_client", Mock(get=Mock(return_value=None))
-        )
-
-        platform = Platform(name="Test", slug="test", fs_slug="test")
-        platform.id = 1
-        platform.missing_from_fs = False
-        db_platform = mocker.patch.object(scan_module, "db_platform_handler")
-        db_platform.get_platform_by_fs_slug.return_value = platform
-        db_platform.add_platform.return_value = platform
-
-        mocker.patch.object(
-            scan_module, "scan_platform", AsyncMock(return_value=platform)
-        )
-        mocker.patch.object(
-            PlatformSchema,
-            "model_validate",
-            return_value=Mock(model_dump=Mock(return_value={"id": platform.id})),
-        )
+        db_rom, db_firmware = patch_identify_platform(mocker, [])
+        db_rom.get_missing_rom_ids.return_value = set()
         mocker.patch.object(
             fs_firmware_handler,
             "get_firmware",
@@ -2144,15 +2003,6 @@ class TestIdentifyPlatformFirmwareReporting:
             AsyncMock(return_value=Firmware(file_name="known.bin", platform_id=1)),
         )
         mocker.patch.object(Firmware, "verify_file_hashes", return_value=True)
-        mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=[]))
-
-        db_rom = mocker.patch.object(scan_module, "db_rom_handler")
-        db_rom.get_roms_by_fs_name.return_value = {}
-        db_rom.mark_missing_roms.return_value = []
-        db_rom.get_missing_rom_ids.return_value = set()
-
-        db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
-        db_firmware.mark_missing_firmware.return_value = []
         # Only "brand-new.bin" is missing from the database.
         db_firmware.get_firmware_by_filename.side_effect = (
             lambda platform_id, file_name: (
@@ -2164,17 +2014,7 @@ class TestIdentifyPlatformFirmwareReporting:
         return db_firmware
 
     async def _emitted_platform_payload(self, socket_manager):
-        await scan_module._identify_platform(
-            platform_slug="test",
-            scan_type=ScanType.QUICK,
-            fs_platforms=["test"],
-            roms_ids=[],
-            metadata_sources=[],
-            launchbox_remote_enabled=False,
-            audience=_audience(socket_manager),
-            scan_stats=AsyncMock(),
-            scanned_rom_ids=set(),
-        )
+        await run_identify_platform(socket_manager)
         return next(
             call.args[1]
             for call in socket_manager.emit.call_args_list
@@ -3413,6 +3253,25 @@ class TestReportScanFailure:
             None, "the worker running it stopped unexpectedly"
         )
 
+    def test_logs_the_files_the_scan_was_reading(self, emit, mocker):
+        mock_log = mocker.patch.object(scan_module, "log")
+        job = make_job(
+            SCAN_PLATFORMS_FUNC,
+            meta={scan_module.SCAN_IN_FLIGHT_META_KEY: ["ps2/A.chd", "ps2/B.chd"]},
+        )
+
+        scan_module.report_scan_failure(
+            job, MagicMock(), AbandonedJobError, AbandonedJobError("boom"), None
+        )
+
+        logged = mock_log.warning.call_args.args[0]
+        assert logged.endswith(
+            "the worker running it stopped unexpectedly, "
+            "while scanning ps2/A.chd, ps2/B.chd"
+        )
+        # The clients may not be allowed to see those ROMs.
+        assert emit.await_args.args[1] == "the worker running it stopped unexpectedly"
+
     def test_swallows_a_report_that_cannot_be_sent(self, emit):
         # RQ re-raises out of the registry sweep that calls this, which would
         # leave the abandoned scans in the registry and stop the worker.
@@ -3421,6 +3280,91 @@ class TestReportScanFailure:
         self.report(AbandonedJobError)
 
         emit.assert_called_once()
+
+
+class TestScanningFile:
+    """The job meta lists the files a scan is reading, for a killed worker's report."""
+
+    def test_lists_each_file_until_its_scan_ends(self, scan_job):
+        key = scan_module.SCAN_IN_FLIGHT_META_KEY
+        with scan_module._scanning_file("ps2/A.chd"):
+            with scan_module._scanning_file("ps2/B.chd"):
+                assert scan_job.meta[key] == ["ps2/A.chd", "ps2/B.chd"]
+            assert scan_job.meta[key] == ["ps2/A.chd"]
+
+        assert scan_job.meta[key] == []
+
+    def test_drops_a_file_whose_scan_raised(self, scan_job):
+        with pytest.raises(RuntimeError):
+            with scan_module._scanning_file("ps2/A.chd"):
+                raise RuntimeError("boom")
+
+        assert scan_job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY] == []
+
+    def test_does_nothing_outside_a_job(self, mocker):
+        mocker.patch.object(scan_module, "get_current_job", return_value=None)
+        update_job_meta = mocker.patch.object(scan_module, "update_job_meta")
+
+        with scan_module._scanning_file("ps2/A.chd"):
+            pass
+
+        update_job_meta.assert_not_called()
+
+    async def test_lists_a_rom_while_identifying_it(self, mocker, scan_job):
+        _, platform = patch_identify_rom(
+            mocker,
+            parsed=ParsedRomFiles(
+                rom_files=[], crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+            ),
+            roms_fs_structure="test/roms",
+            name_with_no_tags="Broken",
+            platform_slug="test",
+        )
+        seen: list[list[str]] = []
+
+        async def fake_scan_rom(**kwargs):
+            seen.append(list(scan_job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY]))
+            return MagicMock(is_identified=False)
+
+        mocker.patch.object(scan_module, "scan_rom", side_effect=fake_scan_rom)
+
+        await run_identify_rom(platform, make_fs_rom("Broken.chd"))
+
+        assert seen == [["test/roms/Broken.chd"]]
+        assert scan_job.meta[scan_module.SCAN_IN_FLIGHT_META_KEY] == []
+
+    async def test_skips_a_quick_scan_of_a_known_rom(self, mocker, scan_job):
+        _, platform = patch_identify_rom(
+            mocker,
+            parsed=ParsedRomFiles(
+                rom_files=[], crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+            ),
+            roms_fs_structure="test/roms",
+            name_with_no_tags="Game",
+            platform_slug="test",
+        )
+        mocker.patch.object(
+            scan_module,
+            "refresh_rom_files",
+            AsyncMock(return_value=MagicMock(changed=False, new_files=0)),
+        )
+        rom = Rom(fs_name="Game.zip", fs_path="test/roms", platform_id=1)
+        rom.id = 7
+
+        await _identify_rom(
+            platform=platform,
+            fs_rom=make_fs_rom("Game.zip"),
+            rom=rom,
+            scan_type=ScanType.QUICK,
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            audience=_audience(AsyncMock()),
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+        )
+
+        assert scan_module.SCAN_IN_FLIGHT_META_KEY not in scan_job.meta
 
 
 def test_scan_stats_reports_file_counters():

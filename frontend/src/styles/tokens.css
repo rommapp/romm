@@ -38,6 +38,7 @@ html.r-app {
   --r-color-provider-flashpoint: #f97316;
   --r-color-provider-hltb: #22c55e;
   --r-color-provider-steam: #66c0f4;
+  --r-color-provider-gog: #7e41bc;
   --r-color-overlay-fg: rgba(255, 255, 255, 0.95);
   --r-color-overlay-fg-secondary: rgba(255, 255, 255, 0.85);
   --r-color-overlay-fg-muted: rgba(255, 255, 255, 0.45);
@@ -149,7 +150,7 @@ html.r-app {
   --r-coll-cover-h: 188px;
   --r-coll-cover-w-xs: 150px;
   --r-coll-cover-h-xs: 202px;
-  --r-alpha-strip-w: 24px;
+  --r-jump-strip-w: 24px;
   --r-list-row-h: 80px;
   --r-list-header-h: 40px;
   --r-list-select-w: 36px;

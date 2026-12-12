@@ -30,6 +30,7 @@ from handler.metadata.csdb_handler import CsdbRom
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
 from handler.metadata.gamelist_handler import GamelistRom
+from handler.metadata.gog_handler import GogRom
 from handler.metadata.hasheous_handler import HasheousRom
 from handler.metadata.hltb_handler import HLTBRom
 from handler.metadata.igdb_handler import IGDBRom
@@ -442,6 +443,7 @@ async def scan_rom(
         (MetadataSource.POUET, lookups.fetch_pouet_rom(), PouetRom(pouet_id=None)),
         (MetadataSource.CSDB, lookups.fetch_csdb_rom(), CsdbRom(csdb_id=None)),
         (MetadataSource.STEAM, lookups.fetch_steam_rom(), SteamRom(steam_id=None)),
+        (MetadataSource.GOG, lookups.fetch_gog_rom(), GogRom(gog_id=None)),
         (
             MetadataSource.GAMELIST,
             lookups.fetch_gamelist_rom(),
@@ -575,6 +577,7 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
     ("ss_metadata", MetadataSource.SS, add_ss_auth_to_url),
     ("gamelist_metadata", MetadataSource.GAMELIST, None),
     ("launchbox_metadata", MetadataSource.LAUNCHBOX, None),
+    ("gog_metadata", MetadataSource.GOG, None),
 )
 
 

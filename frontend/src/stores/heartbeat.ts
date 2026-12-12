@@ -36,6 +36,7 @@ const defaultHeartbeat: Heartbeat = {
     POUET_API_ENABLED: false,
     CSDB_API_ENABLED: false,
     STEAM_API_ENABLED: false,
+    GOG_API_ENABLED: false,
     STEAM_LIBRARY_ENABLED: false,
     LIBRETRO_API_ENABLED: false,
   },
@@ -254,6 +255,14 @@ export default defineStore("heartbeat", {
           value: "steam",
           logo_path: "/assets/scrappers/steam.png",
           disabled: !this.value.METADATA_SOURCES?.STEAM_API_ENABLED
+            ? i18n.global.t("scan.disabled-by-admin")
+            : "",
+        },
+        {
+          name: "GOG",
+          value: "gog",
+          logo_path: "/assets/scrappers/gog.png",
+          disabled: !this.value.METADATA_SOURCES?.GOG_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
         },

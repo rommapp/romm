@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} wybrano",
   "jump-to": "Przejdź do {letter}",
   "jump-to-letter": "Przejdź do litery",
+  "jump-to-section": "Przejdź do sekcji",
   "results-of-total": "{count} z {total}",
+  "section-unknown": "Nieznane",
   "selection-clear": "Wyczyść zaznaczenie",
   "selection-collections": "Zarządzaj kolekcjami",
   "selection-delete": "Usuń",
@@ -35,5 +37,6 @@
   "view-flat": "Widok płaski",
   "view-grid": "Siatka",
   "view-grouped": "Grupuj według litery",
-  "view-list": "Lista"
+  "view-list": "Lista",
+  "view-sections": "Grupuj w sekcje"
 }

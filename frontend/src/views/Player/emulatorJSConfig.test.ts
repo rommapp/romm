@@ -37,6 +37,7 @@ function input(overrides: Partial<EjsConfigInput> = {}): EjsConfigInput {
       EJS_NETPLAY_ICE_SERVERS: [],
     },
     coreOptions: (core) => ({ [`${core}-option`]: "on" }),
+    touchScreen: false,
     controls: null,
     locale: "pt_BR",
     origin: "https://romm.example",
@@ -156,6 +157,55 @@ describe("buildEjsConfig", () => {
     const config = buildEjsConfig(input());
     expect(config).not.toHaveProperty("EJS_defaultControls");
     expect(config).not.toHaveProperty("EJS_CacheLimit");
+  });
+});
+
+describe("buildEjsConfig DS touch input", () => {
+  const nds = detailedRomFixture({ id: 9, platform_slug: "nds", files: [] });
+  const emulation = ejsCoresFixture({
+    EJS_CORES: { nds: ["melonds", "desmume", "desmume2015"] },
+  });
+  const ds = (overrides: Partial<EjsConfigInput>) =>
+    input({ rom: nds, emulation, coreOptions: () => ({}), ...overrides });
+
+  it.each([
+    ["melonds", { melonds_touch_mode: "Touch" }],
+    ["desmume", { desmume_pointer_type: "touch" }],
+    ["desmume2015", { desmume_pointer_type: "touch" }],
+  ])("defaults %s to touch input on a touch screen", (core, options) => {
+    const config = buildEjsConfig(ds({ core, touchScreen: true }));
+    expect(config.EJS_defaultOptions).toMatchObject(options);
+  });
+
+  it.each(["melonds", "desmume", "desmume2015"])(
+    "keeps %s on mouse input without a touch screen",
+    (core) => {
+      const options = buildEjsConfig(ds({ core })).EJS_defaultOptions;
+      expect(options).not.toHaveProperty("melonds_touch_mode");
+      expect(options).not.toHaveProperty("desmume_pointer_type");
+    },
+  );
+
+  it("lets config.yml core options win over the touch default", () => {
+    const config = buildEjsConfig(
+      ds({
+        core: "melonds",
+        touchScreen: true,
+        coreOptions: () => ({ melonds_touch_mode: "Joystick" }),
+      }),
+    );
+    expect(config.EJS_defaultOptions).toMatchObject({
+      melonds_touch_mode: "Joystick",
+    });
+  });
+
+  it("adds no touch option for other platforms", () => {
+    const config = buildEjsConfig(input({ touchScreen: true }));
+    expect(config.EJS_defaultOptions).toEqual({
+      "save-state-location": "browser",
+      rewindEnabled: "enabled",
+      "pcsx_rearmed-option": "on",
+    });
   });
 });
 

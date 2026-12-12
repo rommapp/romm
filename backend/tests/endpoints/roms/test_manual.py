@@ -89,6 +89,28 @@ def test_upload_markdown_manual_to_resources_preserves_extension(
     assert refreshed.path_manual == f"{rom.fs_resources_path}/manual/{rom.id}.md"
 
 
+@pytest.mark.parametrize("ext", [".cbz", ".cbr"])
+def test_upload_comic_archive_manual_to_resources(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    manual_fs_resources: Path,
+    ext: str,
+):
+    name = f"manual{ext}"
+    response = client.post(
+        f"/api/roms/{rom.id}/manuals",
+        headers={**bearer(access_token), "x-upload-filename": name},
+        files={name: (name, b"PK\x03\x04", "application/octet-stream")},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert (manual_fs_resources / f"{rom.id}{ext}").exists()
+    refreshed = db_rom_handler.get_rom(rom.id)
+    assert refreshed is not None
+    assert refreshed.path_manual == f"{rom.fs_resources_path}/manual/{rom.id}{ext}"
+
+
 def test_upload_manual_to_resources_rejects_unsupported_extension(
     client: TestClient,
     access_token: str,
@@ -194,6 +216,24 @@ def test_upload_manual_to_folder_success(
     assert manual_files[0].file_name == "english.pdf"
     assert manual_files[0].file_path == f"{game_folder_rom.full_path}/manual"
     assert manual_files[0].file_size_bytes == len(PDF_BYTES)
+
+
+@pytest.mark.parametrize("name", ["issue.cbz", "issue.cbr"])
+def test_upload_comic_archive_manual_to_folder(
+    client: TestClient,
+    access_token: str,
+    game_folder_rom: Rom,
+    manual_fs_folder: Path,
+    name: str,
+):
+    response = client.post(
+        f"/api/roms/{game_folder_rom.id}/manuals/files",
+        headers={**bearer(access_token), "x-upload-filename": name},
+        files={name: (name, b"PK\x03\x04", "application/octet-stream")},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert (manual_fs_folder / name).exists()
 
 
 def test_upload_manual_to_folder_upserts_on_reupload(

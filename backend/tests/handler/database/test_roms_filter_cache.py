@@ -23,7 +23,7 @@ from tests.conftest import session as session_factory
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_platform_handler, db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from handler.database.roms_handler import (
     ROM_FILTERS_CACHE_VERSION_KEY,
     _char_index_redis_key,

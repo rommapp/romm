@@ -5,8 +5,9 @@ from sqlalchemy import delete, select
 from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_rom_handler, sibling_groups
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
+from handler.database.roms import sibling_groups
 from models.platform import Platform
 from models.rom import Rom, RomSiblingGroup, RomUser
 from models.user import User

@@ -2,6 +2,7 @@ import ssl
 from typing import Any
 
 from config import has_proxy_env
+from utils import get_version
 from utils.context import (
     create_httpx_async_client,
     create_httpx_client,
@@ -47,3 +48,39 @@ class TestProxyAwareHttpClients:
             assert transport._pool._ssl_context is ssl_context
         finally:
             await client.aclose()
+
+
+class TestHttpClientUserAgent:
+    async def test_clients_name_romm_to_every_server(self) -> None:
+        async_client = create_httpx_async_client()
+        client = create_httpx_client()
+
+        try:
+            assert async_client.headers["user-agent"] == f"RomM/{get_version()}"
+            assert client.headers["user-agent"] == f"RomM/{get_version()}"
+        finally:
+            await async_client.aclose()
+            client.close()
+
+    async def test_a_request_with_other_headers_keeps_the_default(self) -> None:
+        async_client = create_httpx_async_client()
+
+        try:
+            request = async_client.build_request(
+                "GET", "https://example.com", headers={"Accept": "text/html"}
+            )
+            assert request.headers["user-agent"] == f"RomM/{get_version()}"
+            assert request.headers["accept"] == "text/html"
+        finally:
+            await async_client.aclose()
+
+    async def test_a_request_user_agent_overrides_the_default(self) -> None:
+        async_client = create_httpx_async_client()
+
+        try:
+            request = async_client.build_request(
+                "GET", "https://example.com", headers={"User-Agent": "Custom/1"}
+            )
+            assert request.headers["user-agent"] == "Custom/1"
+        finally:
+            await async_client.aclose()

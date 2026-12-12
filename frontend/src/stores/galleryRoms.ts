@@ -67,10 +67,12 @@ export function isGalleryOrderKey(value: string): value is GalleryOrderKey {
   return (GALLERY_ORDER_KEYS as readonly string[]).includes(value);
 }
 
-/** The keys the backend answers with a `char_index`: it indexes first letters
- * only for a text column. Listed rather than read off an empty `charIndex`,
- * which is also what an unfetched gallery looks like. */
+/** The keys whose `char_index` holds first letters, listed here because an
+ * unfetched gallery leaves `charIndex` empty. Other keys group into sections. */
 const LEXICAL_ORDER_KEYS: ReadonlySet<string> = new Set(["name", "fs_name"]);
+
+/** The `char_index` key the backend files roms without a sort value under. */
+export const UNKNOWN_SECTION = "Unknown";
 
 export function orderSupportsLetters(key: GalleryOrderKey): boolean {
   return LEXICAL_ORDER_KEYS.has(key);
@@ -169,7 +171,7 @@ function cancelWindow(offset: number) {
 // re-render in the same microtask flush, synchronously, on the main
 // thread. With dozens of items landing back-to-back (initial window,
 // or rapid-fire background fill), the flush can run >30ms and queued
-// input events (AlphaStrip clicks especially) miss their frame.
+// input events (jump strip clicks especially) miss their frame.
 //
 // Yielding every `BATCH_SIZE` items lets the browser paint the new
 // cards AND dispatch any pending input between batches. We pick 8 as
@@ -221,7 +223,7 @@ export function placeById(
 
 /** Which whole-library sidecars a bootstrap asks the backend to compute.
  * Each one is a scan over the full result set, so a surface that renders
- * none of them (the Settings "Missing" tab: no filter drawer, no AlphaStrip,
+ * none of them (the Settings "Missing" tab: no filter drawer, no jump strip,
  * and a scroller sized off `total` alone) opts out rather than paying for
  * lists it discards. Omitted flags keep the backend's default (`true`). */
 export interface SidecarOptions {
@@ -248,6 +250,9 @@ interface State {
   // Bumped whenever a different result replaces the displayed one.
   resultEpoch: number;
   charIndex: Record<string, number>;
+  // The order `charIndex` was built for, which leads `orderBy` while a
+  // refresh for a new sort is in flight.
+  charIndexOrderBy: GalleryOrderKey | null;
   romIdIndex: number[];
   byPosition: Map<number, SimpleRom>;
   loadedWindows: Set<number>;
@@ -293,6 +298,7 @@ const defaults = (): State => ({
   resultParams: null,
   resultEpoch: 0,
   charIndex: {},
+  charIndexOrderBy: null,
   romIdIndex: [],
   byPosition: new Map(),
   loadedWindows: new Set(),
@@ -629,6 +635,7 @@ export default defineStore("v2GalleryRoms", {
           this.orderBy === null &&
           this.total > 0 &&
           Object.keys(data.char_index).length === 0;
+        this.charIndexOrderBy = this.effectiveOrderBy;
       }
       if (sidecars.withRomIdIndex !== false && data.rom_id_index) {
         this.romIdIndex = data.rom_id_index;
@@ -845,7 +852,7 @@ export default defineStore("v2GalleryRoms", {
         // resolved trigger a re-render.
         //
         // Batched + frame-yielded: 72 sets in one microtask block the
-        // main thread long enough that AlphaStrip clicks queued during
+        // main thread long enough that jump strip clicks queued during
         // the flush miss their frame. `applyItemsBatched` pauses every
         // row (8 items) so input dispatches between paints.
         await applyItemsBatched(

@@ -15,7 +15,7 @@ export type CustomLimitOffsetPage_SimpleRomSchema_ = {
      */
     offset: number;
     /**
-     * For each first letter, the position in the full result where roms starting with it begin. Empty when `with_char_index` is false, the sort is not alphabetical, or a search ranks by relevance.
+     * For each group of the sort, in gallery order, the position in the full result where it begins. A text sort groups by first letter, other sorts by platform, year, value or range. Empty when `with_char_index` is false, the sort has no groups, or a search ranks by relevance.
      */
     char_index: Record<string, number>;
     /**

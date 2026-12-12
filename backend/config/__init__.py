@@ -86,7 +86,7 @@ ROM_CONVERTO_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ROM_CONVERTO_ENAB
 ROM_CONVERTO_TIMEOUT: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_TIMEOUT"), 600)
 )
-# Concurrent conversion subprocesses per process (each web and RQ worker).
+# Per-process limit, applied separately to conversions and to a scan's archive reads.
 ROM_CONVERTO_MAX_CONCURRENCY: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_MAX_CONCURRENCY"), 2)
 )
@@ -187,6 +187,9 @@ CSDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("CSDB_API_ENABLED"))
 STEAM_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("STEAM_API_ENABLED"))
 # Steam Web API key, for users' Steam libraries and games' achievements.
 STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
+
+# GOG
+GOG_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("GOG_API_ENABLED"))
 
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(

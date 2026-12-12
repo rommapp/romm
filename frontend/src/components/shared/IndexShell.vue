@@ -7,10 +7,10 @@
 //
 // Why a dedicated shell instead of GalleryShell: GalleryShell is wired
 // to ROM-specific stores / composables / components (`storeGalleryRoms`,
-// `AlphaStrip`, `GameCard`, `FilterDrawer`, …). Index views render tiles
+// `SectionStrip`, `GameCard`, `FilterDrawer`, …). Index views render tiles
 // of platforms or collections, a different domain, so they get their
 // own thin shell that owns just the sticky-toolbar machinery.
-// No virtualisation (small datasets), no AlphaStrip, no selection bar.
+// No virtualisation (small datasets), no jump strip, no selection bar.
 //
 // Slot contract:
 //   * `#header`:     view-supplied header (a PageHeader), set in the

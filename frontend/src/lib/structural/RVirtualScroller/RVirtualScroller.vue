@@ -13,7 +13,7 @@
 //     viewport. Drives dwell-debounced prefetch.
 //   * `visibleRange` = `viewportRange` minus the items fully behind
 //     `topInset` or `bottomInset`. Drives "what the user is looking at
-//     right now", such as the AlphaStrip highlight.
+//     right now", such as a jump bar's highlight.
 //
 // Two extension slots sit alongside the virtualised list inside the
 // scrolling container so they share its scrollbar:
@@ -168,7 +168,7 @@ const totalHeight = computed(() => {
 // `innerOffsetTop`: distance from the scroller's content top (the document's,
 // in page-scroll mode) to the virtualised inner's top edge. Captures any space taken by the
 // `#prepend` and `#sticky` slots above the inner. Tracked via a
-// ResizeObserver and a one-shot read on each scroll so AlphaStrip /
+// ResizeObserver and a one-shot read on each scroll so the jump strip /
 // `scrollToIndex` math stays correct as the prepend's height changes
 // (e.g. the platform InfoPanel reflowing on viewport resize).
 const innerOffsetTop = ref(0);

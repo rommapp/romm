@@ -9,7 +9,7 @@ from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from handler.database.roms_handler import (
     _char_index_redis_key,
     _filter_values_cache_version,
@@ -174,10 +174,10 @@ def test_another_lexical_sort_indexes_its_own_column(platform: Platform) -> None
     assert letters == [("a", 0), ("b", 1)]
 
 
-def test_a_non_lexical_sort_has_no_letters(rom: Rom) -> None:
+def test_a_sort_without_groups_has_no_letters(rom: Rom) -> None:
     filters = RomFilterParams(group_by_meta_id=True)
 
-    ids, letters = _index(filters, order_by="fs_size_bytes")
+    ids, letters = _index(filters, order_by="id")
 
     assert ids == [rom.id]
     assert letters == []
@@ -235,7 +235,7 @@ def test_letters_follow_a_cached_id_list(platform: Platform) -> None:
     ids, letters = _index(RomFilterParams(group_by_meta_id=True), cache_key="follow")
 
     assert ids == [second.id, first.id]
-    assert letters == [("a", 1), ("b", 0)]
+    assert letters == [("b", 0), ("a", 1)]
 
 
 def test_identical_copies_group_under_the_lowest_id(platform: Platform) -> None:

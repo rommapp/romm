@@ -1,9 +1,10 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent, type Ref, ref } from "vue";
 import type {
   EarnedAchievement,
   RAGameRomAchievement,
+  RelatedGame,
   SteamAchievement,
 } from "@/__generated__";
 import storeAuth from "@/stores/auth";
@@ -287,6 +288,51 @@ describe("GameDetails achievements badge", () => {
     const wrapper = await mountDetails(romWith(shared));
 
     expect(badge(wrapper)).toBe("3/3");
+  });
+});
+
+describe("GameDetails DLCs", () => {
+  const dlc = (id: number, name: string): RelatedGame => ({
+    id,
+    name,
+    slug: name.toLowerCase().replaceAll(" ", "_"),
+    type: "dlc",
+    cover_url: "",
+  });
+  const IGDB_DLC = dlc(1, "Blood and Wine");
+  const GOG_DLC = dlc(1207664663, "Hearts of Stone");
+
+  async function overviewDlcs(rom: DetailedRom) {
+    const wrapper = await mountDetails(rom);
+    const overview = wrapper.findComponent(
+      '[data-test="panel-overview"]',
+    ) as VueWrapper;
+    const attrs = overview.vm.$attrs;
+    return { items: attrs.dlcs, source: attrs["dlcs-source"] };
+  }
+
+  it("shows IGDB's DLCs when IGDB lists any", async () => {
+    const rom = detailedRomFixture({
+      igdb_metadata: { dlcs: [IGDB_DLC] },
+      gog_metadata: { dlcs: [GOG_DLC] },
+    });
+
+    expect(await overviewDlcs(rom)).toEqual({
+      items: [IGDB_DLC],
+      source: "igdb",
+    });
+  });
+
+  it("falls back to GOG's DLCs when IGDB lists none", async () => {
+    const rom = detailedRomFixture({
+      igdb_metadata: { dlcs: [] },
+      gog_metadata: { dlcs: [GOG_DLC] },
+    });
+
+    expect(await overviewDlcs(rom)).toEqual({
+      items: [GOG_DLC],
+      source: "gog",
+    });
   });
 });
 
