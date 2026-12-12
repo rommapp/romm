@@ -5,10 +5,10 @@ import type { SaveTargetLayout } from "@/__generated__";
 import { bytesEqual } from "@/utils/saveSync/hash";
 
 const SAVEDATA_DIR = "PSP/SAVEDATA";
-// EmulatorJS' fixed savefile_directory, for a core that has not named its file.
+// The savefile_directory EmulatorJS uses when a core names no save file.
 const DEFAULT_SAVE_DIR = "/data/saves";
-// The sync tick compares bytes, so packing the same files must not stamp them
-// with the time of the read.
+// The periodic save sync compares bytes, so packing the same files must not
+// stamp them with the time of the read.
 const ENTRY_MTIME = new Date(1980, 0, 1);
 
 /** The slice of Emscripten's FS the memory stick is read and written through. */
@@ -28,8 +28,8 @@ export interface EmscriptenFS {
 export interface PpssppSaves {
   read(): Uint8Array | null;
   /**
-   * Writes an archive's folders over the stick; returns whether any file
-   * changed. Throws when the archive holds no save folder.
+   * Writes an archive's folders onto the stick; true when any file changed.
+   * Throws when the archive holds no save folder.
    */
   write(archive: Uint8Array): boolean;
 }
@@ -111,8 +111,9 @@ function sameFiles(a: SaveFiles, b: SaveFiles): boolean {
 }
 
 /**
- * The running game's folders on the stick all browser games share: those
- * matching the rom's save target, restored from a save, or changed while it ran.
+ * Reads and writes the running game's save folders under `root`. Every game in
+ * this browser shares the stick, so a folder is this game's when it matches the
+ * rom's save target, came from a restored save, or changed while it ran.
  */
 export function createPpssppSaves(
   FS: EmscriptenFS,
@@ -190,8 +191,8 @@ export function createPpssppSaves(
         mkdirs(FS, path.slice(0, path.lastIndexOf("/")));
         FS.writeFile(path, bytes);
       }
-      // The restored save is the game's whole progress: folders it lacks stay
-      // on the stick but leave the archive until the game writes them again.
+      // The restored save is the game's whole progress. Folders it lacks stay
+      // on the stick, but stay out of the archive until the game writes them.
       owned.clear();
       for (const folder of folders()) seen.set(folder, signature(folder));
       for (const folder of restored) owned.add(folder);
@@ -202,14 +203,14 @@ export function createPpssppSaves(
 
 const adapted = new WeakMap<object, PpssppSaves>();
 
-/** The PPSSPP save folders behind a game manager, when it runs that core. */
+/** The PPSSPP save folders behind a game manager, if it runs that core. */
 export function ppssppSavesOf(gameManager: object | null | undefined) {
   return gameManager ? adapted.get(gameManager) : undefined;
 }
 
 /**
- * Points a PPSSPP game manager's save file at the game's save folders, so
- * every SRAM read and the "saveSaveFiles" tick hand over their archive.
+ * Points a PPSSPP game manager's save file at the game's save folders, so SRAM
+ * reads and the `saveSaveFiles` tick both get those folders as one archive.
  */
 export function adaptPpssppSaves(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -128,7 +128,7 @@ describe("createPpssppSaves", () => {
     ]);
   });
 
-  // The sync tick compares bytes, so an unchanged folder must not look new.
+  // The save sync compares bytes, so an unchanged folder must not look new.
   it("packs the same files into the same bytes", () => {
     const { FS, put } = createFS();
     const saves = createPpssppSaves(FS, ROOT, null);
