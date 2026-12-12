@@ -16113,14 +16113,23 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
         _claim_webstation_ok(client, access_token, game_a.id)
         room = json.loads(_session_raw(station))["broker_session_id"]
         _candidates(client, access_token, "ps2", collection.id)
+        # Each exit pull is spawned, so it runs inside its block while the
+        # patches still hold: A's finds nothing, and B's finds its archive.
+        spawned: list[object] = []
         with (
             _swap_broker(
                 {"game_id": room, "state_saved": True, "state_slot": 0},
                 in_game_id=f"{room}-g1",
             ),
             patch("handler.streaming.webstation.exports", return_value=[]),
+            patch(
+                "handler.streaming.background.spawn_sync_task",
+                side_effect=spawned.append,
+            ),
         ):
             assert _swap(client, access_token, "ps2", game_b.id).status_code == 200
+            asyncio.run(_run_spawned(spawned))
+            spawned.clear()
         assert json.loads(_session_raw(station))["game_id"] == f"{room}-g1"
         listing = [
             {"name": f"{room}-1700000000.zip"},
@@ -16144,11 +16153,16 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
             ),
             patch("handler.streaming.saves._importable_raw_exit", return_value=None),
             patch("handler.streaming.saves.store_save_asset", new=_store),
+            patch(
+                "handler.streaming.background.spawn_sync_task",
+                side_effect=spawned.append,
+            ),
         ):
             r = client.post(
                 "/api/streaming/sessions/ngc/save-and-exit",
                 json={},
                 headers=bearer(access_token),
             )
+            asyncio.run(_run_spawned(spawned))
     assert r.status_code == 200, r.text
     assert stored == [(game_b.id, f"{room}-g1-1700000100.zip".encode())]
