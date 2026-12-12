@@ -128,6 +128,16 @@ describe("createPpssppSaves", () => {
     ]);
   });
 
+  it("keeps another title's folder the game writes out of a targeted save", () => {
+    const { FS, put } = createFS();
+    const saves = createPpssppSaves(FS, ROOT, "UCES00001");
+
+    put(`${ROOT}/UCES00001PROFILE/DATA.BIN`, [1]);
+    put(`${ROOT}/PPCD00001DLS001/DATA.BIN`, [2]);
+
+    expect(entriesOf(saves.read())).toEqual(["UCES00001PROFILE/DATA.BIN"]);
+  });
+
   // The save sync compares bytes, so an unchanged folder must not look new.
   it("packs the same files into the same bytes", () => {
     const { FS, put } = createFS();

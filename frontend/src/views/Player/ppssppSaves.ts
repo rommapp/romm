@@ -112,7 +112,7 @@ function sameFiles(a: SaveFiles, b: SaveFiles): boolean {
 
 /**
  * Reads and writes the folders this game owns on a stick every game shares: those
- * matching the rom's save target, restored from a save, or changed while it ran.
+ * matching the rom's save target, else those restored or changed while it ran.
  */
 export function createPpssppSaves(
   FS: EmscriptenFS,
@@ -122,6 +122,8 @@ export function createPpssppSaves(
   const owned = new Set<string>();
   const seen = new Map<string, string>();
   const prefix = folderPrefix?.toUpperCase() || null;
+  const isTarget = (folder: string) =>
+    !!prefix && folder.toUpperCase().startsWith(prefix);
 
   const folders = () =>
     children(FS, root).filter((name) => isDir(FS, `${root}/${name}`));
@@ -144,7 +146,7 @@ export function createPpssppSaves(
 
   for (const folder of folders()) {
     seen.set(folder, signature(folder));
-    if (prefix && folder.toUpperCase().startsWith(prefix)) owned.add(folder);
+    if (isTarget(folder)) owned.add(folder);
   }
 
   return {
@@ -155,7 +157,9 @@ export function createPpssppSaves(
         if (seen.get(folder) !== current) owned.add(folder);
         seen.set(folder, current);
       }
-      const files = filesOf(owned);
+      // Games also write shared folders under other ids, which clients that
+      // check the save target refuse as another game's save.
+      const files = filesOf(prefix ? [...owned].filter(isTarget) : owned);
       if (!files.size) return null;
       const entries: Zippable = {};
       for (const [name, bytes] of files) {

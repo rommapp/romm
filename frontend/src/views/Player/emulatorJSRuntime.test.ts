@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildStateFormData,
@@ -967,6 +968,26 @@ describe("loadEmulatorJSSave", () => {
     expect(() => loadEmulatorJSSave(new Uint8Array([1, 2]))).toThrow();
     expect(files.has(path)).toBe(false);
     expect(loadSaveFiles).not.toHaveBeenCalled();
+  });
+
+  it("leaves a PPSSPP core running after restoring its boot save", () => {
+    const { files, restart } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    Object.assign(emulator.gameManager.FS, {
+      readdir: () => [],
+      rmdir: vi.fn(),
+    });
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+
+    bootEmulatorJSSave(
+      zipSync({ "ULUS10041DATA00/DATA.BIN": new Uint8Array([1]) }),
+    );
+
+    expect(
+      files.get("/data/saves/nds/PSP/SAVEDATA/ULUS10041DATA00/DATA.BIN"),
+    ).toEqual(new Uint8Array([1]));
+    expect(restart).not.toHaveBeenCalled();
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 });
