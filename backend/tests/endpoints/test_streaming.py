@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
@@ -60,6 +60,7 @@ from handler.streaming import (
     archive,
     broker,
     commands,
+    game_swap,
     imports,
     launch,
     lifecycle,
@@ -15544,7 +15545,7 @@ def test_swap_game_reports_an_unexpected_launch_error_as_failed(
         with (
             _swap_broker() as fake,
             patch(
-                "endpoints.streaming._hydrate_saves",
+                "handler.streaming.launch.hydrate_saves",
                 new=AsyncMock(side_effect=RuntimeError("boom")),
             ),
             pytest.raises(RuntimeError, match="boom"),
@@ -15573,7 +15574,7 @@ def test_swap_game_lays_nothing_once_the_claim_ends_mid_swap(
 
         with (
             _swap_broker() as fake,
-            patch("endpoints.streaming._hydrate_saves", new=AsyncMock()) as hydrate,
+            patch("handler.streaming.launch.hydrate_saves", new=AsyncMock()) as hydrate,
         ):
             fake.swap_out.side_effect = _released
             r = _swap(client, access_token, "ps2", game_b.id)
@@ -15597,7 +15598,7 @@ def test_swap_game_refuses_an_unresumable_pick_before_stopping_the_game(
         with (
             _swap_broker() as fake,
             patch(
-                "endpoints.streaming._plan_resume",
+                "handler.streaming.launch.plan_resume",
                 new=AsyncMock(
                     side_effect=HTTPException(
                         status_code=400,
@@ -15872,6 +15873,145 @@ def test_join_refuses_a_session_between_two_games(
     assert r.status_code == 409
     assert "changing games" in r.json()["detail"]
     join_broker.assert_not_called()
+
+
+@contextmanager
+def _swap_running(station: dict[str, Any]) -> Iterator[None]:
+    """Hold the room's swap lock, as a swap in progress does."""
+    key = f"{game_swap._SWAP_LOCK_KEY_PREFIX}{_key_of(station)}"
+    asyncio.run(async_cache.set(key, "swap", ex=60))
+    try:
+        yield
+    finally:
+        asyncio.run(async_cache.delete(key))
+
+
+def test_join_refuses_while_a_swap_runs(client, access_token, viewer_access_token):
+    """During the swap-out the session still names the old game, so only the
+    lock keeps a join from landing after the next game's guest check."""
+    game_a = _rom_on("ps2")
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        asyncio.run(
+            session_store.mutate_session(_key_of(station), {"multiplayer": True})
+        )
+        with (
+            _swap_running(station),
+            patch("handler.streaming.webstation.join") as join_broker,
+        ):
+            r = _join(client, viewer_access_token, "ps2")
+
+    assert r.status_code == 409
+    assert "changing games" in r.json()["detail"]
+    join_broker.assert_not_called()
+
+
+@pytest.mark.parametrize("route", ["save-and-exit", "release"])
+def test_exit_refuses_while_a_swap_runs(client, access_token, route):
+    """An exit mid-swap would free the container the swap is still launching on."""
+    game_a = _rom_on("ps2")
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        before = _session_raw(station)
+        with (
+            _swap_running(station),
+            patch("handler.streaming.commands.save_and_exit") as save_and_exit,
+            _stub_stop() as stop,
+        ):
+            if route == "save-and-exit":
+                r = client.post(
+                    "/api/streaming/sessions/ps2/save-and-exit",
+                    json={"slot": 0, "wait": True},
+                    headers=bearer(access_token),
+                )
+            else:
+                r = client.delete(
+                    "/api/streaming/sessions/ps2", headers=bearer(access_token)
+                )
+        after = _session_raw(station)
+
+    assert r.status_code == 409, r.text
+    assert "changing games" in r.json()["detail"]
+    assert after == before
+    save_and_exit.assert_not_called()
+    stop.assert_not_called()
+
+
+def test_swap_game_remounts_the_disc_a_resumed_state_was_saved_on(
+    client, access_token, admin_user
+):
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    picked = _state_for(game_b, admin_user, "Game B.state", "dolphin")
+    picked.disc_file_id = 77
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.states.resolve_resume_state",
+                return_value=(picked, 1, False),
+            ),
+            patch(
+                "handler.streaming.launch.plan_resume",
+                new=AsyncMock(return_value=launch.ResumePlan(1, False, False)),
+            ),
+            patch(
+                "handler.streaming.launch.state_resumed",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "handler.streaming.states.restore_session_disc", new=MagicMock()
+            ) as restore,
+            patch("handler.streaming.background.spawn_sync_task"),
+        ):
+            r = client.post(
+                "/api/streaming/sessions/ps2/swap-game",
+                json={"rom_id": game_b.id, "state_id": 1},
+                headers=bearer(access_token),
+            )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["resume"] is True
+    fake.swap_in.assert_called_once()
+    restore.assert_called_once()
+    assert restore.call_args.args[:3] == (game_b.id, ANY, _key_of(station))
+    assert restore.call_args.kwargs["file_id"] == 77
+
+
+def test_swap_game_lays_nothing_once_a_force_release_takes_the_room(
+    client, access_token, admin_user
+):
+    """A force-release does not wait for the swap lock, so the swap checks the
+    claim again before it launches the next game."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    station = _swap_station()
+    with _streaming(station):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        _candidates(client, access_token, "ps2", collection.id)
+
+        # Runs in a worker thread after the saves are laid, just before the launch.
+        def _released(*_args: Any, **_kwargs: Any) -> None:
+            _drain(station)
+
+        with (
+            _swap_broker() as fake,
+            patch(
+                "handler.streaming.webstation.firmware_payload", side_effect=_released
+            ),
+        ):
+            r = _swap(client, access_token, "ps2", game_b.id)
+
+    assert r.status_code == 404, r.text
+    fake.swap_in.assert_not_called()
+    assert fake.phases == ["saving", "launching", "failed"]
 
 
 def test_a_swapped_in_game_without_an_id_collects_no_archive():

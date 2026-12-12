@@ -331,6 +331,7 @@ export type { SwapDiscRequest } from './models/SwapDiscRequest';
 export type { SwapDiscResponse } from './models/SwapDiscResponse';
 export type { SwapGameRequest } from './models/SwapGameRequest';
 export type { SwapGameResponse } from './models/SwapGameResponse';
+export type { SwapPhasePayload } from './models/SwapPhasePayload';
 export type { SyncCompletePayload } from './models/SyncCompletePayload';
 export type { SyncCompleteResponse } from './models/SyncCompleteResponse';
 export type { SyncMode } from './models/SyncMode';

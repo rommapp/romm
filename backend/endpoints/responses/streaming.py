@@ -159,13 +159,6 @@ class ContainerBusyDetail(BaseModel):
     claimed_at: str | None
 
 
-SOCKET_PAYLOADS: tuple[type[BaseModel], ...] = (
-    LaunchReadyPayload,
-    LaunchFailedPayload,
-    LaunchPhasePayload,
-)
-
-
 class DesktopSessionSchema(BaseModel):
     container: str
     platform: str
@@ -284,6 +277,14 @@ class SwapPhasePayload(BaseModel):
     rom_id: int | None = None
     rom_name: str | None = None
     detail: str | None = None
+
+
+SOCKET_PAYLOADS: tuple[type[BaseModel], ...] = (
+    LaunchReadyPayload,
+    LaunchFailedPayload,
+    LaunchPhasePayload,
+    SwapPhasePayload,
+)
 
 
 class JoinableSessionSchema(BaseModel):

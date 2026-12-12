@@ -20,7 +20,9 @@ from handler.streaming import (
     background,
     broker,
     commands,
+    imports,
     lifecycle,
+    memory_cards,
     saves,
     states,
     webstation,
@@ -34,12 +36,16 @@ from handler.streaming.session_store import (
     stamp_launched,
 )
 from logger.logger import log
-from models.assets import State
+from models.assets import MemoryCard, Save, State
 from models.rom import Rom
 from models.user import User
 
 # Whether a resume state had to ride the import archive, and if it made it in.
 ResumeImport = Literal["none", "imported", "lost"]
+
+
+def rom_label(rom: Rom) -> str:
+    return rom.name or rom.fs_name_no_ext
 
 
 def rom_body(
@@ -343,6 +349,182 @@ async def run_launch(
                 broker_session_id=session["broker_session_id"],
             )
         )
+
+
+async def hydrate_saves(
+    user_id: int,
+    container: ResolvedContainer,
+    rom: Rom,
+    card: MemoryCard | None,
+    save: Save | None = None,
+    save_foreign: bool = False,
+    import_state: State | None = None,
+) -> imports.ImportHydration:
+    """Put the player's save data on the container before the game reads it.
+
+    Games read saves at boot, so unlike states this cannot be deferred to a
+    background task.
+
+    Returns:
+        The container path of an uploaded archive (for the protocols that
+        restore one as part of the launch), whether `import_state`
+        specifically made it onto the container, and the native archive
+        it restores.
+    """
+    if card is not None:
+        # Whole-card sync: hydrate (or wipe to blank) is REQUIRED. If it fails
+        # we cannot guarantee the container is isolated from the previous
+        # player's card, so abort the claim rather than launch a leaky session.
+        try:
+            hydrated = await memory_cards.hydrate_card_to_broker(
+                user_id, card, container
+            )
+        except Exception:
+            log.exception("memory card hydration failed")
+            hydrated = False
+        if not hydrated:
+            raise HTTPException(
+                status_code=502, detail="Could not prepare the memory card"
+            )
+
+    if container.is_webstation:
+        defaulted = save is None
+        if defaulted:
+            save, save_foreign = await asyncio.to_thread(
+                saves.default_save, user_id, rom.id, container
+            )
+        if save_foreign or import_state is not None:
+            # A synced memory card is not special-cased: the broker refuses it
+            # with memcard_synced_separately.
+            try:
+                result = await imports.hydrate_import_archive(
+                    user_id,
+                    rom,
+                    container,
+                    save=save,
+                    save_is_foreign=save_foreign,
+                    state=import_state,
+                    native_fallback=defaulted,
+                )
+            except Exception:
+                log.exception("import archive hydration failed, continuing launch")
+                result = imports.ImportHydration()
+            if result.path is not None:
+                return result._replace(
+                    native_fallback=defaulted and save_foreign and import_state is None
+                )
+            if save_foreign and not defaulted:
+                # A picked foreign save has no native side to fall back to.
+                return imports.ImportHydration()
+            if save_foreign:
+                # The newest save didn't make it in, so the newest archive boots.
+                save = None
+            # Only the foreign part failed, so any native save still hydrates.
+        # Restore runs inside activate on this protocol, so hydration only gets
+        # the bytes onto the container and names the path activate restores.
+        # Still runs under whole-card sync: the archive carries the state the
+        # last session ended on, which the card does not.
+        # Best-effort: a failed upload just means the container keeps its own.
+        try:
+            restored = await asyncio.to_thread(
+                saves.restorable_for, user_id, rom.id, container, save
+            )
+            path = await saves.hydrate_saves_to_webstation(rom.id, container, restored)
+            restored_id, restored_hash = saves.restored_ref(restored, path)
+            return imports.ImportHydration(
+                path, restored_save_id=restored_id, restored_save_hash=restored_hash
+            )
+        except Exception:
+            log.exception("save hydration failed, continuing launch")
+    elif card is None:
+        # Legacy per-file save sync (containers without memory_card_sync).
+        # Best-effort: a failed hydration just means the container keeps its own.
+        try:
+            await saves.hydrate_saves_to_broker(user_id, rom.id, container)
+        except Exception:
+            log.exception("save hydration failed, continuing launch")
+    return imports.ImportHydration()
+
+
+class ResumePlan(NamedTuple):
+    """How a launch restores the chosen state on the container it claimed."""
+
+    resume_slot: int | None
+    # True when the archive the container resumes from lacks the chosen state.
+    state_off_archive: bool
+    # True when the chosen state goes in the import archive, not a state push.
+    via_import: bool
+
+
+async def plan_resume(
+    user_id: int,
+    rom: Rom,
+    container: ResolvedContainer,
+    resume_state: State | None,
+    resume_slot: int | None,
+    *,
+    resume_foreign: bool,
+    picked_save: Save | None = None,
+    save_foreign: bool = False,
+) -> ResumePlan:
+    """Decide how the picked state and save reach this container, for a claim or a swap.
+
+    Raises 400 when the container cannot take the chosen state, and 503 when
+    the broker cannot be asked about imports.
+    """
+    # An archive-resume container's newest archive carries only the newest capture,
+    # so any other state and save pairing needs the state imported.
+    state_off_archive = False
+    if (
+        resume_state is not None
+        and not resume_foreign
+        and container.resumes_from_archive
+    ):
+        own_states = await asyncio.to_thread(
+            states.user_states_for_emulator, user_id, rom.id, container.emulator
+        )
+        # Capture order, since replacing a state's bytes bumps updated_at.
+        newest_state = max(own_states, key=lambda s: (s.created_at, s.id), default=None)
+        state_off_archive = newest_state is None or newest_state.id != resume_state.id
+        if not state_off_archive and picked_save is not None:
+            newest_save = (
+                None
+                if save_foreign
+                else await asyncio.to_thread(
+                    saves.newest_restorable, user_id, rom.id, container.emulator
+                )
+            )
+            state_off_archive = newest_save is None or newest_save.id != picked_save.id
+
+    # The pre-win checks asked the pool's reference; the won container's own
+    # import-spec is what decides, and one answer covers both picks.
+    spec = None
+    if resume_foreign or state_off_archive or save_foreign:
+        # Raises 503 when the broker cannot be asked, since none of these
+        # launches can restore the chosen state without its answer.
+        spec = await asyncio.to_thread(
+            webstation.require_import_spec,
+            container,
+            container.emulator,
+            container.platform,
+        )
+    import_slot = spec.resume_slot() if spec is not None else None
+    refusal = None
+    if resume_foreign and import_slot is None:
+        refusal = "This container cannot resume the picked state"
+    elif save_foreign and (spec is None or not spec.accepts("save")):
+        refusal = "This container cannot restore the picked save"
+    if refusal is not None:
+        raise HTTPException(status_code=400, detail=refusal)
+    if resume_foreign:
+        resume_slot = import_slot
+    via_import = (
+        (resume_foreign or state_off_archive)
+        and spec is not None
+        and spec.accepts("state")
+        and spec.state_channel == "archive"
+    )
+    return ResumePlan(resume_slot, state_off_archive, via_import)
 
 
 def failure_detail(exc: BaseException) -> str:

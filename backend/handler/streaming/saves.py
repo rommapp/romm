@@ -97,10 +97,8 @@ async def wait_for_save_pull(
 
 
 def archive_belongs_to(name: str, game_id: str) -> bool:
-    """Whether a webstation export is exactly this game's `<game_id>-<unix time>.zip`.
-
-    A swapped-in game's ID is `<room ID>-g<n>`, so a prefix match would take it too.
-    """
+    """Whether a webstation export is exactly this game's `<game_id>-<unix time>.zip`."""
+    # A swapped-in game's ID is `<room ID>-g<n>`, so a prefix match would take it too.
     return re.fullmatch(rf"{re.escape(game_id)}-\d+\.zip", name) is not None
 
 
