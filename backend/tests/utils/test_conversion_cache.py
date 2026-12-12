@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +12,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from pytest_mock import MockerFixture
 
 from adapters.services.rom_converto import (
     RomConvertoBinaryNotFoundError,
@@ -115,7 +116,7 @@ def cache_root(tmp_path, mocker):
 
 
 @pytest.fixture
-def game(tmp_path_factory, mocker) -> Path:
+def game(tmp_path_factory: pytest.TempPathFactory, mocker: MockerFixture) -> Path:
     """The folder of `_playlist_file()`, in a library apart from the cache root that cleanup sweeps."""
     library = tmp_path_factory.mktemp("library")
     mocker.patch.object(conversion_cache, "LIBRARY_BASE_PATH", str(library))
@@ -984,7 +985,7 @@ class TestConvertedFilePath:
         ],
     )
     def test_a_playlist_key_follows_every_file_it_reads(
-        self, game: Path, playlist: RomFile, change
+        self, game: Path, playlist: RomFile, change: Callable[[Path], None]
     ):
         before = _pbp_path(playlist)
 
@@ -1256,7 +1257,7 @@ class TestResolveFormatDownload:
         self, game: Path, cache_root, convert_outputs
     ):
         # Beside other ROMs in the platform folder, it can list discs whose ROMs the caller can't see.
-        flat = _rom_file(file_name="Game.m3u", file_path="psx/roms/Game")
+        flat = _playlist_file()
         (game / "Hidden.chd").write_bytes(b"x")
         (game / "Game.m3u").write_text("Hidden.chd\n")
         cached = _pbp_path(flat)
@@ -1300,7 +1301,9 @@ class TestResolveFormatDownload:
         entered, release = threading.Event(), threading.Event()
         released_in_time: list[bool] = []
 
-        def stalled_mount(rom_file: RomFile) -> list:
+        def stalled_mount(
+            rom_file: RomFile,
+        ) -> list[tuple[Path, os.stat_result | None]]:
             entered.set()
             # Only the test below, running on the loop, can release this read.
             released_in_time.append(release.wait(timeout=5))

@@ -204,7 +204,7 @@ def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
 def _lookup(
     rom_id: int, rom_file: RomFile, platform_slug: str, target: str
 ) -> tuple[Operation, Path, int] | None:
-    """The operation bringing `rom_file` to `target`, its cache path and the bytes it reads, read in a thread by async callers."""
+    """The operation bringing `rom_file` to `target`, its cache path and the bytes it reads; it stats files, so async callers run it in a thread."""
     source = conversion_source(rom_file)
     if source is None:
         return None
