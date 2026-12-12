@@ -78,7 +78,7 @@ describe("AlphaJumpMenu", () => {
     const wrapper = mountMenu();
 
     expect(initialFocus?.[0]).toContain("--current");
-    expect(initialFocus?.[1]).toBe(".alpha-strip__btn:not(:disabled)");
+    expect(initialFocus?.[1]).toBe(".alpha-jump__letter:not(:disabled)");
     wrapper.unmount();
   });
 });

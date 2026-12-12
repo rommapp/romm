@@ -30,5 +30,8 @@
   "widget-random-pick": "Случайный выбор",
   "widget-random-pick-empty": "Игры ещё не загружены",
   "widget-random-pick-error": "Не удалось выбрать игру",
-  "widget-random-pick-reroll": "Выбрать заново"
+  "widget-random-pick-reroll": "Выбрать заново",
+  "widget-recent-achievements": "Недавние достижения",
+  "widget-recent-achievements-next": "Следующее достижение",
+  "widget-recent-achievements-prev": "Предыдущее достижение"
 }

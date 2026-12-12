@@ -30,5 +30,8 @@
   "widget-random-pick": "Случаен избор",
   "widget-random-pick-empty": "Все още няма заредени игри",
   "widget-random-pick-error": "Неуспешен избор на игра",
-  "widget-random-pick-reroll": "Избери отново"
+  "widget-random-pick-reroll": "Избери отново",
+  "widget-recent-achievements": "Скорошни постижения",
+  "widget-recent-achievements-next": "Следващо постижение",
+  "widget-recent-achievements-prev": "Предишно постижение"
 }

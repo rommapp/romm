@@ -30,5 +30,8 @@
   "widget-random-pick": "Alegere aleatorie",
   "widget-random-pick-empty": "Niciun joc încărcat încă",
   "widget-random-pick-error": "Nu s-a putut alege un joc",
-  "widget-random-pick-reroll": "Reîncearcă"
+  "widget-random-pick-reroll": "Reîncearcă",
+  "widget-recent-achievements": "Realizări recente",
+  "widget-recent-achievements-next": "Realizarea următoare",
+  "widget-recent-achievements-prev": "Realizarea anterioară"
 }

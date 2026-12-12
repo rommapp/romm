@@ -30,5 +30,8 @@
   "widget-random-pick": "Random pick",
   "widget-random-pick-empty": "No games loaded yet",
   "widget-random-pick-error": "Couldn't pick a game",
-  "widget-random-pick-reroll": "Reroll"
+  "widget-random-pick-reroll": "Reroll",
+  "widget-recent-achievements": "Recent achievements",
+  "widget-recent-achievements-next": "Next achievement",
+  "widget-recent-achievements-prev": "Previous achievement"
 }

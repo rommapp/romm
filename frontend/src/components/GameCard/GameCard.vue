@@ -2,7 +2,7 @@
 // GameCard: portrait game cover with hover overlay.
 //
 // Feature composite (not a lib primitive): depends on SimpleRom,
-// useGameActions (via GameActionButton), useBackgroundArt, and the store
+// useGameActions (via GameActionButton), useBackgroundArtPreview, and the store
 // layer. Lives under `components/` instead of `lib/` for
 // that reason: the library is reserved for truly generic primitives
 // that a Storybook reader can drop into a page without wiring stores or
@@ -47,7 +47,7 @@ import SiblingBadge from "@/components/GameCard/SiblingBadge.vue";
 import CoverArtPip from "@/components/shared/CoverArtPip.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
-import { useBackgroundArt } from "@/composables/useBackgroundArt";
+import { useBackgroundArtPreview } from "@/composables/useBackgroundArt";
 import { useCoverArt } from "@/composables/useCoverArt";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { GAME_ACTIONS_KEY, useGameActions } from "@/composables/useGameActions";
@@ -183,7 +183,7 @@ const platformShort = computed(
 
 const href = computed(() => props.to ?? `/rom/${props.rom.id}`);
 
-const setBgArt = useBackgroundArt();
+const bgArt = useBackgroundArtPreview();
 // Same handler fires on hover AND focus so keyboard/gamepad users get
 // the background cross-fade to the focused cover: mirrors what mouse
 // users see when they rest a pointer on the card. Suppressed in static
@@ -191,8 +191,8 @@ const setBgArt = useBackgroundArt();
 // reads as the focused cover).
 function onHighlight() {
   if (props.static || props.decorative) return;
-  if (coverUrl.value) setBgArt(coverUrl.value);
-  else if (fallbackUrl.value) setBgArt(fallbackUrl.value);
+  const url = coverUrl.value || fallbackUrl.value;
+  if (url) bgArt.preview(url);
 }
 
 // ── Cover hover / focus ─────────────────────────────────────────────
@@ -213,6 +213,7 @@ function onCoverEnter() {
 }
 function onCoverLeave() {
   pointerInside.value = false;
+  if (!keyboardFocused.value) bgArt.end();
 }
 function onCoverFocus() {
   keyboardFocused.value = true;
@@ -220,6 +221,7 @@ function onCoverFocus() {
 }
 function onCoverBlur() {
   keyboardFocused.value = false;
+  if (!pointerInside.value) bgArt.end();
 }
 
 const ratingLabel = computed(() => {

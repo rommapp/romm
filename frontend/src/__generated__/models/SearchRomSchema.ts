@@ -12,6 +12,7 @@ export type SearchRomSchema = {
     launchbox_id?: (number | null);
     demozoo_id?: (number | null);
     steam_id?: (number | null);
+    gog_id?: (number | null);
     libretro_id?: (string | null);
     platform_id: number;
     name: string;
@@ -25,6 +26,7 @@ export type SearchRomSchema = {
     launchbox_url_cover?: string;
     demozoo_url_cover?: string;
     steam_url_cover?: string;
+    gog_url_cover?: string;
     libretro_url_cover?: string;
     is_unidentified: boolean;
     is_identified: boolean;

@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "このRomMビルドにはScreenScraperの開発者認証情報が含まれていないため、アカウントが有効でもScreenScraperはすべてのリクエストを拒否します。独自のScreenScraper開発者アカウントの情報を使用して、環境変数SCREENSCRAPER_DEV_IDとSCREENSCRAPER_DEV_PASSWORDを設定してください。",
   "metadata-ss-dev-credentials-title": "ScreenScraperの開発者認証情報がありません",
   "metadata-subtitle-achievements": "実績",
+  "metadata-subtitle-arcade": "アーケードゲーム",
   "metadata-subtitle-completion": "クリア時間",
   "metadata-subtitle-cover-art": "カバーアート",
   "metadata-subtitle-demoscene": "デモシーン",
@@ -568,5 +569,7 @@
   "widget-playing-now-desc": "誰かが今プレイしているゲームを表示し、アクティブなセッションへリンクします。誰もプレイしていないときは非表示になります。",
   "widget-random-pick": "ランダムピック",
   "widget-random-pick-desc": "ライブラリからランダムな ROM を提案します。引き直しボタンで再抽選できます。",
+  "widget-recent-achievements": "最近の実績",
+  "widget-recent-achievements-desc": "ライブラリのゲームで最近解除した RetroAchievements の実績を表示します。矢印で切り替えられます。",
   "widget-reorder-drag": "ドラッグして並べ替え"
 }

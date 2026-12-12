@@ -24,7 +24,7 @@ from tests.sql_dialects import (
 from config import ROMM_DB_DRIVER
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
@@ -311,6 +311,18 @@ class TestMetadataSortResults:
             "mediocre",
             "poor",
         ]
+
+    def test_average_rating_reads_the_gog_score(self, platform: Platform):
+        rom = _make_rom(
+            platform,
+            "rated",
+            igdb_metadata={"total_rating": 80},
+            gog_metadata={"total_rating": 90.5},
+        )
+
+        reloaded = db_rom_handler.get_rom(rom.id)
+        assert reloaded is not None
+        assert reloaded.generated_average_rating == pytest.approx(85.25)
 
     @pytest.mark.parametrize(
         ("order_dir", "expected"),

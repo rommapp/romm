@@ -1,4 +1,5 @@
 import { AxiosError } from "axios";
+import { zipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { responseError } from "@/test-utils/serverError";
 import { saveContentHash } from "@/utils/saveSync/hash";
@@ -170,6 +171,20 @@ describe("buildPush", () => {
       },
     });
     expect(push.files.map((f) => f.key)).toEqual(["save"]);
+  });
+
+  it("declares a zipped save as a multi-file unit", () => {
+    const zip = zipSync({ "ULUS10041DATA00/DATA.BIN": new Uint8Array([1]) });
+
+    const push = buildPush(target, {
+      kind: "save",
+      save: file(zip.slice().buffer, "game.zip"),
+    });
+
+    expect(push.manifest.save).toMatchObject({
+      hash: saveContentHash(zip),
+      shape: "MULTI",
+    });
   });
 
   it("files a state in its slot beside the parent's other slots", () => {

@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Ta kompilacja RomM nie zawiera danych dostępowych dewelopera ScreenScraper, więc ScreenScraper odrzuca każde żądanie nawet przy poprawnym koncie. Ustaw SCREENSCRAPER_DEV_ID i SCREENSCRAPER_DEV_PASSWORD w środowisku, używając danych własnego konta dewelopera ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Brak danych dostępowych dewelopera ScreenScraper",
   "metadata-subtitle-achievements": "Osiągnięcia",
+  "metadata-subtitle-arcade": "Gry automatowe",
   "metadata-subtitle-completion": "Czasy ukończenia",
   "metadata-subtitle-cover-art": "Okładki",
   "metadata-subtitle-demoscene": "Demoscena",
@@ -568,5 +569,7 @@
   "widget-playing-now-desc": "Pokazuje grę, w którą ktoś teraz gra, z linkiem do Aktywnych sesji. Ukryte, gdy nikt nie gra.",
   "widget-random-pick": "Losowy wybór",
   "widget-random-pick-desc": "Proponuje losową ROM z Twojej biblioteki, z przyciskiem ponownego losowania.",
+  "widget-recent-achievements": "Ostatnie osiągnięcia",
+  "widget-recent-achievements-desc": "Pokazuje najnowsze odblokowane osiągnięcia RetroAchievements w grach z biblioteki, ze strzałkami do przewijania.",
   "widget-reorder-drag": "Przeciągnij, aby zmienić kolejność"
 }

@@ -736,6 +736,38 @@ class TestFSRomsHandler:
         finally:
             test_file.unlink()
 
+    @pytest.mark.parametrize(
+        ("folder", "category"),
+        [
+            ("manual", RomFileCategory.MANUAL),
+            ("walkthrough", RomFileCategory.WALKTHROUGH),
+        ],
+    )
+    @pytest.mark.parametrize("file_name", ["guide.cbz", "guide.cbr"])
+    def test_build_rom_file_files_a_comic_archive_by_its_folder(
+        self,
+        rom_multi: Rom,
+        handler: FSRomsHandler,
+        folder: str,
+        category: RomFileCategory,
+        file_name: str,
+    ):
+        rom_path = Path(rom_multi.full_path, folder)
+        os.makedirs(handler.base_path / rom_path, exist_ok=True)
+        test_file = handler.base_path / rom_path / file_name
+        test_file.write_bytes(b"PK\x03\x04")
+        file_hash = FileHash(
+            {"crc_hash": "", "md5_hash": "", "sha1_hash": "", "chd_sha1_hash": ""}
+        )
+
+        try:
+            rom_file = handler._build_rom_file(
+                rom_multi, rom_path, file_name, file_hash
+            )
+            assert rom_file.category == category
+        finally:
+            test_file.unlink()
+
     @pytest.mark.asyncio
     async def test_get_roms(self, handler: FSRomsHandler, platform, config):
         """Test get_roms with actual files in the filesystem"""
@@ -4164,3 +4196,36 @@ def test_find_rap_license_skips_unmatched_licenses(psn_handler: FSRomsHandler):
     )
 
     assert psn_handler.find_rap_license(rom, FLOW_CONTENT_ID) is None
+
+
+class TestReadSmallJson:
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSRomsHandler:
+        handler = FSRomsHandler()
+        handler.base_path = tmp_path
+        return handler
+
+    def _file(self, handler: FSRomsHandler, content: bytes) -> RomFile:
+        (handler.base_path / "win").mkdir()
+        (handler.base_path / "win" / "game.info").write_bytes(content)
+        return RomFile(file_name="game.info", file_path="win")
+
+    def test_parses_a_small_file(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b'{"gameId": "1"}')
+
+        assert handler.read_small_json(rom_file, 64) == {"gameId": "1"}
+
+    def test_refuses_a_file_over_the_cap(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b'{"gameId": "1"}')
+
+        assert handler.read_small_json(rom_file, 8) is None
+
+    def test_returns_none_for_invalid_json(self, handler: FSRomsHandler):
+        rom_file = self._file(handler, b"not json")
+
+        assert handler.read_small_json(rom_file, 64) is None
+
+    def test_returns_none_for_a_missing_file(self, handler: FSRomsHandler):
+        missing = RomFile(file_name="gone.info", file_path="win")
+
+        assert handler.read_small_json(missing, 64) is None

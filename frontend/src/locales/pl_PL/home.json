@@ -30,5 +30,8 @@
   "widget-random-pick": "Losowy wybór",
   "widget-random-pick-empty": "Nie wczytano jeszcze żadnych gier",
   "widget-random-pick-error": "Nie udało się wylosować gry",
-  "widget-random-pick-reroll": "Losuj ponownie"
+  "widget-random-pick-reroll": "Losuj ponownie",
+  "widget-recent-achievements": "Ostatnie osiągnięcia",
+  "widget-recent-achievements-next": "Następne osiągnięcie",
+  "widget-recent-achievements-prev": "Poprzednie osiągnięcie"
 }

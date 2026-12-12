@@ -34,6 +34,7 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.device.auth.device_auth_init",
         "endpoints.device.auth.token",
         "endpoints.heartbeat.heartbeat",
+        "endpoints.heartbeat.heartbeat_live",
         "endpoints.heartbeat.metadata_heartbeat",
         "endpoints.user.create_user_from_invite",
         # Steam's return hop reads nothing; it only sends the browser on to a guarded route.

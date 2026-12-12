@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Această versiune de RomM nu include credențiale de dezvoltator ScreenScraper, așa că ScreenScraper respinge toate cererile, chiar și cu un cont valid. Setează SCREENSCRAPER_DEV_ID și SCREENSCRAPER_DEV_PASSWORD în mediu, folosind credențialele propriului cont de dezvoltator ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Lipsesc credențialele de dezvoltator ScreenScraper",
   "metadata-subtitle-achievements": "Realizări",
+  "metadata-subtitle-arcade": "Jocuri arcade",
   "metadata-subtitle-completion": "Timpi de finalizare",
   "metadata-subtitle-cover-art": "Coperți",
   "metadata-subtitle-demoscene": "Demoscene",
@@ -568,5 +569,7 @@
   "widget-playing-now-desc": "Afișează un joc pe care cineva îl joacă acum, cu link către Sesiuni active. Ascuns cât timp nu joacă nimeni.",
   "widget-random-pick": "Alegere aleatorie",
   "widget-random-pick-desc": "Sugerează o ROM aleatorie din biblioteca ta, cu un buton pentru a alege din nou.",
+  "widget-recent-achievements": "Realizări recente",
+  "widget-recent-achievements-desc": "Afișează cele mai noi realizări RetroAchievements deblocate în jocurile din bibliotecă, cu săgeți pentru parcurgere.",
   "widget-reorder-drag": "Trage pentru a reordona"
 }

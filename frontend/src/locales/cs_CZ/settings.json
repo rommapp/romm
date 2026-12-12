@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Toto sestavení RomM neobsahuje vývojářské přihlašovací údaje ScreenScraper, takže ScreenScraper odmítá všechny požadavky i s platným účtem. Nastavte v prostředí SCREENSCRAPER_DEV_ID a SCREENSCRAPER_DEV_PASSWORD pomocí údajů vlastního vývojářského účtu ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Chybí vývojářské přihlašovací údaje ScreenScraper",
   "metadata-subtitle-achievements": "Achievementy",
+  "metadata-subtitle-arcade": "Arkádové hry",
   "metadata-subtitle-completion": "Časy dokončení",
   "metadata-subtitle-cover-art": "Obaly",
   "metadata-subtitle-demoscene": "Demoscéna",
@@ -568,5 +569,7 @@
   "widget-playing-now-desc": "Zobrazí hru, kterou někdo právě hraje, s odkazem na Aktivní relace. Skryto, když nikdo nehraje.",
   "widget-random-pick": "Náhodný výběr",
   "widget-random-pick-desc": "Navrhne náhodnou ROM z vaší knihovny s tlačítkem pro nový výběr.",
+  "widget-recent-achievements": "Nedávné úspěchy",
+  "widget-recent-achievements-desc": "Zobrazí vaše nejnovější odemčené úspěchy z RetroAchievements ve hrách z knihovny, se šipkami pro procházení.",
   "widget-reorder-drag": "Přetažením změníte pořadí"
 }

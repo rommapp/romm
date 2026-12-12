@@ -118,7 +118,6 @@ function row(wrapper: ReturnType<typeof mountDevices>, id: string) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   localStorage.clear();
   signIn(["devices.read", "devices.write"]);
   vi.mocked(deviceApi.fetchDevices).mockResolvedValue({

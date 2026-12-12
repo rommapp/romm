@@ -29,7 +29,15 @@ function romWithLogo(
 ) {
   return detailedRomFixture({
     id: 1,
-    ss_metadata: { logo_path: logoPath },
+    // The backend versions each artwork URL with the rom's update time.
+    resolved_artwork: logoPath
+      ? [
+          {
+            slot: "logo",
+            url: `/assets/romm/resources/${logoPath}?ts=${updatedAt}`,
+          },
+        ]
+      : [],
     sibling_roms: [],
     updated_at: updatedAt,
   });
