@@ -13,12 +13,24 @@ from authlib.integrations.base_client.errors import MismatchingStateError, OAuth
 from fastapi import status
 from fastapi.testclient import TestClient
 from joserfc.errors import InvalidClaimError
+from tests.audit_events import recorded_events
 from tests.factories import make_device_token
+from tests.ra_connect_stub import (
+    INVALID_CREDENTIALS,
+    RA_PASSWORD,
+    RA_TOKEN,
+    RA_USER,
+    UNVERIFIED_EMAIL,
+    json_reply,
+    ra_connect,
+    success,
+)
 from tests.utils.test_images import jxl_image_bytes
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 from endpoints import permissions as permissions_endpoints
 from endpoints import user as user_endpoints
+from endpoints.responses.identity import UserSchema
 from handler.auth import base_handler as auth_handler_module
 from handler.auth.base_handler import auth_handler, oauth_handler
 from handler.auth.constants import SESSION_COOKIE_NAME
@@ -26,13 +38,16 @@ from handler.auth.middleware.redis_session_middleware import RedisSessionMiddlew
 from handler.database import (
     db_device_handler,
     db_notification_handler,
+    db_user_handler,
 )
 from handler.database.users_handler import DBUsersHandler
 from handler.device_install import device_install_handler
 from handler.redis_handler import async_cache, redis_client
+from handler.streaming.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
 from models.user import Role, User
+from utils.secret_box import seal
 
 
 def test_login_logout(client, admin_user: User):
@@ -1146,3 +1161,379 @@ def test_overlong_ra_username_rejected(client, access_token: str, admin_user: Us
         headers={"Authorization": f"Bearer {access_token}"},
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def _seal_login_for(user_id: int, username: str, token: str) -> None:
+    db_user_handler.update_user(
+        user_id, {"ra_login_sealed": seal({"username": username, "token": token})}
+    )
+
+
+def test_the_user_schema_has_no_field_for_the_sealed_login(
+    client, access_token: str, admin_user: User
+):
+    _seal_login_for(admin_user.id, "alice", "tok456secret")
+
+    response = client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {access_token}"}
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert "ra_login_sealed" not in UserSchema.model_fields
+    assert "ra_login_sealed" not in response.json()
+    assert "tok456secret" not in response.text
+
+
+def test_changing_ra_username_drops_the_stored_login(
+    client, access_token: str, editor_user: User
+):
+    DBUsersHandler().update_user(editor_user.id, {"ra_username": "alice"})
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"ra_username": "someone-else"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    db_user = DBUsersHandler().get_user(editor_user.id)
+    assert db_user is not None
+    assert db_user.ra_username == "someone-else"
+    assert db_user.ra_login_sealed is None
+    [event] = [e for e in recorded_events() if e.action == "user.edit"]
+    assert event.data["changed"] == ["ra_username"]
+    assert "alice" not in str(event.data)
+
+
+def test_resaving_the_same_ra_username_keeps_the_stored_login(
+    client, access_token: str, editor_user: User
+):
+    DBUsersHandler().update_user(editor_user.id, {"ra_username": "alice"})
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"ra_username": "alice"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    db_user = DBUsersHandler().get_user(editor_user.id)
+    assert db_user is not None
+    assert ra_login_for_activate(db_user) == {
+        "username": "alice",
+        "token": "tok456secret",
+    }
+    assert [e for e in recorded_events() if e.action == "user.edit"] == []
+
+
+def test_correcting_ra_username_to_the_stored_logins_account_keeps_it(
+    client, access_token: str, editor_user: User
+):
+    """Naming the account the emulator logged in to, in any case, keeps the login."""
+    DBUsersHandler().update_user(editor_user.id, {"ra_username": "bob"})
+    _seal_login_for(editor_user.id, "Alice", "tok456secret")
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"ra_username": "alice"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    db_user = DBUsersHandler().get_user(editor_user.id)
+    assert db_user is not None
+    assert db_user.ra_username == "alice"
+    assert ra_login_for_activate(db_user) == {
+        "username": "Alice",
+        "token": "tok456secret",
+    }
+
+
+def test_an_empty_ra_username_clears_it_and_drops_the_login(
+    client, access_token: str, editor_user: User
+):
+    """An empty value unlinks the profile, so the login for that account goes too."""
+    DBUsersHandler().update_user(editor_user.id, {"ra_username": "alice"})
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"ra_username": ""},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    db_user = DBUsersHandler().get_user(editor_user.id)
+    assert db_user is not None
+    assert not db_user.ra_username
+    assert db_user.ra_login_sealed is None
+
+
+# ── RetroAchievements link and unlink ───────────────────────────────────────
+
+
+def _link(client, token: str, user_id: int, **body: Any):
+    payload = {"username": "alice", "password": RA_PASSWORD, **body}
+    return client.post(
+        f"/api/users/{user_id}/ra/login",
+        json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def _unlink(client, token: str, user_id: int):
+    return client.delete(
+        f"/api/users/{user_id}/ra/login",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_linking_stores_the_sealed_login_and_reports_it(
+    client, editor_access_token: str, editor_user: User
+):
+    with ra_connect(json_reply(success())):
+        response = _link(client, editor_access_token, editor_user.id)
+
+    assert response.status_code == HTTPStatus.OK, response.text
+    assert response.json()["ra_login_stored"] is True
+    assert response.json()["ra_username"] == RA_USER
+    assert RA_TOKEN not in response.text
+    assert RA_PASSWORD not in response.text
+    db_user = db_user_handler.get_user(editor_user.id)
+    assert db_user is not None
+    assert ra_login_for_activate(db_user) == {"username": RA_USER, "token": RA_TOKEN}
+    [event] = [e for e in recorded_events() if e.action == "user.ra_login_set"]
+    assert event.actor_id == editor_user.id
+    assert not event.data
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(json_reply(INVALID_CREDENTIALS, status=401), id="wrong-password"),
+        pytest.param(json_reply(INVALID_CREDENTIALS, status=401), id="unknown-user"),
+        pytest.param(json_reply({"Success": False}), id="success-false"),
+        pytest.param(json_reply(UNVERIFIED_EMAIL, status=403), id="unverified"),
+    ],
+)
+def test_a_rejected_link_is_a_400_with_one_message(
+    client, editor_access_token: str, editor_user: User, reply
+):
+    """400, not 401: the frontend signs the user out of RomM on any 401."""
+    with ra_connect(reply):
+        response = _link(client, editor_access_token, editor_user.id)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.json()["detail"] == (
+        "RetroAchievements rejected the username or password."
+    )
+    assert RA_PASSWORD not in response.text
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        pytest.param(
+            httpx2.ReadTimeout("slow"), HTTPStatus.GATEWAY_TIMEOUT, id="timeout"
+        ),
+        pytest.param(httpx2.ConnectError("refused"), HTTPStatus.BAD_GATEWAY, id="down"),
+        pytest.param(
+            httpx2.Response(200, text="<html/>"), HTTPStatus.BAD_GATEWAY, id="not-json"
+        ),
+    ],
+)
+def test_an_unreachable_ra_is_a_502_or_504(
+    client, editor_access_token: str, editor_user: User, reply, code
+):
+    with ra_connect(reply, reply):
+        response = _link(client, editor_access_token, editor_user.id)
+
+    assert response.status_code == code
+    assert (
+        response.json()["detail"]
+        == "RetroAchievements could not be reached. Try again."
+    )
+    assert RA_PASSWORD not in response.text
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(json_reply(INVALID_CREDENTIALS, status=401), id="rejected"),
+        pytest.param(httpx2.ReadTimeout("slow"), id="timeout"),
+        pytest.param(httpx2.ConnectError("refused"), id="down"),
+        pytest.param(httpx2.Response(200, text="<html/>"), id="not-json"),
+    ],
+)
+def test_a_failed_link_leaves_the_user_as_it_was(
+    client, editor_access_token: str, editor_user: User, reply
+):
+    db_user_handler.update_user(editor_user.id, {"ra_username": "old"})
+    _seal_login_for(editor_user.id, "old", "old-token")
+    before = db_user_handler.get_user(editor_user.id)
+    assert before is not None
+
+    with ra_connect(reply, reply):
+        _link(client, editor_access_token, editor_user.id)
+
+    after = db_user_handler.get_user(editor_user.id)
+    assert after is not None
+    assert after.ra_login_sealed == before.ra_login_sealed
+    assert after.ra_username == "old"
+    assert [e for e in recorded_events() if e.action == "user.ra_login_set"] == []
+
+
+def test_linking_again_replaces_the_login_and_the_username(
+    client, editor_access_token: str, editor_user: User
+):
+    with ra_connect(
+        json_reply(success(user="Alice_RA", token="first-token")),
+        json_reply(success(user="Bob_RA", token="second-token")),
+    ):
+        _link(client, editor_access_token, editor_user.id)
+        response = _link(client, editor_access_token, editor_user.id, username="bob")
+
+    assert response.json()["ra_username"] == "Bob_RA"
+    db_user = db_user_handler.get_user(editor_user.id)
+    assert db_user is not None
+    assert ra_login_for_activate(db_user) == {
+        "username": "Bob_RA",
+        "token": "second-token",
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"username": ""}, id="no-username"),
+        pytest.param({"password": ""}, id="no-password"),
+        pytest.param({"username": "x" * 256}, id="long-username"),
+        pytest.param({"password": "x" * 257}, id="long-password"),
+    ],
+)
+def test_a_missing_or_overlong_field_is_a_400_that_never_calls_ra(
+    client, editor_access_token: str, editor_user: User, body
+):
+    with ra_connect() as stub:
+        response = _link(client, editor_access_token, editor_user.id, **body)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert stub.requests == []
+    assert RA_PASSWORD not in response.text
+
+
+def test_a_malformed_body_does_not_echo_the_password(
+    client, editor_access_token: str, editor_user: User
+):
+    response = client.post(
+        f"/api/users/{editor_user.id}/ra/login",
+        json={"username": ["not", "a", "string"], "password": RA_PASSWORD},
+        headers={"Authorization": f"Bearer {editor_access_token}"},
+    )
+
+    assert response.status_code >= 400
+    assert RA_PASSWORD not in response.text
+
+
+def test_linking_is_throttled_to_five_a_minute(
+    client, editor_access_token: str, editor_user: User
+):
+    rejected = [json_reply(INVALID_CREDENTIALS, status=401) for _ in range(5)]
+    with ra_connect(*rejected) as stub:
+        codes = [
+            _link(client, editor_access_token, editor_user.id).status_code
+            for _ in range(6)
+        ]
+
+    assert codes == [HTTPStatus.BAD_REQUEST] * 5 + [HTTPStatus.TOO_MANY_REQUESTS]
+    assert len(stub.requests) == 5
+
+
+def test_nobody_links_or_unlinks_another_users_account(
+    client, access_token: str, editor_user: User
+):
+    """Admins included: the login is the account holder's to give."""
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    with ra_connect() as stub:
+        linked = _link(client, access_token, editor_user.id)
+    unlinked = _unlink(client, access_token, editor_user.id)
+
+    assert linked.status_code == HTTPStatus.FORBIDDEN
+    assert unlinked.status_code == HTTPStatus.FORBIDDEN
+    assert stub.requests == []
+    db_user = db_user_handler.get_user(editor_user.id)
+    assert db_user is not None
+    assert db_user.ra_login_sealed is not None
+
+
+def test_linking_and_unlinking_need_a_signed_in_user(client, editor_user: User):
+    linked = client.post(
+        f"/api/users/{editor_user.id}/ra/login",
+        json={"username": "alice", "password": RA_PASSWORD},
+    )
+    unlinked = client.delete(f"/api/users/{editor_user.id}/ra/login")
+
+    assert linked.status_code == HTTPStatus.UNAUTHORIZED
+    assert unlinked.status_code == HTTPStatus.UNAUTHORIZED
+
+
+def test_unlinking_keeps_the_linked_account(
+    client, editor_access_token: str, editor_user: User
+):
+    progression = {"count": 1, "results": []}
+    db_user_handler.update_user(
+        editor_user.id, {"ra_username": "alice", "ra_progression": progression}
+    )
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    response = _unlink(client, editor_access_token, editor_user.id)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()["ra_username"] == "alice"
+    assert response.json()["ra_login_stored"] is False
+    assert "tok456secret" not in response.text
+    db_user = db_user_handler.get_user(editor_user.id)
+    assert db_user is not None
+    assert db_user.ra_login_sealed is None
+    assert db_user.ra_username == "alice"
+    assert db_user.ra_progression == progression
+    [clear] = [e for e in recorded_events() if e.action == "user.ra_login_clear"]
+    assert clear.actor_id == editor_user.id
+    assert not clear.data
+
+
+def test_unlinking_twice_succeeds_and_records_once(
+    client, editor_access_token: str, editor_user: User
+):
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+
+    first = _unlink(client, editor_access_token, editor_user.id)
+    second = _unlink(client, editor_access_token, editor_user.id)
+
+    assert first.status_code == second.status_code == HTTPStatus.OK
+    assert second.json()["ra_login_stored"] is False
+    assert len([e for e in recorded_events() if e.action == "user.ra_login_clear"]) == 1
+
+
+def test_the_serialized_user_says_only_whether_a_login_is_linked(
+    client, editor_access_token: str, editor_user: User
+):
+    _seal_login_for(editor_user.id, "alice", "tok456secret")
+    db_user = db_user_handler.get_user(editor_user.id)
+    assert db_user is not None
+    sealed = db_user.ra_login_sealed
+    assert sealed is not None
+
+    me = client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {editor_access_token}"}
+    )
+    schema = UserSchema.model_validate(db_user).model_dump_json()
+
+    assert me.json()["ra_login_stored"] is True
+    for text in (me.text, schema):
+        assert sealed not in text
+        assert "tok456secret" not in text
+        assert "ra_login_sealed" not in text

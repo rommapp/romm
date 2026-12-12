@@ -101,10 +101,8 @@ export default defineStore("platforms", {
     has(id: number) {
       return this.allPlatforms.some((p) => p.id == id);
     },
-    remove(platform: Platform) {
-      this.allPlatforms = this.allPlatforms.filter((p) => {
-        return p.slug !== platform.slug;
-      });
+    remove(id: number) {
+      this.allPlatforms = this.allPlatforms.filter((p) => p.id !== id);
     },
     get(platformId: number) {
       return this.allPlatforms.find((p) => p.id === platformId);

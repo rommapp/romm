@@ -7,6 +7,7 @@ from config.config_manager import Config
 from utils.platform_aliases import (
     PLATFORM_FS_ALIASES,
     PLATFORM_SLUG_FOLDERS,
+    SIBLING_FOLDERS,
     resolve_builtin_platform_slug,
     resolve_fs_folder,
     resolve_fs_slug,
@@ -68,11 +69,27 @@ def test_resolves_easyrpg_to_rpg_maker():
     assert resolve_fs_slug(UPS.RPG_MAKER.value, _config()) == "easyrpg"
 
 
-@pytest.mark.parametrize("folder", ["sgb", "sgb-msu1"])
-def test_super_game_boy_folders_stay_unidentified(folder: str):
-    """ES-DE and Batocera use sgb for the Super Game Boy, which has no RomM slug."""
-    assert resolve_builtin_platform_slug(folder) is None
-    assert resolve_platform_slug(folder, _config()) == folder
+@pytest.mark.parametrize(
+    ("folder", "slug"),
+    [
+        ("sgb", UPS.GB),
+        ("sgb-msu1", UPS.GB),
+        ("pico8", UPS.PICO),
+        ("sfc", UPS.SFAM),
+        ("pc60", UPS.PC_6001),
+        ("vemulator", UPS.VMU),
+        ("mz2000", UPS.SHARP_MZ_80B20002500),
+        ("cave3rd", UPS.ARCADE),
+        ("exowin9x", UPS.WIN9X),
+        ("quake", UPS.QUAKE),
+        # RetroBat system names and folders that differ from Batocera's
+        ("gw", UPS.G_AND_W),
+        ("casloopy", UPS.CASIO_LOOPY),
+        ("pb", UPS.POWERBOMBERMAN),
+    ],
+)
+def test_resolves_batocera_and_retrobat_systems(folder: str, slug: UPS):
+    assert resolve_builtin_platform_slug(folder) == slug.value
 
 
 @pytest.mark.parametrize(
@@ -123,7 +140,7 @@ def test_warns_about_a_binding_to_an_unknown_name():
 
     assert warning is not None
     assert "system.platforms.snes-test is snse" in warning
-    assert warning.endswith("Did you mean snes, singe?")
+    assert warning.endswith("Did you mean snes, singe, bstone?")
 
 
 def test_warns_about_a_version_to_an_unknown_name():
@@ -210,6 +227,15 @@ def test_two_folders_differing_only_by_case_each_resolve_to_themselves():
 def test_reverse_map_agrees_with_alias_table():
     for slug, fs_slug in PLATFORM_SLUG_FOLDERS.items():
         assert PLATFORM_FS_ALIASES[fs_slug].value == slug
+
+
+@pytest.mark.parametrize("slug", [UPS.NDS, UPS.MAME, UPS.DOS, UPS.GBA])
+def test_a_sibling_folder_never_stands_in_for_its_platform(slug: UPS):
+    assert slug.value not in PLATFORM_SLUG_FOLDERS
+
+
+def test_sibling_folders_are_aliases():
+    assert SIBLING_FOLDERS <= PLATFORM_FS_ALIASES.keys()
 
 
 @pytest.mark.parametrize("config_file", EXAMPLE_CONFIGS, ids=lambda p: p.name)

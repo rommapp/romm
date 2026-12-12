@@ -30,7 +30,8 @@ const hasPrimaryActions = computed(
     actions.downloadFormats.value.length > 0 ||
     actions.canInstallOnDevice.value ||
     actions.canShareQR.value ||
-    actions.canOpenInFlashpoint.value,
+    actions.canOpenInFlashpoint.value ||
+    actions.canOpenInSteam.value,
 );
 
 const hasMetadataActions = computed(
@@ -100,6 +101,12 @@ function run(fn: () => void | Promise<void>) {
     :label="t('rom.open-in-flashpoint')"
     icon="mdi-rocket-launch-outline"
     @click="run(actions.openInFlashpoint)"
+  />
+  <RMenuItem
+    v-if="actions.canOpenInSteam.value"
+    :label="t('rom.open-in-steam')"
+    icon="mdi-steam"
+    @click="run(actions.openInSteam)"
   />
 
   <RDivider v-if="hasPrimaryActions" />

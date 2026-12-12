@@ -37,11 +37,13 @@ from config import (
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
     SNAPSHOT_BRANCH_LIFETIME_DAYS,
     SNAPSHOT_RETENTION,
+    STEAM_API_KEY,
     YOUTUBE_BASE_URL,
 )
 from config.config_manager import config_manager as cm
 from decorators.auth import protected_route
 from endpoints.responses.heartbeat import (
+    HeartbeatLiveResponse,
     HeartbeatResponse,
     SetupExistingPlatform,
     SetupLibraryResponse,
@@ -58,6 +60,7 @@ from handler.metadata import (
     meta_demozoo_handler,
     meta_flashpoint_handler,
     meta_gamelist_handler,
+    meta_gog_handler,
     meta_hasheous_handler,
     meta_hltb_handler,
     meta_igdb_handler,
@@ -125,6 +128,9 @@ async def heartbeat() -> HeartbeatResponse:
     pouet_enabled = meta_pouet_handler.is_enabled()
     csdb_enabled = meta_csdb_handler.is_enabled()
     steam_enabled = meta_steam_handler.is_enabled()
+    gog_enabled = meta_gog_handler.is_enabled()
+    # The store API needs no key; only libraries and achievements do.
+    steam_library_enabled = bool(STEAM_API_KEY)
     tgdb_enabled = meta_tgdb_handler.is_enabled()
     libretro_enabled = meta_libretro_handler.is_enabled()
 
@@ -151,6 +157,7 @@ async def heartbeat() -> HeartbeatResponse:
                 or pouet_enabled
                 or csdb_enabled
                 or steam_enabled
+                or gog_enabled
                 or libretro_enabled
             ),
             "IGDB_API_ENABLED": igdb_enabled,
@@ -169,6 +176,8 @@ async def heartbeat() -> HeartbeatResponse:
             "POUET_API_ENABLED": pouet_enabled,
             "CSDB_API_ENABLED": csdb_enabled,
             "STEAM_API_ENABLED": steam_enabled,
+            "GOG_API_ENABLED": gog_enabled,
+            "STEAM_LIBRARY_ENABLED": steam_library_enabled,
             "LIBRETRO_API_ENABLED": libretro_enabled,
         },
         "FILESYSTEM": {
@@ -225,6 +234,12 @@ async def heartbeat() -> HeartbeatResponse:
             "SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON": SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
         },
     }
+
+
+@router.get("/heartbeat/live")
+async def heartbeat_live() -> HeartbeatLiveResponse:
+    """Report that this API process is up, without touching the database, cache or disk."""
+    return {"status": "ok"}
 
 
 @router.get(
@@ -315,6 +330,8 @@ async def _probe_metadata_source(metadata_source: MetadataSource) -> bool:
             return await meta_csdb_handler.heartbeat()
         case MetadataSource.STEAM:
             return await meta_steam_handler.heartbeat()
+        case MetadataSource.GOG:
+            return await meta_gog_handler.heartbeat()
         case MetadataSource.GAMELIST:
             return await meta_gamelist_handler.heartbeat()
         case MetadataSource.LIBRETRO:

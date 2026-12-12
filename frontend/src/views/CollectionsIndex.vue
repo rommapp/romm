@@ -368,7 +368,7 @@ const emptyState = computed<{ icon: string; message: string } | null>(() => {
 
 type LetterGroup = { letter: string; items: CollectionTileEntry[] };
 // Bucket visual order in asc: `# A…Z @`, `#` (digits) first, `@`
-// (other symbols) last; mirrors AlphaStrip's ALPHABET. Desc flips the
+// (other symbols) last; mirrors the gallery's ALPHABET. Desc flips the
 // whole sequence (`@ Z…A #`).
 const COLLECTION_BUCKET_ORDER = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ@";
 function groupByLetter(items: CollectionTileEntry[]): LetterGroup[] {

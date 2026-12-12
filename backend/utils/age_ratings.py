@@ -13,6 +13,7 @@ MIN_AGE_SOURCE_COLUMNS: Final = (
     "ss_metadata",
     "launchbox_metadata",
     "steam_metadata",
+    "gog_metadata",
 )
 
 # Boards whose ratings are already ages (with an `L` or `ALL` meaning any age).
@@ -94,7 +95,7 @@ def _manual_ages(entries: Any) -> Iterator[int]:
 
 
 def _provider_ages(metadata: Mapping[str, Any]) -> Iterator[int]:
-    for column in ("igdb_metadata", "ss_metadata"):
+    for column in ("igdb_metadata", "ss_metadata", "gog_metadata"):
         entries = _blob(metadata, column).get("age_ratings")
         if not isinstance(entries, list):
             continue

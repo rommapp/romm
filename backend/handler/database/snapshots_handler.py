@@ -358,7 +358,7 @@ def channel_for_slot(
     files = channel_files(
         session.scalars(select(RomFile).where(RomFile.rom_id == rom_id))
     )
-    key = FileKey.of_physical(rom) if rom.is_physical else sync_key(files)
+    key = FileKey.of_physical(rom) if rom.never_has_file else sync_key(files)
     if key is None:
         return None
     named = (

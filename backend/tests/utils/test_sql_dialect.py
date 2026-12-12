@@ -18,6 +18,7 @@ from utils.sql_dialect import (
     Analyze,
     DialectCase,
     JsonArrayColumn,
+    exact_equals,
     force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
@@ -222,6 +223,69 @@ class TestJsonArrayContainsOnTheRunningEngine:
         statement = (
             sa.select(tagged.c.id).where(build(tagged.c.tags)).order_by(tagged.c.id)
         )
+
+        with sync_engine.connect() as connection:
+            assert list(connection.scalars(statement)) == expected
+
+
+def _exact_text(charset: str) -> sa.types.TypeEngine[str]:
+    return sa.String(32).with_variant(
+        mysql.VARCHAR(32, charset=charset), "mysql", "mariadb"
+    )
+
+
+class TestExactEqualsSpelling:
+    @pytest.mark.parametrize(
+        ("dialect", "expected"),
+        [
+            (MARIADB_DIALECT, "CAST(t.name AS BINARY) = :param_1"),
+            (mysql.dialect(), "CAST(t.name AS BINARY) = %s"),
+            (POSTGRESQL_DIALECT, "t.name = :name_1::VARCHAR"),
+        ],
+    )
+    def test_each_engine_gets_its_own_spelling(
+        self, dialect: sa.Dialect, expected: str
+    ):
+        assert _where_sql(exact_equals(_T.c.name, "Game.zip"), dialect) == expected
+
+
+class TestExactEqualsOnTheRunningEngine:
+    @pytest.fixture
+    def named(self) -> Iterator[sa.Table]:
+        # utf8mb3 is what a server started with `--character-set-server=utf8`
+        # gives every table, and no utf8mb4 collation can be applied to it.
+        table = sa.Table(
+            "sql_dialect_named",
+            sa.MetaData(),
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("utf8mb3", _exact_text("utf8mb3")),
+            sa.Column("utf8mb4", _exact_text("utf8mb4")),
+        )
+        names = ["Game.zip", "game.zip", "Gamé.zip", "Game.zip "]
+        with sync_engine.begin() as connection:
+            # An interrupted run can leave the table behind in the shared test DB.
+            table.drop(connection, checkfirst=True)
+            table.create(connection)
+            connection.execute(
+                table.insert(),
+                [
+                    {"id": i, "utf8mb3": name, "utf8mb4": name}
+                    for i, name in enumerate(names, start=1)
+                ],
+            )
+        yield table
+        with sync_engine.begin() as connection:
+            table.drop(connection)
+
+    @pytest.mark.parametrize("column", ["utf8mb3", "utf8mb4"])
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("Game.zip", [1]), ("game.zip", [2]), ("Gamé.zip", [3]), ("Game.zip ", [4])],
+    )
+    def test_case_accents_and_trailing_spaces_count(
+        self, named: sa.Table, column: str, value: str, expected: list[int]
+    ):
+        statement = sa.select(named.c.id).where(exact_equals(named.c[column], value))
 
         with sync_engine.connect() as connection:
             assert list(connection.scalars(statement)) == expected

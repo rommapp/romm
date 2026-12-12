@@ -7,7 +7,9 @@
   "firmware-selected-count": "Вибрано: {count}",
   "jump-to": "Перейти до {letter}",
   "jump-to-letter": "Перейти до літери",
+  "jump-to-section": "Перейти до розділу",
   "results-of-total": "{count} із {total}",
+  "section-unknown": "Невідомо",
   "selection-clear": "Очистити вибір",
   "selection-collections": "Керувати добірками",
   "selection-delete": "Видалити",
@@ -35,5 +37,6 @@
   "view-flat": "Без групування",
   "view-grid": "Сітка",
   "view-grouped": "Групувати за літерою",
-  "view-list": "Список"
+  "view-list": "Список",
+  "view-sections": "Групувати за розділами"
 }

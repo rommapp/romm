@@ -6,6 +6,7 @@ from .csdb_handler import CsdbHandler, csdb_id_from_url
 from .demozoo_handler import DemozooHandler, demozoo_id_from_url
 from .flashpoint_handler import FlashpointHandler
 from .gamelist_handler import GamelistHandler
+from .gog_handler import GogHandler
 from .hasheous_handler import HasheousHandler
 from .hltb_handler import HLTBHandler
 from .igdb_handler import IGDBHandler
@@ -38,6 +39,7 @@ meta_demozoo_handler = DemozooHandler()
 meta_pouet_handler = PouetHandler()
 meta_csdb_handler = CsdbHandler()
 meta_steam_handler = SteamHandler()
+meta_gog_handler = GogHandler()
 meta_upc_handler = UPCHandler()
 
 _SCENE_ID_PARSERS: Final[dict[str, Callable[[str], int | None]]] = {

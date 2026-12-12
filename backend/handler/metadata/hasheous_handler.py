@@ -17,7 +17,6 @@ from handler.filesystem.base_handler import (
 )
 from logger.logger import log
 from models.rom import RomFile
-from utils import get_version
 from utils.arcade_platforms import RA_ARCADE_PLATFORMS, arcade_fallbacks
 from utils.context import ctx_httpx_client
 from utils.datetime import parse_utc_timestamp
@@ -279,7 +278,6 @@ class HasheousHandler(MetadataHandler):
                 "params": params,
                 "headers": {
                     "Content-Type": "application/json-patch+json",
-                    "User-Agent": f"RomM/{get_version()}",
                     "X-Client-API-Key": self.app_api_key,
                 },
                 "timeout": 120,

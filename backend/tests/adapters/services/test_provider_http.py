@@ -128,7 +128,6 @@ async def test_send_request_uses_the_shared_client():
     assert [(r.method, str(r.url), r.content) for r in seen] == [
         ("POST", "https://provider.test/x", b"body")
     ]
-    assert seen[0].headers["user-agent"].startswith("RomM/")
 
 
 async def _send_through_dropping_server(

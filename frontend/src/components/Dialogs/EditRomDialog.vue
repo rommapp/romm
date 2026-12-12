@@ -180,6 +180,13 @@ const PROVIDERS: readonly ProviderConfig[] = [
     label: "Steam",
     iconSrc: "/assets/scrappers/steam.png",
   },
+  {
+    tabId: "gog",
+    idField: "gog_id",
+    metadataField: "gog_metadata",
+    label: "GOG",
+    iconSrc: "/assets/scrappers/gog.png",
+  },
 ];
 
 const activeTab = ref<string>("details");
@@ -336,7 +343,8 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
               :tooltip="t('rom.search-cover')"
               :disabled="
                 !heartbeat.value.METADATA_SOURCES?.STEAMGRIDDB_API_ENABLED &&
-                !heartbeat.value.METADATA_SOURCES?.STEAM_API_ENABLED
+                !heartbeat.value.METADATA_SOURCES?.STEAM_API_ENABLED &&
+                !heartbeat.value.METADATA_SOURCES?.GOG_API_ENABLED
               "
               @click="
                 emitter?.emit('showSearchCoverDialog', {

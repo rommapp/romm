@@ -88,7 +88,6 @@ function sync(): DeviceSaveSync {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   // A fresh account per test keeps the shared fake database apart.
   userId += 1;

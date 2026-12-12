@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import saveApi, { UNLOAD_SAVE_MAX_BYTES } from "@/services/api/save";
+import saveApi, {
+  sessionSaveFile,
+  UNLOAD_SAVE_MAX_BYTES,
+} from "@/services/api/save";
 import { saveFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 
@@ -99,5 +102,29 @@ describe("sendSaveOnUnload", () => {
 
     expect(sent).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("sessionSaveFile", () => {
+  const bytes = new Uint8Array([1]).buffer;
+
+  it("names a new save after the rom, as SRAM by default", () => {
+    expect(sessionSaveFile({ fs_name_no_ext: "Game " }, null, bytes).name).toBe(
+      "Game.srm",
+    );
+  });
+
+  it("names a new archive save with its own extension", () => {
+    expect(
+      sessionSaveFile({ fs_name_no_ext: "Game" }, null, bytes, "zip").name,
+    ).toBe("Game.zip");
+  });
+
+  it("keeps the name of a save updated in place", () => {
+    const save = saveFixture({ file_name: "Old.srm" });
+
+    expect(
+      sessionSaveFile({ fs_name_no_ext: "Game" }, save, bytes, "zip").name,
+    ).toBe("Old.srm");
   });
 });

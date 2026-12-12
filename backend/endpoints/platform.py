@@ -17,7 +17,7 @@ from handler.auth.dependencies import (
     get_rom_visibility_filter,
     visible_platform_or_404,
 )
-from handler.database import db_platform_handler
+from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_platform_handler
 from handler.scan_handler import scan_platform
 from logger.formatter import BLUE
@@ -181,6 +181,9 @@ async def update_platform(
     if description is not None:
         platform_db.description = description
     platform_db = db_platform_handler.add_platform(platform_db)
+    # The cached platform-sort groups hold display names.
+    if "custom_name" in changed:
+        db_rom_handler.invalidate_filter_values_cache()
     if changed:
         record(
             AuditAction.PLATFORM_EDIT,

@@ -95,7 +95,6 @@ function recordEvents(player: ChiptunePlayer) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   port = new FakePort();
   nodes = [];
   renderer.commands = [];
