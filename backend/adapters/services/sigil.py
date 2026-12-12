@@ -39,9 +39,6 @@ SIGIL_EXTRACT_PLATFORM_SLUGS: Final[dict[str, str]] = {
     UPS.GBA: "gba",
 }
 
-# Sigil reads these titles but can't collect or restore their saves.
-_EXTRACT_ONLY_PLATFORM_SLUGS: Final = frozenset({UPS.XBOX})
-
 # Platforms whose save folder is named by the title id, so a title id only
 # rom-converto read (no sigil save target) still places the saves.
 _TITLE_ID_IS_SAVE_ID_PLATFORM_SLUGS: Final = frozenset({UPS.XBOX360})
@@ -49,11 +46,7 @@ _TITLE_ID_IS_SAVE_ID_PLATFORM_SLUGS: Final = frozenset({UPS.XBOX360})
 # The platforms sigil collects and restores saves for. Saturn, Sega CD, DS and
 # the Sega cartridge saves carry no title id, so sigil restores them without one.
 SIGIL_RESTORE_PLATFORM_SLUGS: Final[dict[str, str]] = {
-    **{
-        slug: sigil_slug
-        for slug, sigil_slug in SIGIL_EXTRACT_PLATFORM_SLUGS.items()
-        if slug not in _EXTRACT_ONLY_PLATFORM_SLUGS
-    },
+    **SIGIL_EXTRACT_PLATFORM_SLUGS,
     UPS.SATURN: "saturn",
     UPS.SEGACD: "segacd",
     UPS.NDS: "nds",
