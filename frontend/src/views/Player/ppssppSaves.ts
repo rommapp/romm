@@ -88,7 +88,7 @@ export function mkdirs(
   }
 }
 
-// An archive packed from a whole stick keeps its folders under this path.
+// An archive zipped from a whole stick keeps its folders under this path.
 const STICK_PATH = /^(?:PSP\/)?SAVEDATA\//i;
 
 // Entries are written under the stick, so only plain relative paths inside a
@@ -172,8 +172,8 @@ export function createPpssppSaves(
         const entry = saveFolderEntry(name);
         if (entry) incoming.set(entry, bytes);
       }
-      // A save that restores nothing must not pass for loaded, or the next
-      // tick would upload the stick over it.
+      // A save that restores nothing must not count as loaded, or the next
+      // save sync would upload the stick over it.
       if (!incoming.size) {
         throw new Error("The PSP save is not an archive of save folders");
       }
