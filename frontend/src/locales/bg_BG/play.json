@@ -266,7 +266,7 @@
   "swap-phase-saving": "Запазва се текущата игра",
   "swap-random": "Случайна",
   "swap-reason-emulator": "Този емулатор не може да сменя игри по време на сесия",
-  "swap-reason-other": "В момента не е налично",
+  "swap-reason-guests": "Скрито от играч в тази сесия",
   "swap-reason-station": "Не е на този контейнер",
   "swap-unsupported": "Този контейнер не може да сменя играта.",
   "sync-save": "Синхронизирай записа",

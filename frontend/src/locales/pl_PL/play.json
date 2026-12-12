@@ -266,7 +266,7 @@
   "swap-phase-saving": "Zapisywanie obecnej gry",
   "swap-random": "Losowo",
   "swap-reason-emulator": "Ten emulator nie może zmieniać gier w trakcie sesji",
-  "swap-reason-other": "Obecnie niedostępne",
+  "swap-reason-guests": "Ukryte przed graczem w tej sesji",
   "swap-reason-station": "Nie na tym kontenerze",
   "swap-unsupported": "Ten kontener nie może zmieniać gier.",
   "sync-save": "Synchronizuj zapis",

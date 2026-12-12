@@ -1,24 +1,18 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref, type Ref } from "vue";
+import { swapCandidateFixture } from "@/utils/swapCandidate.fixtures";
 import {
   SWAP_REFRESH_MS,
   useGameSwapCandidates,
 } from "./useGameSwapCandidates";
-import { swapCandidateFixture } from "@/utils/swapCandidate.fixtures";
 
 const mocks = vi.hoisted(() => ({
   swapCandidates: vi.fn(),
-  handlers: {} as Record<string, (payload: unknown) => void>,
 }));
 
 vi.mock("@/services/api/streaming", () => ({
   default: { swapCandidates: mocks.swapCandidates },
-}));
-vi.mock("@/composables/useSocketEvent", () => ({
-  useSocketEvent: (event: string, handler: (payload: unknown) => void) => {
-    mocks.handlers[event] = handler;
-  },
 }));
 
 const candidate = swapCandidateFixture;
@@ -70,18 +64,6 @@ describe("useGameSwapCandidates", () => {
     expect(mocks.swapCandidates).toHaveBeenCalledWith("snes", 7, "c1", "t1");
   });
 
-  it("re-fetches on collection:updated for its own collection only", async () => {
-    setup(ref(true));
-    await flushPromises();
-    mocks.swapCandidates.mockClear();
-    mocks.handlers["collection:updated"]!({ collection_id: 99 });
-    await flushPromises();
-    expect(mocks.swapCandidates).not.toHaveBeenCalled();
-    mocks.handlers["collection:updated"]!({ collection_id: 7 });
-    await flushPromises();
-    expect(mocks.swapCandidates).toHaveBeenCalledTimes(1);
-  });
-
   it("re-fetches when the tab regains focus", async () => {
     setup(ref(true));
     await flushPromises();
@@ -114,7 +96,7 @@ describe("useGameSwapCandidates", () => {
     mocks.swapCandidates.mockResolvedValueOnce({
       data: { candidates: [candidate(1), candidate(2)] },
     });
-    mocks.handlers["collection:updated"]!({ collection_id: 7 });
+    window.dispatchEvent(new Event("focus"));
     await flushPromises();
     expect(api.candidates.value.map((c) => c.rom_id)).toEqual([1, 2]);
   });

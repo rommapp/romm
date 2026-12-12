@@ -266,7 +266,7 @@
   "swap-phase-saving": "Sauvegarde du jeu actuel",
   "swap-random": "Aléatoire",
   "swap-reason-emulator": "Cet émulateur ne peut pas changer de jeu en session",
-  "swap-reason-other": "Indisponible pour le moment",
+  "swap-reason-guests": "Masqué pour un joueur de cette session",
   "swap-reason-station": "Pas sur ce conteneur",
   "swap-unsupported": "Ce conteneur ne peut pas changer de jeu.",
   "sync-save": "Synchroniser la sauvegarde",

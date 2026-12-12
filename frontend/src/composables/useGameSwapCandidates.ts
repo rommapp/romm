@@ -1,14 +1,10 @@
-// The picker's games from the chosen collection, read again on open, on focus,
-// every SWAP_REFRESH_MS while open and on `collection:updated` for it.
+// The picker's games from the chosen collection, read again on open, on focus
+// and every SWAP_REFRESH_MS while open.
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { isAxiosError } from "axios";
 import { ref, watch, type Ref } from "vue";
-import { useSocketEvent } from "@/composables/useSocketEvent";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
-import streamingApi, {
-  type CollectionUpdated,
-  type SwapCandidate,
-} from "@/services/api/streaming";
+import streamingApi, { type SwapCandidate } from "@/services/api/streaming";
 
 export const SWAP_REFRESH_MS = 30_000;
 
@@ -132,12 +128,6 @@ export function useGameSwapCandidates(
   useIntervalFn(() => {
     if (mayRetry() && !document.hidden) void refresh();
   }, SWAP_REFRESH_MS);
-
-  useSocketEvent<CollectionUpdated>("collection:updated", (payload) => {
-    if (open.value && payload.collection_id === collectionId.value) {
-      void refresh();
-    }
-  });
 
   return {
     collectionId,

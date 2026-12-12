@@ -266,7 +266,7 @@
   "swap-phase-saving": "Se salvează jocul curent",
   "swap-random": "Aleatoriu",
   "swap-reason-emulator": "Acest emulator nu poate schimba jocuri în timpul unei sesiuni",
-  "swap-reason-other": "Indisponibil momentan",
+  "swap-reason-guests": "Ascuns pentru un jucător din această sesiune",
   "swap-reason-station": "Nu este pe acest container",
   "swap-unsupported": "Acest container nu poate schimba jocul.",
   "sync-save": "Sincronizează salvarea",

@@ -266,7 +266,7 @@
   "swap-phase-saving": "Ukládá se aktuální hra",
   "swap-random": "Náhodně",
   "swap-reason-emulator": "Tento emulátor neumí měnit hry během relace",
-  "swap-reason-other": "Momentálně nedostupné",
+  "swap-reason-guests": "Skryto před hráčem v této relaci",
   "swap-reason-station": "Není na tomto kontejneru",
   "swap-unsupported": "Tento kontejner nemůže měnit hry.",
   "sync-save": "Synchronizovat uloženou pozici",

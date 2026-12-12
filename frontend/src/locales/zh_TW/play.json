@@ -266,7 +266,7 @@
   "swap-phase-saving": "正在儲存目前的遊戲",
   "swap-random": "隨機",
   "swap-reason-emulator": "此模擬器無法在工作階段中切換遊戲",
-  "swap-reason-other": "目前無法使用",
+  "swap-reason-guests": "對此工作階段中的玩家隱藏",
   "swap-reason-station": "不在此容器上",
   "swap-unsupported": "此容器無法切換遊戲。",
   "sync-save": "同步存檔",

@@ -266,7 +266,7 @@
   "swap-phase-saving": "Mevcut oyun kaydediliyor",
   "swap-random": "Rastgele",
   "swap-reason-emulator": "Bu emülatör oturum sırasında oyun değiştiremez",
-  "swap-reason-other": "Şu anda kullanılamıyor",
+  "swap-reason-guests": "Bu oturumdaki bir oyuncudan gizlenmiş",
   "swap-reason-station": "Bu kapsayıcıda değil",
   "swap-unsupported": "Bu kapsayıcı oyun değiştiremez.",
   "sync-save": "Kaydı eşitle",

@@ -6,6 +6,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useGameSwapCandidates } from "@/composables/useGameSwapCandidates";
 import { RButton, RDialog, RSelect } from "@/lib";
+import type { SwapCandidate } from "@/services/api/streaming";
 import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 
@@ -111,14 +112,18 @@ watch(refused, async (isRefused) => {
   if (await loadCollections(true)) collectionsReady.value = true;
 });
 
-const REASONS: Record<string, string> = {
+type SwapReason = NonNullable<SwapCandidate["reason"]>;
+
+// `current_game` is never listed, so it needs no text.
+const REASONS: Record<Exclude<SwapReason, "current_game">, string> = {
   not_on_this_station: "play.swap-reason-station",
+  hidden_from_guests: "play.swap-reason-guests",
   emulator_cannot_swap: "play.swap-reason-emulator",
 };
 
-function reasonText(reason: string | null | undefined): string {
-  if (!reason) return "";
-  return t(REASONS[reason] ?? "play.swap-reason-other");
+function reasonText(reason: SwapCandidate["reason"]): string {
+  if (!reason || reason === "current_game") return "";
+  return t(REASONS[reason]);
 }
 
 // The current game is never listed. A list read before a swap still offers the
