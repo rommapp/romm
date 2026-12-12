@@ -268,6 +268,11 @@ def is_archive(file_name: str) -> bool:
     return file_name.lower().endswith(ARCHIVE_SUFFIXES)
 
 
+def is_playlist(file_name: str) -> bool:
+    """Whether `file_name` is an .m3u playlist."""
+    return file_name.lower().endswith(M3U_EXT)
+
+
 def conversion_source(rom_file: RomFile) -> tuple[str, int] | None:
     """The name and size of the image a conversion reads (the file itself, or an archive's single recorded image), or None when an archive records no image or several."""
     if not is_archive(rom_file.file_name):
@@ -523,7 +528,7 @@ def playlist_sources(m3u: Path) -> list[Path]:
 
 def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     """The arguments running `operation` on `src`, refusing a cue or playlist reaching outside its folder."""
-    if src.name.lower().endswith(M3U_EXT):
+    if is_playlist(src.name):
         playlist_sources(src)
     else:
         check_cue_tracks(src, playlists=M3U_EXT in operation.input_exts)

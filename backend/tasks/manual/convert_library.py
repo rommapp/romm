@@ -14,6 +14,7 @@ from typing import Final
 from sqlalchemy.exc import SQLAlchemyError
 
 from adapters.services.rom_converto import (
+    BOM,
     CUE_EXT,
     SHEET_MAX_BYTES,
     Operation,
@@ -25,6 +26,7 @@ from adapters.services.rom_converto import (
     cue_tracks,
     file_format,
     is_archive,
+    is_playlist,
     resolve_operation,
     rom_converto_service,
 )
@@ -47,7 +49,6 @@ from utils.archives import ArchiveReadError, list_archive_members, read_archive_
 from utils.context import initialize_context
 from utils.filesystem import LINK_FALLBACK_ERRNOS, TEMP_FILE_PREFIX
 
-_PLAYLIST_EXT: Final = ".m3u"
 _CONVERT_STAGE_PREFIX: Final = f"{TEMP_FILE_PREFIX}convert_"
 
 
@@ -78,7 +79,7 @@ def _shared_tracks(cue: Path, tracks: list[Path]) -> set[Path]:
         except OSError:
             return set(tracks)
         # The CLI reads a FILE line behind a BOM, which cue_file_names misses.
-        if "\ufeff" in text:
+        if BOM in text:
             return set(tracks)
         others.update(_folded_base_name(name) for name in cue_file_names(text))
     return {track for track in tracks if track.name.casefold() in others}
@@ -93,7 +94,7 @@ def _rewritten_playlists(folder: Path, renames: dict[str, str]) -> dict[Path, st
     """The playlists in `folder` that name a renamed file, with their new text."""
     rewrites: dict[Path, str] = {}
     for playlist in folder.iterdir():
-        if playlist.suffix.lower() != _PLAYLIST_EXT or not playlist.is_file():
+        if not is_playlist(playlist.name) or not playlist.is_file():
             continue
         lines = playlist.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         rewritten = [_renamed_entry(line, renames) for line in lines]
@@ -123,7 +124,7 @@ def _sources(src: Path, final: Path, input_ext: str) -> list[Path]:
         return [src]
     # The CLI skips a BOM at the start of each line and drops a FILE left without a
     # TRACK, but cue_tracks only skips a leading one, so it could list a dropped track.
-    if "\ufeff" in src.read_bytes().decode("utf-8-sig", errors="replace"):
+    if BOM in src.read_bytes().decode("utf-8-sig", errors="replace"):
         raise ValueError(f"{src.name} has a BOM inside")
     tracks = cue_tracks(src)
     if shared := _shared_tracks(src, tracks):
@@ -161,7 +162,7 @@ def _archive_unsafe_reason(
             # The CLI reads strict UTF-8 and skips a BOM at the start of each line (v0.25.0
             # and later); only a leading one is skipped here, so any other is refused.
             text = read_archive_member(src, image, SHEET_MAX_BYTES).decode("utf-8-sig")
-            if "\ufeff" in text:
+            if BOM in text:
                 return "its cue sheet has a BOM inside"
             kept = {track.casefold() for track in cue_track_names(text, image)}
         # The CLI pulls a cue's tracks out by base name, so each must be unique.

@@ -14,7 +14,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from adapters.services.rom_converto import (
-    M3U_EXT,
     UNCOMPRESSED_TARGETS,
     Operation,
     RomConvertoOperationError,
@@ -25,6 +24,7 @@ from adapters.services.rom_converto import (
     download_targets,
     file_format,
     is_archive,
+    is_playlist,
     playlist_sources,
     resolve_operation,
     rom_converto_service,
@@ -74,7 +74,7 @@ _started_conversions: set[asyncio.Task[Path | None]] = set()
 
 def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None]]:
     """Each file a playlist's conversion reads with its stat (None when missing), or nothing for any other file."""
-    if not rom_file.file_name.lower().endswith(M3U_EXT):
+    if not is_playlist(rom_file.file_name):
         return []
     try:
         sources = playlist_sources(Path(LIBRARY_BASE_PATH) / rom_file.full_path)
@@ -91,12 +91,22 @@ def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None
 
 
 def converted_file_path(
-    rom_id: int, rom_file: RomFile, operation: Operation, input_ext: str
+    rom_id: int,
+    rom_file: RomFile,
+    operation: Operation,
+    input_ext: str,
+    playlist_state: Sequence[tuple[Path, os.stat_result | None]] | None = None,
 ) -> Path:
-    """Deterministic cache path for a converted ROM file, keyed on every file a playlist lists."""
+    """Deterministic cache path for a converted ROM file, keyed on every file a playlist lists.
+
+    Args:
+        playlist_state: `_playlist_state(rom_file)`, when the caller already has it.
+    """
+    if playlist_state is None:
+        playlist_state = _playlist_state(rom_file)
     sources = "".join(
         f"|{path}:{st.st_mtime_ns}:{st.st_size}" if st else f"|{path}:missing"
-        for path, st in _playlist_state(rom_file)
+        for path, st in playlist_state
     )
     key = hashlib.sha1(
         f"{rom_file.file_path}/{rom_file.file_name}|{rom_file.last_modified}|{rom_file.file_size_bytes}|{operation.target}{sources}".encode(),
@@ -185,7 +195,7 @@ def has_room_for(size_bytes: int) -> bool:
 
 def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
     """Whether converting `rom_file` reads only `rom`'s files, so `rom`'s visibility covers them."""
-    if not rom_file.file_name.lower().endswith(M3U_EXT):
+    if not is_playlist(rom_file.file_name):
         return True
     # A folder ROM owns its folder alone, but a single-file ROM's folder holds other ROMs.
     return PurePosixPath(rom_file.file_path).is_relative_to(rom.full_path)
@@ -199,21 +209,18 @@ def _lookup(
     if source is None:
         return None
     name, size = source
-    if is_archive(rom_file.file_name):
-        # A cue image brings its tracks along, so count every recorded member.
-        size = sum(member["size"] for member in rom_file.archive_members or [])
     resolved = resolve_operation(platform_slug, target, name)
     if resolved is None:
         return None
     operation, input_ext = resolved
-    return operation, converted_file_path(rom_id, rom_file, operation, input_ext), size
-
-
-def _source_bytes(rom_file: RomFile, source_size: int) -> int:
-    """Bytes a conversion reads: every disc a playlist lists and their cues' tracks, else `source_size`."""
-    if not rom_file.file_name.lower().endswith(M3U_EXT):
-        return source_size
-    return sum(st.st_size for _, st in _playlist_state(rom_file) if st)
+    state = _playlist_state(rom_file)
+    if is_archive(rom_file.file_name):
+        # A cue image brings its tracks along, so count every recorded member.
+        size = sum(member["size"] for member in rom_file.archive_members or [])
+    elif is_playlist(rom_file.file_name):
+        size = sum(st.st_size for _, st in state if st)
+    path = converted_file_path(rom_id, rom_file, operation, input_ext, state)
+    return operation, path, size
 
 
 def _record_served(key_dir: Path) -> None:
@@ -304,7 +311,7 @@ def offered_download_formats(
         or not cm.get_config().CONVERTO.download_conversion_enabled
         or not may_start_conversion(request)
         # A lone playlist is a single-file ROM, whose discs belong to other ROMs.
-        or files[0].file_name.lower().endswith(M3U_EXT)
+        or is_playlist(files[0].file_name)
     ):
         return []
     source = conversion_source(files[0])
@@ -424,10 +431,7 @@ async def get_or_convert(
                     reserve_factor = DECRYPT_RESERVE_FACTOR
                 else:
                     reserve_factor = 1
-                source_bytes = await asyncio.to_thread(
-                    _source_bytes, rom_file, source_size
-                )
-                size_bytes = source_bytes * reserve_factor
+                size_bytes = source_size * reserve_factor
                 await asyncio.to_thread(cleanup_stale_conversions, size_bytes)
                 if not await asyncio.to_thread(has_room_for, size_bytes):
                     log.info(
