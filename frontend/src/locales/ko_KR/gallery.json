@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count}개 선택됨",
   "jump-to": "{letter}(으)로 이동",
   "jump-to-letter": "글자로 이동",
+  "jump-to-section": "섹션으로 이동",
   "results-of-total": "{count} / {total}",
+  "section-unknown": "알 수 없음",
   "selection-clear": "선택 해제",
   "selection-collections": "모음집 관리",
   "selection-delete": "삭제",
@@ -35,5 +37,6 @@
   "view-flat": "단일 보기",
   "view-grid": "그리드",
   "view-grouped": "글자별 그룹화",
-  "view-list": "목록"
+  "view-list": "목록",
+  "view-sections": "섹션별 그룹화"
 }

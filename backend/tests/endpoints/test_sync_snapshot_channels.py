@@ -10,7 +10,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_physical_rom
+from tests.factories import make_metadata_only_rom, make_physical_rom
 from tests.handler.snapshots.pushes import (
     md5,
     part,
@@ -582,6 +582,27 @@ async def test_a_legacy_upload_for_a_physical_game_becomes_its_channels_current(
     assert current is not None
     assert current.save_id == response.json()["id"]
     assert current.parent_snapshot_id == pushed.snapshot.id
+
+
+async def test_a_legacy_upload_for_a_library_steam_game_becomes_its_channels_current(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    platform: Platform,
+    legacy_device: Device,
+):
+    metadata_only = make_metadata_only_rom(platform, admin_user)
+    pushed = await snapshot_push(admin_user, metadata_only, None)
+    synced_to(legacy_device, held_save(pushed))
+
+    response = upload(client, access_token, metadata_only, legacy_device, LEGACY)
+
+    assert response.status_code == status.HTTP_200_OK
+    current = channel_of(pushed).current_snapshot_id
+    assert current is not None
+    snapshot = db_snapshot_handler.get_snapshot(current)
+    assert snapshot is not None
+    assert snapshot.save_id == response.json()["id"]
 
 
 async def test_an_adopted_upload_takes_its_identity_from_sigil(

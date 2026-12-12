@@ -19,6 +19,36 @@ def test_keeps_other_query_parameters() -> None:
     )
 
 
+def test_redacts_a_password_and_its_short_form() -> None:
+    assert redact_sensitive("r=login2&u=alice&p=hunter2") == "r=login2&u=alice&p=***"
+    assert redact_sensitive("password=hunter2 next") == "password=*** next"
+
+
+def test_a_short_key_masks_no_longer_key_ending_in_it() -> None:
+    text = "/api/roms?step=2&group=4&mp=1&app=x"
+    assert redact_sensitive(text) == text
+
+
+def test_a_key_after_an_underscore_is_still_masked() -> None:
+    assert redact_sensitive("x?access_token=abc") == "x?access_token=***"
+
+
+def test_a_long_key_still_masks_as_a_suffix() -> None:
+    assert redact_sensitive("x?authtoken=abc") == "x?authtoken=***"
+
+
+def test_redacts_a_json_token_or_password() -> None:
+    text = 'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "tok"}}\''
+    assert redact_sensitive(text) == (
+        'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "***"}}\''
+    )
+    assert redact_sensitive('{"password": "hunter2"}') == '{"password": "***"}'
+
+
+def test_redacts_a_json_token_cut_short() -> None:
+    assert redact_sensitive('{"token": "abcdef') == '{"token": "***'
+
+
 def test_redact_filter_masks_the_record_itself() -> None:
     record = logging.LogRecord(
         "romm", logging.ERROR, __file__, 1, "Failed: %s", ("u?api_key=SECRET",), None

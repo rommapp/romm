@@ -30,7 +30,7 @@ def get_db_url() -> sa.URL:
     if ROMM_DB_DRIVER == "mariadb":
         driver = "mariadb+mariadbconnector"
     elif ROMM_DB_DRIVER == "mysql":
-        driver = "mysql+mysqlconnector"
+        driver = "mysql+pymysql"
     elif ROMM_DB_DRIVER == "postgresql":
         driver = "postgresql+psycopg"
     else:

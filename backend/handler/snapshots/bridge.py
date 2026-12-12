@@ -44,7 +44,7 @@ async def hold_legacy_upload(
     ):
         return
     rom_file = None
-    if not rom.is_physical:
+    if not rom.never_has_file:
         rom_file = db_snapshot_handler.get_channel_file(channel)
         if rom_file is None:
             return
@@ -59,7 +59,7 @@ async def hold_legacy_upload(
                 path,
                 platform_slug=rom.platform_slug,
                 features=rom_file.sigil_features if rom_file else None,
-                physical=rom.is_physical,
+                physical=rom.never_has_file,
             ),
         },
         touch=False,

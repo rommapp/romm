@@ -184,6 +184,32 @@ describe("romApi.uploadRoms", () => {
   });
 });
 
+describe("getRoms sort groups", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+    // Five hours behind UTC, as in New York.
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
+  });
+
+  async function sentParams(
+    params: Parameters<typeof romApi.getRoms>[0],
+  ): Promise<Record<string, unknown>> {
+    await romApi.getRoms(params);
+    return get.mock.calls[0]![1].params as Record<string, unknown>;
+  }
+
+  it("sends the browser's UTC offset with the groups", async () => {
+    expect((await sentParams({})).utc_offset).toBe(-300);
+  });
+
+  it("leaves the offset out when the groups are off", async () => {
+    expect(await sentParams({ withCharIndex: false })).not.toHaveProperty(
+      "utc_offset",
+    );
+  });
+});
+
 describe("getRoms game-length range", () => {
   beforeEach(() => {
     get.mockReset();

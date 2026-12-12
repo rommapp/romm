@@ -5,6 +5,8 @@ import { romFixture } from "@/utils/rom.fixtures";
 import GameActionButton from "./GameActionButton.vue";
 
 const play = vi.fn();
+const openInSteam = vi.fn();
+const openInFlashpoint = vi.fn();
 const needsLaunchConfirm = { value: false };
 
 vi.mock("vue-i18n");
@@ -17,6 +19,8 @@ vi.mock("@/composables/useGameActions", () => ({
   GAME_ACTIONS_KEY: Symbol("game-actions"),
   useGameActions: () => ({
     play,
+    openInSteam,
+    openInFlashpoint,
     needsLaunchConfirm,
     playPath: (player: string) =>
       player === "stream" ? "/rom/1/stream" : "/rom/1/ejs",
@@ -105,6 +109,27 @@ describe("GameActionButton: launch links", () => {
     click(wrapper.get("button.r-game-btn").element, { ctrlKey: true });
     expect(play).toHaveBeenCalledWith("local");
   });
+
+  it.each([
+    ["steam", "rom.open-in-steam", "steam.png", openInSteam],
+    [
+      "flashpoint",
+      "rom.open-in-flashpoint",
+      "flashpoint.png",
+      openInFlashpoint,
+    ],
+  ] as const)(
+    "opens %s through the composable from a labelled logo button",
+    (action, label, logo, open) => {
+      const wrapper = mountBtn({ link: true, action });
+      const btn = wrapper.get("button.r-game-btn");
+
+      expect(btn.attributes("aria-label")).toBe(label);
+      expect(btn.get("img").attributes("src")).toContain(logo);
+      click(btn.element);
+      expect(open).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("keeps the other actions as buttons even when asked to link", () => {
     const wrapper = mountBtn({ link: true, action: "download" });

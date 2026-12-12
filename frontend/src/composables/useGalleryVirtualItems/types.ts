@@ -26,7 +26,7 @@ export type GalleryItem =
       startPosition: number;
       endPosition: number; // exclusive
       /** Letters covered by this row's position range (from server's
-       * charIndex). Drives AlphaStrip spy highlight even when the row's
+       * charIndex). Drives the jump strip's highlight even when the row's
        * cards aren't loaded yet. */
       letters: readonly string[];
     }
@@ -39,7 +39,7 @@ export type GalleryItem =
       key: string;
       position: number;
       /** First letter of this position (from charIndex / letterRanges).
-       * Used by AlphaStrip's scroll-spy in list mode. */
+       * Used by the jump strip's scroll-spy in list mode. */
       letter: string;
     }
   /** List-layout placeholder painted while the very first metadata

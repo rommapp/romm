@@ -118,6 +118,31 @@ def test_html_manual_served_under_a_sandboxing_csp(
     assert r.headers["content-security-policy"] == "sandbox; default-src 'none'"
 
 
+@pytest.mark.parametrize(
+    "category", [RomFileCategory.MANUAL, RomFileCategory.WALKTHROUGH]
+)
+@pytest.mark.parametrize("name", ["issue.cbz", "issue.cbr"])
+def test_comic_archive_document_served_as_attachment(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    platform: Platform,
+    category: RomFileCategory,
+    name: str,
+):
+    rom = _make_rom(admin_user, platform)
+    file = _add_file(rom, name, category)
+
+    r = client.get(
+        f"/api/roms/{file.id}/files/content/{name}",
+        headers=bearer(access_token),
+    )
+
+    assert r.status_code == status.HTTP_200_OK
+    assert r.headers["content-type"].startswith("application/octet-stream")
+    assert r.headers["content-disposition"].startswith("attachment")
+
+
 def test_non_manual_document_served_as_attachment(
     client: TestClient, access_token: str, admin_user: User, platform: Platform
 ):

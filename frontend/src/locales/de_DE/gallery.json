@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} ausgewählt",
   "jump-to": "Zu {letter} springen",
   "jump-to-letter": "Zu Buchstabe springen",
+  "jump-to-section": "Zu Abschnitt springen",
   "results-of-total": "{count} von {total}",
+  "section-unknown": "Unbekannt",
   "selection-clear": "Auswahl aufheben",
   "selection-collections": "Sammlungen verwalten",
   "selection-delete": "Löschen",
@@ -35,5 +37,6 @@
   "view-flat": "Flache Ansicht",
   "view-grid": "Raster",
   "view-grouped": "Nach Buchstaben gruppieren",
-  "view-list": "Liste"
+  "view-list": "Liste",
+  "view-sections": "In Abschnitte gruppieren"
 }

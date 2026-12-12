@@ -181,6 +181,37 @@ describe("galleryRoms windowed fetch", () => {
     expect(params.withTotal).toBeUndefined();
   });
 
+  it("keeps the sections of a sort without letters", async () => {
+    getRoms.mockResolvedValue({
+      data: {
+        total: 3,
+        items: [],
+        char_index: { "2024": 0, "2021": 2 },
+        rom_id_index: [1, 2, 3],
+      },
+    });
+    const store = storeGalleryRoms();
+    store.setOrderBy("created_at");
+
+    await store.fetchInitialMetadata();
+
+    expect(store.charIndex).toEqual({ "2024": 0, "2021": 2 });
+    expect(store.charIndexOrderBy).toBe("created_at");
+  });
+
+  it("keeps the char index's order until a new sort's result applies", async () => {
+    getRoms.mockResolvedValue({
+      data: { total: 1, items: [], char_index: { a: 0 }, rom_id_index: [1] },
+    });
+    const store = storeGalleryRoms();
+    store.setOrderBy("name");
+    await store.fetchInitialMetadata();
+
+    store.setOrderBy("created_at");
+
+    expect(store.charIndexOrderBy).toBe("name");
+  });
+
   it("fetches the filter values once per scope", async () => {
     getRoms.mockResolvedValue({
       data: { total: 1, items: [], char_index: {}, rom_id_index: [] },
@@ -445,7 +476,7 @@ describe("galleryRoms windowed fetch", () => {
     expect(store.metadataLoaded).toBe(true);
 
     // Window 0 loads with the aggregations skipped; its empty char_index
-    // must not wipe what the bootstrap populated (the AlphaStrip bug).
+    // must not wipe what the bootstrap populated (the empty jump strip bug).
     store.syncVisibleWindows([0]);
     await flushPromises();
 

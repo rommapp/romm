@@ -18,7 +18,7 @@ from tests.factories import make_rom
 from tests.sql_dialects import POSTGRESQL_DIALECT, compile_sql
 
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User

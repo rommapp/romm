@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 type ProbeImage = { onload: (() => void) | null; naturalWidth: number };
 
@@ -19,10 +19,6 @@ async function loadWithDecoder(decodes: boolean) {
   );
   return import("@/utils/imageSupport");
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("canRenderJxl", () => {
   it("turns true once the probe image decodes", async () => {

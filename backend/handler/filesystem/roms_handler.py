@@ -3,6 +3,7 @@ import binascii
 import copy
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import struct
@@ -73,12 +74,12 @@ from utils.filesystem import (
 from utils.hashing import crc32_to_hex
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
+from utils.release_types import TRANSLATION_TAG
 from utils.rom_patcher import is_patch_file_name
 
 from .base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
-    TRANSLATION_TAG,
     FSHandler,
     normalize_language,
     normalize_region,
@@ -128,6 +129,11 @@ class FSRom(TypedDict):
     sha1_hash: str
     ra_hash: str
     identity: NotRequired[RomIdentity]
+
+
+def fs_rom_full_path(fs_rom: FSRom) -> str:
+    """The ROM's path in the library, in the same form as `Rom.full_path`."""
+    return f"{fs_rom['fs_path']}/{fs_rom['fs_name']}"
 
 
 def build_empty_fs_rom(fs_name: str, fs_path: str, *, flat: bool) -> FSRom:
@@ -424,11 +430,11 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     )
 
 
-def _converto_may_read(path: Path, category: RomFileCategory | None) -> bool:
+def _converto_may_read(path: Path, rom_file: RomFile) -> bool:
     """Whether rom-converto can read a title id from this file."""
     return (
-        category not in NON_BINARY_FILE_CATEGORIES
-        and rom_converto_service.can_inspect(path)
+        rom_file.category not in NON_BINARY_FILE_CATEGORIES
+        and rom_converto_service.can_inspect(path, rom_file.archive_members)
     )
 
 
@@ -1215,8 +1221,8 @@ class FSRomsHandler(FSHandler):
             rom_files.append(rom_file)
             _record_title_id_source(rom_dir, rom_file)
 
-        # New and changed rows were never read; reused ones only if rom-converto
-        # hasn't recognized them yet. Every row sits under the validated rom dir.
+        # rom-converto reads new and changed rows, and reused rows it hasn't read yet.
+        # Every row sits under the validated rom dir.
         converto_sources = [
             (path, rom_file)
             for rom_file in rom_files
@@ -1225,7 +1231,7 @@ class FSRomsHandler(FSHandler):
             and _converto_may_read(
                 path := abs_fs_path
                 / Path(rom_file.full_path).relative_to(rel_roms_path),
-                rom_file.category,
+                rom_file,
             )
         ]
         converto_recognized = await self._read_converto_infos(
@@ -1437,7 +1443,7 @@ class FSRomsHandler(FSHandler):
         return [
             rom
             for rom in fs_roms
-            if rom["flat"] or f"{rom['fs_path']}/{rom['fs_name']}" not in grouping
+            if rom["flat"] or fs_rom_full_path(rom) not in grouping
         ]
 
     async def count_roms(self, platform: Platform) -> int:
@@ -1558,6 +1564,15 @@ class FSRomsHandler(FSHandler):
         if rom_file.file_extension.lower() != "pkg":
             return None
         return read_pkg_content_id(self.validate_path(rom_file.full_path))
+
+    def read_small_json(self, rom_file: RomFile, max_size: int) -> object | None:
+        """Parse a JSON file of at most `max_size` bytes, or return None."""
+        try:
+            with open(self.validate_path(rom_file.full_path), "rb") as fh:
+                data = fh.read(max_size + 1)
+            return json.loads(data) if len(data) <= max_size else None
+        except OSError, ValueError:
+            return None
 
     def find_rap_license(self, rom: Rom, content_id: str) -> tuple[RomFile, str] | None:
         """Return the rom's `.rap` license for `content_id` and its key as hex.

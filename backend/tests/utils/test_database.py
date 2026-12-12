@@ -12,6 +12,7 @@ half-apply itself.
 """
 
 import inspect
+import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -36,6 +37,7 @@ from utils.database import (
     is_mariadb,
     is_mysql,
     is_mysql_server,
+    is_postgresql,
     probe_trigger_name,
     release_day_ranges,
     trigger_ddl_is_blocked,
@@ -174,7 +176,7 @@ class TestBinlogTriggerGuard:
         )
 
     def test_falls_back_to_the_first_exception_argument(self):
-        """mysqlconnector spells the code in `args` instead."""
+        """PyMySQL spells the code in `args` instead."""
         assert is_binlog_trigger_privilege_error(
             _denial(Exception(BINLOG_TRIGGER_DDL_ERRNO, "denied"))
         )
@@ -279,7 +281,7 @@ class TestUnsupportedServerVersion:
     "driver, drivername",
     [
         ("mariadb", "mariadb+mariadbconnector"),
-        ("mysql", "mysql+mysqlconnector"),
+        ("mysql", "mysql+pymysql"),
         ("postgresql", "postgresql+psycopg"),
     ],
 )
@@ -324,3 +326,24 @@ def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
     dialect.is_mariadb = True
 
     assert not is_mysql_server(dialect)
+
+
+def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:
+    """MariaDB 10.7+ turns on native UUID binds, so the driver gets a raw `uuid.UUID`."""
+    with sync_engine.connect() as conn:
+        if is_postgresql(conn):
+            pytest.skip("only MariaDB and MySQL go through the mysql driver")
+    channel_id = uuid.uuid7()
+
+    with patch("utils.database.ROMM_DB_DRIVER", "mysql"):
+        engine = sa.create_engine(get_db_url())
+    try:
+        with engine.connect() as conn:
+            assert conn.dialect.driver == "pymysql"
+            echoed = conn.execute(
+                sa.select(sa.literal(channel_id, sa.Uuid()))
+            ).scalar_one()
+    finally:
+        engine.dispose()
+
+    assert echoed == channel_id

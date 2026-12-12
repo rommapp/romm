@@ -26,6 +26,17 @@ describe("platform store lists", () => {
     expect(store.allPlatforms).toEqual([filled, empty]);
     expect(store.filledPlatforms).toEqual([filled]);
   });
+
+  it("removes only the deleted platform when others share its slug", () => {
+    const store = storePlatforms();
+    const kept = platformFixture({ id: 1, slug: "genesis", rom_count: 40 });
+    const deleted = platformFixture({ id: 2, slug: "genesis", rom_count: 0 });
+
+    store.set([kept, deleted]);
+    store.remove(deleted.id);
+
+    expect(store.allPlatforms).toEqual([kept]);
+  });
 });
 
 describe("platform store loading", () => {

@@ -84,7 +84,6 @@ async function openCurrent(
 
 describe("ChannelsPanel", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     api.getChannelHistory.mockResolvedValue({ data: [] } as never);
     api.getDetachedChannels.mockResolvedValue({ data: [] } as never);
   });

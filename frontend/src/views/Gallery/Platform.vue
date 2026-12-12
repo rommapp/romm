@@ -412,7 +412,7 @@ async function onDelete() {
   deleting.value = true;
   try {
     await platformApi.deletePlatform({ platform: p as Platform });
-    platformsStore.remove(p as Platform);
+    platformsStore.remove(p.id);
     snackbar.success(t("platform.platform-deleted", { name: p.display_name }), {
       icon: "mdi-check-bold",
     });

@@ -27,6 +27,40 @@ async function mountAt(path: string) {
   return router;
 }
 
+describe("useGalleryFilterUrl", () => {
+  it("reads values without an operator as matching any of them", async () => {
+    const filter = storeGalleryFilter();
+    filter.setSelectedFilterReleaseTypes(["hack"]);
+    filter.setReleaseTypesLogic("none");
+
+    await mountAt("/search?releaseTypes=hack");
+
+    expect(filter.selectedReleaseTypes).toEqual(["hack"]);
+    expect(filter.releaseTypesLogic).toBe("any");
+  });
+
+  it("applies the operator the URL names", async () => {
+    const filter = storeGalleryFilter();
+
+    await mountAt("/search?genres=RPG&genresLogic=none");
+
+    expect(filter.selectedGenres).toEqual(["RPG"]);
+    expect(filter.genresLogic).toBe("none");
+  });
+
+  it("keeps an operator picked before any value when another filter changes", async () => {
+    const filter = storeGalleryFilter();
+    const router = await mountAt("/search");
+    filter.setTagsLogic("none");
+
+    await router.push("/search?genres=RPG");
+    await flushPromises();
+
+    expect(filter.selectedGenres).toEqual(["RPG"]);
+    expect(filter.tagsLogic).toBe("none");
+  });
+});
+
 describe("useGalleryFilterUrl platforms logic", () => {
   it("reads an exclusion from the URL", async () => {
     await mountAt("/search?platforms=3&platformsLogic=none");
