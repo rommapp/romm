@@ -10,7 +10,7 @@ import subprocess
 import sys
 import urllib.error
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from vouch import GitHub, verdict
@@ -21,7 +21,8 @@ SUBSTANTIVE_LINES = 10
 SUBSTANTIVE_FILES = 3
 MAX_REVIEWERS = 2
 SKIPPED_STATUSES = frozenset({"generated", "vendored"})
-# The files endpoint stops at 3000 files, 100 a page.
+# The files endpoint stops at 3000 files.
+PER_PAGE = 100
 MAX_FILE_PAGES = 30
 
 USAGE = """usage: assign_reviewers.py assign | lint [OWNERS-YAML LINT ARGS...]
@@ -39,22 +40,23 @@ class ChangedFile:
 @dataclass
 class Footprint:
     login: str
-    files: set[str] = field(default_factory=set)
+    files: int = 0
     lines: int = 0
 
     @property
     def substantive(self) -> bool:
-        return self.lines >= SUBSTANTIVE_LINES or len(self.files) >= SUBSTANTIVE_FILES
+        return self.lines >= SUBSTANTIVE_LINES or self.files >= SUBSTANTIVE_FILES
 
 
 def changed_files(gh: GitHub, number: int) -> list[ChangedFile]:
     files: list[ChangedFile] = []
     for page in range(1, MAX_FILE_PAGES + 1):
         batch = gh.request(
-            "GET", gh.repo_path(f"/pulls/{number}/files?per_page=100&page={page}")
+            "GET",
+            gh.repo_path(f"/pulls/{number}/files?per_page={PER_PAGE}&page={page}"),
         )
         files.extend(ChangedFile(f["filename"], f.get("changes") or 0) for f in batch)
-        if len(batch) < 100:
+        if len(batch) < PER_PAGE:
             break
     return files
 
@@ -107,15 +109,14 @@ def footprints(
         if login is None:
             continue
         footprint = by_login.setdefault(login.lower(), Footprint(login))
-        footprint.files.add(changed.path)
+        footprint.files += 1
         footprint.lines += changed.lines
-    return sorted(by_login.values(), key=lambda f: (-f.lines, -len(f.files), f.login))
+    return sorted(by_login.values(), key=lambda f: (-f.lines, -f.files, f.login))
 
 
 def choose(found: list[Footprint]) -> tuple[list[Footprint], list[Footprint]]:
     """Split footprints, largest first, into requested and skipped reviewers."""
-    requested = [f for f in found if f.substantive] or found[:1]
-    requested = requested[:MAX_REVIEWERS]
+    requested = ([f for f in found if f.substantive] or found[:1])[:MAX_REVIEWERS]
     skipped = [f for f in found if f not in requested]
     return requested, skipped
 
@@ -139,7 +140,7 @@ def summary(
     requested: list[Footprint], skipped: list[Footprint], refused: list[Footprint]
 ) -> str:
     def row(f: Footprint, outcome: str) -> str:
-        return f"| @{f.login} | {len(f.files)} | {f.lines} | {outcome} |"
+        return f"| @{f.login} | {f.files} | {f.lines} | {outcome} |"
 
     lines = [
         "### Reviewers from owners.yaml",

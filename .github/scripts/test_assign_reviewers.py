@@ -67,7 +67,7 @@ class FootprintsTest(unittest.TestCase):
         }
         found = footprints(files, resolutions, "alice")
         self.assertEqual(
-            [(f.login, f.lines, len(f.files)) for f in found],
+            [(f.login, f.lines, f.files) for f in found],
             [("sdornan", 10, 2), ("zurdi15", 1, 1)],
         )
 
@@ -87,21 +87,21 @@ class FootprintsTest(unittest.TestCase):
 
 class ChooseTest(unittest.TestCase):
     def test_requests_substantive_owners_only(self) -> None:
-        big = Footprint("sdornan", {"a"}, 40)
-        small = Footprint("zurdi15", {"b"}, 2)
+        big = Footprint("sdornan", 1, 40)
+        small = Footprint("zurdi15", 1, 2)
         self.assertEqual(choose([big, small]), ([big], [small]))
 
     def test_three_small_files_are_substantive(self) -> None:
-        many = Footprint("zurdi15", {"a", "b", "c"}, 3)
+        many = Footprint("zurdi15", 3, 3)
         self.assertEqual(choose([many]), ([many], []))
 
     def test_requests_the_largest_when_none_is_substantive(self) -> None:
-        first = Footprint("sdornan", {"a"}, 5)
-        second = Footprint("zurdi15", {"b"}, 2)
+        first = Footprint("sdornan", 1, 5)
+        second = Footprint("zurdi15", 1, 2)
         self.assertEqual(choose([first, second]), ([first], [second]))
 
     def test_caps_the_requested_reviewers(self) -> None:
-        found = [Footprint(name, {"a"}, 50) for name in ("a", "b", "c")]
+        found = [Footprint(name, 1, 50) for name in ("a", "b", "c")]
         requested, skipped = choose(found)
         self.assertEqual(len(requested), assign_reviewers.MAX_REVIEWERS)
         self.assertEqual(skipped, found[assign_reviewers.MAX_REVIEWERS :])
@@ -170,11 +170,9 @@ class RepositoryOwnersTest(unittest.TestCase):
             "backend/handler/database/snapshots_handler.py": ["@tmgast", "@gantoine"],
             "frontend/src/utils/snapshots.ts": ["@tmgast", "@gantoine"],
         }
-        resolutions = assign_reviewers.resolve(expected)
+        resolutions = assign_reviewers.resolve([*expected, "uv.lock"])
+        self.assertEqual(resolutions.pop("uv.lock")["status"], "generated")
         self.assertEqual({p: r["owners"] for p, r in resolutions.items()}, expected)
-        self.assertEqual(
-            assign_reviewers.resolve(["uv.lock"])["uv.lock"]["status"], "generated"
-        )
 
 
 if __name__ == "__main__":
