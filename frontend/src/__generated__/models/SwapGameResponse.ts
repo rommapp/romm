@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * The room now runs the next game; the stream URL has not changed.
+ * The room now runs the next game, at the same stream URL as before.
  */
 export type SwapGameResponse = {
     status: string;

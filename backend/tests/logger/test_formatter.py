@@ -1,6 +1,7 @@
 import logging
+import sys
 
-from logger.formatter import RedactFilter, redact_sensitive
+from logger.formatter import STDOUT_ONLY_ATTR, Formatter, RedactFilter, redact_sensitive
 
 
 def test_redacts_a_token_query_parameter() -> None:
@@ -16,6 +17,36 @@ def test_keeps_other_query_parameters() -> None:
     assert redact_sensitive("/api/roms?platform_id=3&limit=10") == (
         "/api/roms?platform_id=3&limit=10"
     )
+
+
+def test_redacts_a_password_and_its_short_form() -> None:
+    assert redact_sensitive("r=login2&u=alice&p=hunter2") == "r=login2&u=alice&p=***"
+    assert redact_sensitive("password=hunter2 next") == "password=*** next"
+
+
+def test_a_short_key_masks_no_longer_key_ending_in_it() -> None:
+    text = "/api/roms?step=2&group=4&mp=1&app=x"
+    assert redact_sensitive(text) == text
+
+
+def test_a_key_after_an_underscore_is_still_masked() -> None:
+    assert redact_sensitive("x?access_token=abc") == "x?access_token=***"
+
+
+def test_a_long_key_still_masks_as_a_suffix() -> None:
+    assert redact_sensitive("x?authtoken=abc") == "x?authtoken=***"
+
+
+def test_redacts_a_json_token_or_password() -> None:
+    text = 'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "tok"}}\''
+    assert redact_sensitive(text) == (
+        'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "***"}}\''
+    )
+    assert redact_sensitive('{"password": "hunter2"}') == '{"password": "***"}'
+
+
+def test_redacts_a_json_token_cut_short() -> None:
+    assert redact_sensitive('{"token": "abcdef') == '{"token": "***'
 
 
 def test_redact_filter_masks_the_record_itself() -> None:
@@ -81,6 +112,43 @@ def test_redact_filter_lets_a_malformed_record_through() -> None:
 
     assert RedactFilter().filter(record)
     assert (record.msg, record.args) == ("%s and %s", ("only one",))
+
+
+def test_formatter_shows_a_stdout_only_record_in_full() -> None:
+    record = logging.LogRecord(
+        "romm", logging.INFO, __file__, 1, "Reset link: u?token=%s", ("abc",), None
+    )
+    setattr(record, STDOUT_ONLY_ATTR, True)
+
+    assert RedactFilter().filter(record)
+    assert "Reset link: u?token=abc" in Formatter().format(record)
+    assert record.getMessage() == "Reset link: u?token=***"
+
+
+def test_formatter_redacts_the_traceback_of_a_stdout_only_record() -> None:
+    try:
+        raise ValueError("u?api_key=SECRET")
+    except ValueError:
+        exc_info = sys.exc_info()
+    record = logging.LogRecord(
+        "romm", logging.INFO, __file__, 1, "Reset link: u?token=abc", None, exc_info
+    )
+    setattr(record, STDOUT_ONLY_ATTR, True)
+
+    assert RedactFilter().filter(record)
+    output = Formatter().format(record)
+    assert "Reset link: u?token=abc" in output
+    assert "api_key=***" in output
+    assert "SECRET" not in output
+
+
+def test_formatter_redacts_an_ordinary_record() -> None:
+    record = logging.LogRecord(
+        "romm", logging.INFO, __file__, 1, "Fetched u?token=%s", ("abc",), None
+    )
+
+    assert RedactFilter().filter(record)
+    assert "Fetched u?token=***" in Formatter().format(record)
 
 
 def test_the_romm_logger_redacts_before_its_handlers() -> None:

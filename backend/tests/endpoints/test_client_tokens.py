@@ -955,6 +955,20 @@ class TestDeviceBoundTokenManagement:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_lists_only_tokens_of_its_own_device(
+        self, client, admin_user: User, bound_headers: dict[str, str]
+    ):
+        sibling, _ = make_device_token(admin_user, "deck", scopes="me.read")
+        make_device_token(admin_user, "tv-box", scopes="me.read")
+        make_device_token(admin_user, None, scopes="me.read")
+
+        response = client.get("/api/client-tokens", headers=bound_headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        listed = response.json()
+        assert sibling.id in {t["id"] for t in listed}
+        assert {t["device_id"] for t in listed} == {"deck"}
+
     @pytest.mark.parametrize("device_id", ["tv-box", None])
     @pytest.mark.parametrize(
         "method, path",
@@ -983,6 +997,29 @@ class TestDeviceBoundTokenManagement:
         stored = db_client_token_handler.get_token(token_id=target.id)
         assert stored is not None
         assert stored.hashed_token == target.hashed_token
+
+    @pytest.mark.parametrize(
+        "method, path",
+        [
+            ("get", "/api/client-tokens/all"),
+            ("delete", "/api/client-tokens/{id}/admin"),
+        ],
+    )
+    def test_user_management_scopes_do_not_reach_admin_routes(
+        self, client, admin_user: User, method: str, path: str
+    ):
+        db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
+        _, raw = make_device_token(admin_user, "deck", scopes="users.read users.write")
+        target, _ = make_device_token(admin_user, None, scopes="me.read")
+
+        response = client.request(
+            method,
+            path.format(id=target.id),
+            headers={"Authorization": f"Bearer {raw}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert db_client_token_handler.get_token(token_id=target.id) is not None
 
     def test_regenerates_a_token_of_its_own_device(
         self, client, admin_user: User, bound_headers

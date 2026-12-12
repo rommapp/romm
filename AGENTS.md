@@ -24,7 +24,15 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 
 ## Skills - load the focused guide for your task
 
-These live in `.claude/skills/` and carry the detailed rules. Invoke the one that matches what you're doing. `pr-ready`, `address-bot-reviews`, and `draft-announcement` are run by the user, not auto-invoked.
+RomM's own skills live in `.claude/skills/` and carry the detailed rules. Invoke the one that matches what you're doing. `draft-announcement` is run by the user, not auto-invoked.
+
+The generic skills (security audit, the PR gauntlet, review-bot triage, prose, design, planning) come from the `rommapp-skills` marketplace in [rommapp/agent-skills](https://github.com/rommapp/agent-skills), which `.claude/settings.json` registers. Trusting the folder doesn't install its plugins, so run this once per checkout:
+
+```bash
+for p in review writing design planning; do claude plugin install "$p@rommapp-skills" --scope project; done
+```
+
+They are namespaced: `/review:pr-ready` and `/review:address-bot-reviews` are run by the user, and `review:security-audit`, `writing:humanizer` and the rest load on their own. `review-polish` and `plain-prose` here are overlays on `review:code-polish` and `writing:plain-prose`: they hold RomM's commands and cases, and win where the two disagree. When an org skill runs agents in parallel, give each its own `ROMM_TEST_DB_TAG`.
 
 ---
 

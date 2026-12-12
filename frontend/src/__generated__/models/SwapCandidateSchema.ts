@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * One game of the chosen collection, as the in-session picker lists it.
+ * One game of the chosen collection, as listed in the in-session picker.
  */
 export type SwapCandidateSchema = {
     rom_id: number;
@@ -11,6 +11,6 @@ export type SwapCandidateSchema = {
     platform: string;
     path_cover_small?: (string | null);
     swappable: boolean;
-    reason?: (string | null);
+    reason?: ('current_game' | 'not_on_this_station' | 'hidden_from_guests' | 'emulator_cannot_swap' | null);
 };
 

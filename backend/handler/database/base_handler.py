@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
 from logger.logger import log
 from models import load_all_models
-from utils.database import get_db_url
+from utils.database import get_db_url, is_mysql_server
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
@@ -65,11 +65,26 @@ def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None
         cursor.close()
 
 
+def truncate_fractional_seconds(dbapi_connection: Any, connection_record: Any) -> None:
+    """Truncate fractional seconds into a DATETIME or TIMESTAMP column, as MariaDB does."""
+    # MySQL Server rounds them, so a time can land a second after the one it was given.
+    if not is_mysql_server(sync_engine.dialect):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            "SET SESSION sql_mode = CONCAT(@@sql_mode, ',TIME_TRUNCATE_FRACTIONAL')"
+        )
+    finally:
+        cursor.close()
+
+
 # MariaDB 11.6+ at REPEATABLE READ fails a write to a row the transaction read
 # before another one committed to it (error 1020). PostgreSQL defaults to this.
 if sync_engine.dialect.name in ("mariadb", "mysql"):
     event.listen(sync_engine, "connect", read_committed)
     event.listen(sync_engine, "connect", raise_sort_data_limit)
+    event.listen(sync_engine, "connect", truncate_fractional_seconds)
 
 # Disable SQLAlchemy logging as echo will print the queries
 logging.getLogger("sqlalchemy.engine.Engine").handlers = [logging.NullHandler()]

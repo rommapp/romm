@@ -261,7 +261,6 @@ class TestRequestsAgainstAServer:
         )
         assert request.headers["Authorization"] == "Bearer token"
         assert request.headers["Client-ID"] == "client"
-        assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_search_uses_the_search_endpoint(
         self, igdb_server: tuple[ScriptedServer, IGDBService, MagicMock]

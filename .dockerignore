@@ -41,10 +41,8 @@ examples/
 
 # Local tools / docs not required for runtime
 **/*.md
-CODE_OF_CONDUCT.md
 CONTRIBUTING.md
 DEVELOPER_SETUP.md
-SECURITY.md
 
 # Note: we intentionally do NOT ignore `docker/` because `docker/Dockerfile`
 # copies init scripts and nginx/gunicorn configs from that folder.

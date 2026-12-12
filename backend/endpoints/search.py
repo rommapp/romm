@@ -12,6 +12,7 @@ from handler.database import db_rom_handler
 from handler.metadata import (
     meta_demozoo_handler,
     meta_flashpoint_handler,
+    meta_gog_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
     meta_libretro_handler,
@@ -23,6 +24,7 @@ from handler.metadata import (
 from handler.metadata.base_handler import CoverResult, MetadataHandler
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
+from handler.metadata.gog_handler import GogRom
 from handler.metadata.igdb_handler import IGDBRom
 from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.libretro_handler import LibretroRom
@@ -67,6 +69,7 @@ _ID_SEARCH_PROVIDERS = (
     "LaunchBox",
     "Demozoo",
     "Steam",
+    "GOG",
 )
 _NAME_SEARCH_PROVIDERS = (
     "IGDB",
@@ -76,6 +79,7 @@ _NAME_SEARCH_PROVIDERS = (
     "LaunchBox",
     "Demozoo",
     "Steam",
+    "GOG",
 )
 
 
@@ -137,6 +141,7 @@ async def search_rom(
         and not meta_launchbox_handler.is_cloud_enabled()
         and not meta_demozoo_handler.is_enabled()
         and not meta_steam_handler.is_enabled()
+        and not meta_gog_handler.is_enabled()
     ):
         log.error("Search error: No metadata providers enabled")
         raise HTTPException(
@@ -172,6 +177,7 @@ async def search_rom(
     launchbox_matched_roms: list[LaunchboxRom] = []
     demozoo_matched_roms: list[DemozooRom] = []
     steam_matched_roms: list[SteamRom] = []
+    gog_matched_roms: list[GogRom] = []
 
     if search_by.lower() == "id":
         try:
@@ -184,6 +190,9 @@ async def search_rom(
                 meta_steam_handler.get_matched_rom_by_id(
                     int(search_term), rom.platform.slug
                 ),
+                meta_gog_handler.get_matched_rom_by_id(
+                    int(search_term), rom.platform.slug
+                ),
                 return_exceptions=True,
             )
         except ValueError as exc:
@@ -193,7 +202,7 @@ async def search_rom(
                 detail=f"Tried searching by ID, but '{search_term}' is not a valid ID",
             ) from exc
         else:
-            igdb_rom, moby_rom, ss_rom, lb_rom, dz_rom, steam_rom = _resolved(
+            igdb_rom, moby_rom, ss_rom, lb_rom, dz_rom, steam_rom, gog_rom = _resolved(
                 gathered, _ID_SEARCH_PROVIDERS, lambda: None
             )
             igdb_matched_roms = [igdb_rom] if igdb_rom else []
@@ -206,6 +215,7 @@ async def search_rom(
             steam_matched_roms = (
                 [steam_rom] if steam_rom and steam_rom.get("steam_id") else []
             )
+            gog_matched_roms = [gog_rom] if gog_rom and gog_rom.get("gog_id") else []
     elif search_by.lower() == "name":
         (
             igdb_matched_roms,
@@ -215,6 +225,7 @@ async def search_rom(
             launchbox_matched_roms,
             demozoo_matched_roms,
             steam_matched_roms,
+            gog_matched_roms,
         ) = _resolved(
             await asyncio.gather(
                 meta_igdb_handler.get_matched_roms_by_name(
@@ -236,6 +247,9 @@ async def search_rom(
                     search_term, rom.platform.slug
                 ),
                 meta_steam_handler.get_matched_roms_by_name(
+                    search_term, rom.platform.slug
+                ),
+                meta_gog_handler.get_matched_roms_by_name(
                     search_term, rom.platform.slug
                 ),
                 return_exceptions=True,
@@ -285,6 +299,12 @@ async def search_rom(
             meta_steam_handler,
             "steam_id",
             "steam_url_cover",
+        ),
+        MetadataSource.GOG: (
+            gog_matched_roms,
+            meta_gog_handler,
+            "gog_id",
+            "gog_url_cover",
         ),
     }
 
@@ -372,7 +392,11 @@ async def search_cover(
     search_term: str = "",
 ) -> list[SearchCoverSchema]:
     """Search the cover art providers, in the configured cover priority order."""
-    if not meta_sgdb_handler.is_enabled() and not meta_steam_handler.is_enabled():
+    if (
+        not meta_sgdb_handler.is_enabled()
+        and not meta_steam_handler.is_enabled()
+        and not meta_gog_handler.is_enabled()
+    ):
         log.error("Search error: No cover art providers enabled")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -386,6 +410,7 @@ async def search_cover(
             search_term=search_term, sfw_only=sfw_only
         ),
         MetadataSource.STEAM: meta_steam_handler.get_details(search_term=search_term),
+        MetadataSource.GOG: meta_gog_handler.get_details(search_term=search_term),
     }
     gathered = await asyncio.gather(*lookups.values(), return_exceptions=True)
     fetched: dict[MetadataSource, list[CoverResult] | BaseException] = dict(

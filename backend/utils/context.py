@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypeVar
 import httpx2
 
 from config import has_proxy_env
+from utils import get_version
 from utils.ssrf import (
     INTERNAL_ORIGIN_ALLOWLIST,
     install_async_ssrf_protection,
@@ -33,6 +34,11 @@ async def _validate_request_url_async(
     validate_url_for_http_request(str(request.url), allowlist=allowlist)
 
 
+def _default_headers() -> dict[str, str]:
+    """Name RomM to every server; a request's own User-Agent still wins."""
+    return {"User-Agent": f"RomM/{get_version()}"}
+
+
 def create_httpx_async_client(
     allowlist: frozenset[tuple[str, int]] = INTERNAL_ORIGIN_ALLOWLIST,
     verify: ssl.SSLContext | bool = True,
@@ -41,6 +47,7 @@ def create_httpx_async_client(
     client = httpx2.AsyncClient(
         trust_env=has_proxy_env(),
         verify=verify,
+        headers=_default_headers(),
         event_hooks={
             "request": [partial(_validate_request_url_async, allowlist=allowlist)]
         },
@@ -52,6 +59,7 @@ def create_httpx_async_client(
 def create_httpx_client() -> httpx2.Client:
     client = httpx2.Client(
         trust_env=has_proxy_env(),
+        headers=_default_headers(),
         event_hooks={"request": [_validate_request_url_sync]},
     )
     install_sync_ssrf_protection(client)

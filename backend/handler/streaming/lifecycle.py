@@ -215,7 +215,7 @@ async def collect_exit_saves(
                 "token": mark.token,
                 "container_key": container.key,
                 "platform": container.platform,
-                # The game's own id, never the room's: after a swap the room
+                # The game's own ID, never the room's. After a swap the room
                 # holds several games' archives and each files under its rom.
                 "broker_session": session_game_id(session),
                 "settled": settled,
@@ -414,12 +414,37 @@ async def _stop_and_collect(
     await collect_exit_saves(container, session, pull_mark, settled=stopped.settled)
 
 
+async def drain_for_teardown(
+    session_key: str, session: StreamingSession
+) -> tuple[bool, str | None]:
+    """Take the claim into a drain marker before `teardown_released_session`.
+
+    Returns:
+        Whether to tear down, False when the claim was taken over, and the
+        marker's token, None when the claim could not be marked.
+    """
+    # The teardown blocks until the emulator dies, and a takeover in that
+    # window would otherwise lose its emulator and claim along with this one.
+    try:
+        token = await claim_drain_marker(session_key, session)
+    except StreamingSessionContended:
+        # The claim is still ours, it just could not be marked: it is what
+        # reserves the container, and the teardown's delete is guarded on it.
+        log.error("could not drain released session %s", session_key)
+        return True, None
+    if token is None:
+        log.warning("skipping teardown, session %s was taken over", session_key)
+        return False, None
+    return True, token
+
+
 async def teardown_released_session(
     container: ResolvedContainer,
     session: StreamingSession,
     session_key: str,
     platform: str,
     *,
+    token: str | None,
     acting_user_id: int,
     acting_username: str,
     reason: str | None,
@@ -430,24 +455,11 @@ async def teardown_released_session(
     Ordering is load-bearing (see the inline notes). Runs detached from the
     release request; every step is best-effort so a teardown hiccup cannot wedge
     the claim, which the stale-session takeover reclaims if this never finishes.
-    """
-    # Take the claim into a drain marker first. Everything below runs detached
-    # and blocks on the broker for as long as the emulator takes to die, so a
-    # takeover landing in that window would otherwise have its emulator stopped
-    # and its claim deleted along with the session it replaced.
-    try:
-        token = await claim_drain_marker(session_key, session)
-    except StreamingSessionContended:
-        # The claim is still ours, it just could not be marked: it is what
-        # reserves the container below, and the delete at the end is guarded on
-        # it anyway.
-        log.error("could not drain released session %s", session_key)
-        token = None
-    else:
-        if token is None:
-            log.warning("skipping teardown, session %s was taken over", session_key)
-            return
 
+    Args:
+        token: the drain marker `drain_for_teardown` took, None when it could
+            not mark the claim.
+    """
     keepalive = _hold_reservation(session_key, token, session)
     pull_mark: saves.SavePullMark | None = None
     try:

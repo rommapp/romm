@@ -17,11 +17,6 @@ from config import (
     TASK_RESULT_TTL,
 )
 from config.config_manager import config_manager as cm
-from endpoints.sockets.scan import report_scan_failure, scan_job_meta, scan_platforms
-from handler.database import db_platform_handler
-from handler.redis_handler import get_job_kwargs, scan_queue
-from handler.scan.sources import ScanType, get_enabled_metadata_sources
-from handler.scan_jobs import get_pending_scan_jobs
 from logger.formatter import CYAN
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -67,6 +62,9 @@ def get_pending_scan_coverage() -> PendingScanCoverage:
         PendingScanCoverage: How many pending scans cover the whole library, and
             the platforms and folders the rest are scoped to.
     """
+    from handler.redis_handler import get_job_kwargs
+    from handler.scan_jobs import get_pending_scan_jobs
+
     full_library = 0
     platform_ids: set[int] = set()
     platform_fs_slugs: set[str] = set()
@@ -159,6 +157,18 @@ def process_changes(changes: Sequence[Change]) -> None:
             log.info("No valid filesystem slugs found in changes, exiting...")
             return
 
+        # Deferred until a change passes the filters: these modules cost about 70 MB.
+        from rq import Callback
+
+        from handler.database import db_platform_handler
+        from handler.redis_handler import scan_queue
+        from handler.scan.sources import ScanType, get_enabled_metadata_sources
+        from handler.scan_jobs import (
+            REPORT_SCAN_FAILURE_FUNC,
+            SCAN_PLATFORMS_FUNC,
+            scan_job_meta,
+        )
+
         metadata_sources = get_enabled_metadata_sources()
         if not metadata_sources:
             log.warning("No metadata sources enabled, skipping rescan")
@@ -177,12 +187,12 @@ def process_changes(changes: Sequence[Change]) -> None:
         ) -> None:
             scan_queue.enqueue_in(
                 time_delta,
-                scan_platforms,
+                SCAN_PLATFORMS_FUNC,
                 platform_ids=platform_ids,
                 platform_fs_slugs=platform_fs_slugs,
                 metadata_sources=metadata_sources,
                 scan_type=ScanType.QUICK,
-                on_failure=report_scan_failure,
+                on_failure=Callback(REPORT_SCAN_FAILURE_FUNC),
                 job_timeout=SCAN_TIMEOUT,
                 result_ttl=TASK_RESULT_TTL,
                 meta=scan_job_meta(ScanType.QUICK),

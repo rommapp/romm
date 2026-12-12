@@ -24,6 +24,7 @@ missing here is volume, mute and whole-card sync.
 import hashlib
 import http.client
 import json
+import logging
 import time
 import urllib.error
 from dataclasses import dataclass
@@ -34,8 +35,9 @@ from fastapi import HTTPException
 from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
+from handler.database import db_firmware_handler, db_user_handler
 from handler.redis_handler import sync_cache
-from handler.streaming import broker
+from handler.streaming import broker, ra_login
 from handler.streaming.config import ResolvedContainer
 from handler.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 from logger.logger import log
@@ -342,20 +344,104 @@ def core_library_name(container: ResolvedContainer, core: str) -> str | None:
     return cached[1].library_names.get(core) if cached is not None else None
 
 
+FirmwarePayload = list[dict[str, Any]]
+"""The firmware entries the broker's activate takes, from `firmware_payload`."""
+
+
+def firmware_payload(platform_id: int, library_path: str) -> FirmwarePayload | None:
+    """The platform's present firmware, as the broker's activate takes it.
+
+    None when the lookup fails: the firmware is optional, the launch is not.
+    """
+    try:
+        return [
+            {
+                "file_name": fw.file_name,
+                "path": f"{library_path}/{fw.full_path}",
+                "size": fw.file_size_bytes,
+                "md5": fw.md5_hash or None,
+                "sha1": fw.sha1_hash or None,
+            }
+            for fw in db_firmware_handler.list_firmware(
+                platform_ids=[platform_id], missing=False
+            )
+        ]
+    except Exception:
+        # A missing BIOS shows in the emulator; a refused launch shows nothing.
+        log.exception("could not list firmware for platform %s", platform_id)
+        return None
+
+
+_FIRMWARE_NAMES_SHOWN = 10
+"""How many failed file names one warning lists before it just counts."""
+
+_FIRMWARE_NAME_CHARS = 128
+"""How much of one failed file name the warning shows."""
+
+_FIRMWARE_BUCKETS = ("placed", "unchanged", "kept", "skipped", "failed")
+"""The lists a broker firmware report carries."""
+
+
+def _log_firmware_report(
+    container: ResolvedContainer, emulator: str, report: object
+) -> None:
+    """Log the counts in the broker's firmware report, and warn about any file
+    it could not place."""
+    if not isinstance(report, dict) or not all(
+        isinstance(report.get(key), list) for key in _FIRMWARE_BUCKETS
+    ):
+        log.warning(
+            "broker on %s sent an unreadable firmware report for %s",
+            container.key,
+            emulator,
+        )
+        return
+    counts = {key: len(report[key]) for key in _FIRMWARE_BUCKETS}
+    # An empty report on every launch would be noise at info level.
+    level = logging.INFO if any(counts.values()) else logging.DEBUG
+    log.log(level, "broker firmware on %s for %s, %s", container.key, emulator, counts)
+    failed = report["failed"]
+    if failed:
+        shown = ", ".join(
+            (
+                repr(name[:_FIRMWARE_NAME_CHARS])
+                if isinstance(name, str)
+                else f"<{type(name).__name__}>"
+            )
+            for name in failed[:_FIRMWARE_NAMES_SHOWN]
+        )
+        more = len(failed) - _FIRMWARE_NAMES_SHOWN
+        log.warning(
+            "broker on %s could not place %d firmware file(s) for %s: %s%s "
+            "(the broker log has the reason for each)",
+            container.key,
+            len(failed),
+            emulator,
+            shown,
+            f" and {more} more" if more > 0 else "",
+        )
+
+
 def _game_body(
     container: ResolvedContainer,
     *,
     emulator: str,
+    user: User,
     rom: dict[str, Any] | None,
     gui_language: str | None,
     archive_path: str | None,
     resume_slot: int | None,
     memory_card_synced: bool,
+    firmware: FirmwarePayload | None,
 ) -> tuple[dict[str, Any], str | None]:
     """The game half of a launch body, shared by activate and swap-in.
 
+    `rom` is omitted for emulators the broker registers with requires_rom
+    False, the desktop being the one that matters here. `firmware` comes from
+    `firmware_payload`; a broker without firmware sync ignores it.
+
     Returns:
-        The body and the core it asks for, None when it asks for none.
+        The body, and the core it asks for or None when it asks for none.
     """
     body: dict[str, Any] = {"emulator": emulator}
     # The core belongs to the platform's emulator; the desktop boots none.
@@ -368,6 +454,10 @@ def _game_body(
         body["rom"] = {**rom, "core": core} if core else rom
         if core and container.experimental_cores:
             body["rom"]["experimental_cores"] = True
+        # Re-read, since `user` may predate a link or unlink.
+        fresh = db_user_handler.get_user(user.id)
+        if fresh and (login := ra_login.ra_login_for_activate(fresh)):
+            body["retroachievements"] = login
     if gui_language:
         # Describes the player, not the rom, so it goes alongside `rom` rather
         # than inside it and is sent for a romless launch too.
@@ -383,11 +473,17 @@ def _game_body(
         save["memory_card_synced"] = True
     if save:
         body["save"] = save
+    if firmware is not None:
+        body["firmware"] = firmware
     return body, core
 
 
 def _post_launch(
-    container: ResolvedContainer, route: str, body: dict[str, Any], core: str | None
+    container: ResolvedContainer,
+    route: str,
+    body: dict[str, Any],
+    emulator: str,
+    core: str | None,
 ) -> dict[str, Any]:
     """POST a launch body (activate or swap-in) and check the core it booted.
 
@@ -396,10 +492,14 @@ def _post_launch(
     path = container.protocol.session_route(route)
     try:
         resp = broker.request(
-            container, path, body=body, timeout=STREAMING_LAUNCH_TIMEOUT
+            container,
+            path,
+            body=body,
+            timeout=STREAMING_LAUNCH_TIMEOUT,
         )
     except urllib.error.HTTPError as exc:
-        broker.raise_http_error(exc)
+        # The body can carry the user's RA token, which a broker may echo back.
+        broker.raise_http_error(exc, show_detail="retroachievements" not in body)
     except (urllib.error.URLError, OSError) as exc:
         broker.raise_unreachable(
             exc,
@@ -410,7 +510,15 @@ def _post_launch(
         )
 
     resp = resp if isinstance(resp, dict) else {}
-    log.info("broker %s, %s", route.lstrip("/"), resp)
+    report = resp.get("firmware")
+    log.info(
+        "broker %s, %s",
+        "activated session" if route == "/activate" else "swapped in a game",
+        {k: v for k, v in resp.items() if k != "firmware"},
+    )
+    if report is not None:
+        # An older broker, or one with firmware sync off, sends no report.
+        _log_firmware_report(container, emulator, report)
     if not isinstance(resp.get("core_tier"), str):
         resp.pop("core_tier", None)
     if core and resp.get("core") != core:
@@ -450,20 +558,19 @@ def activate(
     resume_slot: int | None = None,
     memory_card_synced: bool = False,
     multiplayer: bool = False,
+    firmware: FirmwarePayload | None = None,
 ) -> dict[str, Any]:
-    """POST /activate. Raises HTTPException the same way commands.launch does.
-
-    `rom` is omitted for emulators the broker registers with requires_rom
-    False, the desktop being the one that matters here.
-    """
+    """POST /activate. Raises HTTPException the same way commands.launch does."""
     game, core = _game_body(
         container,
         emulator=emulator,
+        user=user,
         rom=rom,
         gui_language=gui_language,
         archive_path=archive_path,
         resume_slot=resume_slot,
         memory_card_synced=memory_card_synced,
+        firmware=firmware,
     )
     body: dict[str, Any] = {
         "session_id": session_id,
@@ -475,46 +582,37 @@ def activate(
         "multiplayer": multiplayer,
         **game,
     }
-    return _post_launch(container, "/activate", body, core)
+    return _post_launch(container, "/activate", body, emulator, core)
 
 
 def swap_in(
     container: ResolvedContainer,
     *,
     emulator: str,
+    user: User,
     rom: dict[str, Any],
     gui_language: str | None = None,
     archive_path: str | None = None,
     resume_slot: int | None = None,
     memory_card_synced: bool = False,
+    firmware: FirmwarePayload | None = None,
 ) -> dict[str, Any]:
     """POST /swap-in: launch the next game into the room a swap-out left waiting.
 
-    The body is activate's without the room fields, so the game launches
-    exactly as a claim launches it. Raises HTTPException the same way
-    activate does; a broker 409 (not between two games, or the last game's
-    emulator still running) arrives as a 502 naming it.
+    Raises HTTPException as activate does. A broker 409 arrives as a 502 that names it.
     """
     body, core = _game_body(
         container,
         emulator=emulator,
+        user=user,
         rom=rom,
         gui_language=gui_language,
         archive_path=archive_path,
         resume_slot=resume_slot,
         memory_card_synced=memory_card_synced,
+        firmware=firmware,
     )
-    return _post_launch(container, "/swap-in", body, core)
-
-
-class SwapOutError(Exception):
-    """The broker refused or failed a swap-out; the game it was asked to stop
-    is still running (or the room was not in a state to swap)."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
+    return _post_launch(container, "/swap-in", body, emulator, core)
 
 
 def swap_out(container: ResolvedContainer, slot: int) -> dict[str, Any]:
@@ -525,9 +623,9 @@ def swap_out(container: ResolvedContainer, slot: int) -> dict[str, Any]:
         `state_slot` its state was saved into.
 
     Raises:
-        SwapOutError: with the broker's own status (400 cannot swap, 409 busy
+        HTTPException: with the broker's own status (400 cannot swap, 409 busy
             or nothing to swap, 502 the state did not save) or 503 when the
-            broker could not be reached.
+            broker could not be reached; the game keeps running.
     """
     path = container.protocol.session_route(f"/swap-out?slot={slot}")
     try:
@@ -539,13 +637,15 @@ def swap_out(container: ResolvedContainer, slot: int) -> dict[str, Any]:
         except ValueError:
             parsed = None
         detail = parsed.get("detail") if isinstance(parsed, dict) else None
-        raise SwapOutError(
-            exc.code if exc.code in (400, 409, 502) else 502,
-            str(detail) if isinstance(detail, str) else "The broker refused the swap",
+        raise HTTPException(
+            status_code=exc.code if exc.code in (400, 409, 502) else 502,
+            detail=detail if isinstance(detail, str) else "The broker refused the swap",
         ) from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         log.error("broker swap-out failed on %s: %s", container.key, exc)
-        raise SwapOutError(503, "Could not reach the webstation broker") from exc
+        raise HTTPException(
+            status_code=503, detail="Could not reach the webstation broker"
+        ) from exc
     return resp if isinstance(resp, dict) else {}
 
 
@@ -569,14 +669,8 @@ def launch_phase(container: ResolvedContainer) -> str | None:
     covers every other answer: no session, a launch already past extraction,
     or a broker that did not reply.
     """
-    body = broker.request_safe(
-        container,
-        container.protocol.session_route("/status"),
-        "status",
-        method="GET",
-        timeout=ACK_TIMEOUT,
-    )
-    if not isinstance(body, dict):
+    body = session_status(container)
+    if body is None:
         return None
     phase = body.get("extraction_phase")
     return phase if isinstance(phase, str) else None

@@ -10,6 +10,7 @@ Create Date: 2026-10-05 00:00:00.000000
 
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -17,7 +18,12 @@ from sqlalchemy.dialects.postgresql import ENUM
 
 from handler.snapshots.legacy import channel_label, sync_file
 from models.rom import RomFile, RomFileCategory
-from utils.database import CustomJSON, is_postgresql
+from utils.database import (
+    CustomJSON,
+    column_collation,
+    devices_id_collation,
+    is_postgresql,
+)
 
 # revision identifiers, used by Alembic.
 revision = "0161_save_channels"
@@ -92,11 +98,23 @@ def _relink_rom(table: str, ondelete: str, nullable: bool) -> None:
     )
 
 
+def _channel_id_type(conn: sa.Connection) -> sa.types.TypeEngine[Any]:
+    """Return the type of a column referencing `channels.id`."""
+    if conn.dialect.supports_native_uuid:
+        return sa.Uuid()
+    # Without a UUID type the link is CHAR(32), and saves and states can predate a
+    # change of the server's default collation.
+    return sa.CHAR(32, collation=column_collation(conn, "channels", "id"))
+
+
 def _add_channels() -> None:
     conn = op.get_bind()
     if is_postgresql(conn):
         for name, values in ENUMS.items():
             ENUM(*values, name=name).create(conn, checkfirst=True)
+
+    # A MariaDB/MySQL FK fails unless both VARCHAR columns share a collation.
+    device_id_type = sa.String(length=255, collation=devices_id_collation(conn))
 
     op.create_table(
         "channels",
@@ -139,13 +157,15 @@ def _add_channels() -> None:
             if_not_exists=True,
         )
 
+    channel_id_type = _channel_id_type(conn)
+
     op.create_table(
         "snapshots",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("author_user_id", sa.Integer(), nullable=True),
         sa.Column("rom_id", sa.Integer(), nullable=True),
-        sa.Column("channel_id", sa.Uuid(), nullable=True),
+        sa.Column("channel_id", channel_id_type, nullable=True),
         sa.Column("parent_snapshot_id", sa.Integer(), nullable=True),
         sa.Column("kind", _enum("snapshotkind"), nullable=False),
         _flag("is_public"),
@@ -155,7 +175,7 @@ def _add_channels() -> None:
         _flag("is_hardcore"),
         sa.Column("save_target", sa.String(length=100), nullable=True),
         sa.Column("emulator", sa.String(length=50), nullable=True),
-        sa.Column("origin_device_id", sa.String(length=255), nullable=True),
+        sa.Column("origin_device_id", device_id_type, nullable=True),
         *_timestamps(),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["author_user_id"], ["users.id"], ondelete="SET NULL"),
@@ -227,8 +247,8 @@ def _add_channels() -> None:
 
     op.create_table(
         "device_channel_sync",
-        sa.Column("device_id", sa.String(length=255), nullable=False),
-        sa.Column("channel_id", sa.Uuid(), nullable=False),
+        sa.Column("device_id", device_id_type, nullable=False),
+        sa.Column("channel_id", channel_id_type, nullable=False),
         sa.Column("base_snapshot_id", sa.Integer(), nullable=True),
         sa.Column("synced_at", sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column("latest_known_id", sa.Integer(), nullable=True),
@@ -299,7 +319,8 @@ def _add_channels() -> None:
         keys = _foreign_keys(table)
         with op.batch_alter_table(table) as batch_op:
             batch_op.add_column(
-                sa.Column("channel_id", sa.Uuid(), nullable=True), if_not_exists=True
+                sa.Column("channel_id", channel_id_type, nullable=True),
+                if_not_exists=True,
             )
             batch_op.create_index(index[0], list(index[1]), if_not_exists=True)
             if f"fk_{table}_channel_id" not in keys:

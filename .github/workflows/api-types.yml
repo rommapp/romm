@@ -2,16 +2,6 @@ name: Check Generated API Types
 
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - "frontend/src/__generated__/**"
-      - frontend/package.json
-      - frontend/package-lock.json
-      - ".github/workflows/api-types.yml"
-      - ".github/actions/setup-frontend/**"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
   push:
     branches:
       - "master"
@@ -35,7 +25,35 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      # The push trigger's own `paths:` already scoped a push.
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "backend/**"
+              - "frontend/src/__generated__/**"
+              - "frontend/package.json"
+              - "frontend/package-lock.json"
+              - ".github/workflows/api-types.yml"
+              - ".github/actions/setup-frontend/**"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+
   api-types:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Nothing connects to the database; importing the app only needs credentials set.
@@ -120,3 +138,15 @@ jobs:
             echo "::error::frontend/src/__generated__ is out of date with the backend schema. Run \`npm run generate\` against a running backend and commit the result."
             exit 1
           fi
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  api-types-ok:
+    name: API Types Pass
+    if: always()
+    needs: [changes, api-types]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

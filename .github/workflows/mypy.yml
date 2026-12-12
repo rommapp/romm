@@ -2,15 +2,6 @@ name: Run mypy
 
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - ".github/scripts/**.py"
-      - "frontend/src/locales/*.py"
-      - ".github/workflows/mypy.yml"
-      - ".trunk/configs/mypy.ini"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
   push:
     branches:
       - "master"
@@ -33,7 +24,34 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      # The push trigger's own `paths:` already scoped a push.
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "backend/**"
+              - ".github/scripts/**/*.py"
+              - "frontend/src/locales/*.py"
+              - ".github/workflows/mypy.yml"
+              - ".trunk/configs/mypy.ini"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+
   mypy:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -70,3 +88,15 @@ jobs:
         with:
           path: .mypy_cache
           key: mypy-${{ runner.os }}-${{ github.sha }}
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  mypy-ok:
+    name: Mypy Pass
+    if: always()
+    needs: [changes, mypy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

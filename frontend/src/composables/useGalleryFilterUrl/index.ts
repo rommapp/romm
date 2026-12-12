@@ -16,6 +16,7 @@
 //   ?filterPlayables=true|false
 //   ?filterMissing=true|false
 //   ?filterPhysical=true|false
+//   ?filterOwnedOnSteam=true|false
 //   ?filterVerified=true|false
 //   ?filterRA=true|false
 //   ?filterSaves=true|false
@@ -35,6 +36,7 @@
 //   ?playerCounts=…&playerCountsLogic=…
 //   ?metadataProviders=…&metadataProvidersLogic=…
 //   ?tags=…&tagsLogic=…
+//   ?releaseTypes=…&releaseTypesLogic=…
 //   ?lengthMin=…&lengthMax=…   (HowLongToBeat main story, in hours)
 //
 // Direction notes:
@@ -81,10 +83,12 @@ function qList(v: QueryValue): string[] {
   return s.split(",").filter((p) => p.trim());
 }
 
-function qLogic(v: QueryValue): FilterLogicOperator | null {
+// Values without an operator mean "any", so a link naming only values gets
+// the default match; with no values the store's pending operator stays put.
+function qLogic(v: QueryValue, values: QueryValue): FilterLogicOperator | null {
   const s = qStr(v);
   if (s === "any" || s === "all" || s === "none") return s;
-  return null;
+  return qList(values).length > 0 ? "any" : null;
 }
 
 function qPlatformLogic(v: QueryValue): PlatformFilterLogic | null {
@@ -120,6 +124,7 @@ export function useGalleryFilterUrl() {
     filterPlayables,
     filterMissing,
     filterPhysical,
+    filterOwnedOnSteam,
     filterVerified,
     filterRA,
     filterSaves,
@@ -139,6 +144,7 @@ export function useGalleryFilterUrl() {
     selectedPlayerCounts,
     selectedMetadataProviders,
     selectedTags,
+    selectedReleaseTypes,
     selectedStatuses,
     selectedLengthMinHours,
     selectedLengthMaxHours,
@@ -154,6 +160,7 @@ export function useGalleryFilterUrl() {
     playerCountsLogic,
     metadataProvidersLogic,
     tagsLogic,
+    releaseTypesLogic,
     statusesLogic,
   } = storeToRefs(filter);
 
@@ -172,6 +179,7 @@ export function useGalleryFilterUrl() {
       filterPlayables: qBool(q.filterPlayables),
       filterMissing: qBool(q.filterMissing),
       filterPhysical: qBool(q.filterPhysical),
+      filterOwnedOnSteam: qBool(q.filterOwnedOnSteam),
       filterVerified: qBool(q.filterVerified),
       filterRA: qBool(q.filterRA),
       filterSaves: qBool(q.filterSaves),
@@ -182,31 +190,36 @@ export function useGalleryFilterUrl() {
         .filter((n) => !Number.isNaN(n)),
       platformsLogic: qPlatformLogic(q.platformsLogic),
       genres: qList(q.genres),
-      genresLogic: qLogic(q.genresLogic),
+      genresLogic: qLogic(q.genresLogic, q.genres),
       franchises: qList(q.franchises),
-      franchisesLogic: qLogic(q.franchisesLogic),
+      franchisesLogic: qLogic(q.franchisesLogic, q.franchises),
       collections: qList(q.collections),
-      collectionsLogic: qLogic(q.collectionsLogic),
+      collectionsLogic: qLogic(q.collectionsLogic, q.collections),
       companies: qList(q.companies),
-      companiesLogic: qLogic(q.companiesLogic),
+      companiesLogic: qLogic(q.companiesLogic, q.companies),
       publishers: qList(q.publishers),
-      publishersLogic: qLogic(q.publishersLogic),
+      publishersLogic: qLogic(q.publishersLogic, q.publishers),
       developers: qList(q.developers),
-      developersLogic: qLogic(q.developersLogic),
+      developersLogic: qLogic(q.developersLogic, q.developers),
       ageRatings: qList(q.ageRatings),
-      ageRatingsLogic: qLogic(q.ageRatingsLogic),
+      ageRatingsLogic: qLogic(q.ageRatingsLogic, q.ageRatings),
       regions: qList(q.regions),
-      regionsLogic: qLogic(q.regionsLogic),
+      regionsLogic: qLogic(q.regionsLogic, q.regions),
       languages: qList(q.languages),
-      languagesLogic: qLogic(q.languagesLogic),
+      languagesLogic: qLogic(q.languagesLogic, q.languages),
       playerCounts: qList(q.playerCounts),
-      playerCountsLogic: qLogic(q.playerCountsLogic),
+      playerCountsLogic: qLogic(q.playerCountsLogic, q.playerCounts),
       metadataProviders: qList(q.metadataProviders),
-      metadataProvidersLogic: qLogic(q.metadataProvidersLogic),
+      metadataProvidersLogic: qLogic(
+        q.metadataProvidersLogic,
+        q.metadataProviders,
+      ),
       tags: qList(q.tags),
-      tagsLogic: qLogic(q.tagsLogic),
+      tagsLogic: qLogic(q.tagsLogic, q.tags),
+      releaseTypes: qList(q.releaseTypes),
+      releaseTypesLogic: qLogic(q.releaseTypesLogic, q.releaseTypes),
       statuses: qList(q.statuses),
-      statusesLogic: qLogic(q.statusesLogic),
+      statusesLogic: qLogic(q.statusesLogic, q.statuses),
       lengthMin: qHours(q.lengthMin),
       lengthMax: qHours(q.lengthMax),
     };
@@ -224,6 +237,8 @@ export function useGalleryFilterUrl() {
       filterMissing.value = url.filterMissing;
     if (url.filterPhysical !== filterPhysical.value)
       filterPhysical.value = url.filterPhysical;
+    if (url.filterOwnedOnSteam !== filterOwnedOnSteam.value)
+      filterOwnedOnSteam.value = url.filterOwnedOnSteam;
     if (url.filterVerified !== filterVerified.value)
       filterVerified.value = url.filterVerified;
     if (url.filterRA !== filterRA.value) filterRA.value = url.filterRA;
@@ -325,6 +340,14 @@ export function useGalleryFilterUrl() {
     if (url.tagsLogic && url.tagsLogic !== tagsLogic.value)
       filter.setTagsLogic(url.tagsLogic);
 
+    if (!eqStrArr(url.releaseTypes, selectedReleaseTypes.value))
+      filter.setSelectedFilterReleaseTypes(url.releaseTypes);
+    if (
+      url.releaseTypesLogic &&
+      url.releaseTypesLogic !== releaseTypesLogic.value
+    )
+      filter.setReleaseTypesLogic(url.releaseTypesLogic);
+
     if (!eqStrArr(url.statuses, selectedStatuses.value))
       filter.setSelectedFilterStatuses(url.statuses);
     if (url.statusesLogic && url.statusesLogic !== statusesLogic.value)
@@ -382,6 +405,7 @@ export function useGalleryFilterUrl() {
     setBool("filterPlayables", filterPlayables.value);
     setBool("filterMissing", filterMissing.value);
     setBool("filterPhysical", filterPhysical.value);
+    setBool("filterOwnedOnSteam", filterOwnedOnSteam.value);
     setBool("filterVerified", filterVerified.value);
     setBool("filterRA", filterRA.value);
     setBool("filterSaves", filterSaves.value);
@@ -459,6 +483,11 @@ export function useGalleryFilterUrl() {
       "tagsLogic",
       selectedTags.value.length > 0 ? tagsLogic.value : null,
     );
+    setList("releaseTypes", selectedReleaseTypes.value);
+    setOrDelete(
+      "releaseTypesLogic",
+      selectedReleaseTypes.value.length > 0 ? releaseTypesLogic.value : null,
+    );
     setList("statuses", selectedStatuses.value);
     setOrDelete(
       "statusesLogic",
@@ -500,6 +529,7 @@ export function useGalleryFilterUrl() {
       filterPlayables,
       filterMissing,
       filterPhysical,
+      filterOwnedOnSteam,
       filterVerified,
       filterRA,
       filterSaves,
@@ -531,6 +561,8 @@ export function useGalleryFilterUrl() {
       metadataProvidersLogic,
       selectedTags,
       tagsLogic,
+      selectedReleaseTypes,
+      releaseTypesLogic,
       selectedStatuses,
       statusesLogic,
       selectedLengthMinHours,

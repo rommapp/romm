@@ -8,6 +8,8 @@ Create Date: 2026-04-14 00:00:00.000000
 
 from alembic import op
 
+from utils.alembic_mysql import drop_index_backing_foreign_keys
+
 # revision identifiers, used by Alembic.
 revision = "0079_add_rom_files_rom_id_index"
 down_revision = "0078_add_libretro_id_to_roms"
@@ -26,5 +28,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("rom_files", schema=None) as batch_op:
-        batch_op.drop_index("idx_rom_files_rom_id", if_exists=True)
+    drop_index_backing_foreign_keys("rom_files", "idx_rom_files_rom_id")

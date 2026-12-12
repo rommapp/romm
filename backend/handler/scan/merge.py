@@ -136,6 +136,7 @@ def seed_rom_attrs(
         "fs_size_bytes": rom.fs_size_bytes,
         "is_physical": rom.is_physical,
         "upc": rom.upc,
+        "is_metadata_only": rom.is_metadata_only,
         "name_sort_key_custom": False,
     }
 
@@ -189,6 +190,7 @@ def seed_rom_attrs(
                 "pouet_id": rom.pouet_id,
                 "csdb_id": rom.csdb_id,
                 "steam_id": rom.steam_id,
+                "gog_id": rom.gog_id,
                 "libretro_id": rom.libretro_id,
                 **{c: getattr(rom, c) for c in PROVIDER_METADATA_COLUMNS},
             }

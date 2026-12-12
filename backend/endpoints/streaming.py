@@ -77,10 +77,8 @@ from handler.redis_handler import async_cache
 from handler.streaming import (
     access,
     background,
-    broker,
     commands,
     game_swap,
-    imports,
     languages,
     launch,
     lifecycle,
@@ -136,7 +134,7 @@ from handler.streaming.session_store import (
     stamp_launched,
 )
 from logger.logger import log
-from models.assets import MemoryCard, MemoryCardVersion, Save, State
+from models.assets import MemoryCard, MemoryCardVersion
 from models.collection import Collection
 from models.rom import Rom
 from utils.m3u import disc_files, playlist_files
@@ -197,9 +195,9 @@ class SwapDiscRequest(BaseModel):
 
 class SwapGameRequest(BaseModel):
     rom_id: Annotated[int, Field(ge=1)]
-    # Optional state of the next game to resume from, validated as a claim's.
+    # An optional state of the next game to resume from, checked as on a claim.
     state_id: Annotated[int, Field(ge=1)] | None = None
-    # The slot the outgoing game's state is saved into; 0 is the broker's own.
+    # The slot the outgoing game's state is saved into. 0 lets the broker choose.
     slot: Annotated[int, Field(ge=0, le=MAX_SLOT)] = 0
 
 
@@ -221,6 +219,12 @@ _CLAIM_ERRORS: dict[int | str, dict[str, Any]] = {
     },
     status.HTTP_409_CONFLICT: {
         "description": "Several sessions are active on the platform, none of them belonging to the admin caller, and the request names no container."
+    },
+}
+_TEARDOWN_ERRORS: dict[int | str, dict[str, Any]] = {
+    **_CLAIM_ERRORS,
+    status.HTTP_409_CONFLICT: {
+        "description": "Several sessions are active on the platform, none of them belonging to the admin caller, and the request names no container; or the session is changing games."
     },
 }
 _CONTROL_NOT_FOUND = {
@@ -806,183 +810,6 @@ async def _settle_memory_card(
     return card
 
 
-async def _hydrate_saves(
-    request: Request,
-    container: ResolvedContainer,
-    rom: Rom,
-    card: MemoryCard | None,
-    save: Save | None = None,
-    save_foreign: bool = False,
-    import_state: State | None = None,
-) -> imports.ImportHydration:
-    """Put the player's save data on the container before the game reads it.
-
-    Games read saves at boot, so unlike states this cannot be deferred to a
-    background task.
-
-    Returns:
-        The container path of an uploaded archive (for the protocols that
-        restore one as part of the launch), whether `import_state`
-        specifically made it onto the container, and the native archive
-        it restores.
-    """
-    if card is not None:
-        # Whole-card sync: hydrate (or wipe to blank) is REQUIRED. If it fails
-        # we cannot guarantee the container is isolated from the previous
-        # player's card, so abort the claim rather than launch a leaky session.
-        try:
-            hydrated = await memory_cards.hydrate_card_to_broker(
-                request.user.id, card, container
-            )
-        except Exception:
-            log.exception("memory card hydration failed")
-            hydrated = False
-        if not hydrated:
-            raise HTTPException(
-                status_code=502, detail="Could not prepare the memory card"
-            )
-
-    if container.is_webstation:
-        defaulted = save is None
-        if defaulted:
-            save, save_foreign = await asyncio.to_thread(
-                saves.default_save, request.user.id, rom.id, container
-            )
-        if save_foreign or import_state is not None:
-            # A synced memory card is not special-cased: the broker refuses it
-            # with memcard_synced_separately.
-            try:
-                result = await imports.hydrate_import_archive(
-                    request.user.id,
-                    rom,
-                    container,
-                    save=save,
-                    save_is_foreign=save_foreign,
-                    state=import_state,
-                    native_fallback=defaulted,
-                )
-            except Exception:
-                log.exception("import archive hydration failed, continuing launch")
-                result = imports.ImportHydration()
-            if result.path is not None:
-                return result._replace(
-                    native_fallback=defaulted and save_foreign and import_state is None
-                )
-            if save_foreign and not defaulted:
-                # A picked foreign save has no native side to fall back to.
-                return imports.ImportHydration()
-            if save_foreign:
-                # The newest save didn't make it in, so the newest archive boots.
-                save = None
-            # Only the foreign part failed, so any native save still hydrates.
-        # Restore runs inside activate on this protocol, so hydration only gets
-        # the bytes onto the container and names the path activate restores.
-        # Still runs under whole-card sync: the archive carries the state the
-        # last session ended on, which the card does not.
-        # Best-effort: a failed upload just means the container keeps its own.
-        try:
-            restored = await asyncio.to_thread(
-                saves.restorable_for, request.user.id, rom.id, container, save
-            )
-            path = await saves.hydrate_saves_to_webstation(rom.id, container, restored)
-            restored_id, restored_hash = saves.restored_ref(restored, path)
-            return imports.ImportHydration(
-                path, restored_save_id=restored_id, restored_save_hash=restored_hash
-            )
-        except Exception:
-            log.exception("save hydration failed, continuing launch")
-    elif card is None:
-        # Legacy per-file save sync (containers without memory_card_sync).
-        # Best-effort: a failed hydration just means the container keeps its own.
-        try:
-            await saves.hydrate_saves_to_broker(request.user.id, rom.id, container)
-        except Exception:
-            log.exception("save hydration failed, continuing launch")
-    return imports.ImportHydration()
-
-
-class _ResumePlan(NamedTuple):
-    """How a launch puts the picked state back, worked out on the won container."""
-
-    resume_slot: int | None
-    # The archive the container resumes from would not carry the pick.
-    state_off_archive: bool
-    # The pick rides the import archive rather than a state push.
-    via_import: bool
-
-
-async def _plan_resume(
-    user_id: int,
-    rom: Rom,
-    container: ResolvedContainer,
-    resume_state: State | None,
-    resume_slot: int | None,
-    *,
-    resume_foreign: bool,
-    picked_save: Save | None = None,
-    save_foreign: bool = False,
-) -> _ResumePlan:
-    """Decide how the picked state and save reach this container.
-
-    Shared by the claim and the in-session game swap, so a swap resumes exactly
-    as pressing Play on that game would. Raises 400 when the container cannot
-    take the pick, and the 503 `require_import_spec` raises when it can't be asked.
-    """
-    # An archive-resume container's newest archive carries only the newest capture,
-    # so any other state and save pairing needs the state imported.
-    state_off_archive = False
-    if (
-        resume_state is not None
-        and not resume_foreign
-        and container.resumes_from_archive
-    ):
-        own_states = await asyncio.to_thread(
-            states.user_states_for_emulator, user_id, rom.id, container.emulator
-        )
-        # Capture order, since replacing a state's bytes bumps updated_at.
-        newest_state = max(own_states, key=lambda s: (s.created_at, s.id), default=None)
-        state_off_archive = newest_state is None or newest_state.id != resume_state.id
-        if not state_off_archive and picked_save is not None:
-            newest_save = (
-                None
-                if save_foreign
-                else await asyncio.to_thread(
-                    saves.newest_restorable, user_id, rom.id, container.emulator
-                )
-            )
-            state_off_archive = newest_save is None or newest_save.id != picked_save.id
-
-    # The pre-win checks asked the pool's reference; the won container's own
-    # import-spec is what decides, and one answer covers both picks.
-    spec = None
-    if resume_foreign or state_off_archive or save_foreign:
-        # Raises the 503 when it can't be asked: none of these launches as
-        # picked without the answer.
-        spec = await asyncio.to_thread(
-            webstation.require_import_spec,
-            container,
-            container.emulator,
-            container.platform,
-        )
-    import_slot = spec.resume_slot() if spec is not None else None
-    refusal = None
-    if resume_foreign and import_slot is None:
-        refusal = "This container cannot resume the picked state"
-    elif save_foreign and (spec is None or not spec.accepts("save")):
-        refusal = "This container cannot restore the picked save"
-    if refusal is not None:
-        raise HTTPException(status_code=400, detail=refusal)
-    if resume_foreign:
-        resume_slot = import_slot
-    via_import = (
-        (resume_foreign or state_off_archive)
-        and spec is not None
-        and spec.accepts("state")
-        and spec.state_channel == "archive"
-    )
-    return _ResumePlan(resume_slot, state_off_archive, via_import)
-
-
 @protected_route(
     router.post,
     "/sessions",
@@ -1089,7 +916,7 @@ async def claim_session(
     # the flag there would advertise a session every Join would 409 on.
     multiplayer = req.multiplayer and reference.protocol.supports_join
 
-    rom_name = rom.name or rom.fs_name_no_ext
+    rom_name = launch.rom_label(rom)
     # A launcher whose games ship several languages in one folder (ScummVM
     # detects one target per language) picks the variant that boots from these.
     # RomM rarely knows a game's own language, and a multilingual folder is
@@ -1128,7 +955,7 @@ async def claim_session(
     session_key = container.key
     undo = _ClaimUndo(session_key, session)
     try:
-        plan = await _plan_resume(
+        resume_slot, state_off_archive, resume_via_import = await launch.plan_resume(
             request.user.id,
             rom,
             container,
@@ -1138,9 +965,6 @@ async def claim_session(
             picked_save=picked_save,
             save_foreign=save_foreign,
         )
-        resume_slot = plan.resume_slot
-        state_off_archive = plan.state_off_archive
-        resume_via_import = plan.via_import
 
         # The emulator containers mount the RomM library at the same path the
         # backend uses (LIBRARY_BASE_PATH, /romm/library by default), so the
@@ -1207,8 +1031,8 @@ async def claim_session(
             # The last exit's detached save pull may still be filing the archive to hydrate.
             await saves.wait_for_save_pull(request.user.id, rom.id)
 
-            hydrated = await _hydrate_saves(
-                request,
+            hydrated = await launch.hydrate_saves(
+                request.user.id,
                 container,
                 rom,
                 memory_card,
@@ -1272,7 +1096,7 @@ async def claim_session(
     router.post,
     "/sessions/{platform}/save-and-exit",
     [Scope.ROMS_USER_WRITE],
-    responses=_CLAIM_ERRORS,
+    responses=_TEARDOWN_ERRORS,
 )
 async def save_and_exit_session(
     request: Request,
@@ -1294,7 +1118,21 @@ async def save_and_exit_session(
     container, session_key, session = target
     if req.slot:
         _assert_valid_slot(platform, req.slot)
+    # A swap mid-launch would carry on into a container the exit frees.
+    async with game_swap.room_held(session_key):
+        return await _save_and_exit(
+            request, platform, req, container, session_key, session
+        )
 
+
+async def _save_and_exit(
+    request: Request,
+    platform: str,
+    req: SaveAndExitRequest,
+    container: ResolvedContainer,
+    session_key: str,
+    session: StreamingSession,
+) -> SaveAndExitResponse:
     # Whole-card sync must evacuate a quiescent card, so force a blocking
     # save+kill for these containers even on the navigate-away (wait=false)
     # path. Otherwise the evacuate below can read a card the emulator is
@@ -1492,7 +1330,7 @@ async def session_status(
             "description": "The platform has no active session the caller can see, or no container with the given key serves it."
         },
         status.HTTP_409_CONFLICT: {
-            "description": "The container does not support joining."
+            "description": "The container does not support joining, or the session is changing games."
         },
         status.HTTP_502_BAD_GATEWAY: {
             "description": "The session's broker refused the join."
@@ -1545,30 +1383,39 @@ async def join_session(
             found = (candidate, session)
             break
 
+    not_found = f"No active session on platform '{platform}'"
     if found is None:
-        raise HTTPException(
-            status_code=404, detail=f"No active session on platform '{platform}'"
-        )
+        raise HTTPException(status_code=404, detail=not_found)
     candidate, session = found
 
-    if not session.get("multiplayer"):
-        raise HTTPException(
-            status_code=403, detail="That session is not open for joining"
-        )
+    # A swap checks the next game against the players already seated, so a
+    # join must not land between that check and the launch.
+    async with game_swap.room_held(candidate.key):
+        current = await get_live_session(candidate.key)
+        if current is None or not same_claim(current, session):
+            raise HTTPException(status_code=404, detail=not_found)
+        session = current
 
-    # Joining streams someone else's ROM, so it needs the same visibility
-    # policy the claim route enforces. Masked as the not-found above so a
-    # hidden ROM's existence stays hidden.
-    access.assert_session_rom_visible(
-        request, session, not_found_detail=f"No active session on platform '{platform}'"
-    )
+        if not session.get("multiplayer"):
+            raise HTTPException(
+                status_code=403, detail="That session is not open for joining"
+            )
 
-    if not candidate.protocol.supports_join:
-        raise HTTPException(
-            status_code=409, detail="That container does not support joining"
-        )
+        # Joining streams someone else's ROM, so it needs the same visibility
+        # policy the claim route enforces. Masked as the not-found above so a
+        # hidden ROM's existence stays hidden.
+        access.assert_session_rom_visible(request, session, not_found_detail=not_found)
 
-    joined = await asyncio.to_thread(webstation.join, candidate, request.user)
+        if not candidate.protocol.supports_join:
+            raise HTTPException(
+                status_code=409, detail="That container does not support joining"
+            )
+        # Between two games there is no game to check, and the next one is
+        # checked only against the players already in the room.
+        if session.get("swapping"):
+            raise HTTPException(status_code=409, detail=game_swap.CHANGING_GAMES)
+
+        joined = await asyncio.to_thread(webstation.join, candidate, request.user)
     room_url = str(joined.get("url", "")) if joined else ""
     if not room_url:
         raise HTTPException(status_code=502, detail="The session refused the join")
@@ -1797,7 +1644,7 @@ async def swap_disc(
     return SwapDiscResponse(status="ok", file_id=req.file_id, platform=platform)
 
 
-# ── In-session game swap (romm-broker#107) ───────────────────────────────────
+# ── In-session game swap ────────────────────────────────────────────────────────────────
 
 
 async def _host_claim(
@@ -1806,11 +1653,7 @@ async def _host_claim(
     container_key: str | None,
     claimed_at: str | None,
 ) -> tuple[ResolvedContainer, str, StreamingSession]:
-    """The caller's own game claim on a container that can swap games.
-
-    Only the host changes the game: an admin driving someone else's session
-    gets the same 403 as anyone else, since the room is the host's party.
-    """
+    """The caller's own claim on a container that can swap games; admins get 403 too."""
     container, session_key, session = await access.require_claim(
         platform, request, container_key, claimed_at
     )
@@ -1826,26 +1669,16 @@ async def _host_claim(
 
 
 def _swap_collection(request: Request, collection_id: int) -> Collection:
-    """The collection as it is now, if the caller may see it; 404 or 403 otherwise."""
+    """The collection as it is now, or the same 404 as a missing one when the
+    caller may not see it."""
     collection = db_collection_handler.get_collection(
         collection_id, visibility=get_rom_visibility_filter(request)
     )
-    if collection is None:
+    if collection is None or (
+        collection.user_id != request.user.id and not collection.is_public
+    ):
         raise HTTPException(status_code=404, detail="Collection not found")
-    if collection.user_id != request.user.id and not collection.is_public:
-        raise HTTPException(
-            status_code=403, detail="Permission denied for this collection"
-        )
     return collection
-
-
-def _room_can_swap(container: ResolvedContainer, session: StreamingSession) -> bool:
-    """Whether the room's game can be swapped out now, in the broker's own word."""
-    if session.get("swapping"):
-        # Between two games there is nothing to swap out.
-        return True
-    status = webstation.session_status(container)
-    return bool(status and status.get("supports_game_swap"))
 
 
 @protected_route(
@@ -1857,8 +1690,11 @@ def _room_can_swap(container: ResolvedContainer, session: StreamingSession) -> b
         status.HTTP_400_BAD_REQUEST: {
             "description": "This container cannot swap games in a session."
         },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller is not the session's host."
+        },
         status.HTTP_404_NOT_FOUND: {
-            "description": "The container or the collection was not found."
+            "description": "No container with the given key serves this platform, or the collection does not exist or is not visible to the caller."
         },
     },
 )
@@ -1869,23 +1705,27 @@ async def swap_candidates(
     container_key: ContainerQuery = None,
     claimed_at: ClaimedAtQuery = None,
 ) -> SwapCandidatesResponse:
-    """The games of a collection the host can swap the room to.
+    """The games of a collection the host can swap the room to, read live on every call.
 
-    Read from the database on every call, never from a snapshot, so a game an
-    editor adds mid-session shows up on the next fetch. Only the collection id
-    is remembered on the session, for swap-game's re-check. Each game says
-    whether it is `swappable` and, when not, why: `current_game`,
-    `not_on_this_station` (no entry of this container serves its platform) or
-    `emulator_cannot_swap` (the running emulator has no game swap).
+    Each game says whether it is `swappable` and, when not, why: `current_game`,
+    `not_on_this_station`, `hidden_from_guests` (a player in the room cannot
+    see it) or `emulator_cannot_swap`.
     """
     container, session_key, session = await _host_claim(
         platform, request, container_key, claimed_at
     )
-    collection = await asyncio.to_thread(_swap_collection, request, collection_id)
+    collection, room = await asyncio.gather(
+        asyncio.to_thread(_swap_collection, request, collection_id),
+        asyncio.to_thread(game_swap.check_room, container, session, request.user.id),
+    )
     roms = await asyncio.to_thread(
         db_rom_handler.get_roms_simple_by_ids, list(collection.rom_ids)
     )
-    can_swap = await asyncio.to_thread(_room_can_swap, container, session)
+    # One config lookup per platform, not per game.
+    on_station = {
+        slug: game_swap.entry_on_station(slug, container) is not None
+        for slug in {rom.platform_slug for rom in roms}
+    }
 
     try:
         await mutate_session(
@@ -1897,8 +1737,8 @@ async def swap_candidates(
         log.warning("could not remember the swap collection on %s", session_key)
 
     candidates = [
-        _swap_candidate(rom, session, container, can_swap)
-        for rom in sorted(roms, key=lambda r: (_rom_label(r).casefold(), r.id))
+        _swap_candidate(rom, session, on_station[rom.platform_slug], room)
+        for rom in sorted(roms, key=lambda r: (launch.rom_label(r).casefold(), r.id))
         if access.rom_is_visible(request, rom)
     ]
     return SwapCandidatesResponse(
@@ -1908,278 +1748,24 @@ async def swap_candidates(
     )
 
 
-def _rom_label(rom: Rom) -> str:
-    return rom.name or rom.fs_name_no_ext
-
-
 def _swap_candidate(
-    rom: Rom, session: StreamingSession, container: ResolvedContainer, can_swap: bool
+    rom: Rom, session: StreamingSession, on_station: bool, room: game_swap.RoomCheck
 ) -> SwapCandidateSchema:
-    reason = game_swap.candidate_refusal(rom, session, container, can_swap=can_swap)
+    reason = game_swap.candidate_refusal(
+        rom,
+        session,
+        on_station=on_station,
+        guests=room.guests,
+        can_swap=room.can_swap,
+    )
     return SwapCandidateSchema(
         rom_id=rom.id,
-        name=_rom_label(rom),
+        name=launch.rom_label(rom),
         platform=rom.platform_slug,
         path_cover_small=rom.path_cover_small if rom.path_cover_s else None,
         swappable=reason is None,
         reason=reason,
     )
-
-
-async def _swap_out_and_collect(
-    container: ResolvedContainer,
-    session_key: str,
-    session: StreamingSession,
-    slot: int,
-) -> StreamingSession:
-    """Save and stop the running game, then file what it left, as an exit does.
-
-    The state the swap-out saved is pulled before this returns, because the
-    broker keeps it only until the next game launches. The save archive is
-    matched on the outgoing game's own id, never the room's.
-
-    Returns:
-        The session as it stands between the two games.
-
-    Raises:
-        HTTPException: the broker's refusal, with the game still running and
-            the session row untouched; or 502 when the stopped game's memory
-            card could not be filed, with the room left between games and
-            `memory_card_id` kept on the row so an exit retries it.
-    """
-    try:
-        # route-errors: raises 400, 409, 502, 503
-        report = await asyncio.to_thread(webstation.swap_out, container, slot)
-    except webstation.SwapOutError as exc:
-        # route-errors: raises 400, 409, 502, 503
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-
-    # The broker's word on which game it stopped wins over the row's.
-    outgoing: StreamingSession = {**session}
-    reported_game = report.get("game_id")
-    if isinstance(reported_game, str) and reported_game:
-        outgoing["game_id"] = reported_game
-
-    card_safe = await _settle_outgoing_card(container, outgoing)
-    await lifecycle.record_play_session(outgoing)
-    rom_id = outgoing.get("rom_id")
-    user_id = outgoing.get("user_id")
-    state_slot = report.get("state_slot")
-    if (
-        report.get("state_saved")
-        and isinstance(rom_id, int)
-        and isinstance(user_id, int)
-        and isinstance(state_slot, int)
-    ):
-        await states.pull_state_to_library(
-            user_id,
-            rom_id,
-            container,
-            state_slot,
-            disc_file_id=session_disc_id(outgoing),
-        )
-    await lifecycle.start_exit_save_pull(container, outgoing, settled=True)
-
-    # Nothing of the old game is left to file, so an exit from here must not
-    # credit or pull it a second time.
-    between: StreamingSession = {
-        "swapping": True,
-        "rom_id": None,
-        "rom_name": None,
-        "disc_file_id": None,
-        "disc_swaps": [],
-        # The old game's base archive went with its pull; the next game's exit
-        # delta must never be merged over it.
-        "restored_save_id": None,
-        "restored_save_hash": None,
-        "restored_without_state": False,
-    }
-    if card_safe:
-        # The card is filed and the slot blanked, so an exit from here must
-        # not store the blank card as the newest version of the user's card.
-        between["memory_card_id"] = None
-    try:
-        stored = await mutate_session(
-            session_key, between, require=lambda s: same_claim(s, session)
-        )
-    except StreamingSessionContended:
-        stored = None
-    if stored is None:
-        log.warning("could not mark session %s as between games", session_key)
-        stored = {**outgoing, **between}
-    if not card_safe:
-        raise HTTPException(status_code=502, detail=_CARD_NOT_SAVED)
-    return stored
-
-
-_CARD_NOT_SAVED = (
-    "The memory card could not be saved, so the next game was not started. "
-    "Try again or exit to keep the card."
-)
-
-
-async def _settle_outgoing_card(
-    container: ResolvedContainer, session: StreamingSession
-) -> bool:
-    """File the stopped game's memory card and blank the slot, as an exit does.
-
-    The next game's hydrate wipes the slot and lays the user's stored card,
-    so a card that was not filed first would be lost (R2).
-
-    Returns:
-        False only when this container syncs whole cards and the session's
-        card could not be filed; the caller must not swap in then, and must
-        keep `memory_card_id` on the row so an exit retries the evacuation.
-        True otherwise, including when there is no card to file.
-    """
-    if not container.memory_card_sync:
-        return True
-    if not isinstance(session.get("memory_card_id"), int):
-        return True
-    if not await memory_cards.evacuate_session_card(session, container):
-        return False
-    await memory_cards.wipe_session_card(container)
-    return True
-
-
-async def _settle_card_between_games(
-    container: ResolvedContainer, session_key: str, session: StreamingSession
-) -> StreamingSession:
-    """Retry a card evacuation a failed swap left pending before swapping in.
-
-    Raises:
-        HTTPException: 502 when the card still could not be filed.
-    """
-    if not await _settle_outgoing_card(container, session):
-        raise HTTPException(status_code=502, detail=_CARD_NOT_SAVED)
-    if session.get("memory_card_id") is None or not container.memory_card_sync:
-        return session
-    cleared: StreamingSession = {"memory_card_id": None}
-    try:
-        stored = await mutate_session(
-            session_key, cleared, require=lambda s: same_claim(s, session)
-        )
-    except StreamingSessionContended:
-        stored = None
-    return stored if stored is not None else {**session, **cleared}
-
-
-async def _swap_in(
-    request: Request,
-    target: ResolvedContainer,
-    session: StreamingSession,
-    rom: Rom,
-    resume_state: State | None,
-    resume_slot: int | None,
-    resume_foreign: bool,
-) -> tuple[dict[str, Any], bool | None, MemoryCard | None, StreamingSession]:
-    """Hydrate the next game's saves and launch it into the waiting room.
-
-    Returns:
-        The broker's launch report, whether the picked state was put back
-        (None when none was picked), the memory card mounted, and the
-        restored-archive fields for the session row, so the next game's exit
-        delta is merged over its own archive.
-    """
-    card = None
-    if target.memory_card_sync:
-        card = memory_cards.resolve_card(
-            request.user.id, target.emulator, None, get_rom_visibility_filter(request)
-        )
-        if card is None:
-            card = memory_cards.create_blank_card(
-                request.user.id, target.emulator, rom.platform_id
-            )
-    plan = await _plan_resume(
-        request.user.id,
-        rom,
-        target,
-        resume_state,
-        resume_slot,
-        resume_foreign=resume_foreign,
-    )
-    await saves.wait_for_save_pull(request.user.id, rom.id)
-    hydrated = await _hydrate_saves(
-        request,
-        target,
-        rom,
-        card,
-        import_state=resume_state if plan.via_import else None,
-    )
-    resume_import: launch.ResumeImport = "none"
-    if plan.via_import:
-        resume_import = "imported" if hydrated.state_imported else "lost"
-    elif plan.state_off_archive:
-        resume_import = "lost"
-
-    archive_path = hydrated.path
-    restored_save_id = hydrated.restored_save_id
-    restored_save_hash = hydrated.restored_save_hash
-    restored_without_state = hydrated.restored_without_state
-
-    def resume_on_launch() -> bool:
-        return (
-            resume_state is not None
-            and resume_import != "lost"
-            and not (target.resumes_from_archive and archive_path is None)
-        )
-
-    rom_name = _rom_label(rom)
-    rom_path = f"{target.library_path}/{rom.full_path}"
-
-    def swap_in() -> dict[str, Any]:
-        return webstation.swap_in(
-            target,
-            emulator=target.emulator,
-            rom=launch.rom_body(
-                rom, rom_name, rom.platform_slug, rom_path, languages.rom_language(rom)
-            ),
-            gui_language=languages.gui_language(request.user),
-            archive_path=archive_path,
-            resume_slot=plan.resume_slot if resume_on_launch() else None,
-            memory_card_synced=card is not None,
-        )
-
-    try:
-        report = await asyncio.to_thread(swap_in)
-    except broker.ImportRefusedError as exc:
-        if not hydrated.native_fallback:
-            raise HTTPException(
-                status_code=400, detail=launch.failure_detail(exc)
-            ) from exc
-        log.warning("default save refused, booting the newest archive: %s", exc)
-        restored = await asyncio.to_thread(
-            saves.restorable_for, request.user.id, rom.id, target, None
-        )
-        archive_path = await saves.hydrate_saves_to_webstation(rom.id, target, restored)
-        restored_save_id, restored_save_hash = saves.restored_ref(
-            restored, archive_path
-        )
-        restored_without_state = False
-        report = await asyncio.to_thread(swap_in)
-
-    resumed: bool | None = None
-    if resume_state is not None:
-        if resume_import != "none":
-            resumed = resume_import == "imported"
-        elif target.resumes_from_archive:
-            resumed = resume_on_launch()
-        else:
-            state_core = await asyncio.to_thread(states.state_core_for, target, report)
-            resumed = await states.push_resume_state(target, resume_state, state_core)
-    restored_fields: StreamingSession = {
-        "restored_save_id": restored_save_id,
-        "restored_save_hash": restored_save_hash,
-        "restored_without_state": restored_without_state,
-    }
-    return report, resumed, card, restored_fields
-
-
-def _failure_detail(exc: Exception) -> str:
-    """What a failed swap phase tells the host's tabs."""
-    if isinstance(exc, HTTPException):
-        return str(exc.detail)
-    return "The game swap failed"
 
 
 @protected_route(
@@ -2194,22 +1780,31 @@ def _failure_detail(exc: Exception) -> str:
                 " station or is already running, or the broker refused the swap."
             )
         },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller is not the session's host."
+        },
         status.HTTP_404_NOT_FOUND: {
-            "description": "The container, the game, its state or the collection was not found."
+            "description": "The container, the game, its state or the collection does not exist or is not visible to the caller, or the session ended during the swap."
         },
         status.HTTP_409_CONFLICT: {
             "description": (
-                "No collection was picked, the game is no longer in it, a swap is"
-                " already running, or the broker is busy."
+                "No collection was picked, the game is no longer in it, a player"
+                " in the room cannot see it, a swap is already running, or the"
+                " broker is busy."
             )
         },
         status.HTTP_502_BAD_GATEWAY: {
             "description": (
-                "The broker failed the swap, or the memory card could not be saved."
+                "The broker failed the swap or could not save the state, the"
+                " memory card could not be saved, or the room closed during the"
+                " swap, which ends the session."
             )
         },
         status.HTTP_503_SERVICE_UNAVAILABLE: {
-            "description": "The broker cannot build the import the resume needs."
+            "description": (
+                "The broker could not be reached, or could not say whether it can"
+                " import the chosen state."
+            )
         },
     },
 )
@@ -2220,32 +1815,21 @@ async def swap_game(
     container_key: ContainerQuery = None,
     claimed_at: ClaimedAtQuery = None,
 ) -> SwapGameResponse:
-    """Change the game inside the running room; nobody has to rejoin.
+    """Change the game inside the running room, host only, without anyone rejoining.
 
-    Host only (403 for anyone else). The target must be a ROM the host may
-    play (404 otherwise) whose platform this container serves (400 otherwise),
-    and still be in the collection the host picked from (409 "no longer in the
-    collection"). The running game is saved and stopped first; if that fails
-    the game keeps running, the session is unchanged and the broker's error is
-    returned. The next game then launches with the same resume rule as
-    pressing Play on it. Progress goes to the host's tabs as
-    `streaming:swap-phase`. A failed launch, or a memory card that could not
-    be filed (502), leaves the room waiting between games, so the host can
-    pick another game or exit.
-
-    Args:
-        req: the next game, an optional state of it to resume, and the slot
-            the outgoing game's state is saved into.
-        container_key: the claimed container, as on save-and-exit.
-        claimed_at: the claim's stamp, as on save-and-exit.
+    Every player in the room must be able to see the new game. If saving the
+    running game fails, it keeps running and the session is unchanged. A
+    failed launch leaves the room between games, so the host can pick another
+    game or exit, unless the broker closed the room, which ends the session.
+    Progress goes out as `streaming:swap-phase`.
     """
     container, session_key, session = await _host_claim(
         platform, request, container_key, claimed_at
     )
     if req.slot:
         _assert_valid_slot(platform, req.slot)
-    rom, _ = _streamable_rom(request, req.rom_id)
-    target = game_swap.entry_on_station(rom, container)
+    rom, entries = _streamable_rom(request, req.rom_id)
+    target = next((c for c in entries if c.key == container.key), None)
     if target is None:
         raise HTTPException(
             status_code=400, detail="That game is not served by this station"
@@ -2256,7 +1840,7 @@ async def swap_game(
     if not isinstance(collection_id, int):
         raise HTTPException(status_code=409, detail="Pick a collection first")
     collection = await asyncio.to_thread(_swap_collection, request, collection_id)
-    if rom.id not in set(collection.rom_ids):
+    if rom.id not in collection.rom_ids:
         raise HTTPException(
             status_code=409, detail="That game is no longer in the collection"
         )
@@ -2269,110 +1853,33 @@ async def swap_game(
             states.resolve_resume_state, request.user.id, rom, target, req.state_id
         )
 
-    rom_name = _rom_label(rom)
-    async with game_swap.swap_lock(session_key) as entered:
-        if not entered:
-            raise HTTPException(
-                status_code=409, detail="A game swap is already running"
-            )
-        claim_hold = asyncio.create_task(hold_session_claim(session_key, session))
-        try:
-            try:
-                if not session.get("swapping"):
-                    await game_swap.push_phase(
-                        session,
-                        session_key,
-                        platform,
-                        "saving",
-                        None,
-                        session.get("rom_name"),
-                    )
-                    session = await _swap_out_and_collect(
-                        container, session_key, session, req.slot
-                    )
-                else:
-                    session = await _settle_card_between_games(
-                        container, session_key, session
-                    )
-            except Exception as exc:
-                await game_swap.push_phase(
-                    session,
-                    session_key,
-                    platform,
-                    "failed",
-                    None,
-                    session.get("rom_name"),
-                    _failure_detail(exc),
-                )
-                raise
-            await game_swap.push_phase(
-                session, session_key, platform, "launching", rom, rom_name
-            )
-            try:
-                report, resumed, card, restored_fields = await _swap_in(
-                    request,
-                    target,
-                    session,
-                    rom,
-                    resume_state,
-                    resume_slot,
-                    resume_foreign,
-                )
-            except Exception as exc:
-                await game_swap.push_phase(
-                    session,
-                    session_key,
-                    platform,
-                    "failed",
-                    rom,
-                    rom_name,
-                    _failure_detail(exc),
-                )
-                raise
-        finally:
-            claim_hold.cancel()
-
-    now = datetime.now(timezone.utc).isoformat()
-    game_id = report.get("game_id")
-    new_game: StreamingSession = {
-        "swapping": False,
-        "rom_id": rom.id,
-        "rom_name": rom_name,
-        "platform": rom.platform_slug,
-        "disc_file_id": None,
-        "disc_swaps": [],
-        "game_started_at": now,
-        "memory_card_id": card.id if card is not None else None,
-        "core": target.core,
-        **restored_fields,
-    }
-    if isinstance(game_id, str) and game_id:
-        new_game["game_id"] = game_id
-    try:
-        stored = await mutate_session(
-            session_key, new_game, require=lambda s: same_claim(s, session)
-        )
-    except StreamingSessionContended:
-        stored = None
-    if stored is None:
-        log.warning("could not record the swapped-in game on %s", session_key)
-    else:
-        await lifecycle.publish_session_activity(session_key, stored)
-        background.spawn_sync_task(
-            states.hydrate_states_to_broker(
-                request.user.id, rom.id, target, resume_pushed=bool(resumed)
-            )
-        )
-    await game_swap.push_phase(
-        session, session_key, rom.platform_slug, "ready", rom, rom_name
+    # Before the swap-out, so a state this station cannot resume never stops
+    # the running game.
+    plan = await launch.plan_resume(
+        request.user.id,
+        rom,
+        target,
+        resume_state,
+        resume_slot,
+        resume_foreign=resume_foreign,
     )
-    log.info("game swapped, container=%s rom=%s", session_key, rom_name)
+
+    resumed = await game_swap.run_swap(
+        request.user,
+        get_rom_visibility_filter(request),
+        container,
+        target,
+        session_key,
+        session,
+        platform,
+        game_swap.SwapPick(rom, req.slot, resume_state, plan),
+    )
     return SwapGameResponse(
         status="ok",
         platform=rom.platform_slug,
         container=session_key,
         rom_id=rom.id,
-        rom_name=rom_name,
+        rom_name=launch.rom_label(rom),
         resume=resumed,
     )
 
@@ -2381,7 +1888,7 @@ async def swap_game(
     router.delete,
     "/sessions/{platform}",
     [Scope.ROMS_USER_WRITE],
-    responses=_CLAIM_ERRORS,
+    responses=_TEARDOWN_ERRORS,
 )
 async def release_session(
     request: Request,
@@ -2412,6 +1919,12 @@ async def release_session(
         return ReleaseSessionResponse(status="not_found", platform=platform)
     container, session_key, session = target
 
+    # A swap mid-launch would carry on into a container this frees.
+    async with game_swap.room_held(session_key):
+        proceed, token = await lifecycle.drain_for_teardown(session_key, session)
+    if not proceed:
+        return ReleaseSessionResponse(status="released", platform=platform)
+
     # Teardown pulls the whole card off the broker and pushes a blank one back,
     # several seconds of broker round-trips. The player who quit does not need
     # the claim released to get their UI back, so it runs after the response is
@@ -2424,6 +1937,7 @@ async def release_session(
         session,
         session_key,
         platform,
+        token=token,
         acting_user_id=request.user.id,
         acting_username=request.user.username,
         reason=reason,
@@ -2743,12 +2257,17 @@ async def force_release_all(
             finally:
                 await release_own_session(container_key, session)
             return
-        # Same teardown as releasing one session from the admin panel.
+        # Same teardown as releasing one session from the admin panel, without
+        # waiting on a swap: it checks the claim before laying the next game.
+        proceed, token = await lifecycle.drain_for_teardown(container_key, session)
+        if not proceed:
+            return
         await lifecycle.teardown_released_session(
             container,
             session,
             container_key,
             container.platform,
+            token=token,
             acting_user_id=request.user.id,
             acting_username=request.user.username,
             reason=reason,

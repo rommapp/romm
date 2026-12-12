@@ -132,6 +132,7 @@ const isClickable = computed(() => isLinked.value && Boolean(props.href));
   color: var(--r-color-fg-secondary);
   font-variant-numeric: tabular-nums;
   font-family: var(--r-font-family-mono);
+  overflow-wrap: anywhere;
 }
 .provider-card__unlinked {
   font-style: italic;

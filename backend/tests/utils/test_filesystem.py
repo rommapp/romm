@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from utils.filesystem import (
     FILE_NAME_MAX_BYTES,
     fit_filename,
+    iter_files,
     join_rel_path,
     link_or_copy_file,
     place_export_asset,
@@ -314,6 +315,19 @@ class TestRelPlatformFolder:
     )
     def test_folder_below_the_platform(self, fs_path: str, expected: str):
         assert rel_platform_folder(fs_path, "roms/snes") == expected
+
+
+class TestIterFiles:
+    def test_files_of_one_folder_share_its_path(self, tmp_path):
+        (tmp_path / "sub").mkdir()
+        for name in ("a.bin", "b.bin", "sub/c.bin", "sub/d.bin"):
+            (tmp_path / name).write_bytes(b"x")
+
+        listing = list(iter_files(str(tmp_path), recursive=True))
+
+        folders = {id(folder) for folder, _ in listing}
+        assert len(listing) == 4
+        assert len(folders) == 2
 
 
 class TestJoinRelPath:

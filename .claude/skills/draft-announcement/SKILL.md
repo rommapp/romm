@@ -141,10 +141,9 @@ features:` bullet list when there is a tail.
 
 ## 6. Humanize the draft
 
-Read `.claude/skills/humanizer/SKILL.md` and apply it to the draft in embedded
-mode, rather than invoking the skill, since a personal install of the same name
-would load instead. The two announcements from section 1 are its voice sample,
-so the warmth, the jokes and the asides stay. Leave as written: the hook's
+Invoke `writing:humanizer` and apply it to the draft in embedded mode. The two
+announcements from section 1 are its voice sample, so the warmth, the jokes and
+the asides stay. Leave as written: the hook's
 timely reference, `@everyone` and role pings, emoji, handles, links, backticked
 names, bold on a breaking change, the section headings and the sign-off.
 

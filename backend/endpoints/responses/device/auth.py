@@ -1,6 +1,6 @@
 from pydantic import Field, field_validator
 
-from handler.auth.constants import Scope
+from handler.auth.constants import DEVICE_EXCLUDED_SCOPES, Scope
 
 from ..base import BaseModel, UTCDatetime
 
@@ -24,6 +24,9 @@ class DeviceAuthInitPayload(BaseModel):
         invalid = [s for s in value if s not in _VALID_SCOPES]
         if invalid:
             raise ValueError(f"Unknown scopes: {', '.join(sorted(set(invalid)))}")
+        excluded = sorted(set(value) & DEVICE_EXCLUDED_SCOPES)
+        if excluded:
+            raise ValueError(f"A device can't hold these scopes: {', '.join(excluded)}")
         return value
 
 

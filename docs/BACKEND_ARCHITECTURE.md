@@ -181,6 +181,8 @@ Optional services have no conditional mechanism in `s6-rc`: they start, check th
 
 Running with a read-only root filesystem requires `/run` to be mounted **exec**, since s6 executes its generated stage scripts from there.
 
+s6 must be PID 1, so the container can't run under `--init` (`init: true` in Compose). A non-root user under `no-new-privileges` boots in s6's single-uid mode, because the image ships `/run` world-writable. Dropping every capability without `no-new-privileges` stops `s6-overlay-suexec`, which is setuid root, at boot, so set both.
+
 ### Startup Sequence
 
 ```text
@@ -242,15 +244,22 @@ HTTP Request
 | Database       | Driver                     | Status    |
 | -------------- | -------------------------- | --------- |
 | MariaDB 10.11+ | `mariadb+mariadbconnector` | Default   |
-| MySQL 8.0.17+  | `mysql+mysqlconnector`     | Supported |
+| MySQL 8.0.17+  | `mysql+pymysql`            | Supported |
 | PostgreSQL     | `postgresql+psycopg`       | Supported |
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so
 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB and PostgreSQL, and the migration suite
-additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
-default. MySQL has no CI coverage.
+CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration
+suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation
+default.
+
+Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
+indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
+replaces Alembic's MySQL implementation with one that checks the catalog instead.
+MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
+`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
+updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
@@ -295,7 +304,7 @@ Every schema change ships as an Alembic migration in `alembic/versions/`.
 
 ### Download conversion
 
-With rom-converto enabled (`ROM_CONVERTO_ENABLED`, `converto.download_conversion_enabled`), `?format=zso,iso` lists the formats a client can read. A single-file download whose stored format is listed is served as-is. Otherwise the first listed format with a copy cached under `/tmp/romm/cache/converts` (`$ROMM_TMP_PATH/cache/converts` when set) is served, then the first one rom-converto can produce: answered by the same request if it converts within a few seconds, else `202` with `Retry-After` while it finishes. `406` means no listed format can be served, and `HEAD` reports the same without starting a conversion. Only signed-in, non-kiosk users start conversions. A rom's detail response lists the formats its single file can be converted to in `download_formats`, empty when the caller can't start a conversion.
+With rom-converto enabled (`ROM_CONVERTO_ENABLED`, `converto.download_conversion_enabled`), `?format=zso,iso` lists the formats a client can read. A single-file download whose stored format is listed is served as-is. Otherwise the first listed format with a copy cached under `/tmp/romm/cache/converts` (`$ROMM_TMP_PATH/cache/converts` when set) is served, then the first one rom-converto can produce: answered by the same request if it converts within a few seconds, else `202` with `Retry-After` while it finishes. `406` means no listed format can be served, and `HEAD` reports the same without starting a conversion. Only signed-in, non-kiosk users start conversions. A rom's detail response lists the formats its single file can be converted to in `download_formats`, empty when the caller can't start a conversion. A ROM stored in an archive rom-converto opens (`ARCHIVE_SUFFIXES` in `adapters/services/rom_converto.py`) converts only when the scan recorded its members (`archive_members`) and exactly one of them is a disc or ROM image; the converted copy is named after the archive. The scan records members only when it hashes the archive, so archives on platforms RomM never hashes, or scanned with hashing off, get no conversions.
 
 ### Queueing a scan over HTTP
 
@@ -589,6 +598,8 @@ Client  ←──Socket.IO──→  FastAPI (python-socketio)  ←──Redis P
 
 A scan emits `scan:update_stats` with its counts after each platform or rom, `scan:log` for log lines, and `scan:stop` when it completes or is cancelled.
 
+Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re-reads every enabled user's visibility before each platform. `scan:scanning_platform` and `scan:scanning_rom` reach only the users who can see that platform or rom. The `scan:scanning_rom` sent before a rom's metadata lookup skips users with an age rule while its age rating is unknown; they get the event sent after identification instead. The counts in `scan:update_stats` and `scan:done`, and the reason in `scan:done_ko`, reach only users with nothing hidden; the others get null counts and a generic reason.
+
 ### Notifications (`/ws`)
 
 Sent to the user's own `user:{id}` room: `notifications:new` when one is stored, and `notifications:read` / `notifications:dismissed` when another tab changes some, so every tab stays in step.
@@ -726,17 +737,24 @@ marked `destructive` asks for a typed confirmation before the UI runs it, and
 one marked `single_instance` answers 409 while a job of it is queued or running.
 
 `convert_library` is both, and runs only with `ROM_CONVERTO_ENABLED` set. It
-only converts losslessly (no xiso) and only identified ROMs, since a converted
-file no longer hash-matches a DAT. It stages each output under a `.romm_tmp_`
-directory beside the ROM, rewrites `.m3u` entries in folder ROMs, and refreshes
-the ROM's files while the originals are still on disk, so the ROM keeps its id,
-saves and collections. In one transaction it then moves every user's save
-channels, the ROM's snapshot hashes and its states' discs from each replaced
-file to the file that replaced it. A channel on the ROM's sync file (its
-`channel_file_id`) moves to the new sync file instead when this run wrote that
-file and the user has no channel of that label there. Only then are the
-originals (and a cue's tracks) deleted. A failure before that point removes the
-outputs and puts the playlists back.
+only converts losslessly (no xiso, no pbp, no `cue to-iso`, which keeps only the
+first track) and only identified ROMs, since a converted file no longer
+hash-matches a DAT. It stages each output under a `.romm_tmp_` directory beside
+the ROM, rewrites `.m3u` entries in folder ROMs, and refreshes the ROM's files
+while the originals are still on disk, so the ROM keeps its id, saves and
+collections. In one transaction it then moves every user's save channels, the
+ROM's snapshot hashes and its states' discs from each replaced file to the file
+that replaced it. A channel on the ROM's sync file (its `channel_file_id`) moves
+to the new sync file instead when this run wrote that file and the user has no
+channel of that label there. Only then are the originals (and a cue's tracks)
+deleted. A failure before that point removes the outputs and puts the playlists
+back.
+
+An archived ROM converts only when the scan recorded its members with exactly
+one image, and only when deleting the archive loses nothing: it is unchanged
+since the scan and holds just the image, or a cue sheet and the
+tracks it references. Any other archive is left alone and counted as
+unsupported. An archive that changes while it converts is kept.
 
 `cleanup_orphaned_resources` skips the cleanup when the database reports no
 platforms at all while artwork is still on disk, since that usually means the
@@ -786,7 +804,7 @@ CRC32, MD5 and SHA1 identify ROMs and verify BIOS files; MD5 also deduplicates s
 Alongside hashing, scans extract platform-native title IDs from ROM binaries via
 the optional `sigil` binding (Switch, PlayStation, Nintendo, Xbox and Dreamcast
 families). The feature no-ops when the binding is absent, and can be turned off
-with `skip_title_id_extraction`.
+with `skip_title_id_extraction`. With rom-converto enabled and `converto.scan_metadata` on, scans also read per-file title IDs with rom-converto, including from the image inside an archive. It reads an archive only when the scan did not record its members or one of them has an extension rom-converto's `info` recognizes. It unpacks that image into the temp directory first (under `ROMM_TMP_PATH` when set), at most `ROM_CONVERTO_MAX_CONCURRENCY` at a time per worker, and an archive it doesn't recognize or that times out is not read again until the file changes, once its row is stored. A run that exits with an error marks nothing, so the next scan tries again.
 
 ---
 

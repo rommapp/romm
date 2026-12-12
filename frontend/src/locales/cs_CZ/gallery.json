@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} vybráno",
   "jump-to": "Přejít na {letter}",
   "jump-to-letter": "Přejít na písmeno",
+  "jump-to-section": "Přejít na sekci",
   "results-of-total": "{count} z {total}",
+  "section-unknown": "Neznámé",
   "selection-clear": "Zrušit výběr",
   "selection-collections": "Spravovat kolekce",
   "selection-delete": "Smazat",
@@ -35,5 +37,6 @@
   "view-flat": "Plochý pohled",
   "view-grid": "Mřížka",
   "view-grouped": "Seskupit podle písmene",
-  "view-list": "Seznam"
+  "view-list": "Seznam",
+  "view-sections": "Seskupit do sekcí"
 }

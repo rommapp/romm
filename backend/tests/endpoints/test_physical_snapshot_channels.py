@@ -12,11 +12,15 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_physical_rom
+from tests.factories import make_metadata_only_rom, make_physical_rom
 from tests.handler.snapshots.pushes import SRAM, md5
 from tests.scan_rom_stubs import fake_scan_rom
 
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import (
+    db_rom_handler,
+    db_snapshot_handler,
+    db_steam_library_handler,
+)
 from handler.database.base_handler import sync_session
 from handler.snapshots.file_key import FileKey
 from models.permission import HiddenEntity, PermEntity
@@ -213,6 +217,33 @@ def test_a_deleted_physical_game_comes_back_with_its_channel_when_added_again(
     ] == [first["id"]]
 
 
+def test_a_deleted_library_steam_game_comes_back_with_its_channel_when_imported_again(
+    client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
+):
+    app_id = 1145360
+    metadata_only = make_metadata_only_rom(platform, admin_user, app_id)
+    first = first_push(client, headers, metadata_only)
+    db_rom_handler.delete_rom(metadata_only.id)
+
+    reimported = db_steam_library_handler.add_metadata_only_roms(
+        [
+            Rom(
+                platform_id=platform.id,
+                fs_name=metadata_only.fs_name,
+                fs_path=metadata_only.fs_path,
+                fs_size_bytes=0,
+                name="Hades",
+                steam_id=app_id,
+                is_metadata_only=True,
+            )
+        ]
+    )
+
+    channel = db_snapshot_handler.get_channel(uuid.UUID(first["channel_id"]))
+    assert channel is not None
+    assert channel.rom_id == reimported.rom_ids[app_id]
+
+
 def test_a_detached_channel_is_attached_to_a_physical_game_by_hand(
     client: TestClient,
     headers: dict[str, str],
@@ -334,5 +365,20 @@ def test_physical_games_whose_names_differ_only_in_case_keep_their_own_channels(
 
 
 def test_a_game_with_files_has_no_physical_key(rom: Rom):
-    with pytest.raises(ValueError, match="not a physical game"):
+    with pytest.raises(ValueError, match="has files"):
         FileKey.of_physical(rom)
+
+
+def test_a_steam_game_from_a_library_import_takes_a_push_by_its_id(
+    client: TestClient, headers: dict[str, str], platform: Platform, admin_user: User
+):
+    metadata_only = make_metadata_only_rom(platform, admin_user)
+
+    first = first_push(client, headers, metadata_only)
+    listed = client.get(
+        "/api/channels", params={"rom_id": metadata_only.id}, headers=headers
+    ).json()
+
+    assert [(c["id"], c["rom_id"], c["rom_file_id"]) for c in listed] == [
+        (first["channel_id"], metadata_only.id, None)
+    ]

@@ -24,6 +24,9 @@ export const STATUS_ICONS: Record<PlayingStatus, string> = {
 // The dashed-circle "no status set yet" placeholder icon.
 export const STATUS_EMPTY_ICON = "mdi-progress-helper";
 
+// The status filter value matching ROMs with no status set (backend `NO_STATUS`).
+export const NO_STATUS_FILTER = "no_status";
+
 // Enum statuses: single-pick (radio-like) on a single ROM.
 export const ENUM_KEYS: RomUserStatus[] = [
   "incomplete",

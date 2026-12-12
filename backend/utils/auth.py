@@ -38,6 +38,15 @@ def require_token_device(conn: HTTPConnection, device_id: str) -> None:
         )
 
 
+def require_unbound_token(conn: HTTPConnection, action: str) -> None:
+    """Refuse a client token bound to a device with a 403 naming the ``action``."""
+    if token_device_id(conn) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"A device-bound token can't {action}",
+        )
+
+
 def require_device(
     request: Request, device_id: str, device_only: bool = False
 ) -> Device:

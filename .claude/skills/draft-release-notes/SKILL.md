@@ -106,8 +106,8 @@ git diff $RANGE -- backend/endpoints/ backend/config/
 ```
 
 For each candidate Highlight, read the PR itself rather than paraphrasing its
-title: `gh pr view <n> --json title,body,author`. The prose in the notes is
-usually a compression of the PR description.
+title: `gh pr view <n> --json title,body,author`. Take from it what a user sees
+and has to set up, and leave the implementation behind (see Highlights below).
 
 ## 4. Assemble the document
 
@@ -146,6 +146,18 @@ subsystem, a new metadata source, a new UI surface, a new export format. Format:
 - One or two short paragraphs, second person, present tense. Say what it does,
   then the one thing the reader has to know to use it (the config key, the
   setting, the caveat). Name real keys and paths in backticks.
+- Write for someone who runs RomM, not for someone who reads its code: what
+  changes for them, and how they set it up and use it. Leave out how it works
+  (libraries, file formats, request flows, routes, what the server used to do
+  wrong) and the PR's measurements. The PR description is written for
+  reviewers, so compress what it says a user sees, not what it says the code
+  does. A change users can't see or act on (performance, process supervision,
+  refactors) stays a bullet, even when it is large.
+- Don't make "RomM" the subject of every sentence. The reader knows whose
+  release notes these are, so lead with the feature, the setting or "you"
+  ("Sorting now ignores...", not "RomM now ignores..."). Keep the name where it
+  tells two things apart, such as a RomM account versus a provider account.
+  The same goes for callouts and table descriptions.
 - End the first paragraph with a space and the bare PR reference, `#3211`. Bare
   `#NNNN` in
   prose, full URLs only in the bullet lists.
@@ -171,8 +183,11 @@ if it matters.
 **Callouts.** A `> [!WARNING]` is for something the upgrader must do, and it goes
 at the very top, above Highlights: a renamed `config.yml` key, a DB privilege
 the migration needs, a proxy cache to purge. Write the migration action, not the
-rationale. A `> [!CAUTION]` covers a slow first start (migrations that rewrite
-`roms`). A `> [!IMPORTANT]` marks a feature shipping ahead of its documentation.
+rationale: at most one sentence of why, and only when it helps the reader decide
+whether the action applies to them. Say what breaks if they skip it, not which
+component or library changed underneath. A `> [!CAUTION]` covers a slow first
+start, and says only that it is slow and not to restart, not which tables the
+migrations touch. A `> [!IMPORTANT]` marks a feature shipping ahead of its documentation.
 
 **Technical changes.** Follow the template's markup exactly: `<details>` with an
 indented `<summary>🌎 ENVIRONMENT VARIABLES</summary>` or
@@ -220,10 +235,8 @@ gh release view 5.1.0-beta.1 --json body --jq .body
 
 ## 7. Humanize the prose
 
-Read `.claude/skills/humanizer/SKILL.md` and apply it in embedded mode, rather
-than invoking the skill, since a personal install of the same name would load
-instead. Only the Highlights and callouts written or changed for this tag are in
-scope. Highlights carried over from the previous release on the line stay as
+Invoke `writing:humanizer` and apply it in embedded mode. Only the Highlights
+and callouts written or changed for this tag are in scope. Highlights carried over from the previous release on the line stay as
 they are, so the notes do not churn between prereleases. Bullet lines, tables,
 `## New Contributors` and `**Full Changelog**` are copied, not written, so leave
 them alone. Keep every `#NNNN`, backticked key, `yaml` block, screenshot

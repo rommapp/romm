@@ -20,7 +20,6 @@ from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from fastapi import HTTPException
-from redis.exceptions import WatchError
 
 from handler.asset_store import reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -31,7 +30,7 @@ from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
 from handler.streaming import archive, broker, states, webstation
 from handler.streaming.config import ResolvedContainer
-from handler.streaming.session_store import DiscSwap
+from handler.streaming.session_store import DiscSwap, delete_if_holds
 from handler.sync.retroarch.sync_handler import add_autosave_version, served_head
 from logger.logger import log
 from models.assets import Save, SaveLineage, State
@@ -73,22 +72,7 @@ async def mark_save_pull_pending(user_id: int, rom_id: int) -> SavePullMark:
 
 async def clear_save_pull_pending(mark: SavePullMark) -> None:
     """Drop the marker, while it is still the one `mark` set."""
-    key = _save_pull_redis_key(mark.user_id, mark.rom_id)
-    async with async_cache.pipeline() as pipe:
-        await pipe.watch(key)
-        current = await pipe.get(key)
-        if isinstance(current, bytes):
-            current = current.decode()
-        if current != mark.token:
-            await pipe.unwatch()
-            return
-        pipe.multi()
-        await pipe.delete(key)
-        try:
-            await pipe.execute()
-        except WatchError:
-            # Only a later mark or the TTL moves the key, and neither is ours.
-            pass
+    await delete_if_holds(_save_pull_redis_key(mark.user_id, mark.rom_id), mark.token)
 
 
 async def wait_for_save_pull(
@@ -113,12 +97,8 @@ async def wait_for_save_pull(
 
 
 def archive_belongs_to(name: str, game_id: str) -> bool:
-    """Whether a webstation export is the save archive of exactly this game.
-
-    The broker names each game's archive `<game_id>-<unix time>.zip`, and a
-    game swapped into a room gets `<room id>-g<n>` as its id, so a prefix match
-    on the room id would also take every later game's archive.
-    """
+    """Whether a webstation export is exactly this game's `<game_id>-<unix time>.zip`."""
+    # A swapped-in game's ID is `<room ID>-g<n>`, so a prefix match would take it too.
     return re.fullmatch(rf"{re.escape(game_id)}-\d+\.zip", name) is not None
 
 
@@ -132,10 +112,8 @@ def fetch_save_archive(
     """
     if container.is_webstation:
         # Exit already built the delta archive and left it on the container,
-        # named `<game_id>-<time>.zip` after the game that produced it. Matching
-        # the whole name is what keeps an archive a previous pull failed to
-        # collect from being filed under this session's player, and keeps a
-        # room's later game (`<room>-g1-<time>.zip`) from passing for its first.
+        # named after the game that produced it. The exact match keeps a stale
+        # archive or a room's later game from being filed under this one.
         if not broker_session_id:
             return None
         for export in webstation.exports(container):

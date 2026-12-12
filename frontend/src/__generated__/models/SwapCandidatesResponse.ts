@@ -4,7 +4,7 @@
 /* eslint-disable */
 import type { SwapCandidateSchema } from './SwapCandidateSchema';
 /**
- * The chosen collection read live, so a game added mid-session shows up.
+ * The games of the chosen collection, read fresh on every request.
  */
 export type SwapCandidatesResponse = {
     collection_id: number;

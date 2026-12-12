@@ -21,7 +21,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type {
-  IGDBRelatedGame,
+  RelatedGame,
   RomHLTBMetadata,
   SimilarRomSchema,
   UserCollectionSchema,
@@ -35,6 +35,7 @@ import type { InfoGridSection } from "@/components/GameDetails/InfoGrid.vue";
 import InfoGrid from "@/components/GameDetails/InfoGrid.vue";
 import MediaShelf from "@/components/GameDetails/MediaShelf.vue";
 import PlayerCountBadge from "@/components/GameDetails/PlayerCountBadge.vue";
+import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard.vue";
 import RelatedGamesGrid from "@/components/GameDetails/RelatedGamesGrid.vue";
 import SimilarGamesGrid from "@/components/GameDetails/SimilarGamesGrid.vue";
 import { PROVIDERS, providerId } from "@/components/GameDetails/providers";
@@ -59,11 +60,12 @@ const props = defineProps<{
   lastPlayed: string | null;
   revision: string | null;
   version: string | null;
-  expansions: IGDBRelatedGame[];
-  dlcs: IGDBRelatedGame[];
-  remakes: IGDBRelatedGame[];
-  remasters: IGDBRelatedGame[];
-  ports: IGDBRelatedGame[];
+  expansions: RelatedGame[];
+  dlcs: RelatedGame[];
+  dlcsSource: RelatedGameSource;
+  remakes: RelatedGame[];
+  remasters: RelatedGame[];
+  ports: RelatedGame[];
   similarRoms: SimilarRomSchema[];
 }>();
 
@@ -196,6 +198,7 @@ const COVER_HOSTS: Record<string, string> = {
   "cdn.akamai.steamstatic.com": "Steam",
   "shared.cloudflare.steamstatic.com": "Steam",
   "cdn.cloudflare.steamstatic.com": "Steam",
+  "images.gog-statics.com": "GOG",
   "hasheous.org": "Hasheous",
   "infinity.unstable.life": "Flashpoint",
   "howlongtobeat.com": "HowLongToBeat",
@@ -346,7 +349,7 @@ const coverSource = computed(() => {
           <RIcon icon="mdi-package-variant-closed" size="14" />
           {{ t("rom.related-dlc") }}
         </h4>
-        <RelatedGamesGrid title="" :items="dlcs" />
+        <RelatedGamesGrid title="" :items="dlcs" :source="dlcsSource" />
       </div>
       <div v-if="remakes.length" class="overview-tab__section">
         <h4 class="overview-tab__section-heading">

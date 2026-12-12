@@ -56,7 +56,8 @@ from config.config_manager import config_manager as cm
 from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
-from handler.database.rom_filters import (
+from handler.database.roms.rom_filters import (
+    NO_STATUS,
     ROM_FILTER_SPECS,
     FilterKind,
     RomFilterParams,
@@ -85,6 +86,7 @@ from models.rom import (
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
     SEARCH_TITLE_SEPARATOR,
+    TOP_LEVEL_FILE_CLAUSE,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -107,7 +109,9 @@ from models.rom import (
     compute_name_sort_key,
     compute_search_titles,
     fold_search_title,
+    rom_without_file,
 )
+from models.steam_library import SteamLibraryEntry
 from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
@@ -116,7 +120,6 @@ from utils.database import (
     ROMS_SEARCH_FULLTEXT_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
-    exact_collation,
     is_non_blank,
     is_postgresql,
     release_day_ranges,
@@ -129,10 +132,13 @@ from utils.fulltext import (
     fulltext_settings,
     split_fulltext_words,
 )
+from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
+    exact_equals,
     force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
@@ -143,12 +149,22 @@ from utils.sql_dialect import (
     straight_join_on_mysql,
 )
 
-from . import sibling_groups
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
-from .sibling_groups import sibling_group_key
+from .roms import sibling_groups
+from .roms.gallery_buckets import (
+    BUCKETED_SORT_KEYS,
+    PLATFORM_KEY,
+    SortBucket,
+    sort_bucket,
+    splits_by_local_year,
+)
+from .roms.sibling_groups import sibling_group_key
 from .snapshots_handler import link_channels_to_keys, move_channels
 
 type RomSelect = Select[Rom]
+
+# Carries the column a grouped query orders by when it isn't the sort key's own.
+_GROUP_SORT_COLUMN_OPTION = "romm_group_sort_column"
 
 EJS_SUPPORTED_PLATFORMS = [
     UPS._3DO,
@@ -335,6 +351,15 @@ def _search_relevance(phrases: Sequence[str]) -> ColumnElement[Any]:
     )
 
 
+# (column, the columns it is computed from, how) for the `roms` columns a
+# mapper event keeps in sync, which `update_rom` has to recompute itself.
+_DERIVED_ROM_COLUMNS: tuple[
+    tuple[str, tuple[str, ...], Callable[[Mapping[str, Any]], Any]], ...
+] = (
+    ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
+    ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
+)
+
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,
 # whose rows carry the raw metadata blobs. Keys are `RomFiltersDict` fields.
 _FILTER_JSON_COLUMNS = {
@@ -349,6 +374,7 @@ _FILTER_JSON_COLUMNS = {
     "regions": RomFacets.regions,
     "languages": RomFacets.languages,
     "tags": RomFacets.tags,
+    "release_types": RomFacets.release_types,
 }
 # Cast to text in SQL: PostgreSQL's driver would otherwise decode JSONB itself.
 _FILTER_VALUES_SELECT = select(
@@ -364,6 +390,8 @@ _FILTER_VALUES_BATCH_SIZE = 5000
 # A `rom_user` INSERT binds a parameter per column per row, and PostgreSQL
 # refuses a statement with more than 65535.
 _ROM_USER_WRITE_BATCH_SIZE = 1000
+
+_ROM_FILES_PAGE_SIZE = 2000
 
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
@@ -701,10 +729,13 @@ def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySor
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
     if order_by in ROM_METADATA_ORDER_COLUMNS:
         column = ROM_METADATA_ORDER_COLUMNS[order_by]
-        # `generated_player_count` falls back to "1", so it is never NULL and its
-        # plain index serves the sort.
+        # The player count has no unset flag, so putting its NULLs last needs a
+        # sort that its index cannot serve.
         return _GallerySortKey(
-            column, "rom", nullable=column.key in SORTABLE_NULLABLE_ROM_COLUMNS
+            column,
+            "rom",
+            nullable=column.key in SORTABLE_NULLABLE_ROM_COLUMNS
+            or column is Rom.generated_player_count,
         )
     if rom_column is None:
         metadata_column = _mapped_sort_column(RomMetadata, order_by)
@@ -1094,6 +1125,89 @@ class DBRomsHandler(DBBaseHandler):
         for file in files:
             buckets[file.rom_id].append(file)
 
+        return buckets
+
+    def get_roms_for_media(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+        limit: int,
+        offset: int,
+        session: Session,
+    ) -> tuple[Sequence[Rom], int]:
+        """A page of visible roms by id, with only the columns media resolution reads.
+
+        Returns:
+            The page's roms, and how many roms match across all pages.
+        """
+        clauses = list(visibility.clauses())
+        if rom_ids is not None:
+            clauses.append(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            clauses.append(Rom.platform_id == platform_id)
+
+        total = session.scalar(select(func.count(Rom.id)).where(*clauses)) or 0
+        roms = session.scalars(
+            select(Rom)
+            .where(*clauses)
+            .options(
+                load_only(
+                    Rom.platform_id,
+                    Rom.fs_path,
+                    Rom.fs_name,
+                    Rom.path_cover_l,
+                    Rom.path_cover_s,
+                    Rom.path_manual,
+                    Rom.path_screenshots,
+                    Rom.ss_metadata,
+                    Rom.gamelist_metadata,
+                    Rom.launchbox_metadata,
+                ),
+                raiseload("*"),
+            )
+            .order_by(Rom.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return roms, total
+
+    def get_library_media_files_for_roms(
+        self,
+        rom_ids: list[int],
+        *,
+        session: Session,
+    ) -> dict[int, list[RomFile]]:
+        """The top-level image and video files of each rom, keyed by rom id.
+
+        Nested files are filtered out in SQL, so a large folder dump loads only
+        the few files beside its rom.
+        """
+        if not rom_ids:
+            return {}
+
+        extensions = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS
+        files = session.scalars(
+            select(RomFile)
+            .join(Rom, Rom.id == RomFile.rom_id)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                RomFile.missing_from_fs.is_(False),
+                TOP_LEVEL_FILE_CLAUSE,
+                or_(
+                    *(
+                        func.lower(RomFile.file_name).like(f"%{extension}")
+                        for extension in sorted(extensions)
+                    )
+                ),
+            )
+            .options(raiseload(RomFile.track_meta), raiseload(RomFile.doc_meta))
+        ).all()
+
+        buckets: dict[int, list[RomFile]] = {rom_id: [] for rom_id in rom_ids}
+        for file in files:
+            buckets[file.rom_id].append(file)
         return buckets
 
     def get_siblings_for_roms(
@@ -1545,6 +1659,25 @@ class DBRomsHandler(DBBaseHandler):
             predicate = not_(predicate)
         return query.filter(predicate)
 
+    def _filter_by_owned_on_steam[S: Select[*tuple[Any, ...]]](
+        self, query: S, value: bool, user_id: int | None = None
+    ) -> S:
+        """Filter based on whether the current user's Steam account owns the
+        rom's Steam app."""
+        if not user_id:
+            return query
+        predicate: ColumnElement[bool] = (
+            select(SteamLibraryEntry.id)
+            .where(
+                SteamLibraryEntry.user_id == user_id,
+                SteamLibraryEntry.steam_app_id == Rom.steam_id,
+            )
+            .exists()
+        )
+        if not value:
+            predicate = not_(predicate)
+        return query.filter(predicate)
+
     def _filter_by_has_states[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool, user_id: int | None = None
     ) -> S:
@@ -1565,10 +1698,10 @@ class DBRomsHandler(DBBaseHandler):
         # though, and this filter backs the Missing tab's whole-library scan.
         if not value:
             return query.filter(Rom.missing_from_fs == false())
-        # Physical games are never "missing"; exclude them so a stray flag can
+        # A game without a file is never "missing"; exclude it so a stray flag can
         # never make one eligible for the missing-roms cleanup that hard-deletes.
         return query.filter(
-            and_(Rom.missing_from_fs == true(), Rom.is_physical.is_(False))
+            and_(Rom.missing_from_fs == true(), not_(rom_without_file()))
         )
 
     def _filter_by_verified[S: Select[*tuple[Any, ...]]](
@@ -1614,6 +1747,9 @@ class DBRomsHandler(DBBaseHandler):
                 status_filters.append(RomUser.backlogged.is_(True))
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
+            elif selected_status == NO_STATUS:
+                # The outer join leaves status NULL for a rom with no rom_user row too.
+                status_filters.append(RomUser.status.is_(None))
             elif selected_status in _ROM_USER_STATUS_NAMES:
                 # A rom with no status compares as NULL, and negating NULL for "none" would drop it.
                 status_filters.append(
@@ -1788,6 +1924,11 @@ class DBRomsHandler(DBBaseHandler):
                 query, value=filters.has_saves, user_id=user_id
             )
 
+        if filters.owned_on_steam is not None:
+            query = self._filter_by_owned_on_steam(
+                query, value=filters.owned_on_steam, user_id=user_id
+            )
+
         if filters.has_states is not None:
             query = self._filter_by_has_states(
                 query, value=filters.has_states, user_id=user_id
@@ -1798,6 +1939,9 @@ class DBRomsHandler(DBBaseHandler):
 
         if filters.physical is not None:
             query = query.filter(Rom.is_physical.is_(filters.physical))
+
+        if filters.metadata_only is not None:
+            query = query.filter(Rom.is_metadata_only.is_(filters.metadata_only))
 
         if filters.verified is not None:
             query = self._filter_by_verified(query, value=filters.verified)
@@ -1917,13 +2061,19 @@ class DBRomsHandler(DBBaseHandler):
                     ),
                     else_=group_subquery.c.group_sort_value,
                 )
-                query = query.order_by(None).order_by(
-                    *self._gallery_order_clauses(
-                        order_by=order_by,
-                        order_dir=order_dir,
-                        sort_column=group_sort_value,
-                        nulls_last=sort_key.nullable,
-                        search_term=filters.search_term,
+                query = (
+                    query.execution_options(
+                        **{_GROUP_SORT_COLUMN_OPTION: group_sort_value}
+                    )
+                    .order_by(None)
+                    .order_by(
+                        *self._gallery_order_clauses(
+                            order_by=order_by,
+                            order_dir=order_dir,
+                            sort_column=group_sort_value,
+                            nulls_last=sort_key.nullable,
+                            search_term=filters.search_term,
+                        )
                     )
                 )
             else:
@@ -2053,13 +2203,17 @@ class DBRomsHandler(DBBaseHandler):
         order_dir: str,
         user_id: int | None = None,
         session: Session,
+        bucket: SortBucket | None = None,
         **filter_kwargs: Any,
     ) -> Select[*tuple[Any, ...]]:
-        """Build the statement for each tile's ID and first letter, in gallery order.
+        """Build the statement for each tile's ID and group value, in gallery order.
 
         Returns:
-            Rows of ID and letter, plus the letter's collation weight on MariaDB.
+            Rows of the ID and the bucket value. Without a bucket, a row holds the
+            first letter instead, plus its collation weight on MariaDB.
         """
+        if bucket is not None:
+            return query.with_only_columns(Rom.id, bucket.expression)
         postgres = is_postgresql(session.get_bind())
         # The dedup window already carries the name, so a grouped name sort reads
         # it there instead of looking each tile up in `roms`. A search also
@@ -2124,28 +2278,32 @@ class DBRomsHandler(DBBaseHandler):
         order_by: str,
         visibility: RomVisibilityFilter,
         with_ids: bool = True,
-        with_letters: bool = True,
+        with_groups: bool = True,
+        utc_offset_minutes: int = 0,
         cache_key: str | None = None,
         session: Session = INJECTED_SESSION,
         **filter_kwargs: Any,
     ) -> tuple[list[int], list[tuple[str, int]]]:
-        """Return every tile's ID in gallery order and where each first letter starts.
+        """Return every tile's ID in gallery order and where each sort group starts.
 
         Args:
             query: the filtered gallery query.
             unfiltered_query: the same query before `filter_roms`.
+            utc_offset_minutes: the caller's offset, for the years of a timestamp sort.
             filter_kwargs: the rest of `filter_roms`'s arguments.
 
         Returns:
-            The IDs when `with_ids`, and the letters when `with_letters` and the
-            sort is lexical without search relevance leading it.
+            The IDs when `with_ids` is set, and the groups in gallery order when
+            `with_groups` is set. A text sort groups by first letter and the other
+            sorts by `sort_bucket`. There are no groups when search relevance leads.
         """
-        with_letters = (
-            with_letters
-            and _is_lexical(sort_key.column)
+        bucketed = sort_key.column.key in BUCKETED_SORT_KEYS
+        with_groups = (
+            with_groups
+            and (bucketed or _is_lexical(sort_key.column))
             and not self._search_relevance_leads(order_by, filters.search_term)
         )
-        if not with_letters:
+        if not with_groups:
             if not with_ids:
                 return [], []
             ids = self.get_rom_id_index(
@@ -2153,39 +2311,129 @@ class DBRomsHandler(DBBaseHandler):
             )
             return ids, []
 
+        if not splits_by_local_year(sort_key.column.key):
+            utc_offset_minutes = 0
         cached_ids: list[int] = []
         if cache_key:
             version = _filter_values_cache_version()
             id_key = _rom_id_index_redis_key(cache_key, version)
-            letter_key = _char_index_redis_key(cache_key, version)
+            group_key = _char_index_redis_key(cache_key, version)
+            if utc_offset_minutes:
+                group_key = f"{group_key}:utc{utc_offset_minutes:+d}"
             with sync_cache.pipeline(transaction=False) as pipe:
-                pipe.get(letter_key)
+                pipe.get(group_key)
                 pipe.lrange(id_key, 0, -1)
-                cached_letters, raw_ids = pipe.execute()
+                cached_groups, raw_ids = pipe.execute()
             cached_ids = [int(rom_id) for rom_id in raw_ids]
-            # An index request rebuilds letters cached without their id list.
-            if cached_letters is not None and (cached_ids or not with_ids):
-                return cached_ids if with_ids else [], json.loads(cached_letters)
+            # An index request rebuilds groups cached without their id list.
+            if cached_groups is not None and (cached_ids or not with_ids):
+                return cached_ids if with_ids else [], json.loads(cached_groups)
 
-        rows = self._gallery_index_rows(
-            query,
-            unfiltered_query,
-            filters,
-            sort_key=sort_key,
-            order_by=order_by,
-            visibility=visibility,
-            session=session,
-            **filter_kwargs,
+        bucket = (
+            self._gallery_bucket(query, sort_key, utc_offset_minutes, session=session)
+            if bucketed
+            else None
         )
-        fetched: Sequence[Any] = session.execute(rows).all()
-        ids = [row[0] for row in fetched]
-        if cached_ids:
-            # Pages read the cached id list, so the letters are placed along it.
-            by_id = {row[0]: row for row in fetched}
-            fetched = [by_id.get(rom_id, (rom_id, None)) for rom_id in cached_ids]
+        ids = []
+        if bucket is not None and not with_ids and not cached_ids:
+            groups = self._count_bucket_starts(
+                query,
+                bucket,
+                descending=filter_kwargs.get("order_dir") == "desc",
+                session=session,
+            )
+        else:
+            rows = self._gallery_index_rows(
+                query,
+                unfiltered_query,
+                filters,
+                sort_key=sort_key,
+                order_by=order_by,
+                visibility=visibility,
+                bucket=bucket,
+                session=session,
+                **filter_kwargs,
+            )
+            fetched: Sequence[Any] = session.execute(rows).all()
+            ids = [row[0] for row in fetched]
+            if cached_ids:
+                # Pages read the cached id list, so the groups are placed along it.
+                by_id = {row[0]: row for row in fetched}
+                fetched = [by_id.get(rom_id) for rom_id in cached_ids]
+            groups = self._group_starts(fetched, bucket)
+
+        if cache_key:
+            # Only an index request builds the id list that pages read.
+            if with_ids and not cached_ids:
+                _store_versioned_id_list(id_key, version, ids)
+            _store_versioned_cache(group_key, version, groups)
+        return (cached_ids or ids) if with_ids else [], groups
+
+    def _gallery_bucket(
+        self,
+        query: RomSelect,
+        sort_key: _GallerySortKey,
+        utc_offset_minutes: int,
+        *,
+        session: Session,
+    ) -> SortBucket | None:
+        """Group by whatever `query` orders by, which a grouped query may replace."""
+        column = query.get_execution_options().get(_GROUP_SORT_COLUMN_OPTION)
+        if column is None:
+            column = _zero_unset_folded(sort_key.column)
+        platform_names: dict[int, str] = {}
+        if sort_key.column.key == PLATFORM_KEY:
+            platforms = session.execute(
+                select(
+                    Platform.id, Platform.custom_name, Platform.name, Platform.fs_slug
+                )
+            ).all()
+            names = {row.id: row.custom_name or row.name for row in platforms}
+            shared = Counter(names.values())
+            # A shared label would file one platform's games under the other's.
+            platform_names = {
+                row.id: (
+                    f"{names[row.id]} ({row.fs_slug})"
+                    if shared[names[row.id]] > 1
+                    else names[row.id]
+                )
+                for row in platforms
+            }
+        return sort_bucket(
+            sort_key.column.key, column, platform_names, utc_offset_minutes
+        )
+
+    @staticmethod
+    def _group_starts(
+        rows: Sequence[Any], bucket: SortBucket | None
+    ) -> list[tuple[str, int]]:
+        """Return each group's label and first position along `rows`, in order.
+
+        Args:
+            rows: `_gallery_index_rows` results, with None for a tile the query lost.
+            bucket: the grouping those rows carry, or None for first letters.
+        """
+        if bucket is not None:
+            lost = object()
+            values = [lost if row is None else row[1] for row in rows]
+            # Building the map from the end keeps each value's first position
+            # without a Python loop over every tile.
+            first = dict(
+                zip(reversed(values), range(len(values) - 1, -1, -1), strict=True)
+            )
+            first.pop(lost, None)
+            # A label two values share keeps its first position.
+            labelled: dict[str, int] = {}
+            for value, start in sorted(first.items(), key=lambda item: item[1]):
+                labelled.setdefault(bucket.label(value), start)
+            return list(labelled.items())
+
         # Maps each letter group to its label and first position.
         starts: dict[Any, tuple[str, int]] = {}
-        for position, (_, letter, *weight) in enumerate(fetched):
+        for position, row in enumerate(rows):
+            if row is None:
+                continue
+            _, letter, *weight = row
             if letter is None:
                 continue
             group = weight[0] if weight else letter
@@ -2193,14 +2441,35 @@ class DBRomsHandler(DBBaseHandler):
             # The lowest spelling labels the group, so a plain letter covers its
             # accented forms.
             starts[group] = (min(label, letter), start)
-        letters = sorted(starts.values())
+        return sorted(starts.values(), key=lambda group: group[1])
 
-        if cache_key:
-            # Only an index request builds the id list that pages read.
-            if with_ids and not cached_ids:
-                _store_versioned_id_list(id_key, version, ids)
-            _store_versioned_cache(letter_key, version, letters)
-        return (cached_ids or ids) if with_ids else [], letters
+    @staticmethod
+    def _count_bucket_starts(
+        query: RomSelect,
+        bucket: SortBucket,
+        *,
+        descending: bool,
+        session: Session,
+    ) -> list[tuple[str, int]]:
+        """Like `_group_starts`, but from a count per bucket instead of every tile."""
+        # Grouping a subquery's column keeps the expression's binds in one place,
+        # which PostgreSQL needs to match SELECT against GROUP BY.
+        values = (
+            query.with_only_columns(bucket.expression.label("bucket"))
+            .order_by(None)
+            .subquery()
+        )
+        counts = (
+            select(values.c.bucket, func.count())
+            .group_by(values.c.bucket)
+            .order_by(nulls_last(values.c.bucket, descending))
+        )
+        labelled: dict[str, int] = {}
+        offset = 0
+        for value, count in session.execute(counts).all():
+            labelled.setdefault(bucket.label(value), offset)
+            offset += count
+        return list(labelled.items())
 
     def _search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
@@ -2619,21 +2888,28 @@ class DBRomsHandler(DBBaseHandler):
                 ),
             }
 
-        if data.keys() & MIN_AGE_SOURCE_COLUMNS:
-            # The bulk update() skips the mapper event that keeps this in sync.
-            missing = [c for c in MIN_AGE_SOURCE_COLUMNS if c not in data]
-            sources: dict[str, Any] = {
-                c: data[c] for c in MIN_AGE_SOURCE_COLUMNS if c in data
-            }
-            if missing:
-                sources |= (
-                    session.execute(
-                        select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
-                    )
-                    .one()
-                    ._asdict()
-                )
-            data = {**data, "min_age": compute_min_age(sources)}
+        # The bulk update() skips the mapper events that keep these in sync.
+        derived = [d for d in _DERIVED_ROM_COLUMNS if data.keys() & d[1]]
+        missing = list(
+            dict.fromkeys(c for _, cols, _ in derived for c in cols if c not in data)
+        )
+        stored_sources: dict[str, Any] = (
+            session.execute(
+                select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
+            )
+            .one()
+            ._asdict()
+            if missing
+            else {}
+        )
+        sources = {**stored_sources, **data}
+        data = {
+            **data,
+            **{
+                target: compute({c: sources[c] for c in cols})
+                for target, cols, compute in derived
+            },
+        }
 
         if "fs_name" in data:
             parts = compute_file_name_parts(data["fs_name"])
@@ -2656,7 +2932,10 @@ class DBRomsHandler(DBBaseHandler):
                     data.get("fs_name", stored.fs_name),
                 ),
             }
-            if stored.is_physical and data.get("fs_name") not in (None, stored.fs_name):
+            if stored.never_has_file and data.get("fs_name") not in (
+                None,
+                stored.fs_name,
+            ):
                 physical_key = FileKey.of_physical(stored)
 
         session.execute(
@@ -2796,11 +3075,11 @@ class DBRomsHandler(DBBaseHandler):
             How many keys were replaced.
         """
         replaced = 0
-        # Exact, so an accent-only rename still counts as a change of name.
-        collation = exact_collation(session.get_bind())
-        stored_name = Rom.name.collate(collation) if collation else Rom.name
         for rom_id, (name, new) in replacements.items():
-            same_name = stored_name.is_(None) if name is None else stored_name == name
+            # Exact, so an accent-only rename still counts as a change of name.
+            same_name = (
+                Rom.name.is_(None) if name is None else exact_equals(Rom.name, name)
+            )
             replaced += affected_rows(
                 session.execute(
                     update(Rom)
@@ -2832,12 +3111,12 @@ class DBRomsHandler(DBBaseHandler):
         changes, so a re-scan of an unchanged platform issues no updates.
         """
         keep_set = set(fs_roms_to_keep)
-        # Physical games have no file on disk, so they must never be flagged missing.
+        # Games without a file on disk must never be flagged missing.
         rows = session.execute(
             select(Rom.id, Rom.fs_path, Rom.fs_name, Rom.missing_from_fs).where(
                 and_(
                     Rom.platform_id == platform_id,
-                    Rom.is_physical.is_(False),
+                    not_(rom_without_file()),
                 )
             )
         ).all()
@@ -2867,7 +3146,7 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        Rom.is_physical.is_(False),
+                        not_(rom_without_file()),
                     )
                 )
                 .order_by(Rom.fs_name.asc())
@@ -3347,18 +3626,29 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> list[RomFile]:
         """Fetch a ROM's files on demand, with the `RomFile.rom` backref loaded."""
-        return list(
-            session.scalars(
-                select(RomFile)
-                .filter_by(rom_id=rom_id)
-                .options(
-                    joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
-                    selectinload(RomFile.track_meta),
+        # Read in pages by id, because one fetch buffers every raw row beside its
+        # ORM object and doubles peak memory for a folder of thousands of files.
+        files: list[RomFile] = []
+        last_id = 0
+        while True:
+            page = (
+                session.scalars(
+                    select(RomFile)
+                    .filter(RomFile.rom_id == rom_id, RomFile.id > last_id)
+                    .order_by(RomFile.id)
+                    .limit(_ROM_FILES_PAGE_SIZE)
+                    .options(
+                        joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name),
+                        selectinload(RomFile.track_meta),
+                    )
                 )
+                .unique()
+                .all()
             )
-            .unique()
-            .all()
-        )
+            files.extend(page)
+            if len(page) < _ROM_FILES_PAGE_SIZE:
+                return files
+            last_id = page[-1].id
 
     @begin_session
     def update_rom_file(
@@ -4159,14 +4449,16 @@ class DBRomsHandler(DBBaseHandler):
         pouet_id: int | None = None,
         csdb_id: int | None = None,
         steam_id: int | None = None,
+        gog_id: int | None = None,
         *,
+        visibility: RomVisibilityFilter,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """
         Get a ROM by any metadata ID.
 
-        Returns the first ROM that matches any of the provided metadata IDs.
+        Returns the first visible ROM that matches any of the provided metadata IDs.
         """
         # Build filters for non-nil IDs
         filters = [
@@ -4185,6 +4477,7 @@ class DBRomsHandler(DBBaseHandler):
                 (pouet_id, Rom.pouet_id),
                 (csdb_id, Rom.csdb_id),
                 (steam_id, Rom.steam_id),
+                (gog_id, Rom.gog_id),
             ]
             if value is not None
         ]
@@ -4193,7 +4486,9 @@ class DBRomsHandler(DBBaseHandler):
             return None
 
         # Return the first ROM matching any of the provided metadata IDs
-        return session.scalar(query.filter(or_(*filters)).limit(1))
+        return session.scalar(
+            query.filter(or_(*filters), *visibility.clauses()).limit(1)
+        )
 
     @begin_session
     @with_details
@@ -4267,10 +4562,10 @@ class DBRomsHandler(DBBaseHandler):
             identities.append((Rom.title_id == title_id,))
         if fs_name:
             # The plain comparison can use the (platform_id, fs_name) index.
-            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
-            collation = exact_collation(session.get_bind())
-            if collation:
-                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            by_name: list[ColumnElement[bool]] = [
+                Rom.fs_name == fs_name,
+                exact_equals(Rom.fs_name, fs_name),
+            ]
             # The checks above found no entry with these values, so an entry that
             # stores any of them holds a different file.
             if has_hashes:
@@ -4293,8 +4588,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        # A physical game has no file to reassociate.
-                        Rom.is_physical.is_(False),
+                        # A physical or metadata-only game has no file to reassociate.
+                        not_(rom_without_file()),
                         *identity,
                     )
                 )

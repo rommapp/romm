@@ -121,6 +121,7 @@ export const colorProvider = {
   flashpoint: "#F97316",
   hltb: "#22C55E",
   steam: "#66C0F4",
+  gog: "#7E41BC",
 } as const;
 
 // Dark (default) palette: the mockup is dark-only, so light uses an
@@ -464,8 +465,8 @@ export const layout = {
   collectionCoverHeight: "188px",
   collectionCoverWidthXs: "150px",
   collectionCoverHeightXs: "202px",
-  // AlphaStrip A-Z jump column (gallery).
-  alphaStripWidth: "24px",
+  // The gallery's jump strip on the right edge.
+  jumpStripWidth: "24px",
   // List-mode (table) gallery geometry. `GameListRow`, `GameListHeader`
   // and `GameListSkeletonRow` all derive their pixel sizing from these,
   // and `useGalleryVirtualItems` reads `listRowHeight` so the virtualiser's
