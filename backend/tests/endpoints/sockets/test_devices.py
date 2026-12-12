@@ -89,6 +89,33 @@ class TestConnect:
             devices.DEVICE_ID_KEY: "dev-socket",
         }
 
+    async def test_joins_the_owners_rooms_its_scopes_cover(
+        self, enter_room, admin_user, device_token
+    ):
+        _, raw = device_token(admin_user, scopes="devices.read me.read roms.user.read")
+
+        await devices.connect("sid-1", {}, {"token": raw})
+
+        assert [c.args[1] for c in enter_room.await_args_list] == [
+            "device:dev-socket",
+            f"user:{admin_user.id}",
+            f"activity:user:{admin_user.id}",
+        ]
+        assert all(
+            c.kwargs == {"namespace": NAMESPACE} for c in enter_room.await_args_list
+        )
+
+    async def test_skips_the_owners_rooms_without_their_scopes(
+        self, enter_room, admin_user, device_token
+    ):
+        _, raw = device_token(admin_user, scopes="devices.read roms.read")
+
+        await devices.connect("sid-1", {}, {"token": raw})
+
+        enter_room.assert_awaited_once_with(
+            "sid-1", "device:dev-socket", namespace=NAMESPACE
+        )
+
     async def test_accepts_a_bearer_header(self, enter_room, admin_user, device_token):
         _, raw = device_token(admin_user)
 
@@ -137,7 +164,14 @@ class TestConnect:
         await devices.connect("sid-1", {}, {"token": raw})
 
         background.assert_called_once_with(
-            "sid-1", devices.BoundToken(token.id, "dev-socket", None)
+            "sid-1",
+            devices.BoundToken(
+                token.id,
+                "dev-socket",
+                None,
+                admin_user.id,
+                frozenset({"devices.read", "devices.write", "roms.read"}),
+            ),
         )
         fire_and_forget.assert_called_once_with(background.return_value)
 
@@ -210,7 +244,7 @@ class TestConnect:
         enter_room.assert_not_awaited()
 
 
-BOUND = devices.BoundToken(42, "dev-1", None)
+BOUND = devices.BoundToken(42, "dev-1", None, 5, frozenset())
 
 
 class TestKeepTracked:
@@ -420,10 +454,13 @@ class TestEmit:
             room="device:dev-1",
         )
 
-    async def test_updated_reaches_the_owners_tabs(self, manager):
+    async def test_updated_reaches_the_owners_tabs_and_devices(self, manager):
         await devices.emit_install_updated(self._request())
 
         event, payload = manager.emit.await_args.args
         assert event == "install:updated"
         assert payload["id"] == "r1"
-        assert manager.emit.await_args.kwargs == {"room": "user:5"}
+        assert [c.kwargs for c in manager.emit.await_args_list] == [
+            {"room": "user:5"},
+            {"room": "user:5", "namespace": NAMESPACE},
+        ]
