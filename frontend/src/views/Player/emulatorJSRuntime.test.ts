@@ -203,7 +203,6 @@ describe("installNetplayHostAudioTap", () => {
 
   afterEach(() => {
     FakeAudioNode.prototype.connect = nativeConnect;
-    vi.unstubAllGlobals();
   });
 
   it("streams what the core plays to the destination", () => {
