@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceSchema } from "@/__generated__";
 import deviceApi from "@/services/api/device";
+import syncApi from "@/services/api/sync";
 import storeAuth from "@/stores/auth";
 import { userFixture } from "@/utils/user.fixtures";
 import Devices from "./Devices.vue";
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   snackbarError: vi.fn(),
   snackbarSuccess: vi.fn(),
+  socketHandlers: new Map<string, (payload: unknown) => void>(),
 }));
 
 vi.mock("vue-i18n");
@@ -18,6 +20,15 @@ vi.mock("@/services/api/device", () => ({
     fetchDevices: vi.fn(),
     updateDevice: vi.fn(),
     deleteDevice: vi.fn(),
+  },
+}));
+vi.mock("@/services/api/sync", () => ({
+  default: { registerDevice: vi.fn(), triggerPushPull: vi.fn() },
+}));
+vi.mock("@/composables/useSocketEvent", () => ({
+  useSocketEvent: (event: string, handler: (payload: unknown) => void) => {
+    mocks.socketHandlers.set(event, handler);
+    return { off: vi.fn() };
   },
 }));
 vi.mock("@/composables/useConfirm", () => ({
@@ -95,6 +106,35 @@ const RenameDeviceDialog = {
   template: `<div class="rename" :data-open="modelValue" :data-name="name" />`,
 };
 
+const ConsoleDialog = {
+  name: "ConsoleDialog",
+  props: {
+    modelValue: { type: Boolean, default: false },
+    device: { type: Object, default: null },
+  },
+  emits: ["update:modelValue", "submit"],
+  template: `<div class="console-dialog" :data-open="modelValue" />`,
+};
+
+const ps3 = (overrides: Partial<DeviceSchema> = {}) =>
+  device({
+    id: "ps3",
+    name: "PS3",
+    platform: "PS3",
+    client: "ps3",
+    ip_address: "192.168.1.115",
+    sync_mode: "push_pull",
+    sync_config: { ftp_port: 21, user_id: "00000001" },
+    ...overrides,
+  });
+
+const draft = {
+  client: "ps3",
+  name: "PS3",
+  ip_address: "192.168.1.115",
+  sync_config: { ftp_port: 21, user_id: "00000001" },
+};
+
 function signIn(scopes: string[]) {
   storeAuth().setCurrentUser(userFixture({ id: 1, oauth_scopes: scopes }));
 }
@@ -108,6 +148,7 @@ function mountDevices() {
         RButton,
         RChip: { template: "<span class='chip'><slot /></span>" },
         RenameDeviceDialog,
+        ConsoleDialog,
       },
     },
   });
@@ -119,6 +160,7 @@ function row(wrapper: ReturnType<typeof mountDevices>, id: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.socketHandlers.clear();
   localStorage.clear();
   signIn(["devices.read", "devices.write"]);
   vi.mocked(deviceApi.fetchDevices).mockResolvedValue({
@@ -250,5 +292,119 @@ describe("Devices", () => {
       row(wrapper, "dev-a").get(".switch").attributes("disabled"),
     ).toBeDefined();
     expect(row(wrapper, "dev-a").find("[data-icon]").exists()).toBe(false);
+  });
+
+  describe("consoles", () => {
+    beforeEach(() => {
+      vi.mocked(deviceApi.fetchDevices).mockResolvedValue({
+        data: [ps3()],
+      } as never);
+    });
+
+    it("shows the address and offers sync and settings instead of rename", async () => {
+      const wrapper = mountDevices();
+      await flushPromises();
+
+      expect(row(wrapper, "ps3").text()).toContain("PS3 · 192.168.1.115");
+      expect(
+        row(wrapper, "ps3").find("[data-icon='mdi-pencil-outline']").exists(),
+      ).toBe(false);
+      expect(
+        row(wrapper, "ps3").find("[data-icon='mdi-cog-outline']").exists(),
+      ).toBe(true);
+    });
+
+    it("syncs a console on request", async () => {
+      vi.mocked(syncApi.triggerPushPull).mockResolvedValue({} as never);
+      const wrapper = mountDevices();
+      await flushPromises();
+
+      await row(wrapper, "ps3").get("[data-icon='mdi-sync']").trigger("click");
+      await flushPromises();
+
+      expect(syncApi.triggerPushPull).toHaveBeenCalledWith("ps3");
+      expect(mocks.snackbarSuccess).toHaveBeenCalled();
+    });
+
+    it("registers a console from the dialog as a push-pull device", async () => {
+      vi.mocked(syncApi.registerDevice).mockResolvedValue({} as never);
+      const wrapper = mountDevices();
+      await flushPromises();
+
+      await wrapper.get("button").trigger("click");
+      const dialog = wrapper.findComponent(ConsoleDialog);
+      expect(dialog.props()).toMatchObject({ modelValue: true, device: null });
+      dialog.vm.$emit("submit", draft);
+      await flushPromises();
+
+      expect(syncApi.registerDevice).toHaveBeenCalledWith({
+        ...draft,
+        platform: "PS3",
+        sync_mode: "push_pull",
+        allow_duplicate: true,
+      });
+      expect(deviceApi.fetchDevices).toHaveBeenCalledTimes(2);
+      expect(dialog.props("modelValue")).toBe(false);
+    });
+
+    it("edits a console through the device update", async () => {
+      vi.mocked(deviceApi.updateDevice).mockResolvedValue({
+        data: ps3({ ip_address: "192.168.1.20" }),
+      } as never);
+      const wrapper = mountDevices();
+      await flushPromises();
+
+      await row(wrapper, "ps3")
+        .get("[data-icon='mdi-cog-outline']")
+        .trigger("click");
+      const dialog = wrapper.findComponent(ConsoleDialog);
+      expect(dialog.props("device")).toMatchObject({ id: "ps3" });
+      dialog.vm.$emit("submit", { ...draft, ip_address: "192.168.1.20" });
+      await flushPromises();
+
+      expect(deviceApi.updateDevice).toHaveBeenCalledWith("ps3", {
+        name: "PS3",
+        ip_address: "192.168.1.20",
+        sync_config: draft.sync_config,
+      });
+      expect(row(wrapper, "ps3").text()).toContain("192.168.1.20");
+    });
+
+    it("keeps the dialog open when saving fails", async () => {
+      vi.mocked(syncApi.registerDevice).mockRejectedValue(new Error("400"));
+      const wrapper = mountDevices();
+      await flushPromises();
+
+      await wrapper.get("button").trigger("click");
+      const dialog = wrapper.findComponent(ConsoleDialog);
+      dialog.vm.$emit("submit", draft);
+      await flushPromises();
+
+      expect(mocks.snackbarError).toHaveBeenCalled();
+      expect(dialog.props("modelValue")).toBe(true);
+    });
+
+    it("reports a failed sync of a listed console", async () => {
+      mountDevices();
+      await flushPromises();
+
+      mocks.socketHandlers.get("sync:error")?.({
+        device_id: "ps3",
+        error: "Could not connect",
+      });
+      mocks.socketHandlers.get("sync:error")?.({ device_id: "other" });
+
+      expect(mocks.snackbarError).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes the list when a console sync completes", async () => {
+      mountDevices();
+      await flushPromises();
+
+      mocks.socketHandlers.get("sync:completed")?.({ device_id: "ps3" });
+      await flushPromises();
+
+      expect(deviceApi.fetchDevices).toHaveBeenCalledTimes(2);
+    });
   });
 });

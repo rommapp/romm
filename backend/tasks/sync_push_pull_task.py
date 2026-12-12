@@ -1,6 +1,6 @@
 """Background task for Push-Pull sync mode.
 
-Connects to devices via SSH/SFTP, scans their save directories,
+Connects to devices via SSH/SFTP, or to consoles over FTP, scans their saves,
 and performs bidirectional sync operations.
 """
 
@@ -23,6 +23,8 @@ from handler.database import (
 )
 from handler.filesystem import fs_asset_handler
 from handler.sync.comparison import compare_save_state, for_held_save
+from handler.sync.console.profiles import profile_of
+from handler.sync.console.sync_handler import sync_console_device
 from handler.sync.ssh_handler import RemoteSaveInfo, get_ssh_sync_handler
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -60,7 +62,10 @@ async def run_push_pull_sync(
     for device in devices:
         if not device.sync_enabled:
             continue
-        result = await _sync_device(device, session_id=session_id)
+        if profile_of(device):
+            result = await sync_console_device(device, session_id=session_id)
+        else:
+            result = await _sync_device(device, session_id=session_id)
         results.append(result)
 
     return {"status": "completed", "device_results": results}

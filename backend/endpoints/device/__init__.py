@@ -22,6 +22,11 @@ from handler.database import (
 from handler.device_install import device_install_handler
 from handler.filesystem import get_fs_sync_handler
 from handler.socket_handler import close_client_token_sockets
+from handler.sync.console.profiles import (
+    ConsoleProfile,
+    console_sync_config,
+    profile_of_client,
+)
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.device import Device, SyncMode
@@ -43,6 +48,23 @@ DeviceCapabilities = Annotated[
     dict[Annotated[str, StringConstraints(min_length=1, max_length=64)], StrictBool],
     Field(max_length=32),
 ]
+
+_CONSOLE_FIELDS = frozenset({"client", "ip_address", "sync_mode", "sync_config"})
+_INVALID_CONSOLE = (
+    "The device is a console (`client` of `ps3` or `ps4`) whose `ip_address` is not"
+    " on the local network, or whose `sync_config` is not valid for it."
+)
+
+
+def _checked_console_config(
+    profile: ConsoleProfile, ip_address: str | None, sync_config: dict[str, Any] | None
+) -> dict[str, Any]:
+    try:
+        return console_sync_config(profile, ip_address, sync_config)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
 
 class DeviceCreatePayload(BaseModel):
@@ -86,13 +108,14 @@ class DeviceUpdatePayload(BaseModel):
     "",
     [Scope.DEVICES_WRITE],
     responses={
+        status.HTTP_400_BAD_REQUEST: {"description": _INVALID_CONSOLE},
         status.HTTP_409_CONFLICT: {
             "description": (
                 "The caller already has a device with the same MAC address,"
                 " hostname and platform, and neither `allow_existing` nor"
                 " `allow_duplicate` is set."
             )
-        }
+        },
     },
 )
 def register_device(
@@ -101,6 +124,11 @@ def register_device(
     payload: DeviceCreatePayload,
 ) -> DeviceCreateResponse:
     """Register a device and return its ID."""
+    if console := profile_of_client(payload.client):
+        payload.sync_config = _checked_console_config(
+            console, payload.ip_address, payload.sync_config
+        )
+        payload.sync_mode = SyncMode.PUSH_PULL
     existing_device = None
     if not payload.allow_duplicate:
         existing_device = db_device_handler.get_device_by_fingerprint(
@@ -217,9 +245,10 @@ def get_device(request: Request, device_id: str) -> DeviceSchema:
     "/{device_id}",
     [Scope.DEVICES_WRITE],
     responses={
+        status.HTTP_400_BAD_REQUEST: {"description": _INVALID_CONSOLE},
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no device with this ID that it can see."
-        }
+        },
     },
 )
 def update_device(
@@ -228,9 +257,18 @@ def update_device(
     payload: DeviceUpdatePayload,
 ) -> DeviceSchema:
     """Update a device. Fields left out of the request keep their current values."""
-    device: Device | None = require_device(request, device_id)
+    current = require_device(request, device_id)
+    device: Device | None = current
 
     update_data = payload.model_dump(exclude_unset=True)
+    console = profile_of_client(update_data.get("client", current.client))
+    if console and _CONSOLE_FIELDS & update_data.keys():
+        update_data["sync_config"] = _checked_console_config(
+            console,
+            update_data.get("ip_address", current.ip_address),
+            update_data.get("sync_config", current.sync_config),
+        )
+        update_data["sync_mode"] = SyncMode.PUSH_PULL
     if update_data:
         device = db_device_handler.update_device(
             device_id=device_id,

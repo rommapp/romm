@@ -237,10 +237,12 @@ SYNC_STEAM_LIBRARIES_SPEC: Final = TaskSpec(
 SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     implementation="tasks.sync_push_pull_task.sync_push_pull_task",
     title="Push-Pull Sync",
-    description="Sync saves with devices via SSH/SFTP",
+    description="Sync saves with devices via SSH/SFTP, and with consoles over FTP",
     task_type=TaskType.SYNC,
     enabled=ENABLE_SYNC_PUSH_PULL,
     cron_string=SYNC_PUSH_PULL_CRON,
+    # A console's first sync can move gigabytes over its slow FTP server.
+    timeout=max(TASK_TIMEOUT, 60 * 60),
 )
 
 CLEANUP_MISSING_ROMS_SPEC: Final = TaskSpec(
