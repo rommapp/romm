@@ -257,7 +257,7 @@ export function loadEmulatorJSSave(save: Uint8Array): boolean {
   if (ppssppSaves) return ppssppSaves.write(save);
   const FS = window.EJS_emulator.gameManager.FS;
   const path = window.EJS_emulator.gameManager.getSaveFilePath();
-  mkdirs(FS, path.slice(0, path.lastIndexOf("/")));
+  mkdirs(FS, path.split("/").slice(0, -1).join("/"));
   let previous: Uint8Array | null = null;
   if (FS.analyzePath(path).exists) {
     previous = FS.readFile(path);

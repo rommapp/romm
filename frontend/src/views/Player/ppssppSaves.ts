@@ -111,11 +111,8 @@ function sameFiles(a: SaveFiles, b: SaveFiles): boolean {
 }
 
 /**
- * The save folders of the running game under `root`.
- *
- * Every game played in this browser shares the stick, so a folder belongs to
- * this one when it matches the rom's save target, came from a restored save,
- * or changed while it ran.
+ * The running game's folders on the stick all browser games share: those
+ * matching the rom's save target, restored from a save, or changed while it ran.
  */
 export function createPpssppSaves(
   FS: EmscriptenFS,
@@ -237,6 +234,5 @@ export function adaptPpssppSaves(
     folderPrefix,
   );
   adapted.set(gameManager, saves);
-  // EmulatorJS' own saveSaveFiles reads through this method too.
   gameManager.getSaveFile = () => saves.read();
 }
