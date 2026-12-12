@@ -106,6 +106,10 @@ const props = defineProps<{
   /** Load State button label; the shell names the picker it opens. */
   loadStateLabel?: string;
 }>();
+const emit = defineEmits<{
+  /** A save picked mid-game that the core cannot restart into. */
+  reloadWithSave: [save: SaveSchema];
+}>();
 const romRef = ref<DetailedRom>(props.rom);
 let loadedSave: SaveSchema | null = props.save;
 let bootedSnapshot: SnapshotSchema | null = props.snapshot ?? null;
@@ -814,7 +818,12 @@ async function uploadUnsyncedSave() {
 }
 
 // The game reads its SRAM as it boots, so a save picked mid-game restarts it.
+// A PPSSPP restart leaves a black screen, so that core reloads the player.
 async function switchSave(save: SaveSchema) {
+  if (ppssppSavesOf(window.EJS_emulator?.gameManager)) {
+    emit("reloadWithSave", save);
+    return;
+  }
   await uploadUnsyncedSave();
   try {
     if (!(await loadSave(save))) return;
