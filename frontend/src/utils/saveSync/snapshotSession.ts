@@ -12,7 +12,7 @@ import snapshotApi, {
   type SnapshotManifest,
   type SnapshotPart,
 } from "@/services/api/snapshot";
-import { saveContentHash } from "@/utils/saveSync/hash";
+import { looksLikeZip, saveContentHash } from "@/utils/saveSync/hash";
 import { bankOf, channelLabelForSlot, ownChannel } from "@/utils/snapshots";
 import { uuidv7 } from "@/utils/uuid";
 
@@ -200,7 +200,11 @@ export function buildPush(
   if (save) {
     const hash = hashOf(save);
     if (content.kind === "save" || hash !== target.saveHash) {
-      manifest.save = { hash, shape: "SINGLE", format: "native" };
+      // The server refuses zip bytes declared as a SINGLE save.
+      const shape = looksLikeZip(new Uint8Array(save.bytes))
+        ? "MULTI"
+        : "SINGLE";
+      manifest.save = { hash, shape, format: "native" };
       files.push({ key: SAVE_PART, ...save });
     }
   }

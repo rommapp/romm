@@ -14,7 +14,8 @@ function md5(bytes: Uint8Array): string {
   return hash.end();
 }
 
-function looksLikeZip(bytes: Uint8Array): boolean {
+/** Finds a zip's end record where Python's `is_zipfile` looks, as the server does. */
+export function looksLikeZip(bytes: Uint8Array): boolean {
   const start = Math.max(0, bytes.length - EOCD_SEARCH_BYTES);
   for (let i = bytes.length - 4; i >= start; i--) {
     if (EOCD_SIGNATURE.every((byte, offset) => bytes[i + offset] === byte))

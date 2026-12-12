@@ -111,9 +111,8 @@ function sameFiles(a: SaveFiles, b: SaveFiles): boolean {
 }
 
 /**
- * Reads and writes the running game's save folders under `root`. Every game in
- * this browser shares the stick, so a folder is this game's when it matches the
- * rom's save target, came from a restored save, or changed while it ran.
+ * Reads and writes the folders this game owns on a stick every game shares: those
+ * matching the rom's save target, restored from a save, or changed while it ran.
  */
 export function createPpssppSaves(
   FS: EmscriptenFS,
