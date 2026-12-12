@@ -11,7 +11,7 @@ from utils.context import (
     ctx_httpx_client,
     initialize_context,
 )
-from utils.hltb_http import BrowserTLSAsyncTransport
+from utils.hltb_http import BrowserTLSTransport
 
 
 class TestProxyAwareHttpClients:
@@ -113,4 +113,4 @@ class TestSharedClientHLTBRoute:
             client = ctx_httpx_client.get()
             transport = client._transport_for_url(client.build_request("GET", url).url)
 
-        assert isinstance(transport, BrowserTLSAsyncTransport) is via_browser_tls
+        assert isinstance(transport, BrowserTLSTransport) is via_browser_tls

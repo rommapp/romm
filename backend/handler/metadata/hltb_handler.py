@@ -348,7 +348,9 @@ class HLTBHandler(MetadataHandler):
 
         # Keeps a host that cannot reach GitHub off a stale bundled endpoint.
         try:
-            discovered = await asyncio.to_thread(discover_hltb_endpoint, self.base_url)
+            discovered = await discover_hltb_endpoint(
+                ctx_httpx_client.get(), self.base_url
+            )
         except Exception as e:
             log.warning("Unexpected error discovering HLTB endpoint: %s", e)
             discovered = None

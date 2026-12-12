@@ -1,9 +1,9 @@
-"""HowLongToBeat clients with a browser's TLS handshake, which HLTB's CDN requires."""
+"""HowLongToBeat transport with a browser's TLS handshake, which HLTB's CDN requires."""
 
 from typing import Final
 
 import httpx2
-from curl_cffi.requests import AsyncSession, Response, Session
+from curl_cffi.requests import AsyncSession, Response
 from curl_cffi.requests.exceptions import RequestException, Timeout
 
 from config import has_proxy_env
@@ -100,7 +100,7 @@ def _to_httpx_error(exc: RequestException, request: httpx2.Request) -> httpx2.HT
     return httpx2.ConnectError(str(exc), request=request)
 
 
-class BrowserTLSAsyncTransport(httpx2.AsyncBaseTransport):
+class BrowserTLSTransport(httpx2.AsyncBaseTransport):
     def __init__(self) -> None:
         self._session = AsyncSession(
             impersonate=_IMPERSONATE, trust_env=has_proxy_env()
@@ -119,27 +119,6 @@ class BrowserTLSAsyncTransport(httpx2.AsyncBaseTransport):
         await self._session.close()
 
 
-class BrowserTLSTransport(httpx2.BaseTransport):
-    def __init__(self) -> None:
-        self._session = Session(impersonate=_IMPERSONATE, trust_env=has_proxy_env())
-
-    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        _check_origin(request)
-        request.read()
-        try:
-            response = self._session.request(**_request_kwargs(request))  # type: ignore[arg-type]
-        except RequestException as exc:
-            raise _to_httpx_error(exc, request) from exc
-        return _to_httpx(response, request)
-
-    def close(self) -> None:
-        self._session.close()
-
-
 def hltb_mounts() -> dict[str, httpx2.AsyncBaseTransport]:
     """Route HLTB's origin through the browser handshake on a shared client."""
-    return {HLTB_BASE_URL: BrowserTLSAsyncTransport()}
-
-
-def create_hltb_client() -> httpx2.Client:
-    return httpx2.Client(transport=BrowserTLSTransport())
+    return {HLTB_BASE_URL: BrowserTLSTransport()}

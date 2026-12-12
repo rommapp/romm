@@ -261,7 +261,7 @@ async def test_endpoint_is_discovered_from_hltb_when_github_fails(
 
     await handler._fetch_search_endpoint()
 
-    mock_discover.assert_called_once_with(HLTB_BASE_URL)
+    mock_discover.assert_awaited_once_with(mock_client, HLTB_BASE_URL)
     assert handler.search_url == "https://howlongtobeat.com/api/discovered"
     assert handler.search_init_url == "https://howlongtobeat.com/api/discovered/init"
 
