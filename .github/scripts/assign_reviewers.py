@@ -16,12 +16,12 @@ from typing import Any
 from vouch import GitHub, verdict
 
 OWNERS_YAML = "owners-yaml==0.3.0"
-# An owner whose share of the diff clears neither bar is skipped, unless nobody clears one.
+# Skip an owner below both thresholds, unless no owner reaches either one.
 SUBSTANTIVE_LINES = 10
 SUBSTANTIVE_FILES = 3
 MAX_REVIEWERS = 2
 SKIPPED_STATUSES = frozenset({"generated", "vendored"})
-# The files endpoint stops at 3000 files.
+# GitHub lists at most 3000 changed files.
 PER_PAGE = 100
 MAX_FILE_PAGES = 30
 
@@ -125,7 +125,7 @@ def request_reviews(gh: GitHub, number: int, logins: list[str]) -> list[str]:
     """Request each reviewer and return the logins GitHub refused."""
     path = gh.repo_path(f"/pulls/{number}/requested_reviewers")
     refused: list[str] = []
-    # One call per login, since GitHub rejects a whole batch over one login without access.
+    # Request one login per call, since GitHub rejects the whole batch if any login lacks access.
     for login in logins:
         try:
             gh.request("POST", path, {"reviewers": [login]})
