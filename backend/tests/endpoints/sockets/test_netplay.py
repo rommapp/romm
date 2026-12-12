@@ -1,7 +1,8 @@
 """Authorization for the netplay socket namespace."""
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from tests.factories import make_device_token
@@ -650,6 +651,14 @@ class TestClientTokenIdentity:
             netplay_socket_handler, "authenticate", AsyncMock(return_value=None)
         )
 
+    @pytest.fixture(autouse=True)
+    def keep_tracked(self, mocker) -> MagicMock:
+        """The ``_keep_token_tracked`` a connect schedules, without running it."""
+        keep_tracked = MagicMock()
+        mocker.patch.object(netplay_module, "fire_and_forget")
+        mocker.patch.object(netplay_module, "_keep_token_tracked", keep_tracked)
+        return keep_tracked
+
     async def _tracked(self, token_id: int) -> set[str]:
         key = netplay_token_sockets_key(token_id)
         return {as_text(member) for member in await async_cache.smembers(key)}
@@ -735,3 +744,42 @@ class TestClientTokenIdentity:
         await disconnect("sid")
 
         assert await self._tracked(token.id) == set()
+
+    async def test_schedules_the_tracking_refresh(
+        self, server, keep_tracked, admin_user: User
+    ):
+        token, raw = make_device_token(admin_user, None)
+
+        await connect("sid", {}, {"token": raw})
+
+        keep_tracked.assert_called_once_with("sid", token.id, None)
+
+
+class TestKeepTokenTracked:
+    TOKEN_ID = 42
+
+    @pytest.fixture(autouse=True)
+    def socket_server(self, mocker) -> Mock:
+        sync_cache.flushall()
+        server = netplay_socket_handler.socket_server
+        mocker.patch.object(server, "sleep", AsyncMock())
+        mocker.patch.object(server.manager, "is_connected", side_effect=[True, False])
+        disconnect = mocker.patch.object(server, "disconnect", AsyncMock())
+        return Mock(disconnect=disconnect)
+
+    async def test_keeps_a_long_lived_socket_revocable(self, socket_server):
+        key = netplay_token_sockets_key(self.TOKEN_ID)
+        await async_cache.sadd(key, "sid")
+        await async_cache.expire(key, 5)
+
+        await netplay_module._keep_token_tracked("sid", self.TOKEN_ID, None)
+
+        assert await async_cache.ttl(key) > 60
+        socket_server.disconnect.assert_not_awaited()
+
+    async def test_closes_the_socket_once_its_token_expires(self, socket_server):
+        expired = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+        await netplay_module._keep_token_tracked("sid", self.TOKEN_ID, expired)
+
+        socket_server.disconnect.assert_awaited_once_with("sid")

@@ -6,6 +6,7 @@ A guest may bypass that gate with the owner's room password.
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
 from config import SESSION_MAX_AGE_SECONDS
@@ -27,6 +28,8 @@ from handler.socket_handler import (
 )
 from logger.logger import log
 from models.permission import PermAction, PermEntity
+from utils.background_tasks import fire_and_forget
+from utils.datetime import to_utc
 
 if TYPE_CHECKING:
     from models.user import User
@@ -38,6 +41,7 @@ CLIENT_TOKEN_ID_SESSION_KEY: Final = "netplay_client_token_id"
 CLIENT_TOKEN_HASH_SESSION_KEY: Final = "netplay_client_token_hash"
 ROOM_SESSION_KEY = "session_id"
 PLAYER_SESSION_KEY = "player_id"
+TOKEN_TRACKING_REFRESH_SECONDS: Final = 60
 
 
 class RoomDataExtra(TypedDict):
@@ -157,6 +161,29 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
         log.exception("Failed to resolve user on netplay connect")
 
 
+async def _keep_token_tracked(
+    sid: str, token_id: int, expires_at: datetime | None
+) -> None:
+    """Refresh the socket's tracking while connected, closing it once its token expires."""
+    server = netplay_socket_handler.socket_server
+    while True:
+        await server.sleep(TOKEN_TRACKING_REFRESH_SECONDS)
+        if not server.manager.is_connected(sid, "/"):
+            return
+        if expires_at and expires_at <= datetime.now(timezone.utc):
+            await server.disconnect(sid)
+            return
+        try:
+            await netplay_socket_handler.track(
+                netplay_token_sockets_key(token_id), sid, SESSION_MAX_AGE_SECONDS
+            )
+        except Exception:  # noqa: BLE001
+            log.warning(
+                f"Failed to refresh the tracking of netplay socket {sid}",
+                exc_info=True,
+            )
+
+
 async def _bind_client_token(sid: str, raw_token: str) -> None:
     """Store a live client token's id, tracking the socket so revoking the token closes it."""
     identity = resolve_client_token(raw_token)
@@ -181,6 +208,10 @@ async def _bind_client_token(sid: str, raw_token: str) -> None:
             CLIENT_TOKEN_ID_SESSION_KEY: token_id,
             CLIENT_TOKEN_HASH_SESSION_KEY: refreshed.token.hashed_token,
         },
+    )
+    expires_at = refreshed.token.expires_at
+    fire_and_forget(
+        _keep_token_tracked(sid, token_id, to_utc(expires_at) if expires_at else None)
     )
 
 
