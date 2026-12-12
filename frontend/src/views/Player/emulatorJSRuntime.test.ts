@@ -969,9 +969,8 @@ describe("loadEmulatorJSSave", () => {
       rmdir: vi.fn(),
     });
     adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
-    vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(loadEmulatorJSSave(new Uint8Array([1, 2]))).toBe(false);
+    expect(() => loadEmulatorJSSave(new Uint8Array([1, 2]))).toThrow();
     expect(files.has(path)).toBe(false);
     expect(loadSaveFiles).not.toHaveBeenCalled();
   });

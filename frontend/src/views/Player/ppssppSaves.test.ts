@@ -204,13 +204,36 @@ describe("createPpssppSaves", () => {
     ]);
   });
 
+  it("finds the save folders of an archive packed from the whole stick", () => {
+    const { FS, nodes } = createFS();
+    const saves = createPpssppSaves(FS, ROOT, null);
+
+    saves.write(
+      zipSync({ "PSP/SAVEDATA/ULUS10041DATA00/DATA.BIN": new Uint8Array([1]) }),
+    );
+
+    expect([...nodes.keys()].filter((key) => key.endsWith(".BIN"))).toEqual([
+      `${ROOT}/ULUS10041DATA00/DATA.BIN`,
+    ]);
+    expect(entriesOf(saves.read())).toEqual(["ULUS10041DATA00/DATA.BIN"]);
+  });
+
   it("refuses bytes that are not an archive", () => {
     const { FS } = createFS();
     const saves = createPpssppSaves(FS, ROOT, null);
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(saves.write(new Uint8Array([1, 2, 3]))).toBe(false);
-    expect(error).toHaveBeenCalledOnce();
+    expect(() => saves.write(new Uint8Array([1, 2, 3]))).toThrow();
+  });
+
+  it("refuses an archive without a save folder, keeping the stick's", () => {
+    const { FS, put } = createFS();
+    put(`${ROOT}/ULUS10041DATA00/DATA.BIN`, [1]);
+    const saves = createPpssppSaves(FS, ROOT, "ULUS10041");
+
+    expect(() =>
+      saves.write(zipSync({ "LOOSE.BIN": new Uint8Array([2]) })),
+    ).toThrow();
+    expect(entriesOf(saves.read())).toEqual(["ULUS10041DATA00/DATA.BIN"]);
   });
 });
 

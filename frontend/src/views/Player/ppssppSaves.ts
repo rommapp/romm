@@ -27,7 +27,10 @@ export interface EmscriptenFS {
 /** A game's save folders as one archive of `<folder>/<file>` entries. */
 export interface PpssppSaves {
   read(): Uint8Array | null;
-  /** Writes an archive's folders over the stick; returns whether any file changed. */
+  /**
+   * Writes an archive's folders over the stick; returns whether any file
+   * changed. Throws when the archive holds no save folder.
+   */
   write(archive: Uint8Array): boolean;
 }
 
@@ -77,14 +80,18 @@ function mkdirs(FS: EmscriptenFS, path: string) {
   }
 }
 
+// An archive packed from a whole stick keeps its folders under this path.
+const STICK_PATH = /^(?:PSP\/)?SAVEDATA\//i;
+
 // Entries are written under the stick, so only plain relative paths inside a
 // save folder are kept.
-function isSafeEntry(name: string): boolean {
-  const segments = name.split("/");
-  return (
+function saveFolderEntry(name: string): string | null {
+  const relative = name.replace(STICK_PATH, "");
+  const segments = relative.split("/");
+  const safe =
     segments.length >= 2 &&
-    segments.every((segment) => segment && segment !== "." && segment !== "..")
-  );
+    segments.every((segment) => segment && segment !== "." && segment !== "..");
+  return safe ? relative : null;
 }
 
 function sameFiles(a: SaveFiles, b: SaveFiles): boolean {
@@ -158,18 +165,16 @@ export function createPpssppSaves(
     },
 
     write(archive) {
-      let entries: Record<string, Uint8Array>;
-      try {
-        entries = unzipSync(archive);
-      } catch (error) {
-        console.error("The PSP save is not an archive of save folders", error);
-        return false;
+      const incoming: SaveFiles = new Map();
+      for (const [name, bytes] of Object.entries(unzipSync(archive))) {
+        const entry = saveFolderEntry(name);
+        if (entry) incoming.set(entry, bytes);
       }
-      const incoming: SaveFiles = new Map(
-        Object.entries(entries).filter(
-          ([name]) => !name.endsWith("/") && isSafeEntry(name),
-        ),
-      );
+      // A save that restores nothing must not pass for loaded, or the next
+      // tick would upload the stick over it.
+      if (!incoming.size) {
+        throw new Error("The PSP save is not an archive of save folders");
+      }
       const restored = new Set(
         [...incoming.keys()].map((name) => name.split("/")[0]!),
       );
