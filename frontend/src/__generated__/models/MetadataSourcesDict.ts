@@ -22,6 +22,7 @@ export type MetadataSourcesDict = {
     STEAM_API_ENABLED: boolean;
     GOG_API_ENABLED: boolean;
     STEAM_LIBRARY_ENABLED: boolean;
+    ARCADEDB_API_ENABLED: boolean;
     LIBRETRO_API_ENABLED: boolean;
 };
 

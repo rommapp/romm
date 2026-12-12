@@ -12,6 +12,7 @@ import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import AchievementsTab, {
   type AchievementSource,
 } from "@/components/GameDetails/AchievementsTab.vue";
+import ArcadeTab from "@/components/GameDetails/ArcadeTab.vue";
 import CoverColumn from "@/components/GameDetails/CoverColumn.vue";
 import FilesTab from "@/components/GameDetails/FilesTab/FilesTab.vue";
 import GameHeader from "@/components/GameDetails/GameHeader.vue";
@@ -369,6 +370,11 @@ const saveDataCount = computed(() => {
 
 const filesCount = computed(() => currentRom.value?.files?.length ?? 0);
 
+// Only a romset Arcade Database matched has arcade details.
+const arcadeMetadata = computed(() =>
+  currentRom.value?.arcadedb_id ? currentRom.value.arcadedb_metadata : null,
+);
+
 // The patcher tab is always available: a base game file can be patched with
 // one of the ROM's bundled patch files or with a patch uploaded from disk, so
 // users don't have to store patches in the library until they need them.
@@ -386,6 +392,7 @@ const tabs = computed<RTabNavItem[]>(() => [
         },
       ]
     : []),
+  ...(arcadeMetadata.value ? [{ id: "arcade", label: t("rom.arcade") }] : []),
   {
     id: "save-data",
     label: t("rom.save-data"),
@@ -466,6 +473,10 @@ watch(
           <AchievementsTab
             v-if="activeTab === 'achievements'"
             :sources="achievementSources"
+          />
+          <ArcadeTab
+            v-if="activeTab === 'arcade' && arcadeMetadata"
+            :metadata="arcadeMetadata"
           />
           <SaveDataTab v-if="activeTab === 'save-data'" :rom="currentRom" />
           <PatcherTab v-if="activeTab === 'patcher'" :rom="currentRom" />

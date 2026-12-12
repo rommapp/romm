@@ -29,6 +29,7 @@ class MetadataSourcesDict(TypedDict):
     STEAM_API_ENABLED: bool
     GOG_API_ENABLED: bool
     STEAM_LIBRARY_ENABLED: bool
+    ARCADEDB_API_ENABLED: bool
     LIBRETRO_API_ENABLED: bool
 
 

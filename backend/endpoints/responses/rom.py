@@ -28,6 +28,7 @@ from endpoints.responses.assets import (
     UserStateSchema,
 )
 from endpoints.responses.snapshots import ChannelSchema, build_channel_schemas
+from handler.metadata.arcadedb_handler import ArcadeDBMetadata
 from handler.metadata.csdb_handler import CsdbMetadata
 from handler.metadata.demozoo_handler import DemozooMetadata
 from handler.metadata.flashpoint_handler import FlashpointMetadata
@@ -165,6 +166,11 @@ RomGogMetadata = TypedDict(  # type: ignore[misc]
     {k: NotRequired[v] for k, v in get_type_hints(GogMetadata).items()},
     total=False,
 )
+RomArcadeDBMetadata = TypedDict(  # type: ignore[misc]
+    "RomArcadeDBMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(ArcadeDBMetadata).items()},
+    total=False,
+)
 RomGamelistMetadata = TypedDict(  # type: ignore[misc]
     "RomGamelistMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(GamelistMetadata).items()},
@@ -210,6 +216,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "csdb_metadata": _name_list_keys(RomCsdbMetadata),
     "steam_metadata": _name_list_keys(RomSteamMetadata),
     "gog_metadata": _name_list_keys(RomGogMetadata),
+    "arcadedb_metadata": _name_list_keys(RomArcadeDBMetadata),
     "gamelist_metadata": _name_list_keys(RomGamelistMetadata),
     "manual_metadata": _name_list_keys(ManualMetadata),
     "merged_ra_metadata": _name_list_keys(RomRAMetadata),
@@ -439,6 +446,8 @@ class RomSchema(BaseModel):
     steam_id: int | None
     gog_id: int | None
     """The GOG product ID, for games sold on GOG."""
+    arcadedb_id: str | None
+    """The Arcade Database ID, a MAME romset's short name."""
     gamelist_id: str | None
     """A random ID generated for the ES-DE `gamelist.xml` entry when it was read."""
     libretro_id: str | None
@@ -504,6 +513,8 @@ class RomSchema(BaseModel):
     """The raw Steam metadata, with each achievement's stored icon paths. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gog_metadata: RomGogMetadata | None
     """The raw GOG metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    arcadedb_metadata: RomArcadeDBMetadata | None
+    """The raw Arcade Database metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None
