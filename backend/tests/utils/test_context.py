@@ -62,6 +62,18 @@ class TestHttpClientUserAgent:
             await async_client.aclose()
             client.close()
 
+    async def test_a_request_with_other_headers_keeps_the_default(self) -> None:
+        async_client = create_httpx_async_client()
+
+        try:
+            request = async_client.build_request(
+                "GET", "https://example.com", headers={"Accept": "text/html"}
+            )
+            assert request.headers["user-agent"] == f"RomM/{get_version()}"
+            assert request.headers["accept"] == "text/html"
+        finally:
+            await async_client.aclose()
+
     async def test_a_request_user_agent_overrides_the_default(self) -> None:
         async_client = create_httpx_async_client()
 
