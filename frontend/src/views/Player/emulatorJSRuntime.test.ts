@@ -962,12 +962,7 @@ describe("loadEmulatorJSSave", () => {
     const { files, loadSaveFiles } = mountEmulator(null);
     const emulator = (window as any).EJS_emulator;
     emulator.getCore = () => "ppsspp";
-    Object.assign(emulator.gameManager.FS, {
-      readdir: () => [],
-      stat: () => ({ mode: 0, size: 0, mtime: 0 }),
-      isDir: () => false,
-      rmdir: vi.fn(),
-    });
+    emulator.gameManager.FS.readdir = () => [];
     adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
 
     expect(() => loadEmulatorJSSave(new Uint8Array([1, 2]))).toThrow();

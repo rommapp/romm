@@ -52,13 +52,18 @@ function walk(
   FS: EmscriptenFS,
   dir: string,
   relative: string,
-  visit: (relative: string, path: string) => void,
+  visit: (
+    relative: string,
+    path: string,
+    stat: ReturnType<EmscriptenFS["stat"]>,
+  ) => void,
 ) {
   for (const name of children(FS, dir)) {
     const path = `${dir}/${name}`;
     const key = `${relative}/${name}`;
-    if (isDir(FS, path)) walk(FS, path, key, visit);
-    else visit(key, path);
+    const stat = FS.stat(path);
+    if (FS.isDir(stat.mode)) walk(FS, path, key, visit);
+    else visit(key, path, stat);
   }
 }
 
@@ -71,7 +76,10 @@ function removeTree(FS: EmscriptenFS, path: string) {
   FS.rmdir(path);
 }
 
-function mkdirs(FS: EmscriptenFS, path: string) {
+export function mkdirs(
+  FS: Pick<EmscriptenFS, "analyzePath" | "mkdir">,
+  path: string,
+) {
   let current = "";
   for (const segment of path.split("/")) {
     if (!segment) continue;
@@ -122,8 +130,7 @@ export function createPpssppSaves(
     children(FS, root).filter((name) => isDir(FS, `${root}/${name}`));
   const signature = (folder: string) => {
     const parts: string[] = [];
-    walk(FS, `${root}/${folder}`, "", (relative, path) => {
-      const { size, mtime } = FS.stat(path);
+    walk(FS, `${root}/${folder}`, "", (relative, _path, { size, mtime }) => {
       parts.push(`${relative}:${size}:${Number(mtime)}`);
     });
     return parts.join("|");
@@ -151,10 +158,7 @@ export function createPpssppSaves(
         if (seen.get(folder) !== current) owned.add(folder);
         seen.set(folder, current);
       }
-      const present = [...owned].filter(
-        (folder) => FS.analyzePath(`${root}/${folder}`).exists,
-      );
-      const files = filesOf(present);
+      const files = filesOf(owned);
       if (!files.size) return null;
       const entries: Zippable = {};
       for (const [name, bytes] of files) {
@@ -178,11 +182,7 @@ export function createPpssppSaves(
       const restored = new Set(
         [...incoming.keys()].map((name) => name.split("/")[0]!),
       );
-      const previous = filesOf(
-        [...restored].filter(
-          (folder) => FS.analyzePath(`${root}/${folder}`).exists,
-        ),
-      );
+      const previous = filesOf(restored);
 
       for (const folder of restored) {
         const path = `${root}/${folder}`;

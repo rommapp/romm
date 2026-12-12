@@ -7,7 +7,7 @@ import {
 } from "@/utils/playerFirmware";
 import { bytesEqual } from "@/utils/saveSync/hash";
 import type { SessionFile } from "@/utils/saveSync/snapshotSession";
-import { ppssppSavesOf } from "./ppssppSaves";
+import { mkdirs, ppssppSavesOf } from "./ppssppSaves";
 
 /** Tears the emulator down once, however many owners ask. */
 export function exitEmulatorOnce() {
@@ -257,13 +257,7 @@ export function loadEmulatorJSSave(save: Uint8Array): boolean {
   if (ppssppSaves) return ppssppSaves.write(save);
   const FS = window.EJS_emulator.gameManager.FS;
   const path = window.EJS_emulator.gameManager.getSaveFilePath();
-  const paths = path.split("/");
-  let cp = "";
-  for (let i = 0; i < paths.length - 1; i++) {
-    if (paths[i] === "") continue;
-    cp += "/" + paths[i];
-    if (!FS.analyzePath(cp).exists) FS.mkdir(cp);
-  }
+  mkdirs(FS, path.slice(0, path.lastIndexOf("/")));
   let previous: Uint8Array | null = null;
   if (FS.analyzePath(path).exists) {
     previous = FS.readFile(path);

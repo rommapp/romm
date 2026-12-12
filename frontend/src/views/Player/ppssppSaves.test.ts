@@ -1,5 +1,5 @@
 import { unzipSync, zipSync } from "fflate";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   adaptPpssppSaves,
   createPpssppSaves,
@@ -242,18 +242,13 @@ describe("adaptPpssppSaves", () => {
 
   function emulatorFor(core: string) {
     const { FS, put } = createFS();
-    const getSaveFile = vi.fn(() => null);
     const gameManager = {
       FS,
-      getSaveFile,
+      getSaveFile: vi.fn(() => null),
       getSaveFilePath: () => "/data/saves/Game.srm",
     };
     return { emulator: { getCore: () => core, gameManager }, put };
   }
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it("reads the save folders in place of PPSSPP's missing save file", () => {
     const { emulator, put } = emulatorFor("ppsspp");
