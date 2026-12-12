@@ -11,7 +11,6 @@ from curl_cffi.requests.exceptions import Timeout as CurlTimeout
 from utils.hltb_http import (
     BrowserTLSAsyncTransport,
     BrowserTLSTransport,
-    create_hltb_async_client,
     create_hltb_client,
     is_challenge_page,
     is_hltb_url,
@@ -37,10 +36,9 @@ def curl_request() -> AsyncMock:
 
 @pytest.fixture
 async def client(curl_request: AsyncMock) -> AsyncIterator[httpx2.AsyncClient]:
-    client = create_hltb_async_client()
-    transport = client._transport
-    assert isinstance(transport, BrowserTLSAsyncTransport)
+    transport = BrowserTLSAsyncTransport()
     transport._session.request = curl_request  # type: ignore[method-assign]
+    client = httpx2.AsyncClient(transport=transport)
     yield client
     await client.aclose()
 

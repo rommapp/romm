@@ -13,7 +13,7 @@ from adapters.services.response_validation import parse_response
 from config import HLTB_API_ENABLED
 from logger.logger import log
 from utils.arcade_platforms import arcade_fallbacks
-from utils.context import ctx_hltb_client, ctx_httpx_client
+from utils.context import ctx_httpx_client
 from utils.hltb_http import is_challenge_page
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
@@ -362,7 +362,7 @@ class HLTBHandler(MetadataHandler):
         if not HLTB_API_ENABLED:
             return
 
-        hltb_client = ctx_hltb_client.get()
+        httpx_client = ctx_httpx_client.get()
         params = {"t": int(time.time())}
 
         # /init is HLTB traffic too, and a wave of concurrent renewals would
@@ -370,7 +370,7 @@ class HLTBHandler(MetadataHandler):
         await _rate_limiter.acquire()
 
         try:
-            response = await hltb_client.get(
+            response = await httpx_client.get(
                 self.search_init_url,
                 params=params,
                 headers=self._base_headers(),
@@ -393,7 +393,7 @@ class HLTBHandler(MetadataHandler):
 
     async def heartbeat(self) -> bool:
         async def probe() -> bool:
-            response = await ctx_hltb_client.get().get(
+            response = await ctx_httpx_client.get().get(
                 self.stats_endpoint, headers=self._base_headers()
             )
             response.raise_for_status()
@@ -427,7 +427,7 @@ class HLTBHandler(MetadataHandler):
         if not await self._ensure_session():
             return self._no_session()
 
-        hltb_client = ctx_hltb_client.get()
+        httpx_client = ctx_httpx_client.get()
 
         for attempt in range(HLTB_MAX_REQUEST_ATTEMPTS):
             await _rate_limiter.acquire()
@@ -454,7 +454,7 @@ class HLTBHandler(MetadataHandler):
             )
 
             try:
-                res = await hltb_client.post(
+                res = await httpx_client.post(
                     url, json=body, headers=headers, timeout=60
                 )
                 res.raise_for_status()
@@ -706,7 +706,7 @@ class HLTBHandler(MetadataHandler):
 
     async def _fetch_game_page(self, hltb_id: int) -> dict[str, Any]:
         """Fetch and parse a game page's hydration payload."""
-        hltb_client = ctx_hltb_client.get()
+        httpx_client = ctx_httpx_client.get()
 
         # The page is HLTB traffic like any other, so it respects the same cap.
         await _rate_limiter.acquire()
@@ -714,7 +714,7 @@ class HLTBHandler(MetadataHandler):
         try:
             # A 3xx does not raise, so follow redirects rather than misread a hop as an
             # unparseable page. The client refuses any hop off HLTB's origin.
-            res = await hltb_client.get(
+            res = await httpx_client.get(
                 f"{self.base_url}/game/{hltb_id}",
                 headers=self._base_headers(),
                 follow_redirects=True,

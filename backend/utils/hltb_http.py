@@ -136,8 +136,9 @@ class BrowserTLSTransport(httpx2.BaseTransport):
         self._session.close()
 
 
-def create_hltb_async_client() -> httpx2.AsyncClient:
-    return httpx2.AsyncClient(transport=BrowserTLSAsyncTransport())
+def hltb_mounts() -> dict[str, httpx2.AsyncBaseTransport]:
+    """Route HLTB's origin through the browser handshake on a shared client."""
+    return {HLTB_BASE_URL: BrowserTLSAsyncTransport()}
 
 
 def create_hltb_client() -> httpx2.Client:

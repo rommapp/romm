@@ -20,7 +20,7 @@ from handler.metadata.hltb_handler import (
     _release_year,
     _unavailable_detail,
 )
-from utils.context import ctx_hltb_client
+from utils.context import ctx_httpx_client
 from utils.hltb_search import SESSION_MINT_SUFFIX
 
 SEARCH_URL = "https://howlongtobeat.com/api/search"
@@ -60,11 +60,11 @@ async def hltb(
     handler.hp_val = "value"
     stub = HLTBStub()
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(stub))
-    token = ctx_hltb_client.set(client)
+    token = ctx_httpx_client.set(client)
     try:
         yield handler, stub
     finally:
-        ctx_hltb_client.reset(token)
+        ctx_httpx_client.reset(token)
         await client.aclose()
 
 

@@ -1,5 +1,5 @@
 import ssl
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from functools import partial
@@ -9,7 +9,7 @@ import httpx2
 
 from config import has_proxy_env
 from utils import get_version
-from utils.hltb_http import create_hltb_async_client
+from utils.hltb_http import hltb_mounts
 from utils.ssrf import (
     INTERNAL_ORIGIN_ALLOWLIST,
     install_async_ssrf_protection,
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 ctx_httpx_client: ContextVar[httpx2.AsyncClient] = ContextVar("httpx_client")
-ctx_hltb_client: ContextVar[httpx2.AsyncClient] = ContextVar("hltb_client")
 
 
 def _validate_request_url_sync(request: httpx2.Request) -> None:
@@ -44,12 +43,14 @@ def _default_headers() -> dict[str, str]:
 def create_httpx_async_client(
     allowlist: frozenset[tuple[str, int]] = INTERNAL_ORIGIN_ALLOWLIST,
     verify: ssl.SSLContext | bool = True,
+    mounts: Mapping[str, httpx2.AsyncBaseTransport] | None = None,
 ) -> httpx2.AsyncClient:
     """An SSRF-guarded client that lets only `allowlist` origins reach private addresses."""
     client = httpx2.AsyncClient(
         trust_env=has_proxy_env(),
         verify=verify,
         headers=_default_headers(),
+        mounts=mounts,
         event_hooks={
             "request": [partial(_validate_request_url_async, allowlist=allowlist)]
         },
@@ -82,10 +83,8 @@ async def set_context_var(var: ContextVar[_T], value: _T) -> AsyncGenerator[Toke
 async def initialize_context() -> AsyncGenerator[None]:
     """Initialize context variables."""
     async with (
-        create_httpx_async_client() as httpx_client,
+        create_httpx_async_client(mounts=hltb_mounts()) as httpx_client,
         set_context_var(ctx_httpx_client, httpx_client),
-        create_hltb_async_client() as hltb_client,
-        set_context_var(ctx_hltb_client, hltb_client),
     ):
         yield
 
@@ -98,8 +97,5 @@ async def set_context_middleware(
     This middleware is needed because the context initialized during the lifespan
     process is not available in the request-response cycle.
     """
-    async with (
-        set_context_var(ctx_httpx_client, request.app.state.httpx_client),
-        set_context_var(ctx_hltb_client, request.app.state.hltb_client),
-    ):
+    async with set_context_var(ctx_httpx_client, request.app.state.httpx_client):
         return await call_next(request)
