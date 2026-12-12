@@ -168,12 +168,23 @@ def test_bound_statement_spells_each_engines_time_limit(
     )
 
 
+# Seconds of work on each engine. MySQL lets SLEEP() run out its limit without
+# an error, so it reads a table instead.
+SLOW_SELECT = {
+    "postgresql": "SELECT pg_sleep(2)",
+    "mysql": (
+        "SELECT COUNT(*) FROM information_schema.collations a, "
+        "information_schema.collations b, information_schema.collations c"
+    ),
+}
+
+
 def test_a_select_past_its_time_limit_is_stopped():
-    sleep = "SELECT pg_sleep(2)" if is_postgresql(sync_engine) else "SELECT SLEEP(2)"
+    slow = SLOW_SELECT["postgresql" if is_postgresql(sync_engine) else "mysql"]
 
     with pytest.raises(DBAPIError) as raised:
         with sync_session.begin() as session, statement_timeout(0.2):
-            session.execute(sa.text(sleep)).all()
+            session.execute(sa.text(slow)).all()
 
     assert is_statement_timeout(raised.value)
 
