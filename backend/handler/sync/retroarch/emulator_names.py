@@ -135,9 +135,7 @@ RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "vbam": _GB | {UPS.GBA},
     "genesis_plus_gx": frozenset({UPS.SG1000}),
     "blastem": frozenset({UPS.GENESIS}),
-    "picodrive": frozenset(
-        {UPS.GENESIS, UPS.SMS, UPS.SEGACD32, UPS.PICO, UPS.SEGA_PICO}
-    ),
+    "picodrive": frozenset({UPS.GENESIS, UPS.SMS, UPS.SEGACD32, UPS.SEGA_PICO}),
     "mupen64plus_next": frozenset({UPS.N64DD}),
     "mednafen_saturn": frozenset({UPS.SATURN}),
     "kronos": frozenset({UPS.SATURN, UPS.STV}),

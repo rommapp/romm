@@ -144,7 +144,7 @@ LAUNCHBOX_PLATFORM_LIST: dict[UPS, SlugToLaunchboxId] = {
     UPS.PEGASUS: {"id": 174, "name": "Aamber Pegasus"},
     UPS.PHILIPS_CD_I: {"id": 37, "name": "Philips CD-i"},
     UPS.PHILIPS_VG_5000: {"id": 140, "name": "Philips VG 5000"},
-    UPS.PICO: {"id": 220, "name": "PICO-8"},
+    UPS.PICO_8: {"id": 220, "name": "PICO-8"},
     UPS.PINBALL: {"id": 151, "name": "Pinball"},
     UPS.POCKETSTATION: {"id": 203, "name": "Sony PocketStation"},
     UPS.POKEMON_MINI: {"id": 195, "name": "Nintendo Pokemon Mini"},
