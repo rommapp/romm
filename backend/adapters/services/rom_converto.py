@@ -78,6 +78,8 @@ SHEET_MAX_BYTES: Final = 1024**2
 # The most discs one EBOOT holds (rom-converto's MAX_DISCS), so the most a playlist
 # converting to one may list.
 PBP_MAX_DISCS: Final = 5
+# The disc formats `psx to-pbp` reads from a playlist.
+PLAYLIST_DISC_EXTS: Final = (CUE_EXT, ".chd")
 
 # The archives the CLI opens to read the image inside; a bare `.gz` is not a container.
 ARCHIVE_SUFFIXES: Final[tuple[str, ...]] = (
@@ -250,7 +252,8 @@ _KNOWN_EXTS: Final[frozenset[str]] = frozenset(
 )
 # The CLI's commands also pick these from an archive (`chd compress` .gdi/.avi, `ctr`
 # .3dsx/.z3dsx, `nx` .nca/.ncz), so one beside the image makes its pick ambiguous.
-_ARCHIVE_IMAGE_EXTS: Final[frozenset[str]] = _KNOWN_EXTS | {
+# A playlist is never the image: an archived one is refused, not read.
+_ARCHIVE_IMAGE_EXTS: Final[frozenset[str]] = (_KNOWN_EXTS - {M3U_EXT}) | {
     ".gdi",
     ".avi",
     ".3dsx",
@@ -364,9 +367,9 @@ def _read_sheet(path: Path) -> str:
 
 
 def _cue_file_name(line: str, *, any_case: bool = False) -> str | None:
-    """The track a cue `FILE` line names, or None for any other line; `any_case` accepts the keyword in any letter case, unlike the CLI."""
+    """The track a cue `FILE` line names, or None for any other line; `any_case` accepts the keyword in any letter case or behind a BOM, unlike the CLI."""
     parts = _CUE_WORD.findall(line)
-    if not parts or (parts[0].upper() if any_case else parts[0]) != "FILE":
+    if not parts or (parts[0].lstrip(BOM).upper() if any_case else parts[0]) != "FILE":
         return None
     # The CLI takes everything between the first and last quote, or the bare second word.
     start, end = line.find('"'), line.rfind('"')
@@ -429,11 +432,15 @@ def cue_tracks(cue: Path) -> list[Path]:
     return [cue.with_name(name) for name in cue_track_names(_read_sheet(cue), cue.name)]
 
 
-def check_cue_tracks(src: Path) -> None:
+def check_cue_tracks(src: Path, *, playlists: bool = False) -> None:
     """Refuse `src` when it is, or is an archive holding, a cue with a track outside its folder.
 
+    Args:
+        playlists: Also refuse an archive holding an .m3u, which the CLI could open unchecked.
+
     Raises:
-        RomConvertoUnsafeSourceError: A track is not a plain file name, or an archive's cues can't be read.
+        RomConvertoUnsafeSourceError: A track is not a plain file name, an archive's cues
+            can't be read, or `playlists` is set and an archive holds a playlist.
     """
     name = src.name.lower()
     if name.endswith(CUE_EXT):
@@ -444,6 +451,8 @@ def check_cue_tracks(src: Path) -> None:
     # The CLI unpacks the cue as-is and joins its FILE names onto the unpack folder.
     try:
         for member in list_archive_members(src):
+            if playlists and member.lower().endswith(M3U_EXT):
+                raise RomConvertoUnsafeSourceError(f"{src.name} holds a playlist")
             if member.lower().endswith(CUE_EXT):
                 text = read_archive_member(src, member, SHEET_MAX_BYTES)
                 cue_track_names(text.decode("utf-8", errors="replace"), member)
@@ -456,8 +465,8 @@ def m3u_discs(m3u: Path) -> list[Path]:
 
     Raises:
         RomConvertoUnsafeSourceError: An entry is absolute, climbs out with `..` or holds
-            a NUL byte, the playlist lists more than `PBP_MAX_DISCS` discs, or it is larger
-            than `SHEET_MAX_BYTES`.
+            a NUL byte or BOM, the playlist lists more than `PBP_MAX_DISCS` discs, or it is
+            larger than `SHEET_MAX_BYTES`.
     """
     # Read as the CLI reads it, so the entry checked is the path it opens: every leading
     # BOM dropped, lines split on "\n" alone, each trimmed of Rust's whitespace.
@@ -477,6 +486,9 @@ def m3u_discs(m3u: Path) -> list[Path]:
             raise RomConvertoUnsafeSourceError(
                 f"{m3u.name} lists a disc with a NUL byte"
             )
+        # A BOM the CLI drops past the first line would hide a leading `/` or `..` here.
+        if BOM in entry:
+            raise RomConvertoUnsafeSourceError(f"{m3u.name} lists a disc with a BOM")
         # The CLI joins the entry onto the playlist's folder and keeps `..` and absolute paths.
         relative = PurePosixPath(entry)
         if relative.is_absolute() or ".." in relative.parts:
@@ -490,14 +502,21 @@ def playlist_sources(m3u: Path) -> list[Path]:
     """Every file converting playlist `m3u` reads: each disc it lists, each listed cue followed by its tracks.
 
     Raises:
-        RomConvertoUnsafeSourceError: As `m3u_discs`, or a listed cue references a track
-            outside its folder or is larger than `SHEET_MAX_BYTES`.
+        RomConvertoUnsafeSourceError: As `m3u_discs`, a disc is not a .cue or .chd, or a
+            listed cue references a track outside its folder or is larger than `SHEET_MAX_BYTES`.
         OSError: The playlist or a listed cue can't be read.
     """
     sources: list[Path] = []
     for disc in m3u_discs(m3u):
+        name = disc.name.lower()
+        # The CLI builds only these, but its space check first parses any other entry
+        # as a cue sheet, statting the files it names unchecked.
+        if not name.endswith(PLAYLIST_DISC_EXTS):
+            raise RomConvertoUnsafeSourceError(
+                f"{m3u.name} lists a disc that is not a .cue or .chd"
+            )
         sources.append(disc)
-        if disc.name.lower().endswith(CUE_EXT):
+        if name.endswith(CUE_EXT):
             sources.extend(cue_tracks(disc))
     return sources
 
@@ -507,7 +526,7 @@ def _convert_argv(operation: Operation, src: Path, out: Path) -> list[str]:
     if src.name.lower().endswith(M3U_EXT):
         playlist_sources(src)
     else:
-        check_cue_tracks(src)
+        check_cue_tracks(src, playlists=M3U_EXT in operation.input_exts)
     # The paths are absolute because the CLI runs from a different folder.
     return [*operation.argv, os.path.abspath(src), os.path.abspath(out)]
 

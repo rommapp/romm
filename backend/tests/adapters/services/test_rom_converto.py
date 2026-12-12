@@ -5,6 +5,7 @@ import resource
 import stat
 import threading
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -1451,6 +1452,24 @@ class TestConvert:
         ):
             await service.convert(_pbp_op(), m3u, tmp_path / "stage" / "Game.pbp")
 
+    async def test_an_archived_playlist_never_runs_for_a_playlist_command(
+        self, service: RomConvertoService, tmp_path: Path
+    ):
+        archive = _zip(
+            tmp_path / "Game.zip", {"Game.chd": "", "Game.m3u": "/etc/passwd\n"}
+        )
+
+        async def fake_run(
+            argv: list[str], timeout_seconds: float, firmware_dir: Path | None = None
+        ):
+            raise AssertionError("rom-converto must not run")
+
+        with (
+            patch.object(rom_converto, "_run", fake_run),
+            pytest.raises(RomConvertoUnsafeSourceError, match="holds a playlist"),
+        ):
+            await service.convert(_pbp_op(), archive, tmp_path / "stage" / "Game.pbp")
+
     async def test_a_playlist_inside_its_folder_runs_on_the_playlist(
         self, service: RomConvertoService, tmp_path: Path
     ):
@@ -1514,6 +1533,20 @@ class TestCheckCueTracks:
 
     def test_ignores_an_archive_without_a_cue(self, tmp_path: Path):
         check_cue_tracks(_zip(tmp_path / "game.zip", {"game.iso": ""}))
+
+    @pytest.mark.parametrize("playlists", [True, False])
+    def test_refuses_an_archived_playlist_only_when_asked(
+        self, tmp_path: Path, playlists: bool
+    ):
+        archive = _zip(
+            tmp_path / "game.zip", {"game.chd": "", "game.m3u": "/etc/passwd\n"}
+        )
+        with (
+            pytest.raises(RomConvertoUnsafeSourceError, match="holds a playlist")
+            if playlists
+            else nullcontext()
+        ):
+            check_cue_tracks(archive, playlists=playlists)
 
 
 def _pbp_op() -> Operation:
@@ -1600,6 +1633,21 @@ class TestM3uDiscs:
         with pytest.raises(RomConvertoUnsafeSourceError, match="more discs"):
             playlist_sources(m3u)
 
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            pytest.param("\ufeff/etc/passwd", id="absolute"),
+            pytest.param("\ufeff../Game (Disc 1).chd", id="parent"),
+            pytest.param(" \ufeffGame (Disc 1).chd", id="behind-whitespace"),
+        ],
+    )
+    def test_refuses_a_bom_past_the_first_line(self, tmp_path: Path, entry: str):
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(f"Game (Disc 1).chd\n{entry}\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="BOM"):
+            m3u_discs(m3u)
+
     def test_takes_as_many_discs_as_one_eboot_holds(self, tmp_path: Path):
         names = [
             f"Game (Disc {n}).chd" for n in range(1, rom_converto.PBP_MAX_DISCS + 1)
@@ -1682,6 +1730,23 @@ class TestPlaylistSources:
         with pytest.raises(RomConvertoUnsafeSourceError, match="outside its folder"):
             playlist_sources(m3u)
 
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            pytest.param("Inner.m3u", id="playlist"),
+            pytest.param("Game (Disc 1).zip", id="archive"),
+            pytest.param("notes.txt", id="cue-sheet-under-another-name"),
+        ],
+    )
+    def test_refuses_a_disc_the_cli_does_not_build(self, tmp_path: Path, entry: str):
+        # Never opened: the CLI's space check would parse it as a cue unchecked.
+        (tmp_path / entry).write_text('FILE "/etc/shadow" BINARY\n')
+        m3u = tmp_path / "Game.m3u"
+        m3u.write_text(f"Game (Disc 1).chd\n{entry}\n")
+
+        with pytest.raises(RomConvertoUnsafeSourceError, match="not a .cue or .chd"):
+            playlist_sources(m3u)
+
     def test_a_missing_listed_cue_is_an_os_error(self, tmp_path: Path):
         m3u = tmp_path / "Game.m3u"
         m3u.write_text("Game (Disc 1).cue\n")
@@ -1748,6 +1813,7 @@ class TestCueTracks:
             pytest.param('FILE "track.bin BINARY', id="unbalanced-quote"),
             # The CLI reads from the first quote to the last, not the first pair.
             pytest.param('FILE "a.bin" "/../../etc/passwd" BINARY', id="two-quoted"),
+            pytest.param(' \ufeffFILE "../x.bin" BINARY', id="bom-behind-whitespace"),
         ],
     )
     def test_refuses_a_track_outside_the_cue_folder(self, tmp_path: Path, line: str):
@@ -1901,6 +1967,16 @@ class TestArchiveSource:
                 id="cue-tracks",
             ),
             pytest.param(
+                "Game.zip",
+                [
+                    {"name": "Game.cue", "size": 90},
+                    {"name": "Game.bin", "size": 900},
+                    {"name": "Game.m3u", "size": 10},
+                ],
+                ("Game.cue", 90),
+                id="playlist-beside-cue",
+            ),
+            pytest.param(
                 "Game.TGZ",
                 [{"name": "Game.ISO", "size": 900}],
                 ("Game.ISO", 900),
@@ -1924,6 +2000,7 @@ class TestArchiveSource:
             pytest.param(None, id="no-listing"),
             pytest.param([], id="empty"),
             pytest.param(["readme.txt"], id="no-image"),
+            pytest.param(["Game.m3u"], id="playlist-only"),
             pytest.param(["d1.cue", "d2.cue"], id="two-cues"),
             pytest.param(["game.cue", "game.iso"], id="cue-and-iso"),
             pytest.param(["Bonus.avi", "Game.iso"], id="video-and-iso"),
