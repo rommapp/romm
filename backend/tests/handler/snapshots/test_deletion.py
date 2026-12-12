@@ -1,11 +1,11 @@
 """Paths that delete save and state rows leave the ones snapshots hold intact."""
 
+from products.streaming import states as streaming_states
 from sqlalchemy import func, select
 from tests.handler.snapshots.pushes import first_push
 
 from handler.database import db_snapshot_handler, db_user_handler
 from handler.database.base_handler import sync_session
-from handler.streaming import states as streaming_states
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot
 from models.user import User

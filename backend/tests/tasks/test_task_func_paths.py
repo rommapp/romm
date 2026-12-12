@@ -84,7 +84,7 @@ HEAVY_MODULES = (
     "httpx2",
     "sqlalchemy",
 )
-JOB_ONLY_MODULES = ("tasks.scheduled", *HEAVY_MODULES)
+JOB_ONLY_MODULES = ("tasks.scheduled", "products.streaming.tasks", *HEAVY_MODULES)
 
 
 @pytest.mark.parametrize("module", ["tasks.cron_config", "handler.rq_worker"])
@@ -107,9 +107,10 @@ PRELOAD_DEFERRED_MODULES = (
     *HEAVY_MODULES,
     "handler.scan",
     "handler.metadata",
-    "handler.streaming.lifecycle",
+    "products.streaming.lifecycle",
     "handler.socket_handler",
     "endpoints",
+    "products.streaming.endpoints",
 )
 
 
@@ -127,7 +128,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
         "        get_task(name)",
         PRELOAD_DEFERRED_MODULES,
         tmp_path,
-        then="import handler.streaming.lifecycle, handler.notification_handler",
+        then="import products.streaming.lifecycle, handler.notification_handler",
     )
 
     assert loaded == "", f"the streaming preload loads {loaded}"

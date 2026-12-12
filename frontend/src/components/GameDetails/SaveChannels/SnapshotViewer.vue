@@ -17,7 +17,7 @@ import {
   RMenuItem,
   RTooltip,
 } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
+import { useStreamingStore } from "@/products/streaming/store";
 import { formatBytes, formatRelativeDate, formatTimestamp } from "@/utils";
 import { emulatorKey } from "@/utils/assets";
 import {

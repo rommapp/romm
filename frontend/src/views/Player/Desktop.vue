@@ -13,7 +13,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import SessionEndedReason from "@/components/Player/SessionEndedReason.vue";
-import StreamStage from "@/components/Player/StreamStage.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -23,8 +22,12 @@ import { RAlert, RButton, RSpinner } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import streamingApi, {
   type ContainerBusyDetail,
-} from "@/services/api/streaming";
-import { type SessionTermination, useStreamingStore } from "@/stores/streaming";
+} from "@/products/streaming/api";
+import StreamStage from "@/products/streaming/components/StreamStage.vue";
+import {
+  type SessionTermination,
+  useStreamingStore,
+} from "@/products/streaming/store";
 
 const { t } = useI18n();
 const route = useRoute();

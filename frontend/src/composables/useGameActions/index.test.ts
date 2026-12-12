@@ -75,7 +75,7 @@ vi.mock("@/stores/heartbeat", () => ({
 vi.mock("@/stores/roms", () => ({
   default: () => ({ update: vi.fn(), removeFromContinuePlaying: vi.fn() }),
 }));
-vi.mock("@/stores/streaming", () => ({
+vi.mock("@/products/streaming/store", () => ({
   useStreamingStore: () => ({
     containerForPlatform: () => streamContainer.value,
     containerLabelForPlatform: () => {

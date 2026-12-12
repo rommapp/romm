@@ -145,6 +145,8 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
+A self-contained feature lives in `products/<name>/` instead of spreading across the layers: its handler modules, `endpoints.py` (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. Its tests go in `tests/products/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. Streaming is the first product.
+
 ---
 
 ## 3. Application Lifecycle

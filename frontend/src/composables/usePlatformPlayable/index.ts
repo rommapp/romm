@@ -23,10 +23,10 @@ import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
 import { useCan } from "@/composables/useCan";
 import i18n from "@/locales";
+import { useStreamingStore } from "@/products/streaming/store";
 import storeConfig, { type Config } from "@/stores/config";
 import storeHeartbeat, { type Heartbeat } from "@/stores/heartbeat";
 import { useNativeStore } from "@/stores/native";
-import { useStreamingStore } from "@/stores/streaming";
 import {
   getSupportedEJSCores,
   isEasyRpgEmulationSupported,

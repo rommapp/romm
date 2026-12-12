@@ -6,8 +6,8 @@ import { useI18n } from "vue-i18n";
 import type { SaveSchema } from "@/__generated__";
 import PendingFilesDropzone from "@/components/shared/PendingFilesDropzone.vue";
 import { RButton, RDialog, RForm, RIcon, RSelect, RTextField } from "@/lib";
+import { useStreamingStore } from "@/products/streaming/store";
 import { AUTOSAVE_SLOT, SAVE_SLOT_MAX_LENGTH } from "@/services/api/save";
-import { useStreamingStore } from "@/stores/streaming";
 import type { AssetType } from "@/utils/assets";
 import {
   chosenSlot,

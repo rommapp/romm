@@ -35,11 +35,11 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RTabNav, type RTabNavItem } from "@/lib";
+import { useStreamingStore } from "@/products/streaming/store";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { toBrowserLocale } from "@/utils";
 import {
   earnedAchievementKeys,

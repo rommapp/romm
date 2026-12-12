@@ -12,7 +12,7 @@ import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import { useGroupFold } from "@/composables/useGroupFold";
 import { RCheckbox, REmptyState, RExpandTransition, RIcon, RTag } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
+import { useStreamingStore } from "@/products/streaming/store";
 import {
   byFavoriteFirst,
   coreOf,

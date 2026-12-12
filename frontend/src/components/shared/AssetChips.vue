@@ -4,7 +4,7 @@
 // <AssetFavoriteMark>.
 import { useI18n } from "vue-i18n";
 import { RTag } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
+import { useStreamingStore } from "@/products/streaming/store";
 import { formatBytes } from "@/utils";
 import { coreOf, type Asset } from "@/utils/assets";
 

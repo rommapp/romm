@@ -27,10 +27,10 @@ import {
   RTooltip,
 } from "@/lib";
 import { ROUTES } from "@/plugins/router";
-import type { ActivityEntry } from "@/services/api/activity";
 import streamingApi, {
   type AdminStreamingSession,
-} from "@/services/api/streaming";
+} from "@/products/streaming/api";
+import type { ActivityEntry } from "@/services/api/activity";
 import storeActivity from "@/stores/activity";
 
 const { t } = useI18n();
@@ -83,7 +83,7 @@ const activities = computed(() =>
 );
 
 // Matches the backend's device_type for streaming presence entries
-// (endpoints/streaming.py `_STREAMING_DEVICE_TYPE`).
+// (products/streaming/endpoints.py `_STREAMING_DEVICE_TYPE`).
 const STREAMING_DEVICE_TYPE = "streaming";
 
 interface MergedActivity {

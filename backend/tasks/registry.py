@@ -2,6 +2,7 @@
 
 from typing import Any, Final, cast
 
+from products.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from rq import Callback
 from rq.job import Job
 from rq.queue import Queue
@@ -55,7 +56,6 @@ from handler.redis_handler import (
     scan_queue,
 )
 from handler.scan_jobs import REPORT_SCAN_FAILURE_FUNC
-from handler.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 
 SCAN_LIBRARY_SPEC: Final = TaskSpec(
@@ -170,7 +170,7 @@ CLEANUP_UPLOAD_TMP_SPEC: Final = TaskSpec(
 )
 
 REAP_STREAMING_SESSIONS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.reap_streaming_sessions.reap_streaming_sessions_task",
+    implementation="products.streaming.tasks.reap_streaming_sessions_task",
     title="Scheduled streaming session reaper",
     description="Stops streaming sessions whose player stopped sending heartbeats",
     task_type=TaskType.CLEANUP,

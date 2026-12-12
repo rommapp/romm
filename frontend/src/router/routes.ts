@@ -37,7 +37,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   [ROUTES.PICO8]: () => import("@/views/Player/Pico8.vue"),
   [ROUTES.EASYRPG]: () => import("@/views/Player/EasyRpg.vue"),
   [ROUTES.RUFFLE]: () => import("@/views/Player/Ruffle.vue"),
-  [ROUTES.STREAM]: () => import("@/views/Player/Stream.vue"),
+  [ROUTES.STREAM]: () => import("@/products/streaming/views/Stream.vue"),
   [ROUTES.STREAM_DESKTOP]: () => import("@/views/Player/Desktop.vue"),
   // Wave 6: Library Tools (Scan / Upload) + Pair
   [ROUTES.SCAN]: () => import("@/views/Scan.vue"),

@@ -9,6 +9,7 @@ from fastapi import Body, Form, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from products.streaming import ra_login
 from pydantic import Field
 
 from adapters.services.steam import SteamOpenIDService
@@ -59,7 +60,6 @@ from handler.steam_library.account import (
     unlink_steam_profile,
 )
 from handler.steam_library.client import STEAM_API_KEY_REQUIRED, SteamLibraryError
-from handler.streaming import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel

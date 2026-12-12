@@ -9,7 +9,7 @@ import AssetFavoriteMark from "@/components/shared/AssetFavoriteMark.vue";
 import AssetLabels from "@/components/shared/AssetLabels.vue";
 import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import { RIcon, RTag } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
+import { useStreamingStore } from "@/products/streaming/store";
 import { formatBytes } from "@/utils";
 import { coreOf, dateOf, type AssetDateField } from "@/utils/assets";
 import { toCssUrl } from "@/utils/css";

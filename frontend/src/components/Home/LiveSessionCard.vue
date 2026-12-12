@@ -6,9 +6,9 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import GameCover from "@/components/shared/GameCover.vue";
 import type { CoverArtRom } from "@/composables/useCoverArt";
-import { useJoinStreamConfirm } from "@/composables/useJoinStreamConfirm";
 import { RIcon } from "@/lib";
-import type { JoinableSession } from "@/stores/streaming";
+import { useJoinStreamConfirm } from "@/products/streaming/composables/useJoinStreamConfirm";
+import type { JoinableSession } from "@/products/streaming/store";
 import LiveChip from "./LiveChip.vue";
 
 interface Props {

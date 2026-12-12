@@ -162,6 +162,10 @@ def _redact_args(args: Any) -> Any:
     return args
 
 
+# Generic names a product folder gives its routes and tasks.
+PRODUCT_ENTRY_MODULES = frozenset({"endpoints", "tasks"})
+
+
 def resolve_module_name(record: logging.LogRecord) -> str:
     """Derive the semantic module name shown in logs.
 
@@ -172,16 +176,25 @@ def resolve_module_name(record: logging.LogRecord) -> str:
     3. For package ``__init__`` files the bare filename carries no meaning
        (``backend/endpoints/roms/__init__.py`` → ``__init__``); fall back to the
        package — the parent directory name — so it reads as ``roms`` instead.
+    4. A product's ``endpoints`` and ``tasks`` modules log under the product's
+       name (``backend/products/streaming/endpoints.py`` → ``streaming``).
     """
     explicit = getattr(record, "module_name", None)
     if explicit is not None:
         return str(explicit)
 
     module = record.module
-    if module == "__init__" and record.pathname:
-        parent = os.path.basename(os.path.dirname(record.pathname))
-        if parent:
-            return parent
+    if not record.pathname:
+        return module
+    folder = os.path.dirname(record.pathname)
+    parent = os.path.basename(folder)
+    if module == "__init__" and parent:
+        return parent
+    if (
+        module in PRODUCT_ENTRY_MODULES
+        and os.path.basename(os.path.dirname(folder)) == "products"
+    ):
+        return parent
     return module
 
 

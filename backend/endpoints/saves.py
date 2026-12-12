@@ -17,6 +17,7 @@ from fastapi import (
 from fastapi import Path as PathVar
 from fastapi import Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
+from products.streaming.saves import keep_broker_suffix
 
 from adapters.services.sigil import SigilService
 from adapters.services.sigil_restore import (
@@ -75,7 +76,6 @@ from handler.snapshots.restore import (
     restore_for_core,
     restore_platform,
 )
-from handler.streaming.saves import keep_broker_suffix
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

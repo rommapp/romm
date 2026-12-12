@@ -28,6 +28,7 @@ import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RChip, RDivider, RIcon, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
+import { useStreamingStore } from "@/products/streaming/store";
 import romApi, {
   RECENT_PLAYED_ROMS_LIMIT,
   RECENT_ROMS_LIMIT,
@@ -37,7 +38,6 @@ import setupApi from "@/services/api/setup";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
 const { t } = useI18n();
