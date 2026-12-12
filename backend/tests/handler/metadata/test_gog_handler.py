@@ -5,6 +5,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException, status
+from tests.installer_files import (
+    distribution_xml,
+    inno_setup_installer,
+    makeself_installer,
+    makeself_script,
+    xar_package,
+)
+from tests.pe_files import pe_file
 
 from adapters.services.gog_types import (
     GogCatalogProduct,
@@ -16,6 +24,9 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.metadata.gog_handler import (
     GOG_HEARTBEAT_PRODUCT_ID,
     GOG_HORIZONTAL_COVER_SIZE,
+    GOG_INSTALLER_COMPANY,
+    GOG_LINUX_LABEL_SUFFIX,
+    GOG_MACOS_PACKAGE_ID,
     GOG_SEARCH_RESULT_LIMIT,
     GOG_VERTICAL_COVER_SIZE,
     GogHandler,
@@ -27,6 +38,10 @@ from models.rom import Rom, RomFile
 ROM_DIR = "roms/win/Dungeon Keeper 2 (1999)"
 ROM = MagicMock(spec=Rom, id=7, platform_id=3)
 INSTALLER = "setup_dungeon_keepertm_2_1.7_alttab_hotfix_(77775).exe"
+GOG_INSTALLER_STRINGS = {
+    "CompanyName": GOG_INSTALLER_COMPANY,
+    "ProductName": "Dungeon Keeper™ 2",
+}
 
 DUNGEON_KEEPER_2: GogGame = {
     "description": "<p>Evil is <b>good</b>.</p>",
@@ -119,6 +134,33 @@ def gog_enabled():
 def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(fs_rom_handler, "base_path", str(tmp_path))
     return tmp_path
+
+
+def _write_installer(
+    library: Path,
+    strings: dict[str, str],
+    file_name: str = INSTALLER,
+    file_path: str = ROM_DIR,
+) -> RomFile:
+    folder = library / file_path
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / file_name).write_bytes(pe_file(strings))
+    return _rom_file(file_name, file_path)
+
+
+def _write_file(library: Path, file_name: str, data: bytes) -> RomFile:
+    folder = library / ROM_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / file_name).write_bytes(data)
+    return _rom_file(file_name)
+
+
+def _write_pkg(
+    library: Path, file_name: str, title: str, package_id: str = GOG_MACOS_PACKAGE_ID
+) -> RomFile:
+    return _write_file(
+        library, file_name, xar_package(distribution_xml(title, package_id))
+    )
 
 
 class TestSlugStartsInstaller:
@@ -256,11 +298,10 @@ class TestExtractMetadata:
 
 async def test_get_rom_returns_empty_when_disabled(library: Path):
     handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
 
     with patch("handler.metadata.gog_handler.GOG_API_ENABLED", False):
-        rom = await handler.get_rom(
-            ROM, "Dungeon Keeper 2 (1999)", [_rom_file(INSTALLER)]
-        )
+        rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
 
     assert rom == {"gog_id": None}
     service.search_products.assert_not_awaited()
@@ -268,8 +309,9 @@ async def test_get_rom_returns_empty_when_disabled(library: Path):
 
 async def test_get_rom_builds_the_rom_from_the_product(library: Path):
     handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
 
-    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [_rom_file(INSTALLER)])
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
 
     service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
     service.get_game.assert_awaited_once_with(1207658934)
@@ -338,6 +380,18 @@ async def test_get_rom_takes_the_smallest_id_when_no_info_names_the_root(
     service.get_game.assert_awaited_once_with(1)
 
 
+async def test_get_rom_skips_installers_from_other_publishers(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_installer(
+        library, {"CompanyName": "www.LavaLit.com", "ProductName": "OpenBOR"}
+    )
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
 async def test_get_rom_skips_folders_without_an_installer(library: Path):
     handler, service = _handler([DK2_PRODUCT])
 
@@ -349,25 +403,27 @@ async def test_get_rom_skips_folders_without_an_installer(library: Path):
     service.search_products.assert_not_awaited()
 
 
-async def test_get_rom_skips_dlc_installers_below_the_game(library: Path):
-    soundtrack = _product(
-        "1", "Dungeon Keeper 2 - Soundtrack", "dungeon_keeper_2_soundtrack"
-    )
-    handler, service = _handler([soundtrack])
-    dlc = _rom_file(
-        "setup_dungeon_keeper_2_soundtrack_1.0_(1).exe", f"{ROM_DIR}/dlc/Soundtrack"
-    )
-
-    rom = await handler.get_rom(ROM, "DK2", [dlc, _rom_file(INSTALLER)])
-
-    assert rom == {"gog_id": None}
-    service.get_game.assert_not_awaited()
-
-
-async def test_get_rom_finds_an_installer_below_other_scripts(library: Path):
+async def test_get_rom_reads_the_base_game_installer_over_dlc(library: Path):
     handler, service = _handler([DK2_PRODUCT])
-    script = _rom_file("install.sh")
-    installer = _rom_file(INSTALLER, f"{ROM_DIR}/installers")
+    dlc = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Dungeon Keeper 2 - Soundtrack"},
+        file_name="setup_dungeon_keeper_2_soundtrack_1.0_(1).exe",
+        file_path=f"{ROM_DIR}/dlc/Soundtrack",
+    )
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
+
+    await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [dlc, installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+
+
+async def test_get_rom_reads_a_gog_installer_below_another_publishers(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    script = _write_file(library, "install.sh", b"#!/bin/sh\necho installing\n")
+    installer = _write_installer(
+        library, GOG_INSTALLER_STRINGS, file_path=f"{ROM_DIR}/installers"
+    )
 
     rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [script, installer])
 
@@ -377,8 +433,10 @@ async def test_get_rom_finds_an_installer_below_other_scripts(library: Path):
 
 async def test_get_rom_reads_one_of_two_installers_sharing_a_name(library: Path):
     handler, service = _handler([DK2_PRODUCT])
-    english = _rom_file(INSTALLER, f"{ROM_DIR}/en")
-    german = _rom_file(INSTALLER, f"{ROM_DIR}/de")
+    english = _write_installer(
+        library, GOG_INSTALLER_STRINGS, file_path=f"{ROM_DIR}/en"
+    )
+    german = _write_installer(library, GOG_INSTALLER_STRINGS, file_path=f"{ROM_DIR}/de")
 
     rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [english, german])
 
@@ -388,7 +446,11 @@ async def test_get_rom_reads_one_of_two_installers_sharing_a_name(library: Path)
 async def test_get_rom_matches_the_slug_the_installer_is_named_after(library: Path):
     renamed = _product("1207658934", "Dungeon Keeper Gold", "dungeon_keeper_2")
     handler, service = _handler([renamed])
-    installer = _rom_file("setup_dungeon_keeper_2_1.7_(77775).exe")
+    installer = _write_installer(
+        library,
+        GOG_INSTALLER_STRINGS,
+        file_name="setup_dungeon_keeper_2_1.7_(77775).exe",
+    )
 
     rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
 
@@ -398,7 +460,11 @@ async def test_get_rom_matches_the_slug_the_installer_is_named_after(library: Pa
 async def test_get_rom_matches_another_edition_of_the_title(library: Path):
     goty = _product("1454315831", "Fallout 3: Game of the Year Edition", "fallout_3")
     handler, service = _handler([goty])
-    installer = _rom_file("setup_fallout3_1.7.0.3_(12034).exe")
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Fallout 3"},
+        file_name="setup_fallout3_1.7.0.3_(12034).exe",
+    )
 
     await handler.get_rom(ROM, "Fallout 3 (2008)", [installer])
 
@@ -408,7 +474,11 @@ async def test_get_rom_matches_another_edition_of_the_title(library: Path):
 async def test_get_rom_matches_a_title_without_its_apostrophe(library: Path):
     dogma = _product("1207659065", "Dragon's Dogma: Dark Arisen", "dragons_dogma")
     handler, service = _handler([dogma])
-    installer = _rom_file("setup_ddda_1.0.0.18_(12573).exe")
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Dragons Dogma - Dark Arisen"},
+        file_name="setup_ddda_1.0.0.18_(12573).exe",
+    )
 
     await handler.get_rom(ROM, "Dragons Dogma - Dark Arisen (2013)", [installer])
 
@@ -418,12 +488,182 @@ async def test_get_rom_matches_a_title_without_its_apostrophe(library: Path):
 async def test_get_rom_rejects_a_sequel(library: Path):
     sequel = _product("1940915063", "Darkest Dungeon® II", "darkest_dungeon_ii")
     handler, service = _handler([sequel])
-    installer = _rom_file("setup_darkest_dungeon_26186a_(58812).exe")
+    installer = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Darkest Dungeon®"},
+        file_name="setup_darkest_dungeon_26186a_(58812).exe",
+    )
 
     rom = await handler.get_rom(ROM, "Darkest Dungeon (2016)", [installer])
 
     assert rom == {"gog_id": None}
     service.get_game.assert_not_awaited()
+
+
+async def test_get_rom_falls_back_to_the_folder_name(library: Path):
+    handler, service = _handler()
+    service.search_products.side_effect = [
+        [],
+        [_product("1207658934", "Dungeon Keeper 2", "dungeon_keeper_2")],
+    ]
+    installer = _write_installer(
+        library, {"CompanyName": "GOG.com", "ProductName": "DK2 Setup"}
+    )
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
+
+    assert [call.args[0] for call in service.search_products.await_args_list] == [
+        "DK2 Setup",
+        "Dungeon Keeper 2",
+    ]
+    assert rom["gog_id"] == 1207658934
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        "{app}\\goggame-1207658934.info",
+        "{app}\\goggame-1207658934.dll",
+        "SOFTWARE\\GOG.COM\\1207658934",
+    ],
+    ids=["info file", "older build without one", "registry key of an older one"],
+)
+async def test_get_rom_reads_the_product_id_a_windows_installer_lists(
+    library: Path, listed: str
+):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_file(
+        library, INSTALLER, inno_setup_installer(GOG_INSTALLER_STRINGS, [listed])
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    service.search_products.assert_not_awaited()
+    service.get_game.assert_awaited_once_with(1207658934)
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_reads_the_product_id_a_linux_installer_lists(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_file(
+        library,
+        "dungeon_keeper_2_1_7_77777.sh",
+        makeself_installer(
+            f"Dungeon Keeper™ 2{GOG_LINUX_LABEL_SUFFIX}",
+            ["data/noarch/game/goggame-1207658934.info", "data/noarch/start.sh"],
+        ),
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    service.search_products.assert_not_awaited()
+    assert rom["gog_id"] == 1207658934
+
+
+@pytest.mark.parametrize(
+    "file_name, contents",
+    [
+        (
+            INSTALLER,
+            inno_setup_installer(
+                GOG_INSTALLER_STRINGS, [f"{{app}}\\goggame-{'1' * 5000}.info"]
+            ),
+        ),
+        (
+            "dungeon_keeper_2_1_7_77777.sh",
+            makeself_installer(
+                f"Dungeon Keeper™ 2{GOG_LINUX_LABEL_SUFFIX}",
+                [f"data/noarch/game/goggame-{'1' * 5000}.info"],
+            ),
+        ),
+    ],
+    ids=["windows", "linux"],
+)
+async def test_get_rom_ignores_an_overlong_listed_product_id(
+    library: Path, file_name: str, contents: bytes
+):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_file(library, file_name, contents)
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_the_title_when_gog_has_no_product_for_the_id(
+    library: Path,
+):
+    handler, service = _handler([DK2_PRODUCT])
+    service.get_game.side_effect = [None, DUNGEON_KEEPER_2]
+    installer = _write_file(
+        library,
+        INSTALLER,
+        inno_setup_installer(GOG_INSTALLER_STRINGS, ["{app}\\goggame-1.info"]),
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    assert service.get_game.await_args_list[0].args == (1,)
+    service.search_products.assert_awaited_once_with("Dungeon Keeper 2")
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_prefers_the_game_to_a_dlc_beside_it_by_id(library: Path):
+    handler, service = _handler()
+    dlc_game: GogGame = {
+        **DUNGEON_KEEPER_2,
+        "_embedded": {**DUNGEON_KEEPER_2["_embedded"], "productType": "DLC"},
+    }
+    service.get_game.side_effect = lambda gog_id: (
+        dlc_game if gog_id == 1 else DUNGEON_KEEPER_2
+    )
+    dlc = _write_file(
+        library,
+        "setup_dungeon_keeper_2_bonus_pack_1.0.exe",
+        inno_setup_installer(GOG_INSTALLER_STRINGS, ["{app}\\goggame-1.info"]),
+    )
+    game = _write_file(
+        library,
+        INSTALLER,
+        inno_setup_installer(GOG_INSTALLER_STRINGS, ["{app}\\goggame-1207658934.info"]),
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [dlc, game])
+
+    service.search_products.assert_not_awaited()
+    # The game picked over the DLC is built from that fetch, not fetched again.
+    assert [call.args for call in service.get_game.await_args_list] == [
+        (1,),
+        (1207658934,),
+    ]
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_the_title_when_only_a_dlc_lists_its_id(
+    library: Path,
+):
+    handler, service = _handler([DK2_PRODUCT])
+    dlc_game: GogGame = {
+        **DUNGEON_KEEPER_2,
+        "_embedded": {**DUNGEON_KEEPER_2["_embedded"], "productType": "DLC"},
+    }
+    service.get_game.side_effect = lambda gog_id: (
+        dlc_game if gog_id == 1 else DUNGEON_KEEPER_2
+    )
+    dlc = _write_file(
+        library,
+        "setup_dungeon_keeper_2_bonus_pack_1.0.exe",
+        inno_setup_installer(GOG_INSTALLER_STRINGS, ["{app}\\goggame-1.info"]),
+    )
+    game = _write_file(
+        library, INSTALLER, inno_setup_installer(GOG_INSTALLER_STRINGS, [])
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [dlc, game])
+
+    service.search_products.assert_awaited()
+    assert rom["gog_id"] == 1207658934
 
 
 async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
@@ -436,17 +676,72 @@ async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
     assert rom["gog_id"] == 1207658934
 
 
-@pytest.mark.parametrize(
-    "file_name",
-    ["dungeon_keeper_2_1_7.sh", "dungeon_keeper_2_enUS_1_7_.pkg"],
-    ids=["shell script", "macOS package"],
-)
-async def test_get_rom_skips_installers_not_named_like_gogs(
-    library: Path, file_name: str
-):
+async def test_get_rom_reads_the_title_of_a_linux_installer(library: Path):
     handler, service = _handler([DK2_PRODUCT])
+    installer = _write_file(
+        library,
+        "dungeon_keeper_2_1_7_77777.sh",
+        makeself_script(f"Dungeon Keeper™ 2{GOG_LINUX_LABEL_SUFFIX}"),
+    )
 
-    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [_rom_file(file_name)])
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    assert service.search_products.await_args_list[0].args[0] == "Dungeon Keeper 2"
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_an_installer_title_without_its_language(
+    library: Path,
+):
+    handler, service = _handler()
+    service.search_products.side_effect = [[], [DK2_PRODUCT]]
+    installer = _write_file(
+        library,
+        "dungeon_keeper_2_german_1_7_77777.sh",
+        makeself_script(f"Dungeon Keeper 2 (German){GOG_LINUX_LABEL_SUFFIX}"),
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    searched = [call.args[0] for call in service.search_products.await_args_list]
+    assert searched == ["Dungeon Keeper 2 (German)", "Dungeon Keeper 2"]
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_skips_shell_scripts_gog_did_not_build(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    script = _write_file(
+        library, "dungeon_keeper_2_1_7.sh", makeself_script("Dungeon Keeper 2")
+    )
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [script])
+
+    assert rom == {"gog_id": None}
+    service.search_products.assert_not_awaited()
+
+
+async def test_get_rom_reads_the_title_of_a_macos_installer(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    installer = _write_pkg(
+        library, "dungeon_keeper_2_enUS_1_7_.pkg", "Dungeon Keeper™ 2"
+    )
+
+    rom = await handler.get_rom(ROM, "DK2", [installer])
+
+    assert service.search_products.await_args_list[0].args[0] == "Dungeon Keeper 2"
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_skips_packages_gog_did_not_build(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    package = _write_pkg(
+        library,
+        "dungeon_keeper_2.pkg",
+        "Dungeon Keeper 2",
+        package_id="com.example.installer",
+    )
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [package])
 
     assert rom == {"gog_id": None}
     service.search_products.assert_not_awaited()
@@ -473,45 +768,71 @@ async def test_get_rom_skips_disk_images_not_named_like_gogs(library: Path):
 
 
 async def test_get_rom_skips_language_patches(library: Path):
-    czech = _product(
-        "1",
-        "Dungeon Keeper 2 Czech Language Patch",
-        "dungeon_keeper_2_czech_language_patch",
+    handler, service = _handler([DK2_PRODUCT])
+    patch_file = _write_pkg(
+        library,
+        "dungeon_keeper_2_czech_language_patch_1_7.pkg",
+        "Dungeon Keeper 2 - Czech Language Patch",
     )
-    handler, service = _handler([czech])
-    patch_file = _rom_file("setup_dungeon_keeper_2_czech_language_patch_1.7.exe")
+    game = _write_pkg(library, "dungeon_keeper_2_english_1_7.pkg", "Dungeon Keeper 2")
 
-    rom = await handler.get_rom(ROM, "DK2", [patch_file, _rom_file(INSTALLER)])
+    await handler.get_rom(ROM, "DK2", [patch_file, game])
 
-    assert rom == {"gog_id": None}
-    service.get_game.assert_not_awaited()
+    searched = [call.args[0] for call in service.search_products.await_args_list]
+    assert searched == ["Dungeon Keeper 2"]
 
 
-async def test_get_rom_checks_every_installer_against_the_results(library: Path):
+async def test_get_rom_searches_a_macos_game_before_its_dlc(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    dlc = _write_pkg(
+        library, "dlc_dungeon_keeper_2_bonus_pack_enUS_1_7_.pkg", "DK2 Bonus Pack"
+    )
+    game = _write_pkg(library, "dungeon_keeper_2_enUS_1_7_.pkg", "Dungeon Keeper 2")
+
+    await handler.get_rom(ROM, "DK2", [dlc, game])
+
+    assert service.search_products.await_args_list[0].args[0] == "Dungeon Keeper 2"
+
+
+async def test_get_rom_tries_the_next_installer_when_the_first_is_dlc(library: Path):
+    handler, service = _handler()
     witcher = _product(
         "1495134320",
         "The Witcher 3: Wild Hunt - Game of the Year Edition",
         "the_witcher_3_wild_hunt_game_of_the_year_edition",
     )
-    handler, service = _handler([witcher])
-    dlc = _rom_file("setup_the_witcher_3_wild_hunt_-_blood_and_wine_1.0.exe")
-    game = _rom_file(
-        "setup_the_witcher_3_wild_hunt_-_game_of_the_year_edition_4.04.exe"
+    service.search_products.side_effect = [[], [witcher]]
+    dlc = _write_installer(
+        library,
+        {"CompanyName": "GOG.com", "ProductName": "Blood and Wine"},
+        file_name="setup_the_witcher_3_wild_hunt_-_blood_and_wine_1.0.exe",
+    )
+    game = _write_installer(
+        library,
+        {
+            "CompanyName": "GOG.com",
+            "ProductName": "The Witcher 3: Wild Hunt - Game of the Year Edition",
+        },
+        file_name="setup_the_witcher_3_wild_hunt_-_game_of_the_year_edition_4.04.exe",
     )
 
-    await handler.get_rom(ROM, "TW3", [dlc, game])
+    await handler.get_rom(ROM, "The Witcher 3", [game, dlc])
 
     service.get_game.assert_awaited_once_with(1495134320)
 
 
 async def test_get_rom_searches_each_title_once(library: Path):
     handler, service = _handler()
+    installer = _write_installer(
+        library, {"CompanyName": "GOG.com", "ProductName": "DK2 Setup"}
+    )
 
     rom = await handler.get_rom(
-        ROM, "Dungeon Keeper ~ Dungeon Keeper 2 (1999)", [_rom_file(INSTALLER)]
+        ROM, "Dungeon Keeper ~ Dungeon Keeper 2 (1999)", [installer]
     )
 
     assert [call.args[0] for call in service.search_products.await_args_list] == [
+        "DK2 Setup",
         "Dungeon Keeper ~ Dungeon Keeper 2",
         "Dungeon Keeper",
         "Dungeon Keeper 2",
@@ -524,9 +845,10 @@ async def test_get_rom_raises_when_gog_is_down(library: Path):
     service.search_products.side_effect = HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE
     )
+    installer = _write_installer(library, GOG_INSTALLER_STRINGS)
 
     with pytest.raises(HTTPException):
-        await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [_rom_file(INSTALLER)])
+        await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [installer])
 
 
 async def test_get_rom_by_id_missing_product():

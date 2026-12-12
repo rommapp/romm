@@ -33,11 +33,15 @@ from .base_handler import (
 # The Witcher 3, whose publisher owns GOG, so the product will not go away.
 GOG_HEARTBEAT_PRODUCT_ID: Final[int] = 1207664663
 
+# The CompanyName GOG writes into every offline installer it builds.
+GOG_INSTALLER_COMPANY: Final[str] = "GOG.com"
+
 # How many catalog products the manual match and cover pickers offer.
 GOG_SEARCH_RESULT_LIMIT: Final[int] = 15
 
 # How many of a product's DLCs are fetched, one request each.
 GOG_DLC_LIMIT: Final[int] = 20
+GOG_DLC_PRODUCT_TYPE: Final[str] = "DLC"
 _PRODUCT_ID_IN_URL: Final = re.compile(r"/games/(\d+)")
 GOG_GAMESDB_PLATFORM: Final[str] = "gog"
 
@@ -52,10 +56,31 @@ GOG_TAG_REGEX = provider_tag_regex("gog")
 GOG_INFO_FILE_REGEX: Final = re.compile(r"^goggame-(\d+)\.info$", re.IGNORECASE)
 # A real .info file is a few hundred bytes.
 GOG_INFO_FILE_MAX_SIZE: Final[int] = 64 * 1024
-# Offline installers named the way GOG names them: setup_<slug>_<version>.exe, and
-# gog_<slug>_<version>.sh for older Linux builds. Split parts and patch_ files don't.
+# An installer's file list names goggame-<product id> files: the .info, or in older
+# builds a .dll, .ico and .released.
+GOG_INSTALLER_ID_FILE: Final = re.compile(r"(?:^|/)goggame-(\d{1,20})\.[^/]*$")
+
+
+def _inno_setup_text(text: str) -> bytes:
+    """A pattern for text as Inno Setup stores it: UTF-16 in Unicode builds, ANSI before."""
+    return b"".join(re.escape(char.encode()) + rb"\0?" for char in text)
+
+
+# Windows builds older still name the product only in their registry key.
+GOG_INNO_SETUP_ID: Final = re.compile(
+    rb"(?:"
+    + _inno_setup_text("goggame-")
+    + rb"|"
+    + _inno_setup_text("SOFTWARE\\GOG.com\\")
+    + rb")((?:\d\0?){1,20})(?!\0?\d)",
+    re.IGNORECASE,
+)
+
+# Offline installers: setup_<slug>_<version>.exe, [gog_]<slug>_<version>.sh and
+# <slug>_<lang>_<version>.pkg, dlc_ before a DLC's; split parts and patch_ files don't.
 GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
-GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_(.+)\.sh$", re.IGNORECASE)
+GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^(?:gog_)?(.+)\.sh$", re.IGNORECASE)
+GOG_MACOS_INSTALLER_REGEX: Final = re.compile(r"^(dlc_)?(.+)\.pkg$", re.IGNORECASE)
 # Older macOS builds are disk images named <slug>_<four-part version>.dmg, with no
 # title or GOG marker outside their compressed filesystem, so the name is trusted.
 GOG_MACOS_DISK_IMAGE_REGEX: Final = re.compile(
@@ -63,6 +88,10 @@ GOG_MACOS_DISK_IMAGE_REGEX: Final = re.compile(
 )
 # A language patch installs on top of the game and names no product of its own.
 _LANGUAGE_PATCH: Final = re.compile(r"_language_patch_", re.IGNORECASE)
+
+# GOG's Linux installers show "<title> (GOG.com)"; its macOS ones install this package.
+GOG_LINUX_LABEL_SUFFIX: Final[str] = " (GOG.com)"
+GOG_MACOS_PACKAGE_ID: Final[str] = "com.gog.pkg-installer"
 
 # The token after a slug in an installer name, when it opens the version: a
 # dotted number (1.4), or the first part of a build number or date (401776, 2022).
@@ -215,7 +244,7 @@ class GogRom(BaseRom):
 
 class _Installer(TypedDict):
     file: RomFile
-    # The name without its setup_ or gog_ prefix, which starts with the
+    # The name without its setup_, gog_ or dlc_ prefix, which starts with the
     # product's slug.
     stem: str
 
@@ -417,7 +446,7 @@ class GogHandler(MetadataHandler):
         return await self._heartbeat("GOG API", probe)
 
     async def get_rom(self, rom: Rom, fs_name: str, files: Sequence[RomFile]) -> GogRom:
-        """Match a ROM to a GOG product by its tag, installed files or title.
+        """Match a ROM to a GOG product by its tag, files, installers or title.
 
         Args:
             rom: The ROM the match is for, whose media folder the logo goes in.
@@ -439,28 +468,45 @@ class GogHandler(MetadataHandler):
         if gog_id is not None:
             return await self.get_rom_by_id(rom, gog_id)
 
-        # Only a folder with a GOG installer is searched, and only its shallowest
-        # installers, so DLC folders are skipped.
-        installers = self._find_installers(files)
-        installers = [
-            installer
-            for installer in installers
-            if _depth(installer["file"]) == _depth(installers[0]["file"])
-        ]
+        # Only the shallowest GOG installers, so DLC folders are skipped.
+        installers: list[tuple[_Installer, str]] = []
+        for installer in self._find_installers(files):
+            if installers and _depth(installer["file"]) > _depth(
+                installers[0][0]["file"]
+            ):
+                break
+            product_name = await self._installer_title(installer["file"])
+            if product_name is not None:
+                installers.append((installer, product_name))
         if not installers:
             return GogRom(gog_id=None)
 
+        game = await self._installer_product(
+            [installer["file"] for installer, _ in installers]
+        )
+        if game is not None:
+            release = await self._gamesdb_release(game["_embedded"]["product"]["id"])
+            return await self._rom_from_game(rom, game, release)
+
+        # Every title is checked against every installer, since a DLC installer
+        # can sit beside the base game's.
         titles = dict.fromkeys(
-            _clean_title(fs_rom_handler.get_file_name_with_no_tags(name))
-            for name in (fs_name, *fs_rom_handler.get_title_file_names(fs_name))
+            [
+                title
+                for _, product_name in installers
+                # Catalog search misses "Fantasy General (German)".
+                for title in (product_name, _without_trailing_brackets(product_name))
+            ]
+            + [
+                _clean_title(fs_rom_handler.get_file_name_with_no_tags(name))
+                for name in (fs_name, *fs_rom_handler.get_title_file_names(fs_name))
+            ]
         )
         for title in titles:
             if not title:
                 continue
             products = await self.gog_service.search_products(title)
-            # Every installer is checked, since a DLC installer can sit beside the
-            # base game's.
-            for installer in installers:
+            for installer, _ in installers:
                 product = self._pick_product(title, installer["stem"], products)
                 if product:
                     log.debug(
@@ -484,15 +530,21 @@ class GogHandler(MetadataHandler):
 
         game, release = await asyncio.gather(
             self.gog_service.get_game(gog_id),
-            _unless_unavailable(
-                self.gog_service.get_gamesdb_release(gog_id),
-                f"gamesdb release {gog_id}",
-            ),
+            self._gamesdb_release(gog_id),
         )
         if not game:
             log.debug("Could not find GOG product %s", gog_id)
             return GogRom(gog_id=None)
+        return await self._rom_from_game(rom, game, release)
 
+    async def _gamesdb_release(self, gog_id: int) -> GogGamesdbRelease | None:
+        return await _unless_unavailable(
+            self.gog_service.get_gamesdb_release(gog_id), f"gamesdb release {gog_id}"
+        )
+
+    async def _rom_from_game(
+        self, rom: Rom | None, game: GogGame, release: GogGamesdbRelease | None
+    ) -> GogRom:
         gog_rom = self._build_rom(game, release)
         metadata = gog_rom["gog_metadata"]
         # A candidate's DLCs never reach the match picker, and cost a request each.
@@ -628,9 +680,57 @@ class GogHandler(MetadataHandler):
         return top[0][0]
 
     @staticmethod
+    async def _installer_ids(rom_file: RomFile) -> list[int] | None:
+        """The product IDs a Windows or Linux installer names in its file list,
+        or in an older Windows build, its registry key; None for other installers."""
+        from handler.filesystem import fs_rom_handler
+
+        name = rom_file.file_name
+        if GOG_WINDOWS_INSTALLER_REGEX.match(name):
+            found = await asyncio.to_thread(
+                fs_rom_handler.find_in_installer_header,
+                rom_file,
+                GOG_INNO_SETUP_ID,
+            )
+            return sorted({int(match.replace(b"\0", b"")) for match in found})
+        if GOG_LINUX_INSTALLER_REGEX.match(name):
+            members = await asyncio.to_thread(
+                fs_rom_handler.read_shell_installer_member_names, rom_file
+            )
+            return sorted(
+                {
+                    int(match[1])
+                    for member in members
+                    if (match := GOG_INSTALLER_ID_FILE.search(member))
+                }
+            )
+        return None
+
+    async def _installer_product(self, installers: Sequence[RomFile]) -> GogGame | None:
+        """The product the installers' file lists name, preferring a game to its DLC."""
+        found_ids = await asyncio.gather(*map(self._installer_ids, installers))
+        listed = [found for found in found_ids if found is not None]
+        ids = sorted({gog_id for found in listed for gog_id in found})
+        # An installer that lists no ID may be the game's, so a lone ID may be a DLC.
+        if len(ids) == 1 and all(listed):
+            return await self.gog_service.get_game(ids[0])
+
+        # A game's ID predates its DLCs', so ascending order usually stops at the first.
+        dlc: GogGame | None = None
+        for gog_id in ids[:GOG_DLC_LIMIT]:
+            game = await self.gog_service.get_game(gog_id)
+            if not game:
+                continue
+            if game["_embedded"]["productType"].upper() != GOG_DLC_PRODUCT_TYPE:
+                return game
+            dlc = dlc or game
+        return dlc if all(listed) else None
+
+    @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
-        """Files named like a GOG installer, shallowest first."""
-        installers: list[tuple[int, str, RomFile, str]] = []
+        """Files named like a GOG installer, shallowest first, with a macOS DLC
+        installer last at its depth so the game's title is searched first."""
+        installers: list[tuple[int, bool, str, RomFile, str]] = []
         for rom_file in files:
             name = rom_file.file_name
             if _LANGUAGE_PATCH.search(name):
@@ -640,12 +740,50 @@ class GogHandler(MetadataHandler):
                 or GOG_LINUX_INSTALLER_REGEX.match(name)
                 or GOG_MACOS_DISK_IMAGE_REGEX.match(name)
             ):
-                installers.append((_depth(rom_file), name, rom_file, match[1]))
+                installers.append((_depth(rom_file), False, name, rom_file, match[1]))
+            elif match := GOG_MACOS_INSTALLER_REGEX.match(name):
+                is_dlc = bool(match[1])
+                installers.append((_depth(rom_file), is_dlc, name, rom_file, match[2]))
         # RomFile has no ordering, so a tie on depth and name keeps file order.
-        installers.sort(key=lambda installer: installer[:2])
+        installers.sort(key=lambda installer: installer[:3])
         return [
             _Installer(file=rom_file, stem=stem) for *_, rom_file, stem in installers
         ]
+
+    @staticmethod
+    async def _installer_title(rom_file: RomFile) -> str | None:
+        """The title a GOG installer carries: "" when it carries none, and None
+        when GOG did not build it."""
+        from handler.filesystem import fs_rom_handler
+
+        name = rom_file.file_name
+        if GOG_WINDOWS_INSTALLER_REGEX.match(name):
+            strings = await asyncio.to_thread(
+                fs_rom_handler.read_installer_version_strings, rom_file
+            )
+            # Other publishers ship setup_*.exe installers too.
+            if strings.get("CompanyName") != GOG_INSTALLER_COMPANY:
+                return None
+            return _clean_title(strings.get("ProductName", ""))
+
+        if GOG_LINUX_INSTALLER_REGEX.match(name):
+            label = await asyncio.to_thread(
+                fs_rom_handler.read_shell_installer_label, rom_file
+            )
+            if label and label.endswith(GOG_LINUX_LABEL_SUFFIX):
+                return _clean_title(label.removesuffix(GOG_LINUX_LABEL_SUFFIX))
+            # The gog_ prefix alone marks the older installers as GOG's.
+            return "" if name.lower().startswith("gog_") else None
+
+        if GOG_MACOS_DISK_IMAGE_REGEX.match(name):
+            return ""
+
+        distribution = await asyncio.to_thread(
+            fs_rom_handler.read_package_distribution, rom_file
+        )
+        if distribution and GOG_MACOS_PACKAGE_ID in distribution.package_ids:
+            return _clean_title(distribution.title)
+        return None
 
     def _title_key(self, title: str) -> str:
         """A title normalized for comparison against store titles."""
