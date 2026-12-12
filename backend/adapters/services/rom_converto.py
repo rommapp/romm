@@ -456,7 +456,7 @@ def check_cue_tracks(src: Path, *, playlists: bool = False) -> None:
     # The CLI unpacks the cue as-is and joins its FILE names onto the unpack folder.
     try:
         for member in list_archive_members(src):
-            if playlists and member.lower().endswith(M3U_EXT):
+            if playlists and is_playlist(member):
                 raise RomConvertoUnsafeSourceError(f"{src.name} holds a playlist")
             if member.lower().endswith(CUE_EXT):
                 text = read_archive_member(src, member, SHEET_MAX_BYTES)
