@@ -32,9 +32,6 @@ from typing import Any, Literal, NamedTuple
 from urllib.parse import quote, urlencode
 
 from fastapi import HTTPException
-from products.streaming import broker, ra_login
-from products.streaming.config import ResolvedContainer
-from products.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 from redis.exceptions import RedisError
 
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
@@ -42,6 +39,9 @@ from handler.database import db_firmware_handler, db_user_handler
 from handler.redis_handler import sync_cache
 from logger.logger import log
 from models.user import User
+from products.streaming import broker, ra_login
+from products.streaming.config import ResolvedContainer
+from products.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 
 
 @dataclass(frozen=True)

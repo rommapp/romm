@@ -19,53 +19,6 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from main import app
-from products.streaming import (
-    access,
-    archive,
-    broker,
-    commands,
-    endpoints,
-    imports,
-    launch,
-    lifecycle,
-    memory_cards,
-    saves,
-    session_store,
-    states,
-    webstation,
-)
-from products.streaming.archive import read_member
-from products.streaming.capabilities import (
-    DEFAULT_STATE_TRANSFER,
-    NO_CAPABILITIES,
-    state_transfer_limits,
-)
-from products.streaming.config import (
-    CONTAINER_NAME_MAX_LENGTH,
-    ResolvedContainer,
-    _derive_broker_host,
-    configured_emulator,
-    container_for_session,
-    container_names,
-    containers_by_key,
-    containers_for_platform,
-    emulator_display_label,
-    key_for_name,
-    pools_for_platform,
-    reset_cache,
-    resolve_containers,
-    resolve_entry,
-)
-from products.streaming.endpoints import platform_capabilities
-from products.streaming.protocol import protocol_for
-from products.streaming.responses import ImportRefusalSchema
-from products.streaming.session_store import (
-    STREAMING_SESSION_DRAIN_SECONDS,
-    STREAMING_SESSION_TTL_SECONDS,
-    StreamingSession,
-    StreamingSessionContended,
-    release_own_session,
-)
 from sqlalchemy import update
 from tests.auth_helpers import bearer, hide
 from tests.factories import (
@@ -118,6 +71,53 @@ from models.permission import (
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from models.user import Role, User
+from products.streaming import (
+    access,
+    archive,
+    broker,
+    commands,
+    endpoints,
+    imports,
+    launch,
+    lifecycle,
+    memory_cards,
+    saves,
+    session_store,
+    states,
+    webstation,
+)
+from products.streaming.archive import read_member
+from products.streaming.capabilities import (
+    DEFAULT_STATE_TRANSFER,
+    NO_CAPABILITIES,
+    state_transfer_limits,
+)
+from products.streaming.config import (
+    CONTAINER_NAME_MAX_LENGTH,
+    ResolvedContainer,
+    _derive_broker_host,
+    configured_emulator,
+    container_for_session,
+    container_names,
+    containers_by_key,
+    containers_for_platform,
+    emulator_display_label,
+    key_for_name,
+    pools_for_platform,
+    reset_cache,
+    resolve_containers,
+    resolve_entry,
+)
+from products.streaming.endpoints import platform_capabilities
+from products.streaming.protocol import protocol_for
+from products.streaming.responses import ImportRefusalSchema
+from products.streaming.session_store import (
+    STREAMING_SESSION_DRAIN_SECONDS,
+    STREAMING_SESSION_TTL_SECONDS,
+    StreamingSession,
+    StreamingSessionContended,
+    release_own_session,
+)
 from utils.memory_cards import content_hash_of_bytes
 from utils.secret_box import seal
 from utils.uploads import apply_datetime_tag

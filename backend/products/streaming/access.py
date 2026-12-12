@@ -3,19 +3,6 @@
 from collections.abc import Mapping
 
 from fastapi import HTTPException, Request
-from products.streaming.config import (
-    ResolvedContainer,
-    containers_by_key,
-    containers_for_platform,
-    entry_for_platform,
-    key_for_name,
-)
-from products.streaming.session_store import (
-    StreamingSession,
-    get_live_session,
-    session_is_desktop,
-    session_platform_matches,
-)
 
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
@@ -29,6 +16,19 @@ from handler.database import db_platform_handler, db_rom_handler
 from logger.logger import log
 from models.permission import PermAction, PermEntity
 from models.rom import Rom
+from products.streaming.config import (
+    ResolvedContainer,
+    containers_by_key,
+    containers_for_platform,
+    entry_for_platform,
+    key_for_name,
+)
+from products.streaming.session_store import (
+    StreamingSession,
+    get_live_session,
+    session_is_desktop,
+    session_platform_matches,
+)
 
 
 def session_owner_id(session: StreamingSession, request: Request) -> int:

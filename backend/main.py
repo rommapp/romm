@@ -7,9 +7,6 @@ from contextlib import asynccontextmanager, suppress
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from products.streaming.endpoints import router as streaming_router
-from products.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
-from products.streaming.session_store import start_restart_grace
 from starlette.middleware.authentication import AuthenticationMiddleware
 from startup import main
 
@@ -73,6 +70,9 @@ from handler.auth.middleware.redis_session_middleware import RedisSessionMiddlew
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from logger.formatter import LOGGING_CONFIG
+from products.streaming.endpoints import router as streaming_router
+from products.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
+from products.streaming.session_store import start_restart_grace
 from utils import get_version
 from utils.context import (
     ctx_httpx_client,

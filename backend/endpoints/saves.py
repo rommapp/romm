@@ -17,7 +17,6 @@ from fastapi import (
 from fastapi import Path as PathVar
 from fastapi import Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from products.streaming.saves import keep_broker_suffix
 
 from adapters.services.sigil import SigilService
 from adapters.services.sigil_restore import (
@@ -90,6 +89,7 @@ from models.base import FILE_NAME_MAX_LENGTH, FILE_PATH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
 from models.rom import Rom
+from products.streaming.saves import keep_broker_suffix
 from utils.assets import normalize_asset_labels
 from utils.auth import (
     DEVICE_READ_FORBIDDEN,

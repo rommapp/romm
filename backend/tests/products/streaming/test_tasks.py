@@ -7,6 +7,9 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from tests.products.streaming.stubs import exit_pulls_spawned_inline
+
+from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from products.streaming import commands, session_store
 from products.streaming.config import (
     HOLD_CEILING_SECONDS,
@@ -19,9 +22,6 @@ from products.streaming.tasks import (
     ReapStreamingSessionsTask,
     reap_streaming_sessions_task,
 )
-from tests.products.streaming.stubs import exit_pulls_spawned_inline
-
-from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC, SCHEDULED_TASKS
 from tasks.tasks import run_task_by_name
 

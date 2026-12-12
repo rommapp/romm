@@ -11,13 +11,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
-from products.streaming import archive, broker, saves, states, webstation
-from products.streaming.config import ResolvedContainer, emulator_labels
-
 from handler.filesystem import fs_asset_handler
 from logger.logger import log
 from models.assets import Save, State
 from models.rom import Rom
+from products.streaming import archive, broker, saves, states, webstation
+from products.streaming.config import ResolvedContainer, emulator_labels
 
 # Charged on each entry's expanded size, so a small, highly compressible
 # upload cannot inflate past the ceiling any stored save archive has.

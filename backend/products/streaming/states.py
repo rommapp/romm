@@ -30,9 +30,6 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from fastapi import HTTPException
-from products.streaming import broker, commands, webstation
-from products.streaming.config import ResolvedContainer
-from products.streaming.session_store import set_session_disc
 
 from config import STREAMING_STATE_HISTORY_LIMIT
 from handler.asset_store import release_thumbnail, store_screenshot, store_state_file
@@ -55,6 +52,9 @@ from logger.logger import log
 from models.assets import EMULATOR_MAX_LENGTH, State
 from models.rom import Rom
 from models.user import User
+from products.streaming import broker, commands, webstation
+from products.streaming.config import ResolvedContainer
+from products.streaming.session_store import set_session_disc
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.memory_cards import content_hash_of_bytes
 from utils.uploads import is_emulator_folder_name

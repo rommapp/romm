@@ -19,9 +19,6 @@ from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from fastapi import HTTPException
-from products.streaming import archive, broker, states, webstation
-from products.streaming.config import ResolvedContainer
-from products.streaming.session_store import DiscSwap
 from redis.exceptions import WatchError
 
 from handler.asset_store import reserve_version_name
@@ -36,6 +33,9 @@ from logger.logger import log
 from models.assets import Save, SaveLineage, State
 from models.rom import Rom
 from models.user import User
+from products.streaming import archive, broker, states, webstation
+from products.streaming.config import ResolvedContainer
+from products.streaming.session_store import DiscSwap
 from utils.filesystem import check_filename_length, fit_filename, sanitize_filename
 
 # An exit files its archive in the background, so a claim landing behind it would

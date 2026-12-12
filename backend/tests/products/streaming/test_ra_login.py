@@ -3,18 +3,6 @@ import logging
 import httpx2
 import pytest
 from cryptography.fernet import Fernet
-from products.streaming.ra_login import (
-    RA_CONNECT_URL,
-    Linked,
-    LoginOutcome,
-    Rejected,
-    Unreachable,
-    drop_ra_login_not_for,
-    link,
-    ra_connect_login,
-    ra_login_for_activate,
-    unlink,
-)
 from tests.audit_events import recorded_events
 from tests.ra_connect_stub import (
     INVALID_CREDENTIALS,
@@ -30,6 +18,18 @@ from tests.ra_connect_stub import (
 from handler.audit_handler import AuditActor
 from handler.database import db_user_handler
 from models.user import User
+from products.streaming.ra_login import (
+    RA_CONNECT_URL,
+    Linked,
+    LoginOutcome,
+    Rejected,
+    Unreachable,
+    drop_ra_login_not_for,
+    link,
+    ra_connect_login,
+    ra_login_for_activate,
+    unlink,
+)
 from utils import get_version
 from utils.secret_box import seal, unseal
 

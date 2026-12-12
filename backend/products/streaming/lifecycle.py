@@ -12,6 +12,11 @@ from collections.abc import Coroutine
 from datetime import datetime, timezone
 from typing import Any
 
+from handler.activity_handler import activity_handler
+from handler.database import db_user_handler
+from handler.play_session_handler import ingest_play_sessions
+from handler.redis_handler import streaming_queue
+from logger.logger import log
 from products.streaming import background, commands, memory_cards, saves, states
 from products.streaming.config import (
     ResolvedContainer,
@@ -38,12 +43,6 @@ from products.streaming.session_store import (
     session_disc_swaps,
     session_is_stale,
 )
-
-from handler.activity_handler import activity_handler
-from handler.database import db_user_handler
-from handler.play_session_handler import ingest_play_sessions
-from handler.redis_handler import streaming_queue
-from logger.logger import log
 
 
 async def abort_claim(

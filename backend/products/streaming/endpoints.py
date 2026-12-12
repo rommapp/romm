@@ -25,6 +25,26 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import BackgroundTasks, Body, HTTPException, Query, Request, status
+from pydantic import Field
+
+from decorators.auth import protected_route
+from endpoints.responses.base import BaseModel
+from handler.auth.constants import Scope
+from handler.auth.dependencies import (
+    get_rom_visibility_filter,
+    is_scoped_admin,
+    visible_rom_or_404,
+)
+from handler.database import (
+    db_container_adoption_handler,
+    db_rom_handler,
+    db_state_handler,
+    db_user_handler,
+)
+from handler.redis_handler import async_cache
+from logger.logger import log
+from models.assets import MemoryCard, MemoryCardVersion, Save, State
+from models.rom import Rom
 from products.streaming import (
     access,
     background,
@@ -112,26 +132,6 @@ from products.streaming.session_store import (
     set_session_disc,
     stamp_launched,
 )
-from pydantic import Field
-
-from decorators.auth import protected_route
-from endpoints.responses.base import BaseModel
-from handler.auth.constants import Scope
-from handler.auth.dependencies import (
-    get_rom_visibility_filter,
-    is_scoped_admin,
-    visible_rom_or_404,
-)
-from handler.database import (
-    db_container_adoption_handler,
-    db_rom_handler,
-    db_state_handler,
-    db_user_handler,
-)
-from handler.redis_handler import async_cache
-from logger.logger import log
-from models.assets import MemoryCard, MemoryCardVersion, Save, State
-from models.rom import Rom
 from utils.m3u import disc_files, playlist_files
 from utils.router import APIRouter, RomIdPath
 

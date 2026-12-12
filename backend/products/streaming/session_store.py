@@ -22,11 +22,11 @@ from datetime import datetime, timezone
 from enum import Enum, auto
 from typing import Any, NamedTuple, TypedDict, cast
 
-from products.streaming.config import HOLD_CEILING_SECONDS
 from redis.exceptions import WatchError
 
 from handler.redis_handler import as_text, async_cache
 from logger.logger import log
+from products.streaming.config import HOLD_CEILING_SECONDS
 
 # Sessions are stored in Redis so they are shared across uvicorn workers and
 # survive backend restarts (the emulator container keeps running either way).

@@ -2,7 +2,6 @@
 
 from typing import Any, Final, cast
 
-from products.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from rq import Callback
 from rq.job import Job
 from rq.queue import Queue
@@ -56,6 +55,7 @@ from handler.redis_handler import (
     scan_queue,
 )
 from handler.scan_jobs import REPORT_SCAN_FAILURE_FUNC
+from products.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 
 SCAN_LIBRARY_SPEC: Final = TaskSpec(

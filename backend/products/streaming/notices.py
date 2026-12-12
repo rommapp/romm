@@ -7,15 +7,14 @@ database, which the streaming worker's parent must not hold.
 from datetime import datetime, timezone
 from typing import Any
 
+from handler.notification_handler import notify
+from handler.socket_handler import socket_handler
+from models.notification import NotificationKind, NotificationLevel
 from products.streaming.session_store import (
     StreamingSession,
     save_termination,
     session_is_desktop,
 )
-
-from handler.notification_handler import notify
-from handler.socket_handler import socket_handler
-from models.notification import NotificationKind, NotificationLevel
 
 
 async def record_termination(

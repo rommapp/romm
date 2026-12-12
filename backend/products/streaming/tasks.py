@@ -1,5 +1,6 @@
 import asyncio
 
+from logger.logger import log
 from products.streaming.config import (
     ResolvedContainer,
     container_for_session,
@@ -10,8 +11,6 @@ from products.streaming.session_store import (
     get_abandoned_session,
     in_restart_grace,
 )
-
-from logger.logger import log
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC
 from tasks.tasks import PeriodicTask
 

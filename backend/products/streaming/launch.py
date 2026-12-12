@@ -9,6 +9,11 @@ import asyncio
 from typing import Any, Literal
 
 from fastapi import HTTPException
+
+from logger.logger import log
+from models.assets import State
+from models.rom import Rom
+from models.user import User
 from products.streaming import (
     background,
     broker,
@@ -31,11 +36,6 @@ from products.streaming.session_store import (
     set_session_disc,
     stamp_launched,
 )
-
-from logger.logger import log
-from models.assets import State
-from models.rom import Rom
-from models.user import User
 
 # Whether a resume state had to ride the import archive, and if it made it in.
 ResumeImport = Literal["none", "imported", "lost"]

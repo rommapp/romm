@@ -15,15 +15,15 @@ from pathlib import PurePosixPath
 from typing import TypedDict
 
 from fastapi import HTTPException
-from products.streaming import broker
-from products.streaming.config import ResolvedContainer
-from products.streaming.session_store import StreamingSession
 
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_memory_card_handler, db_user_handler
 from handler.filesystem import fs_asset_handler
 from logger.logger import log
 from models.assets import MemoryCard
+from products.streaming import broker
+from products.streaming.config import ResolvedContainer
+from products.streaming.session_store import StreamingSession
 from utils.memory_cards import MEMORY_CARD_MAX_BYTES, content_hash_of_bytes
 from utils.memory_cards import store_memory_card_version as store_memory_card_version
 

@@ -18,6 +18,12 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
+from redis.exceptions import RedisError
+
+from config import LIBRARY_BASE_PATH, STREAMING_BROKER_SECRET
+from config.config_manager import config_manager as cm
+from handler.redis_handler import sync_cache
+from logger.logger import log
 from products.streaming.capabilities import (
     PlatformCapabilities,
     StateTransferLimits,
@@ -32,12 +38,6 @@ from products.streaming.protocol import (
     WebstationProtocol,
     protocol_for,
 )
-from redis.exceptions import RedisError
-
-from config import LIBRARY_BASE_PATH, STREAMING_BROKER_SECRET
-from config.config_manager import config_manager as cm
-from handler.redis_handler import sync_cache
-from logger.logger import log
 
 # How long work may keep a marker or claim alive, so a wedged step cannot
 # reserve a container indefinitely.

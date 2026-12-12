@@ -1,6 +1,5 @@
 """Paths that delete save and state rows leave the ones snapshots hold intact."""
 
-from products.streaming import states as streaming_states
 from sqlalchemy import func, select
 from tests.handler.snapshots.pushes import first_push
 
@@ -9,6 +8,7 @@ from handler.database.base_handler import sync_session
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot
 from models.user import User
+from products.streaming import states as streaming_states
 
 
 async def test_deleting_a_user_takes_their_snapshots_and_content(

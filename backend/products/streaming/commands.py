@@ -7,12 +7,11 @@ for the effect and never for the route that produces it.
 import urllib.error
 from typing import Any, NamedTuple
 
+from config import STREAMING_SAVE_TIMEOUT
+from logger.logger import log
 from products.streaming import broker, webstation
 from products.streaming.config import ResolvedContainer
 from products.streaming.protocol import ACK_TIMEOUT
-
-from config import STREAMING_SAVE_TIMEOUT
-from logger.logger import log
 
 
 def launch(

@@ -9,7 +9,6 @@ from fastapi import Body, Form, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from products.streaming import ra_login
 from pydantic import Field
 
 from adapters.services.steam import SteamOpenIDService
@@ -64,6 +63,7 @@ from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
 from models.user import TEXT_FIELD_LENGTH, Role, User
+from products.streaming import ra_login
 from tasks.registry import (
     SYNC_STEAM_LIBRARIES_SPEC,
     SYNC_STEAM_LIBRARIES_TASK,
