@@ -7,7 +7,7 @@ from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
-from handler.database.rom_filters import FilterLogic, RomFilterParams
+from handler.database.roms.rom_filters import FilterLogic, RomFilterParams
 from models.platform import Platform
 from models.rom import RomUserStatus
 from models.user import User

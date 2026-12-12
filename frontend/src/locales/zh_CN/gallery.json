@@ -7,7 +7,9 @@
   "firmware-selected-count": "已选择 {count} 个",
   "jump-to": "跳转到 {letter}",
   "jump-to-letter": "跳转到字母",
+  "jump-to-section": "跳转到分区",
   "results-of-total": "{count} / {total}",
+  "section-unknown": "未知",
   "selection-clear": "清除选择",
   "selection-collections": "管理收藏",
   "selection-delete": "删除",
@@ -35,5 +37,6 @@
   "view-flat": "平铺视图",
   "view-grid": "网格",
   "view-grouped": "按字母分组",
-  "view-list": "列表"
+  "view-list": "列表",
+  "view-sections": "按分区分组"
 }

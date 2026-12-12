@@ -92,7 +92,7 @@ from handler.database import (
     db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
-from handler.database.rom_filters import RomFilterParams, RomFiltersDict
+from handler.database.roms.rom_filters import RomFilterParams, RomFiltersDict
 from handler.database.roms_handler import (
     sorts_by_rom_user_column,
     user_sibling_cache_version,
@@ -594,7 +594,7 @@ class CustomLimitOffsetPage[T: PydanticBaseModel](LimitOffsetPage[T]):
     total: int | None = Field(ge=0)  # type: ignore[assignment]
     """The number of roms across all pages. Null when `with_total` is false, unless `with_rom_id_index` is true."""
     char_index: dict[str, int]
-    """For each first letter, the position in the full result where roms starting with it begin. Empty when `with_char_index` is false, the sort is not alphabetical, or a search ranks by relevance."""
+    """For each group of the sort, in gallery order, the position in the full result where it begins. A text sort groups by first letter, other sorts by platform, year, value or range. Empty when `with_char_index` is false, the sort has no groups, or a search ranks by relevance."""
     rom_id_index: list[int]
     """The IDs of every matching rom, in order. Empty when `with_rom_id_index` is false."""
 
@@ -655,14 +655,34 @@ def get_roms(
         bool,
         Query(
             description=(
-                "Whether to return `char_index`: a map from each first letter to"
-                " the position in the full result where it starts, for an A to Z"
+                "Whether to return `char_index`: a map from each group of the"
+                " sort to the position in the full result where it starts, for a"
                 ' jump bar. `{"A": 0, "B": 38}` means the first rom starting with'
-                " B is at position 38. It is empty when the sort is not"
-                " alphabetical or a search is ranked by relevance."
+                " B is at position 38. Groups are listed in gallery order. Text"
+                " sorts group by first letter. `platform_id` groups by platform"
+                " name. `created_at`, `updated_at` and `last_played` group by year"
+                " in the zone `utc_offset` gives, and `first_release_date` by year"
+                " in UTC. `rating` and `difficulty` group by value."
+                " `average_rating`, `fs_size_bytes` and `hltb_main_story` group by"
+                ' range, such as `10–100 MB`. Roms without a value are under `"Unknown"`.'
+                " It is empty for other sorts and when a search is ranked by"
+                " relevance."
             )
         ),
     ] = True,
+    utc_offset: Annotated[
+        int,
+        Query(
+            ge=-14 * 60,
+            le=14 * 60,
+            description=(
+                "The caller's offset from UTC in minutes, positive east of"
+                " Greenwich, such as `60` for Paris in winter. It sets where a year"
+                " ends in the `char_index` groups of a `created_at`, `updated_at`"
+                " or `last_played` sort. Send the offset in effect on 1 January."
+            ),
+        ),
+    ] = 0,
     with_rom_id_index: Annotated[
         bool,
         Query(
@@ -929,20 +949,6 @@ def get_roms(
             request.user.id, order_by, order_dir, filters.platform_ids[0]
         )
 
-    # The full ordered id list backs virtual scroll, so it's computed over the
-    # whole result set. Callers that only need a page (such as the home rails)
-    # opt out with `with_rom_id_index=false` and skip the full scan.
-    rom_id_index, char_index = db_rom_handler.get_gallery_index(
-        query,
-        unfiltered_query,
-        filters,
-        with_ids=with_rom_id_index,
-        with_letters=with_char_index,
-        cache_key=sidecar_cache_key,
-        **filter_kwargs,
-    )
-    char_index_dict = dict(char_index)
-
     # A grouped page reads its window of the list the index request cached,
     # since the live page runs the grouping window over the whole set.
     cached_page: tuple[list[int], int] | None = None
@@ -955,22 +961,45 @@ def get_roms(
             sidecar_cache_key, params.offset, params.limit
         )
 
+    # Each grouped statement regroups the whole set, so one read of the ordered
+    # IDs answers the page, the total and the sort groups together.
+    read_ids = with_rom_id_index or (
+        filters.group_by_meta_id
+        and cached_page is None
+        and (with_char_index or with_total)
+    )
+
+    # The ID list spans the whole result set. Callers that only need a page, such
+    # as the home rails, turn off the groups, the ID list and the total.
+    ordered_ids, char_index = db_rom_handler.get_gallery_index(
+        query,
+        unfiltered_query,
+        filters,
+        with_ids=read_ids,
+        with_groups=with_char_index,
+        utc_offset_minutes=utc_offset,
+        # Only an index request builds the cached list.
+        cache_key=sidecar_cache_key if with_rom_id_index or not read_ids else None,
+        **filter_kwargs,
+    )
+    char_index_dict = dict(char_index)
+
     # Hydrate the requested page and its additional data
     with sync_session.begin() as session:
 
         def resolve_total() -> int | None:
-            if with_rom_id_index:
-                # The index already spans the result set, so the count is free.
-                return len(rom_id_index)
             # A caller scrolling a gallery it already sized opts out of the count.
-            if not with_total:
+            if not (with_total or with_rom_id_index):
                 return None
+            if read_ids:
+                # The IDs already span the result set, so the count is free.
+                return len(ordered_ids)
             if cached_page is not None:
                 return cached_page[1]
             return db_rom_handler.get_rom_count(query=query, session=session)
 
-        if with_rom_id_index:
-            page_ids = rom_id_index[params.offset : params.offset + params.limit]
+        if read_ids:
+            page_ids = ordered_ids[params.offset : params.offset + params.limit]
         elif cached_page is not None:
             page_ids = cached_page[0]
         else:
@@ -990,7 +1019,7 @@ def get_roms(
             limit=params.limit,
             offset=params.offset,
             char_index=char_index_dict,
-            rom_id_index=rom_id_index,
+            rom_id_index=ordered_ids if with_rom_id_index else [],
         )
 
 

@@ -20,7 +20,7 @@ from endpoints.responses.rom import PROVIDER_METADATA_FIELDS
 from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.rom_filters import RomFiltersDict
+from handler.database.roms.rom_filters import RomFiltersDict
 from handler.filesystem.resources_handler import FSResourcesHandler
 from handler.filesystem.roms_handler import FSRomsHandler
 from handler.metadata.csdb_handler import CsdbHandler
@@ -526,6 +526,34 @@ def test_get_roms_without_total(
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["total"] == 1
         get_rom_count.assert_called_once()
+
+
+@pytest.mark.parametrize("with_total", [True, False])
+def test_get_grouped_roms_without_the_index_regroups_once(
+    client: TestClient, access_token: str, rom: Rom, with_total: bool
+):
+    with patch.object(
+        db_rom_handler, "get_rom_count", wraps=db_rom_handler.get_rom_count
+    ) as get_rom_count:
+        response = client.get(
+            "/api/roms",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={
+                "group_by_meta_id": True,
+                "order_by": "created_at",
+                "with_rom_id_index": False,
+                "with_total": with_total,
+            },
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    get_rom_count.assert_not_called()
+
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [rom.id]
+    assert body["total"] == (1 if with_total else None)
+    assert body["rom_id_index"] == []
+    assert list(body["char_index"].values()) == [0]
 
 
 def test_get_roms_keeps_total_from_the_rom_id_index(

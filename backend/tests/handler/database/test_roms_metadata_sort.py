@@ -24,7 +24,7 @@ from tests.sql_dialects import (
 from config import ROMM_DB_DRIVER
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User

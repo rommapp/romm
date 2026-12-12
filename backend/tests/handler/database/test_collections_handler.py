@@ -6,7 +6,7 @@ from tests.factories import make_platform, make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.collection import MAX_COLLECTION_COVERS, Collection, SmartCollection
 from models.platform import Platform
 from models.rom import Rom

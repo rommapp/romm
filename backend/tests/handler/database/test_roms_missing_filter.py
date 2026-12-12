@@ -19,7 +19,7 @@ from tests.conftest import engine
 from tests.factories import make_rom
 
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
