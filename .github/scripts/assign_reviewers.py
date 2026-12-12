@@ -9,11 +9,11 @@ import os
 import subprocess
 import sys
 import urllib.error
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from vouch import GitHub
+from vouch import GitHub, verdict
 
 OWNERS_YAML = "owners-yaml==0.3.0"
 # An owner whose share of the diff clears neither bar is skipped, unless nobody clears one.
@@ -62,6 +62,8 @@ def changed_files(gh: GitHub, number: int) -> list[ChangedFile]:
 def resolve(paths: Iterable[str]) -> dict[str, Any]:
     """Resolve each path against the checked-out `owners.yaml` files."""
     # The workflow checks out the default branch, so a PR can't reroute its own review.
+    # The resolver and its unpinned dependencies run without the write token.
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
     # trunk-ignore(bandit/B603,bandit/B607)
     result = subprocess.run(
         ["uvx", "--from", OWNERS_YAML, "python", "-I", "-m", "owners_yaml"],
@@ -69,22 +71,29 @@ def resolve(paths: Iterable[str]) -> dict[str, Any]:
         capture_output=True,
         text=True,
         check=True,
+        env=env,
     )
     resolutions: dict[str, Any] = json.loads(result.stdout)
     return resolutions
 
 
-def reviewer_for(owners: list[str], author: str) -> str | None:
-    """Return the first person among `owners` who isn't the author."""
+def reviewer_for(
+    owners: list[str], author: str, refused: Collection[str] = ()
+) -> str | None:
+    """Return the first person among `owners` who is neither the author nor refused."""
+    excluded = {author.lower(), *(login.lower() for login in refused)}
     for owner in owners:
         # A bare name is a team slug; RomM routes reviews to people only.
-        if owner.startswith("@") and owner[1:].lower() != author.lower():
+        if owner.startswith("@") and owner[1:].lower() not in excluded:
             return owner[1:]
     return None
 
 
 def footprints(
-    files: list[ChangedFile], resolutions: dict[str, Any], author: str
+    files: list[ChangedFile],
+    resolutions: dict[str, Any],
+    author: str,
+    refused: Collection[str] = (),
 ) -> list[Footprint]:
     by_login: dict[str, Footprint] = {}
     for changed in files:
@@ -94,7 +103,7 @@ def footprints(
         is_ownership_file = changed.path.rsplit("/", 1)[-1] == "owners.yaml"
         if resolution["status"] in SKIPPED_STATUSES and not is_ownership_file:
             continue
-        login = reviewer_for(resolution["owners"], author)
+        login = reviewer_for(resolution["owners"], author, refused)
         if login is None:
             continue
         footprint = by_login.setdefault(login.lower(), Footprint(login))
@@ -127,7 +136,7 @@ def request_reviews(gh: GitHub, number: int, logins: list[str]) -> list[str]:
 
 
 def summary(
-    requested: list[Footprint], skipped: list[Footprint], refused: list[str]
+    requested: list[Footprint], skipped: list[Footprint], refused: list[Footprint]
 ) -> str:
     def row(f: Footprint, outcome: str) -> str:
         return f"| @{f.login} | {len(f.files)} | {f.lines} | {outcome} |"
@@ -138,28 +147,56 @@ def summary(
         "| Owner | Files | Lines | Outcome |",
         "| --- | --- | --- | --- |",
     ]
-    lines += [
-        row(f, "refused by GitHub" if f.login in refused else "requested")
-        for f in requested
-    ]
+    lines += [row(f, "requested") for f in requested]
+    lines += [row(f, "refused by GitHub") for f in refused]
     lines += [row(f, "skipped") for f in skipped]
     return "\n".join(lines) + "\n"
 
 
 def assign(gh: GitHub, pull: dict[str, Any]) -> None:
     number = pull["number"]
+    author = pull["user"]["login"]
     files = changed_files(gh, number)
-    found = footprints(files, resolve(f.path for f in files), pull["user"]["login"])
-    if not found:
+    resolutions = resolve(f.path for f in files)
+    granted: dict[str, Footprint] = {}
+    refused: dict[str, Footprint] = {}
+    skipped: list[Footprint] = []
+    # A refused owner's files fall to the next owner of each path, as an author's do.
+    while found := footprints(files, resolutions, author, refused.keys()):
+        chosen, skipped = choose(found)
+        fresh = [f.login for f in chosen if f.login.lower() not in granted]
+        denied = request_reviews(gh, number, fresh)
+        for f in chosen:
+            if f.login in denied:
+                refused[f.login.lower()] = f
+            else:
+                granted[f.login.lower()] = f
+        if not denied:
+            break
+    if not granted and not refused:
         print("No owner other than the author owns these changes")
         return
-    requested, skipped = choose(found)
-    refused = request_reviews(gh, number, [f.login for f in requested])
-    report = summary(requested, skipped, refused)
+    skipped = [f for f in skipped if f.login.lower() not in granted]
+    report = summary(list(granted.values()), skipped, list(refused.values()))
     print(report)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary_path, "a", encoding="utf-8") as handle:
             handle.write(report)
+
+
+def author_allowed(gh: GitHub, event: dict[str, Any]) -> bool:
+    """Tell whether vouch-check-pr keeps the PR open, so a closed one pings nobody."""
+    pull = event["pull_request"]
+    author = pull["user"]["login"]
+    vouch_list, _ = gh.load_list(event["repository"]["default_branch"])
+    result = verdict(
+        vouch_list,
+        author,
+        is_bot=pull["user"].get("type") == "Bot",
+        association=pull.get("author_association", "NONE"),
+        has_write=lambda: gh.has_write(author),
+    )
+    return result == "allow"
 
 
 def main(argv: list[str]) -> int:
@@ -173,6 +210,10 @@ def main(argv: list[str]) -> int:
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
         event = json.load(handle)
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
+    # A PR that got as far as ready_for_review already passed the vouch check.
+    if event["action"] == "opened" and not author_allowed(gh, event):
+        print("The author is not vouched, so the vouch check closes this PR")
+        return 0
     assign(gh, event["pull_request"])
     return 0
 

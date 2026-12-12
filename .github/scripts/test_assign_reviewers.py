@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import os
 import unittest
 import urllib.error
 from email.message import Message
 from typing import Any
+from unittest import mock
 
 import assign_reviewers
 from assign_reviewers import ChangedFile, Footprint, choose, footprints, reviewer_for
-from vouch import GitHub
+from vouch import GitHub, VouchList
 
 
 def resolution(owners: list[str], status: str = "active") -> dict[str, Any]:
@@ -44,6 +46,11 @@ class ReviewerForTest(unittest.TestCase):
 
     def test_none_when_the_author_is_the_only_owner(self) -> None:
         self.assertIsNone(reviewer_for(["@gantoine"], "gantoine"))
+
+    def test_skips_refused_owners(self) -> None:
+        self.assertEqual(
+            reviewer_for(["@Ghost", "@gantoine"], "alice", ["ghost"]), "gantoine"
+        )
 
 
 class FootprintsTest(unittest.TestCase):
@@ -111,6 +118,43 @@ class GitHubCallsTest(unittest.TestCase):
         refused = assign_reviewers.request_reviews(gh, 1, ["ghost", "sdornan"])
         self.assertEqual(refused, ["ghost"])
         self.assertEqual(gh.requested, ["sdornan"])
+
+    def test_refused_owner_hands_files_to_the_next_owner(self) -> None:
+        gh = FakeGitHub([{"filename": "a.py", "changes": 40}], {"ghost"})
+        resolutions = {"a.py": resolution(["@ghost", "@gantoine"])}
+        with (
+            mock.patch.object(assign_reviewers, "resolve", return_value=resolutions),
+            mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+        ):
+            assign_reviewers.assign(gh, {"number": 1, "user": {"login": "alice"}})
+        self.assertEqual(gh.requested, ["gantoine"])
+
+
+class AuthorAllowedTest(unittest.TestCase):
+    def event(self, login: str) -> dict[str, Any]:
+        return {
+            "repository": {"default_branch": "master"},
+            "pull_request": {
+                "user": {"login": login, "type": "User"},
+                "author_association": "CONTRIBUTOR",
+            },
+        }
+
+    def check(self, login: str) -> bool:
+        gh = GitHub("token", "rommapp/romm")
+        vouch_list = VouchList.parse("vouched\n-denounced\n")
+        with (
+            mock.patch.object(gh, "load_list", return_value=(vouch_list, "sha")),
+            mock.patch.object(gh, "has_write", return_value=False),
+        ):
+            return assign_reviewers.author_allowed(gh, self.event(login))
+
+    def test_allows_vouched_authors(self) -> None:
+        self.assertTrue(self.check("vouched"))
+
+    def test_rejects_unvouched_and_denounced_authors(self) -> None:
+        self.assertFalse(self.check("stranger"))
+        self.assertFalse(self.check("denounced"))
 
 
 class RepositoryOwnersTest(unittest.TestCase):
