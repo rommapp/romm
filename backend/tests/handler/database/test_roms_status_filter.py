@@ -1,4 +1,4 @@
-"""The play status filter treats a rom without a status as not matching."""
+"""The play status filter: a rom without a status matches only the no-status value."""
 
 from typing import Any
 
@@ -64,6 +64,16 @@ def _names(user: User, filters: RomFilterParams) -> set[str]:
         (["finished", "unknown"], "any", {"finished"}),
         (["unknown"], "none", {"untouched", "rated", "finished", "retired", "playing"}),
         (["FINISHED"], "any", {"finished"}),
+        # No status matches both a missing rom_user row and a row with a NULL status.
+        (["no_status"], "any", {"untouched", "rated", "playing"}),
+        (["no_status"], "none", {"finished", "retired"}),
+        (
+            ["no_status", "finished"],
+            "any",
+            {"untouched", "rated", "finished", "playing"},
+        ),
+        (["no_status", "now_playing"], "all", {"playing"}),
+        (["no_status", "hidden"], "any", {"untouched", "rated", "playing", "hidden"}),
     ],
 )
 def test_each_logic_counts_a_missing_status_as_no_match(
