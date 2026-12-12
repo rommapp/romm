@@ -1521,17 +1521,14 @@ def test_the_sort_key_backfill_keeps_its_original_rule(mocker):
     )
 
 
-def test_the_merge_platform_slugs_revision_keeps_pico_8_folders_and_reverses(
+def test_the_pico_8_slug_revision_keeps_pico_8_folders_and_reverses(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    migration = _load_migration("0162_merge_platform_slugs.py")
+    migration = _load_migration("0162_pico_8_slug.py")
     for slug, fs_slug in (
         ("pico", "pico"),
         ("pico", "pico8"),
         ("pico", "pico-8"),
-        ("atari800", "atari800"),
-        ("pc-6001", "pc-6001"),
-        ("vmu", "vmu"),
         ("snes", "snes"),
     ):
         make_platform(slug, fs_slug=fs_slug)
@@ -1558,9 +1555,6 @@ def test_the_merge_platform_slugs_revision_keeps_pico_8_folders_and_reverses(
         ("pico", "pico-8"),
         ("pico8", "pico-8"),
         ("pico-8", "pico-8"),
-        ("atari800", "atari8bit"),
-        ("pc-6001", "nec-pc-6000-series"),
-        ("vmu", "visual-memory-unit-slash-visual-memory-system"),
         ("snes", "snes"),
     }
     assert upgraded_bindings == {"pico": "pico-8", "pico8": "pico-8"}
@@ -1568,9 +1562,6 @@ def test_the_merge_platform_slugs_revision_keeps_pico_8_folders_and_reverses(
         ("pico", "pico"),
         ("pico8", "pico"),
         ("pico-8", "pico"),
-        ("atari800", "atari800"),
-        ("pc-6001", "pc-6001"),
-        ("vmu", "vmu"),
         ("snes", "snes"),
     }
     assert bindings == {"pico8": "pico"}

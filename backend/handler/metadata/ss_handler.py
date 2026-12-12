@@ -1369,6 +1369,7 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
         "name": "Atari 7800",
         "alternative_names": ["A7800", "7800"],
     },
+    UPS.ATARI800: {"id": 43, "name": "Atari 800"},
     UPS.ATARI_XEGS: {"id": 43, "name": "Atari XEGS"},
     UPS.ATARI8BIT: {"id": 43, "name": "Atari 8bit"},
     UPS.ATARI_JAGUAR_CD: {

@@ -38,7 +38,6 @@ from handler.streaming.protocol import (
     protocol_for,
 )
 from logger.logger import log
-from utils.platform_slugs import RETIRED_PLATFORM_SLUGS
 
 # How long work may keep a marker or claim alive, so a wedged step cannot
 # reserve a container indefinitely.
@@ -471,7 +470,7 @@ def _platform_entries(entry: dict[str, Any]) -> list[tuple[dict[str, Any], str]]
                 log.warning("container platform '%s' %s, skipping", platform, problem)
                 return []
             entry = {**entry, "core": entry["core"].strip()}
-        return [(entry, _current_slug(platform))]
+        return [(entry, platform)]
 
     if not isinstance(platforms, dict):
         log.warning(
@@ -503,13 +502,8 @@ def _platform_entries(entry: dict[str, Any]) -> list[tuple[dict[str, Any], str]]
             continue
         row = _platform_overrides(base, platform.strip(), options)
         if row is not None:
-            rows.append((row, _current_slug(platform.strip())))
+            rows.append((row, platform.strip()))
     return rows
-
-
-def _current_slug(platform: str) -> str:
-    retired = RETIRED_PLATFORM_SLUGS.get(platform.lower())
-    return retired.value if retired else platform
 
 
 def _platform_overrides(

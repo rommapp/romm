@@ -54,6 +54,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     ATARI2600 = "atari2600"
     ATARI5200 = "atari5200"
     ATARI7800 = "atari7800"
+    ATARI800 = "atari800"
     ATARI8BIT = "atari8bit"
     ATMOS = "atmos"
     ATOM = "atom"
@@ -343,6 +344,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     PANASONIC_M2 = "panasonic-m2"
     PANDORA = "pandora"
     PC_50X_FAMILY = "pc-50x-family"
+    PC_6001 = "pc-6001"
     PC_8000 = "pc-8000"
     PC_8800_SERIES = "pc-8800-series"
     PC_9800_SERIES = "pc-9800-series"
@@ -523,6 +525,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM = (
         "visual-memory-unit-slash-visual-memory-system"
     )
+    VMU = "vmu"
     VSMILE = "vsmile"
     WANG2200 = "wang2200"
     WASM_4 = "wasm-4"
@@ -573,14 +576,6 @@ DUPLICATE_PLATFORM_SLUGS: Final[
     (UniversalPlatformSlug.APPLE_PIPPIN, UniversalPlatformSlug.PIPPIN),
     (UniversalPlatformSlug.TANDY_VIS, UniversalPlatformSlug.VIS),
 )
-
-
-# Slugs merged into another platform, which config written for them still names.
-RETIRED_PLATFORM_SLUGS: Final[dict[str, UniversalPlatformSlug]] = {
-    "atari800": UniversalPlatformSlug.ATARI8BIT,
-    "pc-6001": UniversalPlatformSlug.NEC_PC_6000_SERIES,
-    "vmu": UniversalPlatformSlug.VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM,
-}
 
 
 def fill_duplicate_slugs[T](platforms: dict[UniversalPlatformSlug, T]) -> None:

@@ -24,7 +24,7 @@ SLUG_TO_PEGASUS: dict[UPS, tuple[str, str]] = {
     UPS.ATARI2600: ("Atari 2600", "atari2600"),
     UPS.ATARI5200: ("Atari 5200", "atari5200"),
     UPS.ATARI7800: ("Atari 7800", "atari7800"),
-    UPS.ATARI8BIT: ("Atari 800", "atari800"),
+    UPS.ATARI800: ("Atari 800", "atari800"),
     UPS.ATARI_JAGUAR_CD: ("Atari Jaguar CD", "atarijaguarcd"),
     UPS.JAGUAR: ("Atari Jaguar", "atarijaguar"),
     UPS.LYNX: ("Atari Lynx", "atarilynx"),

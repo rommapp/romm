@@ -929,7 +929,7 @@ MOBYGAMES_PLATFORM_LIST: dict[UPS, SlugToMobyId] = {
     UPS.OUYA: {"id": 144, "name": "Ouya", "slug": "ouya"},
     UPS.PALM_OS: {"id": 65, "name": "Palm OS", "slug": "palmos"},
     UPS.PANDORA: {"id": 308, "name": "Pandora", "slug": "pandora"},
-    UPS.NEC_PC_6000_SERIES: {"id": 149, "name": "PC-6001", "slug": "pc-6001"},
+    UPS.PC_6001: {"id": 149, "name": "PC-6001", "slug": "pc-6001"},
     UPS.PC_8000: {"id": 201, "name": "PC-8000", "slug": "pc-8000"},
     UPS.PC_8800_SERIES: {
         "id": 94,

@@ -15,7 +15,6 @@ from utils.platform_aliases import (
     unknown_binding_warning,
     unknown_binding_warnings,
 )
-from utils.platform_slugs import RETIRED_PLATFORM_SLUGS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 EXAMPLE_CONFIGS = sorted((Path(__file__).parents[3] / "examples").glob("config.*.yml"))
@@ -50,6 +49,9 @@ def test_resolves_frontend_folder_names():
 
 def test_folder_without_alias_passes_through():
     config = _config()
+    # atari800 is a Batocera folder name that is also a RomM slug, so it can
+    # only be remapped through a config binding.
+    assert resolve_platform_slug("atari800", config) == "atari800"
     assert resolve_platform_slug("my-custom-folder", config) == "my-custom-folder"
 
 
@@ -75,9 +77,8 @@ def test_resolves_easyrpg_to_rpg_maker():
         ("pico", UPS.SEGA_PICO),
         ("pico8", UPS.PICO_8),
         ("sfc", UPS.SFAM),
-        ("atari800", UPS.ATARI8BIT),
-        ("pc60", UPS.NEC_PC_6000_SERIES),
-        ("vemulator", UPS.VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM),
+        ("pc60", UPS.PC_6001),
+        ("vemulator", UPS.VMU),
         ("mz2000", UPS.SHARP_MZ_80B20002500),
         ("cave3rd", UPS.ARCADE),
         ("exowin9x", UPS.WIN9X),
@@ -234,10 +235,8 @@ def test_a_sibling_folder_never_stands_in_for_its_platform(slug: UPS):
     assert slug.value not in PLATFORM_SLUG_FOLDERS
 
 
-def test_sibling_folders_and_retired_slugs_are_aliases():
+def test_sibling_folders_are_aliases():
     assert SIBLING_FOLDERS <= PLATFORM_FS_ALIASES.keys()
-    for old_slug, slug in RETIRED_PLATFORM_SLUGS.items():
-        assert PLATFORM_FS_ALIASES[old_slug] == slug
 
 
 @pytest.mark.parametrize("config_file", EXAMPLE_CONFIGS, ids=lambda p: p.name)

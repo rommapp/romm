@@ -16,8 +16,10 @@ exclude:
       names: []
 filesystem: {}
 system:
-  # Batocera and RetroBat folder names are recognised automatically.
-  platforms: {}
+  # Batocera and RetroBat folder names are recognised automatically. The entry
+  # below overrides a folder RomM would otherwise match to its own platform.
+  platforms:
+    atari800: atari8bit
   versions: {}
 scan:
   gamelist:
