@@ -201,8 +201,8 @@ class GogMetadata(TypedDict):
     total_rating: NotRequired[float]
     dlcs: NotRequired[list[RelatedGame]]
     logo_url: NotRequired[str]
-    # Set only when logos are among the media to download.
-    logo_path: NotRequired[str]
+    # Set only when logos are among the media to download; None when it failed.
+    logo_path: NotRequired[str | None]
     # GOG-specific extras.
     features: NotRequired[list[str]]
     store_url: NotRequired[str]

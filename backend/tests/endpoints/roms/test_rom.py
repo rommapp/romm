@@ -614,6 +614,21 @@ def test_get_rom_serves_the_ra_player_count(
     assert response.json()["merged_ra_metadata"]["num_distinct_players"] == 1234
 
 
+def test_get_rom_serves_a_gog_logo_that_failed_to_download(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
+    # A failed download leaves the logo path None.
+    rom = make_rom(
+        platform, "gog_rom", gog_id=1207658934, gog_metadata={"logo_path": None}
+    )
+
+    response = client.get(
+        f"/api/roms/{rom.id}", headers={"Authorization": f"Bearer {access_token}"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["gog_metadata"]["logo_path"] is None
+
+
 def test_get_roms_sorted_by_user_field_keeps_all_roms(
     client: TestClient,
     access_token: str,

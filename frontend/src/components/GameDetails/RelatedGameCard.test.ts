@@ -1,7 +1,10 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { AxiosHeaders, type AxiosResponse } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RelatedGame } from "@/__generated__";
 import romApi from "@/services/api/rom";
+import type { DetailedRom } from "@/stores/roms";
+import { detailedRomFixture } from "@/utils/rom.fixtures";
 import RelatedGameCard, { type RelatedGameSource } from "./RelatedGameCard.vue";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
@@ -20,6 +23,16 @@ vi.mock("@/components/GameCard/GameCard.vue", () => ({
 }));
 
 const lookup = vi.mocked(romApi.getRomByMetadataProvider);
+
+function romResponse(rom: DetailedRom): AxiosResponse<DetailedRom> {
+  return {
+    data: rom,
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  };
+}
 
 const DLC: RelatedGame = {
   id: 1207664643,
@@ -72,9 +85,7 @@ describe("RelatedGameCard with GOG games", () => {
   });
 
   it("opens the local ROM when the library has the game", async () => {
-    lookup.mockResolvedValue({ data: { id: 42 } } as Awaited<
-      ReturnType<typeof romApi.getRomByMetadataProvider>
-    >);
+    lookup.mockResolvedValue(romResponse(detailedRomFixture({ id: 42 })));
     const wrapper = await mountCard(DLC, "gog");
 
     await wrapper.get('[data-test="card"]').trigger("click");

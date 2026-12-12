@@ -17,7 +17,7 @@ export type RomGogMetadata = {
     total_rating?: number;
     dlcs?: Array<RelatedGame>;
     logo_url?: string;
-    logo_path?: string;
+    logo_path?: (string | null);
     features?: Array<string>;
     store_url?: string;
 };
