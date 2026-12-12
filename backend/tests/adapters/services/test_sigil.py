@@ -593,6 +593,19 @@ class TestStoredGame:
         )
         assert game.game_ids == ("4D530AA4",)
 
+    @pytest.mark.parametrize(
+        ("slug", "save_id"), [(UPS.XBOX360, "4D530AA4"), (UPS.PS3, "")]
+    )
+    def test_only_xbox_360_names_its_save_folder_by_a_converto_title_id(
+        self, fake_sigil, slug: str, save_id: str
+    ):
+        files = [make_disc("Forza Horizon 2.zar", "4D530AA4")]
+
+        game = SigilService.stored_game(make_rom(slug, "4D530AA4", None), files)
+
+        assert game is not None
+        assert game.result["save_id"] == save_id
+
     def test_none_when_binding_absent(self, monkeypatch):
         monkeypatch.setattr(sigil_adapter, "sigil", None)
 
