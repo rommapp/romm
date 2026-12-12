@@ -114,8 +114,13 @@ def rom_desc_index_name(column: str) -> str:
     return f"idx_roms_{column}_desc"
 
 
-# The gallery search's FULLTEXT index on MySQL/MariaDB, whose columns a MATCH
-# must list exactly, and PostgreSQL's pg_trgm index over the titles.
+# The gallery search's indexes on `roms_search.titles`: FULLTEXT on MySQL and
+# MariaDB, where a MATCH must list the index's columns exactly, and pg_trgm GIN
+# on PostgreSQL.
+ROMS_SEARCH_TITLES_FULLTEXT_INDEX = "idx_roms_search_titles_fulltext"
+ROMS_SEARCH_TRGM_INDEX = "idx_roms_search_trgm"
+
+# The search indexes on `roms` itself that 0146 built and 0169 moved to `roms_search`.
 ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
 ROMS_SEARCH_FULLTEXT_COLUMNS = ("name", "fs_name", SEARCH_TITLES_COLUMN)
 ROMS_SEARCH_TITLES_TRGM_INDEX = "idx_roms_search_titles_trgm"
@@ -129,8 +134,8 @@ AUTOGENERATE_EXEMPT_INDEX_NAMES = (
         # Search indexes built per dialect: FULLTEXT on MySQL/MariaDB, pg_trgm
         # GIN on PostgreSQL. No portable model declaration exists.
         {
-            ROMS_SEARCH_FULLTEXT_INDEX,
-            ROMS_SEARCH_TITLES_TRGM_INDEX,
+            ROMS_SEARCH_TITLES_FULLTEXT_INDEX,
+            ROMS_SEARCH_TRGM_INDEX,
             "idx_roms_name_trgm",
             "idx_roms_fs_name_trgm",
         }

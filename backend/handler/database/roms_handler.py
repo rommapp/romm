@@ -91,6 +91,7 @@ from models.rom import (
     RomInstallTarget,
     RomMetadata,
     RomNote,
+    RomSearch,
     RomSiblingGroup,
     RomUser,
     RomUserStatus,
@@ -109,8 +110,6 @@ from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
     exact_collation,
@@ -267,29 +266,42 @@ def _nulls_last_ordering(
     return None, nulls_last(sort_key, descending)
 
 
-# What a gallery search term is matched against, on every engine.
-ROM_SEARCH_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
-    getattr(Rom, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
-)
+# What a gallery search matches: each ROM's folded name, aliases and filename.
+SEARCH_TITLES = RomSearch.titles
+
+# A shorter word matches most of a library anywhere in a title, so it matches
+# the start of a word instead, and a one-word search that short isn't ranked,
+# which would sort every match instead of walking the name index.
+SEARCH_RANK_MIN_LENGTH = 3
+
+# What can come right before a word in the titles: the start of a title, a
+# space, or the punctuation that opens a tag or joins a filename's words.
+SEARCH_WORD_BOUNDARIES = (SEARCH_TITLE_SEPARATOR, " ", "(", "[", "-", "_", ".")
 
 
-def _name_like(word: str) -> ColumnElement[bool]:
+def _word_like(word: str) -> ColumnElement[bool]:
+    """Whether the titles hold `word`, at the start of a word when it is short."""
+    folded = fold_search_title(word)
+    if len(folded) >= SEARCH_RANK_MIN_LENGTH:
+        return SEARCH_TITLES.contains(folded, autoescape=True)
     return or_(
-        *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
+        *(
+            SEARCH_TITLES.contains(f"{boundary}{folded}", autoescape=True)
+            for boundary in SEARCH_WORD_BOUNDARIES
+        )
     )
 
 
 def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
-    """A MariaDB/MySQL FULLTEXT match of the ROM's name, filename and aliases."""
-    return fulltext_match(
-        *(column.expression for column in ROM_SEARCH_COLUMNS),
-        boolean_query=boolean_query,
-    )
+    """A MariaDB/MySQL FULLTEXT match of the titles."""
+    return fulltext_match(SEARCH_TITLES.expression, boolean_query=boolean_query)
 
 
-# A shorter one-word search matches most of a library, and ranking it would
-# sort every match instead of walking the name index.
-SEARCH_RANK_MIN_LENGTH = 3
+def _of_this_rom(value: ColumnElement[int]) -> ColumnElement[int]:
+    """`value`, computed from the outer query's ROM's titles; 0 if it has none."""
+    # A lookup by primary key in the narrow table, so a sort never reads `roms`.
+    looked_up = select(value).where(RomSearch.rom_id == Rom.id).scalar_subquery()
+    return func.coalesce(looked_up, 0)
 
 
 def _search_terms(search_term: str) -> list[str]:
@@ -297,40 +309,50 @@ def _search_terms(search_term: str) -> list[str]:
     return [term for term in (part.strip() for part in search_term.split("|")) if term]
 
 
+def _regex_literal(text: str) -> str:
+    """`text` as a regex that matches it literally, on both engines."""
+    # Both engines' dialects read a backslash before a non-alphanumeric
+    # character as that character.
+    return "".join(char if char.isalnum() else f"\\{char}" for char in text)
+
+
 def _name_starts_with(title: str) -> ColumnElement[bool]:
-    """Whether the ROM's folded name starts with `title`, ending a word there."""
+    """Whether the folded name in the titles starts with `title`, ending a word there."""
     sep = SEARCH_TITLE_SEPARATOR
     # The name comes first, so it is the title the column starts with.
-    starts = Rom.search_titles.startswith(f"{sep}{title}", autoescape=True)
+    starts = SEARCH_TITLES.startswith(f"{sep}{title}", autoescape=True)
     # A title ending in punctuation has already ended its word.
     if not title[-1].isalnum():
         return starts
-    # Both engines' regex dialects read a backslash before a non-alphanumeric
-    # character as that character. The LIKE narrows the rows the regex reads.
-    escaped = "".join(char if char.isalnum() else f"\\{char}" for char in title)
-    return and_(starts, Rom.search_titles.regexp_match(f"^{sep}{escaped}[^[:alnum:]]"))
+    # The LIKE narrows the rows the regex reads.
+    return and_(
+        starts,
+        SEARCH_TITLES.regexp_match(f"^{sep}{_regex_literal(title)}[^[:alnum:]]"),
+    )
 
 
 def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
-    """2 when the name or an alias equals a term, 1 when the name starts with one, else 0."""
+    """2 when the name, an alias or the filename equals a term, 1 when the name starts with one, else 0."""
     sep = SEARCH_TITLE_SEPARATOR
     folded = [title for term in terms if (title := fold_search_title(term))]
     exact = or_(
         *(
-            Rom.search_titles.contains(f"{sep}{title}{sep}", autoescape=True)
+            SEARCH_TITLES.contains(f"{sep}{title}{sep}", autoescape=True)
             for title in folded
         )
     )
     prefix = or_(*(_name_starts_with(title) for title in folded))
-    return case((exact, 2), (prefix, 1), else_=0)
+    return _of_this_rom(case((exact, 2), (prefix, 1), else_=0))
 
 
 def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
-    """1 when the ROM's name, filename or an alias holds a phrase, words in order, else 0."""
+    """1 when the name, an alias or the filename holds a phrase, words in order, else 0."""
     # A FULLTEXT phrase MATCH would cost an index lookup per matched row, phrase
-    # or not; LIKE only reads the row the filter already fetched.
-    holds_a_phrase = or_(*(_name_like(phrase) for phrase in phrases))
-    return case((holds_a_phrase, 1), else_=0)
+    # or not; LIKE only reads the row the filter already found.
+    holds_a_phrase = or_(
+        *(SEARCH_TITLES.contains(phrase, autoescape=True) for phrase in phrases)
+    )
+    return _of_this_rom(case((holds_a_phrase, 1), else_=0))
 
 
 # (column, the columns it is computed from, how) for the `roms` columns a
@@ -1465,13 +1487,12 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     def _build_search_phrases(self, search_term: str) -> list[str]:
-        """The multi-word terms of a search, which relevance ranks by."""
-        phrases: list[str] = []
-        for term in _search_terms(search_term):
-            words = FULLTEXT_TOKEN_REGEX.findall(term)
-            if len(words) > 1:
-                phrases.append(" ".join(words))
-        return phrases
+        """The multi-word terms of a search, folded, which relevance ranks by."""
+        return [
+            fold_search_title(term)
+            for term in _search_terms(search_term)
+            if len(FULLTEXT_TOKEN_REGEX.findall(term)) > 1
+        ]
 
     def _build_name_conditions(self, terms: Sequence[str]) -> list[Any]:
         """One condition per term, matching it against the ROM's name, filename and aliases."""
@@ -1479,7 +1500,7 @@ class DBRomsHandler(DBBaseHandler):
         conditions: list[Any] = []
         for term in terms:
             words = term.split()
-            likes = {word: _name_like(word) for word in words}
+            likes = {word: _word_like(word) for word in words}
             like = and_(*likes.values())
             # Unreadable settings leave LIKE alone to decide.
             indexed, unindexed = (
@@ -1535,19 +1556,19 @@ class DBRomsHandler(DBBaseHandler):
         if not terms:
             return query
 
-        name_conditions = self._build_name_conditions(terms)
+        # Matched off the narrow `roms_search`, so `roms` is read only through
+        # the gallery's own narrow indexes, or for the ROMs that match.
+        titled = select(RomSearch.rom_id.label("id")).where(
+            or_(*self._build_name_conditions(terms))
+        )
+        # Each side resolves through its own index, and the ids are unioned.
         hash_selects = self._build_hash_selects(terms)
-        if not hash_selects:
-            return query.filter(or_(*name_conditions))
-
-        # OR-ing the hash columns onto the name conditions would cost the
-        # full-text index its only chance to drive the query, scanning `roms`
-        # end to end. Resolving each side through its own index and unioning
-        # the ids searches both without giving up either index.
-        matches = union(
-            select(Rom.id).where(or_(*name_conditions)), *hash_selects
+        # Joined, and DISTINCT so MariaDB can't merge it into the query: either
+        # way, it would run the FULLTEXT search again for every row of `roms`.
+        matches = (
+            union(titled, *hash_selects) if hash_selects else titled.distinct()
         ).subquery()
-        return query.filter(Rom.id.in_(select(matches.c.id)))
+        return query.join(matches, matches.c.id == Rom.id)
 
     def _filter_by_matched[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool
@@ -2098,10 +2119,7 @@ class DBRomsHandler(DBBaseHandler):
         if grouped_only:
             # Read roms off the narrow index, or MariaDB drives from
             # rom_sibling_groups and fetches each grouped ROM's wide row.
-            # A search's MATCH needs its FULLTEXT index in the list too.
-            base = force_index_on_mysql(
-                base, Rom, "idx_roms_sibling_cover", ROMS_SEARCH_FULLTEXT_INDEX
-            )
+            base = force_index_on_mysql(base, Rom, "idx_roms_sibling_cover")
         base_subquery = base.subquery()
         partition_key = base_subquery.c.group_key
 

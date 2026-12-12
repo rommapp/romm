@@ -784,6 +784,29 @@ class RomFacets(BaseModel):
     )
 
 
+class RomSearch(BaseModel):
+    """Narrow mirror of what the gallery search matches each ROM against.
+
+    `titles` is `Rom.search_titles` with the lowercased filename appended. A
+    search scans it instead of `roms`, whose rows carry the provider metadata
+    blobs. Triggers on `roms` keep it in sync; deletes ride the foreign key.
+    """
+
+    __tablename__ = "roms_search"
+
+    rom_id: Mapped[int] = mapped_column(
+        ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
+    )
+    titles: Mapped[str] = mapped_column(Text(), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+
+
 class RomVisibility(NamedTuple):
     """The columns a ROM's visibility check reads, without a full `Rom`."""
 

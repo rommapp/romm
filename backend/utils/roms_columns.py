@@ -24,9 +24,6 @@ from models.rom import FULL_PATH_HASH_LENGTH, RomFacets
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
-    ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     CustomJSON,
@@ -707,24 +704,6 @@ def _generated_column_indexes(
                     f"{column} DESC NULLS LAST, id DESC",
                 )
             )
-    if pg:
-        indexes.append(
-            (
-                ROMS_SEARCH_TITLES_TRGM_INDEX,
-                [SEARCH_TITLES_COLUMN],
-                f"CREATE INDEX {ROMS_SEARCH_TITLES_TRGM_INDEX} ON {TABLE} "
-                f"USING gin ({SEARCH_TITLES_COLUMN} gin_trgm_ops)",
-            )
-        )
-    else:
-        indexes.append(
-            (
-                ROMS_SEARCH_FULLTEXT_INDEX,
-                list(ROMS_SEARCH_FULLTEXT_COLUMNS),
-                f"CREATE FULLTEXT INDEX {ROMS_SEARCH_FULLTEXT_INDEX} ON {TABLE} "
-                f"({', '.join(ROMS_SEARCH_FULLTEXT_COLUMNS)})",
-            )
-        )
     return indexes
 
 

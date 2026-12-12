@@ -428,7 +428,7 @@ class TestGroupedRomUserSortQueryShape:
         # roms leads the window's FROM, so it is read first, off the index.
         assert "SELECT STRAIGHT_JOIN" in sql
         assert (
-            "FROM roms FORCE INDEX (idx_roms_sibling_cover, idx_roms_search_fulltext)"
+            "FROM roms FORCE INDEX (idx_roms_sibling_cover)"
             " LEFT OUTER JOIN rom_user" in " ".join(sql.split())
         )
 

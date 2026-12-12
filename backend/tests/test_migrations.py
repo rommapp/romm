@@ -598,6 +598,43 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
     assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
 
 
+def test_the_search_table_revision_reverses_replays_and_backfills(platform: Platform):
+    """0169 moves the search index to `roms_search` and back, resuming a partial fill."""
+    migration = _load_migration("0169_roms_search_table.py")
+    first = make_rom(platform, "Final Fantasy VII", fs_stem="ff7")
+    second = make_rom(platform, "Chrono Trigger", fs_stem="ct")
+
+    def titles(connection: sa.Connection) -> dict[int, str]:
+        rows = connection.execute(sa.text("SELECT rom_id, titles FROM roms_search"))
+        return {
+            rom_id: value
+            for rom_id, value in rows.all()
+            if rom_id in (first.id, second.id)
+        }
+
+    with sync_engine.begin() as connection:
+        before = {t: _schema_of(connection, t) for t in ("roms", "roms_search")}
+        expected = titles(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("roms_search")
+            if not is_postgresql(connection):
+                assert ROMS_SEARCH_FULLTEXT_INDEX in _schema_of(connection, "roms")[1]
+            migration.downgrade()
+
+            migration.upgrade()
+            assert titles(connection) == expected
+
+            connection.execute(
+                sa.text("DELETE FROM roms_search WHERE rom_id = :id"), {"id": second.id}
+            )
+            migration.upgrade()
+            assert titles(connection) == expected
+
+        assert {t: _schema_of(connection, t) for t in before} == before
+    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7.zip\x1f"
+
+
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(
     platform: Platform,
 ):
@@ -1175,8 +1212,8 @@ def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
         )
 
 
-def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_column():
-    """A rebuild of the titles column must not leave the gallery search unindexed."""
+def test_the_roms_columns_helper_restores_the_titles_column():
+    """The titles column, which `roms_search` copies, comes back with the others."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
         connection.execute(

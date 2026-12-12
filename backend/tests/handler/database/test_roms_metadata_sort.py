@@ -154,24 +154,24 @@ class TestMetadataSortQueryShape:
                 MARIADB_DIALECT,
                 "asc",
                 "roms.generated_player_count IS NULL, "
-                "roms.generated_player_count ASC, CASE WHEN ((lower(roms.name) LIKE",
+                "roms.generated_player_count ASC, coalesce((SELECT CASE WHEN",
             ),
             (
                 MARIADB_DIALECT,
                 "desc",
-                "roms.generated_player_count DESC, CASE WHEN ((lower(roms.name) LIKE",
+                "roms.generated_player_count DESC, coalesce((SELECT CASE WHEN",
             ),
             (
                 POSTGRESQL_DIALECT,
                 "asc",
                 "roms.generated_player_count ASC NULLS LAST, "
-                "CASE WHEN ((roms.name ILIKE",
+                "coalesce((SELECT CASE WHEN",
             ),
             (
                 POSTGRESQL_DIALECT,
                 "desc",
                 "roms.generated_player_count DESC NULLS LAST, "
-                "CASE WHEN ((roms.name ILIKE",
+                "coalesce((SELECT CASE WHEN",
             ),
         ],
     )
