@@ -26,7 +26,8 @@ class FakeGitHub(GitHub):
     def request(self, method: str, path: str, body: Any = None) -> Any:
         if method == "GET":
             page = int(path.rsplit("page=", 1)[1])
-            return self.files[(page - 1) * 100 : page * 100]
+            size = assign_reviewers.PER_PAGE
+            return self.files[(page - 1) * size : page * size]
         login = body["reviewers"][0]
         if login in self.refuse:
             raise urllib.error.HTTPError(path, 422, "error", Message(), None)
