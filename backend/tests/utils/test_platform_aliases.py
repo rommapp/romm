@@ -74,9 +74,7 @@ def test_resolves_easyrpg_to_rpg_maker():
         ("sgb-msu1", UPS.GB),
         ("pico", UPS.SEGA_PICO),
         ("pico8", UPS.PICO_8),
-        ("famicom", UPS.NES),
-        ("sfc", UPS.SNES),
-        ("sfam", UPS.SNES),
+        ("sfc", UPS.SFAM),
         ("atari800", UPS.ATARI8BIT),
         ("pc60", UPS.NEC_PC_6000_SERIES),
         ("vemulator", UPS.VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM),
@@ -231,7 +229,7 @@ def test_reverse_map_agrees_with_alias_table():
         assert PLATFORM_FS_ALIASES[fs_slug].value == slug
 
 
-@pytest.mark.parametrize("slug", [UPS.NES, UPS.NDS, UPS.MAME, UPS.DOS, UPS.GBA])
+@pytest.mark.parametrize("slug", [UPS.NDS, UPS.MAME, UPS.DOS, UPS.GBA])
 def test_a_sibling_folder_never_stands_in_for_its_platform(slug: UPS):
     assert slug.value not in PLATFORM_SLUG_FOLDERS
 

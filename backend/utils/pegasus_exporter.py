@@ -40,8 +40,10 @@ SLUG_TO_PEGASUS: dict[UPS, tuple[str, str]] = {
     UPS.VIRTUALBOY: ("Nintendo VirtualBoy", "virtualboy"),
     # Nintendo home consoles
     UPS.NES: ("Nintendo Entertainment System", "nes"),
+    UPS.FAMICOM: ("Nintendo Entertainment System", "nes"),
     UPS.FDS: ("Famicom Disk System", "fds"),
     UPS.SNES: ("Super Nintendo Entertainment System", "snes"),
+    UPS.SFAM: ("Super Nintendo Entertainment System", "snes"),
     UPS.N64: ("Nintendo 64", "n64"),
     UPS.NGC: ("Nintendo GameCube", "gc"),
     UPS.WII: ("Nintendo Wii", "wii"),

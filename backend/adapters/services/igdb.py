@@ -1036,6 +1036,19 @@ IGDB_PLATFORM_LIST: dict[UPS, SlugToIGDB] = {
         "url": "https://www.igdb.com/platforms/fairchild-channel-f",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/pl8s.jpg",
     },
+    UPS.FAMICOM: {
+        "abbreviation": "famicom",
+        "alternative_name": "Famicom",
+        "category": "Console",
+        "family_name": "Nintendo",
+        "family_slug": "nintendo",
+        "generation": 3,
+        "id": 99,
+        "name": "Family Computer",
+        "slug": "famicom",
+        "url": "https://www.igdb.com/platforms/famicom",
+        "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/plnf.jpg",
+    },
     UPS.FDS: {
         "abbreviation": "fds",
         "alternative_name": "Famicom Disk System, FDS",
@@ -1624,7 +1637,7 @@ IGDB_PLATFORM_LIST: dict[UPS, SlugToIGDB] = {
     },
     UPS.NES: {
         "abbreviation": "NES",
-        "alternative_name": "NES, Famicom, Family Computer",
+        "alternative_name": "NES",
         "category": "Console",
         "family_name": "Nintendo",
         "family_slug": "nintendo",
@@ -2288,6 +2301,19 @@ IGDB_PLATFORM_LIST: dict[UPS, SlugToIGDB] = {
         "url": "https://www.igdb.com/platforms/series-x-s",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/plfl.jpg",
     },
+    UPS.SFAM: {
+        "abbreviation": "SFAM",
+        "alternative_name": "SFC",
+        "category": "Console",
+        "family_name": "Nintendo",
+        "family_slug": "nintendo",
+        "generation": 4,
+        "id": 58,
+        "name": "Super Famicom",
+        "slug": "sfam",
+        "url": "https://www.igdb.com/platforms/sfam",
+        "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/a9x7xjy4p9sqynrvomcf.jpg",
+    },
     UPS.SG1000: {
         "abbreviation": "sg1000",
         "alternative_name": "Sega Game 1000",
@@ -2362,7 +2388,7 @@ IGDB_PLATFORM_LIST: dict[UPS, SlugToIGDB] = {
     },
     UPS.SNES: {
         "abbreviation": "SNES",
-        "alternative_name": "SNES, Super Nintendo, Super Famicom, SFC",
+        "alternative_name": "SNES, Super Nintendo",
         "category": "Console",
         "family_name": "Nintendo",
         "family_slug": "nintendo",
@@ -3270,7 +3296,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "famicom-titler": {
         "id": 646,
         "name": "Famicom Titler",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "famicom-titler",
         "url": "https://www.igdb.com/platforms/famicom/version/famicom-titler",
         "url_logo": "",
@@ -3278,7 +3304,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "famicombox-slash-famicom-station": {
         "id": 648,
         "name": "FamicomBox/Famicom Station",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "famicombox-slash-famicom-station",
         "url": "https://www.igdb.com/platforms/famicom/version/famicombox-slash-famicom-station",
         "url_logo": "",
@@ -3286,7 +3312,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "family-computer": {
         "id": 123,
         "name": "Family Computer",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "family-computer",
         "url": "https://www.igdb.com/platforms/famicom/version/family-computer",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/pl7p.jpg",
@@ -3646,7 +3672,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "my-computer-tv": {
         "id": 645,
         "name": "My Computer TV",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "my-computer-tv",
         "url": "https://www.igdb.com/platforms/famicom/version/my-computer-tv",
         "url_logo": "",
@@ -3694,7 +3720,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "new-famicom": {
         "id": 642,
         "name": "New Famicom",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "new-famicom",
         "url": "https://www.igdb.com/platforms/famicom/version/new-famicom",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/plnf.jpg",
@@ -3886,7 +3912,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "original-version": {
         "id": 67,
         "name": "Original version",
-        "platform_slug": UPS.SNES,
+        "platform_slug": UPS.SFAM,
         "slug": "original-version",
         "url": "https://www.igdb.com/platforms/sfam/version/original-version",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/pl7j.jpg",
@@ -4286,7 +4312,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "super-famicom-box": {
         "id": 639,
         "name": "Super Famicom Box",
-        "platform_slug": UPS.SNES,
+        "platform_slug": UPS.SFAM,
         "slug": "super-famicom-box",
         "url": "https://www.igdb.com/platforms/sfam/version/super-famicom-box",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/plmm.jpg",
@@ -4294,7 +4320,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "super-famicom-jr": {
         "id": 98,
         "name": "Super Famicom Jr.",
-        "platform_slug": UPS.SNES,
+        "platform_slug": UPS.SFAM,
         "slug": "super-famicom-jr",
         "url": "https://www.igdb.com/platforms/sfam/version/super-famicom-jr",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/a9x7xjy4p9sqynrvomcf.jpg",
@@ -4470,7 +4496,7 @@ IGDB_PLATFORM_VERSIONS: dict[str, SlugToIGDBVersion] = {
     "twin-famicom": {
         "id": 647,
         "name": "Twin Famicom",
-        "platform_slug": UPS.NES,
+        "platform_slug": UPS.FAMICOM,
         "slug": "twin-famicom",
         "url": "https://www.igdb.com/platforms/famicom/version/twin-famicom",
         "url_logo": "https://images.igdb.com/igdb/image/upload/t_1080p/plml.jpg",

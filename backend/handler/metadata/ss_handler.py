@@ -1709,6 +1709,7 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
     },
     UPS.NGAGE: {"id": 30, "name": "N-Gage", "alternative_names": ["Nokia N-Gage"]},
     UPS.NES: {"id": 3, "name": "NES"},
+    UPS.FAMICOM: {"id": 3, "name": "Famicom"},
     UPS.FDS: {
         "id": 106,
         "name": "Famicom",
@@ -1946,6 +1947,7 @@ SCREENSAVER_PLATFORM_LIST: dict[UPS, SlugToSSId] = {
         ],
     },
     UPS.SNES: {"id": 4, "name": "Super Nintendo"},
+    UPS.SFAM: {"id": 4, "name": "Super Famicom"},
     UPS.SATELLAVIEW: {
         "id": 107,
         "name": "Satellaview",

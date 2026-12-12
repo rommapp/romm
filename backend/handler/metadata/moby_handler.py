@@ -593,6 +593,11 @@ MOBYGAMES_PLATFORM_LIST: dict[UPS, SlugToMobyId] = {
         "name": "Channel F",
         "slug": "channel-f",
     },
+    UPS.FAMICOM: {
+        "id": 22,
+        "name": "Family Computer",
+        "slug": "famicom",
+    },
     UPS.FM_7: {"id": 126, "name": "FM-7", "slug": "fm-7"},
     UPS.FM_TOWNS: {"id": 102, "name": "FM Towns", "slug": "fmtowns"},
     UPS.FRED_COSMAC: {
@@ -1032,6 +1037,7 @@ MOBYGAMES_PLATFORM_LIST: dict[UPS, SlugToMobyId] = {
         "name": "Xbox Series X/S",
         "slug": "xbox-series",
     },
+    UPS.SFAM: {"id": 15, "name": "Super Famicom", "slug": "snes"},
     UPS.SG1000: {"id": 114, "name": "SG-1000", "slug": "sg-1000"},
     UPS.SHARP_MZ_80B20002500: {
         "id": 182,

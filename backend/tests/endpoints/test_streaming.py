@@ -13423,12 +13423,15 @@ def test_expand_maps_a_retired_slug_to_the_platform_it_merged_into():
     expanded = _expand(
         {
             "host": "http://box:3010",
-            "platforms": {"sfam": "retroarch", "famicom": "retroarch"},
+            "platforms": {"atari800": "retroarch", "vmu": "retroarch"},
         }
     )
     flat = _expand({"host": "http://box:3010", "platform": "atari800"})
 
-    assert sorted(row.platform for row in expanded) == ["nes", "snes"]
+    assert sorted(row.platform for row in expanded) == [
+        "atari8bit",
+        "visual-memory-unit-slash-visual-memory-system",
+    ]
     assert [row.platform for row in flat] == ["atari8bit"]
 
 

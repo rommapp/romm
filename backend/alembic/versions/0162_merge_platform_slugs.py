@@ -26,8 +26,6 @@ PICO_8_NAMES = frozenset({PICO_8_SLUG, "pico8"})
 
 OLD_SLUGS_TO_NEW = {
     PICO_8_OLD_SLUG: PICO_8_SLUG,
-    "famicom": "nes",
-    "sfam": "snes",
     "atari800": "atari8bit",
     "pc-6001": "nec-pc-6000-series",
     "vmu": "visual-memory-unit-slash-visual-memory-system",

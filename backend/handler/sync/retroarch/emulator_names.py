@@ -116,8 +116,8 @@ def retroarch_aliases(romm_emulator: str | None) -> tuple[str | None, ...]:
     )
 
 
-_SNES = frozenset({UPS.SNES, UPS.SATELLAVIEW, UPS.SUFAMI_TURBO})
-_NES = frozenset({UPS.NES, UPS.FDS})
+_SNES = frozenset({UPS.SNES, UPS.SFAM, UPS.SATELLAVIEW, UPS.SUFAMI_TURBO})
+_NES = frozenset({UPS.NES, UPS.FAMICOM, UPS.FDS})
 _GB = frozenset({UPS.GB, UPS.GBC})
 _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
 

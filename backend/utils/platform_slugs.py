@@ -158,6 +158,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     FAIRCHILD_CHANNEL_F = "fairchild-channel-f"
     FALLOUT1_CE = "fallout1-ce"
     FALLOUT2_CE = "fallout2-ce"
+    FAMICOM = "famicom"
     FBA = "fba"
     FBNEO = "fbneo"
     FDS = "fds"
@@ -421,6 +422,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     SEGACD = "segacd"
     SEGACD32 = "segacd32"
     SERIES_X_S = "series-x-s"
+    SFAM = "sfam"
     SG1000 = "sg1000"
     SHARP_MZ_2200 = "sharp-mz-2200"
     SHARP_MZ_80B20002500 = "sharp-mz-80b20002500"
@@ -576,9 +578,7 @@ DUPLICATE_PLATFORM_SLUGS: Final[
 # Slugs merged into another platform, which config written for them still names.
 RETIRED_PLATFORM_SLUGS: Final[dict[str, UniversalPlatformSlug]] = {
     "atari800": UniversalPlatformSlug.ATARI8BIT,
-    "famicom": UniversalPlatformSlug.NES,
     "pc-6001": UniversalPlatformSlug.NEC_PC_6000_SERIES,
-    "sfam": UniversalPlatformSlug.SNES,
     "vmu": UniversalPlatformSlug.VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM,
 }
 
