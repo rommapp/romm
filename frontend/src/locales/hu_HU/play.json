@@ -266,7 +266,7 @@
   "swap-phase-saving": "A jelenlegi játék mentése",
   "swap-random": "Véletlen",
   "swap-reason-emulator": "Ez az emulátor nem tud játékot váltani munkamenet közben",
-  "swap-reason-other": "Jelenleg nem elérhető",
+  "swap-reason-guests": "Rejtve van a munkamenet egyik játékosa elől",
   "swap-reason-station": "Nincs ezen a konténeren",
   "swap-unsupported": "Ez a konténer nem tud játékot váltani.",
   "sync-save": "Mentés szinkronizálása",

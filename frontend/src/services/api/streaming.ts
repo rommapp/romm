@@ -70,12 +70,6 @@ export interface SwapPhase {
   detail?: string | null;
 }
 
-/** `collection:updated`, pushed to the owner and every editor. */
-export interface CollectionUpdated {
-  collection_id: number;
-  rom_ids_added?: number[];
-  rom_ids_removed?: number[];
-}
 export type JoinableSession = JoinableSessionSchema;
 export type JoinedSession = JoinedSessionSchema;
 

@@ -42,7 +42,8 @@ scan:
       - "flashpoint" # Flashpoint Project
       - "steam" # Steam (PC platforms only)
       - "gog" # GOG (PC platforms only)
-      - "hltb" # HowLongToBeat (lowest priority)
+      - "hltb" # HowLongToBeat
+      - "arcadedb" # Arcade Database (arcade platforms only, lowest priority)
     artwork: # Cover art and screenshots
       - "gamelist" # ES-DE gamelist.xml
       - "igdb" # IGDB
@@ -55,6 +56,7 @@ scan:
       - "steam" # Steam (PC platforms only)
       - "gog" # GOG (PC platforms only)
       - "hltb" # HowLongToBeat
+      - "arcadedb" # Arcade Database (arcade platforms only)
   # Media assets to download
   media:
     # Used as alternative cover art

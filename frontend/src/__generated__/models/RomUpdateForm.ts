@@ -64,6 +64,10 @@ export type RomUpdateForm = {
      */
     gog_id?: (string | null);
     /**
+     * Arcade Database ID, a MAME romset's short name.
+     */
+    arcadedb_id?: (string | null);
+    /**
      * Libretro thumbnail ID.
      */
     libretro_id?: (string | null);
@@ -115,6 +119,10 @@ export type RomUpdateForm = {
      * Raw GOG metadata, as a JSON string.
      */
     raw_gog_metadata?: (string | null);
+    /**
+     * Raw Arcade Database metadata, as a JSON string.
+     */
+    raw_arcadedb_metadata?: (string | null);
     /**
      * Raw manual metadata, as a JSON string.
      */

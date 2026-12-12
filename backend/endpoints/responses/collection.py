@@ -38,13 +38,6 @@ class BaseCollectionSchema(BaseModel):
         return len(self.rom_ids)
 
 
-class CollectionEditorSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    user_id: int
-    username: str
-
-
 class CollectionSchema(BaseCollectionSchema):
     model_config = ConfigDict(from_attributes=True)
 
@@ -53,15 +46,16 @@ class CollectionSchema(BaseCollectionSchema):
     """The remote URL the cover was fetched from."""
     user_id: int
     owner_username: str
-    editors: list[CollectionEditorSchema] = []
-    version: int = 1
-    """Bumped by each settings change. Send it back in `If-Match` to refuse a stale write."""
 
     @classmethod
     def for_user(
         cls, user_id: int, collections: Sequence["Collection"]
     ) -> list["CollectionSchema"]:
-        return [cls.model_validate(c) for c in collections if c.is_visible_to(user_id)]
+        return [
+            cls.model_validate(c)
+            for c in collections
+            if c.user_id == user_id or c.is_public
+        ]
 
 
 class VirtualCollectionSchema(BaseCollectionSchema):

@@ -266,7 +266,7 @@
   "swap-phase-saving": "Sparar det aktuella spelet",
   "swap-random": "Slumpa",
   "swap-reason-emulator": "Den här emulatorn kan inte byta spel under en session",
-  "swap-reason-other": "Inte tillgängligt just nu",
+  "swap-reason-guests": "Dold för en spelare i den här sessionen",
   "swap-reason-station": "Inte på den här containern",
   "swap-unsupported": "Den här containern kan inte byta spel.",
   "sync-save": "Synkronisera sparfil",

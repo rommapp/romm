@@ -417,6 +417,7 @@ VALID_SCAN_PRIORITY_SOURCES = frozenset(
         "csdb",
         "steam",
         "gog",
+        "arcadedb",
         "gamelist",
         "libretro",
         "playmatch",
@@ -836,6 +837,7 @@ class ConfigManager:
                     "demozoo",
                     "pouet",
                     "csdb",
+                    "arcadedb",
                 ],
             ),
             SCAN_ARTWORK_PRIORITY=self._raw_value(
@@ -858,6 +860,7 @@ class ConfigManager:
                     "demozoo",
                     "pouet",
                     "csdb",
+                    "arcadedb",
                 ],
             ),
             SCAN_ARTWORK_PRIORITY_OVERRIDES={

@@ -123,6 +123,18 @@ describe("GameSwapDialog", () => {
     expect(items[1]!.attributes("disabled")).toBeUndefined();
   });
 
+  it("names a game hidden from a player in the room", async () => {
+    state.candidates = [
+      cand(2, { swappable: false, reason: "hidden_from_guests" }),
+      cand(3),
+    ];
+    const wrapper = mountDialog();
+    await flushPromises();
+    const items = wrapper.findAll(".games .item");
+    expect(items[0]!.text()).toContain("play.swap-reason-guests");
+    expect(items[0]!.attributes("disabled")).toBeDefined();
+  });
+
   it("is off with a reason when the emulator cannot swap", async () => {
     state.candidates = [
       cand(2, { swappable: false, reason: "emulator_cannot_swap" }),

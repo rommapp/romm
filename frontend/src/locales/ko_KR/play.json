@@ -266,7 +266,7 @@
   "swap-phase-saving": "현재 게임 저장 중",
   "swap-random": "무작위",
   "swap-reason-emulator": "이 에뮬레이터는 세션 중 게임을 전환할 수 없습니다",
-  "swap-reason-other": "지금은 사용할 수 없습니다",
+  "swap-reason-guests": "이 세션의 플레이어에게 숨겨져 있음",
   "swap-reason-station": "이 컨테이너에 없음",
   "swap-unsupported": "이 컨테이너는 게임을 전환할 수 없습니다.",
   "sync-save": "저장 데이터 동기화",

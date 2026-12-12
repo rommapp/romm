@@ -8,7 +8,6 @@ from sqlalchemy import (
     Select,
     and_,
     delete,
-    exists,
     false,
     insert,
     literal,
@@ -30,13 +29,11 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from config import FRONTEND_RESOURCES_PATH
 from decorators.database import INJECTED_SESSION, begin_session
-from exceptions.endpoint_exceptions import CollectionVersionConflictError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database.roms.rom_filters import RomFilterParams
 from models.collection import (
     MAX_COLLECTION_COVERS,
     Collection,
-    CollectionEditor,
     CollectionRom,
     SmartCollection,
     VirtualCollection,
@@ -82,32 +79,6 @@ class DBCollectionsHandler(DBBaseHandler):
         collection = session.merge(collection)
         session.flush()
         return self._reload(session, collection.id, visibility)
-
-    def _bump_collection(
-        self,
-        session: Session,
-        id: int,
-        data: Mapping[str, Any],
-        *,
-        expected_version: int | None,
-        bump_version: bool = True,
-    ) -> None:
-        """Update the collection row, refusing with 412 if `expected_version` is stale.
-
-        Runs before any member or editor rows change, so the row lock is taken
-        first and a refused write leaves those rows alone.
-        """
-        values = dict(data)
-        if bump_version:
-            values["version"] = Collection.version + 1
-        query = update(Collection).where(Collection.id == id)
-        if expected_version is not None:
-            query = query.where(Collection.version == expected_version)
-        result = session.execute(
-            query.values(**values).execution_options(synchronize_session="evaluate")
-        )
-        if expected_version is not None and affected_rows(result) == 0:
-            raise CollectionVersionConflictError(id)
 
     @begin_session
     def get_collection(
@@ -180,20 +151,13 @@ class DBCollectionsHandler(DBBaseHandler):
 
         Args:
             visibility: Limits which ROMs count as members and supply covers.
-            user_id: Return this user's collections, the ones they edit and
-                public ones, or every collection for None.
+            user_id: Return this user's collections and public ones, or every
+                collection for None.
         """
         query = self._collections_query(updated_after=updated_after)
         if user_id is not None:
             query = query.where(
-                or_(
-                    Collection.user_id == user_id,
-                    Collection.is_public.is_(True),
-                    exists().where(
-                        CollectionEditor.collection_id == Collection.id,
-                        CollectionEditor.user_id == user_id,
-                    ),
-                )
+                or_(Collection.user_id == user_id, Collection.is_public.is_(True))
             )
         collections = session.scalars(query).unique().all()
         self._load_members(session, collections, visibility)
@@ -320,22 +284,13 @@ class DBCollectionsHandler(DBBaseHandler):
         rom_ids: list[int] | None = None,
         *,
         visibility: RomVisibilityFilter,
-        expected_version: int | None = None,
-        bump_version: bool = True,
         session: Session = INJECTED_SESSION,
     ) -> Collection:
-        """Update a collection's fields and, unless `rom_ids` is None, its members.
-
-        Args:
-            expected_version: Refuse with 412 unless the row is at this version.
-            bump_version: Whether this write counts as a settings change.
-        """
-        self._bump_collection(
-            session,
-            id,
-            data,
-            expected_version=expected_version,
-            bump_version=bump_version,
+        session.execute(
+            update(Collection)
+            .where(Collection.id == id)
+            .values(**data)
+            .execution_options(synchronize_session="evaluate")
         )
 
         if rom_ids is not None:
@@ -429,51 +384,6 @@ class DBCollectionsHandler(DBBaseHandler):
                 )
 
         return self._reload(session, id, visibility)
-
-    @begin_session
-    def set_collection_editors(
-        self,
-        id: int,
-        user_ids: Sequence[int],
-        *,
-        visibility: RomVisibilityFilter,
-        expected_version: int | None = None,
-        session: Session = INJECTED_SESSION,
-    ) -> Collection:
-        """Replace a collection's editors with `user_ids`.
-
-        Also bumps `updated_at`, so `updated_after` syncs see a gained collection,
-        and `version`. Refuses with 412 unless the row is at `expected_version`.
-        """
-        self._bump_collection(
-            session,
-            id,
-            {"updated_at": datetime.now(timezone.utc)},
-            expected_version=expected_version,
-        )
-        session.execute(
-            delete(CollectionEditor).where(CollectionEditor.collection_id == id)
-        )
-        if user_ids:
-            session.execute(
-                insert(CollectionEditor),
-                [{"collection_id": id, "user_id": uid} for uid in user_ids],
-            )
-        return self._reload(session, id, visibility)
-
-    @begin_session
-    def get_edited_collection_ids(
-        self,
-        user_id: int,
-        session: Session = INJECTED_SESSION,
-    ) -> set[int]:
-        return set(
-            session.scalars(
-                select(CollectionEditor.collection_id).where(
-                    CollectionEditor.user_id == user_id
-                )
-            ).all()
-        )
 
     @begin_session
     def delete_collection(
@@ -987,8 +897,7 @@ class DBCollectionsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> None:
         """Refresh the smart collections whose criteria name `collection_id`, since
-        sharing, unsharing, deleting it or changing its editors changes what their
-        criteria match."""
+        sharing, unsharing or deleting it changes what their criteria match."""
         rows = session.execute(
             select(SmartCollection.id, SmartCollection.filter_criteria)
         ).all()

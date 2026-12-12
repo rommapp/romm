@@ -266,7 +266,7 @@
   "swap-phase-saving": "現在のゲームを保存中",
   "swap-random": "ランダム",
   "swap-reason-emulator": "このエミュレーターはセッション中にゲームを切り替えられません",
-  "swap-reason-other": "現在は利用できません",
+  "swap-reason-guests": "このセッションのプレイヤーには非表示です",
   "swap-reason-station": "このコンテナにはありません",
   "swap-unsupported": "このコンテナではゲームを切り替えられません。",
   "sync-save": "セーブデータを同期",

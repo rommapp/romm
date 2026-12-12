@@ -22,6 +22,7 @@ export type ProviderIdKey =
   | "csdb_id"
   | "steam_id"
   | "gog_id"
+  | "arcadedb_id"
   | "gamelist_id"
   | "libretro_id";
 
@@ -104,6 +105,12 @@ export const METADATA_PROVIDERS: readonly MetadataProvider[] = [
   },
   { key: "steam_id", name: "Steam", title: "Steam match", logo: "steam.png" },
   { key: "gog_id", name: "GOG", title: "GOG match", logo: "gog.png" },
+  {
+    key: "arcadedb_id",
+    name: "Arcade Database",
+    title: "Arcade Database match",
+    logo: "arcadedb.png",
+  },
   { key: "gamelist_id", name: "ES-DE", title: "ES-DE match", logo: "esde.png" },
   {
     key: "libretro_id",

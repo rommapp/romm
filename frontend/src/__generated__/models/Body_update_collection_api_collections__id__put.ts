@@ -8,9 +8,9 @@ export type Body_update_collection_api_collections__id__put = {
      */
     artwork?: (string | null);
     /**
-     * Collection ROM IDs as a JSON array string (e.g. [1,2,3]). Leave it out to keep the current ROMs.
+     * Collection ROM IDs as a JSON array string (e.g. [1,2,3]).
      */
-    rom_ids?: (string | null);
+    rom_ids: string;
     /**
      * The new name. Leave it out to keep the current name.
      */

@@ -26,7 +26,6 @@ from sqlalchemy import (
     cast,
     delete,
     event,
-    exists,
     false,
     func,
 )
@@ -70,12 +69,7 @@ from handler.snapshots.file_key import FileKey
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
-from models.collection import (
-    Collection,
-    CollectionEditor,
-    CollectionRom,
-    SmartCollection,
-)
+from models.collection import Collection, CollectionRom, SmartCollection
 from models.music import MusicFavoriteTrack, MusicPlaylistTrack
 from models.platform import Platform
 from models.rom import (
@@ -1386,22 +1380,14 @@ class DBRomsHandler(DBBaseHandler):
         self, query: S, collection_id: int, user_id: int | None
     ) -> S:
         # Membership stays an indexed subquery, so no ids are fetched into Python.
-        # A private collection the user neither owns nor edits matches nothing,
-        # like an unknown id.
+        # Another user's private collection matches nothing, like an unknown id.
         return query.filter(
             Rom.id.in_(
                 select(CollectionRom.rom_id)
                 .join(Collection, Collection.id == CollectionRom.collection_id)
                 .where(
                     CollectionRom.collection_id == collection_id,
-                    or_(
-                        Collection.is_public,
-                        Collection.user_id == user_id,
-                        exists().where(
-                            CollectionEditor.collection_id == Collection.id,
-                            CollectionEditor.user_id == user_id,
-                        ),
-                    ),
+                    or_(Collection.is_public, Collection.user_id == user_id),
                 )
             )
         )
