@@ -165,6 +165,8 @@ class StateSchema(BaseAsset, AssetAnnotations, ManagedAsset):
     is_public: bool = False
     screenshot: ScreenshotSchema | None
     origin_device_id: str | None = None
+    save_id: int | None = None
+    """The saves archive filed at the same streaming exit, which a resume restores."""
 
 
 class UserStateSchema(StateSchema):

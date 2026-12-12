@@ -58,6 +58,7 @@ from handler.streaming import (
     archive,
     broker,
     commands,
+    exit_pairing,
     imports,
     launch,
     lifecycle,
@@ -1014,9 +1015,9 @@ def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
     }
     keeping = {
         **_container_for(rom),
-        "platform": "ps2",
+        "platform": "dc",
         "protocol": "webstation",
-        "emulator": "pcsx2",
+        "emulator": "flycast",
     }
     legacy = {**_container_for(rom), "platform": "gba", "emulator": "retroarch"}
     with _streaming(clearing, keeping, legacy):
@@ -1026,7 +1027,7 @@ def test_get_config_reports_save_picker_support(client, access_token, rom: Rom):
         c["platform"]: c["supports_save_picker"] for c in response.json()["containers"]
     }
     assert supported[rom.platform_slug] is True
-    assert supported["ps2"] is False
+    assert supported["dc"] is False
     # Restoring is the legacy broker's own business, so RomM cannot promise a
     # pick survives it.
     assert supported["gba"] is False
@@ -1100,6 +1101,34 @@ def test_clears_stale_saves_overrides_the_emulator_default(client, access_token,
     }
     assert supported["ps2"] is True
     assert supported["gba"] is False
+
+
+@pytest.mark.parametrize(
+    ("platform", "emulator"),
+    [
+        ("ngc", "dolphin"),
+        ("wii", "dolphin"),
+        ("ps2", "pcsx2"),
+        ("psp", "ppsspp"),
+        ("wiiu", "cemu"),
+        ("3ds", "azahar"),
+        ("switch", "lichii"),
+    ],
+)
+def test_clearing_brokers_offer_the_save_picker_by_default(
+    platform: str, emulator: str
+):
+    """Each of these brokers empties the save tree it restores into on activate."""
+    container = resolve_entry(
+        {
+            "platform": platform,
+            "host": "http://192.168.1.10:3000",
+            "protocol": "webstation",
+            "emulator": emulator,
+        }
+    )
+    assert container is not None
+    assert container.supports_save_picker is True
 
 
 def test_clears_stale_saves_is_a_platform_block_override():
@@ -7948,6 +7977,314 @@ def test_restorable_for_without_a_pick_is_the_newest(rom: Rom, admin_user: User)
     assert saves.restorable_for(admin_user.id, rom.id, container, oldest) is oldest
 
 
+def test_default_save_for_a_resume_is_the_archive_its_exit_filed(
+    rom: Rom, admin_user: User
+):
+    """A newer in-game save must not boot under an older state."""
+    paired, _, _ = _three_archives(rom, admin_user)
+    state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=paired.id)
+    container = _resolved(_clearing_webstation(rom))
+
+    save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == paired.id
+    assert foreign is False
+
+
+def test_default_save_for_a_dolphin_resume_is_the_paired_archive(
+    rom: Rom, admin_user: User
+):
+    """The GameCube case from #5847, on a Dolphin container with no override."""
+    paired = _add_save(rom, admin_user, "Game [dolphin a].saves.zip", "dolphin", "a")
+    _add_save(rom, admin_user, "Game [dolphin b].saves.zip", "dolphin", "b")
+    state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=paired.id)
+    container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
+
+    save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == paired.id
+    assert foreign is False
+
+
+def test_default_save_for_an_unpaired_resume_is_the_newest(rom: Rom, admin_user: User):
+    _, _, newest = _three_archives(rom, admin_user)
+    state = _add_state(rom, admin_user, "Game.state", "retroarch")
+    container = _resolved(_clearing_webstation(rom))
+
+    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == newest.id
+
+
+def test_default_save_skips_a_paired_archive_gone_from_disk(rom: Rom, admin_user: User):
+    paired, _, newest = _three_archives(rom, admin_user)
+    db_save_handler.update_save(paired.id, {"missing_from_fs": True})
+    state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=paired.id)
+    container = _resolved(_clearing_webstation(rom))
+
+    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == newest.id
+
+
+def test_default_save_ignores_the_pairing_where_a_pick_would_not_land(
+    rom: Rom, admin_user: User
+):
+    """A container that keeps its own newer files would overwrite an older archive."""
+    paired = _add_save(rom, admin_user, "Game [flycast a].saves.zip", "flycast", "a")
+    newest = _add_save(rom, admin_user, "Game [flycast b].saves.zip", "flycast", "b")
+    state = _add_state(rom, admin_user, "Game.state", "flycast", save_id=paired.id)
+    container = _resolved({**_webstation_for(rom), "emulator": "flycast"})
+    assert not container.supports_save_picker
+
+    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    assert save is not None and save.id == newest.id
+
+
+@pytest.mark.parametrize("state_first", [True, False])
+def test_an_exits_state_and_archive_pair_whichever_files_first(
+    rom: Rom, admin_user: User, state_first: bool
+):
+    state = _add_state(rom, admin_user, "Game.state", "retroarch")
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    session_id = f"pair-{state_first}"
+    before = db_state_handler.get_state_by_id(state.id)
+    assert before is not None
+
+    async def file_both() -> None:
+        if state_first:
+            await exit_pairing.state_filed(session_id, state.id)
+            await exit_pairing.save_filed(session_id, archive.id)
+        else:
+            await exit_pairing.save_filed(session_id, archive.id)
+            await exit_pairing.state_filed(session_id, state.id)
+
+    asyncio.run(file_both())
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id == archive.id
+    assert reread.updated_at == before.updated_at
+
+
+def test_a_state_from_another_exit_stays_unpaired(rom: Rom, admin_user: User):
+    state = _add_state(rom, admin_user, "Game.state", "retroarch")
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+
+    async def file_both() -> None:
+        await exit_pairing.state_filed("exit-one", state.id)
+        await exit_pairing.save_filed("exit-two", archive.id)
+        # A mid-session capture names no exit.
+        await exit_pairing.save_filed(None, archive.id)
+
+    asyncio.run(file_both())
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id is None
+
+
+def test_pull_saves_pairs_the_archive_with_the_exits_state(rom: Rom, admin_user: User):
+    state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
+    asyncio.run(exit_pairing.state_filed("exit-archive", state.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    scanned = _save_for(rom, admin_user, "Game [pcsx2].saves.zip", "pcsx2", "new")
+    with (
+        patch("handler.streaming.saves.fetch_save_archive", return_value=b"zip-bytes"),
+        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.streaming.saves.scan_save", new=AsyncMock(return_value=scanned)),
+    ):
+        asyncio.run(
+            saves.pull_saves_to_library(
+                admin_user.id, rom.id, _resolved(container), "exit-archive"
+            )
+        )
+    [stored] = [s for s in _stored_saves(rom, admin_user) if s.content_hash == "new"]
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id == stored.id
+
+
+def test_pull_saves_with_no_changes_pairs_the_restored_archive(
+    rom: Rom, admin_user: User
+):
+    """The session's saves are still the archive it restored."""
+    base = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "base")
+    state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
+    asyncio.run(exit_pairing.state_filed("exit-unchanged", state.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with patch("handler.streaming.saves.fetch_save_archive", return_value=None):
+        asyncio.run(
+            saves.pull_saves_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                "exit-unchanged",
+                settled=True,
+                base_save_id=base.id,
+                base_save_hash="base",
+            )
+        )
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id == base.id
+
+
+def test_pull_state_pairs_with_an_archive_the_exit_already_filed(
+    rom: Rom, admin_user: User
+):
+    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
+    asyncio.run(exit_pairing.save_filed("exit-state", archive.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    scanned = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
+    with (
+        patch(
+            "handler.streaming.states.fetch_state_file",
+            return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
+        ),
+        patch("handler.streaming.states.fetch_state_screenshot", return_value=None),
+        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+    ):
+        asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                3,
+                exit_session="exit-state",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "pcsx2")
+    assert state.save_id == archive.id
+    assert StateSchema.model_validate(state).save_id == archive.id
+
+
+def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
+    rom: Rom, admin_user: User
+):
+    """A manual save right before exit is what the player resumes, so it takes the pair."""
+    manual = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
+    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
+    asyncio.run(exit_pairing.save_filed("exit-repeat", archive.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with (
+        patch(
+            "handler.streaming.states.fetch_state_file",
+            return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
+        ),
+        patch("handler.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "handler.streaming.states._is_duplicate_of_latest",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                3,
+                exit_session="exit-repeat",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "pcsx2")
+    assert state.id == manual.id and state.save_id == archive.id
+
+
+def test_pull_saves_that_failed_to_fetch_leaves_the_state_unpaired(
+    rom: Rom, admin_user: User
+):
+    """A broker error is not a confirmed no-change, so the restored archive isn't paired."""
+    base = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "base")
+    state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
+    asyncio.run(exit_pairing.state_filed("exit-failed", state.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with patch(
+        "handler.streaming.saves.fetch_save_archive",
+        side_effect=saves.SaveFetchError("save-file GET"),
+    ):
+        pulled = asyncio.run(
+            saves.pull_saves_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                "exit-failed",
+                settled=True,
+                base_save_id=base.id,
+                base_save_hash="base",
+            )
+        )
+    assert pulled is False
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id is None
+
+
+def test_fetch_save_archive_reads_a_404_as_no_change(rom: Rom):
+    container = _resolved({**_container_for(rom), "label": "PCSX2"})
+    with patch("handler.streaming.broker.get_binary", side_effect=_http_error(404)):
+        assert saves.fetch_save_archive(container) is None
+
+
+@pytest.mark.parametrize("failure", ["http-500", "timeout"])
+def test_fetch_save_archive_raises_when_the_broker_fails(rom: Rom, failure: str):
+    container = _resolved({**_container_for(rom), "label": "PCSX2"})
+    error = _http_error(500) if failure == "http-500" else TimeoutError("timed out")
+    with (
+        patch("handler.streaming.broker.get_binary", side_effect=error),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container)
+
+
+def test_fetch_save_archive_on_a_webstation_tells_no_export_from_a_failure(rom: Rom):
+    container = _resolved(_webstation_for(rom))
+    with patch("handler.streaming.webstation.exports", return_value=[]):
+        assert saves.fetch_save_archive(container, "exit") is None
+    with (
+        patch("handler.streaming.webstation.exports", return_value=None),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container, "exit")
+    with (
+        patch(
+            "handler.streaming.webstation.exports",
+            return_value=[{"name": "exit-saves.zip"}],
+        ),
+        patch("handler.streaming.webstation.collect_export", return_value=None),
+        pytest.raises(saves.SaveFetchError),
+    ):
+        saves.fetch_save_archive(container, "exit")
+
+
+def test_new_state_bytes_drop_its_exit_pairing(rom: Rom, admin_user: User):
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    state = _add_state(
+        rom,
+        admin_user,
+        "Game.state",
+        "retroarch",
+        save_id=archive.id,
+        content_hash="s1",
+    )
+
+    db_state_handler.update_state(state.id, {"content_hash": "s1"}, touch=False)
+    kept = db_state_handler.get_state_by_id(state.id)
+    assert kept is not None and kept.save_id == archive.id
+
+    db_state_handler.update_state(state.id, {"content_hash": "s2"})
+    replaced = db_state_handler.get_state_by_id(state.id)
+    assert replaced is not None and replaced.save_id is None
+
+
+def test_new_archive_bytes_drop_the_exit_pairing_of_its_states(
+    rom: Rom, admin_user: User
+):
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=archive.id)
+    before = db_state_handler.get_state_by_id(state.id)
+    assert before is not None
+
+    db_save_handler.update_save(archive.id, {"content_hash": "a"}, touch=False)
+    kept = db_state_handler.get_state_by_id(state.id)
+    assert kept is not None and kept.save_id == archive.id
+
+    db_save_handler.update_save(archive.id, {"content_hash": "b"})
+    unpaired = db_state_handler.get_state_by_id(state.id)
+    assert unpaired is not None and unpaired.save_id is None
+    assert unpaired.updated_at == before.updated_at
+
+
 def test_hydrate_saves_uploads_nothing_when_the_pick_left_the_disk(
     rom: Rom, admin_user: User
 ):
@@ -8065,11 +8402,10 @@ def test_resolve_save_archive_rejects_a_pick_where_it_would_not_land(
 ):
     """An emulator that keeps the container's own save files skips any member
     it already holds a newer copy of, so honouring the pick would be a lie."""
-    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
+    archive = _add_save(rom, admin_user, "Game [flycast a].saves.zip", "flycast", "h1")
+    keeping = {**_webstation_for(rom), "emulator": "flycast"}
     with pytest.raises(HTTPException) as exc:
-        saves.resolve_save_archive(
-            admin_user.id, rom, _resolved(_webstation_for(rom)), archive.id
-        )
+        saves.resolve_save_archive(admin_user.id, rom, _resolved(keeping), archive.id)
     assert exc.value.status_code == 400
     assert exc.value.detail == "This emulator always restores the newest save"
 
