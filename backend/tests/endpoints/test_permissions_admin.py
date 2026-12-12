@@ -213,7 +213,7 @@ def test_a_permission_change_closes_the_users_device_sockets(
     )
 
     assert response.status_code == 200
-    close.assert_awaited_once_with([token.id])
+    close.assert_awaited_once_with([token.id], netplay=False)
 
 
 def test_a_group_edit_closes_every_members_device_sockets_at_once(

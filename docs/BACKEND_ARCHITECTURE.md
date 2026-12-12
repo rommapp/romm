@@ -607,9 +607,12 @@ Sent to the user's own `user:{id}` room: `notifications:new` when one is stored,
 ### Netplay (`/netplay`)
 
 Rooms are authorized per ROM. A socket is identified once, at `connect`, from its
-session cookie, and is closed when that login session is revoked. The identity is
-reloaded on every gated event so a disabled account loses access without waiting
-for a reconnect. `open-room` requires a logged-in user with `roms.read` who can
+session cookie or, failing that, a client token sent the same way as on
+`/devices`. It is closed when that login session or token is revoked (token
+sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on
+every gated event so a disabled account, or an expired or deleted token, loses
+access without waiting for a reconnect. A token socket acts within the token's
+effective scopes. `open-room` requires a logged-in user with `roms.read` who can
 see the ROM being played. `join-room` into a room with a password requires that
 password (sent as `password` beside `extra`), which is the guest invite path; a
 room without one requires the same access as `open-room`. `GET /api/netplay/list`
@@ -625,8 +628,11 @@ handshake auth payload or as an `Authorization: Bearer` header. A browser
 session is never accepted, and every connection is refused while
 `DEVICE_INSTALL_ENABLED` is off. Connecting bumps the token's `last_used_at`
 and the device's `last_seen`; capabilities travel over the device REST
-endpoints. The socket joins `device:{device_id}` in the namespace and is
-closed when its token is deleted, regenerated or re-paired, its device or
+endpoints. The socket joins `device:{device_id}` in the namespace. It also
+joins the owner's `user:{id}` when the token holds `me.read`, to get everything
+`emit_to_user` sends (such as notifications), and `activity:user:{id}` when it
+holds `roms.user.read`, to get `activity:update` and `activity:clear` with the
+same audience as on `/ws`. It is closed when its token is deleted, regenerated or re-paired, its device or
 owner is deleted, its owner is disabled, or its owner's permissions change,
 and within 30 seconds of the token's `expires_at`. Each open socket refreshes
 `device_presence:{device_id}` and its token's `device_token_sockets:{id}` every

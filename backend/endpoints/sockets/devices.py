@@ -15,7 +15,10 @@ from handler.redis_handler import async_cache
 from handler.socket_handler import (
     DEVICES_NAMESPACE,
     client_token_sockets_key,
+    device_activity_room,
+    raw_client_token,
     socket_handler,
+    user_room,
 )
 from logger.logger import log
 from utils.background_tasks import fire_and_forget
@@ -43,22 +46,12 @@ def _claim_presence_key(device_id: str) -> str:
     return f"device_claim_presence:{device_id}"
 
 
-def _raw_client_token(environ: dict[str, Any], auth: Any) -> str | None:
-    """The token from the handshake's auth payload, or else from its bearer header."""
-    token = auth.get("token") if isinstance(auth, dict) else None
-    if isinstance(token, str):
-        return token
-
-    scheme, _, credentials = str(environ.get("HTTP_AUTHORIZATION", "")).partition(" ")
-    if scheme.lower() == "bearer" and credentials:
-        return credentials.strip()
-    return None
-
-
 class BoundToken(NamedTuple):
     token_id: int
     device_id: str
     expires_at: datetime | None
+    user_id: int
+    scopes: frozenset[str]
 
 
 def _bound_token(raw_token: str) -> BoundToken | None:
@@ -75,13 +68,15 @@ def _bound_token(raw_token: str) -> BoundToken | None:
         identity.token.id,
         identity.token.device_id,
         to_utc(expires_at) if expires_at else None,
+        identity.user.id,
+        frozenset(identity.scopes),
     )
 
 
 async def _keep_tracked(sid: str, bound: BoundToken) -> None:
     """Refresh the socket's tracking while connected, closing it once its token expires."""
     server = socket_handler.socket_server
-    token_id, device_id, expires_at = bound
+    token_id, device_id, expires_at = bound.token_id, bound.device_id, bound.expires_at
     while True:
         await server.sleep(PRESENCE_REFRESH_SECONDS)
         if not server.manager.is_connected(sid, DEVICES_NAMESPACE):
@@ -108,7 +103,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     if not DEVICE_INSTALL_ENABLED:
         raise socketio_exceptions.ConnectionRefusedError("disabled")
 
-    raw_token = _raw_client_token(environ, auth)
+    raw_token = raw_client_token(environ, auth)
     if not raw_token or not raw_token.startswith(CLIENT_TOKEN_PREFIX):
         raise socketio_exceptions.ConnectionRefusedError("unauthorized")
 
@@ -116,7 +111,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     if bound is None:
         raise socketio_exceptions.ConnectionRefusedError("unauthorized")
 
-    token_id, device_id, _ = bound
+    token_id, device_id = bound.token_id, bound.device_id
     tracking_key = client_token_sockets_key(token_id)
     await socket_handler.track(tracking_key, sid, SOCKET_TRACKING_TTL_SECONDS)
     # A revocation that ran before the socket was tracked found nothing to close.
@@ -135,6 +130,17 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     await socket_handler.socket_server.enter_room(
         sid, device_room(device_id), namespace=DEVICES_NAMESPACE
     )
+    # Each room carries events that REST serves only under that scope.
+    if Scope.ME_READ in bound.scopes:
+        await socket_handler.socket_server.enter_room(
+            sid, user_room(bound.user_id), namespace=DEVICES_NAMESPACE
+        )
+    if Scope.ROMS_USER_READ in bound.scopes:
+        await socket_handler.socket_server.enter_room(
+            sid,
+            device_activity_room(user_room(bound.user_id)),
+            namespace=DEVICES_NAMESPACE,
+        )
     fire_and_forget(_keep_tracked(sid, bound))
 
 
@@ -198,7 +204,7 @@ async def emit_install_cancelled(request: InstallRequestSchema) -> None:
 
 
 async def emit_install_updated(request: InstallRequestSchema) -> None:
-    """Tell the owner's open tabs a request changed."""
+    """Tell the owner's open tabs and connected devices a request changed."""
     await socket_handler.emit_to_user(
         request.user_id, "install:updated", request.model_dump(mode="json")
     )

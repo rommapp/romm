@@ -30,9 +30,19 @@ class ClientTokenIdentity(NamedTuple):
 
 def resolve_client_token(raw_token: str) -> ClientTokenIdentity | None:
     """The live client token behind a raw one, its enabled owner, and the scopes both hold."""
-    client_token = db_client_token_handler.get_token_by_hash(
-        auth_handler.hash_client_token(raw_token)
+    return _live_identity(
+        db_client_token_handler.get_token_by_hash(
+            auth_handler.hash_client_token(raw_token)
+        )
     )
+
+
+def resolve_client_token_id(token_id: int) -> ClientTokenIdentity | None:
+    """The live client token with this id, its enabled owner, and the scopes both hold."""
+    return _live_identity(db_client_token_handler.get_token(token_id))
+
+
+def _live_identity(client_token: ClientToken | None) -> ClientTokenIdentity | None:
     if client_token is None:
         return None
 

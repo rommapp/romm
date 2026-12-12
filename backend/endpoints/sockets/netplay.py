@@ -6,14 +6,25 @@ A guest may bypass that gate with the owner's room password.
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
+from config import SESSION_MAX_AGE_SECONDS
 from endpoints.netplay import DEFAULT_MAX_PLAYERS
-from handler.auth.constants import Scope
+from handler.auth.constants import CLIENT_TOKEN_PREFIX, Scope
+from handler.auth.hybrid_auth import resolve_client_token, resolve_client_token_id
 from handler.auth.permissions import resolve_permissions
-from handler.database import db_rom_handler, db_user_handler
+from handler.database import (
+    db_client_token_handler,
+    db_device_handler,
+    db_rom_handler,
+    db_user_handler,
+)
 from handler.netplay_handler import NetplayPlayerInfo, NetplayRoom, netplay_handler
-from handler.socket_handler import netplay_socket_handler
+from handler.socket_handler import (
+    netplay_socket_handler,
+    netplay_token_sockets_key,
+    raw_client_token,
+)
 from logger.logger import log
 from models.permission import PermAction, PermEntity
 
@@ -23,6 +34,8 @@ if TYPE_CHECKING:
 # Session keys. The connect-time identity and the room membership share one
 # server-side session dict, so every read goes through these names.
 AUTH_USER_SESSION_KEY = "netplay_auth_user_id"
+CLIENT_TOKEN_ID_SESSION_KEY: Final = "netplay_client_token_id"
+CLIENT_TOKEN_HASH_SESSION_KEY: Final = "netplay_client_token_hash"
 ROOM_SESSION_KEY = "session_id"
 PLAYER_SESSION_KEY = "player_id"
 
@@ -57,16 +70,27 @@ async def _save_session(sid: str, values: dict[str, Any]) -> None:
     await netplay_socket_handler.socket_server.save_session(sid, session)
 
 
-async def _authenticated_user(sid: str) -> User | None:
-    """The connect-time user, reloaded per call so a disable lands without a reconnect."""
-    user_id = (await netplay_socket_handler.get_session(sid)).get(AUTH_USER_SESSION_KEY)
+async def _authenticated_identity(sid: str) -> tuple[User, set[str]] | None:
+    """The connect-time user and its credential's scopes, reloaded per call so a disable, expiry or scope change lands without a reconnect."""
+    session = await netplay_socket_handler.get_session(sid)
+    token_id = session.get(CLIENT_TOKEN_ID_SESSION_KEY)
+    if token_id is not None:
+        identity = resolve_client_token_id(int(token_id))
+        # Regenerating a token keeps its id, so the secret this socket sent is compared too.
+        if identity is None or identity.token.hashed_token != session.get(
+            CLIENT_TOKEN_HASH_SESSION_KEY
+        ):
+            return None
+        return identity.user, set(identity.scopes)
+
+    user_id = session.get(AUTH_USER_SESSION_KEY)
     if user_id is None:
         return None
 
     user = db_user_handler.get_user(int(user_id))
     if not user or not user.enabled:
         return None
-    return user
+    return user, {str(scope) for scope in user.oauth_scopes}
 
 
 async def _playable_rom_id(
@@ -78,8 +102,11 @@ async def _playable_rom_id(
         actions: the emulation grants needed besides the ROM gate.
         owned: whether the room is the user's own, where an "own items only" grant counts.
     """
-    user = await _authenticated_user(sid)
-    if user is None or Scope.ROMS_READ not in user.oauth_scopes:
+    authenticated = await _authenticated_identity(sid)
+    if authenticated is None:
+        return None
+    user, scopes = authenticated
+    if Scope.ROMS_READ not in scopes:
         return None
 
     perms = resolve_permissions(user)
@@ -116,13 +143,45 @@ def _socket_room(session_id: str) -> str:
 
 @netplay_socket_handler.on("connect")
 async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
-    """Accept every socket, since guests join by password, storing the session's user."""
+    """Accept every socket, since guests join by password, and store its session or client token user."""
     try:
         user = await netplay_socket_handler.authenticate(sid, environ)
         if user is not None:
             await _save_session(sid, {AUTH_USER_SESSION_KEY: user.id})
+            return
+
+        raw_token = raw_client_token(environ, auth)
+        if raw_token and raw_token.startswith(CLIENT_TOKEN_PREFIX):
+            await _bind_client_token(sid, raw_token)
     except Exception:  # noqa: BLE001 - never let auth resolution refuse a socket
         log.exception("Failed to resolve user on netplay connect")
+
+
+async def _bind_client_token(sid: str, raw_token: str) -> None:
+    """Store a live client token's id, tracking the socket so revoking the token closes it."""
+    identity = resolve_client_token(raw_token)
+    if identity is None:
+        return
+
+    token_id = identity.token.id
+    tracking_key = netplay_token_sockets_key(token_id)
+    await netplay_socket_handler.track(tracking_key, sid, SESSION_MAX_AGE_SECONDS)
+    # A revocation that ran before the socket was tracked found nothing to close.
+    refreshed = resolve_client_token(raw_token)
+    if refreshed is None or refreshed.token.id != token_id:
+        await netplay_socket_handler.untrack(tracking_key, sid)
+        return
+
+    db_client_token_handler.update_last_used(token_id)
+    if refreshed.token.device_id:
+        db_device_handler.update_last_seen_debounced(refreshed.token.device_id)
+    await _save_session(
+        sid,
+        {
+            CLIENT_TOKEN_ID_SESSION_KEY: token_id,
+            CLIENT_TOKEN_HASH_SESSION_KEY: refreshed.token.hashed_token,
+        },
+    )
 
 
 def _player_info(
@@ -314,6 +373,11 @@ async def webrtc_signal_error(_sid: str, _error: str, _data: Any) -> None:
 @netplay_socket_handler.on("disconnect")
 async def disconnect(sid: str) -> None:
     await netplay_socket_handler.unbind_from_login_session(sid)
+    token_id = (await netplay_socket_handler.get_session(sid)).get(
+        CLIENT_TOKEN_ID_SESSION_KEY
+    )
+    if token_id is not None:
+        await netplay_socket_handler.untrack(netplay_token_sockets_key(token_id), sid)
     await leave_room(sid)
 
 
