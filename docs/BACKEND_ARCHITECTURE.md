@@ -467,6 +467,8 @@ Tracks per-user playtime events ingested from clients (web player, console mode,
 
 Coordinates save/state synchronization between devices using three sync modes (`API`, `FILE_TRANSFER`, `PUSH_PULL`). `SyncSession` tracks the lifecycle of a push/pull operation, including optional SSH-based file transfer (`SYNC_SSH_*`). Endpoints live in `endpoints/sync/__init__.py`.
 
+`PUSH_PULL` devices are reached by the server rather than the other way round, and synced by `handler/sync/push_pull/`. A transport (`RemoteFs`, SFTP over `SYNC_SSH_*` today) gives the engine a device's files. A `SaveLocation` says which entries of a directory are saves, a file or a whole folder each, and which ROM each belongs to. The engine keeps one slot per save on the device: it pulls a change as a new version, pushes a newer server version by writing beside the save and renaming it in, and leaves a conflict on both sides. A save whose files are unchanged since the last sync is not downloaded again.
+
 ### 7.6a Save Channels and Snapshots (`islands/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).

@@ -10,7 +10,7 @@ from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
 from models.audit_event import AuditAction
-from models.device import Device
+from models.device import Device, SyncMode
 from models.user import User
 
 
@@ -740,6 +740,103 @@ class TestSyncConfigMasking:
         config = response.json()["sync_config"]
         assert config["ssh_host"] == "10.0.0.1"
         assert config["ssh_port"] == 2222
+
+
+PUSH_PULL_CONFIG = {
+    "ssh_host": "deck.local",
+    "save_directories": [{"platform_slug": "gba", "path": "/saves/gba/"}],
+}
+
+
+class TestPushPullSyncConfig:
+    def test_registering_stores_the_checked_settings(
+        self, client, access_token: str, admin_user: User
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "push_pull", "sync_config": PUSH_PULL_CONFIG},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["ssh_port"] == 22
+        assert device.sync_config["save_directories"][0]["path"] == "/saves/gba"
+
+    @pytest.mark.parametrize(
+        "sync_config",
+        [None, {"ssh_host": "deck.local"}, {**PUSH_PULL_CONFIG, "ssh_port": "ssh"}],
+    )
+    def test_registering_refuses_invalid_settings(
+        self, client, access_token: str, sync_config
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "push_pull", "sync_config": sync_config},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "push-pull settings" in response.json()["detail"]
+
+    def test_other_sync_modes_keep_their_settings_as_sent(
+        self, client, access_token: str
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "api", "sync_config": {"anything": True}},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None and device.sync_config == {"anything": True}
+
+    def test_switching_to_push_pull_checks_the_stored_settings(
+        self, client, access_token: str, admin_user: User
+    ):
+        db_device_handler.add_device(
+            Device(id="pp-switch", user_id=admin_user.id, sync_config={"x": 1})
+        )
+
+        response = client.put(
+            "/api/devices/pp-switch",
+            json={"sync_mode": "push_pull"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_updating_the_settings_of_a_push_pull_device_checks_them(
+        self, client, access_token: str, admin_user: User
+    ):
+        db_device_handler.add_device(
+            Device(
+                id="pp-edit",
+                user_id=admin_user.id,
+                sync_mode=SyncMode.PUSH_PULL,
+                sync_config=PUSH_PULL_CONFIG,
+            )
+        )
+        headers = {"Authorization": f"Bearer {access_token}"}
+
+        refused = client.put(
+            "/api/devices/pp-edit",
+            json={"sync_config": {"ssh_host": "deck.local"}},
+            headers=headers,
+        )
+        accepted = client.put(
+            "/api/devices/pp-edit",
+            json={"sync_config": {**PUSH_PULL_CONFIG, "ssh_port": 2222}},
+            headers=headers,
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert accepted.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id("pp-edit")
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["ssh_port"] == 2222
 
 
 class TestDeviceTokenBinding:

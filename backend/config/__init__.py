@@ -464,6 +464,8 @@ SYNC_PUSH_PULL_CRON: Final[str] = _get_env(
     "SYNC_PUSH_PULL_CRON",
     "*/30 * * * *",  # Every 30 minutes
 )
+# A device's first sync can move gigabytes of saves.
+SYNC_PUSH_PULL_TIMEOUT: Final[int] = max(TASK_TIMEOUT, 60 * 60)
 SYNC_SSH_KEYS_PATH: Final[str] = _get_env(
     "SYNC_SSH_KEYS_PATH", f"{SYNC_BASE_PATH}/keys"
 )
