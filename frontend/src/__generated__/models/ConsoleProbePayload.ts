@@ -12,7 +12,7 @@ export type ConsoleProbePayload = {
      */
     ip_address: string;
     /**
-     * The FTP port. Leave it out to use the console's usual one.
+     * The FTP port. If left out, the console's default port is used.
      */
     ftp_port?: (number | null);
 };

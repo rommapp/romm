@@ -26,7 +26,7 @@ from utils.ssrf import is_lan_ip
 
 TITLE_ID_PATTERN = re.compile(r"^[A-Z]{4}\d{5}")
 _PARAM_SFO_MAX_BYTES = 64 * 1024
-# The name the console shows for a profile, a few bytes of UTF-8.
+# A profile's display name is only a few bytes of UTF-8.
 _USER_NAME_MAX_BYTES = 256
 # Real consoles hold a handful of profiles; the cap bounds a hostile server's listing.
 _MAX_USERS = 32
@@ -45,7 +45,7 @@ class ConsoleProfile:
     default_ftp_port: int
     home_root: str
     user_pattern: re.Pattern[str]
-    # The file in a profile's folder holding the name the console shows for it.
+    # The file in a profile's folder that holds the profile's display name.
     user_name_file: str
     save_folder_pattern: re.Pattern[str]
     folder_max_bytes: int
@@ -71,7 +71,7 @@ class ConsoleProfile:
         return value if isinstance(value, str) else None
 
     async def users(self, ftp: AsyncConsoleFtp) -> list[ConsoleUser]:
-        """The console's user profiles, each with the name it shows when readable."""
+        """List the console's user profiles, each with its display name if readable."""
         try:
             homes = await ftp.list(self.home_root)
         except ftplib.error_perm:
@@ -234,7 +234,7 @@ def console_sync_config(
 
 
 async def probe_console(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
-    """Whether a console's FTP server answers at the address, and its user profiles."""
+    """Check that a console's FTP server answers, and list its user profiles."""
     if not await is_reachable(host, port):
         return ConsoleProbe(reachable=False, is_ftp=False, users=[])
     try:

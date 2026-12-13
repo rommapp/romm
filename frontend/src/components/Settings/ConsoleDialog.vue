@@ -78,7 +78,7 @@ const canProbe = computed(
 
 const listedUsers = computed(() => probe.value?.users ?? []);
 
-// The profile already set stays selectable when the console no longer lists it.
+// The profile already set stays selectable even when the console doesn't list it.
 const userItems = computed(() => {
   const current = form.value.user_id.trim();
   const users =
@@ -115,7 +115,7 @@ function clearProbe(): void {
   probeError.value = null;
 }
 
-// A result describes one address, so it goes when the address changes.
+// A result describes one address, so it is cleared when the address changes.
 watch(destination, clearProbe);
 
 async function testConnection(): Promise<void> {

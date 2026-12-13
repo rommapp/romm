@@ -230,7 +230,7 @@ class ConsoleProbePayload(BaseModel):
         default=None,
         ge=1,
         le=65535,
-        description="The FTP port. Leave it out to use the console's usual one.",
+        description="The FTP port. If left out, the console's default port is used.",
     )
 
 
