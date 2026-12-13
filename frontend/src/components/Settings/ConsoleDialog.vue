@@ -95,26 +95,19 @@ const probeAlert = computed(() => {
   if (probeError.value) {
     return { type: "error" as const, text: probeError.value };
   }
-  if (!probe.value) return null;
-  if (!probe.value.reachable) {
-    return {
-      type: "warning" as const,
-      text: t("settings.console-test-unreachable"),
-    };
-  }
-  if (!probe.value.is_ftp) {
-    return {
-      type: "warning" as const,
-      text: t("settings.console-test-no-ftp"),
-    };
-  }
-  if (!probe.value.users.length) {
-    return {
-      type: "warning" as const,
-      text: t("settings.console-test-no-users"),
-    };
-  }
-  return { type: "success" as const, text: t("settings.console-test-ok") };
+  const p = probe.value;
+  if (!p) return null;
+  const warning = !p.reachable
+    ? "unreachable"
+    : !p.is_ftp
+      ? "no-ftp"
+      : !p.users.length
+        ? "no-users"
+        : null;
+  return {
+    type: warning ? ("warning" as const) : ("success" as const),
+    text: t(`settings.console-test-${warning ?? "ok"}`),
+  };
 });
 
 function clearProbe(): void {

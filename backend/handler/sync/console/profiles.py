@@ -32,12 +32,14 @@ _USER_NAME_MAX_BYTES = 256
 _MAX_USERS = 32
 _READ_ERRORS: tuple[type[Exception], ...] = (FtpFileTooLarge, ValueError, *FTP_ERRORS)
 
+ConsoleClient = Literal["ps3", "ps4"]
+
 
 @dataclass(frozen=True)
 class ConsoleProfile:
     """Where a kind of console keeps its saves, and what one looks like."""
 
-    client: str
+    client: ConsoleClient
     platform_slug: UPS
     title: str
     default_ftp_port: int
@@ -162,7 +164,6 @@ PS4 = ConsoleProfile(
 )
 
 CONSOLE_PROFILES: dict[str, ConsoleProfile] = {p.client: p for p in (PS3, PS4)}
-ConsoleClient = Literal["ps3", "ps4"]
 
 
 def profile_of_client(client: str | None) -> ConsoleProfile | None:

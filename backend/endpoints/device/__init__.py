@@ -14,7 +14,6 @@ from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
 from endpoints.responses.device import (
     ConsoleProbeResponse,
-    ConsoleUserSchema,
     DeviceCreateResponse,
     DeviceSchema,
 )
@@ -258,11 +257,7 @@ async def probe_console_device(
     result = await probe_console(
         profile, payload.ip_address, payload.ftp_port or profile.default_ftp_port
     )
-    return ConsoleProbeResponse(
-        reachable=result.reachable,
-        is_ftp=result.is_ftp,
-        users=[ConsoleUserSchema(id=u.id, name=u.name) for u in result.users],
-    )
+    return ConsoleProbeResponse.model_validate(result)
 
 
 @protected_route(router.get, "", [Scope.DEVICES_READ])
