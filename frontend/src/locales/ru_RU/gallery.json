@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} выбрано",
   "jump-to": "Перейти к {letter}",
   "jump-to-letter": "Перейти к букве",
+  "jump-to-section": "Перейти к разделу",
   "results-of-total": "{count} из {total}",
+  "section-unknown": "Неизвестно",
   "selection-clear": "Очистить выбор",
   "selection-collections": "Управление коллекциями",
   "selection-delete": "Удалить",
@@ -35,5 +37,6 @@
   "view-flat": "Плоский вид",
   "view-grid": "Сетка",
   "view-grouped": "Группировать по буквам",
-  "view-list": "Список"
+  "view-list": "Список",
+  "view-sections": "Группировать по разделам"
 }

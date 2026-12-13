@@ -46,7 +46,7 @@ from utils.roms_columns import (
     ensure_roms_columns,
     rebuild_generated_columns,
     roms_metadata_view_sql,
-    steam_fed_columns,
+    store_fed_columns,
 )
 
 # revision identifiers, used by Alembic.
@@ -272,7 +272,7 @@ def downgrade() -> None:
 
     rebuild_generated_columns(
         connection,
-        add=steam_fed_columns(pg, with_steam=False),
+        add=store_fed_columns(pg, with_steam=False),
         drop=[name for name, _ in TAG_COLUMNS] + [RATING_COUNT_COLUMN],
         view_columns=_BASE_VIEW_COLUMNS,
     )

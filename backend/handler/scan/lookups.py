@@ -13,10 +13,12 @@ from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
     meta_gamelist_handler,
+    meta_gog_handler,
     meta_hasheous_handler,
     meta_hltb_handler,
     meta_igdb_handler,
@@ -30,10 +32,12 @@ from handler.metadata import (
     meta_ss_handler,
     meta_steam_handler,
 )
+from handler.metadata.arcadedb_handler import ArcadeDBRom
 from handler.metadata.csdb_handler import CsdbRom
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
 from handler.metadata.gamelist_handler import GamelistRom
+from handler.metadata.gog_handler import GogRom
 from handler.metadata.hasheous_handler import HasheousRom
 from handler.metadata.hltb_handler import HLTBRom
 from handler.metadata.igdb_handler import IGDBRom
@@ -175,6 +179,22 @@ async def resolve_steam_rom(
         fs_name,
         lambda name: meta_steam_handler.get_rom(name, platform_slug),
     )
+
+
+async def resolve_gog_rom(
+    *,
+    rom: Rom,
+    fs_name: str,
+    files: list[RomFile],
+    scan_type: ScanType,
+) -> GogRom:
+    """Resolve a ROM's GOG match by its stored product ID, or otherwise from its files."""
+    gog_id = stored_match_id(MetadataSource.GOG, scan_type=scan_type, rom=rom)
+    if gog_id:
+        return await meta_gog_handler.get_rom_by_id(rom, gog_id)
+
+    # get_rom searches each title alias itself, after the installer's own name.
+    return await meta_gog_handler.get_rom(rom, fs_name, files)
 
 
 @dataclass
@@ -418,6 +438,29 @@ class RomLookups:
             )
 
         return SteamRom(steam_id=None)
+
+    async def fetch_gog_rom(self) -> GogRom:
+        if self.attempts(MetadataSource.GOG):
+            return await resolve_gog_rom(
+                rom=self.rom,
+                fs_name=str(self.rom_attrs["fs_name"]),
+                files=self.match_files,
+                scan_type=self.scan_type,
+            )
+
+        return GogRom(gog_id=None)
+
+    async def fetch_arcadedb_rom(self) -> ArcadeDBRom:
+        if self.attempts(MetadataSource.ARCADEDB):
+            arcadedb_id = self.stored_id(MetadataSource.ARCADEDB)
+            if arcadedb_id:
+                return await meta_arcadedb_handler.get_rom_by_id(arcadedb_id)
+            # Look up the file name itself: it is the romset's short name, which a parsed title never matches.
+            return await meta_arcadedb_handler.get_rom(
+                self.rom_attrs["fs_name"], self.platform.slug
+            )
+
+        return ArcadeDBRom(arcadedb_id=None)
 
     async def fetch_moby_rom(self, playmatch_rom: PlaymatchRomMatch) -> MobyGamesRom:
         if self.platform.moby_id and self.attempts(MetadataSource.MOBY):

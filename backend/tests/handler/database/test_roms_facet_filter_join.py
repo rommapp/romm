@@ -18,7 +18,7 @@ from sqlalchemy.sql.compiler import FROM_LINTING
 from tests.factories import make_rom
 
 from handler.database import db_rom_handler
-from handler.database.rom_filters import (
+from handler.database.roms.rom_filters import (
     ROM_FILTER_SPECS,
     RomFilterParams,
     RomFilterSpec,

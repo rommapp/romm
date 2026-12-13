@@ -86,6 +86,7 @@ from handler.scan.sources import (
     should_consult,
 )
 from handler.scan_handler import (
+    MEDIA_PROVIDERS,
     build_hashless_fs_rom,
     download_rom_resources,
     emit_scanning_rom,
@@ -862,9 +863,7 @@ async def _identify_rom(
             previous_url_screenshots=rom.url_screenshots,
             metadata_sources=metadata_sources,
             previous_media={
-                "ss_metadata": rom.ss_metadata,
-                "gamelist_metadata": rom.gamelist_metadata,
-                "launchbox_metadata": rom.launchbox_metadata,
+                column: getattr(rom, column) for column, *_ in MEDIA_PROVIDERS
             },
         )
 

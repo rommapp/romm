@@ -1241,6 +1241,13 @@ class TestGetPlatform:
         assert platform["ss_id"] == 231
         assert platform["name"] == "EasyRPG"
 
+    def test_visual_pinball_maps_to_its_own_system(self):
+        """System 197 ("Pinball") holds a handful of games; Visual Pinball tables are under 198."""
+        handler = SSHandler()
+
+        assert handler.get_platform("visual-pinball")["ss_id"] == 198
+        assert handler.get_platform("pinball")["ss_id"] == 197
+
     def test_win9x_maps_to_the_generic_windows_system(self):
         handler = SSHandler()
         platform = handler.get_platform("win9x")

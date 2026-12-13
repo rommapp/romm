@@ -12,7 +12,7 @@ from tests.test_migrations import _load_migration
 
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.rom import ROM_RANGE_COLUMNS, Rom
 from utils.roms_columns import ROM_SEARCH_INDEXES, ensure_roms_columns
 

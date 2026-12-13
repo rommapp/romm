@@ -1709,7 +1709,7 @@ class TestNegotiateConflictEvents:
         device = self._device_with_history("neg-conflict-wide", admin_user, saves)
 
         with self._patch_broker_emit(
-            [RuntimeError("redis blip"), None, None]
+            [RuntimeError("redis blip"), *[None] * (2 * len(saves))]
         ) as write_manager:
             data = _negotiate(
                 client,
@@ -1719,7 +1719,12 @@ class TestNegotiateConflictEvents:
             )
 
         assert data["total_conflict"] == len(saves)
-        assert write_manager.return_value.emit.await_count == len(saves)
+        tab_emits = [
+            call
+            for call in write_manager.return_value.emit.await_args_list
+            if "namespace" not in call.kwargs
+        ]
+        assert len(tab_emits) == len(saves)
 
 
 class TestNegotiateBaseline:

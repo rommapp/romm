@@ -10,6 +10,7 @@ COLUMNS = {
     MetadataSource.SS: "ss_metadata",
     MetadataSource.GAMELIST: "gamelist_metadata",
     MetadataSource.LAUNCHBOX: "launchbox_metadata",
+    MetadataSource.GOG: "gog_metadata",
 }
 
 

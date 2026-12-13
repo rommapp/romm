@@ -7,9 +7,11 @@ from typing import Any, Final, TypedDict, cast
 
 from config.config_manager import config_manager as cm
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
+    meta_gog_handler,
     meta_hasheous_handler,
     meta_hltb_handler,
     meta_igdb_handler,
@@ -24,6 +26,7 @@ from handler.metadata import (
     meta_steam_handler,
     meta_tgdb_handler,
 )
+from handler.metadata.arcadedb_handler import ARCADEDB_PLATFORMS
 from handler.metadata.flashpoint_handler import FLASHPOINT_PLATFORM_LIST
 from handler.metadata.hasheous_handler import HASHEOUS_PLATFORM_LIST
 from handler.metadata.hltb_handler import HLTB_PLATFORM_LIST
@@ -32,9 +35,9 @@ from handler.metadata.libretro_handler import LIBRETRO_PLATFORM_LIST
 from handler.metadata.moby_handler import MOBYGAMES_PLATFORM_LIST
 from handler.metadata.ra_handler import RA_PLATFORM_LIST
 from handler.metadata.ss_handler import SCREENSAVER_PLATFORM_LIST
-from handler.metadata.steam_handler import STEAM_PLATFORMS
 from models.platform import Platform
 from models.rom import Rom
+from utils.platform_slugs import PC_PLATFORMS
 
 LOGGER_MODULE_NAME = {"module_name": "scan"}
 
@@ -65,6 +68,8 @@ class MetadataSource(enum.StrEnum):
     POUET = "pouet"  # Pouët
     CSDB = "csdb"  # CSDb (C64)
     STEAM = "steam"  # Steam storefront
+    GOG = "gog"  # GOG storefront
+    ARCADEDB = "arcadedb"  # Arcade Database (MAME romsets)
     GAMELIST = "gamelist"  # ES-DE gamelist.xml
     LIBRETRO = "libretro"  # Libretro thumbnails
     PLAYMATCH = "playmatch"  # Playmatch
@@ -220,7 +225,17 @@ RESCAN_RULES: Final[Mapping[MetadataSource, RescanRule]] = {
     MetadataSource.STEAM: RescanRule(
         "steam_id",
         "steam_metadata",
-        platform_supported=lambda p: p.slug in STEAM_PLATFORMS,
+        platform_supported=lambda p: p.slug in PC_PLATFORMS,
+    ),
+    MetadataSource.GOG: RescanRule(
+        "gog_id",
+        "gog_metadata",
+        platform_supported=lambda p: p.slug in PC_PLATFORMS,
+    ),
+    MetadataSource.ARCADEDB: RescanRule(
+        "arcadedb_id",
+        "arcadedb_metadata",
+        platform_supported=lambda p: p.slug in ARCADEDB_PLATFORMS,
     ),
     MetadataSource.GAMELIST: RescanRule("gamelist_id", "gamelist_metadata"),
     MetadataSource.LIBRETRO: RescanRule(
@@ -338,6 +353,8 @@ def get_enabled_metadata_sources() -> list[str]:
         MetadataSource.POUET: meta_pouet_handler,
         MetadataSource.CSDB: meta_csdb_handler,
         MetadataSource.STEAM: meta_steam_handler,
+        MetadataSource.GOG: meta_gog_handler,
+        MetadataSource.ARCADEDB: meta_arcadedb_handler,
         MetadataSource.TGDB: meta_tgdb_handler,
         MetadataSource.LIBRETRO: meta_libretro_handler,
     }

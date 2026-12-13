@@ -3,8 +3,8 @@
 // size, in one wrapping row. The owner's marks live in <AssetLabels> and
 // <AssetFavoriteMark>.
 import { useI18n } from "vue-i18n";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RTag } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
 import { formatBytes } from "@/utils";
 import { coreOf, type Asset } from "@/utils/assets";
 

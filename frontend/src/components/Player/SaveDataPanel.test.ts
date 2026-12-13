@@ -5,7 +5,10 @@ import { saveFixture } from "@/utils/assets.fixtures";
 import SaveDataPanel from "./SaveDataPanel.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 function mountPanel(props: { save: SaveSchema | null }) {
   return mount(SaveDataPanel, {

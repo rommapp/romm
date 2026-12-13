@@ -10,7 +10,6 @@ from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.database import db_platform_handler, db_steam_library_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler
 from handler.metadata import meta_steam_handler
-from handler.metadata.steam_handler import STEAM_PLATFORMS
 from handler.redis_handler import redis_lock
 from handler.scan_handler import build_physical_fs_path, scan_platform
 from logger.logger import log
@@ -19,6 +18,7 @@ from models.rom import Rom
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.filesystem import sanitize_filename
+from utils.platform_slugs import PC_PLATFORMS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from .achievements import queue_steam_achievements_sync
@@ -147,7 +147,7 @@ async def sync_steam_library(user: User) -> SteamSyncResult:
 
     platform = await steam_library_platform()
     rom_ids = db_steam_library_handler.get_rom_ids_by_steam_app_id(
-        [slug.value for slug in STEAM_PLATFORMS],
+        [slug.value for slug in PC_PLATFORMS],
         [game["appid"] for game in games],
     )
     result = SteamSyncResult(owned=len(games), linked=len(rom_ids))

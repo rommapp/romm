@@ -92,7 +92,7 @@ from handler.database import (
     db_snapshot_handler,
 )
 from handler.database.base_handler import statement_timeout, sync_session
-from handler.database.rom_filters import RomFilterParams, RomFiltersDict
+from handler.database.roms.rom_filters import RomFilterParams, RomFiltersDict
 from handler.database.roms_handler import (
     sorts_by_rom_user_column,
     user_sibling_cache_version,
@@ -102,9 +102,11 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.resources_handler import LOCAL_FILE_SCHEMES
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
+    meta_gog_handler,
     meta_hltb_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
@@ -142,6 +144,14 @@ from handler.scan_handler import (
     refresh_provider_media,
     scan_rom,
 )
+from islands.conversion.cache import (
+    RETRY_AFTER_SECONDS,
+    FormatOutcome,
+    get_redirect_path,
+    may_start_conversion,
+    parse_formats,
+    resolve_format_download,
+)
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -155,6 +165,7 @@ from models.collection import (
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
@@ -171,14 +182,6 @@ from models.rom import (
 )
 from utils import int_or_none, safe_str_to_bool, switch
 from utils.background_tasks import fire_and_forget
-from utils.conversion_cache import (
-    RETRY_AFTER_SECONDS,
-    FormatOutcome,
-    get_redirect_path,
-    may_start_conversion,
-    parse_formats,
-    resolve_format_download,
-)
 from utils.database import is_statement_timeout
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
@@ -343,6 +346,10 @@ class RomUpdateForm(BaseModel):
     """CSDb release ID."""
     steam_id: str | None = None
     """Steam app ID."""
+    gog_id: str | None = None
+    """GOG product ID."""
+    arcadedb_id: str | None = Field(default=None, max_length=ARCADEDB_ID_MAX_LENGTH)
+    """Arcade Database ID, a MAME romset's short name."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""
     raw_igdb_metadata: str | None = None
@@ -367,6 +374,10 @@ class RomUpdateForm(BaseModel):
     """Raw CSDb metadata, as a JSON string."""
     raw_steam_metadata: str | None = None
     """Raw Steam metadata, as a JSON string."""
+    raw_gog_metadata: str | None = None
+    """Raw GOG metadata, as a JSON string."""
+    raw_arcadedb_metadata: str | None = None
+    """Raw Arcade Database metadata, as a JSON string."""
     raw_manual_metadata: str | None = None
     """Raw manual metadata, as a JSON string."""
     name: str | None = None
@@ -590,7 +601,7 @@ class CustomLimitOffsetPage[T: PydanticBaseModel](LimitOffsetPage[T]):
     total: int | None = Field(ge=0)  # type: ignore[assignment]
     """The number of roms across all pages. Null when `with_total` is false, unless `with_rom_id_index` is true."""
     char_index: dict[str, int]
-    """For each first letter, the position in the full result where roms starting with it begin. Empty when `with_char_index` is false, the sort is not alphabetical, or a search ranks by relevance."""
+    """For each group of the sort, in gallery order, the position in the full result where it begins. A text sort groups by first letter, other sorts by platform, year, value or range. Empty when `with_char_index` is false, the sort has no groups, or a search ranks by relevance."""
     rom_id_index: list[int]
     """The IDs of every matching rom, in order. Empty when `with_rom_id_index` is false."""
 
@@ -660,14 +671,34 @@ def get_roms(
         bool,
         Query(
             description=(
-                "Whether to return `char_index`: a map from each first letter to"
-                " the position in the full result where it starts, for an A to Z"
+                "Whether to return `char_index`: a map from each group of the"
+                " sort to the position in the full result where it starts, for a"
                 ' jump bar. `{"A": 0, "B": 38}` means the first rom starting with'
-                " B is at position 38. It is empty when the sort is not"
-                " alphabetical or a search is ranked by relevance."
+                " B is at position 38. Groups are listed in gallery order. Text"
+                " sorts group by first letter. `platform_id` groups by platform"
+                " name. `created_at`, `updated_at` and `last_played` group by year"
+                " in the zone `utc_offset` gives, and `first_release_date` by year"
+                " in UTC. `rating` and `difficulty` group by value."
+                " `average_rating`, `fs_size_bytes` and `hltb_main_story` group by"
+                ' range, such as `10–100 MB`. Roms without a value are under `"Unknown"`.'
+                " It is empty for other sorts and when a search is ranked by"
+                " relevance."
             )
         ),
     ] = True,
+    utc_offset: Annotated[
+        int,
+        Query(
+            ge=-14 * 60,
+            le=14 * 60,
+            description=(
+                "The caller's offset from UTC in minutes, positive east of"
+                " Greenwich, such as `60` for Paris in winter. It sets where a year"
+                " ends in the `char_index` groups of a `created_at`, `updated_at`"
+                " or `last_played` sort. Send the offset in effect on 1 January."
+            ),
+        ),
+    ] = 0,
     with_rom_id_index: Annotated[
         bool,
         Query(
@@ -941,20 +972,6 @@ def get_roms(
                     request.user.id, order_by, order_dir, filters.platform_ids[0]
                 )
 
-            # The full ordered id list backs virtual scroll, so it's computed over the
-            # whole result set. Callers that only need a page (such as the home rails)
-            # opt out with `with_rom_id_index=false` and skip the full scan.
-            rom_id_index, char_index = db_rom_handler.get_gallery_index(
-                query,
-                unfiltered_query,
-                filters,
-                with_ids=with_rom_id_index,
-                with_letters=with_char_index,
-                cache_key=sidecar_cache_key,
-                **filter_kwargs,
-            )
-            char_index_dict = dict(char_index)
-
             # A grouped page reads its window of the list the index request cached,
             # since the live page runs the grouping window over the whole set.
             cached_page: tuple[list[int], int] | None = None
@@ -967,24 +984,47 @@ def get_roms(
                     sidecar_cache_key, params.offset, params.limit
                 )
 
+            # Each grouped statement regroups the whole set, so one read of the ordered
+            # IDs answers the page, the total and the sort groups together.
+            read_ids = with_rom_id_index or (
+                filters.group_by_meta_id
+                and cached_page is None
+                and (with_char_index or with_total)
+            )
+
+            # The ID list spans the whole result set. Callers that only need a page, such
+            # as the home rails, turn off the groups, the ID list and the total.
+            ordered_ids, char_index = db_rom_handler.get_gallery_index(
+                query,
+                unfiltered_query,
+                filters,
+                with_ids=read_ids,
+                with_groups=with_char_index,
+                utc_offset_minutes=utc_offset,
+                # Only an index request builds the cached list.
+                cache_key=(
+                    sidecar_cache_key if with_rom_id_index or not read_ids else None
+                ),
+                **filter_kwargs,
+            )
+            char_index_dict = dict(char_index)
+
             # Hydrate the requested page and its additional data
             with sync_session.begin() as session:
 
                 def resolve_total() -> int | None:
-                    if with_rom_id_index:
-                        # The index already spans the result set, so the count is free.
-                        return len(rom_id_index)
                     # A caller scrolling a gallery it already sized opts out of the count.
-                    if not with_total:
+                    if not (with_total or with_rom_id_index):
                         return None
+                    if read_ids:
+                        # The IDs already span the result set, so the count is free.
+                        return len(ordered_ids)
                     if cached_page is not None:
                         return cached_page[1]
                     return db_rom_handler.get_rom_count(query=query, session=session)
 
-                if with_rom_id_index:
-                    page_ids = rom_id_index[
-                        params.offset : params.offset + params.limit
-                    ]
+                if read_ids:
+                    page_ids = ordered_ids[params.offset : params.offset + params.limit]
                 elif cached_page is not None:
                     page_ids = cached_page[0]
                 else:
@@ -1004,7 +1044,7 @@ def get_roms(
                     limit=params.limit,
                     offset=params.offset,
                     char_index=char_index_dict,
-                    rom_id_index=rom_id_index,
+                    rom_id_index=ordered_ids if with_rom_id_index else [],
                 )
     except DBAPIError as exc:
         if not is_statement_timeout(exc):
@@ -1335,6 +1375,9 @@ def get_rom_by_metadata_provider(
     steam_id: Annotated[
         int | None, Query(description="Steam app ID to search by")
     ] = None,
+    gog_id: Annotated[
+        int | None, Query(description="GOG product ID to search by")
+    ] = None,
 ) -> DetailedRomSchema:
     """Retrieve a rom by metadata ID."""
 
@@ -1349,6 +1392,7 @@ def get_rom_by_metadata_provider(
         and not flashpoint_id
         and not hltb_id
         and not steam_id
+        and not gog_id
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1366,6 +1410,8 @@ def get_rom_by_metadata_provider(
         flashpoint_id=flashpoint_id,
         hltb_id=hltb_id,
         steam_id=steam_id,
+        gog_id=gog_id,
+        visibility=get_rom_visibility_filter(request),
     )
     rom = visible_rom_or_404(request, rom, "ROM not found with given metadata IDs")
 
@@ -2057,7 +2103,9 @@ async def create_physical_rom(
 
 
 # Ids the form takes as text; the scene archives also accept a production URL.
-_STRING_MATCH_ID_FIELDS: Final = frozenset({"flashpoint_id", "libretro_id"})
+_STRING_MATCH_ID_FIELDS: Final = frozenset(
+    {"flashpoint_id", "libretro_id", "arcadedb_id"}
+)
 _SCENE_MATCH_ID_FIELDS: Final = frozenset({"demozoo_id", "pouet_id", "csdb_id"})
 # The providers whose raw metadata the edit form can overwrite.
 _RAW_METADATA_FORM_KEYS: Final = tuple(
@@ -2132,6 +2180,9 @@ _MATCH_REFETCHES: Final = (
         MetadataSource.STEAM, lambda _rom, i: meta_steam_handler.get_rom_by_id(i)
     ),
     _MatchRefetch(
+        MetadataSource.GOG, lambda rom, i: meta_gog_handler.get_rom_by_id(rom, i)
+    ),
+    _MatchRefetch(
         MetadataSource.IGDB, lambda rom, i: meta_igdb_handler.get_rom_by_id(rom, i)
     ),
     _MatchRefetch(
@@ -2145,6 +2196,10 @@ _MATCH_REFETCHES: Final = (
     ),
     _MatchRefetch(
         MetadataSource.HLTB, lambda _rom, i: meta_hltb_handler.get_rom_by_id(i)
+    ),
+    _MatchRefetch(
+        MetadataSource.ARCADEDB,
+        lambda _rom, i: meta_arcadedb_handler.get_rom_by_id(i),
     ),
 )
 
@@ -2489,10 +2544,11 @@ async def update_rom(
     # A changed or cleared match changes which provider supplies shared media.
     rematched = False
     pending_media: dict[str, dict[str, Any] | None] = {}
-    for id_key, column in (
-        ("ss_id", "ss_metadata"),
-        ("launchbox_id", "launchbox_metadata"),
-    ):
+    for column, source, _ in MEDIA_PROVIDERS:
+        id_key = RESCAN_RULES[MetadataSource(source)].id_field
+        # A gamelist match can't be edited.
+        if id_key not in cleaned_data:
+            continue
         if _match_changed(rom, cleaned_data, id_key):
             rematched = True
             pending_media[column] = cleaned_data.get(column)

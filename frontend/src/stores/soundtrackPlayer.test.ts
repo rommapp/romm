@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FRONTEND_RESOURCES_PATH } from "@/utils";
-import { romFixture } from "@/utils/rom.fixtures";
+import { detailedRomFixture } from "@/utils/rom.fixtures";
 import useSoundtrackPlayer, {
   resolveSoundtrackGameArtwork,
   type SoundtrackArtworkRom,
@@ -9,14 +9,18 @@ import useSoundtrackPlayer, {
 function artworkRom(
   overrides: Partial<SoundtrackArtworkRom> = {},
 ): SoundtrackArtworkRom {
-  return romFixture({ platform_slug: "psx", ...overrides });
+  return detailedRomFixture({ platform_slug: "psx", ...overrides });
 }
+
+const LOGO_URL = `${FRONTEND_RESOURCES_PATH}/logo.png?ts=1`;
+const withLogo = { resolved_artwork: [{ slot: "logo", url: LOGO_URL }] };
 
 describe("resolveSoundtrackGameArtwork", () => {
   it("prefers the ScreenScraper disc over the logo on a CD system", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
-        ss_metadata: { physical_path: "disc.png", logo_path: "logo.png" },
+        ss_metadata: { physical_path: "disc.png" },
+        ...withLogo,
       }),
     );
     expect(url).toBe(`${FRONTEND_RESOURCES_PATH}/disc.png`);
@@ -25,7 +29,7 @@ describe("resolveSoundtrackGameArtwork", () => {
   it("falls back to the LaunchBox disc when ScreenScraper has none", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
-        ss_metadata: { logo_path: "logo.png" },
+        ...withLogo,
         launchbox_metadata: {
           images: [
             {
@@ -43,7 +47,7 @@ describe("resolveSoundtrackGameArtwork", () => {
   it("skips LaunchBox media the browser cannot load", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
-        ss_metadata: { logo_path: "logo.png" },
+        ...withLogo,
         launchbox_metadata: {
           images: [
             { url: "launchbox-file://Images/PS1/Disc/game.png", type: "Disc" },
@@ -51,14 +55,15 @@ describe("resolveSoundtrackGameArtwork", () => {
         },
       }),
     );
-    expect(url).toBe(`${FRONTEND_RESOURCES_PATH}/logo.png`);
+    expect(url).toBe(LOGO_URL);
   });
 
   it("ignores physical media on a non-CD system", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
         platform_slug: "snes",
-        ss_metadata: { physical_path: "cart.png", logo_path: "logo.png" },
+        ss_metadata: { physical_path: "cart.png" },
+        ...withLogo,
         launchbox_metadata: {
           images: [
             { url: "https://images.launchbox-app.com/disc.png", type: "Disc" },
@@ -66,7 +71,7 @@ describe("resolveSoundtrackGameArtwork", () => {
         },
       }),
     );
-    expect(url).toBe(`${FRONTEND_RESOURCES_PATH}/logo.png`);
+    expect(url).toBe(LOGO_URL);
   });
 
   it("falls back to the cover chain when no artwork is scraped", () => {

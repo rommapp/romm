@@ -8,10 +8,11 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import type { IGDBRelatedGame, SimilarRomSchema } from "@/__generated__";
+import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import AchievementsTab, {
   type AchievementSource,
 } from "@/components/GameDetails/AchievementsTab.vue";
+import ArcadeTab from "@/components/GameDetails/ArcadeTab.vue";
 import CoverColumn from "@/components/GameDetails/CoverColumn.vue";
 import FilesTab from "@/components/GameDetails/FilesTab/FilesTab.vue";
 import GameHeader from "@/components/GameDetails/GameHeader.vue";
@@ -22,6 +23,7 @@ import NotesTab from "@/components/GameDetails/NotesTab.vue";
 import OverviewTab from "@/components/GameDetails/OverviewTab.vue";
 import PatcherTab from "@/components/GameDetails/PatcherTab.vue";
 import PrevNextNav from "@/components/GameDetails/PrevNextNav.vue";
+import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard.vue";
 import SaveDataTab from "@/components/GameDetails/SaveDataTab.vue";
 import { type Provider, PROVIDERS } from "@/components/GameDetails/providers";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
@@ -34,12 +36,12 @@ import { romIdFromRoute, useRouteRom } from "@/composables/useRouteRom";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { toBrowserLocale } from "@/utils";
 import {
   earnedAchievementKeys,
@@ -342,15 +344,20 @@ watch(
   },
   { immediate: true },
 );
-const remakes = computed<IGDBRelatedGame[]>(() => igdb.value?.remakes ?? []);
-const remasters = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.remasters ?? [],
-);
-const expansions = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.expansions ?? [],
-);
-const dlcs = computed<IGDBRelatedGame[]>(() => igdb.value?.dlcs ?? []);
-const ports = computed<IGDBRelatedGame[]>(() => igdb.value?.ports ?? []);
+const remakes = computed<RelatedGame[]>(() => igdb.value?.remakes ?? []);
+const remasters = computed<RelatedGame[]>(() => igdb.value?.remasters ?? []);
+const expansions = computed<RelatedGame[]>(() => igdb.value?.expansions ?? []);
+// Prefer IGDB's DLCs, whose covers and links are richer, and fall back to
+// GOG's for PC games that IGDB lists no DLCs for.
+const dlcs = computed<{
+  items: RelatedGame[];
+  source: RelatedGameSource;
+}>(() => {
+  const igdbDlcs = igdb.value?.dlcs ?? [];
+  if (igdbDlcs.length) return { items: igdbDlcs, source: "igdb" };
+  return { items: currentRom.value?.gog_metadata?.dlcs ?? [], source: "gog" };
+});
+const ports = computed<RelatedGame[]>(() => igdb.value?.ports ?? []);
 
 const saveDataCount = computed(() => {
   const { saves, states } = saveDataCounts({
@@ -362,6 +369,11 @@ const saveDataCount = computed(() => {
 });
 
 const filesCount = computed(() => currentRom.value?.files?.length ?? 0);
+
+// Only a romset Arcade Database matched has arcade details.
+const arcadeMetadata = computed(() =>
+  currentRom.value?.arcadedb_id ? currentRom.value.arcadedb_metadata : null,
+);
 
 // The patcher tab is always available: a base game file can be patched with
 // one of the ROM's bundled patch files or with a patch uploaded from disk, so
@@ -380,6 +392,7 @@ const tabs = computed<RTabNavItem[]>(() => [
         },
       ]
     : []),
+  ...(arcadeMetadata.value ? [{ id: "arcade", label: t("rom.arcade") }] : []),
   {
     id: "save-data",
     label: t("rom.save-data"),
@@ -447,7 +460,8 @@ watch(
             :revision="currentRom.revision ?? null"
             :version="currentRom.version ?? null"
             :expansions="expansions"
-            :dlcs="dlcs"
+            :dlcs="dlcs.items"
+            :dlcs-source="dlcs.source"
             :remakes="remakes"
             :remasters="remasters"
             :ports="ports"
@@ -459,6 +473,10 @@ watch(
           <AchievementsTab
             v-if="activeTab === 'achievements'"
             :sources="achievementSources"
+          />
+          <ArcadeTab
+            v-if="activeTab === 'arcade' && arcadeMetadata"
+            :metadata="arcadeMetadata"
           />
           <SaveDataTab v-if="activeTab === 'save-data'" :rom="currentRom" />
           <PatcherTab v-if="activeTab === 'patcher'" :rom="currentRom" />
