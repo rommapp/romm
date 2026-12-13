@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import IntegrityError
 from tests.factories import (
     make_platform,
@@ -13,6 +14,7 @@ from tests.factories import (
     make_screenshot,
     make_state,
 )
+from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
 from handler.auth.base_handler import auth_handler
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -367,6 +369,25 @@ def test_search_relevance_ignores_the_sort_direction(platform: Platform):
     assert _ranked("final fantasy vii", order_dir="desc") == _ranked(
         "final fantasy vii", order_dir="asc"
     )
+
+
+def test_search_ranks_the_phrase_above_its_words_apart(platform: Platform):
+    apart = make_rom(platform, "A Zelda Legend")
+    phrase = make_rom(platform, "The Legend Zelda Story")
+
+    assert _ranked("legend zelda") == [phrase.id, apart.id]
+
+
+@pytest.mark.parametrize("dialect", [MARIADB_DIALECT, POSTGRESQL_DIALECT])
+def test_search_relevance_reads_the_matched_rows_not_a_fulltext_index(
+    dialect: Dialect,
+):
+    query, _ = db_rom_handler.get_roms_query(search_term="legend zelda")
+
+    order_sql = compile_sql(query, dialect).split("ORDER BY")[-1]
+
+    assert "MATCH" not in order_sql
+    assert "LIKE" in order_sql
 
 
 def test_search_ranks_a_name_prefix_ending_in_punctuation(platform: Platform):

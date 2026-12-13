@@ -336,13 +336,10 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
     return case((exact, 2), (prefix, 1), else_=0)
 
 
-def _search_relevance(phrases: Sequence[str]) -> ColumnElement[Any]:
-    """How well the ROM's name, filename or aliases hold the phrases, words in order."""
+def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
+    """1 when the ROM's name, filename or an alias holds a phrase, words in order, else 0."""
     holds_a_phrase = or_(*(_name_like(phrase) for phrase in phrases))
-    return DialectCase(
-        postgresql=case((holds_a_phrase, 1), else_=0),
-        mysql=_fulltext_match(" ".join(f'"{phrase}"' for phrase in phrases)),
-    )
+    return case((holds_a_phrase, 1), else_=0)
 
 
 # (column, the columns it is computed from, how) for the `roms` columns a

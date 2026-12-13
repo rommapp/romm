@@ -238,14 +238,33 @@ def alembic_command_runs_revisions(command: str, *, pending: bool) -> bool:
     return command == "downgrade" or (command == "upgrade" and pending)
 
 
-def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
-    """Whether `exc` is the server refusing trigger DDL under binary logging."""
+def _driver_errno(exc: BaseException) -> object:
+    """The MariaDB/MySQL error number behind `exc`, if it carries one."""
     orig = getattr(exc, "orig", exc)
     errno = getattr(orig, "errno", None)
     if errno is None:
         args = getattr(orig, "args", ())
         errno = args[0] if args else None
-    return errno == BINLOG_TRIGGER_DDL_ERRNO
+    return errno
+
+
+def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
+    """Whether `exc` is the server refusing trigger DDL under binary logging."""
+    return _driver_errno(exc) == BINLOG_TRIGGER_DDL_ERRNO
+
+
+# MariaDB's max_statement_time and MySQL's MAX_EXECUTION_TIME interruptions.
+STATEMENT_TIMEOUT_ERRNOS = frozenset({1969, 3024})
+# PostgreSQL's query_canceled, which statement_timeout raises.
+STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+def is_statement_timeout(exc: BaseException) -> bool:
+    """Whether `exc` is the server stopping a statement that ran past its time limit."""
+    orig = getattr(exc, "orig", exc)
+    if getattr(orig, "sqlstate", None) == STATEMENT_TIMEOUT_SQLSTATE:
+        return True
+    return _driver_errno(exc) in STATEMENT_TIMEOUT_ERRNOS
 
 
 def probe_trigger_name() -> str:
