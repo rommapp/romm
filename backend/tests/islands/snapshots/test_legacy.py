@@ -2,9 +2,9 @@ import pytest
 from tests.factories import make_save
 
 from handler.database import db_rom_handler, db_save_handler
+from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.legacy import channel_label, may_load, sync_file
+from islands.snapshots.legacy.slots import channel_label, may_load, sync_file
 from models.assets import Save
 from models.channel import Channel
 from models.rom import Rom, RomFile, RomFileCategory

@@ -118,7 +118,6 @@ PRELOAD_DEFERRED_MODULES = (
     "endpoints",
     "islands.streaming.endpoints",
     "islands.snapshots.endpoints",
-    "islands.snapshots.channels",
 )
 
 

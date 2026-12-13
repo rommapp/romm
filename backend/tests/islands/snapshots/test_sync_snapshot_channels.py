@@ -28,9 +28,9 @@ from handler.database import (
     db_save_handler,
     db_state_handler,
 )
-from islands.snapshots import bridge
+from islands.snapshots.content.manifest import Manifest
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.manifest import Manifest
+from islands.snapshots.legacy import bridge
 from islands.snapshots.write import (
     SAVE_PART,
     SnapshotWrite,

@@ -16,13 +16,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.legacy import (
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import Resolved, SaveEntry
+from islands.snapshots.legacy.slots import (
     channel_files,
     channel_label,
     sync_key,
 )
-from islands.snapshots.manifest import Resolved, SaveEntry
 from models.assets import Save, Screenshot, State
 from models.channel import Channel
 from models.rom import Rom, RomFile

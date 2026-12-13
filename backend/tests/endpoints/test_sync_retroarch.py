@@ -40,8 +40,8 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.content.manifest import Manifest
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from models.assets import Save, SaveFormat, Screenshot, State
 from models.channel import DEFAULT_CHANNEL_LABEL, Channel

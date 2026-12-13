@@ -19,8 +19,8 @@ from tests.islands.snapshots.pushes import (
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from islands.snapshots import retention
+from islands.snapshots.content.manifest import Manifest
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import (
     SAVE_PART,
     WriteResult,

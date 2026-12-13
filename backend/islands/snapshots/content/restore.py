@@ -20,7 +20,7 @@ from adapters.services.sigil_restore import (
 )
 from handler.database import db_rom_handler
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.legacy import sync_file
+from islands.snapshots.legacy.slots import sync_file
 from models.assets import Save, SaveShape
 from models.rom import Rom, RomFile
 

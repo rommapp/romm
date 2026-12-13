@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from typing import Final
 
-from islands.snapshots.file_key import FileKey
+from islands.snapshots.content.file_key import FileKey
 from models.assets import AUTOSAVE_SLOT, Save
 from models.channel import DEFAULT_CHANNEL_LABEL
 from models.rom import RomFile, RomFileCategory

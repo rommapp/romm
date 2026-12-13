@@ -11,7 +11,7 @@ from adapters.services.sigil_card import (
     splits_cards,
 )
 from handler.database import db_rom_handler
-from islands.snapshots.manifest import SaveEntry
+from islands.snapshots.content.manifest import SaveEntry
 from islands.snapshots.write import (
     SAVE_PART,
     ContentMismatch,

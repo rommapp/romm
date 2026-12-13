@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.database.base_handler import DBBaseHandler
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.legacy import (
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.legacy.slots import (
     may_load,
     slot_for_label,
 )

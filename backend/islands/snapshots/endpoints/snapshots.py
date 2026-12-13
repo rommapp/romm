@@ -37,10 +37,11 @@ from handler.filesystem.assets_handler import (
     check_upload,
     save_shape_of,
 )
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import CARRY, Manifest, SaveEntry
+from islands.snapshots.content.neutral import NeutralUnitRejected, check_neutral_unit
+from islands.snapshots.content.shared_card import own_saves_only
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.manifest import CARRY, Manifest, SaveEntry
-from islands.snapshots.neutral import NeutralUnitRejected, check_neutral_unit
 from islands.snapshots.responses import (
     MissingContentSchema,
     SnapshotConflictSchema,
@@ -48,7 +49,6 @@ from islands.snapshots.responses import (
     build_snapshot_schema,
     build_snapshot_schemas,
 )
-from islands.snapshots.shared_card import own_saves_only
 from islands.snapshots.write import (
     INFER,
     SAVE_PART,

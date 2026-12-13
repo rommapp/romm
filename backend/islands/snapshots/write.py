@@ -26,16 +26,16 @@ from handler.database import (
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from islands.snapshots import retention
-from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.hashing import identity_hash, identity_hash_of_file
-from islands.snapshots.manifest import (
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.hashing import identity_hash, identity_hash_of_file
+from islands.snapshots.content.manifest import (
     CARRY,
     Carry,
     Manifest,
     Resolved,
     resolve,
 )
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.queries import StoredContent
 from models.assets import Save, Screenshot, State
 from models.channel import Channel

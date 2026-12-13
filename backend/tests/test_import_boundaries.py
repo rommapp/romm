@@ -22,7 +22,6 @@ HEAVY = (
     "islands.streaming.tasks",
     "islands.conversion.tasks",
     "islands.snapshots.endpoints",
-    "islands.snapshots.channels",
     "islands.snapshots.tasks",
     "handler.database",
     "models.rom",

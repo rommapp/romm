@@ -250,11 +250,11 @@ def failing_split() -> Iterator[mock.AsyncMock]:
     game = SigilGame(result=SimpleNamespace(platform="psx"), game_ids=("SLUS-01041",))
     with (
         mock.patch(
-            "islands.snapshots.shared_card.SigilService.stored_game",
+            "islands.snapshots.content.shared_card.SigilService.stored_game",
             return_value=game,
         ),
         mock.patch(
-            "islands.snapshots.shared_card.game_card",
+            "islands.snapshots.content.shared_card.game_card",
             new=mock.AsyncMock(side_effect=CardSplitError("the card is damaged")),
         ) as patched,
     ):

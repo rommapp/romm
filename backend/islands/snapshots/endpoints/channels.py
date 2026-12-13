@@ -9,7 +9,7 @@ from endpoints.responses.base import BaseModel
 from handler.auth.constants import Scope
 from islands.snapshots import retention
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.endpoints import (
+from islands.snapshots.endpoints.snapshots import (
     FEED_DEVICE_DESCRIPTION,
     ChannelKeyPayload,
     channel_key_target,

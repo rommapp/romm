@@ -3,8 +3,8 @@ from tests.islands.snapshots.pushes import SRAM, first_push, part, push, save_en
 
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
+from islands.snapshots.content.manifest import Manifest
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import SAVE_PART, write_snapshot
 from models.assets import Save
 from models.platform import Platform

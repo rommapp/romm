@@ -23,8 +23,8 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
+from islands.snapshots.content.manifest import Manifest, SaveEntry
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.manifest import Manifest, SaveEntry
 from islands.snapshots.write import (
     SAVE_PART,
     ChannelTarget,
@@ -328,7 +328,7 @@ def test_a_neutral_save_with_foreign_member_names_is_unprocessable(
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from islands.snapshots import neutral
+    from islands.snapshots.content import neutral
 
     monkeypatch.setitem(
         neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
@@ -361,7 +361,7 @@ def test_a_neutral_single_unit_named_as_sigil_names_it_is_written(
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from islands.snapshots import neutral
+    from islands.snapshots.content import neutral
 
     monkeypatch.setitem(
         neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
@@ -646,7 +646,7 @@ def test_a_screenshot_alone_attaches_to_a_held_neutral_save(
     rom: Rom,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from islands.snapshots import neutral
+    from islands.snapshots.content import neutral
 
     monkeypatch.setitem(
         neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
