@@ -469,6 +469,8 @@ Coordinates save/state synchronization between devices using three sync modes (`
 
 `PUSH_PULL` devices are reached by the server rather than the other way round, and synced by `handler/sync/push_pull/`. A transport (`RemoteFs`, SFTP over `SYNC_SSH_*` today) gives the engine a device's files. A `SaveLocation` says which entries of a directory are saves, a file or a whole folder each, and which ROM each belongs to. The engine keeps one slot per save on the device: it pulls a change as a new version, pushes a newer server version by writing beside the save and renaming it in, and leaves a conflict on both sides. A save whose files are unchanged since the last sync is not downloaded again.
 
+**Consoles** are `PUSH_PULL` devices whose `client` names a `ConsoleProfile` (`ps3`, `ps4`, in `push_pull/consoles.py`). They are reached over FTP (`push_pull/ftp.py`), at a `Device.ip_address` the device endpoints require to be on the local network, through the server a homebrew runs on them (webMAN MOD on a PS3, GoldHEN on a PS4). A `ConsoleLocation` makes each save folder of the user's `savedata/` a slot of the ROM whose `title_id` the folder name starts with, or whose name matches the title in the save's `PARAM.SFO`. Console saves are signed or sealed per console and user, so a console location is not portable: only versions that console filed go back to it, and no slot is pushed to a console that lacks it.
+
 ### 7.6a Save Channels and Snapshots (`islands/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).

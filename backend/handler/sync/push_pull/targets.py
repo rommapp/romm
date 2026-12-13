@@ -9,6 +9,14 @@ from pydantic import ValidationError
 
 from handler.database import db_platform_handler
 from handler.sync.push_pull.config import SshSyncConfig
+from handler.sync.push_pull.consoles import (
+    ConsoleLocation,
+    ConsoleProfile,
+    ConsoleSyncConfig,
+    is_lan_address,
+    profile_of,
+)
+from handler.sync.push_pull.ftp import FtpRemote
 from handler.sync.push_pull.locations import SaveLocation
 from handler.sync.push_pull.remote import RemoteFs
 from handler.sync.push_pull.sftp import SftpRemote
@@ -70,10 +78,40 @@ def _ssh_target(device: Device) -> SyncTarget:
     )
 
 
+def _console_target(device: Device, profile: ConsoleProfile) -> SyncTarget:
+    address = device.ip_address
+    if not address or not is_lan_address(address):
+        raise TargetInvalid("No address on the local network configured")
+    try:
+        config = ConsoleSyncConfig.of(profile, device.sync_config)
+    except ValidationError as exc:
+        raise TargetInvalid(f"Invalid {profile.title} settings: {exc}") from exc
+    platform = db_platform_handler.get_platform_by_slug(profile.platform_slug)
+    if platform is None:
+        raise TargetInvalid(f"The library has no {profile.title} platform")
+
+    async def connect() -> RemoteFs:
+        return await FtpRemote.connect(address, config.ftp_port)
+
+    return SyncTarget(
+        locations=[
+            ConsoleLocation(
+                platform=platform,
+                path=profile.savedata_path(config.user_id),
+                profile=profile,
+            )
+        ],
+        connect=connect,
+        lock_key=f"ftp:{address}:{config.ftp_port}:{config.user_id}",
+    )
+
+
 def resolve_target(device: Device) -> SyncTarget:
-    """What `device` syncs.
+    """What `device` syncs: a console's saves over FTP, or SSH save directories.
 
     Raises:
         TargetInvalid: Its settings are missing or name nothing to sync.
     """
+    if profile := profile_of(device):
+        return _console_target(device, profile)
     return _ssh_target(device)
