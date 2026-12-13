@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 # The RQ workers, cron and the gunicorn master must not load these before they fork.
@@ -72,3 +74,13 @@ def test_limits_import_nothing_but_the_models_package(tmp_path: Path) -> None:
     assert {
         name for name in loaded if name.split(".")[0] not in sys.stdlib_module_names
     } == {"models", "models.limits"}
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["decorators.database", "handler.database", "islands.streaming.adoptions"],
+)
+def test_database_handlers_load_whichever_side_imports_first(
+    module: str, tmp_path: Path
+) -> None:
+    _loaded_by(module, tmp_path)

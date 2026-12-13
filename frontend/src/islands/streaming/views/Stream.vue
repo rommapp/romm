@@ -29,7 +29,6 @@ import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import type { SaveSchema, UserStateSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
-import MemoryCardImportDialog from "@/components/Player/MemoryCardImportDialog.vue";
 import MemoryCardPicker from "@/components/Player/MemoryCardPicker.vue";
 import SaveDataPanel from "@/components/Player/SaveDataPanel.vue";
 import SessionEndedReason from "@/components/Player/SessionEndedReason.vue";
@@ -68,6 +67,7 @@ import streamingApi, {
   type SwapPhase,
 } from "@/islands/streaming/api";
 import GameSwapDialog from "@/islands/streaming/components/GameSwapDialog.vue";
+import MemoryCardImportDialog from "@/islands/streaming/components/MemoryCardImportDialog.vue";
 import StreamStage from "@/islands/streaming/components/StreamStage.vue";
 import {
   type SessionStatus,

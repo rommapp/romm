@@ -48,8 +48,8 @@ from handler.sync.retroarch.sync_handler import (
     group_states_by_slot,
     state_game_name,
 )
-from islands.streaming import broker, commands, webstation
 from islands.streaming.config import ResolvedContainer
+from islands.streaming.containers import broker, commands, webstation
 from islands.streaming.session_store import set_session_disc
 from logger.logger import log
 from models.assets import EMULATOR_MAX_LENGTH, State

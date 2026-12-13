@@ -23,12 +23,12 @@ def test_follows_a_custom_exception_class():
 
 def test_follows_a_handler_function_into_another_module():
     # The streaming broker raises 502 when it cannot reach a host.
-    assert 502 in _raised("islands.streaming.endpoints", "join_session")
+    assert 502 in _raised("islands.streaming.endpoints.controls", "join_session")
 
 
 def test_follows_an_http_exception_subclass():
     # ImportSpecUnavailable passes 503 to HTTPException.__init__ through super().
-    sym = ("class", "islands.streaming.webstation", "ImportSpecUnavailable")
+    sym = ("class", "islands.streaming.containers.webstation", "ImportSpecUnavailable")
     assert statuses(sym) == {503}
 
 

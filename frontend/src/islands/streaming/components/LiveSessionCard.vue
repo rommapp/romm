@@ -4,12 +4,12 @@
 // the stream as a viewer.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import LiveChip from "@/components/Home/LiveChip.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import type { CoverArtRom } from "@/composables/useCoverArt";
 import { useJoinStreamConfirm } from "@/islands/streaming/composables/useJoinStreamConfirm";
 import type { JoinableSession } from "@/islands/streaming/store";
 import { RIcon } from "@/lib";
-import LiveChip from "./LiveChip.vue";
 
 interface Props {
   session: JoinableSession;

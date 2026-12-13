@@ -177,12 +177,19 @@ def resolve_module_name(record: logging.LogRecord) -> str:
         return module
     folder = os.path.dirname(record.pathname)
     parent = os.path.basename(folder)
-    if module == "__init__" and parent:
-        return parent
+    grandparent_folder = os.path.dirname(folder)
     if (
         module in ISLAND_ENTRY_MODULES
-        and os.path.basename(os.path.dirname(folder)) == "islands"
+        and os.path.basename(grandparent_folder) == "islands"
     ):
+        return parent
+    # An island's routes may be split into an `endpoints/` package.
+    if (
+        parent in ISLAND_ENTRY_MODULES
+        and os.path.basename(os.path.dirname(grandparent_folder)) == "islands"
+    ):
+        return os.path.basename(grandparent_folder)
+    if module == "__init__" and parent:
         return parent
     return module
 

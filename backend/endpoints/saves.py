@@ -75,7 +75,7 @@ from handler.snapshots.restore import (
     restore_for_core,
     restore_platform,
 )
-from islands.streaming.saves import keep_broker_suffix
+from islands.streaming.sync.saves import keep_broker_suffix
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

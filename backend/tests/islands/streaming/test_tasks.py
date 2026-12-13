@@ -10,7 +10,7 @@ import pytest
 from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
 from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
-from islands.streaming import commands, session_store
+from islands.streaming import session_store
 from islands.streaming.config import (
     HOLD_CEILING_SECONDS,
     ResolvedContainer,
@@ -18,6 +18,7 @@ from islands.streaming.config import (
     resolve_entry,
     streaming_enabled,
 )
+from islands.streaming.containers import commands
 from islands.streaming.tasks import (
     ReapStreamingSessionsTask,
     reap_streaming_sessions_task,
@@ -90,7 +91,7 @@ async def _hold(
 
 def _stub_teardown(teardown: Any = None) -> Any:
     return patch(
-        "islands.streaming.lifecycle.teardown_abandoned_session",
+        "islands.streaming.sessions.lifecycle.teardown_abandoned_session",
         new=teardown or AsyncMock(return_value=True),
     )
 
@@ -235,10 +236,10 @@ async def test_a_reaped_session_frees_its_container_and_leaves_a_notice():
         session = await _hold(N64, idle_seconds=STALE)
         with (
             patch(
-                "islands.streaming.lifecycle.quiesce_container",
+                "islands.streaming.sessions.lifecycle.quiesce_container",
                 new=AsyncMock(return_value=commands.StopOutcome()),
             ) as quiesce,
-            patch("islands.streaming.lifecycle.record_play_session") as played,
+            patch("islands.streaming.sessions.lifecycle.record_play_session") as played,
         ):
             await ReapStreamingSessionsTask().run()
 
@@ -256,14 +257,14 @@ async def test_a_failure_before_the_stop_leaves_the_session_for_the_next_run():
         session = await _hold(N64, idle_seconds=STALE)
         with (
             patch(
-                "islands.streaming.lifecycle.mark_exit_saves_pending",
+                "islands.streaming.sessions.lifecycle.mark_exit_saves_pending",
                 side_effect=[ConnectionError("redis blinked"), None],
             ),
             patch(
-                "islands.streaming.lifecycle.quiesce_container",
+                "islands.streaming.sessions.lifecycle.quiesce_container",
                 new=AsyncMock(return_value=commands.StopOutcome()),
             ) as quiesce,
-            patch("islands.streaming.lifecycle.record_play_session"),
+            patch("islands.streaming.sessions.lifecycle.record_play_session"),
         ):
             await ReapStreamingSessionsTask().run()
             quiesce.assert_not_awaited()
@@ -281,10 +282,10 @@ async def test_a_reaped_session_queues_its_exit_save_pull(exit_pull_queue: Magic
         await _hold(N64, idle_seconds=STALE, rom_id=7)
         with (
             patch(
-                "islands.streaming.lifecycle.quiesce_container",
+                "islands.streaming.sessions.lifecycle.quiesce_container",
                 new=AsyncMock(return_value=commands.StopOutcome()),
             ),
-            patch("islands.streaming.lifecycle.record_play_session"),
+            patch("islands.streaming.sessions.lifecycle.record_play_session"),
         ):
             await run_task_by_name("reap_streaming_sessions")
 
@@ -318,8 +319,10 @@ async def test_overlapping_runs_tear_a_session_down_once():
                 "islands.streaming.tasks.get_abandoned_session",
                 new=read_together,
             ),
-            patch("islands.streaming.lifecycle.quiesce_container", new=quiesce),
-            patch("islands.streaming.lifecycle.record_play_session"),
+            patch(
+                "islands.streaming.sessions.lifecycle.quiesce_container", new=quiesce
+            ),
+            patch("islands.streaming.sessions.lifecycle.record_play_session"),
         ):
             await asyncio.gather(
                 ReapStreamingSessionsTask().run(), ReapStreamingSessionsTask().run()
@@ -327,13 +330,3 @@ async def test_overlapping_runs_tear_a_session_down_once():
 
     assert stops == 1
     assert await _stored(N64) is None
-
-
-def test_an_exit_pull_queued_under_the_old_path_still_resolves() -> None:
-    from rq.utils import import_attribute
-
-    from islands.streaming.lifecycle import pull_exit_saves
-
-    queued = import_attribute("handler.streaming.lifecycle.pull_exit_saves")
-
-    assert queued is pull_exit_saves

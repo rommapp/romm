@@ -16,12 +16,13 @@ from handler.activity_handler import activity_handler
 from handler.database import db_user_handler
 from handler.play_session_handler import ingest_play_sessions
 from handler.redis_handler import streaming_queue
-from islands.streaming import background, commands, memory_cards, saves, states
+from islands.streaming import background
 from islands.streaming.config import (
     ResolvedContainer,
     container_for_session,
     containers_by_key,
 )
+from islands.streaming.containers import commands
 from islands.streaming.notices import record_termination
 from islands.streaming.session_store import (
     DRAIN_MARKER_TTL,
@@ -42,6 +43,7 @@ from islands.streaming.session_store import (
     session_game_id,
     session_is_stale,
 )
+from islands.streaming.sync import memory_cards, saves, states
 from logger.logger import log
 
 

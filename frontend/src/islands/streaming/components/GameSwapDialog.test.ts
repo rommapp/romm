@@ -2,10 +2,10 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SwapCandidate } from "@/islands/streaming/api";
+import { swapCandidateFixture } from "@/islands/streaming/swapCandidate.fixtures";
 import storeAuth from "@/stores/auth";
 import storeCollections from "@/stores/collections";
 import { collectionFixture } from "@/utils/collection.fixtures";
-import { swapCandidateFixture } from "@/utils/swapCandidate.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 import GameSwapDialog from "./GameSwapDialog.vue";
 
