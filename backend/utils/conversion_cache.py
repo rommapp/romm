@@ -10,7 +10,7 @@ import shutil
 import time
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from adapters.services.rom_converto import (
@@ -24,6 +24,8 @@ from adapters.services.rom_converto import (
     download_targets,
     file_format,
     is_archive,
+    is_playlist,
+    playlist_sources,
     resolve_operation,
     rom_converto_service,
 )
@@ -70,12 +72,44 @@ _convert_semaphore = asyncio.Semaphore(ROM_CONVERTO_MAX_CONCURRENCY)
 _started_conversions: set[asyncio.Task[Path | None]] = set()
 
 
+def _playlist_state(rom_file: RomFile) -> list[tuple[Path, os.stat_result | None]]:
+    """Each file a playlist's conversion reads, with its stat (None when missing); empty for any other file."""
+    if not is_playlist(rom_file.file_name):
+        return []
+    try:
+        sources = playlist_sources(Path(LIBRARY_BASE_PATH) / rom_file.full_path)
+    # The conversion refuses this playlist too, and records why.
+    except OSError, RomConvertoUnsafeSourceError:
+        return []
+    state: list[tuple[Path, os.stat_result | None]] = []
+    for source in sources:
+        try:
+            state.append((source, source.stat()))
+        except OSError:
+            state.append((source, None))
+    return state
+
+
 def converted_file_path(
-    rom_id: int, rom_file: RomFile, operation: Operation, input_ext: str
+    rom_id: int,
+    rom_file: RomFile,
+    operation: Operation,
+    input_ext: str,
+    playlist_state: Sequence[tuple[Path, os.stat_result | None]] | None = None,
 ) -> Path:
-    """Deterministic cache path for a converted ROM file."""
+    """Deterministic cache path for a converted ROM file, keyed on every file a playlist lists.
+
+    Args:
+        playlist_state: `_playlist_state(rom_file)`, when the caller already has it.
+    """
+    if playlist_state is None:
+        playlist_state = _playlist_state(rom_file)
+    sources = "".join(
+        f"|{path}:{st.st_mtime_ns}:{st.st_size}" if st else f"|{path}:missing"
+        for path, st in playlist_state
+    )
     key = hashlib.sha1(
-        f"{rom_file.file_path}/{rom_file.file_name}|{rom_file.last_modified}|{rom_file.file_size_bytes}|{operation.target}".encode(),
+        f"{rom_file.file_path}/{rom_file.file_name}|{rom_file.last_modified}|{rom_file.file_size_bytes}|{operation.target}{sources}".encode(),
         usedforsecurity=False,
     ).hexdigest()[:CACHE_KEY_LENGTH]
     key_dir = Path(ROM_CONVERTO_CACHE_PATH) / f"{rom_id}-{key}"
@@ -159,22 +193,34 @@ def has_room_for(size_bytes: int) -> bool:
     return not max_bytes or cache_size_bytes() + size_bytes <= max_bytes
 
 
+def _reads_only_its_rom(rom: Rom, rom_file: RomFile) -> bool:
+    """Whether converting `rom_file` reads only `rom`'s files, so `rom`'s visibility covers them."""
+    if not is_playlist(rom_file.file_name):
+        return True
+    # A folder ROM owns its folder alone, but a single-file ROM's folder holds other ROMs.
+    return PurePosixPath(rom_file.file_path).is_relative_to(rom.full_path)
+
+
 def _lookup(
     rom_id: int, rom_file: RomFile, platform_slug: str, target: str
 ) -> tuple[Operation, Path, int] | None:
-    """The operation bringing `rom_file` to `target`, its cache path and the bytes it reads."""
+    """The operation that brings `rom_file` to `target`, its cache path and the bytes it reads; it stats files, so async callers run it in a thread."""
     source = conversion_source(rom_file)
     if source is None:
         return None
     name, size = source
-    if is_archive(rom_file.file_name):
-        # A cue image brings its tracks along, so count every recorded member.
-        size = sum(member["size"] for member in rom_file.archive_members or [])
     resolved = resolve_operation(platform_slug, target, name)
     if resolved is None:
         return None
     operation, input_ext = resolved
-    return operation, converted_file_path(rom_id, rom_file, operation, input_ext), size
+    state = _playlist_state(rom_file)
+    if is_archive(rom_file.file_name):
+        # A cue image brings its tracks along, so count every recorded member.
+        size = sum(member["size"] for member in rom_file.archive_members or [])
+    elif is_playlist(rom_file.file_name):
+        size = sum(st.st_size for _, st in state if st)
+    path = converted_file_path(rom_id, rom_file, operation, input_ext, state)
+    return operation, path, size
 
 
 def _record_served(key_dir: Path) -> None:
@@ -264,6 +310,8 @@ def offered_download_formats(
         or not ROM_CONVERTO_ENABLED
         or not cm.get_config().CONVERTO.download_conversion_enabled
         or not may_start_conversion(request)
+        # A lone playlist is a single-file ROM, whose discs belong to other ROMs.
+        or is_playlist(files[0].file_name)
     ):
         return []
     source = conversion_source(files[0])
@@ -288,6 +336,8 @@ async def resolve_format_download(
     """
     if file_format(file.file_name) in formats:
         return FormatResolution(FormatOutcome.ORIGINAL)
+    if not _reads_only_its_rom(rom, file):
+        return _UNAVAILABLE
 
     cnfg = cm.get_config()
     converto = cnfg.CONVERTO
@@ -300,7 +350,11 @@ async def resolve_format_download(
     candidates = [
         (target, found[1])
         for target in formats
-        if (found := _lookup(rom.id, file, rom.platform_slug, target))
+        if (
+            found := await asyncio.to_thread(
+                _lookup, rom.id, file, rom.platform_slug, target
+            )
+        )
     ]
     for _, final_path in candidates:
         if cached := _serve_cached(final_path, touch=touch):
@@ -346,7 +400,7 @@ async def get_or_convert(
     firmware_dir: Path | None = None,
 ) -> Path | None:
     """The converted file, converting it under a lock on its key dir, or None when it can't be."""
-    found = _lookup(rom_id, rom_file, platform_slug, target)
+    found = await asyncio.to_thread(_lookup, rom_id, rom_file, platform_slug, target)
     if found is None:
         return None
     operation, final_path, source_size = found
