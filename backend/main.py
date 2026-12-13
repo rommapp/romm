@@ -65,8 +65,8 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
-from islands.music.endpoints import router as music_router
-from islands.music.playlists import router as music_playlists_router
+from islands.music.endpoints.playlists import router as music_playlists_router
+from islands.music.endpoints.tracks import router as music_router
 from islands.snapshots.channels import router as channels_router
 from islands.snapshots.endpoints import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router

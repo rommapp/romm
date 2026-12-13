@@ -16,7 +16,7 @@ from exceptions.endpoint_exceptions import (
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions
 from islands.music.db import db_music_handler
-from islands.music.endpoints import (
+from islands.music.endpoints.tracks import (
     MUSIC_PAGE_QUERY,
     TRACK_IDS_400,
     MusicPage,
