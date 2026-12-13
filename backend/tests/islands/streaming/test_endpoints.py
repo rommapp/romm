@@ -39,7 +39,6 @@ from handler.auth.base_handler import oauth_handler
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
     db_collection_handler,
-    db_container_adoption_handler,
     db_memory_card_handler,
     db_notification_handler,
     db_play_session_handler,
@@ -69,6 +68,7 @@ from islands.streaming import (
     states,
     webstation,
 )
+from islands.streaming.adoptions import db_container_adoption_handler
 from islands.streaming.archive import read_member
 from islands.streaming.capabilities import (
     DEFAULT_STATE_TRANSFER,

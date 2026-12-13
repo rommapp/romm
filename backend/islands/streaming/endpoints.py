@@ -37,7 +37,6 @@ from handler.auth.dependencies import (
 )
 from handler.database import (
     db_collection_handler,
-    db_container_adoption_handler,
     db_rom_handler,
     db_state_handler,
     db_user_handler,
@@ -56,6 +55,7 @@ from islands.streaming import (
     states,
     webstation,
 )
+from islands.streaming.adoptions import db_container_adoption_handler
 from islands.streaming.capabilities import (
     MAX_SLOT,
     PlatformCapabilities,

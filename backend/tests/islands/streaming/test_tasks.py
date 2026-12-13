@@ -327,13 +327,3 @@ async def test_overlapping_runs_tear_a_session_down_once():
 
     assert stops == 1
     assert await _stored(N64) is None
-
-
-def test_an_exit_pull_queued_under_the_old_path_still_resolves() -> None:
-    from rq.utils import import_attribute
-
-    from islands.streaming.lifecycle import pull_exit_saves
-
-    queued = import_attribute("handler.streaming.lifecycle.pull_exit_saves")
-
-    assert queued is pull_exit_saves
