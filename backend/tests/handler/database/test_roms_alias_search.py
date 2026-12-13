@@ -95,7 +95,7 @@ def test_a_rom_without_titles_stores_only_its_name_and_filename(platform: Platfo
         moby_metadata={"alternate_titles": "not a list"},
     )
 
-    assert _stored_titles(rom) == "\x1fchrono trigger\x1fchrono_trigger.zip\x1f"
+    assert _stored_titles(rom) == "\x1f chrono trigger\x1f chrono trigger zip\x1f"
 
 
 def test_the_titles_are_stored_folded(platform: Platform):
@@ -107,7 +107,7 @@ def test_the_titles_are_stored_folded(platform: Platform):
     )
 
     assert _stored_titles(rom) == (
-        "\x1ffinal fantasy ix\x1ffinal_fantasy_ix.zip\x1fff9\x1ffinal fantasy 9\x1fffix\x1f"
+        "\x1f final fantasy ix\x1f final fantasy ix zip\x1f ff9\x1f final fantasy 9\x1f ffix\x1f"
     )
 
 

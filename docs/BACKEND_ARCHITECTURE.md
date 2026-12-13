@@ -272,13 +272,15 @@ folded name, aliases and filename that triggers on `roms` keep in sync, as
 on MariaDB and MySQL, pg_trgm on PostgreSQL. `utils/fulltext.py` reads InnoDB's
 full-text token sizes and stopwords from the server and splits search words the
 way its parser does, so a search can require the words the FULLTEXT index holds
-and check the rest with `LIKE`. A word shorter than three characters matches
-only where a word starts.
+and check the rest with `LIKE`.
 
 Titles and search words are folded in Python by `utils/title_folding.py`
-(accents, case, width, kana, ß and the like) before they are stored or
-compared, so every engine matches the same way and MariaDB and MySQL compare
-the titles byte for byte. On those two, the join from the matches back to
+(accents, case, width, kana, ß and the like, with punctuation turned into
+spaces) before they are stored or compared, so MariaDB and MySQL compare the
+titles byte for byte. Each stored title opens with a space, so on every engine
+a search word matches where a word starts with one `LIKE '% word%'`, as FULLTEXT
+matches. Words in scripts written without spaces, such as Japanese, match
+anywhere. On those two, the join from the matches back to
 `roms` reads a narrow covering index instead of each match's wide row.
 
 ### Engine & Session Setup

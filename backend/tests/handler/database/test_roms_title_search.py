@@ -58,10 +58,16 @@ def library(platform: Platform) -> None:
         ("kira's", {"Kira’s Lantern"}),
         ("kira’s", {"Kira’s Lantern"}),
         ("zip-zap", {"Zip™-Zap"}),
+        # Punctuation is a space, typed or stored.
+        ("zip zap", {"Zip™-Zap"}),
+        ("-", set()),
         ("TURBO bros", {"Super Turbo Bros"}),
-        # A short word matches only where a word starts.
+        # A word matches only where a word starts, at any length.
         ("ro", {"Rokéto Racer"}),
         ("ke", set()),
+        ("keto", set()),
+        # A script written without spaces matches anywhere.
+        ("ラリー", {"ドラゴンラリー"}),
         # A kana without its voicing mark is another letter: ト is not ド.
         ("トラコン", set()),
     ],

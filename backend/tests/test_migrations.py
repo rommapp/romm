@@ -607,7 +607,7 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
         assert _schema_of(connection, "roms") == before
     assert (
         expected[first.id]
-        == "\x1ffinal fantasy vii\x1ffinal fantasy vii.zip\x1fff7\x1f"
+        == "\x1f final fantasy vii\x1f final fantasy vii zip\x1f ff7\x1f"
     )
 
 
@@ -652,8 +652,8 @@ def test_the_search_table_revision_reverses_replays_and_backfills(platform: Plat
             assert titles(connection) == expected
 
         assert {t: _schema_of(connection, t) for t in before} == before
-    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7.zip\x1f"
-    assert expected[second.id] == "\x1fpokemon red\x1fpkmn.zip\x1f"
+    assert expected[first.id] == "\x1f final fantasy vii\x1f ff7 zip\x1f"
+    assert expected[second.id] == "\x1f pokemon red\x1f pkmn zip\x1f"
 
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(

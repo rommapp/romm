@@ -1,6 +1,6 @@
 import pytest
 
-from utils.title_folding import alias_key, fold_search_title
+from utils.title_folding import alias_key, fold_search_title, is_unspaced
 
 KOREAN = "별의 노래"
 
@@ -21,8 +21,11 @@ KOREAN = "별의 노래"
         # A Roman numeral character spells out as letters.
         ("Star Saga Ⅶ", "star saga vii"),
         ("Kira’s Lantern", "kira's lantern"),
-        # ™ and ® are no part of a title's words.
-        ("Zip™-Zap®", "zip-zap"),
+        # ™ and ® are no part of a title's words, and punctuation is a space.
+        ("Zip™-Zap®", "zip zap"),
+        ("Super_Turbo (USA) [!].zip", "super turbo usa zip"),
+        # An apostrophe inside a word stays, as FULLTEXT reads it.
+        ("'97 Rock'n'Roll!", "97 rock'n'roll"),
         # A voicing mark is part of the kana, so ド stays ド, not ト.
         ("ドラゴンラリー", "ドラゴンラリー"),
         # Half-width kana and hiragana fold to full-width katakana.
@@ -51,6 +54,20 @@ def test_folding_splits_korean_syllables_into_their_letters():
 def test_folding_twice_changes_nothing():
     for title in ("Pokémon Ⅶ", "ﾄﾞﾗｺﾞﾝ", "Straße", KOREAN, "Zip™-Zap"):
         assert fold_search_title(fold_search_title(title)) == fold_search_title(title)
+
+
+@pytest.mark.parametrize(
+    ("word", "unspaced"),
+    [
+        ("ドラゴン", True),
+        ("勇者", True),
+        ("ภาษา", True),
+        ("roketo", False),
+        ("노래", False),
+    ],
+)
+def test_unspaced_scripts_are_the_ones_without_word_spaces(word: str, unspaced: bool):
+    assert is_unspaced(fold_search_title(word)) is unspaced
 
 
 def test_alias_key_ignores_case_and_spacing_only():

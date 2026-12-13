@@ -139,9 +139,15 @@ class RomFilterParams(BaseModel):
         Field(
             description=(
                 "Text to search for in rom names, file names and alternative"
-                " names. A CRC, MD5 or SHA-1 hash also finds the rom by its own"
-                " or its files' hashes. Separate alternatives with `|`. Only"
-                " matching roms are returned."
+                " names. Every word typed has to start a word in one of them:"
+                " `poke` finds Pokémon, but `ke` doesn't. Case, accents, width and"
+                " hiragana or katakana make no difference, and punctuation counts"
+                " as a space, so `pokemon` finds Pokémon and `pac man` finds"
+                " Pac-Man. Words in Chinese, Japanese, Thai and other scripts"
+                " written without spaces match anywhere in a name. Separate"
+                " alternatives with `|`. A CRC, MD5 or SHA-1 hash also finds the"
+                " rom by its own or its files' hashes. Only matching roms are"
+                " returned."
             )
         ),
     ] = None

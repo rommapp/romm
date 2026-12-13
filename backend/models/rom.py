@@ -217,7 +217,8 @@ def compute_search_titles(
     """Precompute `Rom.search_titles`: the folded name, filename, then each alias.
 
     The name comes first, which ranking relies on, and the filename second, so
-    the length limit drops aliases before it.
+    the length limit drops aliases before it. Each title is stored as a space,
+    the title and `SEARCH_TITLE_SEPARATOR`.
 
     Args:
         metadata: Each `ALTERNATIVE_NAME_SOURCES` column's value, by column name.
@@ -225,18 +226,19 @@ def compute_search_titles(
     sep = SEARCH_TITLE_SEPARATOR
     aliases = resolve_alternative_names(metadata)
     folded_name = fold_search_title(name or "")
-    value = sep + folded_name + sep
+    value = f"{sep} {folded_name}{sep}"
     seen = {folded_name}
     folded_fs_name = fold_search_title(fs_name or "")
     if folded_fs_name and folded_fs_name not in seen:
-        value += folded_fs_name + sep
+        value += f" {folded_fs_name}{sep}"
         seen.add(folded_fs_name)
     for alias in dict.fromkeys(fold_search_title(title) for title in aliases):
         if not alias or alias in seen:
             continue
-        if len(value) + len(alias) + len(sep) > SEARCH_TEXT_MAX_LENGTH:
+        entry = f" {alias}{sep}"
+        if len(value) + len(entry) > SEARCH_TEXT_MAX_LENGTH:
             continue
-        value += alias + sep
+        value += entry
     return value
 
 

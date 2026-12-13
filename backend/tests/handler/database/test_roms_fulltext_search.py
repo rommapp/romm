@@ -13,7 +13,7 @@ from utils.fulltext import DEFAULT_FULLTEXT_SETTINGS
 
 @pytest.mark.parametrize(
     ("dialect", "like_count", "has_match"),
-    [(MARIADB_DIALECT, 7, True), (POSTGRESQL_DIALECT, 9, False)],
+    [(MARIADB_DIALECT, 1, True), (POSTGRESQL_DIALECT, 3, False)],
 )
 def test_search_keeps_the_fulltext_index_for_indexable_words(
     dialect: Dialect, like_count: int, has_match: bool
@@ -26,8 +26,7 @@ def test_search_keeps_the_fulltext_index_for_indexable_words(
     sql = compile_sql(query, dialect, literal_binds=True)
 
     assert ("AGAINST ('+final* +fantasy*' IN BOOLEAN MODE)" in sql) is has_match
-    # MariaDB checks only "7" by LIKE, at each word boundary it can follow;
-    # PostgreSQL checks every word.
+    # MariaDB checks only "7" by LIKE; PostgreSQL checks every word.
     assert sql.count("LIKE") == like_count
 
 

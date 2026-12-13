@@ -142,7 +142,7 @@ from utils.sql_dialect import (
     optimizer_hint_on_mysql,
     straight_join_on_mysql,
 )
-from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title, is_unspaced
 
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
 from .roms import sibling_groups
@@ -281,26 +281,20 @@ def _nulls_last_ordering(
 # What a gallery search matches: each ROM's folded name, aliases and filename.
 SEARCH_TITLES = RomSearch.titles
 
-# A shorter word matches most of a library anywhere in a title, so it matches
-# the start of a word instead, and a one-word search that short isn't ranked,
-# which would sort every match instead of walking the name index.
+# A one-word search shorter than this isn't ranked, which would sort every
+# match instead of walking the name index.
 SEARCH_RANK_MIN_LENGTH = 3
-
-# What can come right before a word in the titles: the start of a title, a
-# space, or the punctuation that opens a tag or joins a filename's words.
-SEARCH_WORD_BOUNDARIES = (SEARCH_TITLE_SEPARATOR, " ", "(", "[", "-", "_", ".")
 
 
 def _word_like(word: str) -> ColumnElement[bool]:
-    """Whether the titles hold the folded `word`, at the start of a word when it is short."""
-    if len(word) >= SEARCH_RANK_MIN_LENGTH:
+    """Whether a word in the titles starts with the folded `word`.
+
+    Every word in the titles follows a space. A script written without spaces
+    has no word starts to find, so its words match anywhere.
+    """
+    if is_unspaced(word):
         return SEARCH_TITLES.contains(word, autoescape=True)
-    return or_(
-        *(
-            SEARCH_TITLES.contains(f"{boundary}{word}", autoescape=True)
-            for boundary in SEARCH_WORD_BOUNDARIES
-        )
-    )
+    return SEARCH_TITLES.contains(f" {word}", autoescape=True)
 
 
 def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
@@ -320,25 +314,13 @@ def _search_terms(search_term: str) -> list[str]:
     return [term for term in (part.strip() for part in search_term.split("|")) if term]
 
 
-def _regex_literal(text: str) -> str:
-    """`text` as a regex that matches it literally, on both engines."""
-    # Both engines' dialects read a backslash before a non-alphanumeric
-    # character as that character.
-    return "".join(char if char.isalnum() else f"\\{char}" for char in text)
-
-
 def _name_starts_with(title: str) -> ColumnElement[bool]:
     """Whether the folded name in the titles starts with `title`, ending a word there."""
     sep = SEARCH_TITLE_SEPARATOR
     # The name comes first, so it is the title the column starts with.
-    starts = SEARCH_TITLES.startswith(f"{sep}{title}", autoescape=True)
-    # A title ending in punctuation has already ended its word.
-    if not title[-1].isalnum():
-        return starts
-    # The LIKE narrows the rows the regex reads.
-    return and_(
-        starts,
-        SEARCH_TITLES.regexp_match(f"^{sep}{_regex_literal(title)}[^[:alnum:]]"),
+    return or_(
+        SEARCH_TITLES.startswith(f"{sep} {title} ", autoescape=True),
+        SEARCH_TITLES.startswith(f"{sep} {title}{sep}", autoescape=True),
     )
 
 
@@ -348,7 +330,7 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
     folded = [title for term in terms if (title := fold_search_title(term))]
     exact = or_(
         *(
-            SEARCH_TITLES.contains(f"{sep}{title}{sep}", autoescape=True)
+            SEARCH_TITLES.contains(f"{sep} {title}{sep}", autoescape=True)
             for title in folded
         )
     )
@@ -1516,12 +1498,20 @@ class DBRomsHandler(DBBaseHandler):
         for term in terms:
             # The titles are stored folded, and compared byte for byte.
             words = fold_search_title(term).split()
+            if not words:
+                # Only punctuation, which the titles don't hold.
+                conditions.append(false())
+                continue
             likes = {word: _word_like(word) for word in words}
             like = and_(*likes.values())
+            # FULLTEXT finds word starts only, so an unspaced word is left to LIKE.
+            spaced = [word for word in words if not is_unspaced(word)]
+            unspaced = [word for word in words if is_unspaced(word)]
             # Unreadable settings leave LIKE alone to decide.
             indexed, unindexed = (
-                split_fulltext_words(words, settings) if settings else ([], words)
+                split_fulltext_words(spaced, settings) if settings else ([], spaced)
             )
+            unindexed += unspaced
             if not indexed:
                 conditions.append(like)
                 continue

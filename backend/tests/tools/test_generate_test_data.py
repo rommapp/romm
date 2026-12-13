@@ -167,7 +167,10 @@ def test_rom_rows_carry_their_aliases_and_min_age(
     rows = _rom_rows(monkeypatch, tmp_path)
 
     aliased = next(r for r in rows if r["igdb_metadata"].get("alternative_names"))
-    search_titles = aliased["search_titles"].split(SEARCH_TITLE_SEPARATOR)
+    search_titles = {
+        title.strip()
+        for title in aliased["search_titles"].split(SEARCH_TITLE_SEPARATOR)
+    }
     for alias in aliased["igdb_metadata"]["alternative_names"]:
         assert fold_search_title(alias) in search_titles
     assert any(row["min_age"] is not None for row in rows)

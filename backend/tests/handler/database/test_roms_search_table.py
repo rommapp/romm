@@ -27,20 +27,20 @@ def test_a_new_rom_gets_its_titles_then_its_filename(platform: Platform):
         igdb_metadata={"alternative_names": ["FF7"]},
     )
 
-    assert _titles(rom.id) == "\x1ffinal fantasy vii\x1fff7 (usa).zip\x1fff7\x1f"
+    assert _titles(rom.id) == "\x1f final fantasy vii\x1f ff7 usa zip\x1f ff7\x1f"
 
 
 def test_the_titles_follow_the_name_and_the_filename(platform: Platform):
     rom = make_rom(platform, "Chrono Trigger", fs_stem="ct")
 
     db_rom_handler.update_rom(rom.id, {"name": "Chrono Cross"})
-    assert _titles(rom.id) == "\x1fchrono cross\x1fct.zip\x1f"
+    assert _titles(rom.id) == "\x1f chrono cross\x1f ct zip\x1f"
 
     db_rom_handler.update_rom(rom.id, {"fs_name": "CC.7z"})
-    assert _titles(rom.id) == "\x1fchrono cross\x1fcc.7z\x1f"
+    assert _titles(rom.id) == "\x1f chrono cross\x1f cc 7z\x1f"
 
     db_rom_handler.convert_rom_to_folder(rom.id, "Chrono Cross (USA)", "psx/roms")
-    assert _titles(rom.id) == "\x1fchrono cross\x1fchrono cross (usa)\x1f"
+    assert _titles(rom.id) == "\x1f chrono cross\x1f chrono cross usa\x1f"
 
 
 def test_deleting_a_rom_deletes_its_titles(platform: Platform):
