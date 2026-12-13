@@ -495,6 +495,18 @@ async def _store_raw_exit(
     return stored
 
 
+def _own_archive(
+    user_id: int, rom_id: int, emulator: str, save_id: int | None
+) -> Save | None:
+    """The user's archive of this ROM under `save_id`, when this emulator restores it."""
+    if save_id is None:
+        return None
+    save = db_save_handler.get_save(user_id=user_id, id=save_id)
+    if save is None or save.rom_id != rom_id or not _is_restorable(save, emulator):
+        return None
+    return save
+
+
 def _unchanged_base(
     user_id: int,
     rom_id: int,
@@ -503,15 +515,8 @@ def _unchanged_base(
     base_save_hash: str | None,
 ) -> Save | None:
     """The archive a session restored, while it still holds what was restored."""
-    if base_save_id is None:
-        return None
-    base = db_save_handler.get_save(user_id=user_id, id=base_save_id)
-    if (
-        base is None
-        or base.rom_id != rom_id
-        or base.content_hash != base_save_hash
-        or not _is_restorable(base, emulator)
-    ):
+    base = _own_archive(user_id, rom_id, emulator, base_save_id)
+    if base is None or base.content_hash != base_save_hash:
         return None
     return base
 
@@ -637,9 +642,10 @@ async def pull_saves_to_library(
         return False
     log.info("no save changes to pull, rom_id=%d", rom_id)
     # Nothing changed since launch, so the archive the session restored still holds its saves.
-    base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
-    if base is not None:
-        await exit_pairing.save_filed(broker_session_id, base.id)
+    if broker_session_id:
+        base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
+        if base is not None:
+            await exit_pairing.save_filed(broker_session_id, base.id)
     return False
 
 
@@ -709,15 +715,10 @@ def paired_save(
         return None
     # Read again: the last exit's save pull may have paired it since the caller loaded it.
     current = db_state_handler.get_state_by_id(state.id)
-    if current is None or current.save_id is None:
+    if current is None:
         return None
-    save = db_save_handler.get_save(user_id=user_id, id=current.save_id)
-    if (
-        save is None
-        or save.rom_id != rom_id
-        or save.missing_from_fs
-        or not _is_restorable(save, container.emulator)
-    ):
+    save = _own_archive(user_id, rom_id, container.emulator, current.save_id)
+    if save is None or save.missing_from_fs:
         return None
     return save
 

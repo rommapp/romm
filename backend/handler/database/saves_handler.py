@@ -458,8 +458,17 @@ class DBSavesHandler(DBBaseHandler):
             current = self._lock_for_removal(id, session)
             if current and _loses_version(current, data):
                 _record_loss(current, session, replaced_hash)
-        if "content_hash" in data:
-            _unpair_states_if_replaced(session, id, data["content_hash"])
+            if (
+                current
+                and "content_hash" in data
+                and current.content_hash != data["content_hash"]
+            ):
+                # New bytes are no longer what a state's exit filed beside it.
+                session.execute(
+                    update(State)
+                    .where(State.save_id == id)
+                    .values(save_id=None, updated_at=State.updated_at)
+                )
         if "slot" in data and "channel_id" not in data:
             owner = session.execute(
                 select(Save.user_id, Save.rom_id).where(Save.id == id)
@@ -727,23 +736,6 @@ def _at_paths_query(
 
 def _version_query(id: int) -> Select[*tuple[Any, ...]]:
     return select(*_VERSION_COLUMNS).where(Save.id == id)
-
-
-def _unpair_states_if_replaced(
-    session: Session, save_id: int, content_hash: str | None
-) -> None:
-    """Drop the exit pairing of states whose archive gets new bytes."""
-    replaced = session.scalar(
-        select(Save.id).where(
-            Save.id == save_id, Save.content_hash.is_distinct_from(content_hash)
-        )
-    )
-    if replaced is not None:
-        session.execute(
-            update(State)
-            .where(State.save_id == save_id)
-            .values(save_id=None, updated_at=State.updated_at)
-        )
 
 
 def _loses_version(version: Row[*tuple[Any, ...]], data: dict[str, Any]) -> bool:

@@ -8168,6 +8168,37 @@ def test_pull_state_pairs_with_an_archive_the_exit_already_filed(
     assert StateSchema.model_validate(state).save_id == archive.id
 
 
+def test_pull_state_leaves_an_archive_resume_emulator_unpaired(
+    rom: Rom, admin_user: User
+):
+    """DuckStation resumes from the newest archive's own state, so no pairing is read."""
+    archive = _add_save(
+        rom, admin_user, "Game [duckstation a].saves.zip", "duckstation", "a"
+    )
+    asyncio.run(exit_pairing.save_filed("exit-archive-resume", archive.id))
+    scanned = _state_for(rom, admin_user, "SLUS-00594_resume.sav", "duckstation")
+    with (
+        patch(
+            "handler.streaming.states.fetch_state_file",
+            return_value=states.PulledState("SLUS-00594_resume.sav", b"state-bytes"),
+        ),
+        patch("handler.streaming.states.fetch_state_screenshot", return_value=None),
+        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+    ):
+        assert asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(_clearing_duckstation(rom)),
+                0,
+                exit_session="exit-archive-resume",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "duckstation")
+    assert state.save_id is None
+
+
 def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
     rom: Rom, admin_user: User
 ):
