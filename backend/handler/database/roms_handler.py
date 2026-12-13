@@ -358,8 +358,6 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
 
 def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
     """1 when the name, an alias or the filename holds a phrase, words in order, else 0."""
-    # A FULLTEXT phrase MATCH would cost an index lookup per matched row, phrase
-    # or not; LIKE only reads the row the filter already found.
     holds_a_phrase = or_(
         *(SEARCH_TITLES.contains(phrase, autoescape=True) for phrase in phrases)
     )

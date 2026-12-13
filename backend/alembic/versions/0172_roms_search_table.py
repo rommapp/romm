@@ -1,11 +1,4 @@
-"""Search a narrow, trigger-maintained copy of the titles instead of `roms`
-
-A search of one or two characters can't use the FULLTEXT index, so it scanned
-`roms`, whose rows carry every provider's metadata blob: on a 100k-ROM library
-each keystroke read hundreds of thousands of pages. `roms_search` holds only
-each ROM's folded titles, a few percent of the table, and the search index
-moves onto it. The titles are refolded first, with the filename among them, so
-they compare byte for byte on every engine.
+"""Move the search index from `roms` to `roms_search`, a trigger-maintained copy of the folded titles
 
 Revision ID: 0172_roms_search_table
 Revises: 0171_arcadedb_metadata

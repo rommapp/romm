@@ -798,13 +798,7 @@ class RomFacets(BaseModel):
 
 
 class RomSearch(BaseModel):
-    """Narrow mirror of what the gallery search matches each ROM against.
-
-    `titles` is a copy of `Rom.search_titles`, folded already, so MariaDB and
-    MySQL compare it byte for byte. A search scans it instead of `roms`, whose
-    rows carry the provider metadata blobs. Triggers on `roms` keep it in sync;
-    deletes ride the foreign key.
-    """
+    """`Rom.search_titles` for the gallery search, copied by triggers on `roms`."""
 
     __tablename__ = "roms_search"
 
