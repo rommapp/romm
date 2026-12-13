@@ -28,6 +28,8 @@ TITLE_ID_PATTERN = re.compile(r"^[A-Z]{4}\d{5}")
 _PARAM_SFO_MAX_BYTES = 64 * 1024
 # The name the console shows for a profile, a few bytes of UTF-8.
 _USER_NAME_MAX_BYTES = 256
+# Real consoles hold a handful of profiles; the cap bounds a hostile server's listing.
+_MAX_USERS = 32
 _READ_ERRORS: tuple[type[Exception], ...] = (FtpFileTooLarge, ValueError, *FTP_ERRORS)
 
 
@@ -74,7 +76,7 @@ class ConsoleProfile:
             return []
         ids = sorted(
             e.name for e in homes if e.is_dir and self.user_pattern.fullmatch(e.name)
-        )
+        )[:_MAX_USERS]
         return [ConsoleUser(id=i, name=await self._user_name(ftp, i)) for i in ids]
 
     async def _user_name(self, ftp: AsyncConsoleFtp, user_id: str) -> str | None:

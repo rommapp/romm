@@ -165,6 +165,16 @@ class TestUsers:
     async def test_no_profiles_without_a_home_folder(self):
         assert await PS4.users(FakeConsole()) == []
 
+    async def test_reads_at_most_the_profile_cap(self):
+        console = FakeConsole()
+        for i in range(profiles._MAX_USERS + 5):
+            console.add_file(f"/dev_hdd0/home/{i:08d}/localusername", b"P")
+
+        users = await PS3.users(console)
+
+        assert len(users) == profiles._MAX_USERS
+        assert users[0].id == "00000000"
+
 
 class TestProbeConsole:
     @pytest.fixture
