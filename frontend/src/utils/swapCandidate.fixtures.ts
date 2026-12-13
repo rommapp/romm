@@ -1,4 +1,4 @@
-import type { SwapCandidate } from "@/products/streaming/api";
+import type { SwapCandidate } from "@/islands/streaming/api";
 
 export function swapCandidateFixture(
   id: number,

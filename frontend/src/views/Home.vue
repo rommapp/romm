@@ -26,9 +26,9 @@ import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RChip, RDivider, RIcon, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
-import { useStreamingStore } from "@/products/streaming/store";
 import romApi, {
   RECENT_PLAYED_ROMS_LIMIT,
   RECENT_ROMS_LIMIT,

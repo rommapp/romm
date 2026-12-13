@@ -69,10 +69,10 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
+from islands.streaming.endpoints import router as streaming_router
+from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
+from islands.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
-from products.streaming.endpoints import router as streaming_router
-from products.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
-from products.streaming.session_store import start_restart_grace
 from utils import get_version
 from utils.context import (
     ctx_httpx_client,

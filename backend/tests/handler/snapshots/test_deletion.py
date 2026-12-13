@@ -5,10 +5,10 @@ from tests.handler.snapshots.pushes import first_push
 
 from handler.database import db_snapshot_handler, db_user_handler
 from handler.database.base_handler import sync_session
+from islands.streaming import states as streaming_states
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot
 from models.user import User
-from products.streaming import states as streaming_states
 
 
 async def test_deleting_a_user_takes_their_snapshots_and_content(

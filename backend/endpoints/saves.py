@@ -75,6 +75,7 @@ from handler.snapshots.restore import (
     restore_for_core,
     restore_platform,
 )
+from islands.streaming.saves import keep_broker_suffix
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -89,7 +90,6 @@ from models.base import FILE_NAME_MAX_LENGTH, FILE_PATH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
 from models.rom import Rom
-from products.streaming.saves import keep_broker_suffix
 from utils.assets import normalize_asset_labels
 from utils.auth import (
     DEVICE_READ_FORBIDDEN,

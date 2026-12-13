@@ -42,7 +42,7 @@ vi.mock("@/plugins/router", () => ({
   ROUTES: { ADMINISTRATION: "administration" },
 }));
 
-vi.mock("@/products/streaming/api", () => ({
+vi.mock("@/islands/streaming/api", () => ({
   default: {
     claimDesktop: mocks.claimDesktop,
     releaseSession: mocks.releaseSession,
@@ -54,7 +54,7 @@ vi.mock("@/stores/playing", () => ({
   default: () => ({ setPlaying: mocks.setPlaying }),
 }));
 
-vi.mock("@/products/streaming/store", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({ heartbeatSession: mocks.heartbeatSession }),
 }));
 

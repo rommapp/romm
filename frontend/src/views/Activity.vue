@@ -17,6 +17,9 @@ import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
+import streamingApi, {
+  type AdminStreamingSession,
+} from "@/islands/streaming/api";
 import {
   RButton,
   RDialog,
@@ -27,9 +30,6 @@ import {
   RTooltip,
 } from "@/lib";
 import { ROUTES } from "@/plugins/router";
-import streamingApi, {
-  type AdminStreamingSession,
-} from "@/products/streaming/api";
 import type { ActivityEntry } from "@/services/api/activity";
 import storeActivity from "@/stores/activity";
 
@@ -83,7 +83,7 @@ const activities = computed(() =>
 );
 
 // Matches the backend's device_type for streaming presence entries
-// (products/streaming/endpoints.py `_STREAMING_DEVICE_TYPE`).
+// (islands/streaming/endpoints.py `_STREAMING_DEVICE_TYPE`).
 const STREAMING_DEVICE_TYPE = "streaming";
 
 interface MergedActivity {

@@ -18,16 +18,16 @@ import { useIsAlive } from "@/composables/useIsAlive";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import { usePlayingWhile } from "@/composables/useStageActive";
-import { RAlert, RButton, RSpinner } from "@/lib";
-import { ROUTES } from "@/plugins/router";
 import streamingApi, {
   type ContainerBusyDetail,
-} from "@/products/streaming/api";
-import StreamStage from "@/products/streaming/components/StreamStage.vue";
+} from "@/islands/streaming/api";
+import StreamStage from "@/islands/streaming/components/StreamStage.vue";
 import {
   type SessionTermination,
   useStreamingStore,
-} from "@/products/streaming/store";
+} from "@/islands/streaming/store";
+import { RAlert, RButton, RSpinner } from "@/lib";
+import { ROUTES } from "@/plugins/router";
 
 const { t } = useI18n();
 const route = useRoute();

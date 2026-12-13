@@ -59,11 +59,11 @@ from handler.steam_library.account import (
     unlink_steam_profile,
 )
 from handler.steam_library.client import STEAM_API_KEY_REQUIRED, SteamLibraryError
+from islands.streaming import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
 from models.user import TEXT_FIELD_LENGTH, Role, User
-from products.streaming import ra_login
 from tasks.registry import (
     SYNC_STEAM_LIBRARIES_SPEC,
     SYNC_STEAM_LIBRARIES_TASK,

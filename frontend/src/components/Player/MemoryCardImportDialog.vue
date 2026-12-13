@@ -11,8 +11,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useConfirm } from "@/composables/useConfirm";
+import type { MemoryCardImportDetail } from "@/islands/streaming/api";
 import { RAlert, RButton, RDialog } from "@/lib";
-import type { MemoryCardImportDetail } from "@/products/streaming/api";
 import { formatBytes } from "@/utils";
 
 defineOptions({ inheritAttrs: false });

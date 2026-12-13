@@ -16,8 +16,8 @@ HEAVY = (
     "socketio",
     "endpoints",
     "tasks",
-    "products.streaming.endpoints",
-    "products.streaming.tasks",
+    "islands.streaming.endpoints",
+    "islands.streaming.tasks",
     "handler.database",
     "models.rom",
 )

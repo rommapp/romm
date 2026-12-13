@@ -162,8 +162,8 @@ def _redact_args(args: Any) -> Any:
     return args
 
 
-# Generic names a product folder gives its routes and tasks.
-PRODUCT_ENTRY_MODULES = frozenset({"endpoints", "tasks"})
+# Generic names an island gives its routes and tasks.
+ISLAND_ENTRY_MODULES = frozenset({"endpoints", "tasks"})
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:
@@ -180,8 +180,8 @@ def resolve_module_name(record: logging.LogRecord) -> str:
     if module == "__init__" and parent:
         return parent
     if (
-        module in PRODUCT_ENTRY_MODULES
-        and os.path.basename(os.path.dirname(folder)) == "products"
+        module in ISLAND_ENTRY_MODULES
+        and os.path.basename(os.path.dirname(folder)) == "islands"
     ):
         return parent
     return module

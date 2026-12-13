@@ -94,7 +94,7 @@ vi.mock("@/stores/playing", async () => {
   return { default: () => ({ playing: ref(false) }) };
 });
 vi.mock(
-  "@/products/streaming/store",
+  "@/islands/streaming/store",
   () => import("@/test-utils/streamingStore"),
 );
 

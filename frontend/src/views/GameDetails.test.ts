@@ -57,7 +57,7 @@ vi.mock("@/services/api/user", () => ({ default: { fetchCurrentUser } }));
 vi.mock("@/services/pending-asset", () => ({
   pendingAssetKinds: vi.fn(() => Promise.resolve(new Set())),
 }));
-vi.mock("@/products/streaming/store", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({ fetchJoinableSessions: vi.fn() }),
 }));
 vi.mock("@/composables/useUISettings", () => ({

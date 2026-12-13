@@ -10,7 +10,7 @@ vi.mock("@/locales", () => ({
   default: { global: { t: (key: string) => key } },
 }));
 vi.mock(
-  "@/products/streaming/store",
+  "@/islands/streaming/store",
   () => import("@/test-utils/streamingStore"),
 );
 

@@ -6,7 +6,7 @@ import { SKELETON_DELAY_MS } from "@/composables/useLoadingPhase";
 import {
   useStreamingStore,
   type JoinableSession,
-} from "@/products/streaming/store";
+} from "@/islands/streaming/store";
 import {
   RECENT_PLAYED_ROMS_LIMIT,
   RECENT_ROMS_LIMIT,

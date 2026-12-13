@@ -7,6 +7,7 @@ import type {
   SnapshotSchema,
 } from "@/__generated__";
 import { useDeviceLabel } from "@/composables/useDeviceLabel";
+import { useStreamingStore } from "@/islands/streaming/store";
 import {
   RButton,
   RChip,
@@ -17,7 +18,6 @@ import {
   RMenuItem,
   RTooltip,
 } from "@/lib";
-import { useStreamingStore } from "@/products/streaming/store";
 import { formatBytes, formatRelativeDate, formatTimestamp } from "@/utils";
 import { emulatorKey } from "@/utils/assets";
 import {

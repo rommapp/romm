@@ -19,8 +19,8 @@ import TasksSection from "@/components/Settings/TasksSection.vue";
 import UsersSection from "@/components/Settings/UsersSection.vue";
 import { useCan } from "@/composables/useCan";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
+import StreamingSection from "@/islands/streaming/components/StreamingSection.vue";
 import { RTabNav, type RTabNavItem } from "@/lib";
-import StreamingSection from "@/products/streaming/components/StreamingSection.vue";
 import storeAuth from "@/stores/auth";
 import storePermissions from "@/stores/permissions";
 
