@@ -159,13 +159,6 @@ class ContainerBusyDetail(BaseModel):
     claimed_at: str | None
 
 
-SOCKET_PAYLOADS: tuple[type[BaseModel], ...] = (
-    LaunchReadyPayload,
-    LaunchFailedPayload,
-    LaunchPhasePayload,
-)
-
-
 class DesktopSessionSchema(BaseModel):
     container: str
     platform: str
@@ -228,6 +221,70 @@ class SwapDiscResponse(BaseModel):
     status: Literal["ok"]
     file_id: int
     platform: str
+
+
+class SwapGameResponse(BaseModel):
+    """The room now runs the next game, at the same stream URL as before."""
+
+    status: Literal["ok"]
+    # The new game's platform. The session routes use it from now on.
+    platform: str
+    container: str
+    rom_id: int
+    rom_name: str
+    # True when the chosen state was restored. None when no state was chosen.
+    resume: bool | None = None
+
+
+# Why the picker greys a game out. These are codes; the frontend writes the text.
+SwapRefusal = Literal[
+    "current_game", "not_on_this_station", "hidden_from_guests", "emulator_cannot_swap"
+]
+
+
+class SwapCandidateSchema(BaseModel):
+    """One game of the chosen collection, as listed in the in-session picker."""
+
+    rom_id: int
+    name: str
+    platform: str
+    path_cover_small: str | None = None
+    swappable: bool
+    # Why the game cannot be picked; None when the game is swappable.
+    # `hidden_from_guests` means a player in the room cannot see it.
+    reason: SwapRefusal | None = None
+
+
+class SwapCandidatesResponse(BaseModel):
+    """The games of the chosen collection, read fresh on every request."""
+
+    collection_id: int
+    collection_name: str
+    candidates: list[SwapCandidateSchema]
+
+
+# `saving` the old game, `launching` the new one, then `ready` or `failed`.
+SwapPhase = Literal["saving", "launching", "ready", "failed"]
+
+
+class SwapPhasePayload(BaseModel):
+    """The `streaming:swap-phase` event: how far a game swap has got."""
+
+    platform: str
+    container: str
+    claimed_at: str
+    phase: SwapPhase
+    rom_id: int | None = None
+    rom_name: str | None = None
+    detail: str | None = None
+
+
+SOCKET_PAYLOADS: tuple[type[BaseModel], ...] = (
+    LaunchReadyPayload,
+    LaunchFailedPayload,
+    LaunchPhasePayload,
+    SwapPhasePayload,
+)
 
 
 class JoinableSessionSchema(BaseModel):

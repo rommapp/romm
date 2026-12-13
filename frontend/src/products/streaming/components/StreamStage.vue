@@ -330,6 +330,9 @@ defineExpose({
       @touchstart="handleTouchStart"
     />
 
+    <!-- Inside the stage so it stays visible in fullscreen. -->
+    <slot name="overlay" />
+
     <div class="r-stage__bar" :class="{ 'r-stage__bar--visible': isUIVisible }">
       <slot
         name="bar"

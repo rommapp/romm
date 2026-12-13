@@ -28,6 +28,8 @@ export function useIsolatedLaunch<Intent>(
    * came from such a reload. The caller reports the context instead.
    */
   relaunch: (intent: Intent) => boolean;
+  /** Keep `intent` for the next load of this view, for a reload the caller makes. */
+  keep: (intent: Intent) => boolean;
 } {
   const key = `player:${romId}:${player}:launch`;
   const intent = takeIntent(key, isIntent);
@@ -41,7 +43,12 @@ export function useIsolatedLaunch<Intent>(
     return true;
   }
 
-  return { intent, relaunching, relaunch };
+  return {
+    intent,
+    relaunching,
+    relaunch,
+    keep: (next: Intent) => keepIntent(key, next),
+  };
 }
 
 // Storage access can be denied outright, and a player has to open and run

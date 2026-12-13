@@ -11,7 +11,6 @@ import httpx2
 from fastapi import HTTPException, status
 
 from logger.logger import log
-from utils import get_version
 from utils.context import ctx_httpx_client
 from utils.datetime import to_utc
 
@@ -35,10 +34,6 @@ async def send_request(
 ) -> httpx2.Response:
     """Send a request through the shared client as RomM, following redirects, with `request_timeout` bounding the whole exchange."""
     kwargs.setdefault("follow_redirects", True)
-    kwargs["headers"] = {
-        "user-agent": f"RomM/{get_version()}",
-        **kwargs.get("headers", {}),
-    }
     client = ctx_httpx_client.get()
     try:
         # httpx2 times each phase on its own, so a server trickling bytes needs this outer bound.

@@ -185,6 +185,7 @@ const {
   intent: storedIntent,
   relaunching,
   relaunch: relaunchIsolated,
+  keep: keepLaunchIntent,
 } = useIsolatedLaunch<LaunchIntent>("ejs", romId, isLaunchIntent);
 
 const playReady = computed(() => !!rom.value && !relaunching.value);
@@ -564,6 +565,15 @@ function selectSave(save: SaveSchema) {
     : slotForSave(save, slotChoice.value);
   isSavesTabSelected.value = true;
   if (save.id !== bootSnapshot.value?.save?.id) bootSnapshot.value = null;
+}
+
+// The departure uploads the running game's progress before the pick replaces
+// the selection the session writes under.
+function reloadWithSave(save: SaveSchema) {
+  void exit.reload(() => {
+    selectSave(save);
+    keepLaunchIntent(currentIntent());
+  });
 }
 
 function unselectSave() {
@@ -1230,6 +1240,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         :firmware="firmwareOptions"
         :core="selectedCore"
         :file-ids="bootRomFileIds"
+        @reload-with-save="reloadWithSave"
       />
       <!-- Bezel overlay drawn around the game canvas. Purely decorative and
            click-through, so pointer events reach the emulator underneath. In

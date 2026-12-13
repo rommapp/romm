@@ -11,6 +11,7 @@ import asyncio
 import io
 import os
 import posixpath
+import re
 import secrets
 import time
 import zipfile
@@ -19,7 +20,6 @@ from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from fastapi import HTTPException
-from redis.exceptions import WatchError
 
 from handler.asset_store import reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -35,7 +35,7 @@ from models.rom import Rom
 from models.user import User
 from products.streaming import archive, broker, states, webstation
 from products.streaming.config import ResolvedContainer
-from products.streaming.session_store import DiscSwap
+from products.streaming.session_store import DiscSwap, delete_if_holds
 from utils.filesystem import check_filename_length, fit_filename, sanitize_filename
 
 # An exit files its archive in the background, so a claim landing behind it would
@@ -72,22 +72,7 @@ async def mark_save_pull_pending(user_id: int, rom_id: int) -> SavePullMark:
 
 async def clear_save_pull_pending(mark: SavePullMark) -> None:
     """Drop the marker, while it is still the one `mark` set."""
-    key = _save_pull_redis_key(mark.user_id, mark.rom_id)
-    async with async_cache.pipeline() as pipe:
-        await pipe.watch(key)
-        current = await pipe.get(key)
-        if isinstance(current, bytes):
-            current = current.decode()
-        if current != mark.token:
-            await pipe.unwatch()
-            return
-        pipe.multi()
-        await pipe.delete(key)
-        try:
-            await pipe.execute()
-        except WatchError:
-            # Only a later mark or the TTL moves the key, and neither is ours.
-            pass
+    await delete_if_holds(_save_pull_redis_key(mark.user_id, mark.rom_id), mark.token)
 
 
 async def wait_for_save_pull(
@@ -111,6 +96,12 @@ async def wait_for_save_pull(
     return True
 
 
+def archive_belongs_to(name: str, game_id: str) -> bool:
+    """Whether a webstation export is exactly this game's `<game_id>-<unix time>.zip`."""
+    # A swapped-in game's ID is `<room ID>-g<n>`, so a prefix match would take it too.
+    return re.fullmatch(rf"{re.escape(game_id)}-\d+\.zip", name) is not None
+
+
 def fetch_save_archive(
     container: ResolvedContainer, broker_session_id: str | None = None
 ) -> bytes | None:
@@ -121,15 +112,13 @@ def fetch_save_archive(
     """
     if container.is_webstation:
         # Exit already built the delta archive and left it on the container,
-        # named after the session that produced it. Matching on that name is
-        # what keeps an archive a previous pull failed to collect from being
-        # filed under this session's player.
+        # named after the game that produced it. The exact match keeps a stale
+        # archive or a room's later game from being filed under this one.
         if not broker_session_id:
             return None
-        prefix = f"{broker_session_id}-"
         for export in webstation.exports(container):
             name = str(export.get("name", ""))
-            if name.startswith(prefix):
+            if archive_belongs_to(name, broker_session_id):
                 return webstation.collect_export(container, name)
         return None
 

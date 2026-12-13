@@ -43,6 +43,13 @@ export function releaseYear(
   return toReleaseDate(timestamp)?.getUTCFullYear() ?? null;
 }
 
+/** Minutes this browser's clock runs ahead of UTC on 1 January, where every
+ *  year begins, so daylight saving elsewhere in the year doesn't apply. */
+export function newYearUtcOffsetMinutes(now: Date = new Date()): number {
+  // `getTimezoneOffset` counts the other way: minutes behind UTC.
+  return -new Date(now.getFullYear(), 0, 1).getTimezoneOffset() || 0;
+}
+
 // HowLongToBeat stores seconds; the column and the filter both talk in hours.
 const SECONDS_PER_HOUR = 3600;
 

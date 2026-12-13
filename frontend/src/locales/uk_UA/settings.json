@@ -261,6 +261,7 @@
   "metadata-ss-dev-credentials-desc": "Ця збірка RomM не містить облікових даних розробника ScreenScraper, тому ScreenScraper відхиляє всі запити, навіть якщо ваш акаунт дійсний. Задайте змінні середовища SCREENSCRAPER_DEV_ID і SCREENSCRAPER_DEV_PASSWORD, використовуючи дані власного акаунта розробника ScreenScraper.",
   "metadata-ss-dev-credentials-title": "Відсутні облікові дані розробника ScreenScraper",
   "metadata-subtitle-achievements": "Досягнення",
+  "metadata-subtitle-arcade": "Аркадні ігри",
   "metadata-subtitle-completion": "Час завершення",
   "metadata-subtitle-cover-art": "Зображення обкладинки",
   "metadata-subtitle-demoscene": "Демосцена",

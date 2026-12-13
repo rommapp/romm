@@ -23,12 +23,13 @@ def _chain(
 
 
 _SS, _GL, _LB = MetadataSource.SS, MetadataSource.GAMELIST, MetadataSource.LAUNCHBOX
+_GOG = MetadataSource.GOG
 _T = MetadataMediaType
 
 # Each artwork slot shows its first candidate with a recorded path, in this display order.
 ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     "title_screen": _chain((_SS, _T.TITLE_SCREEN)),
-    "logo": _chain((_SS, _T.LOGO)),
+    "logo": _chain((_SS, _T.LOGO), (_GOG, _T.LOGO)),
     "marquee": _chain((_SS, _T.MARQUEE), (_GL, _T.MARQUEE)),
     "bezel": _chain((_SS, _T.BEZEL)),
     "fanart": _chain((_SS, _T.FANART)),

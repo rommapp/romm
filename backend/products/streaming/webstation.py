@@ -422,36 +422,28 @@ def _log_firmware_report(
         )
 
 
-def activate(
+def _game_body(
     container: ResolvedContainer,
     *,
-    session_id: str,
-    user: User,
     emulator: str,
-    rom: dict[str, Any] | None = None,
-    gui_language: str | None = None,
-    archive_path: str | None = None,
-    resume_slot: int | None = None,
-    memory_card_synced: bool = False,
-    multiplayer: bool = False,
-    firmware: FirmwarePayload | None = None,
-) -> dict[str, Any]:
-    """POST /activate. Raises HTTPException the same way commands.launch does.
+    user: User,
+    rom: dict[str, Any] | None,
+    gui_language: str | None,
+    archive_path: str | None,
+    resume_slot: int | None,
+    memory_card_synced: bool,
+    firmware: FirmwarePayload | None,
+) -> tuple[dict[str, Any], str | None]:
+    """The game half of a launch body, shared by activate and swap-in.
 
     `rom` is omitted for emulators the broker registers with requires_rom
     False, the desktop being the one that matters here. `firmware` comes from
     `firmware_payload`; a broker without firmware sync ignores it.
+
+    Returns:
+        The body, and the core it asks for or None when it asks for none.
     """
-    body: dict[str, Any] = {
-        "session_id": session_id,
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "display_name": user.username,
-        },
-        "emulator": emulator,
-        "multiplayer": multiplayer,
-    }
+    body: dict[str, Any] = {"emulator": emulator}
     # The core belongs to the platform's emulator; the desktop boots none.
     core = (
         container.core if rom is not None and emulator == container.emulator else None
@@ -483,8 +475,21 @@ def activate(
         body["save"] = save
     if firmware is not None:
         body["firmware"] = firmware
+    return body, core
 
-    path = container.protocol.session_route("/activate")
+
+def _post_launch(
+    container: ResolvedContainer,
+    route: str,
+    body: dict[str, Any],
+    emulator: str,
+    core: str | None,
+) -> dict[str, Any]:
+    """POST a launch body (activate or swap-in) and check the core it booted.
+
+    Raises HTTPException the same way commands.launch does.
+    """
+    path = container.protocol.session_route(route)
     try:
         resp = broker.request(
             container,
@@ -507,7 +512,8 @@ def activate(
     resp = resp if isinstance(resp, dict) else {}
     report = resp.get("firmware")
     log.info(
-        "broker activated session, %s",
+        "broker %s, %s",
+        "activated session" if route == "/activate" else "swapped in a game",
         {k: v for k, v in resp.items() if k != "firmware"},
     )
     if report is not None:
@@ -540,6 +546,121 @@ def activate(
     return resp
 
 
+def activate(
+    container: ResolvedContainer,
+    *,
+    session_id: str,
+    user: User,
+    emulator: str,
+    rom: dict[str, Any] | None = None,
+    gui_language: str | None = None,
+    archive_path: str | None = None,
+    resume_slot: int | None = None,
+    memory_card_synced: bool = False,
+    multiplayer: bool = False,
+    firmware: FirmwarePayload | None = None,
+) -> dict[str, Any]:
+    """POST /activate. Raises HTTPException the same way commands.launch does."""
+    game, core = _game_body(
+        container,
+        emulator=emulator,
+        user=user,
+        rom=rom,
+        gui_language=gui_language,
+        archive_path=archive_path,
+        resume_slot=resume_slot,
+        memory_card_synced=memory_card_synced,
+        firmware=firmware,
+    )
+    body: dict[str, Any] = {
+        "session_id": session_id,
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "display_name": user.username,
+        },
+        "multiplayer": multiplayer,
+        **game,
+    }
+    return _post_launch(container, "/activate", body, emulator, core)
+
+
+def swap_in(
+    container: ResolvedContainer,
+    *,
+    emulator: str,
+    user: User,
+    rom: dict[str, Any],
+    gui_language: str | None = None,
+    archive_path: str | None = None,
+    resume_slot: int | None = None,
+    memory_card_synced: bool = False,
+    firmware: FirmwarePayload | None = None,
+) -> dict[str, Any]:
+    """POST /swap-in: launch the next game into the room a swap-out left waiting.
+
+    Raises HTTPException as activate does. A broker 409 arrives as a 502 that names it.
+    """
+    body, core = _game_body(
+        container,
+        emulator=emulator,
+        user=user,
+        rom=rom,
+        gui_language=gui_language,
+        archive_path=archive_path,
+        resume_slot=resume_slot,
+        memory_card_synced=memory_card_synced,
+        firmware=firmware,
+    )
+    return _post_launch(container, "/swap-in", body, emulator, core)
+
+
+def swap_out(container: ResolvedContainer, slot: int) -> dict[str, Any]:
+    """POST /swap-out: save and stop the room's game, keeping the room open.
+
+    Returns:
+        The broker's exit report, carrying the outgoing `game_id` and the
+        `state_slot` its state was saved into.
+
+    Raises:
+        HTTPException: with the broker's own status (400 cannot swap, 409 busy
+            or nothing to swap, 502 the state did not save) or 503 when the
+            broker could not be reached; the game keeps running.
+    """
+    path = container.protocol.session_route(f"/swap-out?slot={slot}")
+    try:
+        resp = broker.request(container, path, timeout=STREAMING_SAVE_TIMEOUT)
+    except urllib.error.HTTPError as exc:
+        error_body = broker.broker_error_body(exc)
+        try:
+            parsed: Any = json.loads(error_body)
+        except ValueError:
+            parsed = None
+        detail = parsed.get("detail") if isinstance(parsed, dict) else None
+        raise HTTPException(
+            status_code=exc.code if exc.code in (400, 409, 502) else 502,
+            detail=detail if isinstance(detail, str) else "The broker refused the swap",
+        ) from exc
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        log.error("broker swap-out failed on %s: %s", container.key, exc)
+        raise HTTPException(
+            status_code=503, detail="Could not reach the webstation broker"
+        ) from exc
+    return resp if isinstance(resp, dict) else {}
+
+
+def session_status(container: ResolvedContainer) -> dict[str, Any] | None:
+    """GET /api/session/status, or None when the broker did not answer."""
+    body = broker.request_safe(
+        container,
+        container.protocol.session_route("/status"),
+        "status",
+        method="GET",
+        timeout=ACK_TIMEOUT,
+    )
+    return body if isinstance(body, dict) else None
+
+
 def launch_phase(container: ResolvedContainer) -> str | None:
     """GET /api/session/status, reduced to the extraction phase it reports.
 
@@ -548,14 +669,8 @@ def launch_phase(container: ResolvedContainer) -> str | None:
     covers every other answer: no session, a launch already past extraction,
     or a broker that did not reply.
     """
-    body = broker.request_safe(
-        container,
-        container.protocol.session_route("/status"),
-        "status",
-        method="GET",
-        timeout=ACK_TIMEOUT,
-    )
-    if not isinstance(body, dict):
+    body = session_status(container)
+    if body is None:
         return None
     phase = body.get("extraction_phase")
     return phase if isinstance(phase, str) else None

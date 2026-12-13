@@ -5,6 +5,7 @@ import {
   formatPlaytimeBound,
   formatReleaseDate,
   formatTrackTime,
+  newYearUtcOffsetMinutes,
   releaseYear,
 } from "./time";
 
@@ -48,6 +49,12 @@ describe("formatReleaseDate", () => {
     for (const value of [undefined, null, 0, "0", "", "not-a-date"]) {
       expect(formatReleaseDate(value, "en-US")).toBeNull();
     }
+  });
+});
+
+describe("newYearUtcOffsetMinutes", () => {
+  it("uses the winter offset even in summer", () => {
+    expect(newYearUtcOffsetMinutes(new Date(2026, 6, 1))).toBe(-300);
   });
 });
 

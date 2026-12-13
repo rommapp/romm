@@ -11,6 +11,7 @@
 import type { Ref } from "vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { sharedGroupByItems } from "@/components/Gallery/groupByItems";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import type {
   GroupByMode,
@@ -195,20 +196,10 @@ const sortDirItems = computed(() => [
 
 // Default group-by items (used when the parent doesn't override
 // `groupByItems`). Computed so the labels track the active locale.
-const defaultGroupByItems = computed<GroupByItem[]>(() => [
-  {
-    id: "none",
-    icon: "mdi-view-agenda-outline",
-    ariaLabel: t("gallery.view-flat"),
-    title: t("gallery.view-flat"),
-  },
-  {
-    id: "letter",
-    icon: "mdi-alphabetical-variant",
-    ariaLabel: t("gallery.view-grouped"),
-    title: t("gallery.view-grouped"),
-  },
-]);
+const defaultGroupByItems = computed<GroupByItem[]>(() => {
+  const { flat, letters } = sharedGroupByItems(t);
+  return [flat, letters];
+});
 
 const effectiveGroupByItems = computed<GroupByItem[]>(() =>
   props.groupByItems.length > 0

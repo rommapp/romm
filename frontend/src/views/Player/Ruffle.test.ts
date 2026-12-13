@@ -113,7 +113,6 @@ beforeEach(() => {
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
   localStorage.clear();
   saveSyncMocks.prepare.mockResolvedValue([]);
   saveSyncMocks.capture.mockResolvedValue(undefined);

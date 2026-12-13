@@ -75,6 +75,8 @@ const FIELDS = computed<IdField[]>(() => [
   { key: "pouet_id", label: t("rom.provider-pouet-id"), type: "number" },
   { key: "csdb_id", label: t("rom.provider-csdb-id"), type: "number" },
   { key: "steam_id", label: t("rom.provider-steam-id"), type: "number" },
+  { key: "gog_id", label: t("rom.provider-gog-id"), type: "number" },
+  { key: "arcadedb_id", label: t("rom.provider-arcadedb-id"), type: "string" },
 ]);
 
 function modelFor(field: IdField): string {

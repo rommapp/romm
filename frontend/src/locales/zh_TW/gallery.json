@@ -7,7 +7,9 @@
   "firmware-selected-count": "已選擇 {count} 個",
   "jump-to": "跳至 {letter}",
   "jump-to-letter": "跳至字母",
+  "jump-to-section": "跳至區段",
   "results-of-total": "{count} / {total}",
+  "section-unknown": "未知",
   "selection-clear": "清除選擇",
   "selection-collections": "管理收藏庫",
   "selection-delete": "刪除",
@@ -35,5 +37,6 @@
   "view-flat": "平面檢視",
   "view-grid": "網格",
   "view-grouped": "依字母分組",
-  "view-list": "清單"
+  "view-list": "清單",
+  "view-sections": "依區段分組"
 }

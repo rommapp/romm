@@ -99,6 +99,19 @@ class StreamingSession(TypedDict, total=False):
     core_tier: str | None
     disc_file_id: int | None
     disc_swaps: list[StoredDiscSwap]
+    # The broker's ID for the running game, which names its save archive.
+    # Absent for the room's first game, whose ID is `broker_session_id`; None
+    # once a swap has started and no ID is known.
+    game_id: str | None
+    # When the running game started, for its playtime. If absent, the claim's
+    # start is used.
+    game_started_at: str
+    # True between a swap-out and a successful swap-in, while the room is up
+    # with no game running.
+    swapping: bool
+    # The ID of the collection the host picks swap targets from. Its games are
+    # not stored.
+    swap_collection_id: int
     # The save archive the launch restored, which the exit's delta is merged over.
     restored_save_id: int | None
     # Its content hash at launch, so an archive replaced mid-session is not merged over.
@@ -125,6 +138,37 @@ def _claim_gate_redis_key(platform: str, user_id: int) -> str:
 
 
 @asynccontextmanager
+async def nx_gate(key: str, ttl_seconds: int) -> AsyncIterator[bool]:
+    """Hold a Redis gate key; yields False when someone else already holds it."""
+    token = secrets.token_hex(8)
+    entered = bool(await async_cache.set(key, token, nx=True, ex=ttl_seconds))
+    try:
+        yield entered
+    finally:
+        if entered:
+            await delete_if_holds(key, token)
+
+
+async def delete_if_holds(key: str, token: str) -> None:
+    """Delete `key` only while it still holds `token`, never a later holder's."""
+    async with async_cache.pipeline() as pipe:
+        await pipe.watch(key)
+        current = await pipe.get(key)
+        if isinstance(current, bytes):
+            current = current.decode()
+        if current != token:
+            await pipe.unwatch()
+            return
+        pipe.multi()
+        await pipe.delete(key)
+        try:
+            await pipe.execute()
+        except WatchError:
+            # Only a later holder or the TTL moves the key, and neither is ours.
+            pass
+
+
+@asynccontextmanager
 async def claim_gate(platform: str, user_id: int) -> AsyncIterator[bool]:
     """Hold one player's claim on one platform against a concurrent one.
 
@@ -132,12 +176,8 @@ async def claim_gate(platform: str, user_id: int) -> AsyncIterator[bool]:
     gate, in which case the caller must not reserve anything.
     """
     key = _claim_gate_redis_key(platform, user_id)
-    entered = bool(await async_cache.set(key, "1", nx=True, ex=_CLAIM_GATE_TTL_SECONDS))
-    try:
+    async with nx_gate(key, _CLAIM_GATE_TTL_SECONDS) as entered:
         yield entered
-    finally:
-        if entered:
-            await async_cache.delete(key)
 
 
 async def get_session(session_key: str) -> StreamingSession | None:
@@ -610,6 +650,18 @@ async def set_session_disc(
 def broker_session_id(session: StreamingSession) -> str | None:
     """The id activate gave the broker, absent on sessions claimed before it."""
     value = session.get("broker_session_id")
+    return str(value) if value else None
+
+
+def session_game_id(session: StreamingSession) -> str | None:
+    """The broker's ID for the running game; the room's first game uses the room's ID.
+
+    A swapped-in game whose ID is unknown answers None, so its exit collects no
+    archive rather than another game's.
+    """
+    if "game_id" not in session:
+        return broker_session_id(session)
+    value = session.get("game_id")
     return str(value) if value else None
 
 

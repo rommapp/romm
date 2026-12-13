@@ -22,6 +22,8 @@ export function usePlayerExit(
   leave: (path: string) => void;
   /** `onBeforeRouteLeave` guard: lets a departure through unless bound. */
   guard: (to: Pick<RouteLocationNormalized, "fullPath">) => Promise<boolean>;
+  /** Settle, then reload the player into a fresh document; `prepare` runs in between. */
+  reload: (prepare: () => void) => Promise<void>;
 } {
   const router = useRouter();
   const departing = ref(false);
@@ -30,7 +32,7 @@ export function usePlayerExit(
     return window.crossOriginIsolated || runtimeBound();
   }
 
-  async function replaceDocument(path: string): Promise<void> {
+  async function departDocument(go: () => void): Promise<void> {
     departing.value = true;
     try {
       await settle();
@@ -39,7 +41,18 @@ export function usePlayerExit(
       console.error("Player exit settle failed", error);
     }
     await leaveFullscreen();
-    window.location.replace(path);
+    go();
+  }
+
+  function replaceDocument(path: string): Promise<void> {
+    return departDocument(() => window.location.replace(path));
+  }
+
+  function reload(prepare: () => void): Promise<void> {
+    return departDocument(() => {
+      prepare();
+      window.location.reload();
+    });
   }
 
   function leave(path: string): void {
@@ -57,5 +70,5 @@ export function usePlayerExit(
     return new Promise<boolean>(() => {});
   }
 
-  return { departing, leave, guard };
+  return { departing, leave, guard, reload };
 }
