@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from adapters.services.mobygames_types import MobyGame
-from handler.fixture_store import PS1_SERIAL_TABLE
+from handler.lookup.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import moby_handler
 from handler.metadata.moby_handler import (
     PS1_MOBY_ID,

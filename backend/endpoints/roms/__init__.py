@@ -127,7 +127,7 @@ from handler.metadata.ss_handler import (
     add_ss_auth_to_url,
 )
 from handler.recommendation import similar_roms
-from handler.rom_conversion import promote_single_file_to_folder
+from handler.roms.conversion import promote_single_file_to_folder
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,

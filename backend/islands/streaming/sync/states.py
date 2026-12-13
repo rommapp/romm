@@ -32,7 +32,7 @@ from urllib.parse import quote
 from fastapi import HTTPException
 
 from config import STREAMING_STATE_HISTORY_LIMIT
-from handler.asset_store import release_thumbnail, store_screenshot, store_state_file
+from handler.assets.store import release_thumbnail, store_screenshot, store_state_file
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_rom_handler,

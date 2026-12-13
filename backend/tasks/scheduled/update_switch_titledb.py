@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from config import METADATA_DUMPS_PATH
-from handler.dump_store import DumpStore
+from handler.lookup.dump_store import DumpStore
 from logger.logger import log
 from tasks.registry import UPDATE_SWITCH_TITLEDB_SPEC
 from tasks.tasks import RemoteFilePullTask

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from handler.dump_store import EmptyDumpError
+from handler.lookup.dump_store import EmptyDumpError
 from tasks.scheduled.update_switch_titledb import (
     SWITCH_PRODUCT_ID_TABLE,
     SWITCH_TITLEDB_STORE,

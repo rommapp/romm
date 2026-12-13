@@ -24,7 +24,7 @@ from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
-from handler.rom_files import refresh_rom_files
+from handler.roms.files import refresh_rom_files
 from islands.conversion import tasks as conversion_tasks
 from islands.conversion.tasks import CleanupConversionCacheTask, ConvertLibraryTask
 from islands.snapshots.db import db_snapshot_handler

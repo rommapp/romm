@@ -11,8 +11,8 @@ from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
 from handler.filesystem.roms_handler import category_for_path_parts
-from handler.rom_conversion import promote_single_file_to_folder
-from handler.rom_files import refresh_rom_files
+from handler.roms.conversion import promote_single_file_to_folder
+from handler.roms.files import refresh_rom_files
 from logger.logger import log
 from models.rom import DocSource, Rom, RomFile, RomFileCategory
 from utils.audio_tags import SOUNDTRACK_EXTENSIONS

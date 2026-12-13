@@ -11,7 +11,7 @@ from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from handler.asset_store import (
+from handler.assets.store import (
     AssetContent,
     remove_asset_file,
     reserve_version_name,

@@ -16,7 +16,7 @@ from adapters.services.sigil import SigilExtractionResult, SigilService
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import ParsedRomFiles, category_for_path_parts
-from handler.rom_files import refresh_rom_files
+from handler.roms.files import refresh_rom_files
 from models.platform import Platform
 from models.rom import (
     Rom,

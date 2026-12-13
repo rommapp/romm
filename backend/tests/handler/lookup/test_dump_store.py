@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from handler import dump_store
-from handler.dump_store import (
+from handler.lookup import dump_store
+from handler.lookup.dump_store import (
     _ZSTD_MAGIC,
     COMPRESS_MIN_BYTES,
     STALE_BUILD_SECONDS,

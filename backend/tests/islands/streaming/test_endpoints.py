@@ -33,8 +33,8 @@ from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
 from config import LIBRARY_BASE_PATH, OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 from endpoints.responses.assets import StateSchema
-from handler import asset_store
 from handler.activity_handler import activity_handler
+from handler.assets import store as asset_store
 from handler.auth.base_handler import oauth_handler
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
@@ -5165,8 +5165,10 @@ def test_pull_state_to_library_stores_state(rom: Rom, admin_user: User):
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
         ok = asyncio.run(
             states.pull_state_to_library(admin_user.id, rom.id, _resolved(container), 3)
@@ -5198,10 +5200,10 @@ def test_pull_state_takes_the_broker_screenshot(rom: Rom, admin_user: User):
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=_PNG
         ) as fetch_shot,
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
         patch(
-            "handler.asset_store.scan_screenshot",
+            "handler.assets.store.scan_screenshot",
             new=AsyncMock(return_value=scanned_shot),
         ) as scan_shot,
     ):
@@ -5233,10 +5235,12 @@ def test_pull_state_prefers_broker_screenshot_over_embedded(rom: Rom, admin_user
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=_PNG
         ) as fetch_shot,
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
         patch(
-            "handler.asset_store.scan_screenshot",
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch(
+            "handler.assets.store.scan_screenshot",
             new=AsyncMock(return_value=scanned_shot),
         ),
     ):
@@ -5261,10 +5265,12 @@ def test_pull_state_falls_back_to_embedded_screenshot(rom: Rom, admin_user: User
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ) as fetch_shot,
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
         patch(
-            "handler.asset_store.scan_screenshot",
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch(
+            "handler.assets.store.scan_screenshot",
             new=AsyncMock(return_value=scanned_shot),
         ),
     ):
@@ -5288,9 +5294,9 @@ def test_pull_state_asks_the_broker_for_a_screenshot_once(rom: Rom, admin_user: 
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ) as fetch_shot,
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
-        patch("handler.asset_store.scan_screenshot", new=AsyncMock()) as scan_shot,
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch("handler.assets.store.scan_screenshot", new=AsyncMock()) as scan_shot,
     ):
         ok = asyncio.run(
             states.pull_state_to_library(admin_user.id, rom.id, _resolved(container), 5)
@@ -5307,7 +5313,9 @@ def test_pull_state_rejects_unsanitizable_filename(rom: Rom, admin_user: User):
             "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("***", b"bytes"),
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
     ):
         ok = asyncio.run(
             states.pull_state_to_library(
@@ -5329,7 +5337,9 @@ def test_pull_state_rejects_a_name_too_long_once_stamped(rom: Rom, admin_user: U
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
     ):
         ok = asyncio.run(
             states.pull_state_to_library(admin_user.id, rom.id, _resolved(container), 3)
@@ -5796,8 +5806,8 @@ def test_a_streamed_state_is_filed_where_cloud_sync_files_its_core(
         return _state_for(rom, admin_user, kwargs["file_name"], kwargs["emulator"])
 
     with (
-        patch("handler.asset_store.scan_state", new=AsyncMock(side_effect=scanned)),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.scan_state", new=AsyncMock(side_effect=scanned)),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
     ):
         asyncio.run(
             states.store_state_asset(
@@ -5953,7 +5963,9 @@ def test_pull_state_skips_capture_identical_to_previous(rom: Rom, admin_user: Us
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=content),
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
     ):
         ok = asyncio.run(
             states.pull_state_to_library(admin_user.id, rom.id, _resolved(container), 3)
@@ -6071,7 +6083,7 @@ def test_a_stored_state_records_its_content_hash(rom: Rom, admin_user: User):
             "handler.filesystem.fs_asset_handler.compute_content_hash",
             new=AsyncMock(return_value=content_hash_of_bytes(content)),
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
             "handler.scan_handler.fs_asset_handler.get_file_size",
             return_value=len(content),
@@ -6325,9 +6337,11 @@ def test_store_state_screenshot_binds_to_state(admin_user: User, rom: Rom):
     _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
     scanned = _screenshot_for(rom, "Game.03")
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
         patch(
-            "handler.asset_store.scan_screenshot",
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
+        patch(
+            "handler.assets.store.scan_screenshot",
             new=AsyncMock(return_value=scanned),
         ),
     ):
@@ -6347,8 +6361,10 @@ def test_store_state_screenshot_rejects_non_png(admin_user: User, rom: Rom):
     """A broker error page must never be written out as a thumbnail."""
     _add_state(rom, admin_user, "Game.05.p2s", "pcsx2")
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("handler.asset_store.scan_screenshot", new=AsyncMock()) as scan,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
+        patch("handler.assets.store.scan_screenshot", new=AsyncMock()) as scan,
     ):
         asyncio.run(
             states.store_state_screenshot(
@@ -6369,13 +6385,13 @@ def test_store_state_asset_binds_screenshot(admin_user: User, rom: Rom):
     scanned_state = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
     scanned_shot = _screenshot_for(rom, "Game.03")
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
-            "handler.asset_store.scan_state",
+            "handler.assets.store.scan_state",
             new=AsyncMock(return_value=scanned_state),
         ),
         patch(
-            "handler.asset_store.scan_screenshot",
+            "handler.assets.store.scan_screenshot",
             new=AsyncMock(return_value=scanned_shot),
         ) as scan_shot,
     ):
@@ -6400,12 +6416,12 @@ def test_store_state_asset_without_screenshot_still_stores_state(
     must not fail the state sync."""
     scanned_state = _state_for(rom, admin_user, "Game.04.p2s", "pcsx2")
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
-            "handler.asset_store.scan_state",
+            "handler.assets.store.scan_state",
             new=AsyncMock(return_value=scanned_state),
         ),
-        patch("handler.asset_store.scan_screenshot", new=AsyncMock()) as scan_shot,
+        patch("handler.assets.store.scan_screenshot", new=AsyncMock()) as scan_shot,
     ):
         asyncio.run(
             states.store_state_asset(
@@ -6433,9 +6449,9 @@ def test_store_state_asset_collision_keeps_disc_file_id_in_sync(
     scanned_state = _state_for(rom, admin_user, stamped, "pcsx2")
     scanned_state.file_size_bytes = 999
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
-            "handler.asset_store.scan_state",
+            "handler.assets.store.scan_state",
             new=AsyncMock(return_value=scanned_state),
         ),
         patch("islands.streaming.sync.states.datetime") as mock_dt,
@@ -6513,7 +6529,9 @@ def test_pull_saves_stores_new_archive(rom: Rom, admin_user: User):
         patch(
             "islands.streaming.sync.saves.fetch_save_archive", return_value=b"zip-bytes"
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
         patch(
             "islands.streaming.sync.saves.scan_save",
             new=AsyncMock(return_value=scanned),
@@ -6542,7 +6560,7 @@ def test_pull_saves_dedups_identical_archive(rom: Rom, admin_user: User):
         patch(
             "islands.streaming.sync.saves.fetch_save_archive", return_value=b"zip-bytes"
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
             "islands.streaming.sync.saves.scan_save",
             new=AsyncMock(return_value=scanned),
@@ -6566,7 +6584,9 @@ def test_pull_saves_no_changes_returns_false(rom: Rom, admin_user: User):
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
         patch("islands.streaming.sync.saves.fetch_save_archive", return_value=None),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
     ):
         ok = asyncio.run(
             saves.pull_saves_to_library(admin_user.id, rom.id, _resolved(container))
@@ -6705,7 +6725,9 @@ def _pull_over_base(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=base_content),
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
         patch(
             "islands.streaming.sync.saves.scan_save",
             new=AsyncMock(return_value=scanned),
@@ -6880,7 +6902,9 @@ def _pull_exit(
     with (
         patch("islands.streaming.sync.saves.fetch_save_archive", return_value=content),
         patch("islands.streaming.sync.saves.webstation.import_spec", return_value=spec),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
+        patch(
+            "handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()
+        ) as wf,
         patch(
             "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
         ),
@@ -7023,7 +7047,7 @@ def test_a_raw_exit_save_prunes_only_its_own_cores_autosave_versions(
 
     with (
         patch("handler.sync.retroarch.sync_handler.MAX_SAVES_PER_SLOT", 2),
-        patch("handler.asset_store.remove_asset_file", new=AsyncMock()),
+        patch("handler.assets.store.remove_asset_file", new=AsyncMock()),
     ):
         _pull_exit(rom, admin_user, content)
 
@@ -7051,7 +7075,7 @@ def test_a_raw_exit_save_skips_a_version_name_already_taken(rom: Rom, admin_user
     )
     content = _exit_archive({"saves/mGBA/Game.srm": ("save", b"eeprom")})
 
-    with patch("handler.asset_store.datetime", wraps=datetime) as clock:
+    with patch("handler.assets.store.datetime", wraps=datetime) as clock:
         clock.now.return_value = now
         write, _store_state = _pull_exit(rom, admin_user, content)
 
@@ -7349,7 +7373,7 @@ def _pull_exit_into_history(
     async def scanned(**kwargs: Any) -> State:
         return _state_for(rom, user, kwargs["file_name"], kwargs["emulator"])
 
-    with patch("handler.asset_store.scan_state", new=AsyncMock(side_effect=scanned)):
+    with patch("handler.assets.store.scan_state", new=AsyncMock(side_effect=scanned)):
         _pull_exit(
             rom,
             user,
@@ -7446,7 +7470,7 @@ def test_an_unchanged_raw_save_is_not_filed_twice(rom: Rom, admin_user: User):
             "islands.streaming.sync.saves.webstation.import_spec",
             return_value=_SAVE_IMPORT,
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
             "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
         ),
@@ -7505,7 +7529,7 @@ def _pull_raw_exit_save(rom: Rom, user: User, content_hash: str) -> AsyncMock:
             "islands.streaming.sync.saves.webstation.import_spec",
             return_value=_SAVE_IMPORT,
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
             "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
         ),
@@ -10454,8 +10478,8 @@ def test_a_pulled_state_is_stored_with_its_core(rom: Rom, admin_user: User):
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
         ok = asyncio.run(
             states.pull_state_to_library(
@@ -10679,8 +10703,8 @@ def test_pull_state_to_library_runs_for_a_webstation_container(
         patch(
             "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ),
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
         ok = asyncio.run(
             states.pull_state_to_library(admin_user.id, rom.id, _resolved(container), 3)
@@ -12585,7 +12609,7 @@ def _adoption_storage(card_bytes: bytes):
         return _card_version(card_id, file_name, content_hash or "adopted-hash")
 
     with (
-        patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
+        patch("handler.assets.store.fs_asset_handler.write_file", new=AsyncMock()),
         patch(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=card_bytes),

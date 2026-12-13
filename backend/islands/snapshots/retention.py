@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from config import SNAPSHOT_BRANCH_LIFETIME_DAYS, SNAPSHOT_RETENTION
-from handler.asset_store import remove_asset_file
+from handler.assets.store import remove_asset_file
 from handler.database import db_deleted_asset_handler
 from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.queries import ReleasedContent
