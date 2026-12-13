@@ -30,7 +30,6 @@ from handler.database import (
     db_device_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import (
@@ -38,6 +37,7 @@ from handler.filesystem.assets_handler import (
     check_upload,
     save_shape_of,
 )
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from islands.snapshots.manifest import CARRY, Manifest, SaveEntry
 from islands.snapshots.neutral import NeutralUnitRejected, check_neutral_unit

@@ -29,7 +29,8 @@ from tests.sigil_cards import (
 
 from adapters.services.sigil import SigilGame
 from adapters.services.sigil_card import CardSplitError
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import db_rom_handler
+from islands.snapshots.db import db_snapshot_handler
 from models.rom import RomFile
 from models.user import User
 

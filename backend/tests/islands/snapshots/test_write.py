@@ -27,11 +27,11 @@ from tests.islands.snapshots.pushes import (
 )
 
 from handler import asset_store
-from handler.database import db_snapshot_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import hash_zip_contents
 from islands.snapshots import write as write_module
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.manifest import Manifest, SaveEntry
 from islands.snapshots.write import (
     SAVE_PART,

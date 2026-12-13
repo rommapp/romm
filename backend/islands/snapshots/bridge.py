@@ -4,10 +4,10 @@ from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
 )
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import save_shape_of
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.hashing import identity_hash_of_file
 from islands.snapshots.legacy import may_load
 from islands.snapshots.manifest import Manifest, SaveEntry

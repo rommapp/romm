@@ -26,10 +26,10 @@ from handler.database import (
     db_device_save_sync_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from islands.snapshots import bridge
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import (
     SAVE_PART,

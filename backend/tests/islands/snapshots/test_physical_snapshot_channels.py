@@ -18,10 +18,10 @@ from tests.scan_rom_stubs import fake_scan_rom
 
 from handler.database import (
     db_rom_handler,
-    db_snapshot_handler,
     db_steam_library_handler,
 )
 from handler.database.base_handler import sync_session
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform

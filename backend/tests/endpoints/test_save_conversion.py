@@ -28,10 +28,10 @@ from handler.database import (
     db_device_save_sync_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from models.assets import Save, SaveFormat, SaveShape
 from models.device import Device

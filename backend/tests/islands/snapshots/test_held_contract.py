@@ -11,8 +11,9 @@ from httpx2 import Response
 from tests.factories import make_device_token
 from tests.islands.snapshots.pushes import md5
 
-from handler.database import db_device_handler, db_rom_handler, db_snapshot_handler
+from handler.database import db_device_handler, db_rom_handler
 from islands.snapshots import retention
+from islands.snapshots.db import db_snapshot_handler
 from models.device import Device
 from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile

@@ -20,14 +20,13 @@ from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import (
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
     db_state_handler,
     db_user_handler,
 )
 from handler.database.base_handler import sync_session
-from handler.database.snapshots_handler import StoredContent
 from handler.filesystem import fs_asset_handler
 from islands.snapshots import retention
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from islands.snapshots.hashing import identity_hash, identity_hash_of_file
 from islands.snapshots.manifest import (
@@ -37,6 +36,7 @@ from islands.snapshots.manifest import (
     Resolved,
     resolve,
 )
+from islands.snapshots.queries import StoredContent
 from models.assets import Save, Screenshot, State
 from models.channel import Channel
 from models.rom import Rom, RomFile

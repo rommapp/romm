@@ -5,8 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 from config import SNAPSHOT_BRANCH_LIFETIME_DAYS, SNAPSHOT_RETENTION
 from handler.asset_store import remove_asset_file
-from handler.database import db_deleted_asset_handler, db_snapshot_handler
-from handler.database.snapshots_handler import ReleasedContent
+from handler.database import db_deleted_asset_handler
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.queries import ReleasedContent
 from logger.logger import log
 
 BRANCH_LIFETIME = timedelta(days=SNAPSHOT_BRANCH_LIFETIME_DAYS)

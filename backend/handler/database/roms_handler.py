@@ -66,6 +66,7 @@ from handler.database.roms.rom_filters import (
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.redis_handler import sync_cache
 from islands.snapshots.file_key import FileKey
+from islands.snapshots.queries import link_channels_to_keys, move_channels
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
@@ -153,7 +154,6 @@ from .roms.gallery_buckets import (
     splits_by_local_year,
 )
 from .roms.sibling_groups import sibling_group_key
-from .snapshots_handler import link_channels_to_keys, move_channels
 
 type RomSelect = Select[Rom]
 

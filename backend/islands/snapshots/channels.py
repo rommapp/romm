@@ -7,8 +7,8 @@ from pydantic import Field
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
 from handler.auth.constants import Scope
-from handler.database import db_snapshot_handler
 from islands.snapshots import retention
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.endpoints import (
     FEED_DEVICE_DESCRIPTION,
     ChannelKeyPayload,

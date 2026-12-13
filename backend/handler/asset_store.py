@@ -19,7 +19,6 @@ from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.database.base_handler import sync_session
@@ -27,6 +26,7 @@ from handler.database.saves_handler import UnhashedVersions
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_screenshot, scan_state
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.assets import Save, SaveLineage, Screenshot, State

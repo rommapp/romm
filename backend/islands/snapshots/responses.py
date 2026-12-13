@@ -13,7 +13,7 @@ from models.snapshot import ConflictReason, Snapshot, SnapshotKind
 from models.user import User
 
 if TYPE_CHECKING:
-    from handler.database.snapshots_handler import StoredContent
+    from islands.snapshots.queries import StoredContent
 
 DIGEST_PREFIX = "sha256:"
 # The bank slot whose screenshot stands in for a snapshot whose save has none.
@@ -151,7 +151,7 @@ def build_snapshot_schemas(
 ) -> list[SnapshotSchema]:
     """Each snapshot's schema, in a fixed number of queries however many
     snapshots there are."""
-    from handler.database import db_snapshot_handler
+    from islands.snapshots.db import db_snapshot_handler
 
     ids = [s.id for s in snapshots]
     contents = db_snapshot_handler.get_stored_contents(snapshots)
@@ -271,7 +271,8 @@ def build_channel_schemas(
 ) -> list[ChannelSchema]:
     """Each channel's schema with its current snapshot, batched like
     `build_snapshot_schemas`."""
-    from handler.database import db_snapshot_handler, db_user_handler
+    from handler.database import db_user_handler
+    from islands.snapshots.db import db_snapshot_handler
 
     currents = db_snapshot_handler.get_snapshots(
         {c.current_snapshot_id for c in channels if c.current_snapshot_id}

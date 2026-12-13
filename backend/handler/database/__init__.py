@@ -16,7 +16,6 @@ from .recommendations_handler import DBRecommendationsHandler
 from .roms_handler import DBRomsHandler
 from .saves_handler import DBSavesHandler
 from .screenshots_handler import DBScreenshotsHandler
-from .snapshots_handler import DBSnapshotsHandler
 from .states_handler import DBStatesHandler
 from .stats_handler import DBStatsHandler
 from .steam_library_handler import DBSteamLibraryHandler
@@ -40,7 +39,6 @@ db_recommendation_handler = DBRecommendationsHandler()
 db_rom_handler = DBRomsHandler()
 db_save_handler = DBSavesHandler()
 db_screenshot_handler = DBScreenshotsHandler()
-db_snapshot_handler = DBSnapshotsHandler()
 db_state_handler = DBStatesHandler()
 db_steam_library_handler = DBSteamLibraryHandler()
 db_stats_handler = DBStatsHandler()

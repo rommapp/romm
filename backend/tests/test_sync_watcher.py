@@ -881,7 +881,7 @@ class TestProcessIncomingFileOutcomes:
         with (
             patch("sync_watcher.compare_save_state") as compare,
             patch(
-                "handler.database.db_snapshot_handler.get_frozen_save_ids",
+                "islands.snapshots.db.db_snapshot_handler.get_frozen_save_ids",
                 return_value={1},
             ),
             patch("sync_watcher.fs_asset_handler.write_file") as write_file,

@@ -31,7 +31,6 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
@@ -46,6 +45,7 @@ from handler.sync.retroarch.emulator_names import (
     to_romm_emulator,
 )
 from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.legacy import may_load
 from logger.logger import log
 from models.assets import (

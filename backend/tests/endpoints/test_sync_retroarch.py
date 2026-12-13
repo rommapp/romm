@@ -25,7 +25,6 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.database.base_handler import sync_session
@@ -41,6 +40,7 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from models.assets import Save, SaveFormat, Screenshot, State
@@ -3023,7 +3023,7 @@ class TestRetroArchSyncPsp:
         held_hash = held.content_hash
 
         with mock.patch(
-            "handler.database.db_snapshot_handler.get_frozen_save_ids",
+            "islands.snapshots.db.db_snapshot_handler.get_frozen_save_ids",
             side_effect=lambda ids: set(ids) & {held.id},
         ):
             response = client.put(

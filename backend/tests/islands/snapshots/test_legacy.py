@@ -1,7 +1,8 @@
 import pytest
 from tests.factories import make_save
 
-from handler.database import db_rom_handler, db_save_handler, db_snapshot_handler
+from handler.database import db_rom_handler, db_save_handler
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from islands.snapshots.legacy import channel_label, may_load, sync_file
 from models.assets import Save

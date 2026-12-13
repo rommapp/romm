@@ -89,7 +89,6 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.database.roms.rom_filters import RomFilterParams, RomFiltersDict
@@ -144,6 +143,7 @@ from handler.scan_handler import (
     refresh_provider_media,
     scan_rom,
 )
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

@@ -1047,7 +1047,7 @@ class DetailedRomSchema(RomSchema):
             for s in shared_states
         ]
 
-        from handler.database import db_snapshot_handler
+        from islands.snapshots.db import db_snapshot_handler
 
         db_rom.user_channels = build_channel_schemas(  # type: ignore[attr-defined]
             db_snapshot_handler.get_channels_for_rom(db_rom.id, user_id), request.user

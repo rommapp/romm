@@ -1,8 +1,9 @@
 from tests.factories import make_rom
 from tests.islands.snapshots.pushes import SRAM, first_push, part, push, save_entry
 
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.manifest import Manifest
 from islands.snapshots.write import SAVE_PART, write_snapshot
 from models.assets import Save

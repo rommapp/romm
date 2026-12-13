@@ -18,7 +18,8 @@ from adapters.services.sigil_restore import (
     merge_into_container,
     restore_per_game,
 )
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import db_rom_handler
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.legacy import sync_file
 from models.assets import Save, SaveShape
 from models.rom import Rom, RomFile

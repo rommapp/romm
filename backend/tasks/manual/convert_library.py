@@ -32,11 +32,12 @@ from adapters.services.rom_converto import (
 )
 from config.config_manager import Config
 from config.config_manager import config_manager as cm
-from handler.database import db_platform_handler, db_rom_handler, db_snapshot_handler
+from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.rom_files import refresh_rom_files
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from islands.snapshots.legacy import sync_file
 from logger.formatter import highlight as hl

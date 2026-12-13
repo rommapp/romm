@@ -3,8 +3,9 @@
 from sqlalchemy import func, select
 from tests.islands.snapshots.pushes import first_push
 
-from handler.database import db_snapshot_handler, db_user_handler
+from handler.database import db_user_handler
 from handler.database.base_handler import sync_session
+from islands.snapshots.db import db_snapshot_handler
 from islands.streaming import states as streaming_states
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot
