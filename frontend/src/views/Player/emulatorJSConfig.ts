@@ -126,7 +126,9 @@ export type EjsConfig = Pick<
   | "EJS_disableAutoUnload"
   | "EJS_disableBatchBootup"
 > &
-  Partial<Pick<Window, "EJS_defaultControls" | "EJS_CacheLimit">>;
+  Partial<
+    Pick<Window, "EJS_defaultControls" | "EJS_CacheLimit" | "EJS_dontExtractRom">
+  >;
 
 export interface EjsConfigInput {
   rom: DetailedRom;
@@ -168,6 +170,10 @@ const TOUCH_CORE_OPTIONS: Record<string, Record<string, string>> = {
   desmume2015: { desmume_pointer_type: "touch" },
 };
 
+// DOSBox Pure mounts ZIP archives directly as a virtual drive; letting
+// EmulatorJS extract them breaks multi-file MS-DOS games.
+const DONT_EXTRACT_ROM_CORES = new Set(["dosbox_pure"]);
+
 /** The EmulatorJS globals for one launch, computed without touching `window`. */
 export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
   const { rom, config, t } = input;
@@ -184,6 +190,7 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
     EJS_core: core,
     EJS_controlScheme: getControlSchemeForPlatform(rom.platform_slug),
     EJS_threads: areThreadsRequiredForEJSCore(core),
+    ...(DONT_EXTRACT_ROM_CORES.has(core) ? { EJS_dontExtractRom: true } : {}),
     EJS_gameID: rom.id,
     EJS_gameUrl: getDownloadPath({
       rom,

@@ -157,6 +157,20 @@ describe("buildEjsConfig", () => {
     const config = buildEjsConfig(input());
     expect(config).not.toHaveProperty("EJS_defaultControls");
     expect(config).not.toHaveProperty("EJS_CacheLimit");
+    expect(config).not.toHaveProperty("EJS_dontExtractRom");
+  });
+
+  it("disables automatic ROM extraction for dosbox_pure", () => {
+    const dosRom = detailedRomFixture({
+      id: 11,
+      platform_slug: "dos",
+      fs_name: "doom.zip",
+      fs_name_no_tags: "doom",
+      files: [],
+    });
+    const config = buildEjsConfig(input({ rom: dosRom }));
+    expect(config.EJS_core).toBe("dosbox_pure");
+    expect(config.EJS_dontExtractRom).toBe(true);
   });
 });
 
