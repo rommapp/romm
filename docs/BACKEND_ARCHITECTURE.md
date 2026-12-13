@@ -145,7 +145,7 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
-An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`, and snapshots with `content/` and `legacy/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion and snapshots are islands so far.
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`, snapshots with `content/` and `legacy/`, and notification channels with `delivery/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
 
 ---
 
@@ -260,17 +260,28 @@ default.
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
 indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
 replaces Alembic's MySQL implementation with one that checks the catalog instead.
-MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
-`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
-updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
 when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
-`utils/fulltext.py` reads InnoDB's full-text token sizes and stopwords from the
-server and splits search words the way its parser does, so a search can require
-the words a FULLTEXT index holds and check the rest with `LIKE`.
+The gallery search never scans `roms`, whose rows carry every provider's
+metadata blob. It matches against `roms_search`, a narrow copy of each ROM's
+folded name, aliases and filename that triggers on `roms` keep in sync, as
+`roms_facets` does for the filter values. The search index lives there: FULLTEXT
+on MariaDB and MySQL, pg_trgm on PostgreSQL. `utils/fulltext.py` reads InnoDB's
+full-text token sizes and stopwords from the server and splits search words the
+way its parser does, so a search can require the words the FULLTEXT index holds
+and check the rest with `LIKE`.
+
+Titles and search words are folded in Python by `utils/title_folding.py`
+(accents, case, width, kana, ß and the like, with punctuation turned into
+spaces) before they are stored or compared, so MariaDB and MySQL compare the
+titles byte for byte. Each stored title opens with a space, so on every engine
+a search word matches where a word starts with one `LIKE '% word%'`, as FULLTEXT
+matches. Words in scripts written without spaces, such as Japanese, match
+anywhere. On those two, the join from the matches back to
+`roms` reads a narrow covering index instead of each match's wide row.
 
 ### Engine & Session Setup
 
@@ -550,7 +561,7 @@ A client may send its own notification through `POST /api/notifications`, carryi
 
 A task reports its success from `run_task_by_name`. Its failure is reported by `report_task_failure`, an exception handler `RomMWorker` installs, so a timeout, a killed work horse or a dead worker notifies too, for cron runs as well as manual ones. The handler can run in the worker parent, so it enqueues `notify_task_failure` on the default queue rather than loading the notification stack there.
 
-### 7.10 Notification Channels (`handler/notification_channels/`)
+### 7.10 Notification Channels (`islands/notification_channels/`)
 
 Each user forwards their own notifications to other services. A channel is one of three types:
 
@@ -559,6 +570,8 @@ Each user forwards their own notifications to other services. A channel is one o
 - `email`: a plain-text email over the server's SMTP, to an address confirmed with a 6-digit code first.
 
 A channel filters by minimum level and by topic (`scans`, `tasks`, `streaming`, `account`, `custom`); every stored notification that passes goes out in its own RQ job, retried at 30 s, 2 min and 10 min. A channel that fails 10 deliveries in a row turns itself off and tells its owner.
+
+The routes live in `endpoints/`. Everything outbound sits in `delivery/`: the RQ job (`jobs.py`), one sender per type (`apprise.py`, `webhook.py`) and the shared message rendering (`messages.py`). Email goes through `handler/email_handler.py`.
 
 The Apprise catalog comes from Apprise's own plugin details: URL tokens become fields, options become advanced fields, and a field is required only when every URL template of its service needs it. A channel stores its service and fields, sealed, and each delivery builds the URL from the template those fields fill. Schemas that act on the host (`syslog`, `dbus`, `windows`...), FCM, and options Apprise reads from a local file are not offered. Apprise follows no redirects and doesn't retry, and its timeouts are capped at 10 s to connect and 15 s to read. The API returns the fields that aren't secret and names the secrets; on edit, a secret left out stays and an empty one goes, but a kept secret never follows the channel to another destination.
 
@@ -607,7 +620,7 @@ Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re
 
 Sent to the user's own `user:{id}` room: `notifications:new` when one is stored, and `notifications:read` / `notifications:dismissed` when another tab changes some, so every tab stays in step.
 
-### Netplay (`/netplay`)
+### Netplay (`/netplay`, `islands/netplay/`)
 
 Rooms are authorized per ROM. A socket is identified once, at `connect`, from its
 session cookie or, failing that, a client token sent the same way as on

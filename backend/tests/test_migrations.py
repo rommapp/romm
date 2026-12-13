@@ -35,6 +35,7 @@ from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     HLTB_MAIN_STORY_COLUMN,
     POSTGRESQL_FK_INDEXES,
+    ROMS_SEARCH_COVER_INDEX,
     ROMS_SEARCH_FULLTEXT_INDEX,
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
@@ -604,7 +605,55 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
             assert titles(connection) == expected
 
         assert _schema_of(connection, "roms") == before
-    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert (
+        expected[first.id]
+        == "\x1f final fantasy vii\x1f final fantasy vii zip\x1f ff7\x1f"
+    )
+
+
+def test_the_search_table_revision_reverses_replays_and_backfills(platform: Platform):
+    """0172 moves the search index to `roms_search` and back, resuming a partial fill."""
+    migration = _load_migration("0172_roms_search_table.py")
+    first = make_rom(platform, "Final Fantasy VII", fs_stem="ff7")
+    second = make_rom(platform, "Pokémon Red", fs_stem="pkmn")
+
+    def titles(connection: sa.Connection) -> dict[int, str]:
+        rows = connection.execute(sa.text("SELECT rom_id, titles FROM roms_search"))
+        return {
+            rom_id: value
+            for rom_id, value in rows.all()
+            if rom_id in (first.id, second.id)
+        }
+
+    with sync_engine.begin() as connection:
+        before = {t: _schema_of(connection, t) for t in ("roms", "roms_search")}
+        expected = titles(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("roms_search")
+            if not is_postgresql(connection):
+                roms_indexes = _schema_of(connection, "roms")[1]
+                assert ROMS_SEARCH_FULLTEXT_INDEX in roms_indexes
+                assert ROMS_SEARCH_COVER_INDEX not in roms_indexes
+            # 0168's titles: the name only lowercased, and no filename.
+            assert connection.scalar(
+                sa.text("SELECT search_titles FROM roms WHERE id = :id"),
+                {"id": second.id},
+            ) == ("\x1fpokémon red\x1f")
+            migration.downgrade()
+
+            migration.upgrade()
+            assert titles(connection) == expected
+
+            connection.execute(
+                sa.text("DELETE FROM roms_search WHERE rom_id = :id"), {"id": second.id}
+            )
+            migration.upgrade()
+            assert titles(connection) == expected
+
+        assert {t: _schema_of(connection, t) for t in before} == before
+    assert expected[first.id] == "\x1f final fantasy vii\x1f ff7 zip\x1f"
+    assert expected[second.id] == "\x1f pokemon red\x1f pkmn zip\x1f"
 
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(
@@ -1391,8 +1440,8 @@ def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
         )
 
 
-def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_column():
-    """A rebuild of the titles column must not leave the gallery search unindexed."""
+def test_the_roms_columns_helper_restores_the_titles_column():
+    """The titles column, which `roms_search` copies, comes back with the others."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
         connection.execute(

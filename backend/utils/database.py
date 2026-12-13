@@ -114,8 +114,18 @@ def rom_desc_index_name(column: str) -> str:
     return f"idx_roms_{column}_desc"
 
 
-# The gallery search's FULLTEXT index on MySQL/MariaDB, whose columns a MATCH
-# must list exactly, and PostgreSQL's pg_trgm index over the titles.
+# The gallery search's indexes on `roms_search.titles`: FULLTEXT on MySQL and
+# MariaDB, where a MATCH must list the index's columns exactly, and pg_trgm GIN
+# on PostgreSQL.
+ROMS_SEARCH_TITLES_FULLTEXT_INDEX = "idx_roms_search_titles_fulltext"
+ROMS_SEARCH_TRGM_INDEX = "idx_roms_search_trgm"
+
+# A narrow copy of what a searched gallery reads off each matched `roms` row,
+# keyed by id, so the join from `roms_search` doesn't read the wide row.
+ROMS_SEARCH_COVER_INDEX = "idx_roms_search_cover"
+ROMS_SEARCH_COVER_COLUMNS = ("id", "name_sort_key", "platform_id", MIN_AGE_COLUMN)
+
+# The search indexes on `roms` itself that 0146 built and 0169 moved to `roms_search`.
 ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
 ROMS_SEARCH_FULLTEXT_COLUMNS = ("name", "fs_name", SEARCH_TITLES_COLUMN)
 ROMS_SEARCH_TITLES_TRGM_INDEX = "idx_roms_search_titles_trgm"
@@ -126,11 +136,12 @@ ROMS_FS_NAME_NO_EXT_LOWER_INDEX = "idx_roms_fs_name_no_ext_lower"
 # Indexes that exist in some databases but cannot be declared on a model.
 AUTOGENERATE_EXEMPT_INDEX_NAMES = (
     frozenset(
-        # Search indexes built per dialect: FULLTEXT on MySQL/MariaDB, pg_trgm
-        # GIN on PostgreSQL. No portable model declaration exists.
+        # Search indexes built per dialect: FULLTEXT and the join cover on
+        # MySQL/MariaDB, pg_trgm GIN on PostgreSQL. No portable declaration exists.
         {
-            ROMS_SEARCH_FULLTEXT_INDEX,
-            ROMS_SEARCH_TITLES_TRGM_INDEX,
+            ROMS_SEARCH_TITLES_FULLTEXT_INDEX,
+            ROMS_SEARCH_TRGM_INDEX,
+            ROMS_SEARCH_COVER_INDEX,
             "idx_roms_name_trgm",
             "idx_roms_fs_name_trgm",
         }
@@ -164,6 +175,16 @@ class ExactString(sa.types.TypeDecorator[str]):
         return dialect.type_descriptor(
             sa.String(self.length, collation=_exact_collation(dialect))
         )
+
+
+class ExactText(sa.types.TypeDecorator[str]):
+    """A TEXT that MariaDB and MySQL compare byte for byte, for values folded already."""
+
+    impl = sa.Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: sa.Dialect) -> sa.types.TypeEngine[Any]:
+        return dialect.type_descriptor(sa.Text(collation=_exact_collation(dialect)))
 
 
 def exact_collation(conn: DatabaseBind) -> str | None:

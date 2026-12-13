@@ -25,7 +25,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   // Wave 3: Gallery
   [ROUTES.PLATFORM]: () => import("@/views/Gallery/Platform.vue"),
   [ROUTES.SEARCH]: () => import("@/views/Gallery/Search.vue"),
-  [ROUTES.MUSIC]: () => import("@/views/Jukebox/index.vue"),
+  [ROUTES.MUSIC]: () => import("@/islands/music/views/Jukebox/index.vue"),
   [ROUTES.COLLECTION]: () => import("@/views/Gallery/Collection.vue"),
   [ROUTES.VIRTUAL_COLLECTION]: () => import("@/views/Gallery/Collection.vue"),
   [ROUTES.SMART_COLLECTION]: () => import("@/views/Gallery/Collection.vue"),

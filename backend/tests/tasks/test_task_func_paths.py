@@ -14,6 +14,7 @@ JOB_FUNC_PATHS = (
     "tasks.tasks.notify_task_failure",
     "endpoints.sockets.scan.scan_platforms",
     "tasks.registry.enqueue_scheduled_scan",
+    "islands.notification_channels.delivery.jobs.deliver_to_channel",
 )
 
 
@@ -89,6 +90,7 @@ JOB_ONLY_MODULES = (
     "tasks.scheduled",
     "islands.streaming.tasks",
     "islands.snapshots.tasks",
+    "islands.netplay.tasks",
     *HEAVY_MODULES,
 )
 
@@ -117,7 +119,12 @@ PRELOAD_DEFERRED_MODULES = (
     "handler.socket_handler",
     "endpoints",
     "islands.streaming.endpoints",
+    "islands.music.endpoints.tracks",
+    "islands.music.endpoints.playlists",
     "islands.snapshots.endpoints",
+    "islands.netplay.endpoints.rooms",
+    "islands.netplay.endpoints.sockets",
+    "islands.notification_channels.endpoints",
 )
 
 

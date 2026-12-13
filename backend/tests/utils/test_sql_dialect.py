@@ -338,6 +338,13 @@ class TestForceIndexOnMysql:
 
         assert sql.split("\n")[-1] == "FROM t FORCE INDEX (ix_a, ix_b)"
 
+    def test_can_force_the_index_for_joins_only(self):
+        statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_t_v", for_join=True)
+
+        sql = compile_sql(statement, MARIADB_DIALECT)
+
+        assert sql.split("\n")[-1] == "FROM t FORCE INDEX FOR JOIN (ix_t_v)"
+
     def test_runs_on_the_running_engine(self):
         statement = force_index_on_mysql(
             sa.select(Save.id), Save, SAVE_SLOT_VERSIONS_INDEX

@@ -25,7 +25,7 @@ vi.mock("@/components/AppShell/ScanningIndicator.vue", () => ({
 vi.mock("@/components/AppShell/UserMenu.vue", () => ({
   default: { template: "<div />" },
 }));
-vi.mock("@/components/Soundtrack/NowPlayingPill.vue", () => ({
+vi.mock("@/islands/music/components/NowPlayingPill.vue", () => ({
   default: { template: "<div />" },
 }));
 

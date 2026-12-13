@@ -20,13 +20,17 @@ from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.schema import CreateColumn
 
 from models.limits import TITLE_ID_MAX_LENGTH
-from models.rom import ARCADEDB_ID_MAX_LENGTH, FULL_PATH_HASH_LENGTH, RomFacets
+from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
+    FULL_PATH_HASH_LENGTH,
+    RomFacets,
+    RomSearch,
+)
 from utils.database import (
     HLTB_MAIN_STORY_COLUMN,
     MIN_AGE_COLUMN,
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
-    ROMS_SEARCH_TITLES_TRGM_INDEX,
+    ROMS_SEARCH_COVER_COLUMNS,
+    ROMS_SEARCH_COVER_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     CustomJSON,
@@ -906,24 +910,11 @@ def _generated_column_indexes(
                     f"{column} DESC NULLS LAST, id DESC",
                 )
             )
-    if pg:
-        indexes.append(
-            (
-                ROMS_SEARCH_TITLES_TRGM_INDEX,
-                [SEARCH_TITLES_COLUMN],
-                f"CREATE INDEX {ROMS_SEARCH_TITLES_TRGM_INDEX} ON {TABLE} "
-                f"USING gin ({SEARCH_TITLES_COLUMN} gin_trgm_ops)",
-            )
-        )
-    else:
-        indexes.append(
-            (
-                ROMS_SEARCH_FULLTEXT_INDEX,
-                list(ROMS_SEARCH_FULLTEXT_COLUMNS),
-                f"CREATE FULLTEXT INDEX {ROMS_SEARCH_FULLTEXT_INDEX} ON {TABLE} "
-                f"({', '.join(ROMS_SEARCH_FULLTEXT_COLUMNS)})",
-            )
-        )
+    # It serves the join from `roms_search`, so it lives and dies with that
+    # table. PostgreSQL's narrow rows make the join's primary-key reads cheap.
+    if not pg and sa.inspect(conn).has_table(RomSearch.__tablename__):
+        columns = list(ROMS_SEARCH_COVER_COLUMNS)
+        indexes.append(_index(ROMS_SEARCH_COVER_INDEX, columns, ", ".join(columns)))
     return indexes
 
 
