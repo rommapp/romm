@@ -4,8 +4,8 @@ import re
 import pytest
 
 from handler.email_handler import EmailError
-from handler.notification_channels import confirmation
-from handler.notification_channels.confirmation import (
+from islands.notification_channels import confirmation
+from islands.notification_channels.confirmation import (
     MAX_ATTEMPTS,
     CodeCooldownError,
     check_code,

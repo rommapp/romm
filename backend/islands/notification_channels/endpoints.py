@@ -5,7 +5,14 @@ from typing import TypeVar
 from fastapi import HTTPException, Request, status
 
 from decorators.auth import protected_route
-from endpoints.responses.notification_channel import (
+from handler.auth.constants import Scope
+from handler.auth.dependencies import assert_admin
+from handler.email_handler import EmailError
+from islands.notification_channels import apprise_channel, channels
+from islands.notification_channels.channels import ChannelError
+from islands.notification_channels.confirmation import CodeCooldownError
+from islands.notification_channels.db import db_notification_channel_handler
+from islands.notification_channels.responses import (
     AppriseServiceSchema,
     AppriseUrlFieldsSchema,
     AppriseUrlPayload,
@@ -15,13 +22,6 @@ from endpoints.responses.notification_channel import (
     NotificationChannelTestResult,
     NotificationChannelUpdatePayload,
 )
-from handler.auth.constants import Scope
-from handler.auth.dependencies import assert_admin
-from handler.database import db_notification_channel_handler
-from handler.email_handler import EmailError
-from handler.notification_channels import apprise_channel, channels
-from handler.notification_channels.channels import ChannelError
-from handler.notification_channels.confirmation import CodeCooldownError
 from models.notification_channel import NotificationChannel, NotificationChannelType
 from models.user import User
 from utils.router import APIRouter

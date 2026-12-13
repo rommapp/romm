@@ -42,7 +42,6 @@ from endpoints.firmware import router as firmware_router
 from endpoints.heartbeat import router as heartbeat_router
 from endpoints.logs import router as logs_router
 from endpoints.memory_cards import router as memory_cards_router
-from endpoints.notification_channels import router as notification_channels_router
 from endpoints.notifications import router as notifications_router
 from endpoints.permissions import router as permissions_router
 from endpoints.platform import router as platform_router
@@ -67,6 +66,9 @@ from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints import router as music_router
 from islands.music.playlists import router as music_playlists_router
 from islands.netplay.endpoints import router as netplay_router
+from islands.notification_channels.endpoints import (
+    router as notification_channels_router,
+)
 from islands.snapshots.channels import router as channels_router
 from islands.snapshots.endpoints import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router

@@ -12,25 +12,11 @@ import type {
   NotificationChannelUpdatePayload,
   NotificationTopic,
 } from "@/__generated__";
-import AppriseServiceFields from "@/components/Notifications/AppriseServiceFields.vue";
 import { useCan } from "@/composables/useCan";
-import {
-  RAlert,
-  RButton,
-  RCheckbox,
-  RDialog,
-  RForm,
-  RIcon,
-  RSelect,
-  RTextField,
-} from "@/lib";
 import notificationChannelApi, {
   type NotificationChannelCreatePayload,
-} from "@/services/api/notificationChannel";
-import storeAuth from "@/stores/auth";
-import storeHeartbeat from "@/stores/heartbeat";
-import { errorMessage } from "@/utils/errorMessage";
-import { joinNames } from "@/utils/lists";
+} from "@/islands/notification_channels/api";
+import AppriseServiceFields from "@/islands/notification_channels/components/AppriseServiceFields.vue";
 import {
   type AppriseFieldValue,
   CHANNEL_ICONS,
@@ -45,7 +31,21 @@ import {
   appriseFieldsPayload,
   initialAppriseValues,
   pinAppriseServices,
-} from "@/utils/notificationChannels";
+} from "@/islands/notification_channels/utils";
+import {
+  RAlert,
+  RButton,
+  RCheckbox,
+  RDialog,
+  RForm,
+  RIcon,
+  RSelect,
+  RTextField,
+} from "@/lib";
+import storeAuth from "@/stores/auth";
+import storeHeartbeat from "@/stores/heartbeat";
+import { errorMessage } from "@/utils/errorMessage";
+import { joinNames } from "@/utils/lists";
 import { email as emailRule, notBlank } from "@/utils/validation";
 
 const props = defineProps<{ channel: NotificationChannelSchema | null }>();

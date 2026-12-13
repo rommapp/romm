@@ -6,9 +6,9 @@ import pytest
 from fastapi import status
 from tests.auth_helpers import bearer
 
-from handler.database import db_notification_channel_handler
 from handler.email_handler import EmailError
-from handler.notification_channels import channels, confirmation
+from islands.notification_channels import channels, confirmation
+from islands.notification_channels.db import db_notification_channel_handler
 from models.notification_channel import (
     MAX_CONSECUTIVE_DELIVERY_FAILURES,
     MAX_NOTIFICATION_CHANNELS_PER_USER,

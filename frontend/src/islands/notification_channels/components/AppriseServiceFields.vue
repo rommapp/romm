@@ -4,12 +4,12 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppriseFieldSchema, AppriseServiceSchema } from "@/__generated__";
-import AppriseFieldInput from "@/components/Notifications/AppriseFieldInput.vue";
-import { RButton, RCollapsible } from "@/lib";
+import AppriseFieldInput from "@/islands/notification_channels/components/AppriseFieldInput.vue";
 import {
   type AppriseFieldValue,
   emptyValue,
-} from "@/utils/notificationChannels";
+} from "@/islands/notification_channels/utils";
+import { RButton, RCollapsible } from "@/lib";
 
 const props = defineProps<{
   service: AppriseServiceSchema;

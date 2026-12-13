@@ -145,7 +145,7 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
-An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music and netplay are islands so far.
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
 
 ---
 
@@ -550,7 +550,7 @@ A client may send its own notification through `POST /api/notifications`, carryi
 
 A task reports its success from `run_task_by_name`. Its failure is reported by `report_task_failure`, an exception handler `RomMWorker` installs, so a timeout, a killed work horse or a dead worker notifies too, for cron runs as well as manual ones. The handler can run in the worker parent, so it enqueues `notify_task_failure` on the default queue rather than loading the notification stack there.
 
-### 7.10 Notification Channels (`handler/notification_channels/`)
+### 7.10 Notification Channels (`islands/notification_channels/`)
 
 Each user forwards their own notifications to other services. A channel is one of three types:
 

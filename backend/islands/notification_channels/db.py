@@ -6,14 +6,13 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
+from handler.database.base_handler import DBBaseHandler, affected_rows
 from models.notification_channel import (
     MAX_CONSECUTIVE_DELIVERY_FAILURES,
     NOTIFICATION_CHANNEL_ERROR_MAX_LENGTH,
     NotificationChannel,
 )
 from models.user import User
-
-from .base_handler import DBBaseHandler, affected_rows
 
 
 class DBNotificationChannelsHandler(DBBaseHandler):
@@ -198,3 +197,6 @@ class DBNotificationChannelsHandler(DBBaseHandler):
             .execution_options(synchronize_session=False)
         )
         return affected_rows(result) == 1
+
+
+db_notification_channel_handler = DBNotificationChannelsHandler()

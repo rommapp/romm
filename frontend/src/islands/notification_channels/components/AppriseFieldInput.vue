@@ -4,12 +4,12 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppriseFieldSchema } from "@/__generated__";
-import { RCheckbox, RComboboxField, RSelect, RTextField } from "@/lib";
 import {
   type AppriseFieldValue,
   NOTIFICATION_CHANNEL_URL_MAX_LENGTH,
   appriseFieldLabel,
-} from "@/utils/notificationChannels";
+} from "@/islands/notification_channels/utils";
+import { RCheckbox, RComboboxField, RSelect, RTextField } from "@/lib";
 import { email, notBlank } from "@/utils/validation";
 
 const props = defineProps<{

@@ -4,8 +4,8 @@ from typing import Any
 import pytest
 from apprise import Apprise, NotifyFormat, NotifyType
 
-from handler.notification_channels import apprise_channel
-from handler.notification_channels.apprise_channel import (
+from islands.notification_channels import apprise_channel
+from islands.notification_channels.apprise_channel import (
     AppriseError,
     FieldValue,
     build_url,
@@ -18,8 +18,8 @@ from handler.notification_channels.apprise_channel import (
     services,
     split_fields,
 )
-from handler.notification_channels.messages import OutboundMessage
-from handler.notification_channels.webhook import ERROR_DETAIL_CHARS
+from islands.notification_channels.messages import OutboundMessage
+from islands.notification_channels.webhook import ERROR_DETAIL_CHARS
 from models.notification import NotificationLevel
 
 from .fixtures import make_notification

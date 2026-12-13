@@ -2,8 +2,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import type { NotificationChannelSchema } from "@/__generated__";
+import { makeChannel as channel } from "@/islands/notification_channels/fixtures";
 import { createTestRouter } from "@/test-utils/router";
-import { makeChannel as channel } from "@/utils/notificationChannels.fixtures";
 import NotificationChannelsSection from "./NotificationChannelsSection.vue";
 
 const api = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ const snackbar = vi.hoisted(() => ({
 }));
 const confirmDialog = vi.hoisted(() => vi.fn());
 
-vi.mock("@/services/api/notificationChannel", () => ({ default: api }));
+vi.mock("@/islands/notification_channels/api", () => ({ default: api }));
 vi.mock("vue-i18n");
 vi.mock("@/composables/useSnackbar", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/composables/useSnackbar")>()),

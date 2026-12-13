@@ -9,9 +9,9 @@ from typing import Any, Final
 from rq import Retry, get_current_job
 
 from endpoints.responses.notification import NotificationSchema
-from handler.database import db_notification_channel_handler
 from handler.email_handler import send_email
 from handler.redis_handler import low_prio_queue
+from islands.notification_channels.db import db_notification_channel_handler
 from logger.logger import log
 from models.notification import NotificationKind, NotificationLevel, topic_of
 from models.notification_channel import NotificationChannel, NotificationChannelType

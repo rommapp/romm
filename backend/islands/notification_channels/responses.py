@@ -2,13 +2,14 @@ from typing import Annotated, Literal, Self, TypeAlias
 
 from pydantic import Field, StrictBool, field_validator
 
-from handler.notification_channels import apprise_channel
-from handler.notification_channels.apprise_channel import (
+from endpoints.responses.base import BaseModel, UTCDatetime
+from islands.notification_channels import apprise_channel
+from islands.notification_channels.apprise_channel import (
     AppriseField,
     AppriseService,
     FieldType,
 )
-from handler.notification_channels.config import masked_url, read_config
+from islands.notification_channels.config import masked_url, read_config
 from models.notification import NotificationTopic
 from models.notification_channel import (
     NOTIFICATION_CHANNEL_ADDRESS_MAX_LENGTH,
@@ -24,8 +25,6 @@ from models.notification_channel import (
     NotificationChannelType,
 )
 from utils.validation import EMAIL_PATTERN
-
-from .base import BaseModel, UTCDatetime
 
 ChannelName = Annotated[
     str, Field(min_length=1, max_length=NOTIFICATION_CHANNEL_NAME_MAX_LENGTH)

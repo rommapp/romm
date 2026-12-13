@@ -2,19 +2,19 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from handler.database import db_notification_channel_handler
-from handler.notification_channels import apprise_channel, delivery, webhook
-from handler.notification_channels.apprise_channel import AppriseError
-from handler.notification_channels.config import seal_config
-from handler.notification_channels.delivery import (
+from handler.redis_handler import low_prio_queue
+from islands.notification_channels import apprise_channel, delivery, webhook
+from islands.notification_channels.apprise_channel import AppriseError
+from islands.notification_channels.config import seal_config
+from islands.notification_channels.db import db_notification_channel_handler
+from islands.notification_channels.delivery import (
     deliver_to_channel,
     enqueue_channel_deliveries,
     forwards,
     sample_message,
     send_to_channel,
 )
-from handler.notification_channels.webhook import WebhookError
-from handler.redis_handler import low_prio_queue
+from islands.notification_channels.webhook import WebhookError
 from models.notification import NotificationKind, NotificationLevel, NotificationTopic
 from models.notification_channel import NotificationChannelType
 from models.user import Role

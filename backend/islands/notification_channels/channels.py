@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from config import EMAIL_ENABLED
-from handler.database import db_notification_channel_handler
+from islands.notification_channels.db import db_notification_channel_handler
 from models.notification import NotificationTopic
 from models.notification_channel import (
     MAX_NOTIFICATION_CHANNELS_PER_USER,

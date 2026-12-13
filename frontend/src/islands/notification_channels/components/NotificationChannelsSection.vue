@@ -4,11 +4,16 @@
 import { onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { NotificationChannelSchema } from "@/__generated__";
-import NotificationChannelDialog from "@/components/Notifications/NotificationChannelDialog.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useGridNav } from "@/composables/useGridNav";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useSnackbar } from "@/composables/useSnackbar";
+import notificationChannelApi from "@/islands/notification_channels/api";
+import NotificationChannelDialog from "@/islands/notification_channels/components/NotificationChannelDialog.vue";
+import {
+  CHANNEL_ICONS,
+  NOTIFICATION_CHANNEL_CODE_MAX_LENGTH,
+} from "@/islands/notification_channels/utils";
 import {
   RAvatar,
   RButton,
@@ -19,13 +24,8 @@ import {
   RTag,
   RTextField,
 } from "@/lib";
-import notificationChannelApi from "@/services/api/notificationChannel";
 import { formatRelativeDate } from "@/utils";
 import { errorMessage } from "@/utils/errorMessage";
-import {
-  CHANNEL_ICONS,
-  NOTIFICATION_CHANNEL_CODE_MAX_LENGTH,
-} from "@/utils/notificationChannels";
 
 const { t } = useI18n();
 const snackbar = useSnackbar();
