@@ -1,4 +1,4 @@
-from islands.netplay.rooms import netplay_handler
+from islands.netplay.room_store import netplay_handler
 from logger.logger import log
 from tasks.registry import CLEANUP_NETPLAY_SPEC
 from tasks.tasks import PeriodicTask

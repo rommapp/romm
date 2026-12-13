@@ -119,12 +119,12 @@ PRELOAD_DEFERRED_MODULES = (
     "handler.socket_handler",
     "endpoints",
     "islands.streaming.endpoints",
-    "islands.music.endpoints",
-    "islands.music.playlists",
+    "islands.music.endpoints.tracks",
+    "islands.music.endpoints.playlists",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
-    "islands.netplay.endpoints",
-    "islands.netplay.sockets",
+    "islands.netplay.endpoints.rooms",
+    "islands.netplay.endpoints.sockets",
     "islands.notification_channels.endpoints",
 )
 

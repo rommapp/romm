@@ -20,10 +20,9 @@ from handler.socket_handler import (
     netplay_socket_handler,
     netplay_token_sockets_key,
 )
-from islands.netplay import sockets as netplay_module
-from islands.netplay.endpoints import DEFAULT_MAX_PLAYERS
-from islands.netplay.rooms import NetplayPlayerInfo, NetplayRoom
-from islands.netplay.sockets import (
+from islands.netplay.endpoints import sockets as netplay_module
+from islands.netplay.endpoints.rooms import DEFAULT_MAX_PLAYERS
+from islands.netplay.endpoints.sockets import (
     AUTH_USER_SESSION_KEY,
     CLIENT_TOKEN_HASH_SESSION_KEY,
     CLIENT_TOKEN_ID_SESSION_KEY,
@@ -37,6 +36,7 @@ from islands.netplay.sockets import (
     open_room,
     webrtc_signal,
 )
+from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom
 from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import User

@@ -11,7 +11,7 @@ from handler.auth.dependencies import (
 )
 from handler.database import db_rom_handler
 from islands.netplay.responses import RoomsResponse
-from islands.netplay.rooms import NetplayRoom, netplay_handler
+from islands.netplay.room_store import NetplayRoom, netplay_handler
 from models.permission import PermAction, PermEntity
 from utils.router import APIRouter
 

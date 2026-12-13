@@ -8,7 +8,7 @@ from tests.auth_helpers import hide, user_headers
 
 from handler.auth.constants import Scope
 from handler.database.base_handler import sync_session
-from islands.netplay.rooms import NetplayPlayerInfo, NetplayRoom, netplay_handler
+from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom, netplay_handler
 from models.permission import (
     PermAction,
     PermEntity,

@@ -1,7 +1,7 @@
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
-from islands.netplay.rooms import netplay_handler
+from islands.netplay.room_store import netplay_handler
 from islands.netplay.tasks import CleanupNetplayTask
 from tasks.registry import CLEANUP_NETPLAY_SPEC
 
