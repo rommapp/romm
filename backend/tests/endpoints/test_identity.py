@@ -43,7 +43,7 @@ from handler.database import (
 from handler.database.users_handler import DBUsersHandler
 from handler.device_install import device_install_handler
 from handler.redis_handler import async_cache, redis_client
-from handler.streaming.ra_login import ra_login_for_activate
+from islands.streaming.containers.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
 from models.user import Role, User

@@ -98,6 +98,7 @@ known_first_party = [
   "endpoints",
   "exceptions",
   "handler",
+  "islands",
   "logger",
   "main",
   "models",
