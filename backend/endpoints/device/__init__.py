@@ -12,7 +12,12 @@ from pydantic import (
 
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
-from endpoints.responses.device import DeviceCreateResponse, DeviceSchema
+from endpoints.responses.device import (
+    ConsoleProbeResponse,
+    ConsoleUserSchema,
+    DeviceCreateResponse,
+    DeviceSchema,
+)
 from handler.auth.constants import Scope
 from handler.database import (
     db_client_token_handler,
@@ -23,8 +28,12 @@ from handler.device_install import device_install_handler
 from handler.filesystem import get_fs_sync_handler
 from handler.socket_handler import close_client_token_sockets
 from handler.sync.console.profiles import (
+    CONSOLE_PROFILES,
+    ConsoleClient,
     ConsoleProfile,
     console_sync_config,
+    is_lan_address,
+    probe_console,
     profile_of_client,
 )
 from logger.logger import log
@@ -210,6 +219,49 @@ def register_device(
         device_id=db_device.id,
         name=db_device.name,
         created_at=db_device.created_at,
+    )
+
+
+class ConsoleProbePayload(BaseModel):
+    client: ConsoleClient = Field(description="The kind of console to test.")
+    ip_address: str = Field(
+        description="The console's address, which must be on the local network."
+    )
+    ftp_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description="The FTP port. Leave it out to use the console's usual one.",
+    )
+
+
+@protected_route(
+    router.post,
+    "/console-probe",
+    [Scope.DEVICES_WRITE],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "`ip_address` is not on the local network."
+        }
+    },
+)
+async def probe_console_device(
+    request: Request, payload: ConsoleProbePayload
+) -> ConsoleProbeResponse:
+    """Check that a console's FTP server answers, and list its user profiles."""
+    if not is_lan_address(payload.ip_address):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The console's IP address must be on the local network",
+        )
+    profile = CONSOLE_PROFILES[payload.client]
+    result = await probe_console(
+        profile, payload.ip_address, payload.ftp_port or profile.default_ftp_port
+    )
+    return ConsoleProbeResponse(
+        reachable=result.reachable,
+        is_ftp=result.is_ftp,
+        users=[ConsoleUserSchema(id=u.id, name=u.name) for u in result.users],
     )
 
 

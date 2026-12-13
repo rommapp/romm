@@ -1,9 +1,15 @@
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
-from handler.sync.console.ftp import ConsoleFtp, FtpEntry, FtpFileTooLarge
+from handler.sync.console.ftp import (
+    ConsoleFtp,
+    FtpEntry,
+    FtpFileTooLarge,
+    is_reachable,
+)
 
 
 class TestConsoleFtp:
@@ -69,3 +75,26 @@ class TestConsoleFtp:
     def test_display_name_decodes_utf8_sent_as_raw_bytes(self):
         wire = "Jak™".encode().decode("latin-1")
         assert FtpEntry(wire, False, 0, None).display_name == "Jak™"
+
+
+class TestIsReachable:
+    async def test_a_listening_port_is_reachable(self):
+        server = await asyncio.start_server(
+            lambda reader, writer: writer.close(), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        try:
+            assert await is_reachable("127.0.0.1", port)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    async def test_a_closed_port_is_unreachable(self):
+        server = await asyncio.start_server(
+            lambda reader, writer: writer.close(), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        server.close()
+        await server.wait_closed()
+
+        assert not await is_reachable("127.0.0.1", port)

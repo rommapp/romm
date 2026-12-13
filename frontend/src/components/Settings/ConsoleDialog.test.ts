@@ -1,9 +1,21 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
-import type { DeviceSchema } from "@/__generated__";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConsoleProbeResponse, DeviceSchema } from "@/__generated__";
+import deviceApi from "@/services/api/device";
 import ConsoleDialog from "./ConsoleDialog.vue";
 
 vi.mock("vue-i18n");
+vi.mock("@/services/api/device", () => ({
+  default: { probeConsole: vi.fn() },
+}));
+
+const probeConsole = vi.mocked(deviceApi.probeConsole);
+
+function answers(data: ConsoleProbeResponse) {
+  probeConsole.mockResolvedValue({ data } as Awaited<
+    ReturnType<typeof deviceApi.probeConsole>
+  >);
+}
 
 const RDialog = {
   template: `<div><slot name="header" /><slot name="content" /><slot name="footer" /></div>`,
@@ -46,7 +58,13 @@ const RButton = {
   template: `<button type="button" :data-icon="prependIcon" @click="$emit('click')"><slot /></button>`,
 };
 
-const RAlert = { template: `<p />` };
+const RAlert = {
+  props: {
+    type: { type: String, default: "" },
+    text: { type: String, default: "" },
+  },
+  template: `<p :data-type="type">{{ text }}</p>`,
+};
 
 function mountDialog(device: DeviceSchema | null = null) {
   return mount(ConsoleDialog, {
@@ -63,6 +81,17 @@ function field(wrapper: Wrapper, label: string) {
 
 function value(wrapper: Wrapper, label: string) {
   return (field(wrapper, label).element as HTMLInputElement).value;
+}
+
+async function testConnection(wrapper: Wrapper) {
+  await wrapper.get("[data-icon='mdi-lan-connect']").trigger("click");
+  await flushPromises();
+}
+
+function options(wrapper: Wrapper) {
+  return field(wrapper, "settings.console-user")
+    .findAll("option")
+    .map((o) => [o.attributes("value"), o.text()]);
 }
 
 async function save(wrapper: Wrapper) {
@@ -93,6 +122,10 @@ function ps4Device(): DeviceSchema {
 }
 
 describe("ConsoleDialog", () => {
+  beforeEach(() => {
+    probeConsole.mockReset();
+  });
+
   it("submits a new PS3 with its settings", async () => {
     const wrapper = mountDialog();
     await field(wrapper, "settings.console-ip-address").setValue(
@@ -143,5 +176,122 @@ describe("ConsoleDialog", () => {
       name: "Bedroom",
       sync_config: { ftp_port: 2121, user_id: "1cabafc9" },
     });
+  });
+
+  it("lists the profiles a test finds and picks the first", async () => {
+    answers({
+      reachable: true,
+      is_ftp: true,
+      users: [
+        { id: "00000001", name: "Fil2k" },
+        { id: "00000002", name: null },
+      ],
+    });
+    const wrapper = mountDialog();
+    await field(wrapper, "settings.console-ip-address").setValue(
+      "192.168.1.115",
+    );
+
+    await testConnection(wrapper);
+
+    expect(probeConsole).toHaveBeenCalledWith({
+      client: "ps3",
+      ip_address: "192.168.1.115",
+      ftp_port: 21,
+    });
+    expect(field(wrapper, "settings.console-user").element.tagName).toBe(
+      "SELECT",
+    );
+    expect(options(wrapper)).toEqual([
+      ["00000001", "Fil2k (00000001)"],
+      ["00000002", "00000002"],
+    ]);
+    expect(wrapper.get("[data-type='success']").text()).toBe(
+      "settings.console-test-ok",
+    );
+    expect(await save(wrapper)).toMatchObject({
+      sync_config: { user_id: "00000001" },
+    });
+  });
+
+  it("keeps an edited console's profile when the test does not list it", async () => {
+    answers({
+      reachable: true,
+      is_ftp: true,
+      users: [{ id: "2b3c4d5e", name: "Guest" }],
+    });
+    const wrapper = mountDialog(ps4Device());
+    await flushPromises();
+
+    await testConnection(wrapper);
+
+    expect(options(wrapper)).toEqual([
+      ["1cabafc9", "1cabafc9"],
+      ["2b3c4d5e", "Guest (2b3c4d5e)"],
+    ]);
+    expect(value(wrapper, "settings.console-user")).toBe("1cabafc9");
+  });
+
+  it.each([
+    [
+      { reachable: false, is_ftp: false, users: [] },
+      "settings.console-test-unreachable",
+    ],
+    [
+      { reachable: true, is_ftp: false, users: [] },
+      "settings.console-test-no-ftp",
+    ],
+    [
+      { reachable: true, is_ftp: true, users: [] },
+      "settings.console-test-no-users",
+    ],
+  ])("warns when the test finds %o", async (result, message) => {
+    answers(result);
+    const wrapper = mountDialog();
+    await field(wrapper, "settings.console-ip-address").setValue(
+      "192.168.1.115",
+    );
+
+    await testConnection(wrapper);
+
+    expect(wrapper.get("[data-type='warning']").text()).toBe(message);
+    expect(field(wrapper, "settings.console-user").element.tagName).toBe(
+      "INPUT",
+    );
+  });
+
+  it("shows the server's error", async () => {
+    probeConsole.mockRejectedValue(new Error("off the local network"));
+    const wrapper = mountDialog();
+    await field(wrapper, "settings.console-ip-address").setValue("8.8.8.8");
+
+    await testConnection(wrapper);
+
+    expect(wrapper.get("[data-type='error']").text()).toBe(
+      "off the local network",
+    );
+  });
+
+  it("drops the result when the address changes", async () => {
+    answers({
+      reachable: true,
+      is_ftp: true,
+      users: [{ id: "00000001", name: "Fil2k" }],
+    });
+    const wrapper = mountDialog();
+    await field(wrapper, "settings.console-ip-address").setValue(
+      "192.168.1.115",
+    );
+    await testConnection(wrapper);
+
+    await field(wrapper, "settings.console-ip-address").setValue(
+      "192.168.1.116",
+    );
+
+    expect(wrapper.find("[data-type='success']").exists()).toBe(false);
+    expect(field(wrapper, "settings.console-user").element.tagName).toBe(
+      "INPUT",
+    );
+    expect(value(wrapper, "settings.console-user")).toBe("00000001");
   });
 });

@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+# Consoles serve their files over plain FTP only, and only on the LAN.
+import ftplib  # nosec B402
 import ipaddress
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_validator
 
-from handler.sync.console.ftp import FTP_ERRORS, AsyncConsoleFtp, FtpFileTooLarge
+from handler.sync.console.ftp import (
+    FTP_ERRORS,
+    PROBE_TIMEOUT_SECONDS,
+    AsyncConsoleFtp,
+    FtpFileTooLarge,
+    is_reachable,
+)
 from handler.sync.retroarch.psp import parse_sfo
 from models.device import Device
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -18,6 +26,8 @@ from utils.ssrf import is_lan_ip
 
 TITLE_ID_PATTERN = re.compile(r"^[A-Z]{4}\d{5}")
 _PARAM_SFO_MAX_BYTES = 64 * 1024
+# The name the console shows for a profile, a few bytes of UTF-8.
+_USER_NAME_MAX_BYTES = 256
 _READ_ERRORS: tuple[type[Exception], ...] = (FtpFileTooLarge, ValueError, *FTP_ERRORS)
 
 
@@ -31,6 +41,8 @@ class ConsoleProfile:
     default_ftp_port: int
     home_root: str
     user_pattern: re.Pattern[str]
+    # The file in a profile's folder holding the name the console shows for it.
+    user_name_file: str
     save_folder_pattern: re.Pattern[str]
     folder_max_bytes: int
     # Whether the file names in a folder make up one whole save.
@@ -53,6 +65,42 @@ class ConsoleProfile:
         except _READ_ERRORS:
             return None
         return value if isinstance(value, str) else None
+
+    async def users(self, ftp: AsyncConsoleFtp) -> list[ConsoleUser]:
+        """The console's user profiles, each with the name it shows when readable."""
+        try:
+            homes = await ftp.list(self.home_root)
+        except ftplib.error_perm:
+            return []
+        ids = sorted(
+            e.name for e in homes if e.is_dir and self.user_pattern.fullmatch(e.name)
+        )
+        return [ConsoleUser(id=i, name=await self._user_name(ftp, i)) for i in ids]
+
+    async def _user_name(self, ftp: AsyncConsoleFtp, user_id: str) -> str | None:
+        try:
+            raw = await ftp.read(
+                f"{self.home_root}/{user_id}/{self.user_name_file}",
+                _USER_NAME_MAX_BYTES,
+            )
+        except _READ_ERRORS:
+            return None
+        return raw.decode("utf-8", errors="replace").strip("\x00 \r\n") or None
+
+
+@dataclass(frozen=True)
+class ConsoleUser:
+    id: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class ConsoleProbe:
+    """What a connection test found at a console's address."""
+
+    reachable: bool
+    is_ftp: bool
+    users: list[ConsoleUser]
 
 
 def title_id_of(name: str) -> str | None:
@@ -86,6 +134,7 @@ PS3 = ConsoleProfile(
     default_ftp_port=21,
     home_root="/dev_hdd0/home",
     user_pattern=re.compile(r"^\d{8}$"),
+    user_name_file="localusername",
     # A title id and at most 22 more characters (31 in all).
     save_folder_pattern=re.compile(r"^[A-Z]{4}\d{5}[A-Z0-9_\-]{0,22}$"),
     folder_max_bytes=256 * 1024 * 1024,
@@ -102,6 +151,7 @@ PS4 = ConsoleProfile(
     default_ftp_port=2121,
     home_root="/user/home",
     user_pattern=re.compile(r"^[0-9a-f]{8}$"),
+    user_name_file="username.dat",
     # One folder holds all of a title's saves.
     save_folder_pattern=re.compile(r"^[A-Z]{4}\d{5}$"),
     folder_max_bytes=2 * 1024 * 1024 * 1024,
@@ -110,6 +160,7 @@ PS4 = ConsoleProfile(
 )
 
 CONSOLE_PROFILES: dict[str, ConsoleProfile] = {p.client: p for p in (PS3, PS4)}
+ConsoleClient = Literal["ps3", "ps4"]
 
 
 def profile_of_client(client: str | None) -> ConsoleProfile | None:
@@ -177,3 +228,20 @@ def console_sync_config(
             for error in exc.errors()
         )
         raise ValueError(f"Invalid {profile.title} settings ({messages})") from exc
+
+
+async def probe_console(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
+    """Whether a console's FTP server answers at the address, and its user profiles."""
+    if not await is_reachable(host, port):
+        return ConsoleProbe(reachable=False, is_ftp=False, users=[])
+    try:
+        ftp = await AsyncConsoleFtp.connect(host, port, PROBE_TIMEOUT_SECONDS)
+    except FTP_ERRORS:
+        return ConsoleProbe(reachable=True, is_ftp=False, users=[])
+    try:
+        users = await profile.users(ftp)
+    except FTP_ERRORS:
+        users = []
+    finally:
+        await ftp.close()
+    return ConsoleProbe(reachable=True, is_ftp=True, users=users)

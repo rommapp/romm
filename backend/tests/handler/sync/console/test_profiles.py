@@ -1,13 +1,19 @@
+import ftplib
+
 import pytest
 from pydantic import ValidationError
 from tests.handler.sync.console.fakes import PS4_SAVEDATA, FakeConsole, build_sfo
 
+from handler.sync.console import profiles
 from handler.sync.console.profiles import (
     PS3,
     PS4,
+    ConsoleProbe,
     ConsoleSyncConfig,
+    ConsoleUser,
     console_sync_config,
     normalize_title_id,
+    probe_console,
     title_id_of,
 )
 
@@ -132,3 +138,91 @@ class TestPS4Profile:
         console = FakeConsole(PS4_SAVEDATA)
 
         assert await PS4.save_title(console, f"{PS4_SAVEDATA}/CUSA00001", set()) is None
+
+
+class TestUsers:
+    async def test_lists_profiles_with_the_names_the_console_shows(self):
+        console = FakeConsole()
+        console.add_file("/dev_hdd0/home/00000002/localusername", b"Guest\x00\x00")
+        console.add_file("/dev_hdd0/home/00000001/localusername", "Fil2k™".encode())
+        console.add_dir("/dev_hdd0/home/00000003")
+        console.add_dir("/dev_hdd0/home/not-a-user")
+
+        users = await PS3.users(console)
+
+        assert users == [
+            ConsoleUser("00000001", "Fil2k™"),
+            ConsoleUser("00000002", "Guest"),
+            ConsoleUser("00000003", None),
+        ]
+
+    async def test_reads_a_ps4_profile_name(self):
+        console = FakeConsole(PS4_SAVEDATA)
+        console.add_file("/user/home/1cabafc9/username.dat", b"Fil2k")
+
+        assert await PS4.users(console) == [ConsoleUser("1cabafc9", "Fil2k")]
+
+    async def test_no_profiles_without_a_home_folder(self):
+        assert await PS4.users(FakeConsole()) == []
+
+
+class TestProbeConsole:
+    @pytest.fixture
+    def console(self, monkeypatch: pytest.MonkeyPatch) -> FakeConsole:
+        console = FakeConsole()
+        console.add_file("/dev_hdd0/home/00000001/localusername", b"Fil2k")
+
+        async def reachable(host: str, port: int) -> bool:
+            return True
+
+        async def connect(host: str, port: int, socket_timeout: float) -> FakeConsole:
+            return console
+
+        monkeypatch.setattr(profiles, "is_reachable", reachable)
+        monkeypatch.setattr(profiles.AsyncConsoleFtp, "connect", connect)
+        return console
+
+    async def test_lists_the_users_of_a_console_that_answers(
+        self, console: FakeConsole
+    ):
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(
+            reachable=True, is_ftp=True, users=[ConsoleUser("00000001", "Fil2k")]
+        )
+
+    async def test_nothing_answering_is_unreachable(
+        self, console: FakeConsole, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def unreachable(host: str, port: int) -> bool:
+            return False
+
+        monkeypatch.setattr(profiles, "is_reachable", unreachable)
+
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(reachable=False, is_ftp=False, users=[])
+
+    async def test_a_server_that_is_not_ftp_is_reachable_only(
+        self, console: FakeConsole, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def refuse(host: str, port: int, socket_timeout: float) -> FakeConsole:
+            raise EOFError
+
+        monkeypatch.setattr(profiles.AsyncConsoleFtp, "connect", refuse)
+
+        result = await probe_console(PS3, "192.168.1.115", 80)
+
+        assert result == ConsoleProbe(reachable=True, is_ftp=False, users=[])
+
+    async def test_a_listing_error_still_reports_ftp(
+        self, console: FakeConsole, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def fail(path: str) -> list:
+            raise ftplib.error_temp("421 too many connections")
+
+        monkeypatch.setattr(console, "list", fail)
+
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(reachable=True, is_ftp=True, users=[])

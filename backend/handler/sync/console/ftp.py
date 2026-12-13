@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 # Consoles serve their files over plain FTP only, and only on the LAN.
 import ftplib  # nosec B402
@@ -13,6 +14,8 @@ from io import BytesIO
 from typing import IO, Final, TypeVar
 
 FTP_TIMEOUT_SECONDS = 15
+# Short enough for a person waiting on a connection test.
+PROBE_TIMEOUT_SECONDS = 5
 
 # webMAN sends names as raw bytes; latin-1 round-trips any of them unchanged.
 _WIRE_ENCODING = "latin-1"
@@ -69,10 +72,10 @@ class ConsoleFtp:
         self._ftp = ftp
 
     @classmethod
-    def connect(cls, host: str, port: int) -> ConsoleFtp:
-        ftp = ftplib.FTP(
-            encoding=_WIRE_ENCODING, timeout=FTP_TIMEOUT_SECONDS
-        )  # nosec B321
+    def connect(
+        cls, host: str, port: int, socket_timeout: float = FTP_TIMEOUT_SECONDS
+    ) -> ConsoleFtp:
+        ftp = ftplib.FTP(encoding=_WIRE_ENCODING, timeout=socket_timeout)  # nosec B321
         try:
             ftp.connect(host, port)
             # webMAN accepts any login, and anonymous is what other clients send.
@@ -189,8 +192,12 @@ class AsyncConsoleFtp:
         self._lock = asyncio.Lock()
 
     @classmethod
-    async def connect(cls, host: str, port: int) -> AsyncConsoleFtp:
-        return cls(await asyncio.to_thread(ConsoleFtp.connect, host, port))
+    async def connect(
+        cls, host: str, port: int, socket_timeout: float = FTP_TIMEOUT_SECONDS
+    ) -> AsyncConsoleFtp:
+        return cls(
+            await asyncio.to_thread(ConsoleFtp.connect, host, port, socket_timeout)
+        )
 
     async def _run(self, func: Callable[[], T]) -> T:
         async with self._lock:
@@ -224,3 +231,17 @@ class AsyncConsoleFtp:
 
     async def remove_tree(self, path: str) -> None:
         await self._run(lambda: self._ftp.remove_tree(path))
+
+
+async def is_reachable(host: str, port: int) -> bool:
+    """Whether anything accepts a connection at the address."""
+    try:
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), PROBE_TIMEOUT_SECONDS
+        )
+    except OSError, TimeoutError:
+        return False
+    writer.close()
+    with contextlib.suppress(OSError):
+        await writer.wait_closed()
+    return True
