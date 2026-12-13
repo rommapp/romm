@@ -61,14 +61,14 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_sync_session_handler,
 )
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
 from handler.scan_handler import scan_save
-from handler.snapshots.bridge import hold_legacy_upload
-from handler.snapshots.restore import (
+from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.restore import (
     ConversionUnavailable,
     NotConvertible,
     convertible_rom,

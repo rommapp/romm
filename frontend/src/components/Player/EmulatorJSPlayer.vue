@@ -20,6 +20,16 @@ import type {
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
+import {
+  madeSnapshot,
+  sendPushOnUnload,
+  sessionTarget,
+  SnapshotSession,
+  type PushOutcome,
+  type SessionFile,
+  type SnapshotContent,
+} from "@/islands/snapshots/session";
+import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/islands/snapshots/utils";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import {
@@ -44,16 +54,6 @@ import { leaveFullscreen } from "@/utils/playerFullscreen";
 import { browserDeviceId } from "@/utils/saveSync/browserDevice";
 import { bytesEqual, saveContentHash } from "@/utils/saveSync/hash";
 import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
-import {
-  madeSnapshot,
-  sendPushOnUnload,
-  sessionTarget,
-  SnapshotSession,
-  type PushOutcome,
-  type SessionFile,
-  type SnapshotContent,
-} from "@/utils/saveSync/snapshotSession";
-import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/utils/snapshots";
 import {
   applyEjsGlobals,
   buildEjsConfig,

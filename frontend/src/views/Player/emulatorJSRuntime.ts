@@ -1,5 +1,6 @@
 import Bowser from "bowser";
 import { type Body_add_state_api_states_post as AddStateInput } from "@/__generated__";
+import type { SessionFile } from "@/islands/snapshots/session";
 import { buildFormInput } from "@/utils/formData";
 import {
   keepArcadeBiosWhole,
@@ -7,7 +8,6 @@ import {
 } from "@/utils/playerFirmware";
 import { writeShaderImagesAsBytes } from "@/utils/playerShaders";
 import { bytesEqual } from "@/utils/saveSync/hash";
-import type { SessionFile } from "@/utils/saveSync/snapshotSession";
 import { mkdirs, ppssppSavesOf } from "./ppssppSaves";
 
 /** Tears the emulator down once, however many owners ask. */

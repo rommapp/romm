@@ -10,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
-from handler.snapshots.file_key import FileKey
+from islands.snapshots.file_key import FileKey
+from islands.snapshots.queries import link_channels_to_keys
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.channel import Channel
@@ -34,7 +35,6 @@ from utils.datetime import to_utc
 
 from .base_handler import DBBaseHandler
 from .roms_handler import FILTER_VALUES_BUMP_KEY
-from .snapshots_handler import link_channels_to_keys
 
 # Keeps each IN list well under every database's bound-parameter limit.
 STEAM_ID_CHUNK_SIZE = 1000
