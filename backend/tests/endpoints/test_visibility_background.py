@@ -11,12 +11,12 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.auth_helpers import hide, user_headers
-from tests.endpoints.test_music import (  # noqa: F401
+from tests.factories import make_device_token, make_platform, make_rom, make_save
+from tests.handler.recommendation.test_builder import make_rom as make_rated_rom
+from tests.islands.music.test_endpoints import (  # noqa: F401
     _track_id,
     music_library,
 )
-from tests.factories import make_device_token, make_platform, make_rom, make_save
-from tests.handler.recommendation.test_builder import make_rom as make_rated_rom
 
 from endpoints.device import install as device_install
 from handler.database import db_device_handler, db_rom_handler
