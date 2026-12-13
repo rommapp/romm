@@ -3,18 +3,18 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from handler.redis_handler import low_prio_queue
-from islands.notification_channels import apprise_channel, delivery, webhook
-from islands.notification_channels.apprise_channel import AppriseError
 from islands.notification_channels.config import seal_config
 from islands.notification_channels.db import db_notification_channel_handler
-from islands.notification_channels.delivery import (
+from islands.notification_channels.delivery import apprise, jobs, webhook
+from islands.notification_channels.delivery.apprise import AppriseError
+from islands.notification_channels.delivery.jobs import (
     deliver_to_channel,
     enqueue_channel_deliveries,
     forwards,
     sample_message,
     send_to_channel,
 )
-from islands.notification_channels.webhook import WebhookError
+from islands.notification_channels.delivery.webhook import WebhookError
 from models.notification import NotificationKind, NotificationLevel, NotificationTopic
 from models.notification_channel import NotificationChannelType
 from models.user import Role
@@ -97,7 +97,7 @@ class TestEnqueue:
 
 class TestSendToChannel:
     async def test_an_apprise_channel_goes_out_through_apprise(self, mocker):
-        send = mocker.patch.object(apprise_channel, "send")
+        send = mocker.patch.object(apprise, "send")
         channel = _channel(
             type=NotificationChannelType.APPRISE,
             config=seal_config({"service": "ntfy", "fields": {"targets": ["romm"]}}),
@@ -109,7 +109,7 @@ class TestSendToChannel:
         send.assert_called_once_with("ntfy", {"targets": ["romm"]}, message)
 
     async def test_only_an_admins_apprise_channel_goes_out(self, mocker):
-        send = mocker.patch.object(apprise_channel, "send")
+        send = mocker.patch.object(apprise, "send")
         channel = _channel(
             type=NotificationChannelType.APPRISE,
             config=seal_config({"service": "ntfy", "fields": {"targets": ["romm"]}}),
@@ -136,14 +136,14 @@ class TestSendToChannel:
 class TestDeliverToChannel:
     @pytest.fixture
     def db(self, mocker):
-        handler = mocker.patch.object(delivery, "db_notification_channel_handler")
+        handler = mocker.patch.object(jobs, "db_notification_channel_handler")
         handler.get_channel_for_delivery.return_value = (_channel(), Role.USER)
         handler.turn_off_if_failing.return_value = False
         return handler
 
     @pytest.fixture
     def send(self, mocker):
-        return mocker.patch.object(delivery, "send_to_channel")
+        return mocker.patch.object(jobs, "send_to_channel")
 
     def _run(self):
         deliver_to_channel(3, make_notification().model_dump(mode="json"))
@@ -181,7 +181,7 @@ class TestDeliverToChannel:
     def test_a_failure_with_retries_left_is_raised_for_rq(self, mocker, db, send):
         send.side_effect = WebhookError("discord.com answered 502")
         mocker.patch.object(
-            delivery, "get_current_job", return_value=MagicMock(retries_left=2)
+            jobs, "get_current_job", return_value=MagicMock(retries_left=2)
         )
 
         with pytest.raises(WebhookError):
@@ -196,10 +196,10 @@ class TestDeliverToChannel:
     ):
         send.side_effect = WebhookError("discord.com answered 404")
         mocker.patch.object(
-            delivery, "get_current_job", return_value=MagicMock(retries_left=0)
+            jobs, "get_current_job", return_value=MagicMock(retries_left=0)
         )
         db.turn_off_if_failing.return_value = True
-        tell = mocker.patch.object(delivery, "_tell_owner_channel_is_off")
+        tell = mocker.patch.object(jobs, "_tell_owner_channel_is_off")
 
         self._run()
 

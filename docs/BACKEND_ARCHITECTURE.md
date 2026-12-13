@@ -145,7 +145,7 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
-An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`, and notification channels with `delivery/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
 
 ---
 
@@ -559,6 +559,8 @@ Each user forwards their own notifications to other services. A channel is one o
 - `email`: a plain-text email over the server's SMTP, to an address confirmed with a 6-digit code first.
 
 A channel filters by minimum level and by topic (`scans`, `tasks`, `streaming`, `account`, `custom`); every stored notification that passes goes out in its own RQ job, retried at 30 s, 2 min and 10 min. A channel that fails 10 deliveries in a row turns itself off and tells its owner.
+
+The routes live in `endpoints/`. Everything outbound sits in `delivery/`: the RQ job (`jobs.py`), one sender per type (`apprise.py`, `webhook.py`) and the shared message rendering (`messages.py`). Email goes through `handler/email_handler.py`.
 
 The Apprise catalog comes from Apprise's own plugin details: URL tokens become fields, options become advanced fields, and a field is required only when every URL template of its service needs it. A channel stores its service and fields, sealed, and each delivery builds the URL from the template those fields fill. Schemas that act on the host (`syslog`, `dbus`, `windows`...), FCM, and options Apprise reads from a local file are not offered. Apprise follows no redirects and doesn't retry, and its timeouts are capped at 10 s to connect and 15 s to read. The API returns the fields that aren't secret and names the secrets; on edit, a secret left out stays and an empty one goes, but a kept secret never follows the channel to another destination.
 

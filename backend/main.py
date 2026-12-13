@@ -66,7 +66,7 @@ from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints import router as music_router
 from islands.music.playlists import router as music_playlists_router
 from islands.netplay.endpoints import router as netplay_router
-from islands.notification_channels.endpoints import (
+from islands.notification_channels.endpoints.channels import (
     router as notification_channels_router,
 )
 from islands.snapshots.channels import router as channels_router

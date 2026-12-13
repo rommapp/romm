@@ -14,7 +14,7 @@ JOB_FUNC_PATHS = (
     "tasks.tasks.notify_task_failure",
     "endpoints.sockets.scan.scan_platforms",
     "tasks.registry.enqueue_scheduled_scan",
-    "islands.notification_channels.delivery.deliver_to_channel",
+    "islands.notification_channels.delivery.jobs.deliver_to_channel",
 )
 
 

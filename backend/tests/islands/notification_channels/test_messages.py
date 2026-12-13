@@ -1,7 +1,7 @@
 import pytest
 
-from islands.notification_channels import messages
-from islands.notification_channels.messages import render
+from islands.notification_channels.delivery import messages
+from islands.notification_channels.delivery.messages import render
 from models.notification import NotificationKind
 
 from .fixtures import make_notification

@@ -3,13 +3,13 @@ from typing import Annotated, Literal, Self, TypeAlias
 from pydantic import Field, StrictBool, field_validator
 
 from endpoints.responses.base import BaseModel, UTCDatetime
-from islands.notification_channels import apprise_channel
-from islands.notification_channels.apprise_channel import (
+from islands.notification_channels.config import masked_url, read_config
+from islands.notification_channels.delivery import apprise
+from islands.notification_channels.delivery.apprise import (
     AppriseField,
     AppriseService,
     FieldType,
 )
-from islands.notification_channels.config import masked_url, read_config
 from models.notification import NotificationTopic
 from models.notification_channel import (
     NOTIFICATION_CHANNEL_ADDRESS_MAX_LENGTH,
@@ -87,10 +87,8 @@ class NotificationChannelSchema(BaseModel):
         service_name, fields, stored_secrets = None, None, None
         match channel.type:
             case NotificationChannelType.APPRISE if service:
-                service_name, target = apprise_channel.describe(service, stored_fields)
-                fields, stored_secrets = apprise_channel.split_fields(
-                    service, stored_fields
-                )
+                service_name, target = apprise.describe(service, stored_fields)
+                fields, stored_secrets = apprise.split_fields(service, stored_fields)
             case NotificationChannelType.WEBHOOK if config.get("url"):
                 target = masked_url(config["url"])
             case _:

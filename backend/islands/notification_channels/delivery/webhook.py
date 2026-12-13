@@ -11,11 +11,11 @@ from urllib.parse import urlsplit
 import httpx2
 
 from config import has_proxy_env
+from islands.notification_channels.config import WebhookConfig
 from utils.context import create_httpx_async_client
 from utils.ssrf import validate_url_for_http_request
 from utils.validation import ValidationError
 
-from .config import WebhookConfig
 from .messages import OutboundMessage
 
 TIMEOUT_SECONDS: Final = 15

@@ -8,10 +8,11 @@ from decorators.auth import protected_route
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin
 from handler.email_handler import EmailError
-from islands.notification_channels import apprise_channel, channels
+from islands.notification_channels import channels
 from islands.notification_channels.channels import ChannelError
 from islands.notification_channels.confirmation import CodeCooldownError
 from islands.notification_channels.db import db_notification_channel_handler
+from islands.notification_channels.delivery import apprise
 from islands.notification_channels.responses import (
     AppriseServiceSchema,
     AppriseUrlFieldsSchema,
@@ -105,7 +106,7 @@ def parse_apprise_url(
     """Read a service's own URL (a Discord webhook's) or an Apprise URL into its fields."""
     assert_admin(request)
     try:
-        service, fields = apprise_channel.fields_from_url(payload.url)
+        service, fields = apprise.fields_from_url(payload.url)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -115,7 +116,7 @@ def parse_apprise_url(
 
 @cache
 def _apprise_catalog() -> list[AppriseServiceSchema]:
-    return [AppriseServiceSchema.from_service(s) for s in apprise_channel.services()]
+    return [AppriseServiceSchema.from_service(s) for s in apprise.services()]
 
 
 @protected_route(
