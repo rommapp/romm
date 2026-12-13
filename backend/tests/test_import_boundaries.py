@@ -20,6 +20,7 @@ HEAVY = (
     "tasks",
     "islands.streaming.endpoints",
     "islands.streaming.tasks",
+    "islands.conversion.tasks",
     "handler.database",
     "models.rom",
 )

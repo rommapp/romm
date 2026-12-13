@@ -50,7 +50,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
     import("@/views/Settings/LibraryManagement.vue"),
   [ROUTES.SCAN_SETTINGS]: () => import("@/views/Settings/ScanSettings.vue"),
   [ROUTES.CONVERSION_SETTINGS]: () =>
-    import("@/views/Settings/ConversionSettings.vue"),
+    import("@/islands/conversion/views/ConversionSettings.vue"),
   [ROUTES.METADATA_SOURCES]: () =>
     import("@/views/Settings/MetadataSources.vue"),
   [ROUTES.CLIENT_API_TOKENS]: () =>

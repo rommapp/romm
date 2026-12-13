@@ -13,7 +13,6 @@
 import { useWindowScroll } from "@vueuse/core";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import ConvertingIndicator from "@/components/AppShell/ConvertingIndicator.vue";
 import ScanningIndicator from "@/components/AppShell/ScanningIndicator.vue";
 import UserMenu from "@/components/AppShell/UserMenu.vue";
 import NowPlayingPill from "@/components/Soundtrack/NowPlayingPill.vue";
@@ -21,6 +20,7 @@ import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useNavDestinations } from "@/composables/useNavDestinations";
 import { useNavGlass } from "@/composables/useNavGlass";
 import { useNavTitle } from "@/composables/useNavTitle";
+import ConvertingIndicator from "@/islands/conversion/components/ConvertingIndicator.vue";
 import { RSegmentedControl, RImage } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
