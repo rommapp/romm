@@ -165,6 +165,7 @@ class RepositoryOwnersTest(unittest.TestCase):
         expected = {
             "backend/handler/metadata/igdb_handler.py": ["@gantoine"],
             "backend/adapters/services/rom_converto.py": ["@DevYukine"],
+            "backend/adapters/services/sigil.py": ["@tmgast"],
             "backend/utils/database.py": ["@sdornan"],
             "frontend/src/lib/forms/RInput.vue": ["@gantoine", "@zurdi15"],
             "backend/islands/streaming/tasks.py": ["@LoneAngelFayt"],

@@ -1,5 +1,7 @@
 version: 1
-owners: ["@sdornan", "@gantoine"]
+owners: []
 rules:
-  - match: [/rom_converto*, /sigil*]
+  - match: /rom_converto*
     owners: ["@DevYukine"]
+  - match: /sigil*
+    owners: ["@tmgast"]
