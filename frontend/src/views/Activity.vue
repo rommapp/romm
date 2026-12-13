@@ -83,7 +83,7 @@ const activities = computed(() =>
 );
 
 // Matches the backend's device_type for streaming presence entries
-// (islands/streaming/endpoints.py `_STREAMING_DEVICE_TYPE`).
+// (islands/streaming/sessions/lifecycle.py `_DEVICE_TYPE`).
 const STREAMING_DEVICE_TYPE = "streaming";
 
 interface MergedActivity {

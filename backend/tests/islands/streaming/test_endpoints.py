@@ -52,7 +52,7 @@ from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache, sync_cache
 from handler.sync.retroarch import sync_handler as retroarch_sync
-from islands.streaming import endpoints, session_store
+from islands.streaming import session_store
 from islands.streaming.adoptions import db_container_adoption_handler
 from islands.streaming.capabilities import (
     DEFAULT_STATE_TRANSFER,
@@ -76,7 +76,8 @@ from islands.streaming.config import (
     resolve_entry,
 )
 from islands.streaming.containers import broker, commands, webstation
-from islands.streaming.endpoints import platform_capabilities
+from islands.streaming.endpoints import catalog, controls, shared
+from islands.streaming.endpoints.shared import platform_capabilities
 from islands.streaming.protocol import protocol_for
 from islands.streaming.responses import ImportRefusalSchema
 from islands.streaming.session_store import (
@@ -435,9 +436,9 @@ def test_get_config_ships_capabilities_for_a_ppsspp_container(client, access_tok
     }
     with _streaming(container):
         r = client.get("/api/streaming/config", headers=bearer(access_token))
-        endpoints._assert_valid_slot("psp", 10)
+        shared.assert_valid_slot("psp", 10)
         with pytest.raises(HTTPException):
-            endpoints._assert_valid_slot("psp", 3)
+            shared.assert_valid_slot("psp", 3)
     assert r.status_code == 200
     caps = r.json()["containers"][0]["capabilities"]
     assert caps["max_slots"] == 0
@@ -675,7 +676,7 @@ def test_config_asks_every_platform_at_once(client, access_token):
 
 def test_overlapping_configs_share_each_broker_check(client, access_token):
     """So page loads piling up on a silent broker hold no extra threads."""
-    shared_check = endpoints._shared_check
+    shared_check = catalog._shared_check
     both_joined = threading.Event()
     joins: list[object] = []
     asked: list[str] = []
@@ -692,7 +693,7 @@ def test_overlapping_configs_share_each_broker_check(client, access_token):
 
     with _streaming(_webstation(platforms={"snes": "retroarch"})):
         with (
-            patch.object(endpoints, "_shared_check", side_effect=join),
+            patch.object(catalog, "_shared_check", side_effect=join),
             patch(
                 "islands.streaming.containers.webstation.require_import_spec",
                 side_effect=stall,
@@ -748,7 +749,7 @@ def test_a_platform_entry_wins_over_the_emulator_fallback():
         "platforms": {"ngc": "retroarch"},
     }
     with _streaming(container):
-        assert endpoints.platform_capabilities("ngc")["max_slots"] == 7
+        assert shared.platform_capabilities("ngc")["max_slots"] == 7
 
 
 # ── RetroArch core override ──────────────────────────────────────────────────
@@ -947,7 +948,7 @@ def test_an_unconfigured_platform_still_has_no_states():
     """The fallback keys off a configured container, so a platform nobody
     streams stays out of the save-state UI."""
     with _streaming():
-        assert endpoints.platform_capabilities("psp") == {
+        assert shared.platform_capabilities("psp") == {
             **NO_CAPABILITIES,
             "supports_disc_swap": False,
             "has_manual_disc_swap": False,
@@ -988,9 +989,9 @@ def test_the_retroarch_autosave_slot_passes_slot_validation():
         "platforms": {"psp": "retroarch"},
     }
     with _streaming(container):
-        endpoints._assert_valid_slot("psp", 10)
+        shared.assert_valid_slot("psp", 10)
         with pytest.raises(HTTPException):
-            endpoints._assert_valid_slot("psp", 3)
+            shared.assert_valid_slot("psp", 3)
 
 
 def test_get_config_reports_memory_card_support(client, access_token, rom: Rom):
@@ -3272,7 +3273,7 @@ def test_webstation_capabilities_match_the_platform_table(client, access_token):
         response = client.get("/api/streaming/config", headers=bearer(access_token))
     assert response.status_code == 200
     rows = {c["platform"]: c["capabilities"] for c in response.json()["containers"]}
-    assert rows["ps2"] == endpoints.platform_capabilities("ps2")
+    assert rows["ps2"] == shared.platform_capabilities("ps2")
 
 
 def _webstation_ps2():
@@ -4627,7 +4628,7 @@ def test_force_release_all_without_a_config_leaves_a_newer_claim(
     with (
         _streaming(),
         patch(
-            "islands.streaming.endpoints.record_termination",
+            "islands.streaming.endpoints.admin.record_termination",
             new=AsyncMock(side_effect=reclaimed),
         ),
     ):
@@ -8935,7 +8936,7 @@ def test_claim_hydrates_a_foreign_save_through_the_import_path(
                 return_value=spec,
             ),
             patch(
-                "islands.streaming.endpoints.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
@@ -8977,7 +8978,7 @@ def test_claim_hydrates_a_foreign_resume_state_through_the_import_path(
                 return_value=spec,
             ),
             patch(
-                "islands.streaming.endpoints.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
@@ -9020,7 +9021,7 @@ def test_a_missing_foreign_state_does_not_falsely_claim_resume_via_import(
                 return_value=spec,
             ),
             patch(
-                "islands.streaming.endpoints.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
@@ -9941,7 +9942,7 @@ def test_save_and_exit_marks_the_save_pull_before_giving_up_the_key(
                 return_value=commands.SaveAndExitOutcome(False, 10, False),
             ),
             patch("islands.streaming.background.spawn_sync_task"),
-            patch.object(endpoints, "release_own_session", release_after_looking),
+            patch.object(controls, "release_own_session", release_after_looking),
         ):
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/save-and-exit",

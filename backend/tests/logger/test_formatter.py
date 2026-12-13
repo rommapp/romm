@@ -179,9 +179,21 @@ def test_an_island_route_or_task_logs_under_the_island() -> None:
         assert resolve_module_name(record) == "streaming"
 
 
+def test_an_island_route_package_logs_under_the_island() -> None:
+    for name in ("__init__", "claim"):
+        record = _record_from(f"/backend/islands/streaming/endpoints/{name}.py")
+        assert resolve_module_name(record) == "streaming"
+
+
 def test_other_island_modules_keep_their_own_name() -> None:
     assert (
         resolve_module_name(_record_from("/backend/islands/streaming/broker.py"))
+        == "broker"
+    )
+    assert (
+        resolve_module_name(
+            _record_from("/backend/islands/streaming/containers/broker.py")
+        )
         == "broker"
     )
     assert resolve_module_name(_record_from("/backend/tasks/tasks.py")) == "tasks"
