@@ -2,6 +2,6 @@ version: 1
 owners: []
 rules:
   - match: [/notification_handler.py, /audit_handler.py]
-    owners: ["@zurdi15", "@gantoine"]
+    owners: ["@zurdi15"]
   - match: /redis_handler.py
-    owners: ["@sdornan", "@gantoine"]
+    owners: ["@sdornan"]

@@ -2,4 +2,4 @@ version: 1
 owners: []
 rules:
   - match: [/database.py, /sql_dialect.py]
-    owners: ["@sdornan", "@gantoine"]
+    owners: ["@sdornan"]

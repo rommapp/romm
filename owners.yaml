@@ -1,7 +1,7 @@
 # Review routing for .github/scripts/assign_reviewers.py. Format: https://owners-yaml.posthog.dev
 # The first owner of a path is asked to review; the next one stands in when the first wrote the PR.
 version: 1
-owners: ["@gantoine", "@sdornan"]
+owners: ["@gantoine"]
 github_org: rommapp
 alias_files: []
 rules:
@@ -9,18 +9,9 @@ rules:
     status: generated
   - match: [/.trunk/, /pyproject.toml, /renovate.json]
     owners: ["@sdornan", "@gantoine"]
-  - match: /frontend/scripts/build-tokens.ts
-    owners: ["@zurdi15", "@gantoine"]
-  # Island code is routed by the owners.yaml in each islands/ folder; these are the files left outside.
-  - match:
-      - /docker-compose.streaming.yml
-      - /docker/s6-overlay/s6-rc.d/romm-rq-streaming-worker/
-      - /docker/s6-overlay/user-bundles.d/user/contents.d/romm-rq-streaming-worker
-      - /frontend/src/test-utils/streamingStore.ts
-    owners: ["@LoneAngelFayt", "@gantoine"]
   - match: [/backend/models/snapshot.py, /backend/tests/models/test_snapshot.py]
-    owners: ["@tmgast", "@gantoine"]
+    owners: ["@tmgast"]
   - match: /backend/models/notification_channel.py
-    owners: ["@zurdi15", "@gantoine"]
+    owners: ["@zurdi15"]
   - match: /backend/models/music.py
-    owners: ["@sdornan", "@gantoine"]
+    owners: ["@sdornan"]

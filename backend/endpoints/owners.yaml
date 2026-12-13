@@ -6,4 +6,4 @@ rules:
       - /logs.py
       - /notifications.py
       - /permissions.py
-    owners: ["@zurdi15", "@gantoine"]
+    owners: ["@zurdi15"]

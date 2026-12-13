@@ -163,15 +163,13 @@ class RepositoryOwnersTest(unittest.TestCase):
 
     def test_routes_areas_to_their_owners(self) -> None:
         expected = {
-            "backend/handler/metadata/igdb_handler.py": ["@sdornan", "@gantoine"],
-            "frontend/src/lib/forms/RInput.vue": ["@zurdi15", "@gantoine"],
-            "backend/endpoints/roms/__init__.py": ["@gantoine", "@sdornan"],
-            "backend/islands/streaming/tasks.py": ["@LoneAngelFayt", "@gantoine"],
-            "frontend/src/islands/streaming/store.ts": ["@LoneAngelFayt", "@gantoine"],
-            "docker-compose.streaming.yml": ["@LoneAngelFayt", "@gantoine"],
-            "backend/islands/snapshots/db.py": ["@tmgast", "@gantoine"],
-            "backend/models/snapshot.py": ["@tmgast", "@gantoine"],
-            "frontend/src/islands/netplay/api.ts": ["@gantoine", "@sdornan"],
+            "backend/handler/metadata/igdb_handler.py": ["@gantoine"],
+            "backend/adapters/services/rom_converto.py": ["@DevYukine"],
+            "backend/utils/database.py": ["@sdornan"],
+            "frontend/src/lib/forms/RInput.vue": ["@gantoine", "@zurdi15"],
+            "backend/islands/streaming/tasks.py": ["@LoneAngelFayt"],
+            "frontend/src/islands/streaming/store.ts": ["@LoneAngelFayt"],
+            "backend/models/snapshot.py": ["@tmgast"],
         }
         resolutions = assign_reviewers.resolve([*expected, "uv.lock"])
         self.assertEqual(resolutions.pop("uv.lock")["status"], "generated")
