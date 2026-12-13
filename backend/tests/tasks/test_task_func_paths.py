@@ -122,8 +122,8 @@ PRELOAD_DEFERRED_MODULES = (
     "islands.music.playlists",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
-    "islands.netplay.endpoints",
-    "islands.netplay.sockets",
+    "islands.netplay.endpoints.rooms",
+    "islands.netplay.endpoints.sockets",
 )
 
 

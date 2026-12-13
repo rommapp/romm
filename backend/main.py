@@ -15,7 +15,7 @@ import endpoints.sockets.devices  # noqa
 import endpoints.sockets.logs  # noqa
 import endpoints.sockets.scan  # noqa
 import endpoints.sockets.sync  # noqa
-import islands.netplay.sockets  # noqa
+import islands.netplay.endpoints.sockets  # noqa
 from config import (
     DEV_HOST,
     DEV_PORT,
@@ -66,7 +66,7 @@ from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints import router as music_router
 from islands.music.playlists import router as music_playlists_router
-from islands.netplay.endpoints import router as netplay_router
+from islands.netplay.endpoints.rooms import router as netplay_router
 from islands.snapshots.channels import router as channels_router
 from islands.snapshots.endpoints import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router
