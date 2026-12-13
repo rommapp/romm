@@ -117,6 +117,8 @@ PRELOAD_DEFERRED_MODULES = (
     "handler.socket_handler",
     "endpoints",
     "islands.streaming.endpoints",
+    "islands.music.endpoints",
+    "islands.music.playlists",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
 )

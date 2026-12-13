@@ -21,6 +21,8 @@ HEAVY = (
     "islands.streaming.endpoints",
     "islands.streaming.tasks",
     "islands.conversion.tasks",
+    "islands.music.endpoints",
+    "islands.music.playlists",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
     "islands.snapshots.tasks",
