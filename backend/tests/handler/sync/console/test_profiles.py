@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from tests.handler.sync.console.fakes import PS4_SAVEDATA, FakeConsole, build_sfo
 
 from handler.sync.console import profiles
+from handler.sync.console.ftp import AsyncConsoleFtp, FtpEntry
 from handler.sync.console.profiles import (
     PS3,
     PS4,
@@ -189,7 +190,7 @@ class TestProbeConsole:
             return console
 
         monkeypatch.setattr(profiles, "is_reachable", reachable)
-        monkeypatch.setattr(profiles.AsyncConsoleFtp, "connect", connect)
+        monkeypatch.setattr(AsyncConsoleFtp, "connect", connect)
         return console
 
     async def test_lists_the_users_of_a_console_that_answers(
@@ -219,7 +220,7 @@ class TestProbeConsole:
         async def refuse(host: str, port: int, socket_timeout: float) -> FakeConsole:
             raise EOFError
 
-        monkeypatch.setattr(profiles.AsyncConsoleFtp, "connect", refuse)
+        monkeypatch.setattr(AsyncConsoleFtp, "connect", refuse)
 
         result = await probe_console(PS3, "192.168.1.115", 80)
 
@@ -228,7 +229,7 @@ class TestProbeConsole:
     async def test_a_listing_error_still_reports_ftp(
         self, console: FakeConsole, monkeypatch: pytest.MonkeyPatch
     ):
-        async def fail(path: str) -> list:
+        async def fail(path: str) -> list[FtpEntry]:
             raise ftplib.error_temp("421 too many connections")
 
         monkeypatch.setattr(console, "list", fail)

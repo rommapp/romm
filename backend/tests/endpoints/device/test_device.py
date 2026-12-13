@@ -9,7 +9,7 @@ from tests.factories import make_device_token, make_save
 from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
-from handler.sync.console.profiles import ConsoleProbe, ConsoleUser
+from handler.sync.console.profiles import ConsoleProbe, ConsoleProfile, ConsoleUser
 from models.audit_event import AuditAction
 from models.device import Device, SyncMode
 from models.user import User
@@ -761,7 +761,7 @@ class TestConsoleProbe:
     def probed(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, int]]:
         calls: list[tuple[str, str, int]] = []
 
-        async def probe(profile, host: str, port: int) -> ConsoleProbe:
+        async def probe(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
             calls.append((profile.client, host, port))
             return ConsoleProbe(
                 reachable=True, is_ftp=True, users=[ConsoleUser("00000001", "Fil2k")]
