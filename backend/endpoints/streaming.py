@@ -126,6 +126,7 @@ from handler.streaming.session_store import (
     release_own_session,
     same_claim,
     session_disc_id,
+    session_game_id,
     session_is_desktop,
     session_is_stale,
     session_platform_matches,
@@ -1039,6 +1040,7 @@ async def claim_session(
                 picked_save,
                 save_foreign=save_foreign,
                 import_state=resume_state if resume_via_import else None,
+                resume_state=resume_state,
             )
         finally:
             claim_hold.cancel()
@@ -1165,6 +1167,7 @@ async def _save_and_exit(
             container,
             effective_slot,
             disc_file_id=session_disc_id(session),
+            exit_session=session_game_id(session),
         )
         if isinstance(rom_id, int) and (saved or not effective_wait)
         else None

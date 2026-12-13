@@ -264,6 +264,7 @@ async def collect_exit_state(
         container,
         state_slot,
         disc_file_id=session_disc_id(session),
+        exit_session=session_game_id(session),
     )
 
 

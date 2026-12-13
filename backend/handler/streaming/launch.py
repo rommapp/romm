@@ -359,6 +359,7 @@ async def hydrate_saves(
     save: Save | None = None,
     save_foreign: bool = False,
     import_state: State | None = None,
+    resume_state: State | None = None,
 ) -> imports.ImportHydration:
     """Put the player's save data on the container before the game reads it.
 
@@ -391,7 +392,7 @@ async def hydrate_saves(
         defaulted = save is None
         if defaulted:
             save, save_foreign = await asyncio.to_thread(
-                saves.default_save, user_id, rom.id, container
+                saves.default_save, user_id, rom.id, container, resume_state
             )
         if save_foreign or import_state is not None:
             # A synced memory card is not special-cased: the broker refuses it

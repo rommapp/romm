@@ -405,6 +405,7 @@ async def _swap_in(
         rom,
         card,
         import_state=resume_state if plan.via_import else None,
+        resume_state=resume_state,
     )
     resume_import: launch.ResumeImport = "none"
     if plan.via_import:
