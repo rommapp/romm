@@ -338,8 +338,6 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
 
 def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
     """1 when the ROM's name, filename or an alias holds a phrase, words in order, else 0."""
-    # A FULLTEXT phrase MATCH would cost an index lookup per matched row, phrase
-    # or not; LIKE only reads the row the filter already fetched.
     holds_a_phrase = or_(*(_name_like(phrase) for phrase in phrases))
     return case((holds_a_phrase, 1), else_=0)
 
