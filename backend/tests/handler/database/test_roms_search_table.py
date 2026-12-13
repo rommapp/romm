@@ -1,12 +1,11 @@
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from tests.factories import make_rom
 
 from handler.database import db_rom_handler
-from handler.database.base_handler import sync_engine, sync_session
+from handler.database.base_handler import sync_session
 from models.platform import Platform
 from models.rom import Rom, RomSearch
-from utils.database import is_postgresql
 
 
 def _titles(rom_id: int) -> str | None:
@@ -28,7 +27,7 @@ def test_a_new_rom_gets_its_titles_then_its_filename(platform: Platform):
         igdb_metadata={"alternative_names": ["FF7"]},
     )
 
-    assert _titles(rom.id) == "\x1ffinal fantasy vii\x1fff7\x1fff7 (usa).zip\x1f"
+    assert _titles(rom.id) == "\x1ffinal fantasy vii\x1fff7 (usa).zip\x1fff7\x1f"
 
 
 def test_the_titles_follow_the_name_and_the_filename(platform: Platform):
@@ -37,9 +36,11 @@ def test_the_titles_follow_the_name_and_the_filename(platform: Platform):
     db_rom_handler.update_rom(rom.id, {"name": "Chrono Cross"})
     assert _titles(rom.id) == "\x1fchrono cross\x1fct.zip\x1f"
 
-    with sync_session.begin() as session:
-        session.execute(update(Rom).where(Rom.id == rom.id).values(fs_name="cc.7z"))
+    db_rom_handler.update_rom(rom.id, {"fs_name": "CC.7z"})
     assert _titles(rom.id) == "\x1fchrono cross\x1fcc.7z\x1f"
+
+    db_rom_handler.convert_rom_to_folder(rom.id, "Chrono Cross (USA)", "psx/roms")
+    assert _titles(rom.id) == "\x1fchrono cross\x1fchrono cross (usa)\x1f"
 
 
 def test_deleting_a_rom_deletes_its_titles(platform: Platform):
@@ -73,12 +74,3 @@ def short_word_library(platform: Platform) -> None:
 )
 def test_a_short_word_matches_the_start_of_a_word(term: str, expected: set[str]):
     assert _search_names(term) == expected
-
-
-@pytest.mark.skipif(
-    is_postgresql(sync_engine), reason="PostgreSQL's LIKE compares accents"
-)
-def test_the_mariadb_search_ignores_accents(platform: Platform):
-    make_rom(platform, "Pokémon Red")
-
-    assert _search_names("pokemon") == {"Pokémon Red"}

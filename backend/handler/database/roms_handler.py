@@ -78,7 +78,6 @@ from models.rom import (
     ROM_IS_IDENTIFIED,
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
-    SEARCH_TITLE_SEPARATOR,
     TOP_LEVEL_FILE_CLAUSE,
     Rom,
     RomDeletionTarget,
@@ -99,10 +98,10 @@ from models.rom import (
     RomVisibilityLabel,
     SiblingRom,
     TrackMeta,
+    alternative_name_metadata,
     compute_full_path_hash,
     compute_name_sort_key,
     compute_search_titles,
-    fold_search_title,
     rom_without_file,
 )
 from models.steam_library import SteamLibraryEntry
@@ -110,6 +109,7 @@ from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
+    ROMS_SEARCH_COVER_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
     exact_collation,
@@ -140,6 +140,7 @@ from utils.sql_dialect import (
     optimizer_hint_on_mysql,
     straight_join_on_mysql,
 )
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title
 
 from . import sibling_groups
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
@@ -280,13 +281,12 @@ SEARCH_WORD_BOUNDARIES = (SEARCH_TITLE_SEPARATOR, " ", "(", "[", "-", "_", ".")
 
 
 def _word_like(word: str) -> ColumnElement[bool]:
-    """Whether the titles hold `word`, at the start of a word when it is short."""
-    folded = fold_search_title(word)
-    if len(folded) >= SEARCH_RANK_MIN_LENGTH:
-        return SEARCH_TITLES.contains(folded, autoescape=True)
+    """Whether the titles hold the folded `word`, at the start of a word when it is short."""
+    if len(word) >= SEARCH_RANK_MIN_LENGTH:
+        return SEARCH_TITLES.contains(word, autoescape=True)
     return or_(
         *(
-            SEARCH_TITLES.contains(f"{boundary}{folded}", autoescape=True)
+            SEARCH_TITLES.contains(f"{boundary}{word}", autoescape=True)
             for boundary in SEARCH_WORD_BOUNDARIES
         )
     )
@@ -1489,17 +1489,24 @@ class DBRomsHandler(DBBaseHandler):
     def _build_search_phrases(self, search_term: str) -> list[str]:
         """The multi-word terms of a search, folded, which relevance ranks by."""
         return [
-            fold_search_title(term)
+            folded
             for term in _search_terms(search_term)
-            if len(FULLTEXT_TOKEN_REGEX.findall(term)) > 1
+            if len(FULLTEXT_TOKEN_REGEX.findall(folded := fold_search_title(term))) > 1
         ]
 
-    def _build_name_conditions(self, terms: Sequence[str]) -> list[Any]:
-        """One condition per term, matching it against the ROM's name, filename and aliases."""
+    def _build_name_conditions(self, terms: Sequence[str]) -> tuple[list[Any], bool]:
+        """One condition per term, matching it against the ROM's name, filename and aliases.
+
+        Returns:
+            The conditions, and whether a FULLTEXT match drives any of them on
+            MariaDB and MySQL.
+        """
         settings = fulltext_settings(sync_engine)
         conditions: list[Any] = []
+        uses_fulltext = False
         for term in terms:
-            words = term.split()
+            # The titles are stored folded, and compared byte for byte.
+            words = fold_search_title(term).split()
             likes = {word: _word_like(word) for word in words}
             like = and_(*likes.values())
             # Unreadable settings leave LIKE alone to decide.
@@ -1509,8 +1516,9 @@ class DBRomsHandler(DBBaseHandler):
             if not indexed:
                 conditions.append(like)
                 continue
-            # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
+            # PostgreSQL's pg_trgm indexes serve the LIKE. On MariaDB and MySQL
             # FULLTEXT drives the query and LIKE checks the words it can't hold.
+            uses_fulltext = True
             match = _fulltext_match(" ".join(f"+{word}*" for word in indexed))
             conditions.append(
                 DialectCase(
@@ -1518,7 +1526,7 @@ class DBRomsHandler(DBBaseHandler):
                     mysql=and_(match, *(likes[word] for word in unindexed)),
                 )
             )
-        return conditions
+        return conditions, uses_fulltext
 
     def _build_hash_selects(self, terms: Iterable[str]) -> list[Select[int]]:
         """Id-yielding selects for terms shaped like a hash digest.
@@ -1558,9 +1566,8 @@ class DBRomsHandler(DBBaseHandler):
 
         # Matched off the narrow `roms_search`, so `roms` is read only through
         # the gallery's own narrow indexes, or for the ROMs that match.
-        titled = select(RomSearch.rom_id.label("id")).where(
-            or_(*self._build_name_conditions(terms))
-        )
+        name_conditions, uses_fulltext = self._build_name_conditions(terms)
+        titled = select(RomSearch.rom_id.label("id")).where(or_(*name_conditions))
         # Each side resolves through its own index, and the ids are unioned.
         hash_selects = self._build_hash_selects(terms)
         # Joined, and DISTINCT so MariaDB can't merge it into the query: either
@@ -1568,7 +1575,14 @@ class DBRomsHandler(DBBaseHandler):
         matches = (
             union(titled, *hash_selects) if hash_selects else titled.distinct()
         ).subquery()
-        return query.join(matches, matches.c.id == Rom.id)
+        query = query.join(matches, matches.c.id == Rom.id)
+        if uses_fulltext:
+            # MariaDB reads each FULLTEXT match's wide `roms` row by primary key
+            # otherwise. A shorter search matches broadly and walks a name index.
+            query = force_index_on_mysql(
+                query, Rom, ROMS_SEARCH_COVER_INDEX, for_join=True
+            )
+        return query
 
     def _filter_by_matched[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool
@@ -2749,6 +2763,7 @@ class DBRomsHandler(DBBaseHandler):
                         column: data.get(column, getattr(stored, column))
                         for column, _ in ALTERNATIVE_NAME_SOURCES
                     },
+                    fs_name=data.get("fs_name", stored.fs_name),
                 ),
             }
 
@@ -2836,6 +2851,9 @@ class DBRomsHandler(DBBaseHandler):
                 fs_name_no_ext=parts.no_ext,
                 fs_extension=parts.extension,
                 full_path_hash=compute_full_path_hash(stored.fs_path, folder),
+                search_titles=compute_search_titles(
+                    stored.name, alternative_name_metadata(stored), fs_name=folder
+                ),
             )
         )
         session.execute(

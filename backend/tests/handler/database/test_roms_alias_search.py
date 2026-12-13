@@ -87,7 +87,7 @@ def test_titles_from_every_provider_are_searchable_together(platform: Platform):
     assert _search_ids("ffix") == [rom.id]
 
 
-def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
+def test_a_rom_without_titles_stores_only_its_name_and_filename(platform: Platform):
     rom = _add_rom(
         platform,
         "Chrono Trigger",
@@ -95,7 +95,7 @@ def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
         moby_metadata={"alternate_titles": "not a list"},
     )
 
-    assert _stored_titles(rom) == "\x1fchrono trigger\x1f"
+    assert _stored_titles(rom) == "\x1fchrono trigger\x1fchrono_trigger.zip\x1f"
 
 
 def test_the_titles_are_stored_folded(platform: Platform):
@@ -107,7 +107,7 @@ def test_the_titles_are_stored_folded(platform: Platform):
     )
 
     assert _stored_titles(rom) == (
-        "\x1ffinal fantasy ix\x1fff9\x1ffinal fantasy 9\x1fffix\x1f"
+        "\x1ffinal fantasy ix\x1ffinal_fantasy_ix.zip\x1fff9\x1ffinal fantasy 9\x1fffix\x1f"
     )
 
 

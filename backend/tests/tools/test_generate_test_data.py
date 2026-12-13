@@ -16,12 +16,8 @@ from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
-from models.rom import (
-    SEARCH_TITLE_SEPARATOR,
-    Rom,
-    fold_search_title,
-    resolve_alternative_names,
-)
+from models.rom import Rom, resolve_alternative_names
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title
 
 IMAGE_FIELDS = {"path_cover_s", "path_cover_l", "path_screenshots"}
 # Drawn from the per-game metadata stream, or derived from what it draws.

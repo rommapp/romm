@@ -372,7 +372,27 @@ def test_search_titles_fold_the_name_then_each_alias():
         },
     )
 
-    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fōkami den\x1ffinal fantasy 7\x1f"
+    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fokami den\x1ffinal fantasy 7\x1f"
+
+
+def test_search_titles_put_the_folded_filename_after_the_name():
+    titles = compute_search_titles(
+        "Pokémon Red",
+        {"igdb_metadata": {"alternative_names": ["Pocket Monsters"]}},
+        fs_name="Pokémon Red (USA).gb",
+    )
+
+    assert titles == "\x1fpokemon red\x1fpokemon red (usa).gb\x1fpocket monsters\x1f"
+
+
+def test_search_titles_skip_a_filename_or_alias_that_folds_to_an_earlier_title():
+    titles = compute_search_titles(
+        "Final Fantasy VII",
+        {"igdb_metadata": {"alternative_names": ["FINAL FANTASY Ⅶ", "ff7"]}},
+        fs_name="ff7",
+    )
+
+    assert titles == "\x1ffinal fantasy vii\x1fff7\x1f"
 
 
 def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
@@ -440,19 +460,29 @@ def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
         with sync_session.begin() as session:
             return session.get_one(Rom, rom.id).search_titles
 
-    assert stored() == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert stored() == "\x1ffinal fantasy vii\x1ffinal fantasy vii.zip\x1fff7\x1f"
 
     db_rom_handler.update_rom(rom.id, {"name": "Final Fantasy VII (PAL)"})
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1f"
+    assert stored() == "\x1ffinal fantasy vii (pal)\x1ffinal fantasy vii.zip\x1fff7\x1f"
+
+    db_rom_handler.update_rom(rom.id, {"fs_name": "FF7 (Disc 1).zip"})
+    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7 (disc 1).zip\x1fff7\x1f"
 
     db_rom_handler.update_rom(
         rom.id, {"moby_metadata": {"alternate_titles": ["FFVII"]}}
     )
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1fffvii\x1f"
+    assert (
+        stored()
+        == "\x1ffinal fantasy vii (pal)\x1fff7 (disc 1).zip\x1fff7\x1fffvii\x1f"
+    )
 
     with sync_session.begin() as session:
-        session.get_one(Rom, rom.id).name = "Final Fantasy VII International"
-    assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
+        stored_rom = session.get_one(Rom, rom.id)
+        stored_rom.name = "Final Fantasy VII International"
+        stored_rom.fs_name = "FF7 International.zip"
+    assert stored() == (
+        "\x1ffinal fantasy vii international\x1fff7 international.zip\x1fff7\x1fffvii\x1f"
+    )
 
 
 def test_alternative_names_join_every_providers_titles():

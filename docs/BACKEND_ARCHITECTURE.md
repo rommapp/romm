@@ -272,6 +272,12 @@ way its parser does, so a search can require the words the FULLTEXT index holds
 and check the rest with `LIKE`. A word shorter than three characters matches
 only where a word starts.
 
+Titles and search words are folded in Python by `utils/title_folding.py`
+(accents, case, width, kana, ß and the like) before they are stored or
+compared, so every engine matches the same way and MariaDB and MySQL compare
+the titles byte for byte. On those two, the join from the matches back to
+`roms` reads a narrow covering index instead of each match's wide row.
+
 ### Engine & Session Setup
 
 The engine and `sync_session` live in `handler/database/base_handler.py`, with

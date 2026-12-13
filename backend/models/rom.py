@@ -57,8 +57,9 @@ from models.base import (
 from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
-from utils.database import CustomJSON, is_non_blank
+from utils.database import CustomJSON, ExactText, is_non_blank
 from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, alias_key, fold_search_title
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
@@ -174,16 +175,9 @@ def compute_full_path_hash(fs_path: str | None, fs_name: str | None) -> str:
     ).hexdigest()
 
 
-# Closes every title in `Rom.search_titles`; a control character no title holds.
-SEARCH_TITLE_SEPARATOR = "\x1f"
 # In characters: a utf8mb4 TEXT holds 65535 bytes, and a longer value would
 # fail the INSERT under strict mode.
 SEARCH_TEXT_MAX_LENGTH = 16000
-
-
-def fold_search_title(title: str) -> str:
-    """`title` as search ranking compares it: lowercased, whitespace collapsed."""
-    return " ".join(title.replace(SEARCH_TITLE_SEPARATOR, " ").split()).lower()
 
 
 def source_titles(blob: Any, key: str) -> list[str]:
@@ -209,12 +203,17 @@ def resolve_alternative_names(metadata: Mapping[str, Any]) -> list[str]:
     ]
     unique: dict[str, str] = {}
     for title in titles:
-        unique.setdefault(fold_search_title(title), " ".join(title.split()))
-    return [title for folded, title in unique.items() if folded]
+        unique.setdefault(alias_key(title), " ".join(title.split()))
+    return [title for key, title in unique.items() if key]
 
 
-def compute_search_titles(name: str | None, metadata: Mapping[str, Any]) -> str:
-    """Precompute `Rom.search_titles`: the folded name, then each folded alias.
+def compute_search_titles(
+    name: str | None, metadata: Mapping[str, Any], fs_name: str | None = None
+) -> str:
+    """Precompute `Rom.search_titles`: the folded name, filename, then each alias.
+
+    The name comes first, which ranking relies on, and the filename second, so
+    the length limit drops aliases before it.
 
     Args:
         metadata: Each `ALTERNATIVE_NAME_SOURCES` column's value, by column name.
@@ -223,8 +222,13 @@ def compute_search_titles(name: str | None, metadata: Mapping[str, Any]) -> str:
     aliases = resolve_alternative_names(metadata)
     folded_name = fold_search_title(name or "")
     value = sep + folded_name + sep
+    seen = {folded_name}
+    folded_fs_name = fold_search_title(fs_name or "")
+    if folded_fs_name and folded_fs_name not in seen:
+        value += folded_fs_name + sep
+        seen.add(folded_fs_name)
     for alias in dict.fromkeys(fold_search_title(title) for title in aliases):
-        if not alias or alias == folded_name:
+        if not alias or alias in seen:
             continue
         if len(value) + len(alias) + len(sep) > SEARCH_TEXT_MAX_LENGTH:
             continue
@@ -787,9 +791,10 @@ class RomFacets(BaseModel):
 class RomSearch(BaseModel):
     """Narrow mirror of what the gallery search matches each ROM against.
 
-    `titles` is `Rom.search_titles` with the lowercased filename appended. A
-    search scans it instead of `roms`, whose rows carry the provider metadata
-    blobs. Triggers on `roms` keep it in sync; deletes ride the foreign key.
+    `titles` is a copy of `Rom.search_titles`, folded already, so MariaDB and
+    MySQL compare it byte for byte. A search scans it instead of `roms`, whose
+    rows carry the provider metadata blobs. Triggers on `roms` keep it in sync;
+    deletes ride the foreign key.
     """
 
     __tablename__ = "roms_search"
@@ -797,7 +802,7 @@ class RomSearch(BaseModel):
     rom_id: Mapped[int] = mapped_column(
         ForeignKey("roms.id", ondelete="CASCADE"), primary_key=True
     )
-    titles: Mapped[str] = mapped_column(Text(), nullable=False)
+    titles: Mapped[str] = mapped_column(ExactText(), nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
@@ -1186,8 +1191,8 @@ class Rom(BaseModel):
         server_default=FetchedValue(),
         server_onupdate=FetchedValue(),
     )
-    # The folded name and aliases, kept by `compute_search_titles` on every
-    # write. The gallery search filters on it and ranks whole titles against it.
+    # The folded name, filename and aliases, kept by `compute_search_titles` on
+    # every write. `roms_search` copies it for the gallery search.
     search_titles: Mapped[str | None] = mapped_column(Text(), deferred=True)
     # The strictest age any of the ROM's ratings sets, kept by `compute_min_age`
     # on every write; NULL when unrated. Visibility rules compare against it.
@@ -1459,11 +1464,11 @@ class Rom(BaseModel):
     @property
     def alternative_names(self) -> list[str]:
         """Every title `resolve_alternative_names` finds, but the displayed name."""
-        folded_name = fold_search_title(self.name or "")
+        name_key = alias_key(self.name or "")
         return [
             title
             for title in resolve_alternative_names(alternative_name_metadata(self))
-            if fold_search_title(title) != folded_name
+            if alias_key(title) != name_key
         ]
 
     @cached_property
@@ -1627,7 +1632,11 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
     )
 
 
-SEARCH_TITLE_COLUMNS = ("name", *(column for column, _ in ALTERNATIVE_NAME_SOURCES))
+SEARCH_TITLE_COLUMNS = (
+    "name",
+    "fs_name",
+    *(column for column, _ in ALTERNATIVE_NAME_SOURCES),
+)
 
 # What `RomVisibility` holds and the loaders feeding a visibility check select.
 ROM_VISIBILITY_COLUMNS = (Rom.id, Rom.platform_id, Rom.min_age)
@@ -1639,8 +1648,10 @@ def alternative_name_metadata(rom: Rom) -> dict[str, Any]:
 
 
 def rom_search_titles(rom: Rom) -> str:
-    """`compute_search_titles` over the ROM's current name and metadata."""
-    return compute_search_titles(rom.name, alternative_name_metadata(rom))
+    """`compute_search_titles` over the ROM's current name, filename and metadata."""
+    return compute_search_titles(
+        rom.name, alternative_name_metadata(rom), fs_name=rom.fs_name
+    )
 
 
 DERIVED_SOURCE_COLUMNS = (
@@ -1657,7 +1668,9 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
         values: Each `DERIVED_SOURCE_COLUMNS` column's value, by column name.
     """
     return {
-        "search_titles": compute_search_titles(values.get("name"), values),
+        "search_titles": compute_search_titles(
+            values.get("name"), values, fs_name=values.get("fs_name")
+        ),
         "min_age": compute_min_age(values),
         "release_types": compute_release_types(values),
     }

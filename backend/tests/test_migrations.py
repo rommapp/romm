@@ -35,6 +35,7 @@ from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     HLTB_MAIN_STORY_COLUMN,
     POSTGRESQL_FK_INDEXES,
+    ROMS_SEARCH_COVER_INDEX,
     ROMS_SEARCH_FULLTEXT_INDEX,
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
@@ -595,14 +596,17 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
             assert titles(connection) == expected
 
         assert _schema_of(connection, "roms") == before
-    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert (
+        expected[first.id]
+        == "\x1ffinal fantasy vii\x1ffinal fantasy vii.zip\x1fff7\x1f"
+    )
 
 
 def test_the_search_table_revision_reverses_replays_and_backfills(platform: Platform):
     """0169 moves the search index to `roms_search` and back, resuming a partial fill."""
     migration = _load_migration("0169_roms_search_table.py")
     first = make_rom(platform, "Final Fantasy VII", fs_stem="ff7")
-    second = make_rom(platform, "Chrono Trigger", fs_stem="ct")
+    second = make_rom(platform, "Pokémon Red", fs_stem="pkmn")
 
     def titles(connection: sa.Connection) -> dict[int, str]:
         rows = connection.execute(sa.text("SELECT rom_id, titles FROM roms_search"))
@@ -619,7 +623,14 @@ def test_the_search_table_revision_reverses_replays_and_backfills(platform: Plat
             migration.downgrade()
             assert not sa.inspect(connection).has_table("roms_search")
             if not is_postgresql(connection):
-                assert ROMS_SEARCH_FULLTEXT_INDEX in _schema_of(connection, "roms")[1]
+                roms_indexes = _schema_of(connection, "roms")[1]
+                assert ROMS_SEARCH_FULLTEXT_INDEX in roms_indexes
+                assert ROMS_SEARCH_COVER_INDEX not in roms_indexes
+            # 0168's titles: the name only lowercased, and no filename.
+            assert connection.scalar(
+                sa.text("SELECT search_titles FROM roms WHERE id = :id"),
+                {"id": second.id},
+            ) == ("\x1fpokémon red\x1f")
             migration.downgrade()
 
             migration.upgrade()
@@ -633,6 +644,7 @@ def test_the_search_table_revision_reverses_replays_and_backfills(platform: Plat
 
         assert {t: _schema_of(connection, t) for t in before} == before
     assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7.zip\x1f"
+    assert expected[second.id] == "\x1fpokemon red\x1fpkmn.zip\x1f"
 
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(
