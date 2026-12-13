@@ -26,6 +26,9 @@ HEAVY = (
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
     "islands.snapshots.tasks",
+    "islands.netplay.endpoints",
+    "islands.netplay.sockets",
+    "islands.netplay.tasks",
     "handler.database",
     "models.rom",
 )

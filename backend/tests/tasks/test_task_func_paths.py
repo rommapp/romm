@@ -89,6 +89,7 @@ JOB_ONLY_MODULES = (
     "tasks.scheduled",
     "islands.streaming.tasks",
     "islands.snapshots.tasks",
+    "islands.netplay.tasks",
     *HEAVY_MODULES,
 )
 
@@ -121,6 +122,8 @@ PRELOAD_DEFERRED_MODULES = (
     "islands.music.playlists",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
+    "islands.netplay.endpoints",
+    "islands.netplay.sockets",
 )
 
 

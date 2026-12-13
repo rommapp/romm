@@ -20,6 +20,11 @@ import type {
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
+import { fetchOpenRooms } from "@/islands/netplay/api";
+import {
+  installNetplayHostAudioTap,
+  patchNetplaySocketIo,
+} from "@/islands/netplay/runtime";
 import {
   madeSnapshot,
   sendPushOnUnload,
@@ -69,8 +74,6 @@ import {
   loadEmulatorJSState,
   invalidateEmulatorJSRomCacheIfRenamed,
   installEJSDefaultOptionsTrap,
-  installNetplayHostAudioTap,
-  patchNetplaySocketIo,
   createQuickLoadButton,
   createSaveQuitButton,
   createExitEmulationButton,
@@ -959,18 +962,7 @@ window.EJS_onGameStart = () => {
     if (!netplay.name && authStore.user?.username) {
       netplay.name = authStore.user.username;
     }
-    netplay.getOpenRooms = async () => {
-      try {
-        const response = await fetch(
-          `/api/netplay/list?game_id=${window.EJS_gameID}`,
-        );
-        if (!response.ok) return {};
-        return await response.json();
-      } catch (error) {
-        console.error("Error fetching netplay rooms:", error);
-        return {};
-      }
-    };
+    netplay.getOpenRooms = () => fetchOpenRooms(window.EJS_gameID);
     patchNetplayHostAudio?.(netplay);
   }
 

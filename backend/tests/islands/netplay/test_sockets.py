@@ -7,9 +7,23 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 from tests.factories import make_device_token
 
-from endpoints.netplay import DEFAULT_MAX_PLAYERS
-from endpoints.sockets import netplay as netplay_module
-from endpoints.sockets.netplay import (
+from handler.auth.constants import Scope
+from handler.database import (
+    db_client_token_handler,
+    db_device_handler,
+    db_rom_handler,
+    db_user_handler,
+)
+from handler.redis_handler import as_text, async_cache, sync_cache
+from handler.socket_handler import (
+    close_client_token_sockets,
+    netplay_socket_handler,
+    netplay_token_sockets_key,
+)
+from islands.netplay import sockets as netplay_module
+from islands.netplay.endpoints import DEFAULT_MAX_PLAYERS
+from islands.netplay.rooms import NetplayPlayerInfo, NetplayRoom
+from islands.netplay.sockets import (
     AUTH_USER_SESSION_KEY,
     CLIENT_TOKEN_HASH_SESSION_KEY,
     CLIENT_TOKEN_ID_SESSION_KEY,
@@ -22,20 +36,6 @@ from endpoints.sockets.netplay import (
     leave_room,
     open_room,
     webrtc_signal,
-)
-from handler.auth.constants import Scope
-from handler.database import (
-    db_client_token_handler,
-    db_device_handler,
-    db_rom_handler,
-    db_user_handler,
-)
-from handler.netplay_handler import NetplayPlayerInfo, NetplayRoom
-from handler.redis_handler import as_text, async_cache, sync_cache
-from handler.socket_handler import (
-    close_client_token_sockets,
-    netplay_socket_handler,
-    netplay_token_sockets_key,
 )
 from models.device import Device
 from models.permission import PermAction, PermEntity

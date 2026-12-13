@@ -162,8 +162,8 @@ def _redact_args(args: Any) -> Any:
     return args
 
 
-# Generic names an island gives its routes and tasks.
-ISLAND_ENTRY_MODULES = frozenset({"endpoints", "tasks"})
+# Generic names an island gives its routes, socket handlers and tasks.
+ISLAND_ENTRY_MODULES = frozenset({"endpoints", "sockets", "tasks"})
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:

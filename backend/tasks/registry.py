@@ -152,7 +152,7 @@ CLEANUP_ORPHANED_RESOURCES_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_NETPLAY_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_netplay.cleanup_netplay_task",
+    implementation="islands.netplay.tasks.cleanup_netplay_task",
     title="Scheduled netplay cleanup",
     description="Cleans up empty netplay rooms",
     task_type=TaskType.CLEANUP,

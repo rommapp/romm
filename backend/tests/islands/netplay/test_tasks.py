@@ -1,9 +1,9 @@
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
-from handler.netplay_handler import netplay_handler
+from islands.netplay.rooms import netplay_handler
+from islands.netplay.tasks import CleanupNetplayTask
 from tasks.registry import CLEANUP_NETPLAY_SPEC
-from tasks.scheduled.cleanup_netplay import CleanupNetplayTask
 
 
 def test_default_schedule():
