@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  bankStateFixture,
+  snapshotFixture,
+} from "@/islands/snapshots/fixtures";
+import type { HeldPush, SnapshotTarget } from "@/islands/snapshots/session";
 import pendingAssetStore, {
   claimPendingAsset,
   hasPendingAssets,
@@ -7,11 +12,6 @@ import pendingAssetStore, {
   syncPendingAssets,
   type PendingAsset,
 } from "@/services/pending-asset";
-import type {
-  HeldPush,
-  SnapshotTarget,
-} from "@/utils/saveSync/snapshotSession";
-import { bankStateFixture, snapshotFixture } from "@/utils/snapshots.fixtures";
 
 const auth = vi.hoisted(() => ({ userId: 1 as number | null }));
 vi.mock("@/stores/auth", () => ({
@@ -19,8 +19,8 @@ vi.mock("@/stores/auth", () => ({
 }));
 
 const snapshotApiMocks = vi.hoisted(() => ({ pushSnapshot: vi.fn() }));
-vi.mock("@/services/api/snapshot", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/services/api/snapshot")>()),
+vi.mock("@/islands/snapshots/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/islands/snapshots/api")>()),
   default: snapshotApiMocks,
 }));
 

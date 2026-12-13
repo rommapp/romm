@@ -9,7 +9,7 @@ from rq.job import JOB_ID_PATTERN, Job, JobStatus
 
 from config.config_manager import config_manager
 from handler.database import db_save_handler
-from handler.dump_store import DumpStore
+from handler.lookup.dump_store import DumpStore
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from handler.redis_handler import (
     async_cache,

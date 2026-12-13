@@ -12,8 +12,7 @@
     "backend/tests/handler/cassettes",
     "backend/tests/tasks/fixtures",
     "backend/tests/config/fixtures",
-    "backend/tests/utils/fixtures",
-    "CODE_OF_CONDUCT.md"
+    "backend/tests/utils/fixtures"
   ],
   "wellKnown": [
     "apprise",

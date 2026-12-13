@@ -9,7 +9,10 @@ vi.mock("vue-i18n");
 vi.mock("@/locales", () => ({
   default: { global: { t: (key: string) => key } },
 }));
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 const formValid = { value: true };
 

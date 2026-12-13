@@ -15,6 +15,7 @@ from models.rom import (
     compute_full_path_hash,
     compute_search_titles,
     rom_id_from_resource_url,
+    steam_achievement_icon_path,
 )
 
 
@@ -54,6 +55,11 @@ def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom):
     rom.missing_from_fs = False
     rom.is_physical = True
     assert rom.has_file_on_disk is False
+
+    rom.is_physical = False
+    rom.is_metadata_only = True
+    assert rom.has_file_on_disk is False
+    assert rom.never_has_file is True
 
 
 def test_rom_with_libretro_match_is_identified(rom: Rom):
@@ -249,6 +255,16 @@ def test_youtube_video_id_falls_through_to_the_next_valid_source(rom: Rom):
     assert rom.youtube_video_id == "ugPZnsRHUkc"
 
 
+def test_youtube_video_id_reads_gog_after_the_other_providers(rom: Rom):
+    rom.gog_metadata = {"youtube_video_id": "CXRVmtkX7Pc"}
+
+    assert rom.youtube_video_id == "CXRVmtkX7Pc"
+
+    rom.igdb_metadata = {"youtube_video_id": "ugPZnsRHUkc"}
+
+    assert rom.youtube_video_id == "ugPZnsRHUkc"
+
+
 class TestFullPathHash:
     """The digest the unique index reads, since fs_path plus fs_name is 5804
     bytes of utf8mb4 and InnoDB caps a key at 3072."""
@@ -366,7 +382,29 @@ def test_search_titles_fold_the_name_then_each_alias():
         },
     )
 
-    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fōkami den\x1ffinal fantasy 7\x1f"
+    assert (
+        titles == "\x1f final fantasy vii\x1f ff7\x1f okami den\x1f final fantasy 7\x1f"
+    )
+
+
+def test_search_titles_put_the_folded_filename_after_the_name():
+    titles = compute_search_titles(
+        "Pokémon Red",
+        {"igdb_metadata": {"alternative_names": ["Pocket Monsters"]}},
+        fs_name="Pokémon Red (USA).gb",
+    )
+
+    assert titles == "\x1f pokemon red\x1f pokemon red usa gb\x1f pocket monsters\x1f"
+
+
+def test_search_titles_skip_a_filename_or_alias_that_folds_to_an_earlier_title():
+    titles = compute_search_titles(
+        "Final Fantasy VII",
+        {"igdb_metadata": {"alternative_names": ["FINAL FANTASY Ⅶ", "ff7"]}},
+        fs_name="ff7",
+    )
+
+    assert titles == "\x1f final fantasy vii\x1f ff7\x1f"
 
 
 def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
@@ -374,11 +412,11 @@ def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
         "Name", {"igdb_metadata": ["FF7"], "moby_metadata": "FF7"}
     )
 
-    assert titles == "\x1fname\x1f"
+    assert titles == "\x1f name\x1f"
 
 
 def test_search_titles_keep_the_name_slot_without_a_name_or_metadata():
-    assert compute_search_titles(None, {"igdb_metadata": None}) == "\x1f\x1f"
+    assert compute_search_titles(None, {"igdb_metadata": None}) == "\x1f \x1f"
 
 
 def test_search_titles_drop_aliases_past_the_length_cap():
@@ -398,7 +436,7 @@ def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
         {"igdb_metadata": {"alternative_names": ["x" * SEARCH_TEXT_MAX_LENGTH, "FF7"]}},
     )
 
-    assert titles == "\x1fname\x1fff7\x1f"
+    assert titles == "\x1f name\x1f ff7\x1f"
 
 
 def test_search_titles_take_the_hand_set_titles_over_the_providers():
@@ -410,7 +448,7 @@ def test_search_titles_take_the_hand_set_titles_over_the_providers():
         },
     )
 
-    assert titles == "\x1fname\x1fffvii\x1f"
+    assert titles == "\x1f name\x1f ffvii\x1f"
 
 
 def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empty():
@@ -422,7 +460,7 @@ def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empt
         },
     )
 
-    assert titles == "\x1fname\x1fff7\x1f"
+    assert titles == "\x1f name\x1f ff7\x1f"
 
 
 def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
@@ -434,19 +472,31 @@ def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
         with sync_session.begin() as session:
             return session.get_one(Rom, rom.id).search_titles
 
-    assert stored() == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert stored() == "\x1f final fantasy vii\x1f final fantasy vii zip\x1f ff7\x1f"
 
     db_rom_handler.update_rom(rom.id, {"name": "Final Fantasy VII (PAL)"})
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1f"
+    assert (
+        stored() == "\x1f final fantasy vii pal\x1f final fantasy vii zip\x1f ff7\x1f"
+    )
+
+    db_rom_handler.update_rom(rom.id, {"fs_name": "FF7 (Disc 1).zip"})
+    assert stored() == "\x1f final fantasy vii pal\x1f ff7 disc 1 zip\x1f ff7\x1f"
 
     db_rom_handler.update_rom(
         rom.id, {"moby_metadata": {"alternate_titles": ["FFVII"]}}
     )
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1fffvii\x1f"
+    assert (
+        stored()
+        == "\x1f final fantasy vii pal\x1f ff7 disc 1 zip\x1f ff7\x1f ffvii\x1f"
+    )
 
     with sync_session.begin() as session:
-        session.get_one(Rom, rom.id).name = "Final Fantasy VII International"
-    assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
+        stored_rom = session.get_one(Rom, rom.id)
+        stored_rom.name = "Final Fantasy VII International"
+        stored_rom.fs_name = "FF7 International.zip"
+    assert stored() == (
+        "\x1f final fantasy vii international\x1f ff7 international zip\x1f ff7\x1f ffvii\x1f"
+    )
 
 
 def test_alternative_names_join_every_providers_titles():
@@ -522,3 +572,77 @@ def test_rom_id_from_resource_url(path: str, expected: int | None):
 
 def test_rom_id_from_resource_url_needs_the_resources_prefix():
     assert rom_id_from_resource_url("roms/3/42/cover/small.png") is None
+
+
+@pytest.mark.parametrize(
+    ("icon_file", "expected"),
+    [
+        ("0a1b.jpg", "roms/2/9/steam/achievements/0a1b.jpg"),
+        ("lab_rat.PNG", "roms/2/9/steam/achievements/lab_rat.PNG"),
+        (None, None),
+        ("", None),
+        ("../a.jpg", None),
+        ("icon.svg", None),
+    ],
+)
+def test_steam_achievement_icon_path(icon_file: str | None, expected: str | None):
+    assert steam_achievement_icon_path(2, 9, icon_file) == expected
+
+
+class TestMergedSteamMetadata:
+    def test_achievements_gain_resource_urls_for_their_stored_icons(self):
+        achievement: dict[str, Any] = {
+            "api_name": "WIN",
+            "icon_url": "https://cdn.example/apps/400/a.jpg",
+            "icon_gray_url": None,
+            "icon_file": "a.jpg",
+            "icon_gray_file": None,
+        }
+        stored = {"genres": ["Puzzle"], "achievements": [achievement]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["genres"] == ["Puzzle"]
+        assert merged["achievements"][0]["icon_path"] == (
+            f"{FRONTEND_RESOURCES_PATH}/roms/2/9/steam/achievements/a.jpg"
+        )
+        assert merged["achievements"][0]["icon_gray_path"] is None
+        assert "icon_path" not in achievement
+
+    def test_metadata_without_achievements_is_served_as_stored(self):
+        stored = {"genres": ["Puzzle"]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        assert rom.merged_steam_metadata is stored
+
+    @pytest.mark.parametrize("achievements", [None, 123, "a", {"a": 1}])
+    def test_achievements_of_the_wrong_type_are_served_as_stored(
+        self, achievements: Any
+    ):
+        stored = {"genres": ["Puzzle"], "achievements": achievements}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        assert rom.merged_steam_metadata is stored
+
+    def test_entries_that_are_not_objects_are_dropped(self):
+        stored = {"achievements": [123, None, "a", {"api_name": "WIN"}]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["achievements"] == [
+            {"api_name": "WIN", "icon_path": None, "icon_gray_path": None}
+        ]
+
+    @pytest.mark.parametrize("icon_file", [123, ["a.jpg"], {"name": "a.jpg"}, True])
+    def test_icon_names_that_are_not_strings_yield_no_path(self, icon_file: Any):
+        stored = {"achievements": [{"api_name": "WIN", "icon_file": icon_file}]}
+        rom = Rom(id=9, platform_id=2, steam_metadata=stored)
+
+        merged = rom.merged_steam_metadata
+
+        assert merged is not None
+        assert merged["achievements"][0]["icon_path"] is None

@@ -4,6 +4,7 @@
 import { computed, reactive, ref, type VNode } from "vue";
 import { useI18n } from "vue-i18n";
 import MediaPinButton from "@/components/GameDetails/MediaPinButton.vue";
+import YoutubeEmbed from "@/components/GameDetails/YoutubeEmbed.vue";
 import { RCarousel, RIcon } from "@/lib";
 import { claimMedia, releaseMedia } from "@/utils/releaseMedia";
 
@@ -14,6 +15,8 @@ export type MediaShelfItem = {
   isVideo?: boolean;
   /** Still shown in a clip's box until it plays. */
   poster?: string;
+  /** Renders a YouTube embed instead of an image or clip; `url` is unused. */
+  youtubeId?: string;
 };
 
 defineOptions({ inheritAttrs: false });
@@ -23,12 +26,16 @@ const props = defineProps<{
   captions?: boolean;
   compact?: boolean;
   isPinned?: ((key: string) => boolean) | undefined;
+  /** The shelf sits in a hidden panel, so embeds pause. */
+  suspended?: boolean;
 }>();
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
 
 const { t } = useI18n();
 
-const images = computed(() => props.items.filter((item) => !item.isVideo));
+const images = computed(() =>
+  props.items.filter((item) => !item.isVideo && !item.youtubeId),
+);
 
 // Lightbox indexes into the image-only list, so map a clicked card to its
 // position there (videos are skipped).
@@ -83,10 +90,16 @@ function onClipPlay(event: Event, key: string) {
     >
       <div class="r-media-shelf__frame">
         <div class="r-media-shelf__stage">
+          <YoutubeEmbed
+            v-if="item.youtubeId"
+            :video-id="item.youtubeId"
+            :title="item.label"
+            :suspended="suspended"
+          />
           <!-- Scraped preview clips ship no caption track. -->
           <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
           <video
-            v-if="item.isVideo"
+            v-else-if="item.isVideo"
             :key="`${item.key}:${resets.get(item.key) ?? 0}`"
             class="r-media-shelf__media r-media-shelf__media--video"
             :src="item.url"
@@ -119,7 +132,11 @@ function onClipPlay(event: Event, key: string) {
         </div>
       </div>
       <figcaption v-if="captions" class="r-media-shelf__caption">
-        <RIcon v-if="item.isVideo" icon="mdi-play-circle-outline" size="13" />
+        <RIcon
+          v-if="item.isVideo || item.youtubeId"
+          icon="mdi-play-circle-outline"
+          size="13"
+        />
         {{ item.label }}
       </figcaption>
     </figure>

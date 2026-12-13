@@ -12,13 +12,12 @@ from urllib.parse import quote, unquote, urlsplit
 from fastapi import APIRouter, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from handler.asset_store import remove_save
+from handler.assets.store import remove_save
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions
 from handler.auth.permissions import ResolvedPermissions
 from handler.database import (
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
@@ -32,6 +31,7 @@ from handler.sync.retroarch.sync_handler import (
     AssetKind,
     RetroArchSyncPath,
 )
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

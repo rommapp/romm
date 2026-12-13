@@ -14,6 +14,16 @@ import RIcon from "../../primitives/RIcon/RIcon.vue";
 
 defineOptions({ inheritAttrs: false });
 
+export type RTagTone =
+  | "neutral"
+  | "brand"
+  | "accent"
+  | "success"
+  | "danger"
+  | "warning"
+  | "info"
+  | "plain";
+
 interface Props {
   /** Optional MDI icon shown before the eyebrow label / text. */
   prependIcon?: string | undefined;
@@ -29,15 +39,7 @@ interface Props {
    *  padding) and inherits the parent's text colour: use it for inline
    *  meta rows (icon + label, no badge surface) where the surrounding
    *  text style should win. */
-  tone?:
-    | "neutral"
-    | "brand"
-    | "accent"
-    | "success"
-    | "danger"
-    | "warning"
-    | "info"
-    | "plain";
+  tone?: RTagTone;
   /** Size ladder shared with RButton / RChip. */
   size?: "x-small" | "small" | "default" | "large" | "x-large";
 }

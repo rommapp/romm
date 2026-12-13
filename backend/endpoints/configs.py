@@ -23,6 +23,7 @@ from config.config_manager import (
     MetadataMediaType,
 )
 from config.config_manager import config_manager as cm
+from config.ejs_shaders import EjsShaderPreset, resolve_ejs_shader
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
 from endpoints.responses.config import ConfigResponse
@@ -197,7 +198,7 @@ def get_config(request: Request) -> ConfigResponse:
         ),
         EJS_CONTROLS=cfg.EJS_CONTROLS,
         EJS_DEFAULT_CORES=cfg.EJS_DEFAULT_CORES,
-        EJS_SETTINGS=cfg.EJS_SETTINGS,
+        EJS_SETTINGS=_resolve_shader_settings(cfg.EJS_SETTINGS),
         SCAN_METADATA_PRIORITY=cfg.SCAN_METADATA_PRIORITY,
         SCAN_ARTWORK_PRIORITY=cfg.SCAN_ARTWORK_PRIORITY,
         SCAN_ARTWORK_PRIORITY_OVERRIDES=cfg.SCAN_ARTWORK_PRIORITY_OVERRIDES,
@@ -214,6 +215,30 @@ def get_config(request: Request) -> ConfigResponse:
             for slug, targets in LIBRARY_TARGETS_BY_PLATFORM.items()
         },
     )
+
+
+def _resolve_shader_settings(
+    settings: dict[str, dict[str, str]],
+) -> dict[str, dict[str, str]]:
+    """Replace each configured shader with the key EmulatorJS knows it by, or "disabled"."""
+    presets = cm.get_ejs_shaders()
+    return {
+        core: (
+            {
+                **options,
+                "shader": resolve_ejs_shader(options["shader"], presets) or "disabled",
+            }
+            if "shader" in options
+            else options
+        )
+        for core, options in settings.items()
+    }
+
+
+@protected_route(router.get, "/shaders", [Scope.ROMS_READ])
+def get_shaders(request: Request) -> dict[str, EjsShaderPreset]:
+    """Get the custom EmulatorJS shader presets in the shaders folder next to config.yml, keyed by their path in that folder."""
+    return cm.get_ejs_shaders()
 
 
 async def _reject_ambiguous_folder(fs_slug: str) -> None:

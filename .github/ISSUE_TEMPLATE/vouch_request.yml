@@ -1,7 +1,7 @@
 name: Vouch request
 description: First-time contributors ask to be vouched before opening a pull request
 title: "[Vouch] "
-type: Vouch request
+type: Vouch
 body:
   - type: markdown
     attributes:

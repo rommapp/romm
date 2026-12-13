@@ -79,4 +79,16 @@ useCollapsingTitle(headingEl, () => props.title);
   margin: 0;
   line-height: var(--r-line-height-tight);
 }
+
+/* Center the count on the capitals, not the font-dependent line box; the
+   min-height keeps the untrimmed line's height. */
+@supports (text-box: trim-both cap alphabetic) {
+  .page-header__title-wrap {
+    min-height: calc(var(--r-font-size-3xl) * var(--r-line-height-tight));
+  }
+
+  .page-header__title {
+    text-box: trim-both cap alphabetic;
+  }
+}
 </style>

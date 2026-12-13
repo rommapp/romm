@@ -13,11 +13,11 @@
 import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
 import { useCan } from "@/composables/useCan";
+import { useStreamingStore } from "@/islands/streaming/store";
 import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
 import { useNativeStore } from "@/stores/native";
 import type { SimpleRom } from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import {
   hasJsDosBundle,
   isEasyRpgEmulationSupported,

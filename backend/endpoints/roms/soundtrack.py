@@ -12,7 +12,7 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
-from handler.rom_upload import CATEGORY_UPLOAD_FOLDERS
+from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

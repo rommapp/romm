@@ -5,6 +5,7 @@ not the other goes unnoticed until autogenerate proposes dropping it.
 """
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 from types import ModuleType
@@ -22,7 +23,8 @@ from tests.factories import make_platform, make_rom, make_save
 
 import models
 from config.config_manager import config_manager as cm
-from handler.database import db_collection_handler, db_rom_handler
+from handler.auth.rom_visibility import UNRESTRICTED
+from handler.database import db_collection_handler, db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from models.base import BaseModel
 from models.collection import Collection, SmartCollection
@@ -33,10 +35,12 @@ from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     HLTB_MAIN_STORY_COLUMN,
     POSTGRESQL_FK_INDEXES,
+    ROMS_SEARCH_COVER_INDEX,
     ROMS_SEARCH_FULLTEXT_INDEX,
     ROMS_SEARCH_TITLES_TRGM_INDEX,
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
+    column_collation,
     exact_collation,
     full_path_digest_sql,
     has_column,
@@ -47,15 +51,22 @@ from utils.database import (
     rom_unset_flag_column,
 )
 from utils.roms_columns import (
+    ARCADEDB_FED_COLUMNS,
+    ARCADEDB_METADATA_COLUMN,
     FULL_PATH_HASH_COLUMN,
+    GOG_METADATA_COLUMN,
+    GOG_ONLY_FED_COLUMNS,
     ROMS_METADATA_VIEW_COLUMNS,
-    STEAM_FED_COLUMNS,
     STEAM_METADATA_COLUMN,
+    STORE_FED_COLUMNS,
+    arcadedb_fed_columns,
     drop_roms_columns,
     ensure_roms_columns,
+    gog_fed_columns,
     has_server_default,
+    provider_fed_columns,
     rebuild_generated_columns,
-    steam_fed_columns,
+    store_fed_columns,
 )
 
 # `compare_metadata` yields flat tuples for schema-level diffs, and a list of
@@ -229,6 +240,11 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         _load_migration(filename).upgrade()
 
 
+# The latest revision to rebuild the roms_facets triggers. Replaying an earlier
+# one narrows them to its own column list, so a test that does replays this one.
+FACET_TRIGGERS_REVISION = "0171_arcadedb_metadata.py"
+
+
 # None of these is touched by a later revision, so replaying one over the
 # migrated schema has to leave that schema exactly as it found it.
 @pytest.mark.parametrize(
@@ -269,6 +285,16 @@ def _replay(connection: sa.Connection, filename: str) -> None:
         ("0161_save_channels.py", "states"),
         ("0161_save_channels.py", "screenshots"),
         ("0161_save_channels.py", "rom_files"),
+        ("0164_player_count_unset.py", "roms"),
+        ("0164_player_count_unset.py", "roms_facets"),
+        ("0166_steam_library.py", "roms"),
+        ("0166_steam_library.py", "users"),
+        ("0166_steam_library.py", "steam_library_entries"),
+        ("0167_user_steam_progression.py", "users"),
+        ("0168_rom_release_types.py", "roms"),
+        ("0168_rom_release_types.py", "roms_facets"),
+        ("0171_arcadedb_metadata.py", "roms"),
+        ("0171_arcadedb_metadata.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -279,6 +305,7 @@ def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
         _replay(connection, filename)
 
         assert _schema_of(connection, table) == before
+        _replay(connection, FACET_TRIGGERS_REVISION)
 
 
 def test_the_rom_file_category_revision_adds_game_to_an_enum_made_without_it():
@@ -402,7 +429,8 @@ def test_the_cross_user_smart_scopes_revision_empties_only_those_caches(
         db_collection_handler.add_collection(
             Collection(
                 name=name, description="", user_id=admin_user.id, is_public=is_public
-            )
+            ),
+            visibility=UNRESTRICTED,
         )
         for name, is_public in (("Secret", False), ("Shared", True))
     )
@@ -451,6 +479,56 @@ def test_the_user_oidc_sub_revision_reverses_and_replays():
             migration.upgrade()
 
         assert _schema_of(connection, "users") == before
+
+
+def test_the_user_steam_progression_revision_reverses_and_replays():
+    migration = _load_migration("0167_user_steam_progression.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "users")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "users", "steam_progression")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "users") == before
+
+
+def test_the_users_ra_login_revision_reverses_and_replays():
+    migration = _load_migration("0165_users_ra_login.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "users")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "users", "ra_login_sealed")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "users") == before
+
+
+def test_the_users_ra_login_revision_clears_logins_from_the_old_collect_flow(
+    admin_user: User,
+):
+    """A login collected from an emulator may be for an account never linked in RomM."""
+    migration = _load_migration("0165_users_ra_login.py")
+    db_user_handler.update_user(admin_user.id, {"ra_login_sealed": "collected"})
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+        left = connection.execute(
+            sa.text("SELECT ra_login_sealed FROM users WHERE id = :id"),
+            {"id": admin_user.id},
+        ).scalar_one()
+
+    assert left is None
 
 
 def test_the_derivable_columns_revision_reverses_and_replays(admin_user: User):
@@ -527,7 +605,55 @@ def test_the_search_titles_revision_reverses_replays_and_fills(platform: Platfor
             assert titles(connection) == expected
 
         assert _schema_of(connection, "roms") == before
-    assert expected[first.id] == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert (
+        expected[first.id]
+        == "\x1f final fantasy vii\x1f final fantasy vii zip\x1f ff7\x1f"
+    )
+
+
+def test_the_search_table_revision_reverses_replays_and_backfills(platform: Platform):
+    """0172 moves the search index to `roms_search` and back, resuming a partial fill."""
+    migration = _load_migration("0172_roms_search_table.py")
+    first = make_rom(platform, "Final Fantasy VII", fs_stem="ff7")
+    second = make_rom(platform, "Pokémon Red", fs_stem="pkmn")
+
+    def titles(connection: sa.Connection) -> dict[int, str]:
+        rows = connection.execute(sa.text("SELECT rom_id, titles FROM roms_search"))
+        return {
+            rom_id: value
+            for rom_id, value in rows.all()
+            if rom_id in (first.id, second.id)
+        }
+
+    with sync_engine.begin() as connection:
+        before = {t: _schema_of(connection, t) for t in ("roms", "roms_search")}
+        expected = titles(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not sa.inspect(connection).has_table("roms_search")
+            if not is_postgresql(connection):
+                roms_indexes = _schema_of(connection, "roms")[1]
+                assert ROMS_SEARCH_FULLTEXT_INDEX in roms_indexes
+                assert ROMS_SEARCH_COVER_INDEX not in roms_indexes
+            # 0168's titles: the name only lowercased, and no filename.
+            assert connection.scalar(
+                sa.text("SELECT search_titles FROM roms WHERE id = :id"),
+                {"id": second.id},
+            ) == ("\x1fpokémon red\x1f")
+            migration.downgrade()
+
+            migration.upgrade()
+            assert titles(connection) == expected
+
+            connection.execute(
+                sa.text("DELETE FROM roms_search WHERE rom_id = :id"), {"id": second.id}
+            )
+            migration.upgrade()
+            assert titles(connection) == expected
+
+        assert {t: _schema_of(connection, t) for t in before} == before
+    assert expected[first.id] == "\x1f final fantasy vii\x1f ff7 zip\x1f"
+    assert expected[second.id] == "\x1f pokemon red\x1f pkmn zip\x1f"
 
 
 def test_the_sibling_groups_revision_reverses_replays_and_backfills(
@@ -622,6 +748,58 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
+def test_the_save_channels_revision_links_under_another_default_collation():
+    """Channel tables created under another server default still link to devices and channels."""
+    migration = _load_migration("0161_save_channels.py")
+
+    with sync_engine.begin() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL foreign keys ignore collation")
+        device_collation = column_collation(connection, "devices", "id")
+        default = connection.execute(
+            sa.text(
+                "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA "
+                "WHERE SCHEMA_NAME = DATABASE()"
+            )
+        ).scalar_one()
+        other = (
+            "utf8mb4_unicode_ci"
+            if device_collation == "utf8mb4_general_ci"
+            else "utf8mb4_general_ci"
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            connection.execute(sa.text(f"ALTER DATABASE COLLATE {other}"))
+            try:
+                migration.upgrade()
+                snapshot_collation = column_collation(
+                    connection, "snapshots", "origin_device_id"
+                )
+                sync_collation = column_collation(
+                    connection, "device_channel_sync", "device_id"
+                )
+                # A native UUID column has no collation, so the set holds only None.
+                channel_collations = {
+                    column_collation(connection, table, column)
+                    for table, column in (
+                        ("channels", "id"),
+                        ("snapshots", "channel_id"),
+                        ("device_channel_sync", "channel_id"),
+                        ("saves", "channel_id"),
+                        ("states", "channel_id"),
+                    )
+                }
+            finally:
+                connection.execute(sa.text(f"ALTER DATABASE COLLATE {default}"))
+                # Rebuild the tables under the default the rest of the suite expects.
+                migration.downgrade()
+                migration.upgrade()
+
+    assert snapshot_collation == device_collation
+    assert sync_collation == device_collation
+    assert len(channel_collations) == 1
+
+
 def test_the_save_channels_revision_files_slotted_saves_under_channels(
     rom: Rom, admin_user: User
 ):
@@ -701,6 +879,7 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
             migration.upgrade()
             migration.upgrade()
             min_age_index.upgrade()
+            _load_migration(FACET_TRIGGERS_REVISION).upgrade()
 
         assert ages(connection, "roms", "id") == {rated.id: 16, unrated.id: None}
         assert ages(connection, "roms_facets", "rom_id") == {
@@ -716,6 +895,304 @@ def test_the_age_limits_revision_reverses_replays_and_fills(platform: Platform):
     )
     with sync_engine.connect() as connection:
         assert ages(connection, "roms_facets", "rom_id")[unrated.id] == 7
+
+
+def test_the_release_types_revision_reverses_replays_and_fills(platform: Platform):
+    """0168 types existing ROMs from their tags and mirrors them into roms_facets."""
+    migration = _load_migration("0168_rom_release_types.py")
+    hack = make_rom(platform, "Hack", tags=["Hack"], regions=["Unlicensed"])
+    retail = make_rom(platform, "Retail", tags=["Rev 1"])
+    # A manual list outlives the downgrade, and the replay has to keep honoring it.
+    overridden = make_rom(
+        platform,
+        "Overridden",
+        tags=["Hack"],
+        manual_metadata={"release_types": ["randomizer"]},
+    )
+
+    def types(connection: sa.Connection, table: str, key: str) -> dict[int, Any]:
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, release_types FROM {table} WHERE {key} IN (:a, :b, :c)"
+            ),  # nosec B608
+            {"a": hack.id, "b": retail.id, "c": overridden.id},
+        )
+        # PostgreSQL's driver decodes JSON itself; MariaDB's hands back text.
+        return {
+            rom_id: value if isinstance(value, list) else json.loads(value)
+            for rom_id, value in rows
+        }
+
+    tables = ("roms", "roms_facets")
+    with sync_engine.begin() as connection:
+        before = {table: _schema_of(connection, table) for table in tables}
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", "release_types")
+            assert not has_column(connection, "roms_facets", "release_types")
+            migration.downgrade()
+
+            migration.upgrade()
+            migration.upgrade()
+            _load_migration(FACET_TRIGGERS_REVISION).upgrade()
+
+        expected = {
+            hack.id: ["hack", "unlicensed"],
+            retail.id: [],
+            overridden.id: ["randomizer"],
+        }
+        assert types(connection, "roms", "id") == expected
+        assert types(connection, "roms_facets", "rom_id") == expected
+        assert {table: _schema_of(connection, table) for table in tables} == before
+
+    # The rebuilt triggers still mirror a later write.
+    db_rom_handler.update_rom(retail.id, {"tags": ["Proto"]})
+    with sync_engine.connect() as connection:
+        assert types(connection, "roms_facets", "rom_id")[retail.id] == ["prototype"]
+
+
+def test_the_player_count_revision_reverses_and_replays(platform: Platform):
+    """0164 leaves the player count NULL when no provider reports one, on `roms` and `roms_facets`."""
+    migration = _load_migration("0164_player_count_unset.py")
+    unrated = make_rom(platform, "Unrated")
+    duo = make_rom(
+        platform,
+        "Duo",
+        igdb_metadata={"player_count": "1"},
+        gamelist_metadata={"player_count": "2"},
+    )
+
+    def counts(
+        connection: sa.Connection, table: str, key: str
+    ) -> dict[int, str | None]:
+        column = "generated_player_count" if table == "roms" else "player_count"
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, {column} FROM {table} WHERE {key} IN (:a, :b)"
+            ),  # nosec B608
+            {"a": unrated.id, "b": duo.id},
+        )
+        return dict(rows.all())
+
+    with sync_engine.begin() as connection:
+        before = _roms_schema(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert counts(connection, "roms", "id") == {unrated.id: "1", duo.id: "2"}
+            assert counts(connection, "roms_facets", "rom_id")[unrated.id] == "1"
+
+            migration.upgrade()
+            migration.upgrade()
+
+        for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
+            assert counts(connection, table, key) == {unrated.id: None, duo.id: "2"}
+        assert _roms_schema(connection) == before
+
+
+_GOG_FED_VALUES = {
+    "generated_genres": ["Strategy"],
+    "generated_developers": ["Bullfrog Productions"],
+    "generated_franchises": ["Dungeon Keeper"],
+    "generated_age_ratings": ["12"],
+}
+
+
+def _generated_values(connection: sa.Connection, rom_id: int) -> dict[str, Any]:
+    columns = [*_GOG_FED_VALUES, "generated_first_release_date"]
+    row = connection.execute(
+        sa.text(f"SELECT {', '.join(columns)} FROM roms WHERE id = :id"),  # nosec B608
+        {"id": rom_id},
+    ).one()
+    return {
+        column: json.loads(value) if isinstance(value, str) else value
+        for column, value in zip(columns, row, strict=True)
+    }
+
+
+def _facet_genres(connection: sa.Connection, rom_id: int) -> list[str]:
+    value = connection.execute(
+        sa.text("SELECT genres FROM roms_facets WHERE rom_id = :id"), {"id": rom_id}
+    ).scalar_one()
+    genres: list[str] = json.loads(value) if isinstance(value, str) else value
+    return genres
+
+
+def test_the_gog_revision_reverses_and_replays(platform: Platform):
+    """0169 feeds GOG into the generated metadata, and its downgrade takes it out."""
+    migration = _load_migration("0169_add_gog_metadata.py")
+    rom = make_rom(
+        platform,
+        "Dungeon Keeper 2",
+        gog_id=1207658959,
+        gog_metadata={
+            "genres": ["Strategy"],
+            "developers": ["Bullfrog Productions"],
+            "franchises": ["Dungeon Keeper"],
+            "age_ratings": [{"category": "PEGI", "rating": "12"}],
+            "first_release_date": 931305600,
+        },
+    )
+    also_igdb = make_rom(
+        platform,
+        "Dungeon Keeper",
+        gog_id=1207658934,
+        gog_metadata={"age_ratings": [{"category": "PEGI", "rating": "16"}]},
+        igdb_metadata={"age_ratings": [{"category": "PEGI", "rating": "7"}]},
+    )
+
+    def min_ages(
+        connection: sa.Connection, table: str, key: str
+    ) -> dict[int, int | None]:
+        rows = connection.execute(
+            sa.text(
+                f"SELECT {key}, min_age FROM {table} WHERE {key} IN (:a, :b)"
+            ),  # nosec B608
+            {"a": rom.id, "b": also_igdb.id},
+        )
+        return dict(rows.all())
+
+    with sync_engine.begin() as connection:
+        assert min_ages(connection, "roms", "id") == {rom.id: 12, also_igdb.id: 16}
+        assert _generated_values(connection, rom.id) == {
+            **_GOG_FED_VALUES,
+            "generated_first_release_date": 931305600000,
+        }
+        assert _facet_genres(connection, rom.id) == ["Strategy"]
+        before = {
+            table: _schema_of(connection, table) for table in ("roms", "roms_facets")
+        }
+        expressions_before = _generation_expressions(connection)
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", GOG_METADATA_COLUMN)
+            assert all(
+                GOG_METADATA_COLUMN not in expression
+                for expression in _generation_expressions(connection).values()
+            )
+            # The triggers re-mirrored the row when its GOG data was cleared.
+            assert _facet_genres(connection, rom.id) == []
+            # Only the other providers' ratings set an age once GOG is gone.
+            for table, key in (("roms", "id"), ("roms_facets", "rom_id")):
+                assert min_ages(connection, table, key) == {
+                    rom.id: None,
+                    also_igdb.id: 7,
+                }
+            migration.downgrade()
+
+            migration.upgrade()
+            migration.upgrade()
+            _load_migration(FACET_TRIGGERS_REVISION).upgrade()
+
+        assert {
+            table: _schema_of(connection, table) for table in ("roms", "roms_facets")
+        } == before
+        assert _generation_expressions(connection) == expressions_before
+
+    # The rebuilt columns read GOG on a later write.
+    db_rom_handler.update_rom(
+        rom.id, {"gog_id": 1207658959, "gog_metadata": {"genres": ["Strategy"]}}
+    )
+    with sync_engine.connect() as connection:
+        assert _generated_values(connection, rom.id)["generated_genres"] == ["Strategy"]
+        assert _facet_genres(connection, rom.id) == ["Strategy"]
+
+
+def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
+    platform: Platform, other_platform: Platform
+):
+    """0170 groups ROMs sharing a GOG product on one platform, and only there."""
+    migration = _load_migration("0170_gog_identity_keys.py")
+    installer = make_rom(platform, "Dungeon Keeper 2 (installer)", gog_id=1207658934)
+    installed = make_rom(platform, "Dungeon Keeper 2 (installed)", gog_id=1207658934)
+    elsewhere = make_rom(other_platform, "Dungeon Keeper 2", gog_id=1207658934)
+
+    def gog_keys(connection: sa.Connection) -> set[int]:
+        return set(
+            connection.execute(
+                sa.text("SELECT rom_id FROM rom_identity_keys WHERE provider = 9")
+            ).scalars()
+        )
+
+    def groups(connection: sa.Connection) -> dict[int, int]:
+        rows = connection.execute(
+            sa.text("SELECT rom_id, group_id FROM rom_sibling_groups")
+        ).all()
+        ours = {installer.id, installed.id, elsewhere.id}
+        return {rom_id: group_id for rom_id, group_id in rows if rom_id in ours}
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            migration.downgrade()
+            assert gog_keys(connection) == set()
+            assert installer.id not in groups(connection)
+            # The restored triggers write no GOG key.
+            connection.execute(
+                sa.text("UPDATE roms SET gog_id = 1 WHERE id = :id"),
+                {"id": elsewhere.id},
+            )
+            assert gog_keys(connection) == set()
+
+            migration.upgrade()
+            migration.upgrade()
+
+        assert gog_keys(connection) == {installer.id, installed.id, elsewhere.id}
+        assert groups(connection) == {
+            installer.id: installer.id,
+            installed.id: installer.id,
+        }
+
+
+def test_the_arcadedb_revision_downgrades_its_rows_back_out_of_the_facets(
+    platform: Platform,
+):
+    """Rebuilding the chains fires no trigger, so the downgrade re-mirrors ADB rows."""
+    migration = _load_migration("0171_arcadedb_metadata.py")
+    rom = make_rom(platform, "Street Fighter II")
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "arcadedb_id": "sf2ce",
+            "arcadedb_metadata": {
+                "genres": ["Fighter / Versus"],
+                "franchises": ["Street Fighter"],
+                "player_count": "1-2",
+            },
+        },
+    )
+
+    def mirrored(connection: sa.Connection) -> tuple[object, object, set[str]]:
+        facets = connection.execute(
+            sa.text("SELECT genres, player_count FROM roms_facets WHERE rom_id = :id"),
+            {"id": rom.id},
+        ).one()
+        memberships = connection.execute(
+            sa.text("SELECT type FROM virtual_collection_roms WHERE rom_id = :id"),
+            {"id": rom.id},
+        ).scalars()
+        genres = facets.genres
+        return (
+            json.loads(genres) if isinstance(genres, str) else genres,
+            facets.player_count,
+            set(memberships),
+        )
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "roms")
+        assert mirrored(connection) == (
+            ["Fighter / Versus"],
+            "1-2",
+            {"genre", "franchise"},
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", "arcadedb_metadata")
+            assert mirrored(connection) == ([], None, set())
+
+            migration.upgrade()
+
+        assert _schema_of(connection, "roms") == before
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
@@ -963,8 +1440,8 @@ def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
         )
 
 
-def test_the_roms_columns_helper_rebuilds_the_search_index_with_the_titles_column():
-    """A rebuild of the titles column must not leave the gallery search unindexed."""
+def test_the_roms_columns_helper_restores_the_titles_column():
+    """The titles column, which `roms_search` copies, comes back with the others."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
         connection.execute(
@@ -1005,7 +1482,7 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
         before = _schema_of(connection, "roms")
         genres = next(
             column
-            for column in steam_fed_columns(pg, with_steam=False)
+            for column in store_fed_columns(pg, with_steam=False)
             if column.name == "generated_genres"
         )
         rebuild_generated_columns(
@@ -1025,8 +1502,67 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
         assert _schema_of(connection, "roms") == before
         assert len(alters) == 1
         expressions = _generation_expressions(connection)
-        for column in STEAM_FED_COLUMNS:
+        for column in STORE_FED_COLUMNS:
             assert STEAM_METADATA_COLUMN in expressions[column]
+        assert sa.inspect(connection).has_table("roms_metadata")
+
+
+def test_the_roms_columns_helper_redefines_a_column_that_predates_gog():
+    """0169 taught the metadata chains to read GOG; an older table is rebuilt."""
+    with sync_engine.begin() as connection:
+        pg = is_postgresql(connection)
+        before = _schema_of(connection, "roms")
+        rebuild_generated_columns(
+            connection,
+            add=[
+                *store_fed_columns(pg, with_steam=True, with_gog=False),
+                *gog_fed_columns(pg, with_gog=False),
+            ],
+            drop=[],
+            view_columns=ROMS_METADATA_VIEW_COLUMNS,
+        )
+        alters = _roms_alters(connection)
+
+        ensure_roms_columns(connection)
+
+        assert _schema_of(connection, "roms") == before
+        assert len(alters) == 1
+        expressions = _generation_expressions(connection)
+        for column in provider_fed_columns(pg, current=True):
+            assert (GOG_METADATA_COLUMN in column.expression) == (
+                GOG_METADATA_COLUMN in expressions[column.name]
+            )
+        for name in GOG_ONLY_FED_COLUMNS:
+            assert GOG_METADATA_COLUMN in expressions[name]
+        assert sa.inspect(connection).has_table("roms_metadata")
+
+
+def test_the_roms_columns_helper_redefines_a_column_that_predates_arcadedb():
+    """0171 taught the metadata chains to read Arcade Database; an older table is rebuilt."""
+    with sync_engine.begin() as connection:
+        pg = is_postgresql(connection)
+        before = _schema_of(connection, "roms")
+        rebuild_generated_columns(
+            connection,
+            add=arcadedb_fed_columns(pg, with_arcadedb=False),
+            drop=[],
+            view_columns=ROMS_METADATA_VIEW_COLUMNS,
+        )
+        expressions = _generation_expressions(connection)
+        for column in ARCADEDB_FED_COLUMNS:
+            assert ARCADEDB_METADATA_COLUMN not in expressions[column]
+            assert column not in STORE_FED_COLUMNS or (
+                STEAM_METADATA_COLUMN in expressions[column]
+            )
+        alters = _roms_alters(connection)
+
+        ensure_roms_columns(connection)
+
+        assert _schema_of(connection, "roms") == before
+        assert len(alters) == 1
+        expressions = _generation_expressions(connection)
+        for column in ARCADEDB_FED_COLUMNS:
+            assert ARCADEDB_METADATA_COLUMN in expressions[column]
         assert sa.inspect(connection).has_table("roms_metadata")
 
 

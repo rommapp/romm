@@ -34,6 +34,24 @@ function stubLoad() {
 }
 
 describe("MediaShelf", () => {
+  it("renders a YouTube item as an embed, kept out of the lightbox", () => {
+    const wrapper = mount(MediaShelf, {
+      props: {
+        items: [{ key: "yt", label: "YouTube", url: "", youtubeId: "abc123" }],
+        suspended: true,
+      },
+      global: { stubs: { RCarousel: true, RIcon: true, YoutubeEmbed: true } },
+    });
+    const embed = wrapper.getComponent({ name: "YoutubeEmbed" });
+
+    expect(embed.props()).toMatchObject({
+      videoId: "abc123",
+      title: "YouTube",
+      suspended: true,
+    });
+    expect(wrapper.find("button.r-media-shelf__btn").exists()).toBe(false);
+  });
+
   it("does not start loading a clip until it is played", () => {
     const wrapper = mountShelf([clip]);
 

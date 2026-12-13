@@ -11,6 +11,7 @@ from tests.handler.scan_stubs import add_n64_platform, add_rom
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
 from config.config_manager import Config, config_manager
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
@@ -37,6 +38,7 @@ from handler.metadata.ss_handler import (
     get_rate_limited_rom_names,
     reset_rate_limited_roms,
 )
+from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import (
     build_hashless_fs_rom,
@@ -44,6 +46,7 @@ from handler.scan_handler import (
     scan_platform,
     scan_rom,
 )
+from handler.socket_handler import user_room
 from logger.formatter import strip_ansi
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomIdentity, SaveTargetLayout
@@ -84,13 +87,18 @@ async def test_scan_platform():
 
 
 @pytest.mark.parametrize(
-    ("fs_platforms", "expected_fs_slug"),
-    [([], "gbc"), (["gbc2players"], "gbc2players")],
+    ("slug", "fs_platforms", "expected_fs_slug"),
+    [
+        ("gbc", [], "gbc"),
+        # A sibling folder holds other games, so it never takes the platform over.
+        ("gbc", ["gbc2players"], "gbc"),
+        ("lynx", ["atarilynx"], "atarilynx"),
+    ],
 )
 async def test_scan_platform_keeps_missing_folder_unless_alias_exists(
-    fs_platforms: list[str], expected_fs_slug: str
+    slug: str, fs_platforms: list[str], expected_fs_slug: str
 ):
-    make_platform("gbc")
+    make_platform(slug)
     with patch.object(
         meta_igdb_handler,
         "get_platform_discovery",
@@ -98,7 +106,7 @@ async def test_scan_platform_keeps_missing_folder_unless_alias_exists(
         return_value={},
     ):
         async with initialize_context():
-            platform = await scan_platform("gbc", fs_platforms)
+            platform = await scan_platform(slug, fs_platforms)
 
     assert platform.fs_slug == expected_fs_slug
 
@@ -1819,17 +1827,20 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
             fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
             metadata_sources=[],
             newly_added=newly_added,
-            socket_manager=socket_manager,
+            # User 2 has an age rule, so the unrated rom is held from them.
+            audience=ScanAudience(
+                socket_manager, {1: UNRESTRICTED, 2: RomVisibilityFilter(age_limit=13)}
+            ),
         )
 
     assert add_rom_spy.call_count == (0 if newly_added else 1)
-    payloads = [
-        call.args[1]
+    emits = [
+        (call.args[1], call.kwargs["to"])
         for call in socket_manager.emit.await_args_list
         if call.args[0] == "scan:scanning_rom"
     ]
-    assert [(p["is_new"], p["is_identifying"], p["id"]) for p in payloads] == [
-        (newly_added, True, rom.id)
+    assert [(p["is_new"], p["is_identifying"], p["id"], to) for p, to in emits] == [
+        (newly_added, True, rom.id, [user_room(1)])
     ]
 
 

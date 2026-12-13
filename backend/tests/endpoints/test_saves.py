@@ -14,7 +14,7 @@ from tests.auth_helpers import hide
 from tests.factories import make_device_token, make_save, make_screenshot, make_state
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
-from handler.asset_store import reserve_version_name
+from handler.assets.store import reserve_version_name
 from handler.auth.base_handler import oauth_handler
 from handler.auth.constants import Scope
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -1653,7 +1653,7 @@ class TestDatetimeTagging:
         written_filename = call_args[1].get("filename") or call_args[0][2]
         assert DATETIME_TAG_PATTERN.search(written_filename)
 
-    @mock.patch("handler.asset_store.scan_screenshot", new_callable=mock.AsyncMock)
+    @mock.patch("handler.assets.store.scan_screenshot", new_callable=mock.AsyncMock)
     @mock.patch(
         "endpoints.saves.fs_asset_handler.write_file", new_callable=mock.AsyncMock
     )
@@ -4618,7 +4618,7 @@ class TestApplyDatetimeTag:
             slot="autosave",
         )
 
-        with mock.patch("handler.asset_store.datetime") as clock:
+        with mock.patch("handler.assets.store.datetime") as clock:
             clock.now.return_value = frozen
             first = await reserve_version_name(
                 admin_user.id, rom.id, saves_path, "game.srm"

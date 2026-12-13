@@ -4,34 +4,15 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
+from tests.scan_rom_stubs import MOCK_IGDB_ID, fake_scan_rom
 
 from handler.database import db_rom_handler
 from models.platform import Platform
 from models.rom import Rom
 
-MOCK_IGDB_ID = 424242
-
-
-async def _fake_scan_rom(*, rom: Rom, platform: Platform, fs_rom, **kwargs) -> Rom:
-    """A fresh Rom carrying the columns the real scan_rom forwards, plus a match."""
-    return Rom(
-        id=rom.id,
-        platform_id=platform.id,
-        fs_name=fs_rom["fs_name"],
-        fs_path=rom.fs_path,
-        fs_size_bytes=0,
-        name=rom.name,
-        is_physical=rom.is_physical,
-        upc=rom.upc,
-        igdb_id=MOCK_IGDB_ID,
-        url_cover="",
-        url_manual="",
-        url_screenshots=[],
-    )
-
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 def test_create_physical_rom_by_name(
     scan_rom_mock: AsyncMock,
     download_mock: AsyncMock,
@@ -62,7 +43,7 @@ def test_create_physical_rom_by_name(
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 def test_physical_rom_content_is_not_downloadable(
     scan_rom_mock: AsyncMock,
     download_mock: AsyncMock,
@@ -84,7 +65,7 @@ def test_physical_rom_content_is_not_downloadable(
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 @patch(
     "endpoints.roms.meta_upc_handler.resolve_upc_to_title",
     new_callable=AsyncMock,
@@ -153,7 +134,7 @@ def test_create_physical_rom_unknown_platform_returns_404(
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 def test_create_physical_rom_duplicate_name_returns_409(
     scan_rom_mock: AsyncMock,
     download_mock: AsyncMock,
@@ -199,7 +180,7 @@ def test_create_physical_rom_rolls_back_a_failed_enrichment(
     )
 
     # The retry is what the rollback is for.
-    with patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom):
+    with patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom):
         retry = client.post(
             "/api/roms/physical", headers=bearer(access_token), json=payload
         )
@@ -207,7 +188,7 @@ def test_create_physical_rom_rolls_back_a_failed_enrichment(
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 def test_roms_listing_physical_filter(
     scan_rom_mock: AsyncMock,
     download_mock: AsyncMock,
@@ -246,7 +227,7 @@ def test_create_physical_rom_requires_write_scope(
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
-@patch("endpoints.roms.scan_rom", side_effect=_fake_scan_rom)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
 def test_physical_rom_intermingles_in_listing(
     scan_rom_mock: AsyncMock,
     download_mock: AsyncMock,

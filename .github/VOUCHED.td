@@ -11,7 +11,9 @@
 andest01
 BrandonKowalski
 Casuallynoted
+chiva
 Covin90
+D-Kuzin
 DevYukine
 gantoine
 LoneAngelFayt
@@ -19,4 +21,5 @@ milktoastrat
 MMagTech
 sdornan
 tmgast
+typedrat
 zurdi15

@@ -54,7 +54,7 @@ function mockContainerFor(slug: string | null | undefined) {
     : null;
 }
 
-vi.mock("@/stores/streaming", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({
     config: { enabled: streamingEnabled.value, containers: [] },
     containerForPlatform: mockContainerFor,

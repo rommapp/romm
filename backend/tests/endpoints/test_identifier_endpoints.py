@@ -4,6 +4,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
 
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_rom_handler,
@@ -169,7 +170,8 @@ def test_collection_identifiers_does_not_load_the_roms_or_the_owner(
 ) -> None:
     """`with_roms` eager-loads every rom, and `Collection.user` is lazy="joined"."""
     collection = db_collection_handler.add_collection(
-        Collection(name="test_collection", user_id=admin_user.id, is_public=True)
+        Collection(name="test_collection", user_id=admin_user.id, is_public=True),
+        visibility=UNRESTRICTED,
     )
 
     executed_statements.clear()

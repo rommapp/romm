@@ -120,6 +120,23 @@ describe("usePlayerExit", () => {
     stage.remove();
   });
 
+  it("settles, prepares, then reloads the document", async () => {
+    const order: string[] = [];
+    const locationReload = vi.fn(() => order.push("reload"));
+    vi.stubGlobal("location", { ...window.location, reload: locationReload });
+    const exit = usePlayerExit(
+      () => false,
+      () => {
+        order.push("settle");
+      },
+    );
+
+    await exit.reload(() => order.push("prepare"));
+
+    expect(order).toEqual(["settle", "prepare", "reload"]);
+    expect(exit.departing.value).toBe(true);
+  });
+
   it("replaces the document even when settling fails", async () => {
     setIsolated(true);
     vi.spyOn(console, "error").mockImplementation(() => undefined);

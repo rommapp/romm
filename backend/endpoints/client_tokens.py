@@ -21,7 +21,11 @@ from handler.redis_handler import sync_cache
 from handler.socket_handler import close_client_token_sockets
 from models.audit_event import AuditAction
 from models.client_token import ClientToken
-from utils.auth import request_client_token_id, token_device_id
+from utils.auth import (
+    request_client_token_id,
+    require_unbound_token,
+    token_reaches_device,
+)
 from utils.client_tokens import (
     PAIR_CODE_TTL_SECONDS,
     build_admin_schema,
@@ -75,11 +79,7 @@ def create_token(
     payload: ClientTokenCreatePayload,
 ) -> ClientTokenCreateSchema:
     """Create a client token. The response contains the token's secret, which cannot be retrieved again."""
-    if token_device_id(request) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="A device-bound token can't create tokens",
-        )
+    require_unbound_token(request, "create tokens")
     user = request.user
     validate_scopes(payload.scopes, request.auth.scopes)
 
@@ -108,9 +108,11 @@ def create_token(
 
 @protected_route(router.get, "", [Scope.ME_READ])
 def list_tokens(request: Request) -> list[ClientTokenSchema]:
-    """List the caller's client tokens."""
+    """List the caller's client tokens, only those of its own device for a device-bound caller."""
     tokens = db_client_token_handler.get_tokens_by_user(request.user.id)
-    return [build_schema(t) for t in tokens]
+    return [
+        build_schema(t) for t in tokens if token_reaches_device(request, t.device_id)
+    ]
 
 
 @protected_route(

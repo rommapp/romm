@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} markerade",
   "jump-to": "Gå till {letter}",
   "jump-to-letter": "Gå till bokstav",
+  "jump-to-section": "Gå till avsnitt",
   "results-of-total": "{count} av {total}",
+  "section-unknown": "Okänt",
   "selection-clear": "Rensa markering",
   "selection-collections": "Hantera samlingar",
   "selection-delete": "Ta bort",
@@ -35,5 +37,6 @@
   "view-flat": "Platt vy",
   "view-grid": "Rutnät",
   "view-grouped": "Gruppera efter bokstav",
-  "view-list": "Lista"
+  "view-list": "Lista",
+  "view-sections": "Gruppera i avsnitt"
 }

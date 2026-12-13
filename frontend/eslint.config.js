@@ -130,7 +130,10 @@ export default withVueTs(
     },
   },
   {
-    files: ["src/utils/gmeAudioWorklet.js", "src/utils/pico8AudioWorklet.js"],
+    files: [
+      "src/islands/music/utils/gmeAudioWorklet.js",
+      "src/utils/pico8AudioWorklet.js",
+    ],
     languageOptions: { globals: globals.audioWorklet },
   },
   // Import cycles. The resolver has to be the one that reads tsconfig `paths`,
@@ -299,6 +302,12 @@ export default withVueTs(
     ],
     plugins: { romm },
     rules: { "romm/no-unscoped-local-storage": "error" },
+  },
+  // The app's vitest project resets mocks, stubs and envs before every test.
+  {
+    files: ["src/**/*.test.ts"],
+    plugins: { romm },
+    rules: { "romm/no-redundant-mock-reset": "error" },
   },
   {
     files: ["src/**/*.ts", "src/**/*.vue"],

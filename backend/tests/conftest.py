@@ -63,6 +63,7 @@ from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.user import Role, User
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
+from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
 from utils.database import get_db_url
 
 engine = create_engine(get_db_url(), pool_pre_ping=True)
@@ -248,8 +249,12 @@ def _copy_schema(conn: Connection, source: str, target: str) -> None:
     ]
     conn.exec_driver_sql(f"USE `{target}`")
 
+    def run_ddl(ddl: str) -> None:
+        # PyMySQL %-formats any statement it gets parameters for, even empty ones.
+        conn.exec_driver_sql(ddl, execution_options={"no_parameters": True})
+
     def copy_table(table: str, ddl: str) -> None:
-        conn.exec_driver_sql(ddl)
+        run_ddl(ddl)
         cols = ", ".join(columns[table])
         conn.exec_driver_sql(
             f"INSERT INTO `{table}` ({cols}) SELECT {cols} FROM `{source}`.`{table}`"
@@ -267,14 +272,14 @@ def _copy_schema(conn: Connection, source: str, target: str) -> None:
         failed = []
         for ddl in pending:
             try:
-                conn.exec_driver_sql(ddl)
+                run_ddl(ddl)
             except DBAPIError:
                 failed.append(ddl)
         if len(failed) == len(pending):
-            conn.exec_driver_sql(failed[0])
+            run_ddl(failed[0])
         pending = failed
     for ddl in trigger_ddl:
-        conn.exec_driver_sql(ddl)
+        run_ddl(ddl)
     copy_table("alembic_version", version_ddl)
     conn.commit()
 

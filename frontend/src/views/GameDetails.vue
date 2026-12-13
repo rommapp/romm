@@ -8,8 +8,11 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
-import type { IGDBRelatedGame, SimilarRomSchema } from "@/__generated__";
-import AchievementsTab from "@/components/GameDetails/AchievementsTab.vue";
+import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
+import AchievementsTab, {
+  type AchievementSource,
+} from "@/components/GameDetails/AchievementsTab.vue";
+import ArcadeTab from "@/components/GameDetails/ArcadeTab.vue";
 import CoverColumn from "@/components/GameDetails/CoverColumn.vue";
 import FilesTab from "@/components/GameDetails/FilesTab/FilesTab.vue";
 import GameHeader from "@/components/GameDetails/GameHeader.vue";
@@ -20,7 +23,9 @@ import NotesTab from "@/components/GameDetails/NotesTab.vue";
 import OverviewTab from "@/components/GameDetails/OverviewTab.vue";
 import PatcherTab from "@/components/GameDetails/PatcherTab.vue";
 import PrevNextNav from "@/components/GameDetails/PrevNextNav.vue";
+import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard.vue";
 import SaveDataTab from "@/components/GameDetails/SaveDataTab.vue";
+import { type Provider, PROVIDERS } from "@/components/GameDetails/providers";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -31,20 +36,22 @@ import { romIdFromRoute, useRouteRom } from "@/composables/useRouteRom";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import { saveDataCounts } from "@/islands/snapshots/utils";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { toBrowserLocale } from "@/utils";
 import {
   earnedAchievementKeys,
-  isAchievementEarned,
+  raAchievementRows,
+  steamAchievementRows,
 } from "@/utils/achievements";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
-import { saveDataCounts } from "@/utils/snapshots";
 import { formatReleaseDate } from "@/utils/time";
 
 const route = useRoute();
@@ -169,6 +176,7 @@ const collections = computed(
 const regions = computed(() => currentRom.value?.regions ?? []);
 const languages = computed(() => currentRom.value?.languages ?? []);
 const tags = computed(() => currentRom.value?.tags ?? []);
+const releaseTypes = computed(() => currentRom.value?.release_types ?? []);
 
 const verified = computed(() =>
   currentRom.value ? isRomVerified(currentRom.value) : false,
@@ -219,6 +227,12 @@ const showMergedCompanies = computed(
 const overviewSections = computed<InfoGridSection[]>(() => [
   { label: t("rom.genres"), items: genres.value, filter: "genres" },
   {
+    label: t("rom.release-types"),
+    items: releaseTypes.value,
+    filter: "releaseTypes",
+    itemTitle: (item) => releaseTypeLabel(item, t),
+  },
+  {
     label: t("rom.developers"),
     items: developers.value,
     filter: "developers",
@@ -250,25 +264,55 @@ const userCollections = computed(
   () => currentRom.value?.user_collections ?? [],
 );
 
-const raMetadata = computed(() => currentRom.value?.merged_ra_metadata ?? null);
-const achievementsTotal = computed(
-  () => raMetadata.value?.achievements?.length ?? 0,
-);
+function providerName(key: Provider["key"]): string {
+  return PROVIDERS.find((p) => p.key === key)?.name ?? String(key);
+}
 
-// The auth user's earned achievements for this ROM, keyed for O(1) per-row lookups.
-const earnedAchievementIds = computed<ReadonlySet<string>>(() => {
-  const romRaId = currentRom.value?.ra_id;
-  if (!romRaId) return new Set<string>();
-  const progression = authStore.user?.ra_progression?.results?.find(
-    (r) => r.rom_ra_id === romRaId,
-  );
-  return earnedAchievementKeys(progression?.earned_achievements ?? []);
+// Each provider's set for this ROM, marked with what the auth user has earned.
+const achievementSources = computed<AchievementSource[]>(() => {
+  const rom = currentRom.value;
+  const sources: AchievementSource[] = [];
+
+  const raAchievements = rom?.merged_ra_metadata?.achievements ?? [];
+  if (raAchievements.length) {
+    const progression = authStore.user?.ra_progression?.results?.find(
+      (r) => rom?.ra_id && r.rom_ra_id === rom.ra_id,
+    );
+    sources.push({
+      id: "retroachievements",
+      name: providerName("ra_id"),
+      rows: raAchievementRows(
+        raAchievements,
+        earnedAchievementKeys(progression?.earned_achievements ?? []),
+      ),
+    });
+  }
+
+  const steamAchievements = rom?.steam_metadata?.achievements ?? [];
+  if (steamAchievements.length) {
+    const progression = authStore.user?.steam_progression?.results?.find(
+      (r) => rom?.steam_id && r.rom_steam_id === rom.steam_id,
+    );
+    sources.push({
+      id: "steam",
+      name: providerName("steam_id"),
+      rows: steamAchievementRows(
+        steamAchievements,
+        progression?.earned_achievements ?? [],
+      ),
+    });
+  }
+
+  return sources;
 });
-const achievementsEarned = computed(
-  () =>
-    (raMetadata.value?.achievements ?? []).filter((a) =>
-      isAchievementEarned(a, earnedAchievementIds.value),
-    ).length,
+const achievementsTotal = computed(() =>
+  achievementSources.value.reduce((sum, s) => sum + s.rows.length, 0),
+);
+const achievementsEarned = computed(() =>
+  achievementSources.value.reduce(
+    (sum, s) => sum + s.rows.filter((r) => r.earned).length,
+    0,
+  ),
 );
 
 const igdb = computed(() => currentRom.value?.igdb_metadata ?? null);
@@ -300,15 +344,20 @@ watch(
   },
   { immediate: true },
 );
-const remakes = computed<IGDBRelatedGame[]>(() => igdb.value?.remakes ?? []);
-const remasters = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.remasters ?? [],
-);
-const expansions = computed<IGDBRelatedGame[]>(
-  () => igdb.value?.expansions ?? [],
-);
-const dlcs = computed<IGDBRelatedGame[]>(() => igdb.value?.dlcs ?? []);
-const ports = computed<IGDBRelatedGame[]>(() => igdb.value?.ports ?? []);
+const remakes = computed<RelatedGame[]>(() => igdb.value?.remakes ?? []);
+const remasters = computed<RelatedGame[]>(() => igdb.value?.remasters ?? []);
+const expansions = computed<RelatedGame[]>(() => igdb.value?.expansions ?? []);
+// Prefer IGDB's DLCs, whose covers and links are richer, and fall back to
+// GOG's for PC games that IGDB lists no DLCs for.
+const dlcs = computed<{
+  items: RelatedGame[];
+  source: RelatedGameSource;
+}>(() => {
+  const igdbDlcs = igdb.value?.dlcs ?? [];
+  if (igdbDlcs.length) return { items: igdbDlcs, source: "igdb" };
+  return { items: currentRom.value?.gog_metadata?.dlcs ?? [], source: "gog" };
+});
+const ports = computed<RelatedGame[]>(() => igdb.value?.ports ?? []);
 
 const saveDataCount = computed(() => {
   const { saves, states } = saveDataCounts({
@@ -320,6 +369,11 @@ const saveDataCount = computed(() => {
 });
 
 const filesCount = computed(() => currentRom.value?.files?.length ?? 0);
+
+// Only a romset Arcade Database matched has arcade details.
+const arcadeMetadata = computed(() =>
+  currentRom.value?.arcadedb_id ? currentRom.value.arcadedb_metadata : null,
+);
 
 // The patcher tab is always available: a base game file can be patched with
 // one of the ROM's bundled patch files or with a patch uploaded from disk, so
@@ -338,6 +392,7 @@ const tabs = computed<RTabNavItem[]>(() => [
         },
       ]
     : []),
+  ...(arcadeMetadata.value ? [{ id: "arcade", label: t("rom.arcade") }] : []),
   {
     id: "save-data",
     label: t("rom.save-data"),
@@ -356,6 +411,16 @@ const activeTab = computed({
     tab.value = value;
   },
 });
+
+// Steam unlocks arrive from a background job after the sync returns, so the
+// user loaded at startup can be missing them.
+watch(
+  activeTab,
+  (value) => {
+    if (value === "achievements") void authStore.fetchCurrentUser();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -395,7 +460,8 @@ const activeTab = computed({
             :revision="currentRom.revision ?? null"
             :version="currentRom.version ?? null"
             :expansions="expansions"
-            :dlcs="dlcs"
+            :dlcs="dlcs.items"
+            :dlcs-source="dlcs.source"
             :remakes="remakes"
             :remasters="remasters"
             :ports="ports"
@@ -406,8 +472,11 @@ const activeTab = computed({
           <NotesTab v-if="activeTab === 'notes'" :rom="currentRom" />
           <AchievementsTab
             v-if="activeTab === 'achievements'"
-            :metadata="raMetadata"
-            :earned-achievement-ids="earnedAchievementIds"
+            :sources="achievementSources"
+          />
+          <ArcadeTab
+            v-if="activeTab === 'arcade' && arcadeMetadata"
+            :metadata="arcadeMetadata"
           />
           <SaveDataTab v-if="activeTab === 'save-data'" :rom="currentRom" />
           <PatcherTab v-if="activeTab === 'patcher'" :rom="currentRom" />

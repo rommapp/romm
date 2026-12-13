@@ -25,7 +25,7 @@
 //   * Linear letter assignment: flat rows get their letters in one merge pass
 //     over the sorted ranges (`assignFlatRowLetters`), not a per-row scan.
 //
-// AlphaStrip integration is index-based: `letterToIndex` maps each
+// The jump strip is index-based: `letterToIndex` maps each
 // available letter to the index of its first item in `virtualItems`,
 // fed straight into `RVirtualScroller.scrollToIndex(idx, { stickyOffset })`.
 // `availableLetters` derives from the server's `charIndex` so every
@@ -121,8 +121,11 @@ interface Options {
   total: Ref<number> | ComputedRef<number>;
   /** Letter → first-position map from the server. Backend ships letters
    * lowercase / digits: `availableLetters` and the row letter sets
-   * normalise to AlphaStrip's bucket shape. */
+   * normalise to the `# A-Z @` buckets. */
   charIndex: Ref<Record<string, number>> | ComputedRef<Record<string, number>>;
+  /** True when `charIndex` holds section labels (a year, a platform) kept as
+   *  sent. The rest of this composable still calls each group a "letter". */
+  sections?: Ref<boolean> | ComputedRef<boolean>;
   /** Current column count for grid modes (responsive). */
   columns: Ref<number> | ComputedRef<number>;
   /** True while the very first window is in flight (no `total` yet). */
@@ -138,7 +141,7 @@ interface Options {
   /** Fixed card-art height in px, shared by every card so every row has the
    *  same height. Defaults to the md footprint (158px / (2/3) → 237px). */
   cardHeight?: MaybeRefOrGetter<number>;
-  /** Usable px width of a row (container minus gutters / AlphaStrip). */
+  /** Usable px width of a row (container minus gutters / jump strip). */
   rowWidth?: MaybeRefOrGetter<number>;
   /** Horizontal gap between cards in px (default 12). */
   gap?: MaybeRefOrGetter<number>;
@@ -160,7 +163,8 @@ interface Options {
   listSettledDetail?: (position: number) => number;
 }
 
-const ALPHABET = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ@".split("");
+// `#` (digits) before A and `@` (other first characters) after Z.
+export const ALPHABET = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ@".split("");
 
 function normaliseBackendLetter(raw: string): string {
   if (!raw) return "@";
@@ -170,7 +174,7 @@ function normaliseBackendLetter(raw: string): string {
   return "@";
 }
 
-interface LetterRange {
+export interface LetterRange {
   letter: string;
   start: number;
   end: number; // exclusive
@@ -179,9 +183,13 @@ interface LetterRange {
 function buildLetterRanges(
   charIndex: Record<string, number>,
   total: number,
+  sections = false,
 ): LetterRange[] {
   const entries = Object.entries(charIndex)
-    .map(([letter, off]) => [normaliseBackendLetter(letter), off] as const)
+    .map(
+      ([group, off]) =>
+        [sections ? group : normaliseBackendLetter(group), off] as const,
+    )
     .sort((a, b) => a[1] - b[1]);
   const ranges: LetterRange[] = [];
   for (const [i, [letter, start]] of entries.entries()) {
@@ -269,7 +277,11 @@ export function useGalleryVirtualItems(opts: Options) {
   const skeletonRows = opts.skeletonRowCount ?? 4;
 
   const letterRanges = computed<LetterRange[]>(() =>
-    buildLetterRanges(opts.charIndex.value, opts.total.value),
+    buildLetterRanges(
+      opts.charIndex.value,
+      opts.total.value,
+      opts.sections?.value ?? false,
+    ),
   );
 
   const cardHeightPx = () =>
@@ -404,7 +416,7 @@ export function useGalleryVirtualItems(opts: Options) {
       const ranges = letterRanges.value;
       const total = opts.total.value;
       // Walk `ranges` once (sorted by start) to tag each position with its
-      // letter (drives AlphaStrip's scroll-spy).
+      // letter (drives the jump strip's scroll-spy).
       let rangeIdx = 0;
       for (let p = 0; p < total; p++) {
         while (
@@ -458,10 +470,10 @@ export function useGalleryVirtualItems(opts: Options) {
     void (opts.ratioVersion ? opts.ratioVersion.value : 0);
     const ratioAt = makeRatioAt();
 
-    // A non-lexical sort (size, rating, a date) gets no server char index,
-    // so grouping would have no headers to build and would render nothing.
+    // A sort without groups gets no server char index, so grouping would have
+    // no headers to build and would render nothing.
     if (opts.groupBy.value === "letter" && ranges.length > 0) {
-      // Header + own flow-packed rows per letter (rows restart per letter).
+      // Each group gets a header and its own flow-packed rows.
       for (const range of ranges) {
         items.push(shareHeader(range.letter));
         for (const row of packFlowRows(
@@ -498,13 +510,22 @@ export function useGalleryVirtualItems(opts: Options) {
     return items;
   });
 
-  // AlphaStrip available letters: every letter in the server's charIndex,
+  // Available letters: every letter in the server's charIndex,
   // independent of which windows are currently loaded.
   const availableLetters = computed<Set<string>>(() => {
     const set = new Set<string>();
     for (const r of letterRanges.value) set.add(r.letter);
     return set;
   });
+
+  // Every group in gallery order, for a jump menu of section labels.
+  const groupOrder = computed<string[]>(() =>
+    letterRanges.value.map((r) => r.letter),
+  );
+  // The same groups with the positions they span, for the section scrubber.
+  const groupRanges = computed<readonly LetterRange[]>(
+    () => letterRanges.value,
+  );
 
   // letter → index in virtualItems for scroll-to-letter.
   const letterToIndex = computed<Map<string, number>>(() => {
@@ -556,6 +577,8 @@ export function useGalleryVirtualItems(opts: Options) {
     virtualItems,
     letterToIndex,
     availableLetters,
+    groupOrder,
+    groupRanges,
     getItemHeight,
     ALPHABET,
   };

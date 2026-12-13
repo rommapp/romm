@@ -15,6 +15,7 @@ from tests.factories import make_platform, make_rom, make_save, make_state
 
 from endpoints import roms as rom_endpoints
 from endpoints.roms import walkthrough as walkthrough_endpoints
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_device_handler,
@@ -259,9 +260,12 @@ def test_hidden_rom_is_dropped_from_a_collections_covers(
     shown = _rom_with_cover(platform, "shown")
     hidden = _rom_with_cover(platform, "hidden")
     collection = db_collection_handler.add_collection(
-        Collection(name="Mixed", description="", user_id=admin_user.id, is_public=True)
+        Collection(name="Mixed", description="", user_id=admin_user.id, is_public=True),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [shown.id, hidden.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [shown.id, hidden.id], visibility=UNRESTRICTED
+    )
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
     detail = client.get(
@@ -325,7 +329,9 @@ def test_hidden_rom_is_dropped_from_a_virtual_collections_covers(
 
 
 def _member_ids(collection_id):
-    collection = db_collection_handler.get_collection(collection_id)
+    collection = db_collection_handler.get_collection(
+        collection_id, visibility=UNRESTRICTED
+    )
     assert collection is not None
     return set(collection.rom_ids)
 
@@ -333,7 +339,8 @@ def _member_ids(collection_id):
 def test_hidden_rom_cannot_be_added_to_a_collection(client, viewer_user, platform):
     hidden = _rom_with_cover(platform, "hidden")
     own = db_collection_handler.add_collection(
-        Collection(name="Mine", description="", user_id=viewer_user.id)
+        Collection(name="Mine", description="", user_id=viewer_user.id),
+        visibility=UNRESTRICTED,
     )
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
@@ -351,9 +358,12 @@ def test_hidden_rom_cannot_be_added_to_a_collection(client, viewer_user, platfor
 def test_hidden_member_survives_a_collection_update(client, viewer_user, rom, platform):
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
-        Collection(name="Mine", description="", user_id=viewer_user.id)
+        Collection(name="Mine", description="", user_id=viewer_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(own.id, [rom.id, hidden.id])
+    db_collection_handler.add_roms_to_collection(
+        own.id, [rom.id, hidden.id], visibility=UNRESTRICTED
+    )
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
     body = client.put(
@@ -369,7 +379,8 @@ def test_hidden_member_survives_a_collection_update(client, viewer_user, rom, pl
 def test_hidden_rom_cannot_be_put_into_a_collection(client, viewer_user, platform):
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
-        Collection(name="Mine", description="", user_id=viewer_user.id)
+        Collection(name="Mine", description="", user_id=viewer_user.id),
+        visibility=UNRESTRICTED,
     )
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
@@ -794,9 +805,12 @@ def test_hidden_play_sessions_do_not_shorten_a_page(client, viewer_user, platfor
 def test_hidden_member_survives_a_removal(client, viewer_user, rom, platform):
     hidden = make_rom(platform, "hidden")
     own = db_collection_handler.add_collection(
-        Collection(name="Mine", description="", user_id=viewer_user.id)
+        Collection(name="Mine", description="", user_id=viewer_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(own.id, [rom.id, hidden.id])
+    db_collection_handler.add_roms_to_collection(
+        own.id, [rom.id, hidden.id], visibility=UNRESTRICTED
+    )
     hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
 
     response = client.request(

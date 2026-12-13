@@ -11,7 +11,10 @@ vi.mock("vue-i18n", () => ({
   }),
 }));
 
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 function makeSave(overrides: Partial<SaveSchema> = {}): SaveSchema {
   return saveFixture({ id: 1, file_name: "1.srm", ...overrides });

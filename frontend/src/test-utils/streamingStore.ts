@@ -1,6 +1,6 @@
 import { emulatorLabelFrom } from "@/utils/assets";
 
-// Stands in for `@/stores/streaming` via `vi.mock(path, () => import(...))`.
+// Stands in for `@/islands/streaming/store` via `vi.mock(path, () => import(...))`.
 const EMULATOR_LABELS: Record<string, string> = {
   play: "Play!",
   retroarch: "RetroArch",

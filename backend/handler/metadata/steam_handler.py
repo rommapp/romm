@@ -1,32 +1,36 @@
 import asyncio
+import posixpath
 from collections.abc import Awaitable
 from typing import Final, NotRequired, TypedDict
+from urllib.parse import urlsplit
 
-from adapters.services.steam import SteamService
+from adapters.services.steam import SteamService, SteamWebApiService
 from adapters.services.steam_types import (
     SteamAppDetails,
+    SteamGlobalAchievementPercent,
     SteamPlatforms,
+    SteamSchemaAchievement,
     SteamStoreSearchItem,
 )
-from config import STEAM_API_ENABLED
+from config import STEAM_API_ENABLED, STEAM_API_KEY
 from logger.logger import log
+from utils import float_or_none
 from utils.datetime import parse_utc_timestamp
 from utils.html_text import html_to_text
+from utils.platform_slugs import PC_PLATFORMS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from .base_handler import (
     BaseRom,
-    CoverResource,
     CoverResult,
     MetadataHandler,
     provider_tag_regex,
+    store_cover_resource,
     tag_id_from_filename,
 )
 
 # Half-Life 2: never region locked, so a fetch failing means Steam is down.
 STEAM_HEARTBEAT_APP_ID: Final[int] = 220
-
-STEAM_PLATFORMS: Final[frozenset[UPS]] = frozenset({UPS.WIN, UPS.LINUX, UPS.MAC})
 
 # The OS flag a store hit carries for each of those platforms.
 STEAM_PLATFORM_KEYS: Final[dict[UPS, str]] = {
@@ -61,6 +65,24 @@ STEAM_CATEGORY_GAME_MODES: Final[dict[int, str]] = {
 }
 
 
+class SteamAchievement(TypedDict):
+    api_name: str
+    title: str
+    # Steam withholds the description of most hidden achievements.
+    description: str | None
+    hidden: bool
+    icon_url: str | None
+    icon_gray_url: str | None
+    # The names the icons are stored under in the ROM's resources.
+    icon_file: str | None
+    icon_gray_file: str | None
+    # Share of the game's players holding it, from 0 to 100.
+    global_percent: float | None
+    # Resource URLs of the stored icons, added when the ROM is served.
+    icon_path: NotRequired[str | None]
+    icon_gray_path: NotRequired[str | None]
+
+
 class SteamMetadata(TypedDict):
     # Shared keys keep the other providers' names and shapes, so the UI reads
     # Steam through the same components.
@@ -78,6 +100,7 @@ class SteamMetadata(TypedDict):
     website: NotRequired[str]
     is_free: NotRequired[bool]
     required_age: NotRequired[int]
+    achievements: NotRequired[list[SteamAchievement]]
 
 
 class SteamRom(BaseRom):
@@ -97,24 +120,6 @@ def _runs_on(app: SteamStoreSearchItem, platform_slug: str) -> bool:
     return bool(platforms.get(os_key, False))
 
 
-def _cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
-    """A store asset in the picker's shape; the flags are SteamGridDB's."""
-    width, height = size
-    return CoverResource(
-        thumb=url,
-        url=url,
-        type="static",
-        width=width,
-        height=height,
-        style="",
-        author="",
-        score=0,
-        nsfw=False,
-        humor=False,
-        epilepsy=False,
-    )
-
-
 def _parse_release_date(raw_date: str) -> int | None:
     """Convert Steam's release date into an epoch timestamp, or None if coarse.
 
@@ -124,6 +129,43 @@ def _parse_release_date(raw_date: str) -> int | None:
     return parse_utc_timestamp(
         raw_date, ("%d %b, %Y", "%b %d, %Y", "%d %B, %Y", "%B %d, %Y")
     )
+
+
+def _icon_filename(url: str | None) -> str | None:
+    """The file name an icon URL ends in, or None if it has none."""
+    if not url:
+        return None
+    try:
+        return posixpath.basename(urlsplit(url).path) or None
+    except ValueError:
+        return None
+
+
+def extract_steam_achievements(
+    schema: list[SteamSchemaAchievement],
+    percentages: list[SteamGlobalAchievementPercent],
+) -> list[SteamAchievement]:
+    """Join the schema with the global unlock rates, keeping the schema's order."""
+    percent_by_name = {
+        entry["name"]: float_or_none(entry.get("percent"))
+        for entry in percentages
+        if entry.get("name")
+    }
+    return [
+        SteamAchievement(
+            api_name=achievement["name"],
+            title=achievement.get("displayName") or achievement["name"],
+            description=achievement.get("description") or None,
+            hidden=bool(achievement.get("hidden")),
+            icon_url=achievement.get("icon") or None,
+            icon_gray_url=achievement.get("icongray") or None,
+            icon_file=_icon_filename(achievement.get("icon")),
+            icon_gray_file=_icon_filename(achievement.get("icongray")),
+            global_percent=percent_by_name.get(achievement["name"]),
+        )
+        for achievement in schema
+        if achievement.get("name")
+    ]
 
 
 def extract_steam_metadata(details: SteamAppDetails) -> SteamMetadata:
@@ -204,6 +246,7 @@ class SteamHandler(MetadataHandler):
 
     def __init__(self) -> None:
         self.steam_service = SteamService()
+        self.steam_web_api = SteamWebApiService()
         self.min_similarity_score: Final[float] = 0.85
 
     @classmethod
@@ -233,7 +276,7 @@ class SteamHandler(MetadataHandler):
             return SteamRom(steam_id=None)
 
         # Skip non-PC platforms rather than spend requests that cannot match.
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return SteamRom(steam_id=None)
 
         steam_id_from_tag = tag_id_from_filename(STEAM_TAG_REGEX, fs_name)
@@ -247,7 +290,9 @@ class SteamHandler(MetadataHandler):
 
         return await self._search_and_match(search_term)
 
-    async def get_rom_by_id(self, steam_id: int) -> SteamRom:
+    async def get_rom_by_id(
+        self, steam_id: int, *, with_achievements: bool = True
+    ) -> SteamRom:
         """Build a ROM from a known Steam app ID."""
         if not self.is_enabled():
             return SteamRom(steam_id=None)
@@ -257,16 +302,17 @@ class SteamHandler(MetadataHandler):
             log.debug("Could not find Steam app %s", steam_id)
             return SteamRom(steam_id=None)
 
-        return await self._build_rom(details)
+        return await self._build_rom(details, with_achievements=with_achievements)
 
     async def get_matched_rom_by_id(
         self, steam_id: int, platform_slug: str
     ) -> SteamRom:
         """Manual match by Steam app ID, skipped for non-PC platforms."""
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return SteamRom(steam_id=None)
 
-        return await self.get_rom_by_id(steam_id)
+        # Applying the picked match refetches the app, achievements included.
+        return await self.get_rom_by_id(steam_id, with_achievements=False)
 
     async def get_matched_roms_by_name(
         self, search_term: str, platform_slug: str
@@ -280,7 +326,7 @@ class SteamHandler(MetadataHandler):
         if not self.is_enabled() or not search_term:
             return []
 
-        if platform_slug not in STEAM_PLATFORMS:
+        if platform_slug not in PC_PLATFORMS:
             return []
 
         apps = await self.steam_service.search_apps(search_term)
@@ -320,7 +366,7 @@ class SteamHandler(MetadataHandler):
         for index, app in enumerate(candidates):
             app_urls = urls[index * len(cover_probes) : (index + 1) * len(cover_probes)]
             resources = [
-                _cover_resource(url, size)
+                store_cover_resource(url, size)
                 for (_, size), url in zip(cover_probes, app_urls, strict=True)
                 if url
             ]
@@ -389,18 +435,31 @@ class SteamHandler(MetadataHandler):
         )
         return await self._build_rom(details)
 
-    async def _build_rom(self, details: SteamAppDetails) -> SteamRom:
+    async def _build_rom(
+        self, details: SteamAppDetails, *, with_achievements: bool = True
+    ) -> SteamRom:
         app_id = details["steam_appid"]
+        metadata = extract_steam_metadata(details)
+        cover = self._resolve_cover_url(app_id, details)
+        if with_achievements:
+            url_cover, achievements = await asyncio.gather(
+                cover, self._get_achievements(app_id, details)
+            )
+        else:
+            url_cover, achievements = await cover, []
+        if achievements:
+            metadata["achievements"] = achievements
+
         rom = SteamRom(
             steam_id=app_id,
             name=details["name"],
-            url_cover=await self._resolve_cover_url(app_id, details),
+            url_cover=url_cover,
             url_screenshots=[
                 screenshot["path_full"]
                 for screenshot in details.get("screenshots", [])
                 if screenshot.get("path_full")
             ],
-            steam_metadata=extract_steam_metadata(details),
+            steam_metadata=metadata,
         )
 
         summary = html_to_text(details.get("short_description"))
@@ -408,6 +467,19 @@ class SteamHandler(MetadataHandler):
             rom["summary"] = summary
 
         return rom
+
+    async def _get_achievements(
+        self, app_id: int, details: SteamAppDetails
+    ) -> list[SteamAchievement]:
+        """The app's achievements, when a Web API key is set and the store lists any."""
+        if not STEAM_API_KEY or not details.get("achievements", {}).get("total"):
+            return []
+
+        schema, percentages = await asyncio.gather(
+            self.steam_web_api.get_schema_achievements(app_id),
+            self.steam_web_api.get_global_achievement_percentages(app_id),
+        )
+        return extract_steam_achievements(schema, percentages)
 
     async def _resolve_cover_url(self, app_id: int, details: SteamAppDetails) -> str:
         """Prefer the portrait capsule, falling back to the landscape header."""

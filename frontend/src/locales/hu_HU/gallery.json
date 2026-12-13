@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} kiválasztva",
   "jump-to": "Ugrás: {letter}",
   "jump-to-letter": "Ugrás betűhöz",
+  "jump-to-section": "Ugrás szakaszhoz",
   "results-of-total": "{count} / {total}",
+  "section-unknown": "Ismeretlen",
   "selection-clear": "Kijelölés törlése",
   "selection-collections": "Gyűjtemények kezelése",
   "selection-delete": "Törlés",
@@ -35,5 +37,6 @@
   "view-flat": "Sima nézet",
   "view-grid": "Rács",
   "view-grouped": "Csoportosítás betű szerint",
-  "view-list": "Lista"
+  "view-list": "Lista",
+  "view-sections": "Csoportosítás szakaszokba"
 }

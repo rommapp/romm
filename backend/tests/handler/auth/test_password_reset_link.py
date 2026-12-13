@@ -1,13 +1,22 @@
+import io
+from collections.abc import Iterator
 from unittest.mock import MagicMock
 
 import pytest
+import sentry_sdk
 from fakeredis import FakeRedis
 from fastapi import HTTPException
+from pytest_mock import MockerFixture
+from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.types import Breadcrumb, BreadcrumbHint
 
+from handler import redis_handler
 from handler.auth import base_handler
 from handler.auth.base_handler import auth_handler
 from handler.email_handler import EmailError
-from logger.log_stream_handler import STDOUT_ONLY
+from logger.formatter import STDOUT_ONLY
+from logger.log_stream_handler import LOG_BUFFER_KEY, LogStreamHandler
+from logger.logger import log, stdout_handler
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +73,72 @@ def test_logged_link_stays_out_of_the_log_buffer(sent, logged):
 
     (call,) = [c for c in logged.info.call_args_list if "Reset link:" in str(c.args[0])]
     assert call.kwargs["extra"] is STDOUT_ONLY
+
+
+@pytest.fixture
+def stdout() -> Iterator[io.StringIO]:
+    stream = io.StringIO()
+    previous = stdout_handler.setStream(stream)
+    yield stream
+    stdout_handler.setStream(previous)
+
+
+@pytest.fixture
+def log_stream(redis: FakeRedis, mocker: MockerFixture) -> Iterator[FakeRedis]:
+    mocker.patch.object(redis_handler, "redis_client", redis)
+    handler = LogStreamHandler()
+    log.addHandler(handler)
+    yield redis
+    log.removeHandler(handler)
+
+
+@pytest.fixture
+def sentry_breadcrumbs() -> Iterator[list[Breadcrumb]]:
+    crumbs: list[Breadcrumb] = []
+
+    # This hook doesn't redact, so the crumbs show what Sentry's logging hook reads off the record.
+    def keep(crumb: Breadcrumb, hint: BreadcrumbHint) -> Breadcrumb:
+        crumbs.append(crumb)
+        return crumb
+
+    sentry_sdk.init(
+        dsn="https://key@sentry.example.com/1",
+        integrations=[LoggingIntegration()],
+        default_integrations=False,
+        auto_enabling_integrations=False,
+        before_breadcrumb=keep,
+    )
+    yield crumbs
+    sentry_sdk.get_client().close()
+    sentry_sdk.get_global_scope().set_client(None)
+
+
+def test_logged_link_reaches_stdout_only(
+    sent: MagicMock,
+    stdout: io.StringIO,
+    log_stream: FakeRedis,
+    sentry_breadcrumbs: list[Breadcrumb],
+    mocker: MockerFixture,
+) -> None:
+    token = "header.payload.signature"
+    mocker.patch.object(
+        auth_handler, "generate_password_reset_token", return_value=token
+    )
+
+    auth_handler.send_password_reset_link(_user(email=None))
+
+    assert f"reset-password?token={token}" in stdout.getvalue()
+    assert log_stream.lrange(LOG_BUFFER_KEY, 0, -1) == []
+    (crumb,) = [c for c in sentry_breadcrumbs if "Reset link:" in str(c)]
+    assert "token=***" in crumb["message"]
+    assert token not in str(sentry_breadcrumbs)
+
+
+def test_an_ordinary_token_stays_redacted_on_stdout(stdout: io.StringIO) -> None:
+    log.info("Fetched https://x.test/?token=SECRET")
+
+    assert "token=***" in stdout.getvalue()
+    assert "SECRET" not in stdout.getvalue()
 
 
 def test_logs_the_link_without_a_shareable_base_url(sent, logged, mocker):

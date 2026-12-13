@@ -40,7 +40,7 @@ services:
     tty: true
 
   romm-db-dev:
-    image: mariadb:13.0.2
+    image: mariadb:13.1.2
     container_name: romm-db-dev
     restart: unless-stopped
     env_file: .env

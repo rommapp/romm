@@ -23,7 +23,7 @@ from adapters.services.igdb_types import (
     GameLocalization,
     GameType,
 )
-from handler.fixture_store import PS1_SERIAL_TABLE
+from handler.lookup.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import igdb_handler
 from handler.metadata.igdb_handler import (
     FAMICOM_IGDB_ID,

@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   axisSkippedZero,
@@ -8,15 +9,14 @@ import {
   createSaveSyncTracker,
   bootEmulatorJSSave,
   installEJSDefaultOptionsTrap,
-  installNetplayHostAudioTap,
   loadEmulatorJSSave,
-  patchNetplaySocketIo,
   pollSaveFiles,
   resolveScreenshot,
   SAVE_SYNC_MAX_WAIT_MS,
   SAVE_SYNC_QUIET_MS,
   writeArrayBuffersAsBytes,
 } from "./emulatorJSRuntime";
+import { adaptPpssppSaves } from "./ppssppSaves";
 
 const STORAGE_KEY = "ejs-7-n64-Test Game-settings";
 
@@ -75,36 +75,6 @@ function saveSettings(settings: Record<string, unknown>) {
   );
 }
 
-describe("patchNetplaySocketIo", () => {
-  afterEach(() => {
-    delete window.io;
-  });
-
-  it("connects netplay over websocket on the mounted path", () => {
-    const io = vi.fn();
-    window.io = io;
-    patchNetplaySocketIo();
-
-    window.io("https://romm.example", { transports: ["polling", "websocket"] });
-
-    expect(io).toHaveBeenCalledWith("https://romm.example", {
-      path: "/netplay/socket.io",
-      transports: ["websocket"],
-    });
-  });
-
-  it("wraps the global only once", () => {
-    const io = vi.fn();
-    window.io = io;
-    patchNetplaySocketIo();
-    patchNetplaySocketIo();
-
-    window.io("https://romm.example");
-
-    expect(io).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("writeArrayBuffersAsBytes", () => {
   // Stands in for EmulatorJS 4.2.3's window.EJS_GameManager class.
   function installGameManager() {
@@ -160,98 +130,6 @@ describe("writeArrayBuffersAsBytes", () => {
 
   it("does nothing without the 4.2.3 global", () => {
     expect(() => writeArrayBuffersAsBytes()).not.toThrow();
-  });
-});
-
-describe("installNetplayHostAudioTap", () => {
-  class FakeAudioNode {
-    targets: unknown[] = [];
-    gain = { value: 1 };
-    stream = { id: "capture" };
-    context: FakeAudioContext;
-    constructor(context: FakeAudioContext) {
-      this.context = context;
-    }
-    connect(target: unknown) {
-      this.targets.push(target);
-      return target;
-    }
-  }
-  class FakeAudioContext {
-    destination = new FakeAudioNode(this);
-    createGain() {
-      return new FakeAudioNode(this);
-    }
-    createMediaStreamDestination() {
-      return new FakeAudioNode(this);
-    }
-  }
-
-  const nativeConnect = FakeAudioNode.prototype.connect;
-  const fallbackStream = { id: "fallback" } as unknown as MediaStream;
-  function createNetplay() {
-    return {
-      _captureHostAudio: vi.fn((): MediaStream | null => fallbackStream),
-      _hostAudioDest: null as MediaStreamAudioDestinationNode | null,
-      _audioBoostFactor: 1.5,
-    };
-  }
-
-  beforeEach(() => {
-    vi.stubGlobal("AudioNode", FakeAudioNode);
-  });
-
-  afterEach(() => {
-    FakeAudioNode.prototype.connect = nativeConnect;
-    vi.unstubAllGlobals();
-  });
-
-  it("streams what the core plays to the destination", () => {
-    const patch = installNetplayHostAudioTap();
-    const context = new FakeAudioContext();
-    const source = new FakeAudioNode(context);
-    source.connect(context.destination);
-    const netplay = createNetplay();
-    patch(netplay);
-
-    const stream = netplay._captureHostAudio();
-
-    const output = netplay._hostAudioDest as unknown as FakeAudioNode;
-    expect(stream).toBe(output.stream);
-    const [played, boost] = source.targets as FakeAudioNode[];
-    expect(played).toBe(context.destination);
-    expect(boost?.targets).toEqual([output]);
-    expect(boost?.gain.value).toBe(1.5);
-  });
-
-  it("leaves other connections alone", () => {
-    installNetplayHostAudioTap();
-    const context = new FakeAudioContext();
-    const source = new FakeAudioNode(context);
-    const gain = context.createGain();
-
-    source.connect(gain);
-
-    expect(source.targets).toEqual([gain]);
-  });
-
-  it("falls back to EmulatorJS capture before anything plays", () => {
-    const patch = installNetplayHostAudioTap();
-    const netplay = createNetplay();
-    patch(netplay);
-
-    expect(netplay._captureHostAudio()).toBe(fallbackStream);
-  });
-
-  it("tees each connection once when installed twice", () => {
-    installNetplayHostAudioTap();
-    installNetplayHostAudioTap();
-    const context = new FakeAudioContext();
-    const source = new FakeAudioNode(context);
-
-    source.connect(context.destination);
-
-    expect(source.targets).toHaveLength(2);
   });
 });
 
@@ -1005,6 +883,38 @@ describe("loadEmulatorJSSave", () => {
 
     bootEmulatorJSSave(new Uint8Array([1, 2]));
 
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("hands a PPSSPP save to its save folders, not the save file", () => {
+    const { files, loadSaveFiles } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    emulator.gameManager.FS.readdir = () => [];
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+
+    expect(() => loadEmulatorJSSave(new Uint8Array([1, 2]))).toThrow();
+    expect(files.has(path)).toBe(false);
+    expect(loadSaveFiles).not.toHaveBeenCalled();
+  });
+
+  it("leaves a PPSSPP core running after restoring its boot save", () => {
+    const { files, restart } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    Object.assign(emulator.gameManager.FS, {
+      readdir: () => [],
+      rmdir: vi.fn(),
+    });
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+
+    bootEmulatorJSSave(
+      zipSync({ "ULUS10041DATA00/DATA.BIN": new Uint8Array([1]) }),
+    );
+
+    expect(
+      files.get("/data/saves/nds/PSP/SAVEDATA/ULUS10041DATA00/DATA.BIN"),
+    ).toEqual(new Uint8Array([1]));
     expect(restart).not.toHaveBeenCalled();
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */

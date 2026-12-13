@@ -25,7 +25,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   // Wave 3: Gallery
   [ROUTES.PLATFORM]: () => import("@/views/Gallery/Platform.vue"),
   [ROUTES.SEARCH]: () => import("@/views/Gallery/Search.vue"),
-  [ROUTES.MUSIC]: () => import("@/views/Jukebox/index.vue"),
+  [ROUTES.MUSIC]: () => import("@/islands/music/views/Jukebox/index.vue"),
   [ROUTES.COLLECTION]: () => import("@/views/Gallery/Collection.vue"),
   [ROUTES.VIRTUAL_COLLECTION]: () => import("@/views/Gallery/Collection.vue"),
   [ROUTES.SMART_COLLECTION]: () => import("@/views/Gallery/Collection.vue"),
@@ -37,7 +37,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   [ROUTES.PICO8]: () => import("@/views/Player/Pico8.vue"),
   [ROUTES.EASYRPG]: () => import("@/views/Player/EasyRpg.vue"),
   [ROUTES.RUFFLE]: () => import("@/views/Player/Ruffle.vue"),
-  [ROUTES.STREAM]: () => import("@/views/Player/Stream.vue"),
+  [ROUTES.STREAM]: () => import("@/islands/streaming/views/Stream.vue"),
   [ROUTES.STREAM_DESKTOP]: () => import("@/views/Player/Desktop.vue"),
   // Wave 6: Library Tools (Scan / Upload) + Pair
   [ROUTES.SCAN]: () => import("@/views/Scan.vue"),
@@ -50,7 +50,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
     import("@/views/Settings/LibraryManagement.vue"),
   [ROUTES.SCAN_SETTINGS]: () => import("@/views/Settings/ScanSettings.vue"),
   [ROUTES.CONVERSION_SETTINGS]: () =>
-    import("@/views/Settings/ConversionSettings.vue"),
+    import("@/islands/conversion/views/ConversionSettings.vue"),
   [ROUTES.METADATA_SOURCES]: () =>
     import("@/views/Settings/MetadataSources.vue"),
   [ROUTES.CLIENT_API_TOKENS]: () =>

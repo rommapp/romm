@@ -11,12 +11,15 @@ import { storeToRefs } from "pinia";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ActivityCard from "@/components/Activity/ActivityCard.vue";
+import { useActivityImages } from "@/composables/useActivityImages";
 import { useCan } from "@/composables/useCan";
 import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
-import { useWebpSupport } from "@/composables/useWebpSupport";
+import streamingApi, {
+  type AdminStreamingSession,
+} from "@/islands/streaming/api";
 import {
   RButton,
   RDialog,
@@ -28,18 +31,13 @@ import {
 } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import type { ActivityEntry } from "@/services/api/activity";
-import streamingApi, {
-  type AdminStreamingSession,
-} from "@/services/api/streaming";
 import storeActivity from "@/stores/activity";
-import { FRONTEND_RESOURCES_PATH } from "@/utils";
-import { userAvatarUrl } from "@/utils/userAvatar";
 
 const { t } = useI18n();
 const activityStore = storeActivity();
 const snackbar = useSnackbar();
 const isAdmin = useCan("app.admin");
-const { toWebp } = useWebpSupport();
+const { coverArtSrc, avatarSrc } = useActivityImages();
 const { activities: rawActivities, initialized } = storeToRefs(activityStore);
 
 const now = ref(Date.now());
@@ -85,7 +83,7 @@ const activities = computed(() =>
 );
 
 // Matches the backend's device_type for streaming presence entries
-// (endpoints/streaming.py `_STREAMING_DEVICE_TYPE`).
+// (islands/streaming/sessions/lifecycle.py `_DEVICE_TYPE`).
 const STREAMING_DEVICE_TYPE = "streaming";
 
 interface MergedActivity {
@@ -144,13 +142,6 @@ function romRoute(entry: ActivityEntry) {
   return { name: ROUTES.ROM, params: { rom: entry.rom_id } };
 }
 
-// Cover art URL, or null when the rom has no cover: GameCover then paints
-// its own canonical placeholder (title initial).
-function coverArtSrc(entry: ActivityEntry): string | null {
-  if (!entry.rom_cover_path) return null;
-  return `${FRONTEND_RESOURCES_PATH}/${toWebp(entry.rom_cover_path)}`;
-}
-
 // Main image: the "where they are" screenshot (already a full URL) if the
 // session has one, or else the cover art.
 function coverSrc(entry: ActivityEntry): string | null {
@@ -161,16 +152,6 @@ function coverSrc(entry: ActivityEntry): string | null {
 // game stays identifiable.
 function pipCoverSrc(entry: ActivityEntry): string | null {
   return entry.screenshot_path ? coverArtSrc(entry) : null;
-}
-
-function avatarSrc(entry: ActivityEntry): string {
-  // ActivityEntry carries no `updated_at`; the avatar is stable for the
-  // life of a session so cache-busting isn't needed here.
-  return userAvatarUrl({
-    userId: entry.user_id,
-    avatarPath: entry.avatar_path,
-    updatedAt: undefined,
-  });
 }
 
 function sessionTitle(session: AdminStreamingSession): string {

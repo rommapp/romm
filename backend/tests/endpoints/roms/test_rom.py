@@ -18,10 +18,12 @@ from tests.utils.test_images import png_header_bytes
 from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import PROVIDER_METADATA_FIELDS
 from exceptions.fs_exceptions import RomAlreadyExistsException
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.rom_filters import RomFiltersDict
+from handler.database.roms.rom_filters import RomFiltersDict
 from handler.filesystem.resources_handler import FSResourcesHandler
 from handler.filesystem.roms_handler import FSRomsHandler
+from handler.metadata.arcadedb_handler import ArcadeDBHandler, ArcadeDBRom
 from handler.metadata.csdb_handler import CsdbHandler
 from handler.metadata.demozoo_handler import DemozooHandler
 from handler.metadata.flashpoint_handler import FlashpointHandler, FlashpointRom
@@ -42,6 +44,7 @@ from models.collection import Collection, SmartCollection
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     PINNED_MEDIA_KEY_MAX_LENGTH,
     PINNED_MEDIA_MAX_ITEMS,
     Rom,
@@ -140,9 +143,12 @@ def test_get_rom_lists_standard_and_smart_collections(
     """The detail response lists both standard and smart collections the ROM
     belongs to, tagging smart ones with `is_smart` (issue #3934)."""
     standard = db_collection_handler.add_collection(
-        Collection(name="My Standard", description="", user_id=admin_user.id)
+        Collection(name="My Standard", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(standard.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        standard.id, [rom.id], visibility=UNRESTRICTED
+    )
 
     smart = db_collection_handler.add_smart_collection(
         SmartCollection(
@@ -407,9 +413,12 @@ def test_download_roms_by_collection(
             is_public=False,
             is_favorite=False,
             user_id=admin_user.id,
-        )
+        ),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [rom_file.rom_id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom_file.rom_id], visibility=UNRESTRICTED
+    )
 
     response = client.get(
         f"/api/roms/download?collection_id={collection.id}",
@@ -521,6 +530,34 @@ def test_get_roms_without_total(
         get_rom_count.assert_called_once()
 
 
+@pytest.mark.parametrize("with_total", [True, False])
+def test_get_grouped_roms_without_the_index_regroups_once(
+    client: TestClient, access_token: str, rom: Rom, with_total: bool
+):
+    with patch.object(
+        db_rom_handler, "get_rom_count", wraps=db_rom_handler.get_rom_count
+    ) as get_rom_count:
+        response = client.get(
+            "/api/roms",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={
+                "group_by_meta_id": True,
+                "order_by": "created_at",
+                "with_rom_id_index": False,
+                "with_total": with_total,
+            },
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    get_rom_count.assert_not_called()
+
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [rom.id]
+    assert body["total"] == (1 if with_total else None)
+    assert body["rom_id_index"] == []
+    assert list(body["char_index"].values()) == [0]
+
+
 def test_get_roms_keeps_total_from_the_rom_id_index(
     client: TestClient, access_token: str, rom: Rom, platform: Platform
 ):
@@ -560,6 +597,38 @@ def test_get_roms_without_provider_metadata(
 
     (default,) = client.get("/api/roms", headers=headers, params=params).json()["items"]
     assert default["igdb_metadata"] and default["merged_ra_metadata"]
+
+
+def test_get_rom_serves_the_ra_player_count(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
+    # A client divides an achievement's num_awarded by it for the unlock rate.
+    rom = make_rom(
+        platform,
+        "ra_rom",
+        ra_metadata={"achievements": [], "num_distinct_players": 1234},
+    )
+
+    response = client.get(
+        f"/api/roms/{rom.id}", headers={"Authorization": f"Bearer {access_token}"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["merged_ra_metadata"]["num_distinct_players"] == 1234
+
+
+def test_get_rom_serves_a_gog_logo_that_failed_to_download(
+    client: TestClient, access_token: str, platform: Platform
+) -> None:
+    # A failed download leaves the logo path None.
+    rom = make_rom(
+        platform, "gog_rom", gog_id=1207658934, gog_metadata={"logo_path": None}
+    )
+
+    response = client.get(
+        f"/api/roms/{rom.id}", headers={"Authorization": f"Bearer {access_token}"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["gog_metadata"]["logo_path"] is None
 
 
 def test_get_roms_sorted_by_user_field_keeps_all_roms(
@@ -875,6 +944,37 @@ def _get_filter_values(
     return cast(dict[str, Any], response.json())
 
 
+def test_get_roms_filter_by_release_types(
+    client: TestClient, access_token: str, rom: Rom, platform: Platform
+):
+    hack = make_rom(platform, "rom_hack", tags=["Hack"])
+
+    response = client.get(
+        "/api/roms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"platform_id": platform.id, "release_types": ["hack"]},
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    body = response.json()
+    assert {item["id"] for item in body["items"]} == {hack.id}
+
+    filter_values = _get_filter_values(client, access_token, platform_ids=platform.id)
+    assert filter_values["release_types"] == ["hack"]
+
+    response = client.get(
+        "/api/roms",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={
+            "platform_id": platform.id,
+            "release_types": ["hack"],
+            "release_types_logic": "none",
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert {item["id"] for item in response.json()["items"]} == {rom.id}
+
+
 def assert_filter_values_are_lists(filter_values: dict[str, object]) -> None:
     assert filter_values.keys() == RomFiltersDict.__annotations__.keys()
     assert all(isinstance(value, list) for value in filter_values.values())
@@ -974,9 +1074,12 @@ def test_get_filter_values_ignore_another_users_private_collections(
 ) -> None:
     db_rom_handler.update_rom(rom.id, {"igdb_metadata": {"genres": ["Secret"]}})
     collection = db_collection_handler.add_collection(
-        Collection(name="Private", description="", user_id=admin_user.id)
+        Collection(name="Private", description="", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
     )
-    db_collection_handler.add_roms_to_collection(collection.id, [rom.id])
+    db_collection_handler.add_roms_to_collection(
+        collection.id, [rom.id], visibility=UNRESTRICTED
+    )
     smart = db_collection_handler.add_smart_collection(
         SmartCollection(
             name="Private Smart",
@@ -1462,9 +1565,37 @@ def test_update_rom_manual_alternative_names_are_searchable(
     assert [item["id"] for item in response.json()["items"]] == [rom.id]
 
 
+@patch.object(FSRomsHandler, "rename_fs_rom")
+@patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
+def test_update_rom_manual_release_types_replace_the_tagged_ones(
+    _get_rom_by_id_mock: AsyncMock,
+    _rename_fs_rom_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+):
+    rom = make_rom(platform, "rom_hack", tags=["Hack"])
+    manual = {"release_types": ["color_patch", "hack"]}
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"raw_manual_metadata": json.dumps(manual)},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body["manual_metadata"]["release_types"] == ["color_patch", "hack"]
+    assert body["release_types"] == ["hack", "color_patch"]
+
+
 @pytest.mark.parametrize(
     "manual_metadata",
-    [{"alternative_names": "ACNH"}, {"alternative_names": [5]}, {"genres": "Racing"}],
+    [
+        {"alternative_names": "ACNH"},
+        {"alternative_names": [5]},
+        {"genres": "Racing"},
+        {"release_types": ["bogus"]},
+    ],
 )
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
@@ -3172,6 +3303,119 @@ class TestUpdateMetadataIDs:
         assert body["steam_metadata"]["total_rating"] == "86"
         assert get_rom_by_id_mock.called
 
+    @patch.object(
+        SteamHandler,
+        "get_rom_by_id",
+        return_value=SteamRom(
+            steam_id=MOCK_STEAM_ID,
+            steam_metadata={
+                "achievements": [
+                    {
+                        "api_name": "WIN",
+                        "title": "Win",
+                        "description": None,
+                        "hidden": False,
+                        "icon_url": "https://cdn.example/apps/400/a.jpg",
+                        "icon_gray_url": "https://cdn.example/apps/400/a_gray.jpg",
+                        "icon_file": "a.jpg",
+                        "icon_gray_file": "a_gray.jpg",
+                        "global_percent": 12.5,
+                    }
+                ]
+            },
+        ),
+    )
+    def test_update_rom_steam_id_stores_and_serves_achievement_icons(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        with patch.object(
+            FSResourcesHandler, "store_achievement_image", new_callable=AsyncMock
+        ) as store:
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={"steam_id": str(MOCK_STEAM_ID)},
+            )
+        assert response.status_code == status.HTTP_200_OK
+
+        icons_dir = f"roms/{rom.platform_id}/{rom.id}/steam/achievements"
+        assert sorted(c.args for c in store.await_args_list) == [
+            ("https://cdn.example/apps/400/a.jpg", f"{icons_dir}/a.jpg"),
+            ("https://cdn.example/apps/400/a_gray.jpg", f"{icons_dir}/a_gray.jpg"),
+        ]
+        achievement = response.json()["steam_metadata"]["achievements"][0]
+        assert achievement["icon_path"].endswith(f"{icons_dir}/a.jpg")
+        assert achievement["icon_gray_path"].endswith(f"{icons_dir}/a_gray.jpg")
+        assert achievement["global_percent"] == 12.5
+
+    @patch.object(
+        ArcadeDBHandler,
+        "get_rom_by_id",
+        return_value=ArcadeDBRom(
+            arcadedb_id="sf2ce", arcadedb_metadata={"emulation_status": "GOOD"}
+        ),
+    )
+    def test_update_rom_arcadedb_id(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        """A typed romset name is refetched, and stored as the name the service gives back."""
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": "SF2CE"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["arcadedb_id"] == "sf2ce"
+        assert body["arcadedb_metadata"]["emulation_status"] == "GOOD"
+        get_rom_by_id_mock.assert_called_once_with("SF2CE")
+
+    @patch.object(
+        ArcadeDBHandler, "get_rom_by_id", return_value=ArcadeDBRom(arcadedb_id=None)
+    )
+    def test_update_rom_rejects_an_arcadedb_id_longer_than_the_column(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": "a" * (ARCADEDB_ID_MAX_LENGTH + 1)},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        get_rom_by_id_mock.assert_not_called()
+
+    def test_update_rom_clears_the_arcadedb_match(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {"arcadedb_id": "sf2ce", "arcadedb_metadata": {"emulation_status": "GOOD"}},
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"arcadedb_id": ""},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["arcadedb_id"] is None
+        assert body["arcadedb_metadata"] == {}
+
     @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
     def test_update_rom_steam_id_persists_when_handler_disabled(
         self,
@@ -3191,6 +3435,27 @@ class TestUpdateMetadataIDs:
         body = response.json()
         assert body["steam_id"] == MOCK_STEAM_ID
         assert get_rom_by_id_mock.called
+
+    @pytest.mark.parametrize("steam_id", ["0", "-5"])
+    @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
+    def test_update_rom_non_positive_steam_id_clears_the_match(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        steam_id: str,
+    ):
+        db_rom_handler.update_rom(rom.id, {"steam_id": MOCK_STEAM_ID})
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"steam_id": steam_id},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["steam_id"] is None
+        assert not get_rom_by_id_mock.called
 
     @patch.object(
         SteamHandler,
@@ -4388,3 +4653,24 @@ def test_rom_filters_stay_individual_query_parameters(client: TestClient):
 
     assert "filters" not in names
     assert {"genres", "genres_logic", "matched", "platform_ids"} <= names
+
+
+def test_get_rom_by_metadata_provider_skips_a_hidden_rom_sharing_the_id(
+    client: TestClient,
+    viewer_access_token: str,
+    viewer_user: User,
+    rom: Rom,
+    second_rom: Rom,
+) -> None:
+    for shared in (rom, second_rom):
+        db_rom_handler.update_rom(shared.id, {"gog_id": 1207664663})
+    hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+
+    response = client.get(
+        "/api/roms/by-metadata-provider",
+        params={"gog_id": 1207664663},
+        headers={"Authorization": f"Bearer {viewer_access_token}"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"] == second_rom.id

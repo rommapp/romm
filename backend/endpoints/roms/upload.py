@@ -32,8 +32,8 @@ from handler.auth.dependencies import (
 from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.redis_handler import async_cache
-from handler.rom_conversion import assert_promotable
-from handler.rom_upload import (
+from handler.roms.conversion import assert_promotable
+from handler.roms.upload import (
     UploadConflictException,
     UploadDestination,
     UploadNotRegisteredException,

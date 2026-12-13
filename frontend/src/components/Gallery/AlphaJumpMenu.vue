@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// AlphaJumpMenu: the gallery's jump-to-letter on phones and tablets, where
-// the AlphaStrip column would eat into the grid: a toolbar button that opens
-// the same letters as a grid.
-import { ref } from "vue";
+// AlphaJumpMenu: jump-to-letter on phones and tablets, where a strip would eat
+// into the grid.
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import AlphaStrip from "@/components/Gallery/AlphaStrip.vue";
+import { ALPHABET } from "@/composables/useGalleryVirtualItems";
 import { useGridNav } from "@/composables/useGridNav";
 import { RButton, RMenu } from "@/lib";
 
@@ -14,7 +13,7 @@ interface Props {
   direction: "asc" | "desc";
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
   (e: "pick", letter: string): void;
@@ -22,11 +21,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const LETTER_SELECTOR = ".alpha-strip__btn:not(:disabled)";
+// Descending sorts read `@ Z … A #`, the order the gallery scrolls in.
+const letters = computed(() =>
+  props.direction === "desc" ? [...ALPHABET].reverse() : ALPHABET,
+);
+
+const LETTER_SELECTOR = ".alpha-jump__letter:not(:disabled)";
 // Opened from a keyboard or pad, start on the current letter so the arrows
 // have somewhere to move from.
 const INITIAL_FOCUS = [
-  ".alpha-strip__btn--current:not(:disabled)",
+  ".alpha-jump__letter--current:not(:disabled)",
   LETTER_SELECTOR,
 ];
 
@@ -55,14 +59,25 @@ useGridNav(gridEl, { cellSelector: LETTER_SELECTOR });
         A–Z
       </RButton>
     </template>
-    <div ref="gridEl">
-      <AlphaStrip
-        grid
-        :available="available"
-        :current="current"
-        :direction="direction"
-        @pick="emit('pick', $event)"
-      />
+    <div
+      ref="gridEl"
+      class="alpha-jump__grid"
+      role="group"
+      :aria-label="t('gallery.jump-to-letter')"
+    >
+      <button
+        v-for="l in letters"
+        :key="l"
+        type="button"
+        class="alpha-jump__letter"
+        :class="{ 'alpha-jump__letter--current': l === current }"
+        :data-letter="l"
+        :disabled="!available.has(l)"
+        :aria-label="t('gallery.jump-to', { letter: l })"
+        @click="available.has(l) && emit('pick', l)"
+      >
+        {{ l }}
+      </button>
     </div>
   </RMenu>
 </template>
@@ -73,5 +88,43 @@ useGridNav(gridEl, { cellSelector: LETTER_SELECTOR });
   font-size: var(--r-font-size-sm);
   font-weight: var(--r-font-weight-bold);
   letter-spacing: 0.02em;
+}
+
+.alpha-jump__grid {
+  display: grid;
+  grid-template-columns: repeat(7, var(--r-touch-target));
+  justify-content: center;
+  gap: var(--r-space-1);
+  padding: var(--r-space-2);
+  user-select: none;
+}
+
+.alpha-jump__letter {
+  appearance: none;
+  height: var(--r-touch-target);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-radius-sm);
+  font-family: inherit;
+  font-size: var(--r-font-size-lg);
+  font-weight: var(--r-font-weight-bold);
+  line-height: 1;
+  color: var(--r-color-fg-muted);
+  cursor: pointer;
+  transition:
+    color var(--r-motion-med) var(--r-motion-ease-out),
+    background var(--r-motion-fast) var(--r-motion-ease-out);
+}
+.alpha-jump__letter:hover:not(:disabled) {
+  color: var(--r-color-fg);
+  background: var(--r-color-surface);
+}
+.alpha-jump__letter:disabled {
+  color: var(--r-color-fg-faint-hard);
+  cursor: default;
+}
+.alpha-jump__letter--current:not(:disabled) {
+  color: var(--r-color-brand-primary);
+  background: var(--r-color-surface-hover);
 }
 </style>

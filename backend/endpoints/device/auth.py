@@ -38,6 +38,7 @@ from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
 from models.client_token import ClientToken
 from models.device import Device, SyncMode
+from utils.auth import require_unbound_token
 from utils.client_tokens import parse_expiry
 from utils.device_auth import (
     PENDING_TTL_SECONDS,
@@ -123,6 +124,9 @@ def device_auth_init(
     "/pending/{user_code}",
     [Scope.ME_READ],
     responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller uses a device-bound token."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The code is unknown or has expired."
         },
@@ -141,6 +145,7 @@ def get_pending(
     ),
 ) -> DeviceAuthPendingSchema:
     """Fetch a pending request's metadata for the approval screen."""
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -184,8 +189,9 @@ def get_pending(
     responses={
         status.HTTP_403_FORBIDDEN: {
             "description": (
-                "No scope is approved, or an approved scope was not requested by the"
-                " device or is not held by the caller."
+                "The caller uses a device-bound token, no scope is approved, or an"
+                " approved scope was not requested by the device or is not held by"
+                " the caller."
             )
         },
         status.HTTP_404_NOT_FOUND: {
@@ -200,6 +206,7 @@ def approve(
     request: Request, payload: DeviceAuthApprovePayload
 ) -> DeviceAuthApproveResponse:
     """Create the Device + bound ClientToken and mark the request approved."""
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
@@ -324,6 +331,9 @@ def approve(
     "/deny",
     [Scope.ME_WRITE],
     responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller uses a device-bound token."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The code is unknown or has expired."
         },
@@ -334,6 +344,7 @@ def approve(
 )
 def deny(request: Request, payload: DeviceAuthDenyPayload) -> None:
     """Deny a pending device authorization."""
+    require_unbound_token(request, "answer pairing requests")
     normalized = normalize_user_code(payload.user_code)
     device_code = resolve_device_code_from_user_code(normalized)
     if device_code is None:
