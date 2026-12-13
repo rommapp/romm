@@ -8200,6 +8200,39 @@ def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
     assert state.id == manual.id and state.save_id == archive.id
 
 
+def test_an_exit_state_repeating_a_paired_capture_keeps_its_archive(
+    rom: Rom, admin_user: User
+):
+    """A slot the exit never rewrote still holds the resumed state, an earlier exit's."""
+    earlier = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
+    resumed = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2", save_id=earlier.id)
+    later = _add_save(rom, admin_user, "Game [pcsx2 b].saves.zip", "pcsx2", "b")
+    asyncio.run(exit_pairing.save_filed("exit-stale", later.id))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with (
+        patch(
+            "handler.streaming.states.fetch_state_file",
+            return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
+        ),
+        patch("handler.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "handler.streaming.states._is_duplicate_of_latest",
+            new=AsyncMock(return_value=True),
+        ),
+    ):
+        asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                3,
+                exit_session="exit-stale",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "pcsx2")
+    assert state.id == resumed.id and state.save_id == earlier.id
+
+
 def test_pull_saves_that_failed_to_fetch_leaves_the_state_unpaired(
     rom: Rom, admin_user: User
 ):

@@ -52,6 +52,10 @@ class AssetAnnotations(BaseModel):
 # Derived from the model so a field added there is masked without a second edit.
 HIDDEN_ASSET_ANNOTATIONS: dict[str, Any] = AssetAnnotations().model_dump()
 
+# A shared state also keeps its paired saves archive to itself: the archive
+# stays private to its owner, who alone can restore it.
+HIDDEN_STATE_FIELDS: dict[str, Any] = {**HIDDEN_ASSET_ANNOTATIONS, "save_id": None}
+
 
 class ScreenshotSchema(BaseAsset):
     is_gallery: bool = False

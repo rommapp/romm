@@ -731,7 +731,9 @@ async def pull_state_to_library(
         except Exception:
             log.exception("failed to store pulled state %s", filename)
             return False
-        await exit_pairing.state_filed(exit_session, stored.id)
+        # A repeated capture that an earlier exit paired keeps that exit's archive.
+        if stored.save_id is None:
+            await exit_pairing.state_filed(exit_session, stored.id)
         log.info(
             "state synced to library, rom=%s slot=%d file=%s",
             rom.name,
