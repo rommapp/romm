@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict
 
 from config import SESSION_MAX_AGE_SECONDS
-from endpoints.netplay import DEFAULT_MAX_PLAYERS
 from handler.auth.constants import CLIENT_TOKEN_PREFIX, Scope
 from handler.auth.hybrid_auth import resolve_client_token, resolve_client_token_id
 from handler.auth.permissions import resolve_permissions
@@ -20,12 +19,13 @@ from handler.database import (
     db_rom_handler,
     db_user_handler,
 )
-from handler.netplay_handler import NetplayPlayerInfo, NetplayRoom, netplay_handler
 from handler.socket_handler import (
     netplay_socket_handler,
     netplay_token_sockets_key,
     raw_client_token,
 )
+from islands.netplay.endpoints.rooms import DEFAULT_MAX_PLAYERS
+from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom, netplay_handler
 from logger.logger import log
 from models.permission import PermAction, PermEntity
 from utils.background_tasks import fire_and_forget

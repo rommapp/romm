@@ -1,4 +1,4 @@
-from typing import Annotated, Dict, TypedDict
+from typing import Annotated, Dict
 
 from fastapi import Query, Request, status
 
@@ -10,7 +10,8 @@ from handler.auth.dependencies import (
     visible_rom_or_404,
 )
 from handler.database import db_rom_handler
-from handler.netplay_handler import NetplayRoom, netplay_handler
+from islands.netplay.responses import RoomsResponse
+from islands.netplay.room_store import NetplayRoom, netplay_handler
 from models.permission import PermAction, PermEntity
 from utils.router import APIRouter
 
@@ -42,14 +43,6 @@ def _is_room_open(room: NetplayRoom, game_id: int) -> bool:
     if len(room["players"]) >= room["max_players"]:
         return False
     return str(room["game_id"]) == str(game_id)
-
-
-class RoomsResponse(TypedDict):
-    room_name: str
-    current: int
-    max: int
-    player_name: str
-    hasPassword: bool
 
 
 @protected_route(

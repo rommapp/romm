@@ -174,13 +174,13 @@ def _record_from(pathname: str) -> logging.LogRecord:
 
 
 def test_an_island_route_or_task_logs_under_the_island() -> None:
-    for name in ("endpoints", "tasks"):
+    for name in ("endpoints", "sockets", "tasks"):
         record = _record_from(f"/backend/islands/streaming/{name}.py")
         assert resolve_module_name(record) == "streaming"
 
 
 def test_an_island_route_package_logs_under_the_island() -> None:
-    for name in ("__init__", "claim"):
+    for name in ("__init__", "claim", "sockets"):
         record = _record_from(f"/backend/islands/streaming/endpoints/{name}.py")
         assert resolve_module_name(record) == "streaming"
 

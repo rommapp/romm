@@ -13,9 +13,9 @@ from startup import main
 import endpoints.sockets.activity  # noqa
 import endpoints.sockets.devices  # noqa
 import endpoints.sockets.logs  # noqa
-import endpoints.sockets.netplay  # noqa
 import endpoints.sockets.scan  # noqa
 import endpoints.sockets.sync  # noqa
+import islands.netplay.endpoints.sockets  # noqa
 from config import (
     DEV_HOST,
     DEV_PORT,
@@ -42,7 +42,6 @@ from endpoints.firmware import router as firmware_router
 from endpoints.heartbeat import router as heartbeat_router
 from endpoints.logs import router as logs_router
 from endpoints.memory_cards import router as memory_cards_router
-from endpoints.netplay import router as netplay_router
 from endpoints.notification_channels import router as notification_channels_router
 from endpoints.notifications import router as notifications_router
 from endpoints.permissions import router as permissions_router
@@ -67,6 +66,7 @@ from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints.playlists import router as music_playlists_router
 from islands.music.endpoints.tracks import router as music_router
+from islands.netplay.endpoints.rooms import router as netplay_router
 from islands.snapshots.channels import router as channels_router
 from islands.snapshots.endpoints import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router
