@@ -166,10 +166,12 @@ class RepositoryOwnersTest(unittest.TestCase):
             "backend/handler/metadata/igdb_handler.py": ["@sdornan", "@gantoine"],
             "frontend/src/lib/forms/RInput.vue": ["@zurdi15", "@gantoine"],
             "backend/endpoints/roms/__init__.py": ["@gantoine", "@sdornan"],
-            "backend/endpoints/streaming.py": ["@LoneAngelFayt", "@gantoine"],
-            "frontend/src/views/Player/Stream.vue": ["@LoneAngelFayt", "@gantoine"],
-            "backend/handler/database/snapshots_handler.py": ["@tmgast", "@gantoine"],
-            "frontend/src/utils/snapshots.ts": ["@tmgast", "@gantoine"],
+            "backend/islands/streaming/tasks.py": ["@LoneAngelFayt", "@gantoine"],
+            "frontend/src/islands/streaming/store.ts": ["@LoneAngelFayt", "@gantoine"],
+            "docker-compose.streaming.yml": ["@LoneAngelFayt", "@gantoine"],
+            "backend/islands/snapshots/db.py": ["@tmgast", "@gantoine"],
+            "backend/models/snapshot.py": ["@tmgast", "@gantoine"],
+            "frontend/src/islands/netplay/api.ts": ["@gantoine", "@sdornan"],
         }
         resolutions = assign_reviewers.resolve([*expected, "uv.lock"])
         self.assertEqual(resolutions.pop("uv.lock")["status"], "generated")
