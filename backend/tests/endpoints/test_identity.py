@@ -43,7 +43,7 @@ from handler.database import (
 from handler.database.users_handler import DBUsersHandler
 from handler.device_install import device_install_handler
 from handler.redis_handler import async_cache, redis_client
-from handler.streaming.ra_login import ra_login_for_activate
+from islands.streaming.containers.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
 from models.user import Role, User
@@ -571,7 +571,7 @@ def test_changing_a_users_role_closes_their_device_sockets(
     )
 
     assert response.status_code == HTTPStatus.OK
-    close.assert_awaited_once_with([token.id])
+    close.assert_awaited_once_with([token.id], netplay=False)
 
 
 @pytest.mark.parametrize("form", [{"ra_username": "someone"}, {"enabled": "true"}])

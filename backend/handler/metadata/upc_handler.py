@@ -3,7 +3,6 @@ from typing import Final
 
 from config import UPC_LOOKUP_API_KEY, UPC_LOOKUP_ENABLED, UPC_LOOKUP_URL
 from logger.logger import log
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 from .base_handler import MetadataHandler
@@ -46,7 +45,7 @@ class UPCHandler(MetadataHandler):
         if not upc:
             return None
 
-        headers = {"User-Agent": f"RomM/{get_version()}"}
+        headers: dict[str, str] = {}
         if UPC_LOOKUP_API_KEY:
             headers["user_key"] = UPC_LOOKUP_API_KEY
 

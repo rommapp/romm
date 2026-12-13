@@ -5,14 +5,14 @@ import type {
   UserSaveSchema,
   UserStateSchema,
 } from "@/__generated__";
-import ChannelsPanel from "@/components/GameDetails/SaveChannels/ChannelsPanel.vue";
 import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip from "@/components/shared/AssetStrip.vue";
+import ChannelsPanel from "@/islands/snapshots/components/ChannelsPanel.vue";
+import { channelFixture } from "@/islands/snapshots/fixtures";
 import storeAuth from "@/stores/auth";
 import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 import { toUserSave, toUserState } from "@/utils/saveStates.fixtures";
-import { channelFixture } from "@/utils/snapshots.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 import SaveDataTab from "./SaveDataTab.vue";
 

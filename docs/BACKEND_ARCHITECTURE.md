@@ -145,6 +145,8 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion and snapshots are islands so far.
+
 ---
 
 ## 3. Application Lifecycle
@@ -194,6 +196,7 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 3. uvicorn.run("main:app")       # Start ASGI server
    └── FastAPI lifespan
        ├── Create the SSRF-guarded httpx2.AsyncClient
+       ├── Create the HowLongToBeat client (browser TLS, HLTB origin only)
        └── Store in app.state + context vars
 ```
 
@@ -207,7 +210,7 @@ Request → Context Vars → Session (Redis) → Authentication → CSRF → Upl
 
 | Middleware                  | Purpose                                                     |
 | --------------------------- | ----------------------------------------------------------- |
-| `set_context_middleware`    | Inject the shared httpx2 client into a context var          |
+| `set_context_middleware`    | Inject the shared httpx2 clients into context vars          |
 | `RedisSessionMiddleware`    | Cookie-based sessions stored in Redis                       |
 | `AuthenticationMiddleware`  | `HybridAuthBackend`: session, Basic, Bearer, OIDC, kiosk    |
 | `CSRFMiddleware`            | Token-based CSRF protection; off in tests and when disabled |
@@ -244,7 +247,7 @@ HTTP Request
 | Database       | Driver                     | Status    |
 | -------------- | -------------------------- | --------- |
 | MariaDB 10.11+ | `mariadb+mariadbconnector` | Default   |
-| MySQL 8.0.17+  | `mysql+mysqlconnector`     | Supported |
+| MySQL 8.0.17+  | `mysql+pymysql`            | Supported |
 | PostgreSQL     | `postgresql+psycopg`       | Supported |
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so
@@ -304,7 +307,7 @@ Every schema change ships as an Alembic migration in `alembic/versions/`.
 
 ### Download conversion
 
-With rom-converto enabled (`ROM_CONVERTO_ENABLED`, `converto.download_conversion_enabled`), `?format=zso,iso` lists the formats a client can read. A single-file download whose stored format is listed is served as-is. Otherwise the first listed format with a copy cached under `/tmp/romm/cache/converts` (`$ROMM_TMP_PATH/cache/converts` when set) is served, then the first one rom-converto can produce: answered by the same request if it converts within a few seconds, else `202` with `Retry-After` while it finishes. `406` means no listed format can be served, and `HEAD` reports the same without starting a conversion. Only signed-in, non-kiosk users start conversions. A rom's detail response lists the formats its single file can be converted to in `download_formats`, empty when the caller can't start a conversion.
+With rom-converto enabled (`ROM_CONVERTO_ENABLED`, `converto.download_conversion_enabled`), `?format=zso,iso` lists the formats a client can read. A single-file download whose stored format is listed is served as-is. Otherwise the first listed format with a copy cached under `/tmp/romm/cache/converts` (`$ROMM_TMP_PATH/cache/converts` when set) is served, then the first one rom-converto can produce: answered by the same request if it converts within a few seconds, else `202` with `Retry-After` while it finishes. `406` means no listed format can be served, and `HEAD` reports the same without starting a conversion. Only signed-in, non-kiosk users start conversions. A rom's detail response lists the formats its single file can be converted to in `download_formats`, empty when the caller can't start a conversion. A ROM stored in an archive rom-converto opens (`ARCHIVE_SUFFIXES` in `adapters/services/rom_converto.py`) converts only when the scan recorded its members (`archive_members`) and exactly one of them is a disc or ROM image; the converted copy is named after the archive. The scan records members only when it hashes the archive, so archives on platforms RomM never hashes, or scanned with hashing off, get no conversions.
 
 ### Queueing a scan over HTTP
 
@@ -455,7 +458,7 @@ Coordinates save/state synchronization between devices using three sync modes (`
 
 **Consoles** (`handler/sync/console/`) are `PUSH_PULL` devices whose `client` names a `ConsoleProfile` (`ps3`, `ps4`). The push-pull task reaches them over the FTP server a homebrew runs on them (webMAN MOD on a PS3, GoldHEN on a PS4) at `Device.ip_address`, which the device endpoints require to be on the local network. A scheduled run skips a console that doesn't answer without recording a session. Each folder of the user's `savedata/` is a slot of the ROM whose `title_id` the folder name starts with, or whose name matches the title in the save's `PARAM.SFO`, and each version is a zip of the folder. A folder is downloaded only when its listing changed since the last sync. A newer server version is pushed only if this console filed it, since saves are signed or sealed per console and user; pushes write beside the folder and swap it in by rename.
 
-### 7.6a Save Channels and Snapshots (`handler/snapshots/`)
+### 7.6a Save Channels and Snapshots (`islands/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).
 
@@ -586,7 +589,7 @@ With a secret, a webhook adds `X-RomM-Signature: sha256=<hex HMAC-SHA256 of the 
 
 `adapters/services/` holds one HTTP client per external service (IGDB, MobyGames, ScreenScraper, SteamGridDB, RetroAchievements and others), each wrapping that provider's auth, rate limits and response types. They all send through the shared httpx2 client with `send_request` from `adapters/services/provider_http.py`, which sets a total timeout, and most wrap it in `send_with_retries`, which handles timeouts, 429s and lost connections the same way for each of them. The matching handler in `handler/metadata/` turns its answers into RomM's fields. A provider is active when its keys are set or its `*_API_ENABLED` toggle is on (see `env.template`).
 
-Lookups too large to keep in Redis live in read-only SQLite files (`handler/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/fixture_store.py` builds them into a file under the cache path the first time they are read.
+Lookups too large to keep in Redis live in read-only SQLite files (`handler/lookup/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/lookup/fixture_store.py` builds them into a file under the cache path the first time they are read.
 
 ---
 
@@ -609,9 +612,12 @@ Sent to the user's own `user:{id}` room: `notifications:new` when one is stored,
 ### Netplay (`/netplay`)
 
 Rooms are authorized per ROM. A socket is identified once, at `connect`, from its
-session cookie, and is closed when that login session is revoked. The identity is
-reloaded on every gated event so a disabled account loses access without waiting
-for a reconnect. `open-room` requires a logged-in user with `roms.read` who can
+session cookie or, failing that, a client token sent the same way as on
+`/devices`. It is closed when that login session or token is revoked (token
+sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on
+every gated event so a disabled account, or an expired or deleted token, loses
+access without waiting for a reconnect. A token socket acts within the token's
+effective scopes. `open-room` requires a logged-in user with `roms.read` who can
 see the ROM being played. `join-room` into a room with a password requires that
 password (sent as `password` beside `extra`), which is the guest invite path; a
 room without one requires the same access as `open-room`. `GET /api/netplay/list`
@@ -627,8 +633,11 @@ handshake auth payload or as an `Authorization: Bearer` header. A browser
 session is never accepted, and every connection is refused while
 `DEVICE_INSTALL_ENABLED` is off. Connecting bumps the token's `last_used_at`
 and the device's `last_seen`; capabilities travel over the device REST
-endpoints. The socket joins `device:{device_id}` in the namespace and is
-closed when its token is deleted, regenerated or re-paired, its device or
+endpoints. The socket joins `device:{device_id}` in the namespace. It also
+joins the owner's `user:{id}` when the token holds `me.read`, to get everything
+`emit_to_user` sends (such as notifications), and `activity:user:{id}` when it
+holds `roms.user.read`, to get `activity:update` and `activity:clear` with the
+same audience as on `/ws`. It is closed when its token is deleted, regenerated or re-paired, its device or
 owner is deleted, its owner is disabled, or its owner's permissions change,
 and within 30 seconds of the token's `expires_at`. Each open socket refreshes
 `device_presence:{device_id}` and its token's `device_token_sockets:{id}` every
@@ -724,17 +733,24 @@ marked `destructive` asks for a typed confirmation before the UI runs it, and
 one marked `single_instance` answers 409 while a job of it is queued or running.
 
 `convert_library` is both, and runs only with `ROM_CONVERTO_ENABLED` set. It
-only converts losslessly (no xiso or pbp) and only identified ROMs, since a converted
-file no longer hash-matches a DAT. It stages each output under a `.romm_tmp_`
-directory beside the ROM, rewrites `.m3u` entries in folder ROMs, and refreshes
-the ROM's files while the originals are still on disk, so the ROM keeps its id,
-saves and collections. In one transaction it then moves every user's save
-channels, the ROM's snapshot hashes and its states' discs from each replaced
-file to the file that replaced it. A channel on the ROM's sync file (its
-`channel_file_id`) moves to the new sync file instead when this run wrote that
-file and the user has no channel of that label there. Only then are the
-originals (and a cue's tracks) deleted. A failure before that point removes the
-outputs and puts the playlists back.
+only converts losslessly (no xiso, no pbp, no `cue to-iso`, which keeps only the
+first track) and only identified ROMs, since a converted file no longer
+hash-matches a DAT. It stages each output under a `.romm_tmp_` directory beside
+the ROM, rewrites `.m3u` entries in folder ROMs, and refreshes the ROM's files
+while the originals are still on disk, so the ROM keeps its id, saves and
+collections. In one transaction it then moves every user's save channels, the
+ROM's snapshot hashes and its states' discs from each replaced file to the file
+that replaced it. A channel on the ROM's sync file (its `channel_file_id`) moves
+to the new sync file instead when this run wrote that file and the user has no
+channel of that label there. Only then are the originals (and a cue's tracks)
+deleted. A failure before that point removes the outputs and puts the playlists
+back.
+
+An archived ROM converts only when the scan recorded its members with exactly
+one image, and only when deleting the archive loses nothing: it is unchanged
+since the scan and holds just the image, or a cue sheet and the
+tracks it references. Any other archive is left alone and counted as
+unsupported. An archive that changes while it converts is kept.
 
 `cleanup_orphaned_resources` skips the cleanup when the database reports no
 platforms at all while artwork is still on disk, since that usually means the
@@ -784,7 +800,7 @@ CRC32, MD5 and SHA1 identify ROMs and verify BIOS files; MD5 also deduplicates s
 Alongside hashing, scans extract platform-native title IDs from ROM binaries via
 the optional `sigil` binding (Switch, PlayStation, Nintendo, Xbox and Dreamcast
 families). The feature no-ops when the binding is absent, and can be turned off
-with `skip_title_id_extraction`.
+with `skip_title_id_extraction`. With rom-converto enabled and `converto.scan_metadata` on, scans also read per-file title IDs with rom-converto, including from the image inside an archive. It reads an archive only when the scan did not record its members or one of them has an extension rom-converto's `info` recognizes. It unpacks that image into the temp directory first (under `ROMM_TMP_PATH` when set), at most `ROM_CONVERTO_MAX_CONCURRENCY` at a time per worker, and an archive it doesn't recognize or that times out is not read again until the file changes, once its row is stored. A run that exits with an error marks nothing, so the next scan tries again.
 
 ---
 

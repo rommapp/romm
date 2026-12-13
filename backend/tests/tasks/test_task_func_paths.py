@@ -77,6 +77,7 @@ def _loaded_after(
 # worker parents stay small. Each name covers its submodules too.
 HEAVY_MODULES = (
     "tasks.manual",
+    "islands.conversion.tasks",
     "tasks.sync_push_pull_task",
     "handler.database",
     "handler.auth.base_handler",
@@ -84,10 +85,15 @@ HEAVY_MODULES = (
     "httpx2",
     "sqlalchemy",
 )
-JOB_ONLY_MODULES = ("tasks.scheduled", *HEAVY_MODULES)
+JOB_ONLY_MODULES = (
+    "tasks.scheduled",
+    "islands.streaming.tasks",
+    "islands.snapshots.tasks",
+    *HEAVY_MODULES,
+)
 
 
-@pytest.mark.parametrize("module", ["tasks.cron_config", "handler.rq_worker"])
+@pytest.mark.parametrize("module", ["tasks.cron_config", "handler.jobs.worker"])
 # A converto.platform_formats setting also runs its validation while the config loads.
 @pytest.mark.parametrize(
     "config_yml", ["", "converto:\n  platform_formats:\n    psx: chd\n"]
@@ -107,9 +113,12 @@ PRELOAD_DEFERRED_MODULES = (
     *HEAVY_MODULES,
     "handler.scan",
     "handler.metadata",
-    "handler.streaming.lifecycle",
+    "islands.streaming.sessions.lifecycle",
     "handler.socket_handler",
     "endpoints",
+    "islands.streaming.endpoints",
+    "islands.snapshots.endpoints",
+    "islands.snapshots.channels",
 )
 
 
@@ -119,7 +128,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
     """The parent keeps what it preloads, and a work horse can still import the rest."""
     # PreloadingWorker loads only the enabled tasks, and this loads all of them.
     loaded = _loaded_after(
-        "import handler.rq_worker\n"
+        "import handler.jobs.worker\n"
         "from handler.redis_handler import STREAMING_QUEUE_NAME\n"
         "from tasks.registry import SCHEDULED_TASKS, get_task\n"
         "for name, spec in SCHEDULED_TASKS.items():\n"
@@ -127,7 +136,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
         "        get_task(name)",
         PRELOAD_DEFERRED_MODULES,
         tmp_path,
-        then="import handler.streaming.lifecycle, handler.notification_handler",
+        then="import islands.streaming.sessions.lifecycle, handler.notification_handler",
     )
 
     assert loaded == "", f"the streaming preload loads {loaded}"

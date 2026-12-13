@@ -159,7 +159,6 @@ function row(wrapper: ReturnType<typeof mountDevices>, id: string) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   mocks.socketHandlers.clear();
   localStorage.clear();
   signIn(["devices.read", "devices.write"]);

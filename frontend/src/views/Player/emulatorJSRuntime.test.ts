@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   axisSkippedZero,
@@ -17,6 +18,7 @@ import {
   SAVE_SYNC_QUIET_MS,
   writeArrayBuffersAsBytes,
 } from "./emulatorJSRuntime";
+import { adaptPpssppSaves } from "./ppssppSaves";
 
 const STORAGE_KEY = "ejs-7-n64-Test Game-settings";
 
@@ -203,7 +205,6 @@ describe("installNetplayHostAudioTap", () => {
 
   afterEach(() => {
     FakeAudioNode.prototype.connect = nativeConnect;
-    vi.unstubAllGlobals();
   });
 
   it("streams what the core plays to the destination", () => {
@@ -1005,6 +1006,38 @@ describe("loadEmulatorJSSave", () => {
 
     bootEmulatorJSSave(new Uint8Array([1, 2]));
 
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("hands a PPSSPP save to its save folders, not the save file", () => {
+    const { files, loadSaveFiles } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    emulator.gameManager.FS.readdir = () => [];
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+
+    expect(() => loadEmulatorJSSave(new Uint8Array([1, 2]))).toThrow();
+    expect(files.has(path)).toBe(false);
+    expect(loadSaveFiles).not.toHaveBeenCalled();
+  });
+
+  it("leaves a PPSSPP core running after restoring its boot save", () => {
+    const { files, restart } = mountEmulator(null);
+    const emulator = (window as any).EJS_emulator;
+    emulator.getCore = () => "ppsspp";
+    Object.assign(emulator.gameManager.FS, {
+      readdir: () => [],
+      rmdir: vi.fn(),
+    });
+    adaptPpssppSaves(emulator, { save_target: null, save_target_layout: null });
+
+    bootEmulatorJSSave(
+      zipSync({ "ULUS10041DATA00/DATA.BIN": new Uint8Array([1]) }),
+    );
+
+    expect(
+      files.get("/data/saves/nds/PSP/SAVEDATA/ULUS10041DATA00/DATA.BIN"),
+    ).toEqual(new Uint8Array([1]));
     expect(restart).not.toHaveBeenCalled();
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */

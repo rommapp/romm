@@ -12,7 +12,6 @@ from handler.metadata.hltb_handler import HLTBHandler
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
-    HLTB_USER_AGENT,
     SESSION_MINT_SUFFIX,
 )
 
@@ -262,7 +261,7 @@ async def test_endpoint_is_discovered_from_hltb_when_github_fails(
 
     await handler._fetch_search_endpoint()
 
-    mock_discover.assert_called_once_with(HLTB_BASE_URL)
+    mock_discover.assert_awaited_once_with(mock_client, HLTB_BASE_URL)
     assert handler.search_url == "https://howlongtobeat.com/api/discovered"
     assert handler.search_init_url == "https://howlongtobeat.com/api/discovered/init"
 
@@ -496,12 +495,12 @@ async def test_concurrent_lookups_mint_one_shared_session(mock_ctx_httpx_client)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
 async def test_initialize_fetches_endpoint_then_session(mock_ctx_httpx_client):
     handler = HLTBHandler()
-    mock_client = AsyncMock()
-    mock_client.get.side_effect = [
+    client = AsyncMock()
+    client.get.side_effect = [
         _response_with_text("https://howlongtobeat.com/api/rotated"),
         _response(json_body={"token": "t", "hpKey": "k", "hpVal": "v"}),
     ]
-    mock_ctx_httpx_client.get.return_value = mock_client
+    mock_ctx_httpx_client.get.return_value = client
 
     await handler.initialize()
 
@@ -509,15 +508,12 @@ async def test_initialize_fetches_endpoint_then_session(mock_ctx_httpx_client):
     assert handler.search_init_url == "https://howlongtobeat.com/api/rotated/init"
     assert handler._has_session()
     # The session must be requested from the rotated endpoint, not the stale default.
-    assert (
-        mock_client.get.await_args_list[1].args[0]
-        == "https://howlongtobeat.com/api/rotated/init"
-    )
+    assert client.get.await_args.args[0] == "https://howlongtobeat.com/api/rotated/init"
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_heartbeat_sends_the_user_agent_hltb_requires(mock_ctx_httpx_client):
+async def test_heartbeat_leaves_the_user_agent_to_the_transport(mock_ctx_httpx_client):
     handler = HLTBHandler()
     mock_client = AsyncMock()
     mock_client.get.return_value = _response()
@@ -526,9 +522,9 @@ async def test_heartbeat_sends_the_user_agent_hltb_requires(mock_ctx_httpx_clien
     with patch.object(handler, "is_enabled", return_value=True):
         assert await handler.heartbeat() is True
 
-    # HLTB's firewall rejects non-browser user agents.
+    # The transport sends the browser's User-Agent, which must match its TLS handshake.
     headers = mock_client.get.await_args.kwargs["headers"]
-    assert headers["User-Agent"] == HLTB_USER_AGENT
+    assert "User-Agent" not in headers
     assert headers["Referer"] == "https://howlongtobeat.com"
 
 
@@ -760,7 +756,7 @@ async def test_get_rom_by_id_reads_the_game_page(mock_ctx_httpx_client):
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)
 @patch("handler.metadata.hltb_handler.ctx_httpx_client")
-async def test_get_rom_by_id_sends_the_user_agent_hltb_requires(
+async def test_get_rom_by_id_leaves_the_user_agent_to_the_transport(
     mock_ctx_httpx_client,
 ):
     handler = _handler()
@@ -770,7 +766,7 @@ async def test_get_rom_by_id_sends_the_user_agent_hltb_requires(
 
     await handler.get_rom_by_id(7169)
 
-    assert client.get.await_args.kwargs["headers"]["User-Agent"] == HLTB_USER_AGENT
+    assert "User-Agent" not in client.get.await_args.kwargs["headers"]
 
 
 @patch("handler.metadata.hltb_handler.HLTB_API_ENABLED", True)

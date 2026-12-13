@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} selecionado(s)",
   "jump-to": "Ir para {letter}",
   "jump-to-letter": "Ir para letra",
+  "jump-to-section": "Ir para seção",
   "results-of-total": "{count} de {total}",
+  "section-unknown": "Desconhecido",
   "selection-clear": "Limpar seleção",
   "selection-collections": "Gerenciar coleções",
   "selection-delete": "Excluir",
@@ -35,5 +37,6 @@
   "view-flat": "Visualização plana",
   "view-grid": "Grade",
   "view-grouped": "Agrupar por letra",
-  "view-list": "Lista"
+  "view-list": "Lista",
+  "view-sections": "Agrupar em seções"
 }

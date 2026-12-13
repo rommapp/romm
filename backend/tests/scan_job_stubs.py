@@ -10,7 +10,7 @@ from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.worker import WorkerStatus
 
-import handler.scan_jobs as scan_jobs_module
+import handler.jobs.scan as scan_jobs_module
 from handler.redis_handler import high_prio_queue, low_prio_queue, scan_queue
 from tasks.tasks import TaskType, run_task_by_name
 

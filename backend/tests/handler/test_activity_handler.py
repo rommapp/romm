@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -10,7 +11,7 @@ from handler.activity_handler import ActivityEntry, ActivityHandler, activity_ha
 from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_session
 from handler.redis_handler import as_text, async_cache, sync_cache
-from handler.socket_handler import socket_handler
+from handler.socket_handler import DEVICES_NAMESPACE, socket_handler
 from models.permission import HiddenEntity, PermEntity
 from models.rom import Rom, RomVisibility
 from models.user import User
@@ -21,11 +22,16 @@ def _clear(user: User, device_id: str) -> None:
 
 
 @contextmanager
-def _captured_emits():
-    with patch.object(
-        socket_handler.socket_server, "emit", new_callable=AsyncMock
-    ) as emit:
-        yield emit
+def _captured_emits(wanted: str = "/") -> Iterator[AsyncMock]:
+    """The emits sent on one namespace, without their ``namespace`` argument."""
+    captured = AsyncMock()
+
+    async def emit(*args: Any, namespace: str | None = None, **kwargs: Any) -> None:
+        if (namespace or "/") == wanted:
+            await captured(*args, **kwargs)
+
+    with patch.object(socket_handler.socket_server, "emit", side_effect=emit):
+        yield captured
 
 
 def test_build_entry_names_the_game_the_player_and_the_device(
@@ -106,8 +112,10 @@ def test_publishing_stores_the_entry_and_broadcasts_it(admin_user: User, rom: Ro
     try:
         with _captured_emits() as emit:
             asyncio.run(activity_handler.publish_active(entry))
-        assert emit.await_args[0] == ("activity:update", dict(entry))
-        assert emit.await_args.kwargs == {"to": [f"user:{admin_user.id}"]}
+        call = emit.await_args
+        assert call is not None
+        assert call.args == ("activity:update", dict(entry))
+        assert call.kwargs == {"to": [f"user:{admin_user.id}"]}
         assert (
             asyncio.run(activity_handler.get_active(admin_user.id, "container-1"))
             == entry
@@ -137,7 +145,8 @@ def test_clearing_broadcasts_only_when_there_was_something_to_clear(
             asyncio.run(activity_handler.publish_clear(admin_user.id, "container-1"))
             == rom.id
         )
-        assert emit.await_args[0] == (
+        assert emit.await_args is not None
+        assert emit.await_args.args == (
             "activity:clear",
             {
                 "user_id": admin_user.id,
@@ -260,6 +269,16 @@ class TestAudience:
             f"user:{editor_user.id}",
             f"user:{viewer_user.id}",
         }
+
+    async def test_an_update_reaches_the_same_users_devices(
+        self, entry: ActivityEntry, admin_user: User, viewer_user: User
+    ):
+        with _captured_emits(DEVICES_NAMESPACE) as emit:
+            await activity_handler.publish_active(entry)
+
+        assert f"activity:user:{admin_user.id}" in self._rooms(emit)
+        assert f"activity:user:{viewer_user.id}" in self._rooms(emit)
+        assert f"user:{admin_user.id}" not in self._rooms(emit)
 
     @pytest.mark.parametrize("hidden", ["rom", "platform", "age"])
     async def test_a_user_the_rom_is_hidden_from_is_left_out(

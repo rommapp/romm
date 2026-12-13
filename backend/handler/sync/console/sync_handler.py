@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 
 from config import MAX_SAVES_PER_SLOT
-from handler.asset_store import prune_save_slot, reserve_version_name
+from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import (
     db_deleted_asset_handler,

@@ -10,6 +10,12 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
+from islands.snapshots.queries import (
+    channel_for_slot,
+    held_save_ids,
+    refresh_backup_digests,
+    release_backup,
+)
 from models.assets import SAVE_SLOT_VERSIONS_INDEX, Save, SaveLineage
 from models.base import utc_now, with_file_name_parts
 from models.rom import RomFacets
@@ -18,12 +24,6 @@ from utils.sql_dialect import force_index_on_mysql
 
 from .base_handler import DBBaseHandler, affected_rows
 from .deleted_assets_handler import db_deleted_asset_handler
-from .snapshots_handler import (
-    channel_for_slot,
-    held_save_ids,
-    refresh_backup_digests,
-    release_backup,
-)
 
 # What identifies a version in its slot, for recording it when it leaves.
 _VERSION_COLUMNS = (Save.user_id, Save.rom_id, Save.slot, Save.content_hash)

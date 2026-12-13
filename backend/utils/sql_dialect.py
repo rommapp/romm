@@ -100,6 +100,17 @@ def nulls_last[T](sort_key: SQLColumnExpression[T], descending: bool) -> Dialect
     )
 
 
+def exact_equals(
+    column: SQLColumnExpression[str | None], value: str
+) -> DialectCase[bool]:
+    """`column = value` byte for byte, so case, accents and trailing spaces all count."""
+    return DialectCase(
+        postgresql=column == value,
+        # A binary cast is NO PAD and works on any column character set.
+        mysql=sa.cast(column, sa.LargeBinary) == sa.literal(value, sa.String),
+    )
+
+
 def force_index_on_mysql[S: Select[*tuple[Any, ...]]](
     statement: S, table: FromClause | type[Any], *index_names: str
 ) -> S:

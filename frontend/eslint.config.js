@@ -300,6 +300,12 @@ export default withVueTs(
     plugins: { romm },
     rules: { "romm/no-unscoped-local-storage": "error" },
   },
+  // The app's vitest project resets mocks, stubs and envs before every test.
+  {
+    files: ["src/**/*.test.ts"],
+    plugins: { romm },
+    rules: { "romm/no-redundant-mock-reset": "error" },
+  },
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
     ignores: ["**/*.stories.ts", "**/*.test.ts", "src/utils/autofocus.ts"],

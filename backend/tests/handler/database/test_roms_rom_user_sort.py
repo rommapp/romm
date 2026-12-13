@@ -15,7 +15,7 @@ from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom, RomUser, RomUserStatus
 from models.user import User

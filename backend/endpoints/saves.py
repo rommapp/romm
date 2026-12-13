@@ -38,7 +38,7 @@ from endpoints.responses.assets import (
 )
 from endpoints.responses.device import DeviceSyncSchema
 from endpoints.roms import refresh_affected_smart_collections
-from handler.asset_store import (
+from handler.assets.store import (
     assert_backup,
     assert_backups,
     prune_save_slot,
@@ -61,21 +61,21 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_sync_session_handler,
 )
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
 from handler.scan_handler import scan_save
-from handler.snapshots.bridge import hold_legacy_upload
-from handler.snapshots.restore import (
+from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.restore import (
     ConversionUnavailable,
     NotConvertible,
     convertible_rom,
     restore_for_core,
     restore_platform,
 )
-from handler.streaming.saves import keep_broker_suffix
+from islands.streaming.sync.saves import keep_broker_suffix
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

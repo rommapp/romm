@@ -30,6 +30,7 @@ from sqlalchemy import (
     false,
     func,
     inspect,
+    not_,
     or_,
     select,
 )
@@ -57,6 +58,7 @@ from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, is_non_blank
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
@@ -73,6 +75,8 @@ ROM_RANGE_COLUMNS = (
 
 # Max length for free-text audio tag columns (title/artist/album).
 AUDIO_TAG_MAX_LENGTH = 512
+# Max length of an Arcade Database id, a MAME romset's short name.
+ARCADEDB_ID_MAX_LENGTH = 32
 
 # Every provider's metadata column; `manual_metadata` holds the user's own overrides.
 PROVIDER_METADATA_COLUMNS: Final = (
@@ -88,6 +92,8 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "pouet_metadata",
     "csdb_metadata",
     "steam_metadata",
+    "gog_metadata",
+    "arcadedb_metadata",
     "gamelist_metadata",
 )
 
@@ -334,6 +340,7 @@ IDENTITY_ID_FIELDS: Final[tuple[str, ...]] = (
     "tgdb_id",
     "steam_id",
     "flashpoint_id",
+    "gog_id",
 )
 
 # The `roms` columns whose change moves a ROM's identity keys.
@@ -460,7 +467,7 @@ class RomFile(BaseModel):
     title_id: Mapped[str | None] = mapped_column(String(length=TITLE_ID_MAX_LENGTH))
     # BigInteger because Switch title versions exceed int32
     title_version: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    # When rom-converto last recognized the file; NULL queues it on the next scan.
+    # When rom-converto last read the file, recognized or not; NULL queues it on the next scan.
     converto_read_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), default=None
     )
@@ -753,6 +760,7 @@ class RomFacets(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # Provider match ids, mirrored so the Server Stats coverage breakdown counts
     # them here instead of scanning `roms`. A populated column means a match.
@@ -769,6 +777,10 @@ class RomFacets(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    gog_id: Mapped[int | None] = mapped_column(BigInteger(), default=None)
+    arcadedb_id: Mapped[str | None] = mapped_column(
+        String(length=ARCADEDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
@@ -881,6 +893,10 @@ class Rom(BaseModel):
     pouet_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     csdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     steam_id: Mapped[int | None] = mapped_column(Integer(), default=None)
+    gog_id: Mapped[int | None] = mapped_column(BigInteger(), default=None)
+    arcadedb_id: Mapped[str | None] = mapped_column(
+        String(length=ARCADEDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
 
@@ -1000,6 +1016,8 @@ class Rom(BaseModel):
         Index("idx_roms_pouet_id", "pouet_id"),
         Index("idx_roms_csdb_id", "csdb_id"),
         Index("idx_roms_steam_id", "steam_id"),
+        Index("idx_roms_gog_id", "gog_id"),
+        Index("idx_roms_arcadedb_id", "arcadedb_id"),
         Index("idx_roms_gamelist_id", "gamelist_id"),
         Index("idx_roms_libretro_id", "libretro_id"),
         Index("idx_roms_title_id", "title_id"),
@@ -1063,6 +1081,12 @@ class Rom(BaseModel):
         CustomJSON(), default=dict
     )
     steam_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
+    gog_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
+    arcadedb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
     gamelist_metadata: Mapped[dict[str, Any] | None] = mapped_column(
@@ -1149,6 +1173,8 @@ class Rom(BaseModel):
     regions: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     languages: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     tags: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
+    # `ReleaseType` values, recomputed by `compute_release_types` on every write.
+    release_types: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
 
     # STORED generated column over regions[0], carried by idx_roms_sibling_cover
     # so the dedup window can rank regions without reading the JSON.
@@ -1189,6 +1215,8 @@ class Rom(BaseModel):
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
     upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
+    # A game RomM only has metadata for: owned in a store library, or not owned yet.
+    is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     platform_id: Mapped[int] = mapped_column(
         ForeignKey("platforms.id", ondelete="CASCADE")
@@ -1389,15 +1417,20 @@ class Rom(BaseModel):
         )
 
     @property
+    def never_has_file(self) -> bool:
+        """Whether this row stands for a game with no file at all."""
+        return self.is_physical or self.is_metadata_only
+
+    @property
     def has_file_on_disk(self) -> bool:
         """Whether a readable file backs this rom.
 
         False for two different reasons that every file-dependent surface
         (download, playback, the ES-DE and Pegasus exporters, the device feeds)
-        needs to treat alike: a physical game never had a file, and a missing
-        one no longer does.
+        needs to treat alike: a physical or metadata-only game never had a file,
+        and a missing one no longer does.
         """
-        return not self.is_physical and not self.missing_from_fs
+        return not self.never_has_file and not self.missing_from_fs
 
     def has_m3u_file(self) -> bool:
         """Whether the base game's discs come with their own .m3u playlist."""
@@ -1415,6 +1448,7 @@ class Rom(BaseModel):
             self.launchbox_metadata,
             self.demozoo_metadata,
             self.pouet_metadata,
+            self.gog_metadata,
         ):
             video_id = valid_youtube_id(blob.get("youtube_video_id")) if blob else None
             if video_id:
@@ -1549,6 +1583,16 @@ Rom.has_jsdos_bundle = column_property(
 )
 
 
+def rom_without_file() -> ColumnElement[bool]:
+    """Matches rows that never had a file: physical games and metadata-only ones."""
+    return or_(Rom.is_physical.is_(True), Rom.is_metadata_only.is_(True))
+
+
+def rom_has_file_on_disk() -> ColumnElement[bool]:
+    """Matches rows a readable file backs, as `Rom.has_file_on_disk` does in Python."""
+    return and_(not_(rom_without_file()), Rom.missing_from_fs.is_(False))
+
+
 def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
     """Fill the deferred file-stat columns from an already-loaded file list."""
     top_level = [f for f in files if rom.full_path in (f.full_path, f.file_path)]
@@ -1598,7 +1642,11 @@ def rom_search_titles(rom: Rom) -> str:
     return compute_search_titles(rom.name, alternative_name_metadata(rom))
 
 
-DERIVED_SOURCE_COLUMNS = (*SEARCH_TITLE_COLUMNS, *MIN_AGE_SOURCE_COLUMNS)
+DERIVED_SOURCE_COLUMNS = (
+    *SEARCH_TITLE_COLUMNS,
+    *MIN_AGE_SOURCE_COLUMNS,
+    *RELEASE_TYPE_SOURCE_COLUMNS,
+)
 
 
 def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -1610,6 +1658,7 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "search_titles": compute_search_titles(values.get("name"), values),
         "min_age": compute_min_age(values),
+        "release_types": compute_release_types(values),
     }
 
 
@@ -1645,8 +1694,26 @@ def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
         rom.min_age = rom_min_age(rom)
 
 
+def rom_release_types(rom: Rom) -> list[str]:
+    """Run `compute_release_types` over the ROM's manual metadata, tags and regions."""
+    return compute_release_types(
+        {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
+    )
+
+
+@event.listens_for(Rom, "before_update")
+def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
+    state = inspect(rom)
+    if any(
+        state.attrs[column].history.has_changes()
+        for column in RELEASE_TYPE_SOURCE_COLUMNS
+    ):
+        rom.release_types = rom_release_types(rom)
+
+
 class HasFileOnDiskFilters(TypedDict):
     physical: bool
+    metadata_only: bool
     missing: bool
 
 
@@ -1654,6 +1721,7 @@ class HasFileOnDiskFilters(TypedDict):
 # want the file-less ones dropped by the database rather than after loading.
 HAS_FILE_ON_DISK_FILTERS: Final[HasFileOnDiskFilters] = {
     "physical": False,
+    "metadata_only": False,
     "missing": False,
 }
 
@@ -1677,6 +1745,8 @@ METADATA_SOURCE_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "pouet": Rom.pouet_id,
     "csdb": Rom.csdb_id,
     "steam": Rom.steam_id,
+    "gog": Rom.gog_id,
+    "arcadedb": Rom.arcadedb_id,
     "gamelist": Rom.gamelist_id,
     "libretro": Rom.libretro_id,
 }
@@ -1704,6 +1774,8 @@ METADATA_SOURCE_FACET_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "pouet": RomFacets.pouet_id,
     "csdb": RomFacets.csdb_id,
     "steam": RomFacets.steam_id,
+    "gog": RomFacets.gog_id,
+    "arcadedb": RomFacets.arcadedb_id,
     "gamelist": RomFacets.gamelist_id,
     "libretro": RomFacets.libretro_id,
 }

@@ -56,6 +56,11 @@ def test_has_file_on_disk_covers_both_file_less_cases(rom: Rom):
     rom.is_physical = True
     assert rom.has_file_on_disk is False
 
+    rom.is_physical = False
+    rom.is_metadata_only = True
+    assert rom.has_file_on_disk is False
+    assert rom.never_has_file is True
+
 
 def test_rom_with_libretro_match_is_identified(rom: Rom):
     rom.libretro_id = "abc123"
@@ -246,6 +251,16 @@ def test_youtube_video_id_drops_anything_that_is_not_an_id(rom: Rom, stored):
 def test_youtube_video_id_falls_through_to_the_next_valid_source(rom: Rom):
     rom.igdb_metadata = {"youtube_video_id": "javascript:x"}
     rom.demozoo_metadata = {"youtube_video_id": "ugPZnsRHUkc"}
+
+    assert rom.youtube_video_id == "ugPZnsRHUkc"
+
+
+def test_youtube_video_id_reads_gog_after_the_other_providers(rom: Rom):
+    rom.gog_metadata = {"youtube_video_id": "CXRVmtkX7Pc"}
+
+    assert rom.youtube_video_id == "CXRVmtkX7Pc"
+
+    rom.igdb_metadata = {"youtube_video_id": "ugPZnsRHUkc"}
 
     assert rom.youtube_video_id == "ugPZnsRHUkc"
 

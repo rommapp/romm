@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 # The RQ workers, cron and the gunicorn master must not load these before they fork.
@@ -16,6 +18,12 @@ HEAVY = (
     "socketio",
     "endpoints",
     "tasks",
+    "islands.streaming.endpoints",
+    "islands.streaming.tasks",
+    "islands.conversion.tasks",
+    "islands.snapshots.endpoints",
+    "islands.snapshots.channels",
+    "islands.snapshots.tasks",
     "handler.database",
     "models.rom",
 )
@@ -69,3 +77,30 @@ def test_limits_import_nothing_but_the_models_package(tmp_path: Path) -> None:
     assert {
         name for name in loaded if name.split(".")[0] not in sys.stdlib_module_names
     } == {"models", "models.limits"}
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "decorators.database",
+        "handler.database",
+        "islands.snapshots.db",
+        "islands.snapshots.queries",
+        "islands.streaming.adoptions",
+    ],
+)
+def test_database_handlers_load_whichever_side_imports_first(
+    module: str, tmp_path: Path
+) -> None:
+    _loaded_by(module, tmp_path)
+
+
+def test_snapshot_queries_stay_clear_of_the_database_package(tmp_path: Path) -> None:
+    # The rom, save and state handlers import it, so it must not import them back.
+    loaded = _loaded_by("islands.snapshots.queries", tmp_path)
+
+    assert not {
+        name
+        for name in loaded
+        if name == "handler.database" or name.startswith("handler.database.")
+    }

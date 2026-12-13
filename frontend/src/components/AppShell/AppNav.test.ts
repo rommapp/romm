@@ -16,7 +16,7 @@ vi.mock("@/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(false) }),
 }));
 
-vi.mock("@/components/AppShell/ConvertingIndicator.vue", () => ({
+vi.mock("@/islands/conversion/components/ConvertingIndicator.vue", () => ({
   default: { template: "<div />" },
 }));
 vi.mock("@/components/AppShell/ScanningIndicator.vue", () => ({

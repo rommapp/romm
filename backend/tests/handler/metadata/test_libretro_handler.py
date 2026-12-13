@@ -8,7 +8,7 @@ import pytest
 from adapters.services.libretro_thumbnails import LibretroThumbnailsService
 from adapters.services.libretro_thumbnails_types import LibretroArtType
 from config.config_manager import MetadataMediaType
-from handler.fixture_store import MAME_TABLE
+from handler.lookup.fixture_store import MAME_TABLE
 from handler.metadata.libretro_handler import (
     LIBRETRO_PLATFORM_LIST,
     LibretroHandler,

@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count} selectate",
   "jump-to": "Sari la {letter}",
   "jump-to-letter": "Sari la literă",
+  "jump-to-section": "Sari la secțiune",
   "results-of-total": "{count} din {total}",
+  "section-unknown": "Necunoscut",
   "selection-clear": "Șterge selecția",
   "selection-collections": "Gestionează colecțiile",
   "selection-delete": "Șterge",
@@ -35,5 +37,6 @@
   "view-flat": "Vizualizare plată",
   "view-grid": "Grilă",
   "view-grouped": "Grupare după literă",
-  "view-list": "Listă"
+  "view-list": "Listă",
+  "view-sections": "Grupare pe secțiuni"
 }

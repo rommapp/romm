@@ -311,6 +311,21 @@ def test_export_gamelist_xml_local_ss_metadata_media_relative(platform_with_roms
         assert not isabs(elem.text)
 
 
+def test_export_gamelist_xml_marquee_falls_back_to_the_gog_logo(platform_with_roms):
+    platform, roms = platform_with_roms
+    db_rom_handler.update_rom(
+        roms[0].id, {"gog_metadata": {"logo_path": "pc-gog/logo/logo.png"}}
+    )
+
+    xml_str = GamelistExporter(local_export=True).export_platform_to_xml(
+        platform.id, request=None
+    )
+    marquee = fromstring(xml_str).findall("game")[0].find("marquee")
+
+    assert marquee is not None and marquee.text is not None
+    assert marquee.text.startswith("./marquees/")
+
+
 def test_export_gamelist_xml_miximage_variants_use_distinct_tags(platform_with_roms):
     """Both miximage variants must reach the XML under their own tag."""
     platform, roms = platform_with_roms

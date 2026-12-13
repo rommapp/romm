@@ -12,7 +12,7 @@ import httpx2
 from strsimpy.jaro_winkler import JaroWinkler
 
 from adapters.services.provider_http import unavailable
-from handler.fixture_store import (
+from handler.lookup.fixture_store import (
     MAME_TABLE,
     PS1_SERIAL_TABLE,
     PS2_OPL_TABLE,
@@ -28,7 +28,7 @@ from tasks.scheduled.update_switch_titledb import (
     SWITCH_TITLEDB_STORE,
     SWITCH_TITLEDB_TABLE,
 )
-from utils import get_version, int_or_none
+from utils import int_or_none
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
 from utils.context import ctx_httpx_client
 from utils.switch import derive_base_title_id
@@ -104,6 +104,16 @@ async def mame_title(shortname: str) -> str | None:
     return entry.get("description") if entry else None
 
 
+class RelatedGame(TypedDict):
+    """A game linked to a ROM's game (DLC, expansion, remake), as its provider names it."""
+
+    id: int
+    name: str
+    slug: str
+    type: str
+    cover_url: str
+
+
 class CoverResource(TypedDict):
     """One piece of artwork the manual cover search offers, in the shape
     SteamGridDB grids have, so every provider fills the same picker."""
@@ -124,6 +134,24 @@ class CoverResource(TypedDict):
 class CoverResult(TypedDict):
     name: str
     resources: list[CoverResource]
+
+
+def store_cover_resource(url: str, size: tuple[int, int]) -> CoverResource:
+    """A storefront asset for the cover picker, with SteamGridDB's fields blank."""
+    width, height = size
+    return CoverResource(
+        thumb=url,
+        url=url,
+        type="static",
+        width=width,
+        height=height,
+        style="",
+        author="",
+        score=0,
+        nsfw=False,
+        humor=False,
+        epilepsy=False,
+    )
 
 
 # Words a title can carry as a sequel number: roman numerals, and "zero". A lone
@@ -281,7 +309,6 @@ class MetadataHandler(abc.ABC):
             extra_headers: Extra headers to send, such as a provider's API key.
         """
         headers = {
-            "User-Agent": f"RomM/{get_version()}",
             "Accept": accept,
             **(extra_headers or {}),
         }

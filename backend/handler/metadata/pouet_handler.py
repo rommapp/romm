@@ -16,7 +16,7 @@ import httpx2
 from adapters.services.provider_http import unavailable
 from config import POUET_API_ENABLED
 from logger.logger import log
-from utils import float_or_none, get_version, int_or_none
+from utils import float_or_none, int_or_none
 from utils.context import ctx_httpx_client
 from utils.rate_limiter import RateLimiter
 from utils.urls import youtube_id_from_url
@@ -329,10 +329,7 @@ class PouetHandler(MetadataHandler):
         await _rate_limiter.acquire()
         httpx_client = ctx_httpx_client.get()
         url = f"{POUET_SEARCH_URL}?{urlencode({'what': query, 'type': 'prod'})}"
-        headers = {
-            "User-Agent": f"RomM/{get_version()}",
-            "Accept": "text/html,application/xhtml+xml",
-        }
+        headers = {"Accept": "text/html,application/xhtml+xml"}
         # Streamed and never read: an ambiguous title answers 200 with HTML we
         # have no use for, and only the redirect header carries the id.
         try:

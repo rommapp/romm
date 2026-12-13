@@ -105,6 +105,16 @@ function artworkLabel(entry: RomArtworkSchema, hasExtraDiscs: boolean): string {
   return key ? i18n.global.t(key) : entry.slot;
 }
 
+/** The URL of the file the backend picked for an artwork slot, or null when none. */
+export function artworkSlotUrl(
+  rom: Pick<DetailedRom, "resolved_artwork">,
+  slot: string,
+): string | null {
+  return (
+    rom.resolved_artwork?.find((entry) => entry.slot === slot)?.url ?? null
+  );
+}
+
 // The backend picks which file fills each slot; this adds labels, clip posters
 // and the YouTube embed. The Media tab's Artwork subtab lists the same items.
 export function romArtworkItems(rom: DetailedRom): MediaShelfItem[] {

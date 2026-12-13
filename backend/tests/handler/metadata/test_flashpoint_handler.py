@@ -128,7 +128,7 @@ def _art(kind: str) -> str:
 
 
 class TestRequest:
-    async def test_drops_empty_query_values_and_names_romm(
+    async def test_drops_empty_query_values(
         self, handler: FlashpointHandler, api: FakeFlashpoint
     ):
         await handler._request(
@@ -137,7 +137,6 @@ class TestRequest:
 
         [request] = api.requests
         assert dict(request.url.params) == {"smartSearch": "buddy"}
-        assert request.headers["user-agent"].startswith("RomM/")
 
     async def test_a_server_error_means_unavailable(
         self, handler: FlashpointHandler, api: FakeFlashpoint

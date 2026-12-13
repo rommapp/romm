@@ -11,7 +11,7 @@ from anyio import Path as AnyioPath
 from fastapi import HTTPException, status
 from PIL import Image, ImageFile, UnidentifiedImageError
 
-from adapters.services.screenscraper import media_download_slot
+from adapters.services.media_download import media_download_slot
 from config import (
     ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
     MAX_ASSET_UPLOAD_SIZE_BYTES,
@@ -33,13 +33,16 @@ from utils.images import (
     is_oversized_cover,
     webp_loop,
 )
+from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS
 from utils.rate_limiter import ConcurrencyLimiter
 
 from .base_handler import CoverSize, FSHandler
 
 LOCAL_FILE_SCHEMES = ("file://", "launchbox-file://")
 
-ALLOWED_MANUAL_EXTENSIONS = frozenset({".pdf", ".md", ".txt"})
+ALLOWED_MANUAL_EXTENSIONS = (
+    frozenset({".pdf", ".md", ".txt"}) | ALLOWED_COMIC_ARCHIVE_EXTENSIONS
+)
 
 # An achievement set runs to hundreds of images, so they are fetched a few at a
 # time across every scan rather than all at once.
@@ -386,10 +389,11 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             downloaded = False
             try:
-                async with media_download_slot(url_cover) as timeout:
+                async with media_download_slot(url_cover) as slot:
                     async with httpx_client.stream(
-                        "GET", url_cover, timeout=timeout
+                        "GET", url_cover, timeout=slot.timeout
                     ) as response:
+                        await slot.report_status(response.status_code)
                         if response.status_code == status.HTTP_200_OK:
                             if not _check_content_type(response, ("image/",), "cover"):
                                 return None
@@ -627,11 +631,12 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             try:
                 async with (
-                    media_download_slot(url_screenhot) as timeout,
+                    media_download_slot(url_screenhot) as slot,
                     httpx_client.stream(
-                        "GET", url_screenhot, timeout=timeout
+                        "GET", url_screenhot, timeout=slot.timeout
                     ) as response,
                 ):
+                    await slot.report_status(response.status_code)
                     if response.status_code == status.HTTP_200_OK:
                         if not _check_content_type(response, ("image/",), "screenshot"):
                             return False
@@ -747,9 +752,12 @@ class FSResourcesHandler(FSHandler):
             httpx_client = ctx_httpx_client.get()
             try:
                 async with (
-                    media_download_slot(url_manual) as timeout,
-                    httpx_client.stream("GET", url_manual, timeout=timeout) as response,
+                    media_download_slot(url_manual) as slot,
+                    httpx_client.stream(
+                        "GET", url_manual, timeout=slot.timeout
+                    ) as response,
                 ):
+                    await slot.report_status(response.status_code)
                     if response.status_code == status.HTTP_200_OK:
                         if not _check_content_type(
                             response,
@@ -918,11 +926,12 @@ class FSResourcesHandler(FSHandler):
                 httpx_client = ctx_httpx_client.get()
                 try:
                     async with (
-                        media_download_slot(url_media) as timeout,
+                        media_download_slot(url_media) as slot,
                         httpx_client.stream(
-                            "GET", url_media, timeout=timeout
+                            "GET", url_media, timeout=slot.timeout
                         ) as response,
                     ):
+                        await slot.report_status(response.status_code)
                         if response.status_code == status.HTTP_200_OK:
                             if not _check_content_type(
                                 response,

@@ -8,7 +8,7 @@ from tests.sql_dialects import POSTGRESQL_DIALECT, compile_sql
 
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 
 PAGE_IDS = [11, 22, 33]
 
