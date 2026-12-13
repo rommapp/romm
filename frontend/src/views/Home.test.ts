@@ -76,7 +76,7 @@ vi.mock("@/components/shared/CardRow.vue", () => ({
   }),
 }));
 
-vi.mock("@/components/Home/LiveSessionCard.vue", () => ({
+vi.mock("@/islands/streaming/components/LiveSessionCard.vue", () => ({
   default: defineComponent({ template: "<div data-test='live' />" }),
 }));
 

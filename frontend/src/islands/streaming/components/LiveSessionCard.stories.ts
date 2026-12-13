@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import LiveSessionCard from "./LiveSessionCard.vue";
 
 const meta: Meta<typeof LiveSessionCard> = {
-  title: "Home/LiveSessionCard",
+  title: "Streaming/LiveSessionCard",
   component: LiveSessionCard,
   parameters: {
     // The card's name is the join action; axe wants every visible word on the

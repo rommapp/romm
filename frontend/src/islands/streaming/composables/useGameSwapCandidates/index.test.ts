@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref, type Ref } from "vue";
-import { swapCandidateFixture } from "@/utils/swapCandidate.fixtures";
+import { swapCandidateFixture } from "@/islands/streaming/swapCandidate.fixtures";
 import { SWAP_REFRESH_MS, useGameSwapCandidates } from "./index";
 
 const mocks = vi.hoisted(() => ({
