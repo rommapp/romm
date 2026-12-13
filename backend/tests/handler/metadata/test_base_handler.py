@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlparse
 import httpx2
 import pytest
 
-from handler.fixture_store import (
+from handler.lookup.fixture_store import (
     MAME_TABLE,
     PS1_SERIAL_TABLE,
     PS2_OPL_TABLE,

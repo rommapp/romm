@@ -63,13 +63,13 @@ from handler.filesystem.roms_handler import (
     ParsedRomFiles,
     ParsedTags,
 )
+from handler.jobs.scan import SCAN_PLATFORMS_FUNC
 from handler.metadata import meta_gamelist_handler
 from handler.redis_handler import async_cache, redis_lock, scan_queue
-from handler.rom_files import RomFilesRefresh
+from handler.roms.files import RomFilesRefresh
 from handler.scan import reassociation as reassociation_module
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
-from handler.scan_jobs import SCAN_PLATFORMS_FUNC
 from handler.socket_handler import socket_handler, user_room
 from models.audit_event import AuditAction
 from models.firmware import Firmware

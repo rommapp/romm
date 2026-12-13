@@ -1,7 +1,10 @@
 import type { SaveSchema } from "@/__generated__";
+import {
+  channelLabelForSlot,
+  DEFAULT_CHANNEL_LABEL,
+} from "@/islands/snapshots/utils";
 import i18n from "@/locales";
 import { AUTOSAVE_SLOT } from "@/services/api/save";
-import { channelLabelForSlot, DEFAULT_CHANNEL_LABEL } from "@/utils/snapshots";
 import { uniqueBy } from "@/utils/uniqueBy";
 
 /** The slot of the newest slotted save, where progress should keep going. */

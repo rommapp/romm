@@ -25,21 +25,18 @@ from typing import Literal, NamedTuple
 from fastapi import UploadFile
 
 from config import MAX_SAVES_PER_SLOT
-from handler.asset_store import prune_save_slot, reserve_version_name
+from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.filesystem.assets_handler import hash_save_content
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
-from handler.snapshots.bridge import hold_legacy_upload
-from handler.snapshots.legacy import may_load
 from handler.sync.retroarch import psp
 from handler.sync.retroarch.emulator_names import (
     core_platforms,
@@ -47,6 +44,9 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.legacy import may_load
 from logger.logger import log
 from models.assets import (
     AUTOSAVE_SLOT,

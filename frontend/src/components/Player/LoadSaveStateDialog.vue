@@ -11,11 +11,11 @@ import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSaveStateTabs } from "@/composables/useSaveStateTabs";
+import { ownChannelLabels } from "@/islands/snapshots/utils";
 import { RDialog, RSegmentedControl } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
 import type { Asset, AssetType } from "@/utils/assets";
-import { ownChannelLabels } from "@/utils/snapshots";
 
 defineOptions({ inheritAttrs: false });
 

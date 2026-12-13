@@ -89,7 +89,6 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.database.base_handler import statement_timeout, sync_session
 from handler.database.roms.rom_filters import RomFilterParams, RomFiltersDict
@@ -128,7 +127,7 @@ from handler.metadata.ss_handler import (
     add_ss_auth_to_url,
 )
 from handler.recommendation import similar_roms
-from handler.rom_conversion import promote_single_file_to_folder
+from handler.roms.conversion import promote_single_file_to_folder
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -152,6 +151,7 @@ from islands.conversion.cache import (
     parse_formats,
     resolve_format_download,
 )
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import RedisError
 from tests import factories
 from tests.factories import make_platform, make_rom, make_save, make_screenshot
-from tests.handler.snapshots.pushes import SRAM, md5, part, push, save_entry
+from tests.islands.snapshots.pushes import SRAM, md5, part, push, save_entry
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
@@ -25,15 +25,12 @@ from handler.database import (
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
-    db_snapshot_handler,
     db_state_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.redis_handler import async_cache
-from handler.snapshots.manifest import Manifest
-from handler.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from handler.sync.retroarch import psp, sync_handler
 from handler.sync.retroarch.device import CLIENT_DEVICE_IDENTIFIER
 from handler.sync.retroarch.emulator_names import (
@@ -43,6 +40,9 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.manifest import Manifest
+from islands.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from models.assets import Save, SaveFormat, Screenshot, State
 from models.channel import DEFAULT_CHANNEL_LABEL, Channel
 from models.device import SyncMode
@@ -1472,7 +1472,7 @@ def version_names():
         name, ext = os.path.splitext(file_name)
         return f"{name} [2026-01-01_00-00-{next(counter):02d}]{ext}"
 
-    with mock.patch("handler.asset_store.apply_datetime_tag", side_effect=tag):
+    with mock.patch("handler.assets.store.apply_datetime_tag", side_effect=tag):
         yield
 
 
@@ -2276,7 +2276,7 @@ def test_uploads_in_the_same_second_keep_both_versions(
     url = "/api/sync/retroarch/saves/Snes9x/test_rom.srm"
     frozen = datetime(2026, 1, 1, 12, 0, 0)
 
-    with mock.patch("handler.asset_store.datetime") as clock:
+    with mock.patch("handler.assets.store.datetime") as clock:
         clock.now.return_value = frozen
         for content in (b"first", b"second"):
             assert client.put(url, content=content, auth=ADMIN_AUTH).status_code == (
@@ -2788,7 +2788,7 @@ class TestRetroArchSyncHeldState:
         assert db_state_handler.get_state_by_id(held.id)
 
     @mock.patch(
-        "handler.asset_store.fs_asset_handler.remove_file",
+        "handler.assets.store.fs_asset_handler.remove_file",
         new_callable=mock.AsyncMock,
     )
     def test_a_delete_leaves_a_held_save(
@@ -3023,7 +3023,7 @@ class TestRetroArchSyncPsp:
         held_hash = held.content_hash
 
         with mock.patch(
-            "handler.database.db_snapshot_handler.get_frozen_save_ids",
+            "islands.snapshots.db.db_snapshot_handler.get_frozen_save_ids",
             side_effect=lambda ids: set(ids) & {held.id},
         ):
             response = client.put(

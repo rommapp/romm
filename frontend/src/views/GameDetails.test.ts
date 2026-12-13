@@ -7,11 +7,11 @@ import type {
   RelatedGame,
   SteamAchievement,
 } from "@/__generated__";
+import { channelFixture } from "@/islands/snapshots/fixtures";
 import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
 import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
-import { channelFixture } from "@/utils/snapshots.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
 import GameDetails from "./GameDetails.vue";
 

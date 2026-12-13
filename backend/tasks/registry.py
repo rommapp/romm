@@ -46,6 +46,7 @@ from config import (
     TASK_TIMEOUT,
 )
 from exceptions.task_exceptions import TaskNotFoundException
+from handler.jobs.scan import REPORT_SCAN_FAILURE_FUNC
 from handler.redis_handler import (
     ALL_QUEUES,
     QUEUES_BY_NAME,
@@ -54,7 +55,6 @@ from handler.redis_handler import (
     redis_client,
     scan_queue,
 )
-from handler.scan_jobs import REPORT_SCAN_FAILURE_FUNC
 from islands.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 
@@ -194,7 +194,7 @@ CLEANUP_SYNC_SESSIONS_SPEC: Final = TaskSpec(
 )
 
 PRUNE_SNAPSHOTS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.prune_snapshots.prune_snapshots_task",
+    implementation="islands.snapshots.tasks.prune_snapshots_task",
     title="Scheduled snapshot pruning",
     description=(
         f"Drops save sync branches older than {SNAPSHOT_BRANCH_LIFETIME_DAYS} days, "

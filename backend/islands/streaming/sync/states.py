@@ -32,11 +32,10 @@ from urllib.parse import quote
 from fastapi import HTTPException
 
 from config import STREAMING_STATE_HISTORY_LIMIT
-from handler.asset_store import release_thumbnail, store_screenshot, store_state_file
+from handler.assets.store import release_thumbnail, store_screenshot, store_state_file
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_rom_handler,
-    db_snapshot_handler,
     db_state_handler,
     db_user_handler,
 )
@@ -48,6 +47,7 @@ from handler.sync.retroarch.sync_handler import (
     group_states_by_slot,
     state_game_name,
 )
+from islands.snapshots.db import db_snapshot_handler
 from islands.streaming.config import ResolvedContainer
 from islands.streaming.containers import broker, commands, webstation
 from islands.streaming.session_store import set_session_disc

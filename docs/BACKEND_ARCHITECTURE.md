@@ -145,7 +145,7 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
-An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming and conversion are islands so far.
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion and snapshots are islands so far.
 
 ---
 
@@ -465,7 +465,7 @@ Tracks per-user playtime events ingested from clients (web player, console mode,
 
 Coordinates save/state synchronization between devices using three sync modes (`API`, `FILE_TRANSFER`, `PUSH_PULL`). `SyncSession` tracks the lifecycle of a push/pull operation, including optional SSH-based file transfer (`SYNC_SSH_*`). Endpoints live in `endpoints/sync/__init__.py`.
 
-### 7.6a Save Channels and Snapshots (`handler/snapshots/`)
+### 7.6a Save Channels and Snapshots (`islands/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).
 
@@ -596,7 +596,7 @@ With a secret, a webhook adds `X-RomM-Signature: sha256=<hex HMAC-SHA256 of the 
 
 `adapters/services/` holds one HTTP client per external service (IGDB, MobyGames, ScreenScraper, SteamGridDB, RetroAchievements and others), each wrapping that provider's auth, rate limits and response types. They all send through the shared httpx2 client with `send_request` from `adapters/services/provider_http.py`, which sets a total timeout, and most wrap it in `send_with_retries`, which handles timeouts, 429s and lost connections the same way for each of them. The matching handler in `handler/metadata/` turns its answers into RomM's fields. A provider is active when its keys are set or its `*_API_ENABLED` toggle is on (see `env.template`).
 
-Lookups too large to keep in Redis live in read-only SQLite files (`handler/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/fixture_store.py` builds them into a file under the cache path the first time they are read.
+Lookups too large to keep in Redis live in read-only SQLite files (`handler/lookup/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/lookup/fixture_store.py` builds them into a file under the cache path the first time they are read.
 
 ---
 

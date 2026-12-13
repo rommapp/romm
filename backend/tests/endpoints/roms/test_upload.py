@@ -13,11 +13,11 @@ from tests.factories import make_platform, make_rom
 from tests.redis_stubs import fail_expire, record_pipelines
 
 from endpoints.roms import upload as upload_endpoint
-from handler import rom_upload
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_rom_handler
 from handler.redis_handler import sync_cache
+from handler.roms import upload as rom_upload
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
 from models.rom import DocSource, Rom, RomFile, RomFileCategory

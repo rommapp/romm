@@ -28,11 +28,11 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.redis_handler import async_cache
 from handler.sync.retroarch import sync_handler
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.assets import Save

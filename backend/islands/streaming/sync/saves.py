@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from fastapi import HTTPException
 
-from handler.asset_store import reserve_version_name
+from handler.assets.store import reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler, db_save_handler, db_user_handler
 from handler.filesystem import fs_asset_handler

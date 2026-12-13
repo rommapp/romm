@@ -570,7 +570,7 @@ class TestBaselineInProcessRemoteSave:
             patch("tasks.sync_push_pull_task.compare_save_state") as mock_cmp,
             patch("tasks.sync_push_pull_task.fs_asset_handler") as mock_assets,
             patch(
-                "handler.database.db_snapshot_handler.get_frozen_save_ids",
+                "islands.snapshots.db.db_snapshot_handler.get_frozen_save_ids",
                 return_value={1},
             ),
             patch(

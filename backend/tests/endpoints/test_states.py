@@ -173,7 +173,7 @@ def test_add_state_rejects_oversized_uploads(
     "emulator", ["../../escape", "nested/dir", "back\\slash", "..", ".", " padded"]
 )
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_add_state_rejects_emulator_that_is_not_one_folder(
     mock_write, client, access_token: str, rom: Rom, emulator: str
@@ -201,9 +201,9 @@ def test_add_state_rejects_overlong_emulator(client, access_token: str, rom: Rom
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
-@mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
+@mock.patch("handler.assets.store.scan_state", new_callable=mock.AsyncMock)
 def test_hidden_rom_masks_state_upload(
     _mock_scan,
     mock_write,
@@ -227,9 +227,9 @@ def test_hidden_rom_masks_state_upload(
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
-@mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
+@mock.patch("handler.assets.store.scan_state", new_callable=mock.AsyncMock)
 def test_hidden_platform_masks_state_upload(
     _mock_scan,
     mock_write,
@@ -253,12 +253,12 @@ def test_hidden_platform_masks_state_upload(
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
 )
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
-@mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
+@mock.patch("handler.assets.store.scan_state", new_callable=mock.AsyncMock)
 def test_reupload_updates_file_path_and_emulator(
     mock_scan,
     _mock_write,
@@ -322,8 +322,8 @@ def _kiosk_mode():
         yield
 
 
-@mock.patch("handler.asset_store.scan_state")
-@mock.patch("handler.asset_store.fs_asset_handler.write_file")
+@mock.patch("handler.assets.store.scan_state")
+@mock.patch("handler.assets.store.fs_asset_handler.write_file")
 def test_kiosk_mode_lets_logged_in_user_upload_state(
     mock_write_file,
     mock_scan_state,
@@ -490,7 +490,7 @@ class TestRomIdsScope:
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.remove_file", new_callable=mock.AsyncMock
 )
 def test_delete_state_removes_file_and_screenshot(
     mock_remove,
@@ -1132,7 +1132,7 @@ class TestStateRename:
         with (
             _exact_screenshot_names(),
             mock.patch(
-                "handler.asset_store.db_state_handler.update_state",
+                "handler.assets.store.db_state_handler.update_state",
                 side_effect=RuntimeError("database gone"),
             ),
             pytest.raises(RuntimeError),
@@ -1149,7 +1149,7 @@ class TestStateRename:
     ):
         with (
             mock.patch(
-                "handler.asset_store.db_state_handler.update_state",
+                "handler.assets.store.db_state_handler.update_state",
                 side_effect=RuntimeError("database gone"),
             ),
             pytest.raises(RuntimeError),
@@ -1189,7 +1189,7 @@ def test_upload_state_over_255_bytes_rejected(client, access_token: str, rom: Ro
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_add_state_rejects_a_screenshot_name_over_255_bytes_before_storing(
     mock_write, client, access_token: str, rom: Rom
@@ -1210,7 +1210,7 @@ def test_add_state_rejects_a_screenshot_name_over_255_bytes_before_storing(
 
 
 @mock.patch(
-    "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+    "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
 )
 def test_update_state_rejects_a_screenshot_name_over_255_bytes_before_writing(
     mock_write, client, access_token: str, state: State
@@ -1257,9 +1257,9 @@ class TestStateOriginDevice:
         )
 
     @mock.patch(
-        "handler.asset_store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
+        "handler.assets.store.fs_asset_handler.write_file", new_callable=mock.AsyncMock
     )
-    @mock.patch("handler.asset_store.scan_state", new_callable=mock.AsyncMock)
+    @mock.patch("handler.assets.store.scan_state", new_callable=mock.AsyncMock)
     def test_upload_records_the_device(
         self,
         mock_scan,
