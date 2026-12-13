@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
+from islands.snapshots.queries import refresh_backup_digests, release_backup
 from models.assets import State
 from models.base import with_file_name_parts
 from models.rom import RomFacets
 
 from .base_handler import DBBaseHandler
-from .snapshots_handler import refresh_backup_digests, release_backup
 
 
 class DBStatesHandler(DBBaseHandler):

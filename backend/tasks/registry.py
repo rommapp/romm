@@ -194,7 +194,7 @@ CLEANUP_SYNC_SESSIONS_SPEC: Final = TaskSpec(
 )
 
 PRUNE_SNAPSHOTS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.prune_snapshots.prune_snapshots_task",
+    implementation="islands.snapshots.tasks.prune_snapshots_task",
     title="Scheduled snapshot pruning",
     description=(
         f"Drops save sync branches older than {SNAPSHOT_BRANCH_LIFETIME_DAYS} days, "

@@ -55,6 +55,12 @@ import {
   userStorage,
   useUserLocalStorage,
 } from "@/composables/useUserLocalStorage";
+import snapshotApi from "@/islands/snapshots/api";
+import {
+  AUTO_STATE_SLOT,
+  ownChannel as findOwnChannel,
+  ownChannelLabels,
+} from "@/islands/snapshots/utils";
 import {
   RAlert,
   RButton,
@@ -69,7 +75,6 @@ import {
 import firmwareApi from "@/services/api/firmware";
 import romApi from "@/services/api/rom";
 import { AUTOSAVE_SLOT, SAVE_SLOT_MAX_LENGTH } from "@/services/api/save";
-import snapshotApi from "@/services/api/snapshot";
 import storeAuth from "@/stores/auth";
 import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
@@ -116,11 +121,6 @@ import {
 } from "@/utils/saveSlots";
 import { cachedBrowserDeviceId } from "@/utils/saveSync/browserDevice";
 import { isJsResource, loadScript } from "@/utils/scriptLoader";
-import {
-  AUTO_STATE_SLOT,
-  ownChannel as findOwnChannel,
-  ownChannelLabels,
-} from "@/utils/snapshots";
 import { exitEmulatorOnce } from "@/views/Player/emulatorJSRuntime";
 import { rememberCore, resolveRememberedCore } from "./coreStorage";
 import {

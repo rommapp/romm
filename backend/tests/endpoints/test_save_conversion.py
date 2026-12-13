@@ -28,11 +28,11 @@ from handler.database import (
     db_device_save_sync_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
-from handler.snapshots.file_key import FileKey
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.file_key import FileKey
 from models.assets import Save, SaveFormat, SaveShape
 from models.device import Device
 from models.permission import HiddenEntity, PermEntity
@@ -98,7 +98,7 @@ def device(admin_user: User) -> Device:
 @pytest.fixture
 def stored_game() -> Iterator[mock.Mock]:
     with mock.patch(
-        "handler.snapshots.restore.SigilService.stored_game", return_value=GAME
+        "islands.snapshots.restore.SigilService.stored_game", return_value=GAME
     ) as patched:
         yield patched
 
@@ -106,7 +106,7 @@ def stored_game() -> Iterator[mock.Mock]:
 @pytest.fixture
 def restore() -> Iterator[mock.AsyncMock]:
     with mock.patch(
-        "handler.snapshots.restore.restore_per_game",
+        "islands.snapshots.restore.restore_per_game",
         new=mock.AsyncMock(return_value={"memcards/Chrono Cross (USA)_1.mcd": b"card"}),
     ) as patched:
         yield patched
@@ -115,7 +115,7 @@ def restore() -> Iterator[mock.AsyncMock]:
 @pytest.fixture
 def merge() -> Iterator[mock.AsyncMock]:
     with mock.patch(
-        "handler.snapshots.restore.merge_into_container",
+        "islands.snapshots.restore.merge_into_container",
         new=mock.AsyncMock(return_value={"pcsx-card1.mcd": b"merged"}),
     ) as patched:
         yield patched
@@ -447,7 +447,7 @@ class TestGetWithCore:
         self, client, headers, psx_save: Save, restore
     ):
         with mock.patch(
-            "handler.snapshots.restore.SigilService.stored_game", return_value=None
+            "islands.snapshots.restore.SigilService.stored_game", return_value=None
         ):
             response = _get(client, psx_save, headers, "core=duckstation")
 

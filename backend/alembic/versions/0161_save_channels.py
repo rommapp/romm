@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import ENUM
 
-from handler.snapshots.legacy import channel_label, sync_file
+from islands.snapshots.legacy import channel_label, sync_file
 from models.rom import RomFile, RomFileCategory
 from utils.database import (
     CustomJSON,

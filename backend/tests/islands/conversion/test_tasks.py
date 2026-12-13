@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from tests.factories import make_platform, make_rom, make_state
-from tests.handler.snapshots.pushes import first_push, part, push, save_entry
+from tests.islands.snapshots.pushes import first_push, part, push, save_entry
 
 from adapters.services.rom_converto import (
     RomConvertoOperationError,
@@ -20,17 +20,18 @@ from adapters.services.rom_converto import (
 )
 from config.config_manager import ConvertoConfig
 from config.config_manager import config_manager as cm
-from handler.database import db_rom_handler, db_snapshot_handler
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.rom_files import refresh_rom_files
-from handler.snapshots.file_key import FileKey
-from handler.snapshots.legacy import sync_file
-from handler.snapshots.manifest import Manifest
-from handler.snapshots.write import SAVE_PART, Outcome, write_snapshot
 from islands.conversion import tasks as conversion_tasks
 from islands.conversion.tasks import CleanupConversionCacheTask, ConvertLibraryTask
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.file_key import FileKey
+from islands.snapshots.legacy import sync_file
+from islands.snapshots.manifest import Manifest
+from islands.snapshots.write import SAVE_PART, Outcome, write_snapshot
 from models.assets import State
 from models.channel import Channel
 from models.platform import Platform
