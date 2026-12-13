@@ -9,6 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 import endpoints.roms as roms_endpoints
 from handler.database import db_rom_handler
+from handler.database.base_handler import statement_timeout
 
 # MariaDB's error for a statement stopped by max_statement_time.
 STATEMENT_TIMEOUT_ERROR = OperationalError(
@@ -24,12 +25,11 @@ def test_only_a_search_bounds_its_queries(
     client: TestClient, access_token: str, search_term: str | None, expected: int | None
 ):
     limits: list[float | None] = []
-    real = roms_endpoints.statement_timeout
 
     @contextmanager
     def recording(seconds: float | None) -> Iterator[None]:
         limits.append(seconds)
-        with real(seconds):
+        with statement_timeout(seconds):
             yield
 
     with patch.object(roms_endpoints, "statement_timeout", recording):

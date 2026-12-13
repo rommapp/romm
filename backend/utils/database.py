@@ -259,7 +259,7 @@ def alembic_command_runs_revisions(command: str, *, pending: bool) -> bool:
     return command == "downgrade" or (command == "upgrade" and pending)
 
 
-def _driver_errno(exc: BaseException) -> Any:
+def _driver_errno(exc: BaseException) -> object:
     """The MariaDB/MySQL error number behind `exc`, if it carries one."""
     orig = getattr(exc, "orig", exc)
     errno = getattr(orig, "errno", None)
