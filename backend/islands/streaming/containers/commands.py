@@ -8,8 +8,8 @@ import urllib.error
 from typing import Any, NamedTuple
 
 from config import STREAMING_SAVE_TIMEOUT
-from islands.streaming import broker, webstation
 from islands.streaming.config import ResolvedContainer
+from islands.streaming.containers import broker, webstation
 from islands.streaming.protocol import ACK_TIMEOUT
 from logger.logger import log
 

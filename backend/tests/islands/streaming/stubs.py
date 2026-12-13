@@ -15,6 +15,6 @@ def exit_pulls_spawned_inline() -> Iterator[MagicMock]:
     def enqueue(func: Any, *, kwargs: dict[str, Any], **_: Any) -> None:
         background.spawn_sync_task(func(**kwargs))
 
-    with patch("islands.streaming.lifecycle.streaming_queue") as queue:
+    with patch("islands.streaming.sessions.lifecycle.streaming_queue") as queue:
         queue.enqueue.side_effect = enqueue
         yield queue

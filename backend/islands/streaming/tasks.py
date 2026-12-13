@@ -26,7 +26,7 @@ async def _reap(
         if record is None:
             return
         # Imported here so the streaming worker's parent never loads the database.
-        from islands.streaming.lifecycle import teardown_abandoned_session
+        from islands.streaming.sessions.lifecycle import teardown_abandoned_session
 
         if await teardown_abandoned_session(
             record, container_key, session, claimed_by=None

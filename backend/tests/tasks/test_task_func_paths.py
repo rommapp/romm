@@ -112,7 +112,7 @@ PRELOAD_DEFERRED_MODULES = (
     *HEAVY_MODULES,
     "handler.scan",
     "handler.metadata",
-    "islands.streaming.lifecycle",
+    "islands.streaming.sessions.lifecycle",
     "handler.socket_handler",
     "endpoints",
     "islands.streaming.endpoints",
@@ -135,7 +135,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
         "        get_task(name)",
         PRELOAD_DEFERRED_MODULES,
         tmp_path,
-        then="import islands.streaming.lifecycle, handler.notification_handler",
+        then="import islands.streaming.sessions.lifecycle, handler.notification_handler",
     )
 
     assert loaded == "", f"the streaming preload loads {loaded}"
