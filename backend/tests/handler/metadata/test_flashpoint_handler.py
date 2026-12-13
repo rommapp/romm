@@ -61,7 +61,7 @@ def _api_game(**overrides: Any) -> dict[str, Any]:
         "id": GAME_ID,
         "title": "Interactive Buddy",
         "originalDescription": "Poke the buddy.",
-        "platform": "Flash",
+        "primaryPlatform": "Flash",
         "library": "arcade",
         "series": "Buddy",
         "developer": "Shock Value",
@@ -96,9 +96,15 @@ class FakeFlashpoint:
             raise self.error
         if self.body is not None:
             return httpx2.Response(self.status, content=self.body)
-        if request.url.path == "/platforms":
-            return httpx2.Response(self.status, json=[{"id": 1, "name": "Flash"}])
-        return httpx2.Response(self.status, json=self.search_results)
+        return httpx2.Response(
+            self.status,
+            json={
+                "total": len(self.search_results),
+                "pages": 1,
+                "page": 1,
+                "games": self.search_results,
+            },
+        )
 
     @property
     def queries(self) -> list[dict[str, str]]:
@@ -132,11 +138,11 @@ class TestRequest:
         self, handler: FlashpointHandler, api: FakeFlashpoint
     ):
         await handler._request(
-            handler.search_url, {"smartSearch": "buddy", "id": None, "filter": ""}
+            handler.search_url, {"query": "buddy", "nsfw": None, "limit": ""}
         )
 
         [request] = api.requests
-        assert dict(request.url.params) == {"smartSearch": "buddy"}
+        assert dict(request.url.params) == {"query": "buddy"}
 
     async def test_a_server_error_means_unavailable(
         self, handler: FlashpointHandler, api: FakeFlashpoint
@@ -227,7 +233,7 @@ class TestGetRom:
 
         rom = await handler.get_rom("Interactive Buddy (2005).swf", "browser")
 
-        assert api.queries == [{"smartSearch": "interactive buddy", "filter": "false"}]
+        assert api.queries == [{"query": "interactive buddy", "nsfw": "true"}]
         assert rom == {
             "flashpoint_id": GAME_ID,
             "name": "Interactive Buddy",
@@ -255,7 +261,7 @@ class TestGetRom:
     ):
         rom = await handler.get_rom(f"{GAME_ID}.swf", "browser")
 
-        assert api.queries == [{"id": GAME_ID, "filter": "false"}]
+        assert api.queries == [{"query": f"id:{GAME_ID}", "nsfw": "true", "limit": "1"}]
         assert rom["flashpoint_id"] == GAME_ID
 
     async def test_a_weak_match_is_no_match(

@@ -98,8 +98,7 @@ class FlashpointHandler(MetadataHandler):
     """
 
     def __init__(self) -> None:
-        self.base_url = "https://db-api.unstable.life"
-        self.platforms_url = f"{self.base_url}/platforms"
+        self.base_url = "https://flashpointarchive.org/api"
         self.search_url = f"{self.base_url}/search"
         self.min_similarity_score: Final = 0.75
 
@@ -145,7 +144,7 @@ class FlashpointHandler(MetadataHandler):
 
     async def heartbeat(self) -> bool:
         async def probe() -> bool:
-            return bool(await self._request(self.platforms_url, {}))
+            return bool(await self._request(self.search_url, {"limit": 1}))
 
         return await self._heartbeat("Flashpoint API", probe)
 
@@ -160,8 +159,8 @@ class FlashpointHandler(MetadataHandler):
             response = await self._request(
                 self.search_url,
                 {
-                    "smartSearch": search_term,
-                    "filter": "false",
+                    "query": search_term,
+                    "nsfw": "true",
                 },
             )
 
@@ -169,6 +168,10 @@ class FlashpointHandler(MetadataHandler):
                 return []
 
             games_data = json.loads(response) if isinstance(response, str) else response
+            if isinstance(games_data, dict):
+                games_data = games_data.get("games", [])
+            if not isinstance(games_data, list):
+                return []
 
             return [
                 FlashpointGame(
@@ -178,7 +181,9 @@ class FlashpointHandler(MetadataHandler):
                         "original_description": game_data.get(
                             "originalDescription", ""
                         ),
-                        "platform": game_data.get("platform", ""),
+                        "platform": game_data.get(
+                            "primaryPlatform", game_data.get("platform", "")
+                        ),
                         "library": game_data.get("library", ""),
                         "series": game_data.get("series", []),
                         "developer": game_data.get("developer", ""),
@@ -336,8 +341,9 @@ class FlashpointHandler(MetadataHandler):
             response = await self._request(
                 self.search_url,
                 {
-                    "id": flashpoint_id,
-                    "filter": "false",
+                    "query": f"id:{flashpoint_id}",
+                    "nsfw": "true",
+                    "limit": 1,
                 },
             )
 
@@ -345,6 +351,8 @@ class FlashpointHandler(MetadataHandler):
                 return FlashpointRom(flashpoint_id=None)
 
             games_data = json.loads(response) if isinstance(response, str) else response
+            if isinstance(games_data, dict):
+                games_data = games_data.get("games", [])
             if (
                 not games_data
                 or not isinstance(games_data, list)
@@ -364,7 +372,9 @@ class FlashpointHandler(MetadataHandler):
                     "id": game_data["id"],
                     "title": game_data["title"],
                     "original_description": game_data["originalDescription"],
-                    "platform": game_data["platform"],
+                    "platform": game_data.get(
+                        "primaryPlatform", game_data.get("platform", "")
+                    ),
                     "library": game_data["library"],
                     "series": game_data["series"],
                     "developer": game_data["developer"],
