@@ -1,9 +1,10 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent, type Ref, ref } from "vue";
 import type {
   EarnedAchievement,
   RAGameRomAchievement,
+  RelatedGame,
   SteamAchievement,
 } from "@/__generated__";
 import storeAuth from "@/stores/auth";
@@ -56,7 +57,7 @@ vi.mock("@/services/api/user", () => ({ default: { fetchCurrentUser } }));
 vi.mock("@/services/pending-asset", () => ({
   pendingAssetKinds: vi.fn(() => Promise.resolve(new Set())),
 }));
-vi.mock("@/stores/streaming", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({ fetchJoinableSessions: vi.fn() }),
 }));
 vi.mock("@/composables/useUISettings", () => ({
@@ -94,6 +95,7 @@ vi.mock("@/lib", () => ({
 vi.mock("@/components/GameDetails/AchievementsTab.vue", () =>
   panel("achievements"),
 );
+vi.mock("@/components/GameDetails/ArcadeTab.vue", () => panel("arcade"));
 vi.mock("@/components/GameDetails/CoverColumn.vue", () => panel("cover"));
 vi.mock("@/components/GameDetails/FilesTab/FilesTab.vue", () => panel("files"));
 vi.mock("@/components/GameDetails/GameHeader.vue", () => panel("header"));
@@ -290,6 +292,51 @@ describe("GameDetails achievements badge", () => {
   });
 });
 
+describe("GameDetails DLCs", () => {
+  const dlc = (id: number, name: string): RelatedGame => ({
+    id,
+    name,
+    slug: name.toLowerCase().replaceAll(" ", "_"),
+    type: "dlc",
+    cover_url: "",
+  });
+  const IGDB_DLC = dlc(1, "Blood and Wine");
+  const GOG_DLC = dlc(1207664663, "Hearts of Stone");
+
+  async function overviewDlcs(rom: DetailedRom) {
+    const wrapper = await mountDetails(rom);
+    const overview = wrapper.findComponent(
+      '[data-test="panel-overview"]',
+    ) as VueWrapper;
+    const attrs = overview.vm.$attrs;
+    return { items: attrs.dlcs, source: attrs["dlcs-source"] };
+  }
+
+  it("shows IGDB's DLCs when IGDB lists any", async () => {
+    const rom = detailedRomFixture({
+      igdb_metadata: { dlcs: [IGDB_DLC] },
+      gog_metadata: { dlcs: [GOG_DLC] },
+    });
+
+    expect(await overviewDlcs(rom)).toEqual({
+      items: [IGDB_DLC],
+      source: "igdb",
+    });
+  });
+
+  it("falls back to GOG's DLCs when IGDB lists none", async () => {
+    const rom = detailedRomFixture({
+      igdb_metadata: { dlcs: [] },
+      gog_metadata: { dlcs: [GOG_DLC] },
+    });
+
+    expect(await overviewDlcs(rom)).toEqual({
+      items: [GOG_DLC],
+      source: "gog",
+    });
+  });
+});
+
 describe("GameDetails Steam achievements", () => {
   const steamAchievement = (api_name: string): SteamAchievement => ({
     api_name,
@@ -364,5 +411,27 @@ describe("GameDetails Steam achievements", () => {
     const wrapper = await mountDetails(steamRom([achievement]));
 
     expect(badge(wrapper)).toBe("2/4");
+  });
+});
+
+describe("GameDetails arcade tab", () => {
+  it("offers the tab for a romset Arcade Database matched", async () => {
+    const wrapper = await mountDetails(
+      detailedRomFixture({
+        arcadedb_id: "sf2ce",
+        arcadedb_metadata: { emulation_status: "GOOD" },
+      }),
+      "arcade",
+    );
+
+    expect(tabIds(wrapper)).toContain("arcade");
+    expect(wrapper.find('[data-test="panel-arcade"]').exists()).toBe(true);
+  });
+
+  it("hides the tab without a match", async () => {
+    const wrapper = await mountDetails(detailedRomFixture(), "arcade");
+
+    expect(tabIds(wrapper)).not.toContain("arcade");
+    expect(wrapper.find('[data-test="panel-arcade"]').exists()).toBe(false);
   });
 });

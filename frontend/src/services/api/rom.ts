@@ -26,6 +26,7 @@ import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import storeUpload from "@/stores/upload";
 import { getDownloadPath } from "@/utils/downloadPath";
 import { buildFormInput, type FormInputField } from "@/utils/formData";
+import { newYearUtcOffsetMinutes } from "@/utils/time";
 import { toError } from "@/utils/toError";
 
 export const romApi = api;
@@ -455,6 +456,10 @@ export function buildGetRomsQuery({
     released_before_year:
       releasedDays && releasedDays.length > 0 ? releasedBeforeYear : undefined,
     ...(withCharIndex !== undefined ? { with_char_index: withCharIndex } : {}),
+    // Date sorts split their groups into years where this browser's year ends.
+    ...(withCharIndex !== false && newYearUtcOffsetMinutes() !== 0
+      ? { utc_offset: newYearUtcOffsetMinutes() }
+      : {}),
     ...(withRomIdIndex !== undefined
       ? { with_rom_id_index: withRomIdIndex }
       : {}),
@@ -730,6 +735,8 @@ export type UpdateRom = SimpleRom & {
     flashpoint_metadata?: string;
     hltb_metadata?: string;
     steam_metadata?: string;
+    gog_metadata?: string;
+    arcadedb_metadata?: string;
   };
 };
 
@@ -764,6 +771,8 @@ async function updateRom({
     ["pouet_id", toFormIdValue(rom.pouet_id)],
     ["csdb_id", toFormIdValue(rom.csdb_id)],
     ["steam_id", toFormIdValue(rom.steam_id)],
+    ["gog_id", toFormIdValue(rom.gog_id)],
+    ["arcadedb_id", toFormIdValue(rom.arcadedb_id)],
     ["libretro_id", toFormIdValue(rom.libretro_id)],
   ];
 

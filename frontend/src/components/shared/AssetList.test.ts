@@ -5,7 +5,10 @@ import { saveFixture } from "@/utils/assets.fixtures";
 import AssetList from "./AssetList.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 const RButton = {
   emits: ["click"],

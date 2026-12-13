@@ -188,6 +188,12 @@ STEAM_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("STEAM_API_ENABLED"))
 # Steam Web API key, for users' Steam libraries and games' achievements.
 STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
 
+# GOG
+GOG_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("GOG_API_ENABLED"))
+
+# ARCADE DATABASE (adb.arcadeitalia.net, no API key)
+ARCADEDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ARCADEDB_API_ENABLED"))
+
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(
     _get_env("UPC_LOOKUP_ENABLED", "true")

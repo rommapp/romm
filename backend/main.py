@@ -52,7 +52,6 @@ from endpoints.permissions import router as permissions_router
 from endpoints.platform import router as platform_router
 from endpoints.play_sessions import router as play_sessions_router
 from endpoints.recommendations import router as recommendations_router
-from endpoints.responses.streaming import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
 from endpoints.roms import router as rom_router
 from endpoints.saves import router as saves_router
 from endpoints.screenshots import router as screenshots_router
@@ -60,7 +59,6 @@ from endpoints.search import router as search_router
 from endpoints.snapshots import router as snapshots_router
 from endpoints.states import router as states_router
 from endpoints.stats import router as stats_router
-from endpoints.streaming import router as streaming_router
 from endpoints.sync import router as sync_router
 from endpoints.tasks import router as tasks_router
 from endpoints.user import router as user_router
@@ -71,7 +69,9 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
-from handler.streaming.session_store import start_restart_grace
+from islands.streaming.endpoints import router as streaming_router
+from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
+from islands.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
 from utils import get_version
 from utils.context import (

@@ -82,7 +82,7 @@ const NAME_OVERRIDES = {
     collectionCoverHeight: "--r-coll-cover-h",
     collectionCoverWidthXs: "--r-coll-cover-w-xs",
     collectionCoverHeightXs: "--r-coll-cover-h-xs",
-    alphaStripWidth: "--r-alpha-strip-w",
+    jumpStripWidth: "--r-jump-strip-w",
     listRowHeight: "--r-list-row-h",
     listHeaderHeight: "--r-list-header-h",
     listSelectWidth: "--r-list-select-w",

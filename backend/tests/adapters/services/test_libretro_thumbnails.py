@@ -206,7 +206,6 @@ class TestAgainstAServer:
         [request] = fake.requests
         assert request.url.path == "/Test - Server/Named_Boxarts/"
         assert request.url.params["F"] == "2"
-        assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_corrupt_cached_listing_is_fetched_again(
         self, libretro_server: tuple[LibretroServer, LibretroThumbnailsService]

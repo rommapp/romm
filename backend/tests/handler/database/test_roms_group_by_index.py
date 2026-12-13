@@ -30,7 +30,7 @@ from sqlalchemy.sql.expression import Select
 from tests.conftest import engine
 
 from handler.database import db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.rom import Rom
 
 # Taken off the model rather than repeated, so these checks read as "the

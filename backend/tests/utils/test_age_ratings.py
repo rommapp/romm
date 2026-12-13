@@ -95,6 +95,17 @@ def test_steam_counts_only_a_real_age_gate():
     assert compute_min_age({"steam_metadata": {"required_age": 0}}) is None
 
 
+def test_gog_ratings_count_like_the_other_providers():
+    gog = {
+        "age_ratings": [
+            {"category": "ESRB", "rating": "T"},
+            {"category": "PEGI", "rating": "16"},
+        ]
+    }
+
+    assert compute_min_age({"gog_metadata": gog}) == 16
+
+
 def test_unrated_and_malformed_metadata_set_no_age():
     assert compute_min_age({}) is None
     assert compute_min_age({"igdb_metadata": None, "ss_metadata": "oops"}) is None

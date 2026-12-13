@@ -525,6 +525,7 @@ class UniversalPlatformSlug(enum.StrEnum):
     VISUAL_MEMORY_UNIT_SLASH_VISUAL_MEMORY_SYSTEM = (
         "visual-memory-unit-slash-visual-memory-system"
     )
+    VISUAL_PINBALL = "visual-pinball"
     VMU = "vmu"
     VSMILE = "vsmile"
     WANG2200 = "wang2200"
@@ -567,6 +568,11 @@ class UniversalPlatformSlug(enum.StrEnum):
     ZX81 = "zx81"
     ZXS = "zxs"
 
+
+# The personal computer platforms that storefronts such as Steam and GOG sell for.
+PC_PLATFORMS: Final[frozenset[UniversalPlatformSlug]] = frozenset(
+    {UniversalPlatformSlug.WIN, UniversalPlatformSlug.LINUX, UniversalPlatformSlug.MAC}
+)
 
 # Slugs for the same hardware, each used by different providers.
 DUPLICATE_PLATFORM_SLUGS: Final[

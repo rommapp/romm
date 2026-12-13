@@ -7,7 +7,9 @@
   "firmware-selected-count": "{count}件選択中",
   "jump-to": "{letter}へジャンプ",
   "jump-to-letter": "文字へジャンプ",
+  "jump-to-section": "セクションへジャンプ",
   "results-of-total": "{count} / {total}",
+  "section-unknown": "不明",
   "selection-clear": "選択をクリア",
   "selection-collections": "コレクションを管理",
   "selection-delete": "削除",
@@ -35,5 +37,6 @@
   "view-flat": "フラット表示",
   "view-grid": "グリッド",
   "view-grouped": "文字でグループ化",
-  "view-list": "リスト"
+  "view-list": "リスト",
+  "view-sections": "セクションでグループ化"
 }

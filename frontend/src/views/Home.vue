@@ -16,7 +16,6 @@ import type {
 } from "@/__generated__";
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
 import { GameCard, GameCardSkeleton } from "@/components/GameCard";
-import LiveSessionCard from "@/components/Home/LiveSessionCard.vue";
 import WidgetBar from "@/components/Home/Widgets/WidgetBar.vue";
 import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import CardRow from "@/components/shared/CardRow.vue";
@@ -26,6 +25,8 @@ import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import LiveSessionCard from "@/islands/streaming/components/LiveSessionCard.vue";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RChip, RDivider, RIcon, RSkeletonBlock } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import romApi, {
@@ -37,7 +38,6 @@ import setupApi from "@/services/api/setup";
 import storeCollections from "@/stores/collections";
 import storePlatforms from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
 const { t } = useI18n();

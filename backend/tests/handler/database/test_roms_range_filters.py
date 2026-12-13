@@ -7,7 +7,7 @@ import pytest
 from tests.factories import make_rom
 
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.rom_filters import RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.collection import SmartCollection
 from models.platform import Platform
 from models.user import User

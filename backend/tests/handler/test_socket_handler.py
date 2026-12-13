@@ -75,9 +75,10 @@ class TestEmitToUser:
             "json": json_module,
             "redis_options": REDIS_CLIENT_OPTIONS,
         }
-        manager.emit.assert_awaited_once_with(
-            "notifications:read", {"ids": None}, room="user:5"
-        )
+        assert [c.kwargs for c in manager.emit.await_args_list] == [
+            {"room": "user:5"},
+            {"room": "user:5", "namespace": DEVICES_NAMESPACE},
+        ]
 
     async def test_reuses_one_client_on_the_same_loop(self, mocker):
         manager = MagicMock(emit=AsyncMock())
@@ -89,7 +90,7 @@ class TestEmitToUser:
         await handler.emit_to_user(6, "notifications:read", {"ids": None})
 
         make.assert_called_once()
-        assert manager.emit.await_count == 2
+        assert manager.emit.await_count == 4
 
     async def test_swallows_a_broker_failure(self, mocker):
         manager = MagicMock(emit=AsyncMock(side_effect=ConnectionError("redis")))
@@ -308,12 +309,29 @@ class TestTrackedSockets:
 
 
 class TestClientTokenSockets:
-    async def test_closing_a_token_disconnects_its_device_sockets(self, mocker):
+    async def test_closing_a_token_disconnects_its_device_and_netplay_sockets(
+        self, mocker
+    ):
         close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
+        close_netplay = mocker.patch.object(
+            netplay_socket_handler, "close_tracked", AsyncMock()
+        )
 
         await close_client_token_sockets([42])
 
         close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
+        close_netplay.assert_awaited_once_with("netplay_token_sockets:42")
+
+    async def test_can_leave_netplay_sockets_open(self, mocker):
+        close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
+        close_netplay = mocker.patch.object(
+            netplay_socket_handler, "close_tracked", AsyncMock()
+        )
+
+        await close_client_token_sockets([42], netplay=False)
+
+        close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
+        close_netplay.assert_not_awaited()
 
     async def test_a_broker_failure_moves_on_to_the_next_token(self, mocker, cache):
         await cache.sadd("device_token_sockets:1", "sid-1")
