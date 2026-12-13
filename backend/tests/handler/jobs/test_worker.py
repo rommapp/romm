@@ -16,13 +16,13 @@ from rq.worker import WorkerStatus
 from rq.worker_registration import clean_worker_registry
 from sqlalchemy import create_engine, event
 
-from handler.redis_handler import has_live_worker
-from handler.rq_worker import (
+from handler.jobs.worker import (
     _DATABASE_MODULE,
     PreloadingWorker,
     RomMWorker,
     _DropPeriodicNoiseFilter,
 )
+from handler.redis_handler import has_live_worker
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC
 from tasks.tasks import report_task_failure
 
@@ -168,7 +168,7 @@ def test_cleanup_failure_does_not_replace_job_outcome(
 def test_a_killed_horse_is_reported_like_a_dead_worker(mocker) -> None:
     worker = RomMWorker(["default"], connection=FakeRedis(version=7))
     handle_exception = mocker.patch.object(worker, "handle_exception")
-    callback = mocker.patch("handler.rq_worker.execute_failure_callback")
+    callback = mocker.patch("handler.jobs.worker.execute_failure_callback")
     job = MagicMock()
 
     worker.handle_work_horse_killed(job, 123, 9, None)
@@ -185,7 +185,7 @@ def test_a_failing_callback_still_reaches_the_handlers(mocker) -> None:
     worker = RomMWorker(["default"], connection=FakeRedis(version=7))
     handle_exception = mocker.patch.object(worker, "handle_exception")
     mocker.patch(
-        "handler.rq_worker.execute_failure_callback",
+        "handler.jobs.worker.execute_failure_callback",
         side_effect=RuntimeError("callback broke"),
     )
 

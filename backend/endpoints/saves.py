@@ -38,7 +38,7 @@ from endpoints.responses.assets import (
 )
 from endpoints.responses.device import DeviceSyncSchema
 from endpoints.roms import refresh_affected_smart_collections
-from handler.asset_store import (
+from handler.assets.store import (
     assert_backup,
     assert_backups,
     prune_save_slot,

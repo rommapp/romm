@@ -36,7 +36,7 @@ from handler.database import db_platform_handler, db_rom_handler, db_snapshot_ha
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.filesystem.roms_handler import rom_file_unchanged
-from handler.rom_files import refresh_rom_files
+from handler.roms.files import refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
 from logger.formatter import highlight as hl

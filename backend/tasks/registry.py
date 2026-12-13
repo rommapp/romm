@@ -46,6 +46,7 @@ from config import (
     TASK_TIMEOUT,
 )
 from exceptions.task_exceptions import TaskNotFoundException
+from handler.jobs.scan import REPORT_SCAN_FAILURE_FUNC
 from handler.redis_handler import (
     ALL_QUEUES,
     QUEUES_BY_NAME,
@@ -54,7 +55,6 @@ from handler.redis_handler import (
     redis_client,
     scan_queue,
 )
-from handler.scan_jobs import REPORT_SCAN_FAILURE_FUNC
 from handler.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 

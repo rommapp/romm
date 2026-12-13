@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any, Final
 
 from config import CACHE_BASE_PATH
-from handler.dump_store import DumpStore
+from handler.lookup.dump_store import DumpStore
 
-_METADATA_FIXTURES_DIR: Final = Path(__file__).parent / "metadata" / "fixtures"
-_MODEL_FIXTURES_DIR: Final = Path(__file__).parents[1] / "models" / "fixtures"
+_METADATA_FIXTURES_DIR: Final = Path(__file__).parents[1] / "metadata" / "fixtures"
+_MODEL_FIXTURES_DIR: Final = Path(__file__).parents[2] / "models" / "fixtures"
 
 MAME_TABLE: Final = "mame"
 SCUMMVM_TABLE: Final = "scummvm"

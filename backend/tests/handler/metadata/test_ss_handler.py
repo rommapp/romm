@@ -15,7 +15,7 @@ from adapters.services.screenscraper import (
 )
 from adapters.services.screenscraper_types import SSGame, SSGameRom
 from config.config_manager import Config, MetadataMediaType
-from handler.fixture_store import PS1_SERIAL_TABLE
+from handler.lookup.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import ss_handler
 from handler.metadata.ss_handler import (
     PS1_SS_ID,

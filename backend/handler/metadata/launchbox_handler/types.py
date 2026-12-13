@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Final, NotRequired, TypedDict
 
 from config import METADATA_DUMPS_PATH, ROMM_BASE_PATH
-from handler.dump_store import DumpStore
+from handler.lookup.dump_store import DumpStore
 
 from ..base_handler import BaseRom, provider_tag_regex
 

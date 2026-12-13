@@ -1472,7 +1472,7 @@ def version_names():
         name, ext = os.path.splitext(file_name)
         return f"{name} [2026-01-01_00-00-{next(counter):02d}]{ext}"
 
-    with mock.patch("handler.asset_store.apply_datetime_tag", side_effect=tag):
+    with mock.patch("handler.assets.store.apply_datetime_tag", side_effect=tag):
         yield
 
 
@@ -2276,7 +2276,7 @@ def test_uploads_in_the_same_second_keep_both_versions(
     url = "/api/sync/retroarch/saves/Snes9x/test_rom.srm"
     frozen = datetime(2026, 1, 1, 12, 0, 0)
 
-    with mock.patch("handler.asset_store.datetime") as clock:
+    with mock.patch("handler.assets.store.datetime") as clock:
         clock.now.return_value = frozen
         for content in (b"first", b"second"):
             assert client.put(url, content=content, auth=ADMIN_AUTH).status_code == (
@@ -2788,7 +2788,7 @@ class TestRetroArchSyncHeldState:
         assert db_state_handler.get_state_by_id(held.id)
 
     @mock.patch(
-        "handler.asset_store.fs_asset_handler.remove_file",
+        "handler.assets.store.fs_asset_handler.remove_file",
         new_callable=mock.AsyncMock,
     )
     def test_a_delete_leaves_a_held_save(

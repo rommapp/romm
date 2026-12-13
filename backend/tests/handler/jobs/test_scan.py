@@ -10,10 +10,10 @@ from tests.scan_job_stubs import (
     patch_scan_jobs,
 )
 
-import handler.scan_jobs as scan_jobs
+import handler.jobs.scan as scan_jobs
 from endpoints.sockets.scan import report_scan_failure, scan_platforms
+from handler.jobs.scan import SCAN_PLATFORMS_FUNC
 from handler.redis_handler import low_prio_queue, scan_queue
-from handler.scan_jobs import SCAN_PLATFORMS_FUNC
 
 
 @pytest.mark.parametrize(

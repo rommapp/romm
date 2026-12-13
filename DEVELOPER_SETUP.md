@@ -138,17 +138,17 @@ A manual task run is refused, and a scheduled job stays queued, until an RQ work
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.RomMWorker --with-scheduler high default low
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler high default low
 ```
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.RomMWorker --with-scheduler scans
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler scans
 ```
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.PreloadingWorker --with-scheduler streaming
+uv run rq worker -c config --worker-class handler.jobs.worker.PreloadingWorker --with-scheduler streaming
 ```
 
 `--with-scheduler` releases delayed jobs, such as the rescans the filesystem watcher waits out, so each worker needs it. The recurring schedule is registered by the RQ cron process, which the workers then execute:

@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 from fastapi import APIRouter, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from handler.asset_store import remove_save
+from handler.assets.store import remove_save
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions
 from handler.auth.permissions import ResolvedPermissions

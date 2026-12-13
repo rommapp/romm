@@ -26,7 +26,7 @@ from tests.handler.snapshots.pushes import (
     stored_files,
 )
 
-from handler import asset_store
+from handler.assets import store as asset_store
 from handler.database import db_snapshot_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler

@@ -12,7 +12,7 @@ import httpx2
 from strsimpy.jaro_winkler import JaroWinkler
 
 from adapters.services.provider_http import unavailable
-from handler.fixture_store import (
+from handler.lookup.fixture_store import (
     MAME_TABLE,
     PS1_SERIAL_TABLE,
     PS2_OPL_TABLE,

@@ -25,7 +25,7 @@ from typing import Literal, NamedTuple
 from fastapi import UploadFile
 
 from config import MAX_SAVES_PER_SLOT
-from handler.asset_store import prune_save_slot, reserve_version_name
+from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_rom_handler,

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from handler import fixture_store
-from handler.fixture_store import (
+from handler.lookup import fixture_store
+from handler.lookup.fixture_store import (
     FIXTURE_SOURCES,
     KNOWN_BIOS_FILE,
     MAME_TABLE,

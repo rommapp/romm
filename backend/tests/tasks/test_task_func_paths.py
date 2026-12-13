@@ -87,7 +87,7 @@ HEAVY_MODULES = (
 JOB_ONLY_MODULES = ("tasks.scheduled", *HEAVY_MODULES)
 
 
-@pytest.mark.parametrize("module", ["tasks.cron_config", "handler.rq_worker"])
+@pytest.mark.parametrize("module", ["tasks.cron_config", "handler.jobs.worker"])
 # A converto.platform_formats setting also runs its validation while the config loads.
 @pytest.mark.parametrize(
     "config_yml", ["", "converto:\n  platform_formats:\n    psx: chd\n"]
@@ -119,7 +119,7 @@ def test_the_streaming_worker_preloads_its_tasks_without_their_teardown(
     """The parent keeps what it preloads, and a work horse can still import the rest."""
     # PreloadingWorker loads only the enabled tasks, and this loads all of them.
     loaded = _loaded_after(
-        "import handler.rq_worker\n"
+        "import handler.jobs.worker\n"
         "from handler.redis_handler import STREAMING_QUEUE_NAME\n"
         "from tasks.registry import SCHEDULED_TASKS, get_task\n"
         "for name, spec in SCHEDULED_TASKS.items():\n"
