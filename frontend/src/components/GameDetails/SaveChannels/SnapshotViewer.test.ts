@@ -11,7 +11,10 @@ import {
 import SnapshotViewer, { type ViewerTarget } from "./SnapshotViewer.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 const RDrawer = {
   template: `<div><slot name="header" /><slot /><slot name="footer" /></div>`,

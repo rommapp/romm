@@ -37,12 +37,12 @@ import { useSpatialNav } from "@/composables/useSpatialNav";
 import { installStageActiveClass } from "@/composables/useStageActive";
 import { installSyncConflictToast } from "@/composables/useSyncConflictToast";
 import { installBackMorph } from "@/composables/useViewTransition";
+import { useStreamingStore } from "@/islands/streaming/store";
 import socket from "@/services/socket";
 import storeCollections from "@/stores/collections";
 import { useNativeStore } from "@/stores/native";
 import storePlatforms from "@/stores/platforms";
 import storePlaying from "@/stores/playing";
-import { useStreamingStore } from "@/stores/streaming";
 import { installQueryNavigationGuard } from "@/utils/routeQuery";
 
 // The server joins a socket to its user's rooms when it connects, so one left

@@ -11,8 +11,8 @@ import AssetOwnerChip from "@/components/shared/AssetOwnerChip.vue";
 import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import { useGroupFold } from "@/composables/useGroupFold";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RCheckbox, REmptyState, RExpandTransition, RIcon, RTag } from "@/lib";
-import { useStreamingStore } from "@/stores/streaming";
 import {
   byFavoriteFirst,
   coreOf,

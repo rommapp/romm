@@ -1,8 +1,8 @@
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { useI18n } from "vue-i18n";
 import type { SaveSchema, StateSchema } from "@/__generated__";
+import { useStreamingStore } from "@/islands/streaming/store";
 import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
-import { useStreamingStore } from "@/stores/streaming";
 import { coreOf, isCoreCompatible, type AssetType } from "@/utils/assets";
 
 /**
