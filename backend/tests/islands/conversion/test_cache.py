@@ -24,9 +24,8 @@ from adapters.services.rom_converto import (
 from config import LIBRARY_BASE_PATH, ROM_CONVERTO_CACHE_PATH
 from config.config_manager import Config, ConvertoConfig
 from handler.filesystem.firmware_handler import platform_firmware_dir
-from models.rom import Rom, RomFile
-from utils import conversion_cache
-from utils.conversion_cache import (
+from islands.conversion import cache as conversion_cache
+from islands.conversion.cache import (
     FAILED_FILE,
     PARTIAL_DIR,
     SERVE_GRACE_SECONDS,
@@ -41,6 +40,7 @@ from utils.conversion_cache import (
     parse_formats,
     resolve_format_download,
 )
+from models.rom import Rom, RomFile
 
 
 def _rom_file(**overrides: Any) -> RomFile:
@@ -103,7 +103,7 @@ def converto(mocker) -> ConvertoConfig:
     """The converto.* settings every cache function reads, editable per test."""
     config = ConvertoConfig()
     mocker.patch(
-        "utils.conversion_cache.cm.get_config",
+        "islands.conversion.cache.cm.get_config",
         return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=config),
     )
     return config
@@ -135,7 +135,7 @@ def convert_outputs(mocker) -> list[Path]:
         out.write_bytes(b"converted")
 
     mocker.patch(
-        "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+        "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
     )
     return outputs
 
@@ -314,7 +314,7 @@ class TestGetOrConvert:
             out.write_bytes(b"converted")
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
         (game / "Game (Disc 1).chd").write_bytes(b"x")
         (game / "Game.m3u").write_text("Game (Disc 1).chd\nGame (Disc 2).chd\n")
@@ -413,7 +413,7 @@ class TestGetOrConvert:
             out.write_bytes(b"converted" * 6)
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         final = await get_or_convert(1, f, "psp", "chd")
@@ -468,7 +468,7 @@ class TestGetOrConvert:
             out.write_bytes(b"converted")
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         first = asyncio.create_task(get_or_convert(1, f, "psp", "chd"))
@@ -497,7 +497,7 @@ class TestGetOrConvert:
             out.write_bytes(b"x" * 100)
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         first = asyncio.create_task(get_or_convert(1, first_file, "psp", "chd"))
@@ -583,7 +583,7 @@ class TestGetOrConvert:
             raise error("boom")
 
         convert_mock = mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         assert await get_or_convert(1, f, "psp", "chd") is None
@@ -631,7 +631,7 @@ class TestGetOrConvert:
             out.write_bytes(b"converted")
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
         if stage in ("mkdir", "replace"):
             write = Path.mkdir if stage == "mkdir" else os.replace
@@ -668,7 +668,7 @@ class TestGetOrConvert:
             await asyncio.Event().wait()
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         conversion = asyncio.create_task(get_or_convert(1, f, "psp", "chd"))
@@ -704,7 +704,7 @@ class TestGetOrConvert:
         final = _final_path(f)
         marker = final.parent / FAILED_FILE
         convert_mock = mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert",
+            "islands.conversion.cache.rom_converto_service.convert",
             side_effect=RomConvertoOperationError("missing keys"),
         )
 
@@ -1234,7 +1234,7 @@ class TestResolveFormatDownload:
     def enabled(self, converto, mocker):
         converto.download_conversion_enabled = True
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.is_enabled",
+            "islands.conversion.cache.rom_converto_service.is_enabled",
             AsyncMock(return_value=True),
         )
 
@@ -1468,7 +1468,7 @@ class TestResolveFormatDownload:
             out.write_bytes(b"converted")
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
 
         resolution = await resolve_format_download(
@@ -1511,7 +1511,7 @@ class TestResolveFormatDownload:
             return converted
 
         mocker.patch(
-            "utils.conversion_cache.rom_converto_service.convert", side_effect=convert
+            "islands.conversion.cache.rom_converto_service.convert", side_effect=convert
         )
         mocker.patch.object(
             conversion_cache, "get_or_convert", side_effect=convert_then_serve

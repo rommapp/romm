@@ -20,6 +20,7 @@ HEAVY = (
     "tasks",
     "islands.streaming.endpoints",
     "islands.streaming.tasks",
+    "islands.conversion.tasks",
     "islands.snapshots.endpoints",
     "islands.snapshots.channels",
     "islands.snapshots.tasks",

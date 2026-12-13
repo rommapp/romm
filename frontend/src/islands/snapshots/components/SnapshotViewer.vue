@@ -7,7 +7,6 @@ import type {
   SnapshotSchema,
 } from "@/__generated__";
 import { useDeviceLabel } from "@/composables/useDeviceLabel";
-import { useStreamingStore } from "@/islands/streaming/store";
 import {
   AUTO_STATE_SLOT,
   snapshotBadges,

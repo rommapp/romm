@@ -14,14 +14,14 @@ from tests.factories import make_platform
 from adapters.services.rom_converto import resolve_operation
 from config.config_manager import Config, ConvertoConfig
 from handler.database import db_rom_handler
-from models.rom import Rom
-from utils import conversion_cache
-from utils.conversion_cache import (
+from islands.conversion import cache as conversion_cache
+from islands.conversion.cache import (
     FAILED_FILE,
     RETRY_AFTER_SECONDS,
     SERVED_FILE,
     _lookup,
 )
+from models.rom import Rom
 
 
 @pytest.fixture
@@ -33,11 +33,11 @@ def conversion(tmp_path: Path, mocker):
     """
     converto = ConvertoConfig(download_conversion_enabled=True)
     mocker.patch(
-        "utils.conversion_cache.cm.get_config",
+        "islands.conversion.cache.cm.get_config",
         return_value=Config(STRUCTURE_TEMPLATES={}, CONVERTO=converto),
     )
     mocker.patch(
-        "utils.conversion_cache.rom_converto_service.is_enabled",
+        "islands.conversion.cache.rom_converto_service.is_enabled",
         AsyncMock(return_value=True),
     )
     final = tmp_path / "converts/1-abc/test_rom.chd"

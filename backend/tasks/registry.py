@@ -133,7 +133,7 @@ CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_CONVERSION_CACHE_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_conversion_cache.cleanup_conversion_cache_task",
+    implementation="islands.conversion.tasks.cleanup_conversion_cache_task",
     title="Scheduled conversion cache cleanup",
     description="Removes stale converted download files based on TTL",
     task_type=TaskType.CLEANUP,
@@ -296,7 +296,7 @@ RECOMPUTE_SAVE_CONTENT_HASHES_SPEC: Final = TaskSpec(
 )
 
 CONVERT_LIBRARY_SPEC: Final = TaskSpec(
-    implementation="tasks.manual.convert_library.convert_library_task",
+    implementation="islands.conversion.tasks.convert_library_task",
     title="Convert library",
     description=(
         "Convert each matched ROM to its platform's library format, "

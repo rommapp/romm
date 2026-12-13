@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
@@ -24,6 +25,8 @@ from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.rom_files import refresh_rom_files
+from islands.conversion import tasks as conversion_tasks
+from islands.conversion.tasks import CleanupConversionCacheTask, ConvertLibraryTask
 from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.file_key import FileKey
 from islands.snapshots.legacy import sync_file
@@ -34,8 +37,7 @@ from models.channel import Channel
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
-from tasks.manual import convert_library
-from tasks.manual.convert_library import ConvertLibraryTask
+from tasks.registry import CLEANUP_CONVERSION_CACHE_SPEC
 
 
 @pytest.fixture
@@ -364,13 +366,11 @@ async def test_unsafe_archive_is_unsupported(
             if case == "listing-unicode-error"
             else ValueError("invalid archive listing")
         )
-        mocker.patch(
-            "tasks.manual.convert_library.list_archive_members", side_effect=error
-        )
+        mocker.patch("islands.conversion.tasks.list_archive_members", side_effect=error)
     elif case == "oversized-cue":
-        mocker.patch("tasks.manual.convert_library.SHEET_MAX_BYTES", 1)
+        mocker.patch("islands.conversion.tasks.SHEET_MAX_BYTES", 1)
     elif case == "cue-read-overflow":
-        mocker.patch("tasks.manual.convert_library.SHEET_MAX_BYTES", 1)
+        mocker.patch("islands.conversion.tasks.SHEET_MAX_BYTES", 1)
         recorded = rom.files[0].archive_members
         assert recorded is not None
         db_rom_handler.update_rom_file(
@@ -382,7 +382,7 @@ async def test_unsafe_archive_is_unsupported(
                 ]
             },
         )
-    read_member = mocker.spy(convert_library, "read_archive_member")
+    read_member = mocker.spy(conversion_tasks, "read_archive_member")
     original = source.read_bytes()
 
     stats = await _run()
@@ -411,7 +411,7 @@ async def test_archive_changed_during_conversion_is_kept(
     source = library / rom.full_path
     before = source.stat()
     changed = source.read_bytes() + b"changed"
-    warning = mocker.patch("tasks.manual.convert_library.log.warning")
+    warning = mocker.patch("islands.conversion.tasks.log.warning")
 
     def convert(
         operation, src: Path, out: Path, firmware_dir: Path | None = None
@@ -444,7 +444,7 @@ async def test_archive_removed_during_conversion_is_not_reported(
     rom = _archive_rom(
         library, admin_user, make_platform("psp"), {"Game.iso": b"x" * 100}
     )
-    warning = mocker.patch("tasks.manual.convert_library.log.warning")
+    warning = mocker.patch("islands.conversion.tasks.log.warning")
 
     def convert(
         operation, src: Path, out: Path, firmware_dir: Path | None = None
@@ -564,7 +564,7 @@ async def test_one_roms_failure_does_not_stop_the_run(
         return await real_refresh(rom, **kwargs)
 
     mocker.patch(
-        "tasks.manual.convert_library.refresh_rom_files", AsyncMock(side_effect=refresh)
+        "islands.conversion.tasks.refresh_rom_files", AsyncMock(side_effect=refresh)
     )
 
     stats = await _run()
@@ -1138,7 +1138,7 @@ async def test_channels_move_before_the_originals_are_deleted(
         return await real_refresh(rom, **kwargs)
 
     mocker.patch(
-        "tasks.manual.convert_library.refresh_rom_files", AsyncMock(side_effect=refresh)
+        "islands.conversion.tasks.refresh_rom_files", AsyncMock(side_effect=refresh)
     )
 
     await _run()
@@ -1153,7 +1153,7 @@ async def test_a_refresh_missing_the_output_keeps_the_originals_and_channels(
     rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
     channel = _channel(admin_user, rom, "game.iso")
     # A refresh that keeps the old rows, as one does when the mount drops out.
-    mocker.patch("tasks.manual.convert_library.refresh_rom_files", AsyncMock())
+    mocker.patch("islands.conversion.tasks.refresh_rom_files", AsyncMock())
 
     stats = await _run()
 
@@ -1232,3 +1232,27 @@ async def test_the_originals_are_not_reread_and_the_rom_hash_covers_the_outputs(
     after = _reload(rom)
     full = await fs_rom_handler.get_rom_files(after)
     assert after.sha1_hash == full.sha1_hash != ""
+
+
+class TestCleanupConversionCacheTask:
+    def test_configuration(self):
+        assert CLEANUP_CONVERSION_CACHE_SPEC.enabled is True
+        assert CLEANUP_CONVERSION_CACHE_SPEC.cron_string == "0 4 * * *"
+
+    async def test_run_calls_cleanup(self, mocker):
+        task = CleanupConversionCacheTask()
+        mock_cleanup = mocker.patch(
+            "islands.conversion.tasks.cleanup_stale_conversions",
+            return_value=2,
+        )
+        await task.run()
+        mock_cleanup.assert_called_once_with()
+
+    async def test_run_disabled_skips_the_cleanup(self, mocker):
+        task = CleanupConversionCacheTask()
+        task.spec = replace(task.spec, enabled=False)
+        mock_cleanup = mocker.patch(
+            "islands.conversion.tasks.cleanup_stale_conversions",
+        )
+        await task.run()
+        mock_cleanup.assert_not_called()

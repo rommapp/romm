@@ -77,6 +77,7 @@ def _loaded_after(
 # worker parents stay small. Each name covers its submodules too.
 HEAVY_MODULES = (
     "tasks.manual",
+    "islands.conversion.tasks",
     "tasks.sync_push_pull_task",
     "handler.database",
     "handler.auth.base_handler",

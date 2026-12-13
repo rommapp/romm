@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import storeFormatConversions from "@/stores/formatConversions";
+import storeFormatConversions from "@/islands/conversion/store";
 import ConvertingIndicator from "./ConvertingIndicator.vue";
 
 vi.mock("vue-i18n");
