@@ -1,4 +1,4 @@
-"""Convert each matched ROM to its platform's library format, in place."""
+"""Convert the library in place, and clean the converted download cache."""
 
 import asyncio
 import contextlib
@@ -39,12 +39,13 @@ from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.rom_files import refresh_rom_files
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.legacy import sync_file
+from islands.conversion.cache import cleanup_stale_conversions
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import Rom, RomFile, RomFileCategory
-from tasks.registry import CONVERT_LIBRARY_SPEC
+from tasks.registry import CLEANUP_CONVERSION_CACHE_SPEC, CONVERT_LIBRARY_SPEC
 from tasks.scheduled.convert_images_to_webp import ConversionStats
-from tasks.tasks import Task
+from tasks.tasks import PeriodicTask, Task
 from utils.archives import ArchiveReadError, list_archive_members, read_archive_member
 from utils.context import initialize_context
 from utils.filesystem import LINK_FALLBACK_ERRNOS, TEMP_FILE_PREFIX
@@ -508,3 +509,19 @@ class ConvertLibraryTask(Task):
 
 
 convert_library_task = ConvertLibraryTask()
+
+
+class CleanupConversionCacheTask(PeriodicTask):
+    def __init__(self) -> None:
+        super().__init__(CLEANUP_CONVERSION_CACHE_SPEC)
+
+    async def run(self) -> None:
+        if not self.spec.enabled:
+            return
+
+        deleted = cleanup_stale_conversions()
+        if deleted:
+            log.info(f"Cleaned up {deleted} stale converted download caches")
+
+
+cleanup_conversion_cache_task = CleanupConversionCacheTask()

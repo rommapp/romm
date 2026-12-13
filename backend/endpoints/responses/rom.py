@@ -45,6 +45,7 @@ from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
 from handler.snapshots.legacy import sync_file
+from islands.conversion.cache import offered_download_formats
 from models.collection import Collection, SmartCollection
 from models.rom import (
     PROVIDER_METADATA_COLUMNS,
@@ -57,7 +58,6 @@ from models.rom import (
     RomUserStatus,
     SaveTargetLayout,
 )
-from utils.conversion_cache import offered_download_formats
 from utils.facets import facet_names
 from utils.release_types import ReleaseType
 from utils.rom_patcher import is_patch_file_name

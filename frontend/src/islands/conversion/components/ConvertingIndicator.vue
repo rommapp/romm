@@ -6,9 +6,9 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import NavStatusPill from "@/components/AppShell/NavStatusPill.vue";
 import NavStatusTransition from "@/components/AppShell/NavStatusTransition.vue";
+import storeFormatConversions from "@/islands/conversion/store";
 import { RDivider, RMenu, RMenuItem, RTag } from "@/lib";
 import { ROUTES } from "@/plugins/router";
-import storeFormatConversions from "@/stores/formatConversions";
 
 const { t } = useI18n();
 const { conversions } = storeToRefs(storeFormatConversions());
