@@ -24,7 +24,6 @@ HEAVY = (
     "islands.music.endpoints.tracks",
     "islands.music.endpoints.playlists",
     "islands.snapshots.endpoints",
-    "islands.snapshots.channels",
     "islands.snapshots.tasks",
     "islands.netplay.endpoints.rooms",
     "islands.netplay.endpoints.sockets",

@@ -21,8 +21,8 @@ from handler.database import (
     db_steam_library_handler,
 )
 from handler.database.base_handler import sync_session
+from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.file_key import FileKey
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomFile

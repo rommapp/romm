@@ -69,8 +69,8 @@ from islands.netplay.endpoints.rooms import router as netplay_router
 from islands.notification_channels.endpoints.channels import (
     router as notification_channels_router,
 )
-from islands.snapshots.channels import router as channels_router
-from islands.snapshots.endpoints import router as snapshots_router
+from islands.snapshots.endpoints.channels import router as channels_router
+from islands.snapshots.endpoints.snapshots import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router
 from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
 from islands.streaming.session_store import start_restart_grace

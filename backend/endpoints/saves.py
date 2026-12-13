@@ -66,15 +66,15 @@ from handler.database import (
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
 from handler.scan_handler import scan_save
-from islands.snapshots.bridge import hold_legacy_upload
-from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.restore import (
+from islands.snapshots.content.restore import (
     ConversionUnavailable,
     NotConvertible,
     convertible_rom,
     restore_for_core,
     restore_platform,
 )
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.legacy.bridge import hold_legacy_upload
 from islands.streaming.sync.saves import keep_broker_suffix
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl

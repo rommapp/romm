@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
-from islands.snapshots.file_key import FileKey
+from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.queries import link_channels_to_keys
 from logger.logger import log
 from models.assets import Save, Screenshot, State

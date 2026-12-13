@@ -11,7 +11,7 @@ from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
-from islands.snapshots.manifest import Manifest, SaveEntry
+from islands.snapshots.content.manifest import Manifest, SaveEntry
 from islands.snapshots.write import (
     SAVE_PART,
     ChannelTarget,

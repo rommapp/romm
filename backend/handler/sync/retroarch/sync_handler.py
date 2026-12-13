@@ -44,9 +44,9 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
-from islands.snapshots.bridge import hold_legacy_upload
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.legacy import may_load
+from islands.snapshots.legacy.bridge import hold_legacy_upload
+from islands.snapshots.legacy.slots import may_load
 from logger.logger import log
 from models.assets import (
     AUTOSAVE_SLOT,

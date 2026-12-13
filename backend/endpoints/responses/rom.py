@@ -44,7 +44,7 @@ from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
 from islands.conversion.cache import offered_download_formats
-from islands.snapshots.legacy import sync_file
+from islands.snapshots.legacy.slots import sync_file
 from islands.snapshots.responses import ChannelSchema, build_channel_schemas
 from models.collection import Collection, SmartCollection
 from models.rom import (

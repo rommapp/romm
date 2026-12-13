@@ -27,10 +27,10 @@ from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.roms.files import refresh_rom_files
 from islands.conversion import tasks as conversion_tasks
 from islands.conversion.tasks import CleanupConversionCacheTask, ConvertLibraryTask
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import Manifest
 from islands.snapshots.db import db_snapshot_handler
-from islands.snapshots.file_key import FileKey
-from islands.snapshots.legacy import sync_file
-from islands.snapshots.manifest import Manifest
+from islands.snapshots.legacy.slots import sync_file
 from islands.snapshots.write import SAVE_PART, Outcome, write_snapshot
 from models.assets import State
 from models.channel import Channel

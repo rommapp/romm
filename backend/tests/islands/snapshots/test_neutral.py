@@ -1,6 +1,6 @@
 import pytest
 
-from islands.snapshots.neutral import NeutralUnitRejected, check_neutral_unit
+from islands.snapshots.content.neutral import NeutralUnitRejected, check_neutral_unit
 from models.assets import SaveShape
 
 

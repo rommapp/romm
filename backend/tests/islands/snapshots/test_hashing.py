@@ -9,7 +9,7 @@ from tests.islands.snapshots.pushes import md5, red_ram
 
 from handler.filesystem import assets_handler
 from handler.filesystem.assets_handler import is_clock_member
-from islands.snapshots import hashing
+from islands.snapshots.content import hashing
 
 UNITS: dict[str, dict[str, bytes]] = {
     "neutral clock": {"save.sram": b"sram", "clock.rtc": b"tick"},
