@@ -946,7 +946,9 @@ def get_roms(
             # but not the filters, so anything that narrows `query` has to gate caching
             # or a narrowed list leaks under the shared "all" key.
             is_unfiltered = (
-                not filters.has_filters() and not updated_after and not parsed_released_days
+                not filters.has_filters()
+                and not updated_after
+                and not parsed_released_days
             )
             is_unscoped = not filters.has_scope() and is_unfiltered
 
@@ -1000,7 +1002,9 @@ def get_roms(
                 with_groups=with_char_index,
                 utc_offset_minutes=utc_offset,
                 # Only an index request builds the cached list.
-                cache_key=sidecar_cache_key if with_rom_id_index or not read_ids else None,
+                cache_key=(
+                    sidecar_cache_key if with_rom_id_index or not read_ids else None
+                ),
                 **filter_kwargs,
             )
             char_index_dict = dict(char_index)
