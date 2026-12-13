@@ -29,6 +29,7 @@ HEAVY = (
     "islands.netplay.endpoints.rooms",
     "islands.netplay.endpoints.sockets",
     "islands.netplay.tasks",
+    "islands.notification_channels.endpoints",
     "handler.database",
     "models.rom",
 )
@@ -89,6 +90,7 @@ def test_limits_import_nothing_but_the_models_package(tmp_path: Path) -> None:
     [
         "decorators.database",
         "handler.database",
+        "islands.notification_channels.db",
         "islands.snapshots.db",
         "islands.snapshots.queries",
         "islands.streaming.adoptions",

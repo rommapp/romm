@@ -14,6 +14,7 @@ JOB_FUNC_PATHS = (
     "tasks.tasks.notify_task_failure",
     "endpoints.sockets.scan.scan_platforms",
     "tasks.registry.enqueue_scheduled_scan",
+    "islands.notification_channels.delivery.jobs.deliver_to_channel",
 )
 
 
@@ -124,6 +125,7 @@ PRELOAD_DEFERRED_MODULES = (
     "islands.snapshots.channels",
     "islands.netplay.endpoints.rooms",
     "islands.netplay.endpoints.sockets",
+    "islands.notification_channels.endpoints",
 )
 
 

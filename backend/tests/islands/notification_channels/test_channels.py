@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from handler.email_handler import EmailError
-from handler.notification_channels import channels
-from handler.notification_channels.channels import (
+from islands.notification_channels import channels
+from islands.notification_channels.channels import (
     ChannelError,
     confirm_channel,
     create_channel,
@@ -13,8 +13,8 @@ from handler.notification_channels.channels import (
     send_sample,
     update_channel,
 )
-from handler.notification_channels.config import read_config, seal_config
-from handler.notification_channels.confirmation import CodeCooldownError
+from islands.notification_channels.config import read_config, seal_config
+from islands.notification_channels.confirmation import CodeCooldownError
 from models.notification_channel import (
     NotificationChannelMinLevel,
     NotificationChannelType,

@@ -7,10 +7,10 @@ from typing import Any
 import httpx2
 import pytest
 
-from handler.notification_channels import webhook
-from handler.notification_channels.config import WebhookConfig
-from handler.notification_channels.messages import OutboundMessage
-from handler.notification_channels.webhook import (
+from islands.notification_channels.config import WebhookConfig
+from islands.notification_channels.delivery import webhook
+from islands.notification_channels.delivery.messages import OutboundMessage
+from islands.notification_channels.delivery.webhook import (
     WebhookError,
     build_request,
     check_url,

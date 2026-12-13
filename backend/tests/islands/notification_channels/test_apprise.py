@@ -4,8 +4,8 @@ from typing import Any
 import pytest
 from apprise import Apprise, NotifyFormat, NotifyType
 
-from handler.notification_channels import apprise_channel
-from handler.notification_channels.apprise_channel import (
+from islands.notification_channels.delivery import apprise
+from islands.notification_channels.delivery.apprise import (
     AppriseError,
     FieldValue,
     build_url,
@@ -18,8 +18,8 @@ from handler.notification_channels.apprise_channel import (
     services,
     split_fields,
 )
-from handler.notification_channels.messages import OutboundMessage
-from handler.notification_channels.webhook import ERROR_DETAIL_CHARS
+from islands.notification_channels.delivery.messages import OutboundMessage
+from islands.notification_channels.delivery.webhook import ERROR_DETAIL_CHARS
 from models.notification import NotificationLevel
 
 from .fixtures import make_notification
@@ -485,10 +485,10 @@ class TestSend:
 
         send("discord", _DISCORD, _message())
 
-        [(apprise, _)] = calls
-        plugin = apprise[0]
+        [(notifier, _)] = calls
+        plugin = notifier[0]
         assert plugin.app_id == "RomM"
-        assert plugin.image_url(NotifyType.INFO) == apprise_channel.ROMM_ICON_URL
+        assert plugin.image_url(NotifyType.INFO) == apprise.ROMM_ICON_URL
 
     def test_holds_a_service_to_its_own_limits(self, notify):
         calls = notify()
@@ -496,9 +496,9 @@ class TestSend:
         # Apprise gives email 15 seconds to connect.
         send("mailto", {"host": "smtp.example.com", "user": "me"}, _message())
 
-        [(apprise, _)] = calls
-        plugin = apprise[0]
-        assert plugin.socket_connect_timeout == apprise_channel.CONNECT_TIMEOUT_SECONDS
+        [(notifier, _)] = calls
+        plugin = notifier[0]
+        assert plugin.socket_connect_timeout == apprise.CONNECT_TIMEOUT_SECONDS
         assert (plugin.retry, plugin.redirects) == (0, False)
 
     def test_a_refusal_says_what_apprise_warned_and_the_start_of_the_reply(
@@ -534,14 +534,14 @@ class TestSend:
             send("json", _JSON, _message())
 
     def test_a_warning_outside_a_send_goes_to_the_server_log(self, mocker):
-        server_log = mocker.patch.object(apprise_channel, "log")
+        server_log = mocker.patch.object(apprise, "log")
 
         logging.getLogger("apprise").warning("A plugin failed to load")
 
         server_log.warning.assert_called_once_with("Apprise: A plugin failed to load")
 
     def test_keeps_no_warning_logged_outside_a_send(self, notify, mocker):
-        mocker.patch.object(apprise_channel, "log")
+        mocker.patch.object(apprise, "log")
         logging.getLogger("apprise").warning("Something from another send")
         notify(result=False)
 

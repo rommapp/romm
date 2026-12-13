@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from config import EMAIL_ENABLED
-from handler.database import db_notification_channel_handler
+from islands.notification_channels.db import db_notification_channel_handler
 from models.notification import NotificationTopic
 from models.notification_channel import (
     MAX_NOTIFICATION_CHANNELS_PER_USER,
@@ -16,8 +16,6 @@ from models.notification_channel import (
 )
 from models.user import User
 
-from . import apprise_channel
-from .apprise_channel import FieldValue
 from .config import (
     AppriseConfig,
     EmailConfig,
@@ -27,14 +25,16 @@ from .config import (
     seal_config,
 )
 from .confirmation import check_code, issue_code
-from .delivery import (
+from .delivery import apprise
+from .delivery.apprise import FieldValue
+from .delivery.jobs import (
     DELIVERY_TIMEOUT_SECONDS,
     describe_error,
     may_reach_private_network,
     sample_message,
     send_to_channel,
 )
-from .webhook import check_url
+from .delivery.webhook import check_url
 
 
 class ChannelError(ValueError):
@@ -43,7 +43,7 @@ class ChannelError(ValueError):
 
 def _require_apprise(user: User) -> None:
     if not may_reach_private_network(user.role):
-        raise ChannelError(apprise_channel.ADMINS_ONLY)
+        raise ChannelError(apprise.ADMINS_ONLY)
 
 
 def _apprise_config(
@@ -52,7 +52,7 @@ def _apprise_config(
     """An Apprise channel's config once its owner and fields check out."""
     _require_apprise(user)
     try:
-        kept = apprise_channel.checked_fields(service, fields)
+        kept = apprise.checked_fields(service, fields)
     except ValueError as exc:
         raise ChannelError(str(exc)) from exc
     return AppriseConfig(service=service, fields=kept)
@@ -179,7 +179,7 @@ async def update_channel(
             if fields is not None:
                 service = config.get("service", "")
                 try:
-                    merged = apprise_channel.merge_fields(
+                    merged = apprise.merge_fields(
                         service, config.get("fields", {}), fields
                     )
                 except ValueError as exc:

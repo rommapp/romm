@@ -2,13 +2,13 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick } from "vue";
 import type { NotificationChannelSchema } from "@/__generated__";
-import { RCheckbox, RComboboxField, RSelect } from "@/lib";
-import storePermissions from "@/stores/permissions";
-import { propOf } from "@/test-utils/propOf";
 import {
   makeAppriseService,
   makeChannel,
-} from "@/utils/notificationChannels.fixtures";
+} from "@/islands/notification_channels/fixtures";
+import { RCheckbox, RComboboxField, RSelect } from "@/lib";
+import storePermissions from "@/stores/permissions";
+import { propOf } from "@/test-utils/propOf";
 import NotificationChannelDialog from "./NotificationChannelDialog.vue";
 
 const api = vi.hoisted(() => ({
@@ -18,7 +18,7 @@ const api = vi.hoisted(() => ({
   parseAppriseUrl: vi.fn(),
 }));
 
-vi.mock("@/services/api/notificationChannel", () => ({ default: api }));
+vi.mock("@/islands/notification_channels/api", () => ({ default: api }));
 vi.mock("vue-i18n");
 
 function channel(

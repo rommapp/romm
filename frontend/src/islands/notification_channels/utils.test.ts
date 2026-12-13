@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { makeAppriseService } from "./fixtures";
 import {
   appriseFieldsPayload,
   initialAppriseValues,
   pinAppriseServices,
-} from "./notificationChannels";
-import { makeAppriseService } from "./notificationChannels.fixtures";
+} from "./utils";
 
 const service = makeAppriseService();
 

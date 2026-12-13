@@ -9,9 +9,10 @@ from typing import Any, Final
 from rq import Retry, get_current_job
 
 from endpoints.responses.notification import NotificationSchema
-from handler.database import db_notification_channel_handler
 from handler.email_handler import send_email
 from handler.redis_handler import low_prio_queue
+from islands.notification_channels.config import WebhookConfig
+from islands.notification_channels.db import db_notification_channel_handler
 from logger.logger import log
 from models.notification import NotificationKind, NotificationLevel, topic_of
 from models.notification_channel import NotificationChannel, NotificationChannelType
@@ -19,7 +20,6 @@ from models.user import Role
 from utils.secret_box import unseal
 
 from . import webhook
-from .config import WebhookConfig
 from .messages import OutboundMessage, render
 
 # Info and success both mean nothing needs doing.
@@ -98,13 +98,13 @@ async def send_to_channel(
     match channel.type:
         case NotificationChannelType.APPRISE:
             # Here, so jobs for other channels don't load Apprise's plugins.
-            from . import apprise_channel
+            from . import apprise
 
             # Apprise opens its own connections, past the SSRF guard.
             if not allow_private:
-                raise apprise_channel.AppriseError(apprise_channel.ADMINS_ONLY)
+                raise apprise.AppriseError(apprise.ADMINS_ONLY)
             await asyncio.to_thread(
-                apprise_channel.send, config["service"], config["fields"], message
+                apprise.send, config["service"], config["fields"], message
             )
         case NotificationChannelType.EMAIL:
             await asyncio.to_thread(
