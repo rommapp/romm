@@ -37,8 +37,8 @@ from redis.exceptions import RedisError
 from config import STREAMING_LAUNCH_TIMEOUT, STREAMING_SAVE_TIMEOUT
 from handler.database import db_firmware_handler, db_user_handler
 from handler.redis_handler import sync_cache
-from islands.streaming import broker, ra_login
 from islands.streaming.config import ResolvedContainer
+from islands.streaming.containers import broker, ra_login
 from islands.streaming.protocol import ACK_TIMEOUT, WebstationProtocol
 from logger.logger import log
 from models.user import User

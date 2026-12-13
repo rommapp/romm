@@ -29,9 +29,10 @@ from handler.filesystem.assets_handler import MAX_ARCHIVE_ENTRIES
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
 from handler.sync.retroarch.sync_handler import add_autosave_version, served_head
-from islands.streaming import archive, broker, states, webstation
 from islands.streaming.config import ResolvedContainer
+from islands.streaming.containers import broker, webstation
 from islands.streaming.session_store import DiscSwap, delete_if_holds
+from islands.streaming.sync import archive, states
 from logger.logger import log
 from models.assets import Save, SaveLineage, State
 from models.rom import Rom

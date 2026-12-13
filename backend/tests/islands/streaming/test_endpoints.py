@@ -52,24 +52,8 @@ from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache, sync_cache
 from handler.sync.retroarch import sync_handler as retroarch_sync
-from islands.streaming import (
-    access,
-    archive,
-    broker,
-    commands,
-    endpoints,
-    game_swap,
-    imports,
-    launch,
-    lifecycle,
-    memory_cards,
-    saves,
-    session_store,
-    states,
-    webstation,
-)
+from islands.streaming import endpoints, session_store
 from islands.streaming.adoptions import db_container_adoption_handler
-from islands.streaming.archive import read_member
 from islands.streaming.capabilities import (
     DEFAULT_STATE_TRANSFER,
     NO_CAPABILITIES,
@@ -91,6 +75,7 @@ from islands.streaming.config import (
     resolve_containers,
     resolve_entry,
 )
+from islands.streaming.containers import broker, commands, webstation
 from islands.streaming.endpoints import platform_capabilities
 from islands.streaming.protocol import protocol_for
 from islands.streaming.responses import ImportRefusalSchema
@@ -101,6 +86,9 @@ from islands.streaming.session_store import (
     StreamingSessionContended,
     release_own_session,
 )
+from islands.streaming.sessions import access, game_swap, launch, lifecycle
+from islands.streaming.sync import archive, imports, memory_cards, saves, states
+from islands.streaming.sync.archive import read_member
 from models.assets import (
     AUTOSAVE_SLOT,
     MemoryCard,
@@ -301,7 +289,7 @@ def _pushes() -> Iterator[list[tuple[str, dict[str, Any]]]]:
     async def _capture(user_id: Any, event: str, payload: dict[str, Any]) -> None:
         sent.append((event, payload))
 
-    with patch("islands.streaming.launch.push_to_user", new=_capture):
+    with patch("islands.streaming.sessions.launch.push_to_user", new=_capture):
         yield sent
 
 
@@ -312,7 +300,7 @@ def _launch_ready(sent: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
 
 def _claim_ok(client, token, rom_id):
     """Claim with the broker launch stubbed, the common happy-path setup."""
-    with patch("islands.streaming.commands.launch"):
+    with patch("islands.streaming.containers.commands.launch"):
         return _claim(client, token, rom_id)
 
 
@@ -463,9 +451,10 @@ def _picks(client, token, rom: Rom, platform: str, spec=None, core=None):
     with _streaming(container):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=spec
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=spec,
             ),
-            patch("islands.streaming.states.state_core_for", return_value=core),
+            patch("islands.streaming.sync.states.state_core_for", return_value=core),
         ):
             return client.get(f"/api/streaming/states/{rom.id}", headers=bearer(token))
 
@@ -631,9 +620,12 @@ def test_state_picks_ask_the_broker_its_spec_and_core_at_once(
 
     with _streaming(_webstation(platforms={rom.platform_slug: "retroarch"})):
         with (
-            patch("islands.streaming.webstation.require_import_spec", side_effect=meet),
             patch(
-                "islands.streaming.webstation.default_core",
+                "islands.streaming.containers.webstation.require_import_spec",
+                side_effect=meet,
+            ),
+            patch(
+                "islands.streaming.containers.webstation.default_core",
                 side_effect=lambda c: meet(value="snes9x"),
             ),
         ):
@@ -648,9 +640,12 @@ def test_config_leaves_the_state_rules_to_the_picks(client, access_token):
     with _streaming(_webstation(platforms={"snes": "retroarch"})):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=None
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=None,
             ),
-            patch("islands.streaming.webstation.default_core") as default_core,
+            patch(
+                "islands.streaming.containers.webstation.default_core"
+            ) as default_core,
         ):
             body = client.get(
                 "/api/streaming/config", headers=bearer(access_token)
@@ -670,7 +665,8 @@ def test_config_asks_every_platform_at_once(client, access_token):
 
     with _streaming(_webstation(platforms=dict.fromkeys(platforms, "retroarch"))):
         with patch(
-            "islands.streaming.webstation.require_import_spec", side_effect=meet
+            "islands.streaming.containers.webstation.require_import_spec",
+            side_effect=meet,
         ):
             r = client.get("/api/streaming/config", headers=bearer(access_token))
     assert r.status_code == 200
@@ -698,7 +694,8 @@ def test_overlapping_configs_share_each_broker_check(client, access_token):
         with (
             patch.object(endpoints, "_shared_check", side_effect=join),
             patch(
-                "islands.streaming.webstation.require_import_spec", side_effect=stall
+                "islands.streaming.containers.webstation.require_import_spec",
+                side_effect=stall,
             ),
             ThreadPoolExecutor(2) as pages,
         ):
@@ -1053,7 +1050,8 @@ def test_get_config_reports_the_foreign_picks_each_broker_imports(
 
     with _streaming(importing, silent):
         with patch(
-            "islands.streaming.webstation.require_import_spec", side_effect=answer
+            "islands.streaming.containers.webstation.require_import_spec",
+            side_effect=answer,
         ):
             response = client.get("/api/streaming/config", headers=bearer(access_token))
     assert response.status_code == 200
@@ -1544,7 +1542,7 @@ def test_platforms_that_is_not_a_map_skips_the_container(caplog):
 def test_claim_derives_rom_path_server_side(client, access_token, rom: Rom):
     """The broker must receive a path built from the DB row, not client input."""
     with _streaming(_container_for(rom)):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             r = _claim(client, access_token, rom.id)
     assert r.status_code == 202
     assert r.json()["rom_name"] == rom.name
@@ -1563,8 +1561,8 @@ def test_a_slow_claim_setup_keeps_its_claim_fresh(client, access_token, rom: Rom
     with (
         _streaming(_container_for(rom)),
         patch.object(session_store, "_CLAIM_REFRESH_SECONDS", 0),
-        patch("islands.streaming.saves.wait_for_save_pull", new=slow_save_pull),
-        patch("islands.streaming.launch.run_launch", new=AsyncMock()),
+        patch("islands.streaming.sync.saves.wait_for_save_pull", new=slow_save_pull),
+        patch("islands.streaming.sessions.launch.run_launch", new=AsyncMock()),
     ):
         r = _claim(client, access_token, rom.id)
 
@@ -1578,7 +1576,7 @@ def test_claim_honors_container_library_path(client, access_token, rom: Rom):
     broker gets a path valid inside a container with a different mount."""
     container = {**_container_for(rom), "library_path": "/mnt/games/"}
     with _streaming(container):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             r = _claim(client, access_token, rom.id)
     assert r.status_code == 202
     _, rom_path, _, _ = call_broker.call_args[0]
@@ -1591,7 +1589,7 @@ def test_claim_appends_stream_token_to_host(client, access_token, rom: Rom):
     launch response."""
     container = {**_container_for(rom), "host": "https://stream.example:3001"}
     with _streaming(container):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             call_broker.return_value = {
                 "status": "launching",
                 "stream_token": "tok-abc",
@@ -1613,7 +1611,7 @@ def test_claim_appends_stream_token_with_ampersand_when_host_has_query(
         "host": "https://stream.example:3001/?path=abc",
     }
     with _streaming(container):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             call_broker.return_value = {
                 "status": "launching",
                 "stream_token": "tok-abc",
@@ -1634,7 +1632,7 @@ def test_claim_leaves_host_unchanged_when_broker_returns_no_token(
     not inject a token, its .get(...) is truthy but is not a real dict."""
     container = {**_container_for(rom), "host": "https://stream.example:3001"}
     with _streaming(container):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             call_broker.return_value = {"status": "launching"}
             with _pushes() as sent:
                 r = _claim(client, access_token, rom.id)
@@ -1671,7 +1669,7 @@ def test_a_failed_launch_pushes_the_reason_and_frees_the_container(
 ):
     with _streaming(_container_for(rom)):
         with patch(
-            "islands.streaming.commands.launch",
+            "islands.streaming.containers.commands.launch",
             side_effect=HTTPException(status_code=502, detail="broker said no"),
         ):
             with _pushes() as sent:
@@ -1700,15 +1698,16 @@ def test_launch_phase_is_pushed_while_a_webstation_unpacks(
 
     with _streaming(_webstation_for(rom)):
         with (
-            patch("islands.streaming.launch.PHASE_POLL_SECONDS", 0.05),
+            patch("islands.streaming.sessions.launch.PHASE_POLL_SECONDS", 0.05),
             patch(
-                "islands.streaming.webstation.launch_phase",
+                "islands.streaming.containers.webstation.launch_phase",
                 side_effect=phases + ["installing"] * 20,
             ),
-            patch("islands.streaming.webstation.activate", _activate),
+            patch("islands.streaming.containers.webstation.activate", _activate),
             _spawns_nothing(),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", new=AsyncMock()
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                new=AsyncMock(),
             ),
         ):
             with _pushes() as sent:
@@ -1736,7 +1735,7 @@ def test_claim_hidden_rom_is_404_masked(
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     with _streaming(_container_for(rom)):
         # If the visibility check were missing this would 200 and launch.
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             r = _claim(client, viewer_access_token, rom.id)
     assert r.status_code == 404
     call_broker.assert_not_called()
@@ -1748,7 +1747,7 @@ def test_claim_rom_on_hidden_platform_is_404_masked(
     """Hiding the parent platform cascades: its ROMs cannot be streamed either."""
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     with _streaming(_container_for(rom)):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             r = _claim(client, viewer_access_token, rom.id)
     assert r.status_code == 404
     call_broker.assert_not_called()
@@ -1802,7 +1801,7 @@ async def test_claim_sets_session_ttl(client, access_token, rom: Rom):
     """A claimed session must carry a TTL so an abandoned one eventually frees
     the container instead of wedging it forever."""
     with _streaming(_container_for(rom)):
-        with patch("islands.streaming.commands.launch"):
+        with patch("islands.streaming.containers.commands.launch"):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), base_url="http://test"
             ) as ac:
@@ -1852,7 +1851,7 @@ def test_failed_broker_launch_frees_the_claim(client, access_token, rom: Rom):
     player as a push rather than as the claim's own status."""
     with _streaming(_container_for(rom)):
         with patch(
-            "islands.streaming.commands.launch",
+            "islands.streaming.containers.commands.launch",
             side_effect=HTTPException(status_code=503, detail="unreachable"),
         ):
             with _pushes() as sent:
@@ -1868,7 +1867,7 @@ def test_failed_broker_launch_frees_the_claim(client, access_token, rom: Rom):
 async def test_concurrent_claim_only_one_succeeds(client, access_token, rom: Rom):
     """Two concurrent claims on one container: exactly one 200 and one 409."""
     with _streaming(_container_for(rom)):
-        with patch("islands.streaming.commands.launch"):
+        with patch("islands.streaming.containers.commands.launch"):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), base_url="http://test"
             ) as ac:
@@ -1923,7 +1922,10 @@ def _drain(container: dict[str, Any]) -> None:
 
 
 def _stub_stop():
-    return patch("islands.streaming.commands.stop", return_value=commands.StopOutcome())
+    return patch(
+        "islands.streaming.containers.commands.stop",
+        return_value=commands.StopOutcome(),
+    )
 
 
 def test_pool_claim_falls_through_to_a_free_container(
@@ -2149,7 +2151,7 @@ def test_control_routes_follow_the_session_not_the_platform(
         _claim_ok(client, access_token, rom.id)
         _claim_ok(client, viewer_access_token, rom.id)
         with patch(
-            "islands.streaming.commands.set_volume", return_value=True
+            "islands.streaming.containers.commands.set_volume", return_value=True
         ) as volume:
             r = _volume(client, viewer_access_token, rom.platform_slug)
     assert r.status_code == 200
@@ -2174,7 +2176,7 @@ def test_an_admin_controls_the_pools_one_active_session(
     with _streaming(_pool_member(rom, 0), _pool_member(rom, 1)):
         _claim_ok(client, viewer_access_token, rom.id)
         with patch(
-            "islands.streaming.commands.set_volume", return_value=True
+            "islands.streaming.containers.commands.set_volume", return_value=True
         ) as volume:
             r = _volume(client, access_token, rom.platform_slug)
     assert r.status_code == 200
@@ -2224,7 +2226,7 @@ def test_an_admin_names_which_of_two_sessions_to_control(
         _claim_ok(client, viewer_access_token, rom.id)
         _claim_ok(client, editor_access_token, rom.id)
         with patch(
-            "islands.streaming.commands.set_volume", return_value=True
+            "islands.streaming.containers.commands.set_volume", return_value=True
         ) as volume:
             r = _volume(
                 client,
@@ -2252,7 +2254,7 @@ def test_a_control_for_a_replaced_claim_never_reaches_the_broker(
     """A tab that missed its takeover must not drive the claim that replaced it."""
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
-        with patch(f"islands.streaming.commands.{command}") as broker:
+        with patch(f"islands.streaming.containers.commands.{command}") as broker:
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/{route}",
                 json=body,
@@ -2864,7 +2866,7 @@ def _containers(client, token):
 def _desktop(client, token, container_key: str, url="/streaming/room/abc"):
     """Open a desktop with the broker activation stubbed."""
     with patch(
-        "islands.streaming.webstation.activate", return_value={"url": url}
+        "islands.streaming.containers.webstation.activate", return_value={"url": url}
     ) as activate:
         response = client.post(
             "/api/streaming/desktop",
@@ -2887,7 +2889,8 @@ def _claim_webstation_ok(client, token, rom_id):
     """Claim a game on a webstation container, whose launch goes through
     activate rather than the per-emulator mods' /launch."""
     with patch(
-        "islands.streaming.webstation.activate", return_value={"url": "/room/x"}
+        "islands.streaming.containers.webstation.activate",
+        return_value={"url": "/room/x"},
     ):
         return _claim(client, token, rom_id)
 
@@ -3195,7 +3198,7 @@ def test_desktop_frees_the_claim_when_activation_fails(client, access_token):
         container = _first_container("ps2")
         key = _key_of(container)
         with patch(
-            "islands.streaming.webstation.activate",
+            "islands.streaming.containers.webstation.activate",
             side_effect=HTTPException(status_code=503, detail="down"),
         ):
             response = client.post(
@@ -3214,7 +3217,7 @@ def test_desktop_frees_the_claim_when_activation_is_cancelled(client, access_tok
         key = _key_of(container)
         with (
             patch(
-                "islands.streaming.webstation.activate",
+                "islands.streaming.containers.webstation.activate",
                 side_effect=asyncio.CancelledError,
             ) as activate,
             # Starlette's middleware surfaces the cancellation as its own error.
@@ -3290,7 +3293,7 @@ def test_webstation_save_state_posts_under_the_subfolder():
     not at the bare paths the per-emulator mods serve."""
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "saved", "slot": 10, "saved": True}),
     ) as urlopen:
         assert commands.save_state(_resolved(container), 10) is True
@@ -3304,7 +3307,7 @@ def test_webstation_save_state_reports_a_refused_save():
     so the status field is what decides, not the HTTP code."""
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "failed", "slot": 10, "saved": False}),
     ):
         assert commands.save_state(_resolved(container), 10) is False
@@ -3313,7 +3316,7 @@ def test_webstation_save_state_reports_a_refused_save():
 def test_webstation_load_state_posts_under_the_subfolder():
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "loaded", "slot": 3, "loaded": True}),
     ) as urlopen:
         assert commands.load_state(_resolved(container), 3) is True
@@ -3326,7 +3329,7 @@ def test_webstation_load_state_reports_an_empty_slot():
     """Loading a slot that holds no state file is a failed load, not an error."""
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "failed", "slot": 3, "loaded": False}),
     ):
         assert commands.load_state(_resolved(container), 3) is False
@@ -3335,7 +3338,7 @@ def test_webstation_load_state_reports_an_empty_slot():
 def test_webstation_swap_disc_posts_under_the_subfolder():
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "ok", "path": "/library/disc2.chd"}),
     ) as urlopen:
         assert commands.swap_disc(_resolved(container), "/library/disc2.chd") is True
@@ -3350,7 +3353,7 @@ def test_webstation_swap_disc_reports_a_broker_refusal():
     failed swap, not an error."""
     container = _webstation_ps2()
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         return_value=_webstation_json({"status": "error", "detail": "no session"}),
     ):
         assert commands.swap_disc(_resolved(container), "/library/disc2.chd") is False
@@ -3360,7 +3363,7 @@ def test_swap_disc_broker_has_nothing_to_call_on_a_legacy_container():
     """Only the webstation broker speaks the tray protocol; the per-emulator
     brokers this replaced never learned it."""
     container = _container_for(_rom_on("dc"), broker_host="http://192.168.1.10:8000")
-    with patch("islands.streaming.broker.urllib.request.urlopen") as urlopen:
+    with patch("islands.streaming.containers.broker.urllib.request.urlopen") as urlopen:
         assert commands.swap_disc(_resolved(container), "/library/disc2.chd") is False
     urlopen.assert_not_called()
 
@@ -3422,10 +3425,11 @@ def test_a_swept_session_is_torn_down_with_its_own_platforms_record(
         _age_session_on(_nested(), session_store._STREAMING_SESSION_STALE_SECONDS + 60)
         with (
             patch(
-                "islands.streaming.commands.stop", return_value=commands.StopOutcome(3)
+                "islands.streaming.containers.commands.stop",
+                return_value=commands.StopOutcome(3),
             ) as stop,
             patch(
-                "islands.streaming.states.pull_state_to_library", new=AsyncMock()
+                "islands.streaming.sync.states.pull_state_to_library", new=AsyncMock()
             ) as pull_state,
         ):
             r = _claim_ok(client, viewer_access_token, ngc_rom.id)
@@ -4020,7 +4024,7 @@ def test_a_termination_notice_lands_before_the_drain(
             return commands.StopOutcome()
 
         with patch(
-            "islands.streaming.lifecycle.quiesce_container",
+            "islands.streaming.sessions.lifecycle.quiesce_container",
             new=AsyncMock(side_effect=capture),
         ):
             client.delete(
@@ -4050,7 +4054,7 @@ def test_a_takeover_notice_lands_before_the_drain(
             return commands.StopOutcome()
 
         with patch(
-            "islands.streaming.lifecycle.quiesce_container",
+            "islands.streaming.sessions.lifecycle.quiesce_container",
             new=AsyncMock(side_effect=capture),
         ):
             _claim_ok(client, viewer_access_token, rom.id)
@@ -4179,7 +4183,7 @@ def test_status_reports_the_extraction_phase_during_a_launch(client, access_toke
         _claim_webstation_ok(client, access_token, ps2_rom.id)
         _unstamp_launch(_first_container("ps2"))
         with patch(
-            "islands.streaming.broker.request_safe",
+            "islands.streaming.containers.broker.request_safe",
             return_value={"extraction_phase": "extracting_pkg"},
         ):
             r = client.get(
@@ -4199,7 +4203,8 @@ def test_status_reports_no_phase_before_the_broker_starts_unpacking(
         _claim_webstation_ok(client, access_token, ps2_rom.id)
         _unstamp_launch(_first_container("ps2"))
         with patch(
-            "islands.streaming.broker.request_safe", return_value={"active": True}
+            "islands.streaming.containers.broker.request_safe",
+            return_value={"active": True},
         ):
             r = client.get(
                 "/api/streaming/sessions/ps2/status", headers=bearer(access_token)
@@ -4213,7 +4218,7 @@ def test_status_stops_asking_the_broker_once_the_launch_returned(client, access_
     ps2_rom = _rom_on("ps2")
     with _streaming(_webstation()):
         _claim_webstation_ok(client, access_token, ps2_rom.id)
-        with patch("islands.streaming.broker.request_safe") as broker:
+        with patch("islands.streaming.containers.broker.request_safe") as broker:
             r = client.get(
                 "/api/streaming/sessions/ps2/status", headers=bearer(access_token)
             )
@@ -4230,7 +4235,7 @@ def test_status_on_a_legacy_container_never_asks_for_a_phase(
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         _unstamp_launch(_container_for(rom))
-        with patch("islands.streaming.broker.request_safe") as broker:
+        with patch("islands.streaming.containers.broker.request_safe") as broker:
             r = client.get(
                 f"/api/streaming/sessions/{rom.platform_slug}/status",
                 headers=bearer(access_token),
@@ -4383,11 +4388,15 @@ def test_save_and_exit_releases_session_once_the_state_is_pulled(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 10, True),
             ),
-            patch("islands.streaming.states.pull_state_to_library", new=AsyncMock()),
-            patch("islands.streaming.saves.pull_saves_to_library", new=AsyncMock()),
+            patch(
+                "islands.streaming.sync.states.pull_state_to_library", new=AsyncMock()
+            ),
+            patch(
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
+            ),
             patch(
                 "islands.streaming.background.spawn_sync_task",
                 side_effect=spawned.append,
@@ -4416,7 +4425,7 @@ def test_a_save_and_exit_for_a_replaced_claim_leaves_the_session(
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(False, 10, False),
         ) as save_and_exit:
             r = client.post(
@@ -4441,7 +4450,7 @@ def test_a_save_and_exit_naming_its_own_claim_still_ends_the_session(
     with _streaming(_container_for(rom)):
         claimed_at = _claim_ok(client, access_token, rom.id).json()["claimed_at"]
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(False, 10, False),
         ) as save_and_exit:
             r = client.post(
@@ -4466,7 +4475,7 @@ def test_a_named_save_and_exit_leaves_another_platforms_session_alone(
     with _streaming(_nested()):
         assert _claim_ok(client, access_token, ps2_rom.id).status_code == 202
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(True, 10, True),
         ) as save_and_exit:
             r = client.post(
@@ -4489,7 +4498,7 @@ def test_a_named_save_and_exit_leaves_a_desktop_alone(client, access_token):
     with _streaming(container):
         assert _desktop(client, access_token, key)[0].status_code == 200
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(True, 10, True),
         ) as save_and_exit:
             r = client.post(
@@ -4508,7 +4517,7 @@ def test_a_save_and_exit_with_nothing_active_is_a_no_op(client, access_token, ro
     """A retried unload finds its claim already gone, which ends nothing."""
     with _streaming(_container_for(rom)):
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(False, 10, False),
         ) as save_and_exit:
             r = client.post(
@@ -4528,7 +4537,7 @@ def test_save_and_exit_failure_still_releases_session(client, access_token, rom:
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(False, 10, False),
         ):
             r = client.post(
@@ -4549,7 +4558,7 @@ def test_save_and_exit_rejects_a_slot_the_platform_lacks(client, access_token):
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         with patch(
-            "islands.streaming.commands.save_and_exit",
+            "islands.streaming.containers.commands.save_and_exit",
             return_value=commands.SaveAndExitOutcome(True, 9, True),
         ) as broker:
             r = client.post(
@@ -4588,7 +4597,7 @@ def test_force_release_all_leaves_its_notice_before_the_stop(
             return commands.StopOutcome()
 
         with patch(
-            "islands.streaming.lifecycle.quiesce_container",
+            "islands.streaming.sessions.lifecycle.quiesce_container",
             new=AsyncMock(side_effect=capture),
         ):
             client.delete(
@@ -4638,10 +4647,11 @@ def test_force_release_all_without_a_config_clears_the_activity(
     with (
         _streaming(),
         patch(
-            "islands.streaming.lifecycle.clear_session_activity", new=AsyncMock()
+            "islands.streaming.sessions.lifecycle.clear_session_activity",
+            new=AsyncMock(),
         ) as cleared,
         patch(
-            "islands.streaming.lifecycle.record_play_session", new=AsyncMock()
+            "islands.streaming.sessions.lifecycle.record_play_session", new=AsyncMock()
         ) as recorded,
     ):
         r = client.delete("/api/streaming/sessions", headers=bearer(access_token))
@@ -4673,7 +4683,9 @@ def test_save_state_allows_platform_autosave_slot(client, access_token):
     rom = _rom_on("ngc")
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.save_state", return_value=True):
+        with patch(
+            "islands.streaming.containers.commands.save_state", return_value=True
+        ):
             r = client.post(
                 "/api/streaming/sessions/ngc/save-state",
                 json={"slot": 8},
@@ -4688,7 +4700,9 @@ def test_load_state_allows_platform_autosave_slot(client, access_token):
     rom = _rom_on("wii")
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.load_state", return_value=True):
+        with patch(
+            "islands.streaming.containers.commands.load_state", return_value=True
+        ):
             r = client.post(
                 "/api/streaming/sessions/wii/load-state",
                 json={"slot": 8},
@@ -4775,10 +4789,11 @@ def test_claim_spawns_state_hydration(client, access_token, rom: Rom):
     container's save-state slots from the user's stored states."""
     with _streaming(_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
+            patch("islands.streaming.containers.commands.launch"),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.states.hydrate_states_to_broker", new=MagicMock()
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
             ) as hydrate,
         ):
             r = _claim(client, access_token, rom.id)
@@ -4793,10 +4808,12 @@ def test_save_state_spawns_library_pull(client, access_token):
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
         with (
-            patch("islands.streaming.commands.save_state", return_value=True),
+            patch(
+                "islands.streaming.containers.commands.save_state", return_value=True
+            ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.states.pull_state_to_library", new=MagicMock()
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
             ) as pull,
         ):
             r = client.post(
@@ -4819,14 +4836,16 @@ def test_save_and_exit_pulls_broker_effective_slot(client, access_token, rom: Ro
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 10, True),
             ),
             _spawns_nothing() as spawn,
             patch(
-                "islands.streaming.states.pull_state_to_library", new=MagicMock()
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
             ) as pull,
-            patch("islands.streaming.saves.pull_saves_to_library", new=AsyncMock()),
+            patch(
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
+            ),
         ):
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/save-and-exit",
@@ -4848,15 +4867,15 @@ def test_save_and_exit_failed_blocking_save_skips_state_pull(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(False, 10, False),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.states.pull_state_to_library", new=MagicMock()
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
             ) as state_pull,
             patch(
-                "islands.streaming.saves.pull_saves_to_library",
+                "islands.streaming.sync.saves.pull_saves_to_library",
                 new_callable=AsyncMock,
             ) as save_pull,
         ):
@@ -4884,11 +4903,15 @@ def test_save_and_exit_holds_the_container_until_the_state_is_pulled(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 10, True),
             ),
-            patch("islands.streaming.states.pull_state_to_library", new=MagicMock()),
-            patch("islands.streaming.saves.pull_saves_to_library", new=AsyncMock()),
+            patch(
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
+            ),
+            patch(
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
+            ),
             _spawns_nothing(),
         ):
             r = client.post(
@@ -4931,7 +4954,7 @@ def test_save_and_exit_without_a_rom_drains_only_briefly(
         )
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 10, True),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
@@ -5135,10 +5158,12 @@ def test_pull_state_to_library_stores_state(rom: Rom, admin_user: User):
     scanned = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
@@ -5166,11 +5191,11 @@ def test_pull_state_takes_the_broker_screenshot(rom: Rom, admin_user: User):
     scanned_shot = _screenshot_for(rom, "Game.s03")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.s03", b"state-bytes"),
         ),
         patch(
-            "islands.streaming.states.fetch_state_screenshot", return_value=_PNG
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=_PNG
         ) as fetch_shot,
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
@@ -5201,11 +5226,11 @@ def test_pull_state_prefers_broker_screenshot_over_embedded(rom: Rom, admin_user
     embedded = states.PNG_MAGIC + b"embedded-frame"
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.05.p2s", _p2s_bytes(embedded)),
         ),
         patch(
-            "islands.streaming.states.fetch_state_screenshot", return_value=_PNG
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=_PNG
         ) as fetch_shot,
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
@@ -5229,11 +5254,11 @@ def test_pull_state_falls_back_to_embedded_screenshot(rom: Rom, admin_user: User
     scanned_shot = _screenshot_for(rom, "Game.06")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.06.p2s", _p2s_bytes(_PNG)),
         ),
         patch(
-            "islands.streaming.states.fetch_state_screenshot", return_value=None
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ) as fetch_shot,
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
@@ -5256,11 +5281,11 @@ def test_pull_state_asks_the_broker_for_a_screenshot_once(rom: Rom, admin_user: 
     scanned = _state_for(rom, admin_user, "Game.state5", "retroarch")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.state5", b"state-bytes"),
         ),
         patch(
-            "islands.streaming.states.fetch_state_screenshot", return_value=None
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
         ) as fetch_shot,
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
@@ -5278,7 +5303,7 @@ def test_pull_state_rejects_unsanitizable_filename(rom: Rom, admin_user: User):
     """A broker filename that sanitizes to nothing must be dropped, not stored."""
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("***", b"bytes"),
         ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
@@ -5297,10 +5322,12 @@ def test_pull_state_rejects_a_name_too_long_once_stamped(rom: Rom, admin_user: U
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("a" * 230 + ".03.p2s", b"bytes"),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
     ):
         ok = asyncio.run(
@@ -5321,7 +5348,9 @@ def test_hydrate_pushes_only_matching_emulator_states(rom: Rom, admin_user: User
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"state-bytes"),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.hydrate_states_to_broker(admin_user.id, rom.id, _resolved(container))
@@ -5340,7 +5369,9 @@ def test_hydrate_skips_states_missing_on_disk(rom: Rom, admin_user: User):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=FileNotFoundError),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.hydrate_states_to_broker(admin_user.id, rom.id, _resolved(container))
@@ -5357,7 +5388,9 @@ def _hydrate_core(rom: Rom, user: User, value, state_core):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"state-bytes"),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         asyncio.run(
             states.hydrate_states_to_broker(
@@ -5457,7 +5490,7 @@ def test_the_launch_hands_hydration_the_core_activate_booted(
     client, access_token, rom: Rom
 ):
     with patch(
-        "islands.streaming.states.hydrate_states_to_broker",
+        "islands.streaming.sync.states.hydrate_states_to_broker",
         new=AsyncMock(return_value=0),
     ) as hydrate:
         _ra_claim(client, access_token, rom, "retroarch:bsnes", _BSNES_REPLY)
@@ -5473,7 +5506,9 @@ def _push_resume(rom: Rom, user: User, recorded, state_core):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"state-bytes"),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.push_resume_state(_snes("retroarch:bsnes"), state, state_core)
@@ -5516,7 +5551,9 @@ def test_resume_refuses_a_state_another_core_wrote(rom: Rom, admin_user: User):
     """A picker opened before the config change still lists it, and the claim
     is the last place to stop it."""
     state = _core_state(rom, admin_user, "Game.state", "snes9x")
-    with patch("islands.streaming.webstation.default_core", return_value="snes9x"):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value="snes9x"
+    ):
         with pytest.raises(HTTPException) as err:
             states.resolve_resume_state(
                 admin_user.id, rom, _snes("retroarch:bsnes"), state.id
@@ -5527,7 +5564,9 @@ def test_resume_refuses_a_state_another_core_wrote(rom: Rom, admin_user: User):
 
 def test_resume_takes_a_state_its_core_wrote(rom: Rom, admin_user: User):
     state = _core_state(rom, admin_user, "Game.state3", "bsnes")
-    with patch("islands.streaming.webstation.default_core", return_value="snes9x"):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value="snes9x"
+    ):
         picked, slot, foreign = states.resolve_resume_state(
             admin_user.id, rom, _snes("retroarch:bsnes"), state.id
         )
@@ -5538,7 +5577,9 @@ def test_resume_takes_an_unrecorded_state_on_the_default_core(
     rom: Rom, admin_user: User
 ):
     state = _core_state(rom, admin_user, "Game.state", None)
-    with patch("islands.streaming.webstation.default_core", return_value="snes9x"):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value="snes9x"
+    ):
         _, slot, _ = states.resolve_resume_state(
             admin_user.id, rom, _snes("retroarch"), state.id
         )
@@ -5637,7 +5678,7 @@ def test_resume_takes_a_cloud_synced_state_of_the_booted_core(
         "default": "snes9x",
         "cores": [{"core": core, "library_name": library_name}],
     }
-    with patch("islands.streaming.broker.request", return_value=reply):
+    with patch("islands.streaming.containers.broker.request", return_value=reply):
         picked, slot, foreign = states.resolve_resume_state(
             admin_user.id, rom, _snes(f"retroarch:{core}"), state.id
         )
@@ -5661,7 +5702,9 @@ def test_a_resume_push_sends_a_cloud_synced_state_of_the_booted_core(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"state-bytes"),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.push_resume_state(_snes(f"retroarch:{core.expected}"), state, core)
@@ -5677,7 +5720,9 @@ def test_resume_takes_the_streams_own_state_when_the_core_is_unknown(
     """Filed under the core's folder with the core it recorded, it is still the
     stream's own; the broker refuses it if another core booted."""
     state = _add_state(rom, admin_user, "Game.state3", folder, core="bsnes")
-    with patch("islands.streaming.webstation.default_core", return_value=None):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value=None
+    ):
         picked, slot, foreign = states.resolve_resume_state(
             admin_user.id, rom, _snes("retroarch"), state.id
         )
@@ -5815,7 +5860,9 @@ def test_hydrate_skipped_when_resume_state_already_pushed(rom: Rom, admin_user: 
     anything here would overwrite the state the player picked to resume from."""
     _add_state(rom, admin_user, "Game.01.p2s", "pcsx2")
     container = {**_container_for(rom), "label": "PCSX2"}
-    with patch("islands.streaming.states.push_state_file", return_value=True) as push:
+    with patch(
+        "islands.streaming.sync.states.push_state_file", return_value=True
+    ) as push:
         pushed = asyncio.run(
             states.hydrate_states_to_broker(
                 admin_user.id, rom.id, _resolved(container), resume_pushed=True
@@ -5844,7 +5891,9 @@ def test_hydrate_pushes_nothing_to_an_exit_state_emulator(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"state-bytes"),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.hydrate_states_to_broker(admin_user.id, rom.id, _resolved(container))
@@ -5866,7 +5915,9 @@ def test_hydrate_pushes_newest_state_under_container_name(rom: Rom, admin_user: 
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=lambda path: path.encode()),
         ),
-        patch("islands.streaming.states.push_state_file", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.states.push_state_file", return_value=True
+        ) as push,
     ):
         pushed = asyncio.run(
             states.hydrate_states_to_broker(admin_user.id, rom.id, _resolved(container))
@@ -5891,10 +5942,12 @@ def test_pull_state_skips_capture_identical_to_previous(rom: Rom, admin_user: Us
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.03.p2s", content),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
         patch(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=content),
@@ -6000,7 +6053,7 @@ def test_a_failed_hash_write_back_still_matches_the_state(
             new=AsyncMock(return_value=content),
         ),
         patch(
-            "islands.streaming.states.db_state_handler.backfill_content_hash",
+            "islands.streaming.sync.states.db_state_handler.backfill_content_hash",
             side_effect=RuntimeError("db down"),
         ),
     ):
@@ -6037,7 +6090,7 @@ def test_prune_state_history_drops_oldest_past_limit(rom: Rom, admin_user: User)
     for day in range(1, 4):
         _add_state_at(rom, admin_user, f"Game.2026010{day}-000000000000.01.p2s", day)
     with (
-        patch("islands.streaming.states.STREAMING_STATE_HISTORY_LIMIT", 2),
+        patch("islands.streaming.sync.states.STREAMING_STATE_HISTORY_LIMIT", 2),
         patch(
             "handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()
         ) as remove,
@@ -6070,7 +6123,7 @@ def _mgba_capture(
 
 def _prune_to_one(rom: Rom, user: User) -> set[int]:
     with (
-        patch("islands.streaming.states.STREAMING_STATE_HISTORY_LIMIT", 1),
+        patch("islands.streaming.sync.states.STREAMING_STATE_HISTORY_LIMIT", 1),
         patch("handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()),
     ):
         asyncio.run(states.prune_state_history(user, rom, "retroarch"))
@@ -6126,7 +6179,7 @@ def test_prune_state_history_drops_the_pruned_thumbnail(rom: Rom, admin_user: Us
         rom, admin_user, "Game.20260101-000000000000.01.png", file_size_bytes=3
     )
     with (
-        patch("islands.streaming.states.STREAMING_STATE_HISTORY_LIMIT", 2),
+        patch("islands.streaming.sync.states.STREAMING_STATE_HISTORY_LIMIT", 2),
         patch(
             "handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()
         ) as remove,
@@ -6181,7 +6234,7 @@ def test_fetch_state_screenshot_rejects_a_non_png_body(rom: Rom):
     """A body that is not a PNG has to read as no frame, or it would shadow the
     frame a state embeds for itself and leave the state with no thumbnail."""
     with patch(
-        "islands.streaming.broker.get_binary_safe",
+        "islands.streaming.containers.broker.get_binary_safe",
         return_value=(MagicMock(), b"GIF89a-not-a-png"),
     ):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 3) is None
@@ -6208,7 +6261,7 @@ def test_fetch_state_file_reads_and_waits_to_the_emulator_limits(rom: Rom):
     container = dict(_container_for(rom), emulator="xemu")
 
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", return_value=resp
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
     ) as urlopen:
         assert states.fetch_state_file(_resolved(container), 1) == states.PulledState(
             "game.xemu.state", b"state-bytes"
@@ -6228,7 +6281,7 @@ def test_push_state_file_waits_to_the_emulator_limits(rom: Rom):
     container = dict(_container_for(rom), emulator="xemu")
 
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", return_value=resp
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
     ) as urlopen:
         assert states.push_state_file(_resolved(container), "game.xemu.state", b"bytes")
 
@@ -6240,14 +6293,17 @@ def test_push_state_file_waits_to_the_emulator_limits(rom: Rom):
 def test_fetch_state_screenshot_returns_png(rom: Rom):
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(_PNG)
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) == _PNG
 
 
 def test_fetch_state_screenshot_404_returns_none(rom: Rom):
     """A broker that captures no frames answers 404; that is not an error."""
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", side_effect=_http_error(404)
+        "islands.streaming.containers.broker.urllib.request.urlopen",
+        side_effect=_http_error(404),
     ):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) is None
 
@@ -6256,7 +6312,7 @@ def test_fetch_state_screenshot_transport_error_returns_none(rom: Rom):
     import urllib.error
 
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=urllib.error.URLError("broker down"),
     ):
         assert states.fetch_state_screenshot(_resolved(_container_for(rom)), 1) is None
@@ -6381,7 +6437,7 @@ def test_store_state_asset_collision_keeps_disc_file_id_in_sync(
             "handler.asset_store.scan_state",
             new=AsyncMock(return_value=scanned_state),
         ),
-        patch("islands.streaming.states.datetime") as mock_dt,
+        patch("islands.streaming.sync.states.datetime") as mock_dt,
     ):
         mock_dt.now.return_value = when
         asyncio.run(
@@ -6453,9 +6509,14 @@ def test_pull_saves_stores_new_archive(rom: Rom, admin_user: User):
     container = {**_container_for(rom), "label": "PCSX2"}
     scanned = _save_for(rom, admin_user, "Game [pcsx2].saves.zip", "pcsx2", "hash-a")
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=b"zip-bytes"),
+        patch(
+            "islands.streaming.sync.saves.fetch_save_archive", return_value=b"zip-bytes"
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(return_value=scanned)),
+        patch(
+            "islands.streaming.sync.saves.scan_save",
+            new=AsyncMock(return_value=scanned),
+        ),
     ):
         ok = asyncio.run(
             saves.pull_saves_to_library(admin_user.id, rom.id, _resolved(container))
@@ -6477,9 +6538,14 @@ def test_pull_saves_dedups_identical_archive(rom: Rom, admin_user: User):
         rom, admin_user, "Game [pcsx2 new].saves.zip", "pcsx2", "dup-hash"
     )
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=b"zip-bytes"),
+        patch(
+            "islands.streaming.sync.saves.fetch_save_archive", return_value=b"zip-bytes"
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(return_value=scanned)),
+        patch(
+            "islands.streaming.sync.saves.scan_save",
+            new=AsyncMock(return_value=scanned),
+        ),
         patch("handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()) as rm,
     ):
         ok = asyncio.run(
@@ -6498,7 +6564,7 @@ def test_pull_saves_no_changes_returns_false(rom: Rom, admin_user: User):
     """A 404 from the broker (nothing changed) yields no stored save."""
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=None),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=None),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
     ):
         ok = asyncio.run(
@@ -6633,13 +6699,16 @@ def _pull_over_base(
         rom, user, "Game [pcsx2 new].saves.zip", container.emulator, "merged"
     )
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=delta),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=delta),
         patch(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=base_content),
         ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(return_value=scanned)),
+        patch(
+            "islands.streaming.sync.saves.scan_save",
+            new=AsyncMock(return_value=scanned),
+        ),
     ):
         assert asyncio.run(
             saves.pull_saves_to_library(
@@ -6709,7 +6778,7 @@ def test_pull_saves_files_the_delta_when_the_restored_archive_will_not_read(
     delta = _exit_archive({"state.bin": ("state", b"s2")})
 
     with patch(
-        "islands.streaming.saves.read_restorable_archive",
+        "islands.streaming.sync.saves.read_restorable_archive",
         new=AsyncMock(side_effect=PermissionError),
     ):
         filed = _pull_over_base(rom, admin_user, base, b"", delta)
@@ -6808,11 +6877,13 @@ def _pull_exit(
 
     store_state = store_state or AsyncMock()
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=content),
-        patch("islands.streaming.saves.webstation.import_spec", return_value=spec),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=content),
+        patch("islands.streaming.sync.saves.webstation.import_spec", return_value=spec),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()) as wf,
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(side_effect=scanned)),
-        patch("islands.streaming.saves.states.store_state_asset", store_state),
+        patch(
+            "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
+        ),
+        patch("islands.streaming.sync.saves.states.store_state_asset", store_state),
     ):
         assert asyncio.run(
             saves.pull_saves_to_library(
@@ -7223,7 +7294,7 @@ def test_an_exit_archive_that_fails_to_unpack_is_still_filed(
             raise zipfile.BadZipFile("Bad CRC-32")
         return read_member(zf, info)
 
-    with patch("islands.streaming.archive.read_member", corrupt_save):
+    with patch("islands.streaming.sync.archive.read_member", corrupt_save):
         write, _store_state = _pull_exit(rom, admin_user, content)
 
     [stored] = _stored_saves(rom, admin_user)
@@ -7332,7 +7403,7 @@ def test_an_exit_with_an_auto_state_does_not_leave_the_zip_to_boot(
     _pull_exit_into_history(rom, admin_user, _auto_exit(b"auto"))
 
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec",
+        "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
         save, foreign = saves.default_save(
@@ -7352,7 +7423,7 @@ def test_a_state_check_failure_skips_only_that_state(rom: Rom, admin_user: User)
         }
     )
     checked = AsyncMock(side_effect=[OSError("unreadable"), None])
-    with patch("islands.streaming.saves.states.stored_copy", checked):
+    with patch("islands.streaming.sync.saves.states.stored_copy", checked):
         _write, store_state = _pull_exit(rom, admin_user, content)
 
     names = [s.file_name for s in _stored_saves(rom, admin_user)]
@@ -7369,12 +7440,15 @@ def test_an_unchanged_raw_save_is_not_filed_twice(rom: Rom, admin_user: User):
         return _save_for(rom, admin_user, kwargs["file_name"], "mgba", "same")
 
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=content),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=content),
         patch(
-            "islands.streaming.saves.webstation.import_spec", return_value=_SAVE_IMPORT
+            "islands.streaming.sync.saves.webstation.import_spec",
+            return_value=_SAVE_IMPORT,
         ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(side_effect=scanned)),
+        patch(
+            "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
+        ),
         patch("handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()) as rm,
     ):
         assert asyncio.run(
@@ -7408,7 +7482,7 @@ def test_an_older_slot_from_the_exit_files_under_the_exit_capture(
     async def stored(_user: int, _rom: int, _emulator: str, data: bytes) -> Any:
         return exit_capture if data == b"auto" else None
 
-    with patch("islands.streaming.saves.states.stored_copy", side_effect=stored):
+    with patch("islands.streaming.sync.saves.states.stored_copy", side_effect=stored):
         _pull_exit_into_history(rom, admin_user, content)
 
     history = states.user_states_for_emulator(admin_user.id, rom.id, "retroarch")
@@ -7425,12 +7499,15 @@ def _pull_raw_exit_save(rom: Rom, user: User, content_hash: str) -> AsyncMock:
         return _save_for(rom, user, kwargs["file_name"], "mgba", content_hash)
 
     with (
-        patch("islands.streaming.saves.fetch_save_archive", return_value=content),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=content),
         patch(
-            "islands.streaming.saves.webstation.import_spec", return_value=_SAVE_IMPORT
+            "islands.streaming.sync.saves.webstation.import_spec",
+            return_value=_SAVE_IMPORT,
         ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
-        patch("islands.streaming.saves.scan_save", new=AsyncMock(side_effect=scanned)),
+        patch(
+            "islands.streaming.sync.saves.scan_save", new=AsyncMock(side_effect=scanned)
+        ),
         patch("handler.filesystem.fs_asset_handler.remove_file", new=AsyncMock()) as rm,
     ):
         assert asyncio.run(
@@ -7464,7 +7541,7 @@ def test_an_exit_back_on_an_older_save_boots_that_save_next(rom: Rom, admin_user
 
     rm.assert_not_awaited()
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec",
+        "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
         save, _foreign = saves.default_save(
@@ -7528,14 +7605,25 @@ def _claim_without_a_pick(
     )
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", return_value={"url": "/r"}),
-            patch("islands.streaming.saves.webstation.require_import_spec", require),
-            patch("islands.streaming.imports.hydrate_import_archive", hydrate_import),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", hydrate_native
+                "islands.streaming.containers.webstation.activate",
+                return_value={"url": "/r"},
+            ),
+            patch(
+                "islands.streaming.sync.saves.webstation.require_import_spec", require
+            ),
+            patch(
+                "islands.streaming.sync.imports.hydrate_import_archive", hydrate_import
+            ),
+            patch(
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                hydrate_native,
             ),
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             resp = _claim(client, token, rom.id)
         session = _session_raw(_clearing_webstation(rom))
@@ -7601,20 +7689,24 @@ def _claim_refused_once(
     hydrate_native = AsyncMock(return_value="/config/native.zip")
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 return_value=_SAVE_IMPORT,
             ),
             patch(
-                "islands.streaming.imports.hydrate_import_archive",
+                "islands.streaming.sync.imports.hydrate_import_archive",
                 new=AsyncMock(return_value=imports.ImportHydration("rom-1.zip")),
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", hydrate_native
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                hydrate_native,
             ),
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             with _pushes() as sent:
                 resp = _claim(client, token, rom.id, save_id=save_id)
@@ -7797,7 +7889,7 @@ def test_resolve_save_archive_imports_a_device_clients_zip_for_the_same_emulator
         state_slot=0,
     )
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec", return_value=spec
+        "islands.streaming.sync.saves.webstation.require_import_spec", return_value=spec
     ):
         save, is_foreign = saves.resolve_save_archive(
             admin_user.id, rom, _resolved(_clearing_webstation(rom)), synced.id
@@ -7881,7 +7973,9 @@ def test_hydrate_saves_pushes_newest_matching_zip(rom: Rom, admin_user: User):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=lambda path: path.encode()),
         ),
-        patch("islands.streaming.saves.push_save_archive", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.saves.push_save_archive", return_value=True
+        ) as push,
     ):
         ok = asyncio.run(
             saves.hydrate_saves_to_broker(admin_user.id, rom.id, _resolved(container))
@@ -7896,7 +7990,9 @@ def test_hydrate_saves_no_matching_save_returns_false(rom: Rom, admin_user: User
     """No stored zip save for the emulator means nothing to hydrate."""
     _add_save(rom, admin_user, "loose.mcr", "pcsx2", "h1")
     container = {**_container_for(rom), "label": "PCSX2"}
-    with patch("islands.streaming.saves.push_save_archive", return_value=True) as push:
+    with patch(
+        "islands.streaming.sync.saves.push_save_archive", return_value=True
+    ) as push:
         ok = asyncio.run(
             saves.hydrate_saves_to_broker(admin_user.id, rom.id, _resolved(container))
         )
@@ -7931,7 +8027,8 @@ def test_hydrate_saves_uploads_the_picked_archive(rom: Rom, admin_user: User):
             new=AsyncMock(side_effect=lambda path: path.encode()),
         ),
         patch(
-            "islands.streaming.webstation.upload_archive", return_value="/config/x.zip"
+            "islands.streaming.containers.webstation.upload_archive",
+            return_value="/config/x.zip",
         ) as upload,
     ):
         path = asyncio.run(
@@ -7964,7 +8061,7 @@ def test_hydrate_saves_uploads_nothing_when_the_pick_left_the_disk(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=FileNotFoundError),
         ),
-        patch("islands.streaming.webstation.upload_archive") as upload,
+        patch("islands.streaming.containers.webstation.upload_archive") as upload,
     ):
         path = asyncio.run(
             saves.hydrate_saves_to_webstation(
@@ -8025,7 +8122,7 @@ def test_resolve_save_archive_rejects_another_emulators_archive(
     reads, so the restore would write files the game never opens."""
     other = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.saves.webstation.require_import_spec", return_value=None
     ):
         with pytest.raises(HTTPException) as exc:
             saves.resolve_save_archive(
@@ -8039,7 +8136,7 @@ def test_resolve_save_archive_rejects_a_bare_save_file(rom: Rom, admin_user: Use
     """A loose save carries no layout the broker could restore it from."""
     loose = _add_save(rom, admin_user, "Game.srm", "retroarch", "h1")
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.saves.webstation.require_import_spec", return_value=None
     ):
         with pytest.raises(HTTPException) as exc:
             saves.resolve_save_archive(
@@ -8055,7 +8152,7 @@ def test_resolve_save_archive_asks_for_a_retry_when_the_broker_did_not_answer(
     """A bare save whose import check timed out asks the player to try again."""
     loose = _add_save(rom, admin_user, "Game.srm", "mgba", "h1")
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec",
+        "islands.streaming.sync.saves.webstation.require_import_spec",
         side_effect=webstation.ImportSpecUnavailable,
     ):
         with pytest.raises(HTTPException) as exc:
@@ -8091,7 +8188,7 @@ def test_resolve_save_archive_accepts_a_foreign_pick_the_broker_will_import(
         state_slot=0,
     )
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec", return_value=spec
+        "islands.streaming.sync.saves.webstation.require_import_spec", return_value=spec
     ):
         save, is_foreign = saves.resolve_save_archive(
             admin_user.id, rom, _resolved(_clearing_webstation(rom)), other.id
@@ -8105,7 +8202,7 @@ def test_resolve_save_archive_still_refuses_when_the_broker_has_no_import_spec(
 ):
     other = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "h1")
     with patch(
-        "islands.streaming.saves.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.saves.webstation.require_import_spec", return_value=None
     ):
         with pytest.raises(HTTPException) as exc:
             saves.resolve_save_archive(
@@ -8121,7 +8218,7 @@ def test_resolve_resume_state_asks_for_a_retry_when_the_broker_did_not_answer(
     """A foreign state whose import check timed out asks the player to try again."""
     state = _add_state(rom, admin_user, "Game.00.dolphin", "dolphin")
     with patch(
-        "islands.streaming.states.webstation.require_import_spec",
+        "islands.streaming.sync.states.webstation.require_import_spec",
         side_effect=webstation.ImportSpecUnavailable,
     ):
         with pytest.raises(HTTPException) as exc:
@@ -8148,8 +8245,12 @@ def test_resolve_resume_state_resumes_an_auto_state_from_the_working_slot(
     auto state needs no import check."""
     auto = _core_state(rom, admin_user, "Game.20260202-000000000000.state.auto", None)
     with (
-        patch("islands.streaming.webstation.default_core", return_value=None),
-        patch("islands.streaming.states.webstation.require_import_spec") as require,
+        patch(
+            "islands.streaming.containers.webstation.default_core", return_value=None
+        ),
+        patch(
+            "islands.streaming.sync.states.webstation.require_import_spec"
+        ) as require,
     ):
         resolved, slot, is_foreign = states.resolve_resume_state(
             admin_user.id, rom, _snes("retroarch"), auto.id
@@ -8181,7 +8282,8 @@ def test_resolve_resume_state_accepts_a_foreign_pick_on_an_archive_channel(
         state_slot=2,
     )
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=spec
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=spec,
     ):
         resolved, slot, is_foreign = states.resolve_resume_state(
             admin_user.id, rom, _resolved(_clearing_webstation(rom)), other.id
@@ -8201,7 +8303,8 @@ def test_resolve_resume_state_accepts_a_foreign_pick_on_a_push_channel(
         state_slot=1,
     )
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=spec
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=spec,
     ):
         resolved, slot, is_foreign = states.resolve_resume_state(
             admin_user.id, rom, _resolved(_clearing_webstation(rom)), other.id
@@ -8218,7 +8321,8 @@ def test_resolve_resume_state_refuses_a_foreign_pick_when_the_channel_is_none(
         kinds=frozenset(), state_channel="none", state_slot=None
     )
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=spec
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=spec,
     ):
         with pytest.raises(HTTPException) as exc:
             states.resolve_resume_state(
@@ -8235,7 +8339,8 @@ def test_resolve_resume_state_rejects_an_unrecognized_slot_when_no_import_spec(
     import-spec to fall back on, is refused for its slot."""
     weird = _add_state(rom, admin_user, "Game.state", "pcsx2")
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=None,
     ):
         with pytest.raises(HTTPException) as exc:
             states.resolve_resume_state(
@@ -8546,7 +8651,7 @@ def test_build_import_archive_rejects_a_foreign_member_over_the_expanded_byte_bu
     )
     real_budget = imports._ArchiveBudget
     with patch(
-        "islands.streaming.imports._ArchiveBudget",
+        "islands.streaming.sync.imports._ArchiveBudget",
         lambda: real_budget(bytes_left=5, members_left=2000),
     ):
         with pytest.raises(ValueError):
@@ -8594,7 +8699,7 @@ def test_manifest_files_rejects_a_manifest_over_the_size_cap():
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr(".broker-manifest.json", json.dumps(manifest))
     with (
-        patch("islands.streaming.archive.MAX_MANIFEST_BYTES", 32),
+        patch("islands.streaming.sync.archive.MAX_MANIFEST_BYTES", 32),
         zipfile.ZipFile(buf) as zf,
         pytest.raises(ValueError),
     ):
@@ -8628,10 +8733,10 @@ def test_hydrate_import_archive_uploads_a_foreign_save_with_no_native_base(
     upload = MagicMock(return_value="rom-1.zip")
     with (
         patch(
-            "islands.streaming.imports.fs_asset_handler.read_file",
+            "islands.streaming.sync.imports.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"picked-bytes"),
         ),
-        patch("islands.streaming.imports.webstation.upload_archive", upload),
+        patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
     ):
         result = asyncio.run(
             imports.hydrate_import_archive(
@@ -8662,10 +8767,10 @@ def test_hydrate_import_archive_falls_back_to_the_newest_native_save_as_base(
     upload = MagicMock(return_value="rom-1.zip")
     with (
         patch(
-            "islands.streaming.imports.fs_asset_handler.read_file",
+            "islands.streaming.sync.imports.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=lambda path: path.encode()),
         ),
-        patch("islands.streaming.imports.webstation.upload_archive", upload),
+        patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
     ):
         result = asyncio.run(
             imports.hydrate_import_archive(
@@ -8706,9 +8811,9 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=read),
         ),
-        patch("islands.streaming.imports.build_import_archive", build),
+        patch("islands.streaming.sync.imports.build_import_archive", build),
         patch(
-            "islands.streaming.imports.webstation.upload_archive",
+            "islands.streaming.sync.imports.webstation.upload_archive",
             return_value="rom-1.zip",
         ),
     ):
@@ -8743,10 +8848,10 @@ def test_hydrate_import_archive_falls_through_when_the_only_foreign_read_fails(
     upload = MagicMock(return_value="rom-1.zip")
     with (
         patch(
-            "islands.streaming.imports.fs_asset_handler.read_file",
+            "islands.streaming.sync.imports.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=FileNotFoundError),
         ),
-        patch("islands.streaming.imports.webstation.upload_archive", upload),
+        patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
     ):
         result = asyncio.run(
             imports.hydrate_import_archive(
@@ -8788,17 +8893,20 @@ def test_claim_hydrates_the_picked_save(
     activate = MagicMock(return_value={"url": "/room/x"})
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
                 "handler.filesystem.fs_asset_handler.read_file",
                 new=AsyncMock(side_effect=lambda path: path.encode()),
             ),
             patch(
-                "islands.streaming.webstation.upload_archive",
+                "islands.streaming.containers.webstation.upload_archive",
                 return_value="/config/picked.zip",
             ) as upload,
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             r = _claim(client, access_token, rom.id, save_id=picked.id)
     assert r.status_code == 202
@@ -8821,18 +8929,23 @@ def test_claim_hydrates_a_foreign_save_through_the_import_path(
     hydrate_import = AsyncMock(return_value=imports.ImportHydration("rom-1.zip", False))
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.saves.webstation.require_import_spec",
+                "islands.streaming.sync.saves.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
                 "islands.streaming.endpoints.webstation.require_import_spec",
                 return_value=spec,
             ),
-            patch("islands.streaming.imports.hydrate_import_archive", hydrate_import),
+            patch(
+                "islands.streaming.sync.imports.hydrate_import_archive", hydrate_import
+            ),
             patch("islands.streaming.background.spawn_sync_task"),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             resp = _claim(client, access_token, rom.id, save_id=foreign.id)
     assert resp.status_code == 202
@@ -8858,9 +8971,9 @@ def test_claim_hydrates_a_foreign_resume_state_through_the_import_path(
     upload = MagicMock(return_value="rom-1.zip")
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.states.webstation.require_import_spec",
+                "islands.streaming.sync.states.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
@@ -8868,10 +8981,10 @@ def test_claim_hydrates_a_foreign_resume_state_through_the_import_path(
                 return_value=spec,
             ),
             patch(
-                "islands.streaming.imports.fs_asset_handler.read_file",
+                "islands.streaming.sync.imports.fs_asset_handler.read_file",
                 new=AsyncMock(side_effect=lambda path: path.encode()),
             ),
-            patch("islands.streaming.imports.webstation.upload_archive", upload),
+            patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
             patch("islands.streaming.background.spawn_sync_task"),
         ):
             with _pushes() as sent:
@@ -8903,7 +9016,7 @@ def test_a_missing_foreign_state_does_not_falsely_claim_resume_via_import(
     with _streaming(_clearing_webstation(rom)):
         with (
             patch(
-                "islands.streaming.states.webstation.require_import_spec",
+                "islands.streaming.sync.states.webstation.require_import_spec",
                 return_value=spec,
             ),
             patch(
@@ -8911,13 +9024,14 @@ def test_a_missing_foreign_state_does_not_falsely_claim_resume_via_import(
                 return_value=spec,
             ),
             patch(
-                "islands.streaming.imports.fs_asset_handler.read_file",
+                "islands.streaming.sync.imports.fs_asset_handler.read_file",
                 new=AsyncMock(side_effect=FileNotFoundError),
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", native_hydrate
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                native_hydrate,
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, state_id=state.id)
     assert r.status_code == 202
@@ -8942,13 +9056,14 @@ def test_claim_refuses_a_foreign_save_the_won_container_will_not_import(
     with _streaming(_clearing_webstation(rom)):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 side_effect=[spec, None],
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", native_hydrate
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                native_hydrate,
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, save_id=foreign.id)
         assert _session_raw(_clearing_webstation(rom)) is None
@@ -8970,10 +9085,10 @@ def test_claim_asks_for_a_retry_when_the_won_container_did_not_answer(
     with _streaming(_clearing_webstation(rom)):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 side_effect=[spec, webstation.ImportSpecUnavailable],
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, save_id=foreign.id)
         assert _session_raw(_clearing_webstation(rom)) is None
@@ -8997,11 +9112,11 @@ def test_claim_refuses_a_foreign_state_the_won_container_will_not_import(
     with _streaming(_clearing_webstation(rom)):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 side_effect=[spec, None],
             ),
-            patch("islands.streaming.states.push_resume_state", push),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sync.states.push_resume_state", push),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, state_id=state.id)
         assert _session_raw(_clearing_webstation(rom)) is None
@@ -9019,9 +9134,9 @@ def test_claim_with_an_unrestorable_pick_never_reserves_a_container(
     activate = MagicMock(return_value={"url": "/room/x"})
     with _streaming(_clearing_webstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.saves.webstation.require_import_spec",
+                "islands.streaming.sync.saves.webstation.require_import_spec",
                 return_value=None,
             ),
             _spawns_nothing(),
@@ -9040,15 +9155,18 @@ def test_claim_hydrates_saves_before_launch(client, access_token, rom: Rom):
     with _streaming(_container_for(rom)):
         with (
             patch(
-                "islands.streaming.commands.launch",
+                "islands.streaming.containers.commands.launch",
                 side_effect=lambda *a, **k: call_order.append("launch"),
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_broker",
+                "islands.streaming.sync.saves.hydrate_saves_to_broker",
                 new=AsyncMock(side_effect=lambda *a, **k: call_order.append("saves")),
             ) as hydrate_saves,
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             r = _claim(client, access_token, rom.id)
     assert r.status_code == 202
@@ -9069,17 +9187,21 @@ def test_run_launch_sends_rom_identity_fields(rom: Rom, admin_user: User):
         "user_id": admin_user.id,
     }
     with (
-        patch("islands.streaming.launch.webstation.activate", activate),
-        patch("islands.streaming.launch.lifecycle.hold_session_claim", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.webstation.activate", activate),
         patch(
-            "islands.streaming.launch.lifecycle.publish_session_activity",
+            "islands.streaming.sessions.launch.lifecycle.hold_session_claim",
             new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.stamp_launched", new=AsyncMock()),
-        patch("islands.streaming.launch.push_to_user", new=AsyncMock()),
-        patch("islands.streaming.launch.background.spawn_sync_task"),
         patch(
-            "islands.streaming.launch.states.hydrate_states_to_broker", new=AsyncMock()
+            "islands.streaming.sessions.launch.lifecycle.publish_session_activity",
+            new=AsyncMock(),
+        ),
+        patch("islands.streaming.sessions.launch.stamp_launched", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.push_to_user", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.background.spawn_sync_task"),
+        patch(
+            "islands.streaming.sessions.launch.states.hydrate_states_to_broker",
+            new=AsyncMock(),
         ),
     ):
         asyncio.run(
@@ -9132,10 +9254,15 @@ def test_run_launch_pushes_refusals_when_the_broker_refuses_an_import(
     }
     pushed = AsyncMock()
     with (
-        patch("islands.streaming.launch.webstation.activate", activate),
-        patch("islands.streaming.launch.lifecycle.hold_session_claim", new=AsyncMock()),
-        patch("islands.streaming.launch.lifecycle.abort_claim", new=AsyncMock()),
-        patch("islands.streaming.launch.push_to_user", pushed),
+        patch("islands.streaming.sessions.launch.webstation.activate", activate),
+        patch(
+            "islands.streaming.sessions.launch.lifecycle.hold_session_claim",
+            new=AsyncMock(),
+        ),
+        patch(
+            "islands.streaming.sessions.launch.lifecycle.abort_claim", new=AsyncMock()
+        ),
+        patch("islands.streaming.sessions.launch.push_to_user", pushed),
     ):
         asyncio.run(
             launch.run_launch(
@@ -9192,11 +9319,12 @@ def test_activate_refusal_frees_the_container_for_a_new_claim(
     with _streaming(_webstation_for(rom)):
         with (
             patch(
-                "islands.streaming.webstation.activate",
+                "islands.streaming.containers.webstation.activate",
                 side_effect=broker.ImportRefusedError([refusal], 0),
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", new=AsyncMock()
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                new=AsyncMock(),
             ),
         ):
             with _pushes() as sent:
@@ -9206,11 +9334,12 @@ def test_activate_refusal_frees_the_container_for_a_new_claim(
 
         with (
             patch(
-                "islands.streaming.webstation.activate",
+                "islands.streaming.containers.webstation.activate",
                 return_value={"url": "/room/x"},
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation", new=AsyncMock()
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
+                new=AsyncMock(),
             ),
             patch("islands.streaming.background.spawn_sync_task"),
         ):
@@ -9234,19 +9363,25 @@ def test_run_launch_skips_the_state_push_when_resuming_via_import(
     }
     push_resume = AsyncMock()
     with (
-        patch("islands.streaming.launch.webstation.activate", activate),
-        patch("islands.streaming.launch.lifecycle.hold_session_claim", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.webstation.activate", activate),
         patch(
-            "islands.streaming.launch.lifecycle.publish_session_activity",
+            "islands.streaming.sessions.launch.lifecycle.hold_session_claim",
             new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.stamp_launched", new=AsyncMock()),
-        patch("islands.streaming.launch.push_to_user", new=AsyncMock()),
-        patch("islands.streaming.launch.background.spawn_sync_task"),
         patch(
-            "islands.streaming.launch.states.hydrate_states_to_broker", new=AsyncMock()
+            "islands.streaming.sessions.launch.lifecycle.publish_session_activity",
+            new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.states.push_resume_state", push_resume),
+        patch("islands.streaming.sessions.launch.stamp_launched", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.push_to_user", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.background.spawn_sync_task"),
+        patch(
+            "islands.streaming.sessions.launch.states.hydrate_states_to_broker",
+            new=AsyncMock(),
+        ),
+        patch(
+            "islands.streaming.sessions.launch.states.push_resume_state", push_resume
+        ),
     ):
         asyncio.run(
             launch.run_launch(
@@ -9288,18 +9423,24 @@ def test_run_launch_sends_no_resume_slot_when_the_import_was_lost(
     }
     push_resume = AsyncMock()
     with (
-        patch("islands.streaming.launch.webstation.activate", activate),
-        patch("islands.streaming.launch.lifecycle.hold_session_claim", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.webstation.activate", activate),
         patch(
-            "islands.streaming.launch.lifecycle.publish_session_activity",
+            "islands.streaming.sessions.launch.lifecycle.hold_session_claim",
             new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.stamp_launched", new=AsyncMock()),
-        patch("islands.streaming.launch.background.spawn_sync_task"),
         patch(
-            "islands.streaming.launch.states.hydrate_states_to_broker", new=AsyncMock()
+            "islands.streaming.sessions.launch.lifecycle.publish_session_activity",
+            new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.states.push_resume_state", push_resume),
+        patch("islands.streaming.sessions.launch.stamp_launched", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.background.spawn_sync_task"),
+        patch(
+            "islands.streaming.sessions.launch.states.hydrate_states_to_broker",
+            new=AsyncMock(),
+        ),
+        patch(
+            "islands.streaming.sessions.launch.states.push_resume_state", push_resume
+        ),
     ):
         with _pushes() as sent:
             asyncio.run(
@@ -9338,7 +9479,7 @@ def test_release_spawns_saves_pull(client, access_token, rom: Rom):
             _stub_stop(),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.pull_saves_to_library",
+                "islands.streaming.sync.saves.pull_saves_to_library",
                 new_callable=AsyncMock,
             ) as pull,
         ):
@@ -9382,7 +9523,7 @@ def test_a_claim_behind_an_exit_waits_for_that_exits_saves(
 
     with (
         _streaming(_container_for(rom)),
-        patch("islands.streaming.saves.pull_saves_to_library", new=slow_pull),
+        patch("islands.streaming.sync.saves.pull_saves_to_library", new=slow_pull),
     ):
         _claim_ok(client, access_token, rom.id)
         with (
@@ -9395,9 +9536,10 @@ def test_a_claim_behind_an_exit_waits_for_that_exits_saves(
             )
         with (
             patch(
-                "islands.streaming.saves.wait_for_save_pull", new=wait_while_it_files
+                "islands.streaming.sync.saves.wait_for_save_pull",
+                new=wait_while_it_files,
             ),
-            patch("islands.streaming.saves.hydrate_saves_to_broker", new=hydrate),
+            patch("islands.streaming.sync.saves.hydrate_saves_to_broker", new=hydrate),
         ):
             r = _claim_ok(client, access_token, rom.id)
     assert r.status_code == 202
@@ -9425,7 +9567,9 @@ def test_a_release_marks_its_save_pull_before_stopping_the_emulator(
     with _streaming(head, tail):
         _claim_ok(client, access_token, rom.id)
         with (
-            patch("islands.streaming.lifecycle.quiesce_container", new=quiesce),
+            patch(
+                "islands.streaming.sessions.lifecycle.quiesce_container", new=quiesce
+            ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
         ):
             r = client.delete(
@@ -9452,7 +9596,9 @@ def test_an_abandoned_teardown_marks_its_save_pull_before_stopping_the_emulator(
         _age_session(rom, session_store._STREAMING_SESSION_STALE_SECONDS + 60)
         session = json.loads(_session_raw(container))
         with (
-            patch("islands.streaming.lifecycle.quiesce_container", new=quiesce),
+            patch(
+                "islands.streaming.sessions.lifecycle.quiesce_container", new=quiesce
+            ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
         ):
             torn = asyncio.run(
@@ -9477,7 +9623,7 @@ def test_a_release_that_fails_before_its_pull_leaves_nothing_pending(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.lifecycle.quiesce_container",
+                "islands.streaming.sessions.lifecycle.quiesce_container",
                 new=AsyncMock(side_effect=RuntimeError("broker gone")),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
@@ -9500,7 +9646,7 @@ def test_an_abandoned_teardown_that_fails_before_its_pull_leaves_nothing_pending
         session = json.loads(_session_raw(container))
         with (
             patch(
-                "islands.streaming.lifecycle.quiesce_container",
+                "islands.streaming.sessions.lifecycle.quiesce_container",
                 new=AsyncMock(side_effect=RuntimeError("broker gone")),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
@@ -9544,12 +9690,12 @@ def test_a_webstation_exit_that_changed_no_saves_lets_the_next_claim_straight_th
 
     with (
         _streaming(_webstation_for(rom)),
-        patch("islands.streaming.saves.fetch_save_archive", return_value=None),
+        patch("islands.streaming.sync.saves.fetch_save_archive", return_value=None),
     ):
         _claim_webstation_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.webstation.exit_session",
+                "islands.streaming.containers.webstation.exit_session",
                 return_value={"state_saved": False, "state_slot": None},
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
@@ -9564,7 +9710,7 @@ def test_a_webstation_exit_that_changed_no_saves_lets_the_next_claim_straight_th
             if c.args[0].cr_code.co_name == "pull_exit_saves"
         )
         with patch(
-            "islands.streaming.saves.wait_for_save_pull", new=wait_while_it_files
+            "islands.streaming.sync.saves.wait_for_save_pull", new=wait_while_it_files
         ):
             r = _claim_webstation_ok(client, access_token, rom.id)
     assert r.status_code == 202
@@ -9578,10 +9724,13 @@ def test_a_webstation_exit_that_never_answered_keeps_asking(
     with _streaming(_webstation_for(rom)):
         _claim_webstation_ok(client, access_token, rom.id)
         with (
-            patch("islands.streaming.webstation.exit_session", return_value=None),
+            patch(
+                "islands.streaming.containers.webstation.exit_session",
+                return_value=None,
+            ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.delete(
@@ -9614,15 +9763,16 @@ def test_a_webstation_save_and_exit_takes_one_answer_only_once_its_exit_answers(
         _claim_webstation_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.webstation.exit_session", return_value=exit_report
+                "islands.streaming.containers.webstation.exit_session",
+                return_value=exit_report,
             ),
             patch(
-                "islands.streaming.states.pull_state_to_library",
+                "islands.streaming.sync.states.pull_state_to_library",
                 new=AsyncMock(return_value=True),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.post(
@@ -9645,7 +9795,7 @@ def test_a_release_keeps_asking_while_the_emulator_flushes(
             _stub_stop(),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.delete(
@@ -9668,7 +9818,7 @@ def test_an_abandoned_teardown_keeps_asking_while_the_emulator_flushes(
             _stub_stop(),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             asyncio.run(
@@ -9692,7 +9842,7 @@ def test_a_force_release_keeps_asking_while_the_emulator_flushes(
             _stub_stop(),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.delete("/api/streaming/sessions", headers=bearer(access_token))
@@ -9719,16 +9869,16 @@ def test_a_blocking_save_and_exit_takes_one_answer_only_once_the_broker_confirms
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.broker.request_safe",
+                "islands.streaming.containers.broker.request_safe",
                 side_effect=_broker_saves({"saved": saved, "slot": 10}),
             ),
             patch(
-                "islands.streaming.states.pull_state_to_library",
+                "islands.streaming.sync.states.pull_state_to_library",
                 new=AsyncMock(return_value=True),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.post(
@@ -9749,16 +9899,16 @@ def test_a_background_save_and_exit_keeps_asking_while_the_emulator_writes(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.broker.request_safe",
+                "islands.streaming.containers.broker.request_safe",
                 side_effect=_broker_saves({"saved": True, "slot": 10}),
             ),
             patch(
-                "islands.streaming.states.pull_state_to_library",
+                "islands.streaming.sync.states.pull_state_to_library",
                 new=AsyncMock(return_value=True),
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
             patch(
-                "islands.streaming.saves.fetch_save_archive", return_value=None
+                "islands.streaming.sync.saves.fetch_save_archive", return_value=None
             ) as fetch,
         ):
             client.post(
@@ -9787,7 +9937,7 @@ def test_save_and_exit_marks_the_save_pull_before_giving_up_the_key(
         _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(False, 10, False),
             ),
             patch("islands.streaming.background.spawn_sync_task"),
@@ -9846,7 +9996,9 @@ def test_an_earlier_pull_finishing_leaves_a_later_exits_mark(
         with (
             _streaming(entry),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
-            patch("islands.streaming.saves.pull_saves_to_library", new=AsyncMock()),
+            patch(
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
+            ),
         ):
             for _ in range(2):
                 mark = await lifecycle.mark_exit_saves_pending(container, session)
@@ -9918,7 +10070,7 @@ def test_a_queued_exit_save_pull_hands_on_the_disc(admin_user: User, rom: Rom):
         with (
             _streaming(_container_for(rom)),
             patch(
-                "islands.streaming.saves.pull_saves_to_library", new=AsyncMock()
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
             ) as pull,
         ):
             await lifecycle.pull_exit_saves(
@@ -9967,7 +10119,7 @@ def test_a_queued_pull_for_a_container_no_longer_configured_clears_its_mark(
         with (
             _streaming(),
             patch(
-                "islands.streaming.saves.pull_saves_to_library", new=AsyncMock()
+                "islands.streaming.sync.saves.pull_saves_to_library", new=AsyncMock()
             ) as pull,
         ):
             await lifecycle.pull_exit_saves(
@@ -10089,9 +10241,9 @@ def _resume_claim(client, token, rom, state_id, push_ok=True) -> _ResumeClaim:
     container = {**_container_for(rom), "label": "PCSX2"}
     with _streaming(container):
         with (
-            patch("islands.streaming.commands.launch") as call_broker,
+            patch("islands.streaming.containers.commands.launch") as call_broker,
             patch(
-                "islands.streaming.states.push_state_file", return_value=push_ok
+                "islands.streaming.sync.states.push_state_file", return_value=push_ok
             ) as push,
             patch(
                 "handler.filesystem.fs_asset_handler.read_file",
@@ -10099,7 +10251,8 @@ def _resume_claim(client, token, rom, state_id, push_ok=True) -> _ResumeClaim:
             ),
             _spawns_nothing(),
             patch(
-                "islands.streaming.states.hydrate_states_to_broker", new=MagicMock()
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
             ) as hydrate,
         ):
             with _pushes() as sent:
@@ -10153,7 +10306,8 @@ def test_claim_with_wrong_emulator_state_400(
 ):
     state = _add_state(rom, admin_user, "Game.state", "retroarch")
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=None,
     ):
         r = _resume_claim(client, access_token, rom, state.id).response
     assert r.status_code == 400
@@ -10164,7 +10318,8 @@ def test_claim_with_unparseable_slot_400(
 ):
     state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
     with patch(
-        "islands.streaming.states.webstation.require_import_spec", return_value=None
+        "islands.streaming.sync.states.webstation.require_import_spec",
+        return_value=None,
     ):
         r = _resume_claim(client, access_token, rom, state.id).response
     assert r.status_code == 400
@@ -10210,7 +10365,7 @@ def test_state_transfers_reach_the_webstation_broker_under_its_subfolder(rom: Ro
     inner.headers = {"X-State-Filename": "Game.03.p2s"}
 
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", return_value=resp
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
     ) as urlopen:
         inner.read.side_effect = _reads(b"state-bytes")
         states.fetch_state_file(_resolved(container), 3)
@@ -10240,7 +10395,9 @@ def test_a_pulled_state_names_its_core(rom: Rom):
     resp = _state_file_response(
         {"X-State-Filename": "Game.state", "X-State-Core": "bsnes"}, b"bytes"
     )
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         pulled = states.fetch_state_file(_resolved(_webstation_for(rom)), 0)
     assert pulled == states.PulledState("Game.state", b"bytes", "bsnes")
 
@@ -10254,7 +10411,9 @@ def test_a_pulled_state_names_its_cores_folder(rom: Rom):
         },
         b"bytes",
     )
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         pulled = states.fetch_state_file(_resolved(_webstation_for(rom)), 0)
     assert pulled == states.PulledState(
         "Game.state", b"bytes", "melondsds", "melonDS DS"
@@ -10263,7 +10422,9 @@ def test_a_pulled_state_names_its_cores_folder(rom: Rom):
 
 def test_a_pulled_state_from_an_older_broker_has_no_core(rom: Rom):
     resp = _state_file_response({"X-State-Filename": "Game.state"}, b"bytes")
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         pulled = states.fetch_state_file(_resolved(_webstation_for(rom)), 0)
     assert pulled is not None and pulled.core is None
 
@@ -10273,7 +10434,7 @@ def test_a_pushed_state_names_its_core(rom: Rom):
     # One response each: a drained body answers EOF to the second call.
     acks = [_state_file_response({}, b'{"status": "ok"}') for _ in range(2)]
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", side_effect=acks
+        "islands.streaming.containers.broker.urllib.request.urlopen", side_effect=acks
     ) as urlopen:
         assert states.push_state_file(container, "Game.state", b"x", "bsnes")
         states.push_state_file(container, "Game.state", b"x")
@@ -10286,10 +10447,12 @@ def test_a_pulled_state_is_stored_with_its_core(rom: Rom, admin_user: User):
     scanned = _state_for(rom, admin_user, "Game.state", "retroarch")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.state", b"state-bytes", "bsnes"),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
@@ -10307,13 +10470,15 @@ def test_a_pulled_state_is_filed_under_its_cores_folder(rom: Rom, admin_user: Us
     store = AsyncMock()
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState(
                 "Game.state", b"state-bytes", "melondsds", "melonDS DS"
             ),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
-        patch("islands.streaming.states.store_state_asset", store),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
+        patch("islands.streaming.sync.states.store_state_asset", store),
     ):
         ok = asyncio.run(
             states.pull_state_to_library(
@@ -10330,7 +10495,7 @@ _CORES_REPLY = {"platform": "snes", "default": "snes9x", "cores": []}
 
 def test_default_core_asks_the_broker_cores_route():
     with patch(
-        "islands.streaming.broker.request", return_value=_CORES_REPLY
+        "islands.streaming.containers.broker.request", return_value=_CORES_REPLY
     ) as request:
         assert webstation.default_core(_snes("retroarch")) == "snes9x"
     assert request.call_args.args[1] == "/streaming/api/retroarch/cores?platform=snes"
@@ -10338,7 +10503,7 @@ def test_default_core_asks_the_broker_cores_route():
 
 def test_default_core_answers_from_cache_within_the_ttl():
     with patch(
-        "islands.streaming.broker.request", return_value=_CORES_REPLY
+        "islands.streaming.containers.broker.request", return_value=_CORES_REPLY
     ) as request:
         webstation.default_core(_snes("retroarch"))
         webstation.default_core(_snes("retroarch"))
@@ -10349,9 +10514,9 @@ def test_default_core_asks_again_once_a_404_expires():
     """An upgraded broker gains the route, so an old one's 404 must not outlive
     the TTL."""
     with (
-        patch("islands.streaming.webstation._CORES_TTL", 0.0),
+        patch("islands.streaming.containers.webstation._CORES_TTL", 0.0),
         patch(
-            "islands.streaming.broker.request", side_effect=_http_error(404)
+            "islands.streaming.containers.broker.request", side_effect=_http_error(404)
         ) as request,
     ):
         assert webstation.default_core(_snes("retroarch")) is None
@@ -10360,7 +10525,7 @@ def test_default_core_asks_again_once_a_404_expires():
 
 
 def test_default_core_is_not_asked_outside_retroarch():
-    with patch("islands.streaming.broker.request") as request:
+    with patch("islands.streaming.containers.broker.request") as request:
         assert webstation.default_core(_resolved(_webstation())) is None
     request.assert_not_called()
 
@@ -10374,7 +10539,7 @@ def test_state_core_matches_its_own_core_and_unrecorded_default_states():
 
 def test_state_core_takes_the_core_activate_booted():
     """Once the game is up, the reply says what runs; no second request."""
-    with patch("islands.streaming.webstation.default_core") as default_core:
+    with patch("islands.streaming.containers.webstation.default_core") as default_core:
         booted = states.state_core_for(
             _snes("retroarch:bsnes"), {"core": "bsnes", "core_tier": "untested"}
         )
@@ -10387,7 +10552,9 @@ def test_state_core_takes_the_core_activate_booted():
 
 
 def test_state_core_asks_for_the_default_before_launch():
-    with patch("islands.streaming.webstation.default_core", return_value="snes9x"):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value="snes9x"
+    ):
         configured = states.state_core_for(_snes("retroarch:bsnes"))
         default = states.state_core_for(_snes("retroarch"))
     assert configured == states.StateCore("bsnes", default_matches=False)
@@ -10397,14 +10564,18 @@ def test_state_core_asks_for_the_default_before_launch():
 def test_state_core_is_unknown_when_the_broker_cannot_say():
     """An older broker has no cores route; filtering nothing is what RomM did
     before it knew about cores."""
-    with patch("islands.streaming.webstation.default_core", return_value=None):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value=None
+    ):
         assert states.state_core_for(_snes("retroarch")) is None
 
 
 def test_a_configured_core_still_filters_when_the_default_is_unknown():
     """A NULL row is the default's, and the default is not known to be this
     core, so it stays hidden rather than risk a quick-load of the wrong file."""
-    with patch("islands.streaming.webstation.default_core", return_value=None):
+    with patch(
+        "islands.streaming.containers.webstation.default_core", return_value=None
+    ):
         core = states.state_core_for(_snes("retroarch:bsnes"))
     assert core == states.StateCore("bsnes", default_matches=False)
 
@@ -10436,7 +10607,9 @@ def test_state_core_takes_the_folder_from_the_cores_route_before_launch():
             {"core": "snes9x2010", "library_name": "Snes9x 2010"},
         ],
     }
-    with patch("islands.streaming.broker.request", return_value=reply) as request:
+    with patch(
+        "islands.streaming.containers.broker.request", return_value=reply
+    ) as request:
         configured = states.state_core_for(_snes("retroarch:snes9x2010"))
         default = states.state_core_for(_snes("retroarch"))
     assert configured == states.StateCore("snes9x2010", False, folder="Snes9x 2010")
@@ -10451,7 +10624,7 @@ def test_state_core_ignores_a_malformed_cores_row():
         "default": "snes9x",
         "cores": ["snes9x", {"core": 3}, {"core": "bsnes", "library_name": 4}],
     }
-    with patch("islands.streaming.broker.request", return_value=reply):
+    with patch("islands.streaming.containers.broker.request", return_value=reply):
         core = states.state_core_for(_snes("retroarch:bsnes"))
     assert core == states.StateCore("bsnes", False)
 
@@ -10462,7 +10635,7 @@ def test_state_core_asks_an_unreachable_broker_once():
     import urllib.error
 
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         side_effect=urllib.error.URLError("broker down"),
     ) as request:
         core = states.state_core_for(_snes("retroarch:bsnes"))
@@ -10499,10 +10672,12 @@ def test_pull_state_to_library_runs_for_a_webstation_container(
     scanned = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
     with (
         patch(
-            "islands.streaming.states.fetch_state_file",
+            "islands.streaming.sync.states.fetch_state_file",
             return_value=states.PulledState("Game.03.p2s", b"state-bytes"),
         ),
-        patch("islands.streaming.states.fetch_state_screenshot", return_value=None),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
         patch("handler.asset_store.fs_asset_handler.write_file", new=AsyncMock()),
         patch("handler.asset_store.scan_state", new=AsyncMock(return_value=scanned)),
     ):
@@ -10530,10 +10705,10 @@ def test_webstation_resume_state_is_pushed_after_activate(
     order.push.return_value = True
     with _streaming(_webstation_for(rom)):
         with (
-            patch("islands.streaming.webstation.activate", order.activate),
-            patch("islands.streaming.states.push_state_file", order.push),
+            patch("islands.streaming.containers.webstation.activate", order.activate),
+            patch("islands.streaming.sync.states.push_state_file", order.push),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value=None),
             ),
             patch(
@@ -10541,7 +10716,10 @@ def test_webstation_resume_state_is_pushed_after_activate(
                 new=AsyncMock(return_value=b"state-bytes"),
             ),
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             with _pushes() as sent:
                 r = _claim(client, access_token, rom.id, state_id=state.id)
@@ -10573,10 +10751,10 @@ def test_an_exit_state_resume_is_the_activate_slot_alone(
     push = MagicMock(return_value=False)
     with _streaming({**_webstation_for(rom), "emulator": emulator}):
         with (
-            patch("islands.streaming.webstation.activate", activate),
-            patch("islands.streaming.states.push_state_file", push),
+            patch("islands.streaming.containers.webstation.activate", activate),
+            patch("islands.streaming.sync.states.push_state_file", push),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.tar"),
             ),
             patch(
@@ -10585,7 +10763,8 @@ def test_an_exit_state_resume_is_the_activate_slot_alone(
             ),
             patch("islands.streaming.background.spawn_sync_task"),
             patch(
-                "islands.streaming.states.hydrate_states_to_broker", new=MagicMock()
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
             ) as hydrate,
         ):
             with _pushes() as sent:
@@ -10630,15 +10809,16 @@ def test_an_older_exit_state_resume_rides_the_import_archive(
     )
     with _streaming({**_webstation_for(rom), "emulator": emulator}):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=spec
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=spec,
             ),
             patch(
-                "islands.streaming.imports.fs_asset_handler.read_file",
+                "islands.streaming.sync.imports.fs_asset_handler.read_file",
                 new=AsyncMock(side_effect=lambda path: path.encode()),
             ),
-            patch("islands.streaming.imports.webstation.upload_archive", upload),
+            patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
             patch("islands.streaming.background.spawn_sync_task"),
         ):
             with _pushes() as sent:
@@ -10674,14 +10854,17 @@ def test_an_older_exit_state_stays_off_the_import_path_without_broker_support(
     with _streaming({**_webstation_for(rom), "emulator": "duckstation"}):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=None
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=None,
             ),
-            patch("islands.streaming.imports.hydrate_import_archive", hydrate_import),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.imports.hydrate_import_archive", hydrate_import
+            ),
+            patch(
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.zip"),
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, state_id=older.id)
     assert r.status_code == 202
@@ -10712,13 +10895,14 @@ def test_a_rewritten_older_state_is_still_not_the_archives_capture(
     with _streaming({**_webstation_for(rom), "emulator": "duckstation"}):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=None
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=None,
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.zip"),
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(client, access_token, rom.id, state_id=older.id)
     assert r.status_code == 202
@@ -10756,15 +10940,16 @@ def test_an_older_save_with_the_newest_state_imports_the_picked_state(
     )
     with _streaming(_clearing_duckstation(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=spec
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=spec,
             ),
             patch(
-                "islands.streaming.imports.fs_asset_handler.read_file",
+                "islands.streaming.sync.imports.fs_asset_handler.read_file",
                 new=AsyncMock(side_effect=lambda path: path.encode()),
             ),
-            patch("islands.streaming.imports.webstation.upload_archive", upload),
+            patch("islands.streaming.sync.imports.webstation.upload_archive", upload),
             patch("islands.streaming.background.spawn_sync_task"),
         ):
             with _pushes() as sent:
@@ -10787,14 +10972,14 @@ def test_an_older_save_with_the_newest_state_asks_for_a_retry_when_the_broker_is
     with _streaming(_clearing_duckstation(rom)):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec",
+                "islands.streaming.containers.webstation.require_import_spec",
                 side_effect=webstation.ImportSpecUnavailable,
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.zip"),
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(
                 client, access_token, rom.id, state_id=state.id, save_id=older.id
@@ -10814,13 +10999,14 @@ def test_an_older_save_with_the_newest_state_reports_the_resume_lost_without_imp
     with _streaming(_clearing_duckstation(rom)):
         with (
             patch(
-                "islands.streaming.webstation.require_import_spec", return_value=None
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=None,
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.zip"),
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(
                 client, access_token, rom.id, state_id=state.id, save_id=older.id
@@ -10839,13 +11025,17 @@ def test_the_newest_save_with_the_newest_state_resumes_from_the_archive(
     run_launch_mock = AsyncMock()
     with _streaming(_clearing_duckstation(rom)):
         with (
-            patch("islands.streaming.webstation.require_import_spec") as spec,
-            patch("islands.streaming.imports.hydrate_import_archive", hydrate_import),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.containers.webstation.require_import_spec"
+            ) as spec,
+            patch(
+                "islands.streaming.sync.imports.hydrate_import_archive", hydrate_import
+            ),
+            patch(
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.zip"),
             ),
-            patch("islands.streaming.launch.run_launch", run_launch_mock),
+            patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
         ):
             r = _claim(
                 client, access_token, rom.id, state_id=state.id, save_id=newer.id
@@ -10865,13 +11055,16 @@ def test_an_exit_state_resume_with_no_archive_reports_the_resume_lost(
     activate = MagicMock(return_value={"url": "/room/x"})
     with _streaming({**_webstation_for(rom), "emulator": "duckstation"}):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value=None),
             ),
             patch("islands.streaming.background.spawn_sync_task"),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             with _pushes() as sent:
                 r = _claim(client, access_token, rom.id, state_id=state.id)
@@ -10887,13 +11080,16 @@ def test_webstation_claim_without_a_state_boots_clean(client, access_token, rom:
     activate = MagicMock(return_value={"url": "/room/x"})
     with _streaming(_webstation_for(rom)):
         with (
-            patch("islands.streaming.webstation.activate", activate),
+            patch("islands.streaming.containers.webstation.activate", activate),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value="/romm/saves/archive.tar"),
             ),
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
         ):
             r = _claim(client, access_token, rom.id)
     assert r.status_code == 202
@@ -10906,16 +11102,18 @@ def test_stopping_a_webstation_broker_reports_the_state_it_captured(rom: Rom):
     come back out: the caller is the only one who can file that state."""
     container = _webstation_for(rom)
     with patch(
-        "islands.streaming.webstation.exit_session",
+        "islands.streaming.containers.webstation.exit_session",
         return_value={"state_saved": True, "state_slot": 10},
     ):
         assert commands.stop(_resolved(container)) == (10, True)
     with patch(
-        "islands.streaming.webstation.exit_session",
+        "islands.streaming.containers.webstation.exit_session",
         return_value={"state_saved": False, "state_slot": 10},
     ):
         assert commands.stop(_resolved(container)) == (None, True)
-    with patch("islands.streaming.webstation.exit_session", return_value=None):
+    with patch(
+        "islands.streaming.containers.webstation.exit_session", return_value=None
+    ):
         assert commands.stop(_resolved(container)) == (None, False)
 
 
@@ -10924,7 +11122,7 @@ def test_stopping_without_saving_asks_the_broker_to_write_no_state(rom: Rom):
     and nothing comes back for the caller to file."""
     container = _webstation_for(rom)
     with patch(
-        "islands.streaming.webstation.exit_session",
+        "islands.streaming.containers.webstation.exit_session",
         return_value={"state_saved": False, "state_slot": None},
     ) as exit_call:
         assert commands.stop(_resolved(container), save=False).state_slot is None
@@ -10935,7 +11133,9 @@ def test_a_webstation_exit_carries_slot_zero_rather_than_dropping_it(rom: Rom):
     """Slot 0 is this broker's working slot, so it has to reach the request:
     omitting it would silently fall back to the broker's own default."""
     container = _webstation_for(rom)
-    with patch("islands.streaming.broker.request_safe", return_value={}) as req:
+    with patch(
+        "islands.streaming.containers.broker.request_safe", return_value={}
+    ) as req:
         webstation.exit_session(_resolved(container), slot=0)
         assert "slot=0" in req.call_args[0][1]
         assert "save=0" not in req.call_args[0][1]
@@ -10945,7 +11145,7 @@ def test_a_webstation_exit_carries_slot_zero_rather_than_dropping_it(rom: Rom):
 
 def test_stopping_a_legacy_broker_reports_no_state(rom: Rom):
     """The per-emulator brokers stop without saving, so nothing is pulled."""
-    with patch("islands.streaming.broker.request_safe", return_value={}):
+    with patch("islands.streaming.containers.broker.request_safe", return_value={}):
         assert commands.stop(_resolved(_container_for(rom))) == (None, False)
 
 
@@ -10959,23 +11159,26 @@ def test_releasing_a_webstation_session_pulls_the_exit_state(
     with _streaming(_webstation_for(rom)):
         with (
             patch(
-                "islands.streaming.webstation.activate",
+                "islands.streaming.containers.webstation.activate",
                 return_value={"url": "/room/x"},
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value=None),
             ),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
             _spawns_nothing(),
         ):
             _claim_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.webstation.exit_session",
+                "islands.streaming.containers.webstation.exit_session",
                 return_value={"state_saved": True, "state_slot": 10},
             ),
-            patch("islands.streaming.states.pull_state_to_library", pull),
+            patch("islands.streaming.sync.states.pull_state_to_library", pull),
             _spawns_nothing(),
         ):
             r = client.delete(
@@ -10996,20 +11199,23 @@ def test_releasing_without_saving_files_no_state(client, access_token, rom: Rom)
     with _streaming(_webstation_for(rom)):
         with (
             patch(
-                "islands.streaming.webstation.activate",
+                "islands.streaming.containers.webstation.activate",
                 return_value={"url": "/room/x"},
             ),
             patch(
-                "islands.streaming.saves.hydrate_saves_to_webstation",
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation",
                 new=AsyncMock(return_value=None),
             ),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
             _spawns_nothing(),
         ):
             _claim_ok(client, access_token, rom.id)
         with (
-            patch("islands.streaming.commands.stop", stop),
-            patch("islands.streaming.states.pull_state_to_library", pull),
+            patch("islands.streaming.containers.commands.stop", stop),
+            patch("islands.streaming.sync.states.pull_state_to_library", pull),
             _spawns_nothing(),
         ):
             r = client.delete(
@@ -11221,7 +11427,9 @@ def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(return_value=b"card-bytes"),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
     ):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
@@ -11235,7 +11443,9 @@ def test_hydrate_memory_card_pushes_latest_version(admin_user: User, rom: Rom):
 def test_hydrate_blank_card_wipes_container(admin_user: User, rom: Rom):
     """A card with no version pushes the empty zip so the container is wiped."""
     card = _make_card(admin_user)
-    with patch("islands.streaming.memory_cards.push_card", return_value=True) as push:
+    with patch(
+        "islands.streaming.sync.memory_cards.push_card", return_value=True
+    ) as push:
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
                 admin_user.id, card, _mc_container_for(rom)
@@ -11256,7 +11466,9 @@ def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom):
             "handler.filesystem.fs_asset_handler.read_file",
             new=AsyncMock(side_effect=FileNotFoundError),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
     ):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
@@ -11269,7 +11481,7 @@ def test_hydrate_missing_file_wipes_to_blank(admin_user: User, rom: Rom):
 
 def test_hydrate_returns_false_on_push_failure(admin_user: User, rom: Rom):
     card = _make_card(admin_user)
-    with patch("islands.streaming.memory_cards.push_card", return_value=False):
+    with patch("islands.streaming.sync.memory_cards.push_card", return_value=False):
         ok = asyncio.run(
             memory_cards.hydrate_card_to_broker(
                 admin_user.id, card, _mc_container_for(rom)
@@ -11323,9 +11535,11 @@ def test_store_memory_card_version_dedups_identical(admin_user: User):
 def test_evacuate_memory_card_stores_snapshot(admin_user: User, rom: Rom):
     card = _make_card(admin_user)
     with (
-        patch("islands.streaming.memory_cards.fetch_card", return_value=b"card-bytes"),
         patch(
-            "islands.streaming.memory_cards.store_memory_card_version",
+            "islands.streaming.sync.memory_cards.fetch_card", return_value=b"card-bytes"
+        ),
+        patch(
+            "islands.streaming.sync.memory_cards.store_memory_card_version",
             new=AsyncMock(return_value=True),
         ) as store,
     ):
@@ -11343,9 +11557,10 @@ def test_evacuate_memory_card_confirmed_empty_is_safe_to_wipe(
     safe to wipe, so evacuation reports True."""
     card = _make_card(admin_user)
     with (
-        patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+        patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
         patch(
-            "islands.streaming.memory_cards.store_memory_card_version", new=AsyncMock()
+            "islands.streaming.sync.memory_cards.store_memory_card_version",
+            new=AsyncMock(),
         ) as store,
     ):
         ok = asyncio.run(
@@ -11363,11 +11578,12 @@ def test_evacuate_memory_card_unavailable_is_not_safe_to_wipe(
     card = _make_card(admin_user)
     with (
         patch(
-            "islands.streaming.memory_cards.fetch_card",
+            "islands.streaming.sync.memory_cards.fetch_card",
             side_effect=memory_cards.MemoryCardUnavailable("boom"),
         ),
         patch(
-            "islands.streaming.memory_cards.store_memory_card_version", new=AsyncMock()
+            "islands.streaming.sync.memory_cards.store_memory_card_version",
+            new=AsyncMock(),
         ) as store,
     ):
         ok = asyncio.run(
@@ -11484,7 +11700,7 @@ def test_broker_error_body_gives_up_on_a_slow_body():
     exc = _http_error(500)
     with (
         patch.object(exc, "read", side_effect=_reads(b"boom")),
-        patch("islands.streaming.broker._BROKER_ERROR_READ_SECONDS", -1),
+        patch("islands.streaming.containers.broker._BROKER_ERROR_READ_SECONDS", -1),
     ):
         assert broker.broker_error_body(exc) == ""
 
@@ -11492,7 +11708,9 @@ def test_broker_error_body_gives_up_on_a_slow_body():
 def test_fetch_memory_card_returns_bytes(rom: Rom):
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(b"card-bytes")
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         assert (
             memory_cards.fetch_card(_resolved(_mc_container_for(rom))) == b"card-bytes"
         )
@@ -11501,7 +11719,7 @@ def test_fetch_memory_card_returns_bytes(rom: Rom):
 def test_fetch_memory_card_absent_header_returns_none(rom: Rom):
     """A 404 tagged X-Memory-Card: absent means the slot is genuinely empty."""
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=_http_error(404, {"X-Memory-Card": "absent"}),
     ):
         assert memory_cards.fetch_card(_resolved(_mc_container_for(rom))) is None
@@ -11511,7 +11729,8 @@ def test_fetch_memory_card_unmarked_404_raises(rom: Rom):
     """An untagged 404 (endpoint missing on an old broker) must NOT be mistaken
     for an empty slot; it raises so the card is never wiped."""
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", side_effect=_http_error(404)
+        "islands.streaming.containers.broker.urllib.request.urlopen",
+        side_effect=_http_error(404),
     ):
         with pytest.raises(memory_cards.MemoryCardUnavailable):
             memory_cards.fetch_card(_resolved(_mc_container_for(rom)))
@@ -11519,7 +11738,8 @@ def test_fetch_memory_card_unmarked_404_raises(rom: Rom):
 
 def test_fetch_memory_card_file_card_409_raises(rom: Rom):
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen", side_effect=_http_error(409)
+        "islands.streaming.containers.broker.urllib.request.urlopen",
+        side_effect=_http_error(409),
     ):
         with pytest.raises(memory_cards.MemoryCardUnavailable):
             memory_cards.fetch_card(_resolved(_mc_container_for(rom)))
@@ -11529,7 +11749,7 @@ def test_fetch_memory_card_transport_error_raises(rom: Rom):
     import urllib.error
 
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=urllib.error.URLError("broker down"),
     ):
         with pytest.raises(memory_cards.MemoryCardUnavailable):
@@ -11562,7 +11782,9 @@ def test_import_spec_parses_the_brokers_discovery_response(rom: Rom):
     resp = MagicMock()
     resp.__enter__.return_value.read.side_effect = _reads(body)
     resp.__enter__.return_value.status = 200
-    with patch("islands.streaming.broker.urllib.request.urlopen", return_value=resp):
+    with patch(
+        "islands.streaming.containers.broker.urllib.request.urlopen", return_value=resp
+    ):
         spec = webstation.import_spec(
             _resolved(_webstation_for(rom)), "dolphin", rom.platform_slug
         )
@@ -11579,7 +11801,7 @@ def test_import_spec_returns_none_and_caches_on_404(rom: Rom):
     enough to cache rather than re-check every claim."""
     container = _resolved(_webstation_for(rom))
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=_http_error(404),
     ) as urlopen:
         first = webstation.import_spec(container, "dolphin", rom.platform_slug)
@@ -11592,7 +11814,7 @@ def test_import_spec_returns_none_and_caches_on_404(rom: Rom):
 def _spec_path(container) -> str:
     """The path import_spec asks the broker for."""
     with patch(
-        "islands.streaming.broker.request", side_effect=_http_error(404)
+        "islands.streaming.containers.broker.request", side_effect=_http_error(404)
     ) as request:
         webstation.import_spec(container, "retroarch", "snes")
     path: str = request.call_args.args[1]
@@ -11620,7 +11842,7 @@ def test_import_spec_asks_again_when_the_core_changes():
     """A 404/422 is cached, so a key without the core would keep the old
     core's answer after a config edit."""
     with patch(
-        "islands.streaming.broker.request", side_effect=_http_error(404)
+        "islands.streaming.containers.broker.request", side_effect=_http_error(404)
     ) as request:
         webstation.import_spec(_snes("retroarch:bsnes"), "retroarch", "snes")
         webstation.import_spec(_snes("retroarch"), "retroarch", "snes")
@@ -11636,10 +11858,12 @@ def test_import_spec_asks_again_after_refusing_a_core():
     container = _snes("retroarch:bsnes")
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request", side_effect=_http_error(422)
+        "islands.streaming.containers.broker.request", side_effect=_http_error(422)
     ) as request:
         webstation.import_spec(container, "retroarch", "snes")
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             webstation.import_spec(container, "retroarch", "snes")
     assert request.call_count == 2
 
@@ -11647,7 +11871,7 @@ def test_import_spec_asks_again_after_refusing_a_core():
 def test_import_spec_never_asks_a_legacy_broker(rom: Rom):
     """Declared imports are a webstation contract; a per-emulator broker is
     never asked, so a foreign pick there is refused without a round trip."""
-    with patch("islands.streaming.broker.urllib.request.urlopen") as urlopen:
+    with patch("islands.streaming.containers.broker.urllib.request.urlopen") as urlopen:
         spec = webstation.import_spec(
             _resolved(_container_for(rom)), "pcsx2", rom.platform_slug
         )
@@ -11660,7 +11884,7 @@ def test_import_spec_returns_none_uncached_on_a_transient_failure(rom: Rom):
     never be cached (a future call should try again)."""
     container = _resolved(_webstation_for(rom))
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=OSError("unreachable"),
     ) as urlopen:
         first = webstation.import_spec(container, "dolphin", rom.platform_slug)
@@ -11676,10 +11900,12 @@ def test_import_spec_asks_again_once_a_404_expires(rom: Rom):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_MISSING_TTL + 1
     with patch(
-        "islands.streaming.broker.request", side_effect=_http_error(404)
+        "islands.streaming.containers.broker.request", side_effect=_http_error(404)
     ) as request:
         webstation.import_spec(container, "dolphin", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             webstation.import_spec(container, "dolphin", rom.platform_slug)
     assert request.call_count == 2
 
@@ -11697,11 +11923,13 @@ def test_import_spec_keeps_the_last_answer_through_a_failed_check(rom: Rom):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         side_effect=[_SAVE_SPEC_BODY, OSError("timed out")],
     ):
         first = webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             second = webstation.require_import_spec(
                 container, "retroarch", rom.platform_slug
             )
@@ -11715,11 +11943,13 @@ def test_import_spec_holds_the_fallback_for_the_rest_of_a_claim(rom: Rom):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         side_effect=[_SAVE_SPEC_BODY, OSError("timed out")],
     ) as request:
         first = webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             webstation.require_import_spec(container, "retroarch", rom.platform_slug)
             again = webstation.require_import_spec(
                 container, "retroarch", rom.platform_slug
@@ -11733,7 +11963,9 @@ def test_import_spec_last_answer_reaches_every_worker(rom: Rom):
     stand in for a failed check on another, or the picker flickers by worker."""
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
-    with patch("islands.streaming.broker.request", return_value=_SAVE_SPEC_BODY):
+    with patch(
+        "islands.streaming.containers.broker.request", return_value=_SAVE_SPEC_BODY
+    ):
         first = webstation.import_spec(container, "retroarch", rom.platform_slug)
     # A fresh worker: nothing of the first one's process memory.
     fresh_worker: dict[str, Any] = {
@@ -11743,8 +11975,13 @@ def test_import_spec_last_answer_reaches_every_worker(rom: Rom):
     }
     with (
         patch.multiple(webstation, **fresh_worker),
-        patch("islands.streaming.broker.request", side_effect=OSError("timed out")),
-        patch("islands.streaming.webstation.time.monotonic", return_value=later),
+        patch(
+            "islands.streaming.containers.broker.request",
+            side_effect=OSError("timed out"),
+        ),
+        patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ),
     ):
         second = webstation.require_import_spec(
             container, "retroarch", rom.platform_slug
@@ -11755,14 +11992,21 @@ def test_import_spec_last_answer_reaches_every_worker(rom: Rom):
 def test_import_spec_treats_an_unreadable_last_answer_as_none(rom: Rom):
     """A cached answer in a shape this RomM doesn't read counts as no answer."""
     container = _resolved(_webstation_for(rom))
-    with patch("islands.streaming.broker.request", return_value=_SAVE_SPEC_BODY):
+    with patch(
+        "islands.streaming.containers.broker.request", return_value=_SAVE_SPEC_BODY
+    ):
         webstation.import_spec(container, "retroarch", rom.platform_slug)
     for key in sync_cache.scan_iter(f"{webstation._LAST_GOOD_KEY_PREFIX}*"):
         sync_cache.set(key, '{"kinds": "save"')
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with (
-        patch("islands.streaming.broker.request", side_effect=OSError("timed out")),
-        patch("islands.streaming.webstation.time.monotonic", return_value=later),
+        patch(
+            "islands.streaming.containers.broker.request",
+            side_effect=OSError("timed out"),
+        ),
+        patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ),
     ):
         with pytest.raises(webstation.ImportSpecUnavailable):
             webstation.require_import_spec(container, "retroarch", rom.platform_slug)
@@ -11775,16 +12019,19 @@ def test_import_spec_keeps_the_last_answer_through_a_404(rom: Rom):
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     soon_after = later + webstation._IMPORT_SPEC_FALLBACK_TTL + 1
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         side_effect=[_SAVE_SPEC_BODY, _http_error(404), _http_error(404)],
     ) as request:
         first = webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             second = webstation.require_import_spec(
                 container, "retroarch", rom.platform_slug
             )
         with patch(
-            "islands.streaming.webstation.time.monotonic", return_value=soon_after
+            "islands.streaming.containers.webstation.time.monotonic",
+            return_value=soon_after,
         ):
             third = webstation.require_import_spec(
                 container, "retroarch", rom.platform_slug
@@ -11799,11 +12046,13 @@ def test_import_spec_falls_back_on_a_server_error(rom: Rom):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         side_effect=[_SAVE_SPEC_BODY, _http_error(502)],
     ):
         first = webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             second = webstation.require_import_spec(
                 container, "retroarch", rom.platform_slug
             )
@@ -11826,10 +12075,13 @@ def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request", side_effect=[_SAVE_SPEC_BODY, answer]
+        "islands.streaming.containers.broker.request",
+        side_effect=[_SAVE_SPEC_BODY, answer],
     ):
         webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             assert (
                 webstation.require_import_spec(
                     container, "retroarch", rom.platform_slug
@@ -11839,8 +12091,14 @@ def test_import_spec_reads_a_lasting_failure_as_no_imports(rom: Rom, answer):
     # The stored answer survives, so fixing the config brings imports back.
     much_later = later + webstation._IMPORT_SPEC_TTL + 1
     with (
-        patch("islands.streaming.broker.request", side_effect=OSError("timed out")),
-        patch("islands.streaming.webstation.time.monotonic", return_value=much_later),
+        patch(
+            "islands.streaming.containers.broker.request",
+            side_effect=OSError("timed out"),
+        ),
+        patch(
+            "islands.streaming.containers.webstation.time.monotonic",
+            return_value=much_later,
+        ),
     ):
         assert (
             webstation.require_import_spec(container, "retroarch", rom.platform_slug)
@@ -11853,11 +12111,13 @@ def test_import_spec_caches_a_lasting_failure_briefly(rom: Rom):
     container = _resolved(_webstation_for(rom))
     later = time.monotonic() + webstation._IMPORT_SPEC_TTL + 1
     with patch(
-        "islands.streaming.broker.request", side_effect=_http_error(401)
+        "islands.streaming.containers.broker.request", side_effect=_http_error(401)
     ) as request:
         webstation.import_spec(container, "retroarch", rom.platform_slug)
         webstation.import_spec(container, "retroarch", rom.platform_slug)
-        with patch("islands.streaming.webstation.time.monotonic", return_value=later):
+        with patch(
+            "islands.streaming.containers.webstation.time.monotonic", return_value=later
+        ):
             webstation.import_spec(container, "retroarch", rom.platform_slug)
     assert request.call_count == 2
 
@@ -11867,7 +12127,7 @@ def test_require_import_spec_raises_when_the_broker_never_answered(rom: Rom):
     picker's None doesn't."""
     container = _resolved(_webstation_for(rom))
     with patch(
-        "islands.streaming.broker.urllib.request.urlopen",
+        "islands.streaming.containers.broker.urllib.request.urlopen",
         side_effect=OSError("unreachable"),
     ):
         with pytest.raises(webstation.ImportSpecUnavailable):
@@ -11888,14 +12148,16 @@ def test_claim_hydrates_memory_card_before_launch(client, access_token, rom: Rom
 
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch", side_effect=_note_launch),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.containers.commands.launch", side_effect=_note_launch
+            ),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
+            patch(
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(side_effect=_note_card),
             ) as hydrate_card,
             patch(
-                "islands.streaming.saves.hydrate_saves_to_broker", new=AsyncMock()
+                "islands.streaming.sync.saves.hydrate_saves_to_broker", new=AsyncMock()
             ) as legacy,
             _spawns_nothing(),
         ):
@@ -11920,10 +12182,10 @@ def test_claim_aborts_when_card_hydration_fails(
     )
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch") as launch,
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch") as launch,
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=False),
             ),
             _spawns_nothing(),
@@ -11950,10 +12212,10 @@ def test_claim_aborts_on_an_unexpected_error_after_the_blank_card(
     """An error no step planned for still frees the container and its blank card."""
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch") as launch,
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch") as launch,
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.saves.wait_for_save_pull",
+                "islands.streaming.sync.saves.wait_for_save_pull",
                 new=AsyncMock(side_effect=RuntimeError("redis went away")),
             ),
             _spawns_nothing(),
@@ -11979,10 +12241,10 @@ def test_claim_aborts_on_an_unexpected_error_keeps_the_players_card(
     card = memory_cards.create_blank_card(admin_user.id, "pcsx2", rom.platform_id)
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.saves.wait_for_save_pull",
+                "islands.streaming.sync.saves.wait_for_save_pull",
                 new=AsyncMock(side_effect=RuntimeError("redis went away")),
             ),
             _spawns_nothing(),
@@ -12007,14 +12269,14 @@ def test_claim_releases_once_on_an_http_error_from_a_step(
     the container and its blank card, through a single release."""
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch") as launch,
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch") as launch,
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.saves.wait_for_save_pull",
+                "islands.streaming.sync.saves.wait_for_save_pull",
                 new=AsyncMock(side_effect=HTTPException(status_code=503)),
             ),
             patch(
-                "islands.streaming.lifecycle.abort_claim",
+                "islands.streaming.sessions.lifecycle.abort_claim",
                 new=AsyncMock(wraps=lifecycle.abort_claim),
             ) as abort_claim,
             _spawns_nothing(),
@@ -12040,14 +12302,14 @@ def test_claim_releases_once_when_card_hydration_fails(
     """A helper's own refusal is released by the claim alone, never twice."""
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=False),
             ),
             patch(
-                "islands.streaming.lifecycle.abort_claim",
+                "islands.streaming.sessions.lifecycle.abort_claim",
                 new=AsyncMock(wraps=lifecycle.abort_claim),
             ) as abort_claim,
             _spawns_nothing(),
@@ -12072,10 +12334,13 @@ def test_claim_aborted_after_adopt_keeps_the_adopted_card(
     with _streaming(container):
         with (
             _adoption_storage(card_bytes),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=card_bytes),
-            patch("islands.streaming.commands.launch"),
             patch(
-                "islands.streaming.saves.wait_for_save_pull",
+                "islands.streaming.sync.memory_cards.fetch_card",
+                return_value=card_bytes,
+            ),
+            patch("islands.streaming.containers.commands.launch"),
+            patch(
+                "islands.streaming.sync.saves.wait_for_save_pull",
                 new=AsyncMock(side_effect=RuntimeError("redis went away")),
             ),
             _spawns_nothing(),
@@ -12092,11 +12357,11 @@ def test_claim_aborted_after_adopt_keeps_the_adopted_card(
 
         with (
             _adoption_storage(card_bytes),
-            patch("islands.streaming.memory_cards.fetch_card") as fetch,
+            patch("islands.streaming.sync.memory_cards.fetch_card") as fetch,
             patch(
-                "islands.streaming.memory_cards.push_card", return_value=True
+                "islands.streaming.sync.memory_cards.push_card", return_value=True
             ) as push,
-            patch("islands.streaming.commands.launch"),
+            patch("islands.streaming.containers.commands.launch"),
             _spawns_nothing(),
         ):
             r = _mc_claim(client, access_token, rom.id)
@@ -12114,10 +12379,10 @@ def test_claim_aborted_after_adopt_keeps_the_adopted_card(
 def test_save_and_exit_evacuates_card(client, access_token, rom: Rom):
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
             _spawns_nothing(),
@@ -12125,18 +12390,20 @@ def test_save_and_exit_evacuates_card(client, access_token, rom: Rom):
             _mc_claim(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 1, True),
             ),
             patch(
-                "islands.streaming.memory_cards.evacuate_card",
+                "islands.streaming.sync.memory_cards.evacuate_card",
                 new=AsyncMock(return_value=True),
             ) as evac,
             patch(
-                "islands.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+                "islands.streaming.sync.memory_cards.wipe_session_card", new=AsyncMock()
             ) as wipe,
-            patch("islands.streaming.saves.pull_saves_to_library") as legacy,
-            patch("islands.streaming.states.pull_state_to_library", new=MagicMock()),
+            patch("islands.streaming.sync.saves.pull_saves_to_library") as legacy,
+            patch(
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
+            ),
             _spawns_nothing(),
         ):
             r = client.post(
@@ -12154,10 +12421,10 @@ def test_save_and_exit_evacuates_card(client, access_token, rom: Rom):
 def test_release_evacuates_card(client, access_token, rom: Rom):
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
             _spawns_nothing(),
@@ -12166,11 +12433,11 @@ def test_release_evacuates_card(client, access_token, rom: Rom):
         with (
             _stub_stop() as stop,
             patch(
-                "islands.streaming.memory_cards.evacuate_card",
+                "islands.streaming.sync.memory_cards.evacuate_card",
                 new=AsyncMock(return_value=True),
             ) as evac,
             patch(
-                "islands.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+                "islands.streaming.sync.memory_cards.wipe_session_card", new=AsyncMock()
             ) as wipe,
             patch("islands.streaming.background.spawn_sync_task") as spawn,
         ):
@@ -12194,10 +12461,10 @@ def test_release_frees_the_claim_when_teardown_raises(client, access_token, rom:
     container = _mc_container_for(rom)
     with _streaming(container):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
             _spawns_nothing(),
@@ -12206,7 +12473,7 @@ def test_release_frees_the_claim_when_teardown_raises(client, access_token, rom:
         with (
             _stub_stop(),
             patch(
-                "islands.streaming.memory_cards.evacuate_session_card",
+                "islands.streaming.sync.memory_cards.evacuate_session_card",
                 new=AsyncMock(side_effect=OSError("broker went away")),
             ),
             _spawns_nothing(),
@@ -12226,10 +12493,10 @@ def test_save_and_exit_wait_false_forces_blocking_on_card_sync(
     wait=false request still runs a blocking save+kill."""
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
             _spawns_nothing(),
@@ -12237,15 +12504,19 @@ def test_save_and_exit_wait_false_forces_blocking_on_card_sync(
             _mc_claim(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.commands.save_and_exit",
+                "islands.streaming.containers.commands.save_and_exit",
                 return_value=commands.SaveAndExitOutcome(True, 1, True),
             ) as save,
             patch(
-                "islands.streaming.memory_cards.evacuate_card",
+                "islands.streaming.sync.memory_cards.evacuate_card",
                 new=AsyncMock(return_value=True),
             ) as evac,
-            patch("islands.streaming.memory_cards.wipe_session_card", new=AsyncMock()),
-            patch("islands.streaming.states.pull_state_to_library", new=MagicMock()),
+            patch(
+                "islands.streaming.sync.memory_cards.wipe_session_card", new=AsyncMock()
+            ),
+            patch(
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
+            ),
             _spawns_nothing(),
         ):
             r = client.post(
@@ -12265,10 +12536,10 @@ def test_lost_claim_race_does_not_create_blank_card(
     card behind for a user who had none."""
     with _streaming(_mc_container_for(rom)):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
             _spawns_nothing(),
@@ -12333,10 +12604,11 @@ def test_first_claim_with_existing_card_asks_before_wiping(
     with (
         _streaming(_mc_container_for(rom)),
         patch(
-            "islands.streaming.memory_cards.fetch_card", return_value=_gci_card_bytes()
+            "islands.streaming.sync.memory_cards.fetch_card",
+            return_value=_gci_card_bytes(),
         ),
-        patch("islands.streaming.memory_cards.push_card") as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch("islands.streaming.sync.memory_cards.push_card") as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id)
@@ -12358,11 +12630,11 @@ def test_unreadable_card_blocks_the_claim(client, access_token, rom: Rom):
     with (
         _streaming(_mc_container_for(rom)),
         patch(
-            "islands.streaming.memory_cards.fetch_card",
+            "islands.streaming.sync.memory_cards.fetch_card",
             side_effect=memory_cards.MemoryCardUnavailable("broker exploded"),
         ),
-        patch("islands.streaming.memory_cards.push_card") as push,
-        patch("islands.streaming.commands.launch"),
+        patch("islands.streaming.sync.memory_cards.push_card") as push,
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id)
@@ -12383,9 +12655,9 @@ def test_absent_card_claims_without_prompting(client, access_token, rom: Rom):
     container = _mc_container_for(rom)
     with (
         _streaming(container),
-        patch("islands.streaming.memory_cards.fetch_card", return_value=None),
-        patch("islands.streaming.memory_cards.push_card", return_value=True),
-        patch("islands.streaming.commands.launch"),
+        patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
+        patch("islands.streaming.sync.memory_cards.push_card", return_value=True),
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id)
@@ -12407,9 +12679,9 @@ def test_decided_container_does_not_probe_again(
     )
     with (
         _streaming(container),
-        patch("islands.streaming.memory_cards.fetch_card") as fetch,
-        patch("islands.streaming.memory_cards.push_card", return_value=True),
-        patch("islands.streaming.commands.launch"),
+        patch("islands.streaming.sync.memory_cards.fetch_card") as fetch,
+        patch("islands.streaming.sync.memory_cards.push_card", return_value=True),
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id)
@@ -12421,9 +12693,9 @@ def test_sync_disabled_container_does_not_probe(client, access_token, rom: Rom):
     """Containers without whole-card sync are untouched by any of this."""
     with (
         _streaming(_container_for(rom)),
-        patch("islands.streaming.memory_cards.fetch_card") as fetch,
-        patch("islands.streaming.commands.launch"),
-        patch("islands.streaming.saves.hydrate_saves_to_broker", new=AsyncMock()),
+        patch("islands.streaming.sync.memory_cards.fetch_card") as fetch,
+        patch("islands.streaming.containers.commands.launch"),
+        patch("islands.streaming.sync.saves.hydrate_saves_to_broker", new=AsyncMock()),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id)
@@ -12440,9 +12712,13 @@ def test_adopt_stores_the_container_card_as_version_one(
     with (
         _streaming(container),
         _adoption_storage(card_bytes),
-        patch("islands.streaming.memory_cards.fetch_card", return_value=card_bytes),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch"),
+        patch(
+            "islands.streaming.sync.memory_cards.fetch_card", return_value=card_bytes
+        ),
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="adopt")
@@ -12465,10 +12741,13 @@ def test_discard_wipes_and_records_the_decision(client, access_token, rom: Rom):
     with (
         _streaming(container),
         patch(
-            "islands.streaming.memory_cards.fetch_card", return_value=_gci_card_bytes()
+            "islands.streaming.sync.memory_cards.fetch_card",
+            return_value=_gci_card_bytes(),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch"),
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="discard")
@@ -12484,11 +12763,13 @@ def test_unreadable_card_with_override_starts_fresh(client, access_token, rom: R
     with (
         _streaming(container),
         patch(
-            "islands.streaming.memory_cards.fetch_card",
+            "islands.streaming.sync.memory_cards.fetch_card",
             side_effect=memory_cards.MemoryCardUnavailable("broker exploded"),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch"),
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="discard")
@@ -12506,14 +12787,17 @@ def test_failed_adopt_aborts_the_claim_without_wiping(
     with (
         _streaming(container),
         patch(
-            "islands.streaming.memory_cards.fetch_card", return_value=_gci_card_bytes()
+            "islands.streaming.sync.memory_cards.fetch_card",
+            return_value=_gci_card_bytes(),
         ),
         patch(
-            "islands.streaming.memory_cards.store_memory_card_version",
+            "islands.streaming.sync.memory_cards.store_memory_card_version",
             new=AsyncMock(side_effect=OSError("disk full")),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="adopt")
@@ -12552,9 +12836,11 @@ def test_adopt_retry_recovers_when_the_version_was_already_stored(
     with (
         _streaming(container),
         _adoption_storage(card_bytes),
-        patch("islands.streaming.memory_cards.fetch_card", return_value=card_bytes),
-        patch("islands.streaming.memory_cards.push_card", return_value=True),
-        patch("islands.streaming.commands.launch"),
+        patch(
+            "islands.streaming.sync.memory_cards.fetch_card", return_value=card_bytes
+        ),
+        patch("islands.streaming.sync.memory_cards.push_card", return_value=True),
+        patch("islands.streaming.containers.commands.launch"),
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="adopt")
@@ -12586,9 +12872,13 @@ def test_adopt_aborts_when_dedup_matches_an_older_version(
     with (
         _streaming(container),
         _adoption_storage(card_bytes),
-        patch("islands.streaming.memory_cards.fetch_card", return_value=card_bytes),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch(
+            "islands.streaming.sync.memory_cards.fetch_card", return_value=card_bytes
+        ),
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(
@@ -12610,11 +12900,13 @@ def test_adopt_with_unreadable_card_aborts_without_recording(
     with (
         _streaming(container),
         patch(
-            "islands.streaming.memory_cards.fetch_card",
+            "islands.streaming.sync.memory_cards.fetch_card",
             side_effect=memory_cards.MemoryCardUnavailable("broker exploded"),
         ),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="adopt")
@@ -12640,9 +12932,11 @@ def test_adopt_with_absent_card_aborts_without_recording(
     container = _mc_container_for(rom)
     with (
         _streaming(container),
-        patch("islands.streaming.memory_cards.fetch_card", return_value=None),
-        patch("islands.streaming.memory_cards.push_card", return_value=True) as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
+        patch(
+            "islands.streaming.sync.memory_cards.push_card", return_value=True
+        ) as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(client, access_token, rom.id, card_import="adopt")
@@ -12685,10 +12979,11 @@ def test_occupied_undecided_container_returns_409_not_428(
     with (
         _streaming(container),
         patch(
-            "islands.streaming.memory_cards.fetch_card", return_value=_gci_card_bytes()
+            "islands.streaming.sync.memory_cards.fetch_card",
+            return_value=_gci_card_bytes(),
         ) as fetch,
-        patch("islands.streaming.memory_cards.push_card") as push,
-        patch("islands.streaming.commands.launch") as launch,
+        patch("islands.streaming.sync.memory_cards.push_card") as push,
+        patch("islands.streaming.containers.commands.launch") as launch,
         _spawns_nothing(),
     ):
         r = _mc_claim(client, viewer_access_token, rom.id)
@@ -12726,17 +13021,18 @@ def test_webstation_claim_hydrates_the_card_and_the_states(
     own saves, the archive carries the state the last session ended on."""
     with _streaming(_mc_webstation_for(rom)):
         with (
-            patch("islands.streaming.webstation.activate", return_value={}),
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+            patch("islands.streaming.containers.webstation.activate", return_value={}),
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ) as card,
             patch(
-                "islands.streaming.states.hydrate_states_to_broker", new=AsyncMock()
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=AsyncMock(),
             ) as states,
             patch(
-                "islands.streaming.saves.hydrate_saves_to_broker", new=AsyncMock()
+                "islands.streaming.sync.saves.hydrate_saves_to_broker", new=AsyncMock()
             ) as legacy,
             _spawns_nothing(),
         ):
@@ -12756,13 +13052,18 @@ def test_webstation_claim_tells_the_broker_the_card_is_synced(
     save archive too, fighting the image the card routes just laid down."""
     with _streaming(_mc_webstation_for(rom)):
         with (
-            patch("islands.streaming.webstation.activate", return_value={}) as activate,
-            patch("islands.streaming.memory_cards.fetch_card", return_value=None),
             patch(
-                "islands.streaming.memory_cards.hydrate_card_to_broker",
+                "islands.streaming.containers.webstation.activate", return_value={}
+            ) as activate,
+            patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
+            patch(
+                "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
                 new=AsyncMock(return_value=True),
             ),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=AsyncMock()),
+            patch(
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=AsyncMock(),
+            ),
             _spawns_nothing(),
         ):
             r = _mc_claim(client, access_token, rom.id)
@@ -12950,8 +13251,12 @@ def _ra_claim(client, token, rom: Rom, value, reply: dict[str, Any]):
     with _streaming(_webstation(platforms={rom.platform_slug: value})):
         with (
             _pushes() as sent,
-            patch("islands.streaming.broker.request", return_value=reply) as request,
-            patch("islands.streaming.webstation.exit_session") as exit_session,
+            patch(
+                "islands.streaming.containers.broker.request", return_value=reply
+            ) as request,
+            patch(
+                "islands.streaming.containers.webstation.exit_session"
+            ) as exit_session,
             _spawns_nothing(),
         ):
             client.post(
@@ -12985,7 +13290,9 @@ def test_status_warns_a_tab_that_missed_launch_ready_of_its_core(
     with _streaming(_webstation(platforms=platforms)):
         with (
             _pushes(),
-            patch("islands.streaming.broker.request", return_value=_BSNES_REPLY),
+            patch(
+                "islands.streaming.containers.broker.request", return_value=_BSNES_REPLY
+            ),
             _spawns_nothing(),
         ):
             client.post(
@@ -13042,9 +13349,12 @@ def test_a_wrong_core_is_exited_again_when_the_first_exit_fails():
     """The broker refuses every activate while that game runs, so one lost exit
     would wedge the container once the claim is released."""
     with (
-        patch("islands.streaming.broker.request", return_value={"url": "/room/x"}),
         patch(
-            "islands.streaming.webstation.exit_session",
+            "islands.streaming.containers.broker.request",
+            return_value={"url": "/room/x"},
+        ),
+        patch(
+            "islands.streaming.containers.webstation.exit_session",
             side_effect=[None, {"state_saved": False}],
         ) as exit_session,
         pytest.raises(HTTPException),
@@ -13115,9 +13425,12 @@ def test_a_desktop_on_a_container_with_a_core_boots_no_core(client, access_token
     with _streaming(container):
         with (
             patch(
-                "islands.streaming.broker.request", return_value={"url": "/room/x"}
+                "islands.streaming.containers.broker.request",
+                return_value={"url": "/room/x"},
             ) as request,
-            patch("islands.streaming.webstation.exit_session") as exit_session,
+            patch(
+                "islands.streaming.containers.webstation.exit_session"
+            ) as exit_session,
         ):
             response = client.post(
                 "/api/streaming/desktop",
@@ -13145,8 +13458,11 @@ def _claim_multiplayer(client, token, rom_id, multiplayer=True):
     """Claim with multiplayer requested and whichever broker the container
     speaks stubbed out."""
     with (
-        patch("islands.streaming.commands.launch"),
-        patch("islands.streaming.webstation.activate", return_value={"url": "/room/x"}),
+        patch("islands.streaming.containers.commands.launch"),
+        patch(
+            "islands.streaming.containers.webstation.activate",
+            return_value={"url": "/room/x"},
+        ),
     ):
         return client.post(
             "/api/streaming/sessions",
@@ -13169,7 +13485,8 @@ def test_the_activate_body_carries_the_multiplayer_flag(client, access_token, ro
     rather than the activate helper: the body itself is what matters."""
     with _streaming(_ws_for(rom)):
         with patch(
-            "islands.streaming.broker.request", return_value={"url": "/room/x"}
+            "islands.streaming.containers.broker.request",
+            return_value={"url": "/room/x"},
         ) as request:
             client.post(
                 "/api/streaming/sessions",
@@ -13185,7 +13502,8 @@ def _activate_body(client, token, rom: Rom, **overrides) -> dict[str, Any]:
     with `overrides` applied to the container entry."""
     with _streaming({**_ws_for(rom), **overrides}):
         with patch(
-            "islands.streaming.broker.request", return_value={"url": "/room/x"}
+            "islands.streaming.containers.broker.request",
+            return_value={"url": "/room/x"},
         ) as request:
             client.post(
                 "/api/streaming/sessions",
@@ -13265,7 +13583,8 @@ def test_an_unsealable_login_sends_nothing_and_still_launches(
         with caplog.at_level(logging.WARNING, logger="romm"):
             with _streaming(_ws_for(rom)):
                 with patch(
-                    "islands.streaming.broker.request", return_value={"url": "/room/x"}
+                    "islands.streaming.containers.broker.request",
+                    return_value={"url": "/room/x"},
                 ) as request:
                     response = client.post(
                         "/api/streaming/sessions",
@@ -13287,7 +13606,8 @@ def test_the_desktop_activate_carries_no_ra_login(
     _seal_login_for(admin_user.id)
     with _streaming(_webstation()):
         with patch(
-            "islands.streaming.broker.request", return_value={"url": "/room/x"}
+            "islands.streaming.containers.broker.request",
+            return_value={"url": "/room/x"},
         ) as request:
             response = client.post(
                 "/api/streaming/desktop",
@@ -13307,7 +13627,7 @@ def test_activate_sends_a_login_linked_after_the_user_was_loaded(admin_user: Use
     _seal_login_for(admin_user.id)
 
     with patch(
-        "islands.streaming.broker.request", return_value={"url": "/room/x"}
+        "islands.streaming.containers.broker.request", return_value={"url": "/room/x"}
     ) as request:
         webstation.activate(
             _snes("retroarch"),
@@ -13334,7 +13654,7 @@ def test_activate_and_its_failure_log_no_ra_token(
             _activate_body(client, access_token, rom)
             with _streaming(_ws_for(rom)):
                 with patch(
-                    "islands.streaming.broker.request",
+                    "islands.streaming.containers.broker.request",
                     side_effect=OSError("refused"),
                 ):
                     failed = client.post(
@@ -13365,7 +13685,7 @@ def test_a_broker_echoing_the_ra_token_leaves_it_out_of_the_502_and_logs(
         with (
             caplog.at_level(logging.ERROR, logger="romm"),
             patch.object(exc, "read", side_effect=_reads(echo)),
-            patch("islands.streaming.broker.request", side_effect=exc),
+            patch("islands.streaming.containers.broker.request", side_effect=exc),
             pytest.raises(HTTPException) as raised,
         ):
             webstation.activate(
@@ -13398,13 +13718,16 @@ def test_no_exit_path_touches_the_linked_login(
         _claim_webstation_ok(client, access_token, rom.id)
         with (
             patch(
-                "islands.streaming.webstation.exit_session",
+                "islands.streaming.containers.webstation.exit_session",
                 return_value={"state_saved": False},
             ),
             patch("islands.streaming.background.spawn_sync_task") as spawn,
-            patch("islands.streaming.broker.request_safe", return_value={}) as safe,
             patch(
-                "islands.streaming.broker.request", return_value={"state_saved": False}
+                "islands.streaming.containers.broker.request_safe", return_value={}
+            ) as safe,
+            patch(
+                "islands.streaming.containers.broker.request",
+                return_value={"state_saved": False},
             ) as request,
         ):
             if how == "release":
@@ -13587,7 +13910,7 @@ def test_a_failing_firmware_lookup_still_launches(
     """The firmware is optional, so a lookup that breaks on that one query
     leaves the list off and the game still starts."""
     with patch(
-        "islands.streaming.webstation.db_firmware_handler.list_firmware",
+        "islands.streaming.containers.webstation.db_firmware_handler.list_firmware",
         side_effect=RuntimeError("db down"),
     ):
         body = _warnings_of(caplog, lambda: _activate_body(client, access_token, rom))
@@ -13611,8 +13934,8 @@ def test_a_container_on_another_protocol_is_sent_no_firmware(
     triggers the lookup."""
     with (
         _streaming(_container_for(rom)),
-        patch("islands.streaming.commands.launch"),
-        patch("islands.streaming.webstation.firmware_payload") as payload,
+        patch("islands.streaming.containers.commands.launch"),
+        patch("islands.streaming.containers.webstation.firmware_payload") as payload,
     ):
         r = _claim(client, access_token, rom.id)
 
@@ -13638,7 +13961,7 @@ def _activate_flycast(firmware: webstation.FirmwarePayload | None) -> dict[str, 
 def test_activate_leaves_the_firmware_key_off_when_there_is_no_list():
     """An older broker never sees a field it does not know."""
     with patch(
-        "islands.streaming.broker.request", return_value={"url": "/room/x"}
+        "islands.streaming.containers.broker.request", return_value={"url": "/room/x"}
     ) as request:
         _activate_flycast(None)
 
@@ -13651,7 +13974,7 @@ def _activate_with_report(
     """Activate against a broker that answers with this firmware report and
     return the romm log records at `level` or above."""
     with patch(
-        "islands.streaming.broker.request",
+        "islands.streaming.containers.broker.request",
         return_value={"url": "/room/x", "firmware": report},
     ):
         _warnings_of(caplog, lambda: _activate_flycast([]), level)
@@ -13935,7 +14258,7 @@ def test_joinable_skips_the_rom_lookup_for_a_session_nobody_may_join(
     container = {"host": "http://192.168.1.10:3000", "platform": rom.platform_slug}
     with _streaming(container):
         _claim_ok(client, access_token, rom.id)
-        with patch("islands.streaming.access.session_rom") as lookup:
+        with patch("islands.streaming.sessions.access.session_rom") as lookup:
             _joinable(client, viewer_access_token)
 
     lookup.assert_not_called()
@@ -14022,7 +14345,7 @@ def test_joining_a_multiplayer_session_returns_its_room_url(
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
         with patch(
-            "islands.streaming.webstation.join",
+            "islands.streaming.containers.webstation.join",
             return_value={"url": "/webstation/?token=abc"},
         ):
             response = _join(client, viewer_access_token, rom.platform_slug)
@@ -14038,7 +14361,7 @@ def test_joining_ignores_a_room_url_that_leaves_the_container(
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
         with patch(
-            "islands.streaming.webstation.join",
+            "islands.streaming.containers.webstation.join",
             return_value={"url": "https://evil.example/room"},
         ):
             response = _join(client, viewer_access_token, rom.platform_slug)
@@ -14054,7 +14377,7 @@ def test_joining_a_hidden_rom_is_404_masked(
     hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
-        with patch("islands.streaming.webstation.join") as join_broker:
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
             response = _join(client, viewer_access_token, rom.platform_slug)
 
     assert response.status_code == 404
@@ -14067,7 +14390,7 @@ def test_joining_a_rom_on_a_hidden_platform_is_404_masked(
     hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
-        with patch("islands.streaming.webstation.join") as join_broker:
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
             response = _join(client, viewer_access_token, rom.platform_slug)
 
     assert response.status_code == 404
@@ -14091,7 +14414,9 @@ def _ws_pool_member(rom: Rom, index: int, **overrides) -> dict[str, Any]:
 
 
 def _joined_room(url: str = "/webstation/?token=abc"):
-    return patch("islands.streaming.webstation.join", return_value={"url": url})
+    return patch(
+        "islands.streaming.containers.webstation.join", return_value={"url": url}
+    )
 
 
 def test_joining_walks_past_a_session_whose_rom_is_hidden(
@@ -14228,7 +14553,7 @@ def test_a_joiner_cannot_drive_the_session(
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
         with patch(
-            "islands.streaming.webstation.join",
+            "islands.streaming.containers.webstation.join",
             return_value={"url": "/webstation/?token=abc"},
         ):
             assert (
@@ -14243,7 +14568,7 @@ def test_a_refused_mint_is_a_502(client, access_token, viewer_access_token, rom:
     """The broker answering with no URL must not read as a successful join."""
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
-        with patch("islands.streaming.webstation.join", return_value=None):
+        with patch("islands.streaming.containers.webstation.join", return_value=None):
             response = _join(client, viewer_access_token, rom.platform_slug)
 
     assert response.status_code == 502
@@ -14388,7 +14713,9 @@ def test_swap_disc_calls_the_broker_and_records_the_disc(client, access_token):
     container = _tray_container(rom)
     with _streaming(container):
         _claim_webstation_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc", return_value=True) as swap:
+        with patch(
+            "islands.streaming.containers.commands.swap_disc", return_value=True
+        ) as swap:
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": disc.id},
@@ -14411,7 +14738,9 @@ def test_swap_disc_reports_a_broker_failure(client, access_token):
     container = _tray_container(rom)
     with _streaming(container):
         _claim_webstation_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc", return_value=False):
+        with patch(
+            "islands.streaming.containers.commands.swap_disc", return_value=False
+        ):
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": disc.id},
@@ -14443,7 +14772,7 @@ def test_swap_disc_refuses_the_m3u_playlist(client, access_token):
     _add_rom_file(rom, "Game (Disc 2).chd")
     with _streaming(_tray_container(rom)):
         _claim_webstation_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc") as swap:
+        with patch("islands.streaming.containers.commands.swap_disc") as swap:
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": playlist.id},
@@ -14461,7 +14790,7 @@ def test_swap_disc_refuses_a_raw_track_when_cues_are_present(client, access_toke
     track = _add_rom_file(rom, "Game (Disc 2) (Track 01).bin")
     with _streaming(_tray_container(rom)):
         _claim_webstation_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc") as swap:
+        with patch("islands.streaming.containers.commands.swap_disc") as swap:
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": track.id},
@@ -14519,7 +14848,7 @@ def test_swap_disc_rejects_a_container_with_no_tray_route(client, access_token):
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     with _streaming(_container_for(rom)):
         _claim_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc") as swap:
+        with patch("islands.streaming.containers.commands.swap_disc") as swap:
             r = client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": disc.id},
@@ -14537,17 +14866,21 @@ def test_a_state_captured_after_a_swap_records_the_disc(client, access_token):
     container = _tray_container(rom, emulator="retroarch")
     with _streaming(container):
         _claim_webstation_ok(client, access_token, rom.id)
-        with patch("islands.streaming.commands.swap_disc", return_value=True):
+        with patch(
+            "islands.streaming.containers.commands.swap_disc", return_value=True
+        ):
             client.post(
                 f"/api/streaming/sessions/{rom.platform_slug}/swap-disc",
                 json={"file_id": disc.id},
                 headers=bearer(access_token),
             )
         with (
-            patch("islands.streaming.commands.save_state", return_value=True),
+            patch(
+                "islands.streaming.containers.commands.save_state", return_value=True
+            ),
             _spawns_nothing(),
             patch(
-                "islands.streaming.states.pull_state_to_library", new=MagicMock()
+                "islands.streaming.sync.states.pull_state_to_library", new=MagicMock()
             ) as pull,
         ):
             client.post(
@@ -14564,12 +14897,15 @@ def _retroarch_resume(client, token, rom, state_id):
     container = {**_container_for(rom), "emulator": "retroarch"}
     with _streaming(container):
         with (
-            patch("islands.streaming.commands.launch"),
-            patch("islands.streaming.states.push_resume_state", return_value=True),
+            patch("islands.streaming.containers.commands.launch"),
+            patch("islands.streaming.sync.states.push_resume_state", return_value=True),
             _spawns_nothing(),
-            patch("islands.streaming.states.hydrate_states_to_broker", new=MagicMock()),
             patch(
-                "islands.streaming.states.restore_session_disc", new=MagicMock()
+                "islands.streaming.sync.states.hydrate_states_to_broker",
+                new=MagicMock(),
+            ),
+            patch(
+                "islands.streaming.sync.states.restore_session_disc", new=MagicMock()
             ) as restore,
         ):
             r = _claim(client, token, rom.id, state_id=state_id)
@@ -14619,7 +14955,7 @@ def test_claim_starts_on_the_picked_disc_through_the_tray(client, access_token):
     run_launch_mock = AsyncMock()
     with (
         _streaming(_tray_container(rom)),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = _claim_disc(client, access_token, rom.id, disc.id)
     assert r.status_code == 202
@@ -14636,7 +14972,7 @@ def test_claim_boots_the_picked_disc_where_no_tray_can_reach_it(client, access_t
     run_launch_mock = AsyncMock()
     with (
         _streaming(_container_for(rom)),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = _claim_disc(client, access_token, rom.id, disc.id)
     assert r.status_code == 202
@@ -14654,7 +14990,7 @@ def test_claim_boots_the_picked_disc_of_a_set_without_a_playlist(client, access_
     run_launch_mock = AsyncMock()
     with (
         _streaming(_tray_container(rom)),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = _claim_disc(client, access_token, rom.id, disc.id)
     assert r.status_code == 202
@@ -14680,7 +15016,7 @@ def test_claim_boots_a_translated_disc_on_its_own(client, access_token):
     run_launch_mock = AsyncMock()
     with (
         _streaming(_tray_container(rom)),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = _claim_disc(client, access_token, rom.id, translated.id)
     assert r.status_code == 202
@@ -14701,7 +15037,7 @@ def test_claim_refuses_a_disc_that_is_not_one_of_the_roms(
     run_launch_mock = AsyncMock()
     with (
         _streaming(container),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = _claim_disc(
             client, access_token, streamed.id, (playlist if own_file else stranger).id
@@ -14736,22 +15072,29 @@ def _run_launch_restoring(
     restore = MagicMock()
     with (
         patch(
-            "islands.streaming.launch.webstation.activate",
+            "islands.streaming.sessions.launch.webstation.activate",
             MagicMock(return_value={"url": "/room/x"}),
         ),
-        patch("islands.streaming.launch.lifecycle.hold_session_claim", new=AsyncMock()),
         patch(
-            "islands.streaming.launch.lifecycle.publish_session_activity",
+            "islands.streaming.sessions.launch.lifecycle.hold_session_claim",
             new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.stamp_launched", new=AsyncMock()),
-        patch("islands.streaming.launch.push_to_user", new=AsyncMock()),
-        patch("islands.streaming.launch.background.spawn_sync_task"),
         patch(
-            "islands.streaming.launch.states.hydrate_states_to_broker", new=MagicMock()
+            "islands.streaming.sessions.launch.lifecycle.publish_session_activity",
+            new=AsyncMock(),
         ),
-        patch("islands.streaming.launch.states.restore_session_disc", restore),
-        patch("islands.streaming.launch.set_session_disc", set_disc or AsyncMock()),
+        patch("islands.streaming.sessions.launch.stamp_launched", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.push_to_user", new=AsyncMock()),
+        patch("islands.streaming.sessions.launch.background.spawn_sync_task"),
+        patch(
+            "islands.streaming.sessions.launch.states.hydrate_states_to_broker",
+            new=MagicMock(),
+        ),
+        patch("islands.streaming.sessions.launch.states.restore_session_disc", restore),
+        patch(
+            "islands.streaming.sessions.launch.set_session_disc",
+            set_disc or AsyncMock(),
+        ),
     ):
         asyncio.run(
             launch.run_launch(
@@ -14817,8 +15160,8 @@ def test_claim_boots_the_resumed_states_disc_where_no_tray_can_reach_it(
     run_launch_mock = AsyncMock()
     with (
         _streaming({**_container_for(rom), "emulator": "retroarch"}),
-        patch("islands.streaming.states.push_resume_state", return_value=True),
-        patch("islands.streaming.launch.run_launch", run_launch_mock),
+        patch("islands.streaming.sync.states.push_resume_state", return_value=True),
+        patch("islands.streaming.sessions.launch.run_launch", run_launch_mock),
     ):
         r = client.post(
             "/api/streaming/sessions",
@@ -14873,7 +15216,9 @@ def test_restore_session_disc_swaps_and_records_the_disc(admin_user: User):
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _container_for(rom)
     session_key = _session_for(container, rom, admin_user)
-    with patch("islands.streaming.commands.swap_disc", return_value=True) as swap:
+    with patch(
+        "islands.streaming.containers.commands.swap_disc", return_value=True
+    ) as swap:
         ok = asyncio.run(
             states.restore_session_disc(
                 rom.id, _resolved(container), session_key, file_id=disc.id
@@ -14892,7 +15237,7 @@ def test_restore_session_disc_refuses_a_file_from_another_rom(
     stranger = _add_rom_file(rom, "Other.chd")
     container = _container_for(streamed)
     session_key = _session_for(container, streamed, admin_user)
-    with patch("islands.streaming.commands.swap_disc") as swap:
+    with patch("islands.streaming.containers.commands.swap_disc") as swap:
         ok = asyncio.run(
             states.restore_session_disc(
                 streamed.id, container, session_key, file_id=stranger.id
@@ -14912,7 +15257,7 @@ def test_restore_session_disc_bails_out_when_the_file_is_gone(admin_user: User, 
     romm_logger.addHandler(caplog.handler)
     try:
         with (
-            patch("islands.streaming.commands.swap_disc") as swap,
+            patch("islands.streaming.containers.commands.swap_disc") as swap,
             caplog.at_level(logging.WARNING, logger="romm"),
         ):
             ok = asyncio.run(
@@ -14932,7 +15277,7 @@ def test_restore_session_disc_does_not_record_on_broker_failure(admin_user: User
     disc = _add_rom_file(rom, "Game (Disc 2).chd")
     container = _container_for(rom)
     session_key = _session_for(container, rom, admin_user)
-    with patch("islands.streaming.commands.swap_disc", return_value=False):
+    with patch("islands.streaming.containers.commands.swap_disc", return_value=False):
         ok = asyncio.run(
             states.restore_session_disc(
                 rom.id, _resolved(container), session_key, file_id=disc.id
@@ -14952,10 +15297,10 @@ async def test_store_save_asset_fits_a_long_multibyte_rom_name(
     scanned = Save(file_name="pulled.saves.zip")
     with (
         patch(
-            "islands.streaming.saves.fs_asset_handler.write_file", new=AsyncMock()
+            "islands.streaming.sync.saves.fs_asset_handler.write_file", new=AsyncMock()
         ) as write,
         patch.object(saves, "scan_save", new=AsyncMock(return_value=scanned)),
-        patch("islands.streaming.saves.db_save_handler.add_save") as add_save,
+        patch("islands.streaming.sync.saves.db_save_handler.add_save") as add_save,
     ):
         assert await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")
 
@@ -15046,7 +15391,7 @@ def test_claim_without_streaming_grant_is_forbidden(
     """Starting a session takes a container, so it needs both grants."""
     _override_streaming(viewer_user, action)
     with _streaming(_container_for(rom)):
-        with patch("islands.streaming.commands.launch") as call_broker:
+        with patch("islands.streaming.containers.commands.launch") as call_broker:
             r = _claim(client, viewer_access_token, rom.id)
     assert r.status_code == 403
     call_broker.assert_not_called()
@@ -15082,7 +15427,7 @@ def test_joining_without_streaming_read_is_forbidden(
     _override_streaming(viewer_user, PermAction.READ)
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
-        with patch("islands.streaming.webstation.join") as join_broker:
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
             response = _join(client, viewer_access_token, rom.platform_slug)
     assert response.status_code == 403
     join_broker.assert_not_called()
@@ -15110,7 +15455,7 @@ def test_an_own_only_streaming_read_cannot_join_someone_elses_session(
     with _streaming(_ws_for(rom)):
         _claim_multiplayer(client, access_token, rom.id)
         listed = _joinable(client, viewer_access_token)
-        with patch("islands.streaming.webstation.join") as join_broker:
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
             joined = _join(client, viewer_access_token, rom.platform_slug)
     assert listed.status_code == 200
     assert listed.json()["sessions"] == []
@@ -15184,7 +15529,7 @@ def _candidates(
     viewers: list[dict[str, Any]] | None = None,
 ) -> httpx2.Response:
     with patch(
-        "islands.streaming.webstation.session_status",
+        "islands.streaming.containers.webstation.session_status",
         return_value={
             "active": True,
             "supports_game_swap": can_swap,
@@ -15222,20 +15567,20 @@ def _swap_broker(
     report = out_report or {"game_id": "r1", "state_saved": True, "state_slot": 0}
     with (
         patch(
-            "islands.streaming.webstation.swap_out",
+            "islands.streaming.containers.webstation.swap_out",
             side_effect=out_error,
             return_value=report,
         ) as swap_out,
         patch(
-            "islands.streaming.webstation.swap_in",
+            "islands.streaming.containers.webstation.swap_in",
             return_value={"game_id": in_game_id, "url": "/room/x"},
         ) as swap_in,
         patch(
-            "islands.streaming.states.pull_state_to_library", new=AsyncMock()
+            "islands.streaming.sync.states.pull_state_to_library", new=AsyncMock()
         ) as pull_state,
-        patch("islands.streaming.game_swap.push_to_user", new=_capture),
+        patch("islands.streaming.sessions.game_swap.push_to_user", new=_capture),
         patch(
-            "islands.streaming.webstation.session_status",
+            "islands.streaming.containers.webstation.session_status",
             return_value=status or {"active": True, "viewers": []},
         ),
     ):
@@ -15269,9 +15614,9 @@ def test_fetch_save_archive_takes_only_its_own_game_archive():
     assert container is not None
     listing = [{"name": "room-g1-1700000100.zip"}, {"name": "room-1700000000.zip"}]
     with (
-        patch("islands.streaming.webstation.exports", return_value=listing),
+        patch("islands.streaming.containers.webstation.exports", return_value=listing),
         patch(
-            "islands.streaming.webstation.collect_export",
+            "islands.streaming.containers.webstation.collect_export",
             side_effect=lambda _c, name: name.encode(),
         ),
     ):
@@ -15415,9 +15760,9 @@ def test_swap_game_keeps_the_session_when_the_swap_out_fails(
 def _card_hydrate() -> Iterator[None]:
     """Let a card-sync claim and swap-in lay a card without a broker."""
     with (
-        patch("islands.streaming.memory_cards.fetch_card", return_value=None),
+        patch("islands.streaming.sync.memory_cards.fetch_card", return_value=None),
         patch(
-            "islands.streaming.memory_cards.hydrate_card_to_broker",
+            "islands.streaming.sync.memory_cards.hydrate_card_to_broker",
             new=AsyncMock(return_value=True),
         ),
     ):
@@ -15443,11 +15788,11 @@ def test_swap_game_stops_when_the_memory_card_could_not_be_saved(
             _swap_broker() as fake,
             _card_hydrate(),
             patch(
-                "islands.streaming.memory_cards.evacuate_card",
+                "islands.streaming.sync.memory_cards.evacuate_card",
                 new=AsyncMock(return_value=False),
             ),
             patch(
-                "islands.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+                "islands.streaming.sync.memory_cards.wipe_session_card", new=AsyncMock()
             ) as wipe,
         ):
             r = _swap(client, access_token, "ps2", game_b.id)
@@ -15486,11 +15831,11 @@ def test_swap_game_clears_the_wiped_card_from_the_row_between_games(
             _swap_broker() as fake,
             _card_hydrate(),
             patch(
-                "islands.streaming.memory_cards.evacuate_card",
+                "islands.streaming.sync.memory_cards.evacuate_card",
                 new=AsyncMock(return_value=True),
             ),
             patch(
-                "islands.streaming.memory_cards.wipe_session_card", new=AsyncMock()
+                "islands.streaming.sync.memory_cards.wipe_session_card", new=AsyncMock()
             ) as wipe,
         ):
             fake.swap_in.side_effect = _launch_fails
@@ -15548,7 +15893,7 @@ def test_swap_game_reports_an_unexpected_launch_error_as_failed(
         with (
             _swap_broker() as fake,
             patch(
-                "islands.streaming.launch.hydrate_saves",
+                "islands.streaming.sessions.launch.hydrate_saves",
                 new=AsyncMock(side_effect=RuntimeError("boom")),
             ),
             pytest.raises(RuntimeError, match="boom"),
@@ -15577,7 +15922,9 @@ def test_swap_game_lays_nothing_once_the_claim_ends_mid_swap(
 
         with (
             _swap_broker() as fake,
-            patch("islands.streaming.launch.hydrate_saves", new=AsyncMock()) as hydrate,
+            patch(
+                "islands.streaming.sessions.launch.hydrate_saves", new=AsyncMock()
+            ) as hydrate,
         ):
             fake.swap_out.side_effect = _released
             r = _swap(client, access_token, "ps2", game_b.id)
@@ -15601,7 +15948,7 @@ def test_swap_game_refuses_an_unresumable_pick_before_stopping_the_game(
         with (
             _swap_broker() as fake,
             patch(
-                "islands.streaming.launch.plan_resume",
+                "islands.streaming.sessions.launch.plan_resume",
                 new=AsyncMock(
                     side_effect=HTTPException(
                         status_code=400,
@@ -15758,7 +16105,9 @@ def test_swap_game_checks_a_guest_who_joined_during_the_swap_out(
                     "viewers": [{"user_id": viewer_user.id}] if joined else [],
                 }
 
-            with patch("islands.streaming.webstation.session_status", new=status):
+            with patch(
+                "islands.streaming.containers.webstation.session_status", new=status
+            ):
                 r = _swap(client, access_token, "ps2", game_b.id)
         after = json.loads(_session_raw(station))
 
@@ -15847,7 +16196,9 @@ def test_swap_game_ends_the_session_when_the_broker_closed_the_room(
             def status(_container: Any) -> dict[str, Any]:
                 return {"active": not fake.swap_in.called, "viewers": []}
 
-            with patch("islands.streaming.webstation.session_status", new=status):
+            with patch(
+                "islands.streaming.containers.webstation.session_status", new=status
+            ):
                 r = _swap(client, access_token, "ps2", game_b.id)
         after = _session_raw(station)
 
@@ -15870,7 +16221,7 @@ def test_join_refuses_a_session_between_two_games(
                 {"multiplayer": True, "swapping": True, "rom_id": None},
             )
         )
-        with patch("islands.streaming.webstation.join") as join_broker:
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
             r = _join(client, viewer_access_token, "ps2")
 
     assert r.status_code == 409
@@ -15901,7 +16252,7 @@ def test_join_refuses_while_a_swap_runs(client, access_token, viewer_access_toke
         )
         with (
             _swap_running(station),
-            patch("islands.streaming.webstation.join") as join_broker,
+            patch("islands.streaming.containers.webstation.join") as join_broker,
         ):
             r = _join(client, viewer_access_token, "ps2")
 
@@ -15920,7 +16271,9 @@ def test_exit_refuses_while_a_swap_runs(client, access_token, route):
         before = _session_raw(station)
         with (
             _swap_running(station),
-            patch("islands.streaming.commands.save_and_exit") as save_and_exit,
+            patch(
+                "islands.streaming.containers.commands.save_and_exit"
+            ) as save_and_exit,
             _stub_stop() as stop,
         ):
             if route == "save-and-exit":
@@ -15957,19 +16310,19 @@ def test_swap_game_remounts_the_disc_a_resumed_state_was_saved_on(
         with (
             _swap_broker() as fake,
             patch(
-                "islands.streaming.states.resolve_resume_state",
+                "islands.streaming.sync.states.resolve_resume_state",
                 return_value=(picked, 1, False),
             ),
             patch(
-                "islands.streaming.launch.plan_resume",
+                "islands.streaming.sessions.launch.plan_resume",
                 new=AsyncMock(return_value=launch.ResumePlan(1, False, False)),
             ),
             patch(
-                "islands.streaming.launch.state_resumed",
+                "islands.streaming.sessions.launch.state_resumed",
                 new=AsyncMock(return_value=True),
             ),
             patch(
-                "islands.streaming.states.restore_session_disc", new=MagicMock()
+                "islands.streaming.sync.states.restore_session_disc", new=MagicMock()
             ) as restore,
             patch("islands.streaming.background.spawn_sync_task"),
         ):
@@ -16007,7 +16360,8 @@ def test_swap_game_lays_nothing_once_a_force_release_takes_the_room(
         with (
             _swap_broker() as fake,
             patch(
-                "islands.streaming.webstation.firmware_payload", side_effect=_released
+                "islands.streaming.containers.webstation.firmware_payload",
+                side_effect=_released,
             ),
         ):
             r = _swap(client, access_token, "ps2", game_b.id)
@@ -16124,7 +16478,7 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
                 {"game_id": room, "state_saved": True, "state_slot": 0},
                 in_game_id=f"{room}-g1",
             ),
-            patch("islands.streaming.webstation.exports", return_value=[]),
+            patch("islands.streaming.containers.webstation.exports", return_value=[]),
             patch(
                 "islands.streaming.background.spawn_sync_task",
                 side_effect=spawned.append,
@@ -16146,16 +16500,20 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
 
         with (
             patch(
-                "islands.streaming.webstation.exit_session",
+                "islands.streaming.containers.webstation.exit_session",
                 return_value={"state_saved": False},
             ),
-            patch("islands.streaming.webstation.exports", return_value=listing),
             patch(
-                "islands.streaming.webstation.collect_export",
+                "islands.streaming.containers.webstation.exports", return_value=listing
+            ),
+            patch(
+                "islands.streaming.containers.webstation.collect_export",
                 side_effect=lambda _c, name: name.encode(),
             ),
-            patch("islands.streaming.saves._importable_raw_exit", return_value=None),
-            patch("islands.streaming.saves.store_save_asset", new=_store),
+            patch(
+                "islands.streaming.sync.saves._importable_raw_exit", return_value=None
+            ),
+            patch("islands.streaming.sync.saves.store_save_asset", new=_store),
             patch(
                 "islands.streaming.background.spawn_sync_task",
                 side_effect=spawned.append,

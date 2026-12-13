@@ -42,19 +42,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.redis_handler import async_cache
-from islands.streaming import (
-    access,
-    background,
-    commands,
-    game_swap,
-    languages,
-    launch,
-    lifecycle,
-    memory_cards,
-    saves,
-    states,
-    webstation,
-)
+from islands.streaming import background, languages
 from islands.streaming.adoptions import db_container_adoption_handler
 from islands.streaming.capabilities import (
     MAX_SLOT,
@@ -73,6 +61,7 @@ from islands.streaming.config import (
     first_claim_targets,
     streaming_enabled,
 )
+from islands.streaming.containers import commands, webstation
 from islands.streaming.notices import record_termination
 from islands.streaming.protocol import room_url_on
 from islands.streaming.responses import (
@@ -133,6 +122,8 @@ from islands.streaming.session_store import (
     set_session_disc,
     stamp_launched,
 )
+from islands.streaming.sessions import access, game_swap, launch, lifecycle
+from islands.streaming.sync import memory_cards, saves, states
 from logger.logger import log
 from models.assets import MemoryCard, MemoryCardVersion
 from models.collection import Collection

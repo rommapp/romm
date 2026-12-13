@@ -28,7 +28,7 @@ def test_follows_a_handler_function_into_another_module():
 
 def test_follows_an_http_exception_subclass():
     # ImportSpecUnavailable passes 503 to HTTPException.__init__ through super().
-    sym = ("class", "islands.streaming.webstation", "ImportSpecUnavailable")
+    sym = ("class", "islands.streaming.containers.webstation", "ImportSpecUnavailable")
     assert statuses(sym) == {503}
 
 
