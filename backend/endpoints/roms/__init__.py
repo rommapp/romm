@@ -144,6 +144,14 @@ from handler.scan_handler import (
     refresh_provider_media,
     scan_rom,
 )
+from islands.conversion.cache import (
+    RETRY_AFTER_SECONDS,
+    FormatOutcome,
+    get_redirect_path,
+    may_start_conversion,
+    parse_formats,
+    resolve_format_download,
+)
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -174,14 +182,6 @@ from models.rom import (
 )
 from utils import int_or_none, safe_str_to_bool, switch
 from utils.background_tasks import fire_and_forget
-from utils.conversion_cache import (
-    RETRY_AFTER_SECONDS,
-    FormatOutcome,
-    get_redirect_path,
-    may_start_conversion,
-    parse_formats,
-    resolve_format_download,
-)
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
 from utils.m3u import generate_m3u_content, needs_generated_playlist

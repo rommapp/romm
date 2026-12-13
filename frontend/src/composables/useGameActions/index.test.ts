@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionKey } from "@/__generated__";
-import storeFormatConversions from "@/stores/formatConversions";
+import storeFormatConversions from "@/islands/conversion/store";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
 import {
   detailedRomFixture,
