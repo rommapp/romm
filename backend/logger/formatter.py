@@ -167,18 +167,7 @@ PRODUCT_ENTRY_MODULES = frozenset({"endpoints", "tasks"})
 
 
 def resolve_module_name(record: logging.LogRecord) -> str:
-    """Derive the semantic module name shown in logs.
-
-    Resolution order:
-    1. An explicit ``extra={"module_name": ...}`` on the log call — the manual
-       override (e.g. the scan handler groups all its lines under ``scan``).
-    2. The record's module: the source filename without its extension.
-    3. For package ``__init__`` files the bare filename carries no meaning
-       (``backend/endpoints/roms/__init__.py`` → ``__init__``); fall back to the
-       package — the parent directory name — so it reads as ``roms`` instead.
-    4. A product's ``endpoints`` and ``tasks`` modules log under the product's
-       name (``backend/products/streaming/endpoints.py`` → ``streaming``).
-    """
+    """Derive the semantic module name shown in logs."""
     explicit = getattr(record, "module_name", None)
     if explicit is not None:
         return str(explicit)
