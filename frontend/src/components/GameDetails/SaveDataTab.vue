@@ -27,7 +27,6 @@ import AssetEditDialog, {
 } from "@/components/GameDetails/AssetEditDialog.vue";
 import AssetLabelsDialog from "@/components/GameDetails/AssetLabelsDialog.vue";
 import AssetSelectionToolbar from "@/components/GameDetails/AssetSelectionToolbar.vue";
-import ChannelsPanel from "@/components/GameDetails/SaveChannels/ChannelsPanel.vue";
 import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
@@ -43,6 +42,8 @@ import { useIdSelection } from "@/composables/useIdSelection";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useSubtabQuery } from "@/composables/useSubtabQuery";
+import ChannelsPanel from "@/islands/snapshots/components/ChannelsPanel.vue";
+import { isBackup, saveDataCounts } from "@/islands/snapshots/utils";
 import { RButton, RDropzone } from "@/lib";
 import saveApi from "@/services/api/save";
 import stateApi from "@/services/api/state";
@@ -52,7 +53,6 @@ import storeHeartbeat from "@/stores/heartbeat";
 import { getSupportedEJSCores } from "@/utils";
 import { coreOf, emulatorKey, type AssetType } from "@/utils/assets";
 import { errorMessage } from "@/utils/errorMessage";
-import { isBackup, saveDataCounts } from "@/utils/snapshots";
 
 // Slot payload from AssetList/AssetStrip is the full save|state union; these
 // narrow it back to the concrete schema the section's handlers expect.

@@ -65,7 +65,7 @@ from handler.database.roms.rom_filters import (
 )
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.redis_handler import sync_cache
-from handler.snapshots.file_key import FileKey
+from islands.snapshots.file_key import FileKey
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts

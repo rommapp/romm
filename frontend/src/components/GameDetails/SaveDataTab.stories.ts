@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, spyOn, waitFor, within } from "storybook/test";
 import { useRouter } from "vue-router";
 import type { DetailedRomSchema } from "@/__generated__";
-import snapshotApi from "@/services/api/snapshot";
+import snapshotApi from "@/islands/snapshots/api";
 import storeAuth from "@/stores/auth";
 import {
   mixedCommunitySaves,

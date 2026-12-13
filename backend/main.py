@@ -31,7 +31,6 @@ from config import (
 from endpoints.activity import router as activity_router
 from endpoints.audit_events import router as audit_events_router
 from endpoints.auth import router as auth_router
-from endpoints.channels import router as channels_router
 from endpoints.client_tokens import router as client_tokens_router
 from endpoints.collections import router as collections_router
 from endpoints.configs import router as configs_router
@@ -56,7 +55,6 @@ from endpoints.roms import router as rom_router
 from endpoints.saves import router as saves_router
 from endpoints.screenshots import router as screenshots_router
 from endpoints.search import router as search_router
-from endpoints.snapshots import router as snapshots_router
 from endpoints.states import router as states_router
 from endpoints.stats import router as stats_router
 from endpoints.sync import router as sync_router
@@ -69,6 +67,8 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
+from islands.snapshots.channels import router as channels_router
+from islands.snapshots.endpoints import router as snapshots_router
 from islands.streaming.endpoints import router as streaming_router
 from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
 from islands.streaming.session_store import start_restart_grace

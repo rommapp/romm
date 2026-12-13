@@ -21,15 +21,15 @@ from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
-from handler.snapshots.file_key import FileKey
-from handler.snapshots.legacy import (
+from islands.snapshots.file_key import FileKey
+from islands.snapshots.legacy import (
     channel_files,
     channel_label,
     may_load,
     slot_for_label,
     sync_key,
 )
-from handler.snapshots.manifest import Resolved, SaveEntry
+from islands.snapshots.manifest import Resolved, SaveEntry
 from models.assets import Save, SaveFormat, Screenshot, State
 from models.channel import Channel
 from models.device import Device

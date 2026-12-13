@@ -84,7 +84,12 @@ HEAVY_MODULES = (
     "httpx2",
     "sqlalchemy",
 )
-JOB_ONLY_MODULES = ("tasks.scheduled", "islands.streaming.tasks", *HEAVY_MODULES)
+JOB_ONLY_MODULES = (
+    "tasks.scheduled",
+    "islands.streaming.tasks",
+    "islands.snapshots.tasks",
+    *HEAVY_MODULES,
+)
 
 
 @pytest.mark.parametrize("module", ["tasks.cron_config", "handler.rq_worker"])
@@ -111,6 +116,8 @@ PRELOAD_DEFERRED_MODULES = (
     "handler.socket_handler",
     "endpoints",
     "islands.streaming.endpoints",
+    "islands.snapshots.endpoints",
+    "islands.snapshots.channels",
 )
 
 

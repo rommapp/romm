@@ -27,7 +27,6 @@ from endpoints.responses.assets import (
     UserScreenshotSchema,
     UserStateSchema,
 )
-from endpoints.responses.snapshots import ChannelSchema, build_channel_schemas
 from handler.metadata.arcadedb_handler import ArcadeDBMetadata
 from handler.metadata.csdb_handler import CsdbMetadata
 from handler.metadata.demozoo_handler import DemozooMetadata
@@ -44,7 +43,8 @@ from handler.metadata.ra_handler import RAMetadata
 from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
-from handler.snapshots.legacy import sync_file
+from islands.snapshots.legacy import sync_file
+from islands.snapshots.responses import ChannelSchema, build_channel_schemas
 from models.collection import Collection, SmartCollection
 from models.rom import (
     PROVIDER_METADATA_COLUMNS,

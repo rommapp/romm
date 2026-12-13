@@ -67,8 +67,8 @@ from handler.database import (
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
 from handler.scan_handler import scan_save
-from handler.snapshots.bridge import hold_legacy_upload
-from handler.snapshots.restore import (
+from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.restore import (
     ConversionUnavailable,
     NotConvertible,
     convertible_rom,

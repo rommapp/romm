@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import RedisError
 from tests import factories
 from tests.factories import make_platform, make_rom, make_save, make_screenshot
-from tests.handler.snapshots.pushes import SRAM, md5, part, push, save_entry
+from tests.islands.snapshots.pushes import SRAM, md5, part, push, save_entry
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
@@ -32,8 +32,6 @@ from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.redis_handler import async_cache
-from handler.snapshots.manifest import Manifest
-from handler.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from handler.sync.retroarch import psp, sync_handler
 from handler.sync.retroarch.device import CLIENT_DEVICE_IDENTIFIER
 from handler.sync.retroarch.emulator_names import (
@@ -43,6 +41,8 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.manifest import Manifest
+from islands.snapshots.write import SAVE_PART, WriteResult, write_snapshot
 from models.assets import Save, SaveFormat, Screenshot, State
 from models.channel import DEFAULT_CHANNEL_LABEL, Channel
 from models.device import SyncMode

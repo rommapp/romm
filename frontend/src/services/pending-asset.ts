@@ -2,17 +2,17 @@
 // frame captured when the game wrote them, until a later pass hands them over.
 import axios from "axios";
 import type { SaveSchema } from "@/__generated__";
+import {
+  heldPushSender,
+  madeSnapshot,
+  type HeldPush,
+} from "@/islands/snapshots/session";
 import { isCsrfFailure } from "@/services/api";
 import saveApi from "@/services/api/save";
 import { sessionStateName } from "@/services/api/state";
 import storeAuth from "@/stores/auth";
 import { errorMessage } from "@/utils/errorMessage";
 import { openDb } from "@/utils/idb";
-import {
-  heldPushSender,
-  madeSnapshot,
-  type HeldPush,
-} from "@/utils/saveSync/snapshotSession";
 import { uuidv7 } from "@/utils/uuid";
 
 const DB_NAME = "romm-player";

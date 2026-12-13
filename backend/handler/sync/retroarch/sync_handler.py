@@ -38,8 +38,6 @@ from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.filesystem.assets_handler import hash_save_content
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
-from handler.snapshots.bridge import hold_legacy_upload
-from handler.snapshots.legacy import may_load
 from handler.sync.retroarch import psp
 from handler.sync.retroarch.emulator_names import (
     core_platforms,
@@ -47,6 +45,8 @@ from handler.sync.retroarch.emulator_names import (
     to_retroarch_dir_name,
     to_romm_emulator,
 )
+from islands.snapshots.bridge import hold_legacy_upload
+from islands.snapshots.legacy import may_load
 from logger.logger import log
 from models.assets import (
     AUTOSAVE_SLOT,

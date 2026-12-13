@@ -37,8 +37,8 @@ from handler.filesystem import fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.rom_files import refresh_rom_files
-from handler.snapshots.file_key import FileKey
-from handler.snapshots.legacy import sync_file
+from islands.snapshots.file_key import FileKey
+from islands.snapshots.legacy import sync_file
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import Rom, RomFile, RomFileCategory
