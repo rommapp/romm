@@ -260,17 +260,28 @@ default.
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
 indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
 replaces Alembic's MySQL implementation with one that checks the catalog instead.
-MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
-`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
-updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
 when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
-`utils/fulltext.py` reads InnoDB's full-text token sizes and stopwords from the
-server and splits search words the way its parser does, so a search can require
-the words a FULLTEXT index holds and check the rest with `LIKE`.
+The gallery search never scans `roms`, whose rows carry every provider's
+metadata blob. It matches against `roms_search`, a narrow copy of each ROM's
+folded name, aliases and filename that triggers on `roms` keep in sync, as
+`roms_facets` does for the filter values. The search index lives there: FULLTEXT
+on MariaDB and MySQL, pg_trgm on PostgreSQL. `utils/fulltext.py` reads InnoDB's
+full-text token sizes and stopwords from the server and splits search words the
+way its parser does, so a search can require the words the FULLTEXT index holds
+and check the rest with `LIKE`.
+
+Titles and search words are folded in Python by `utils/title_folding.py`
+(accents, case, width, kana, ß and the like, with punctuation turned into
+spaces) before they are stored or compared, so MariaDB and MySQL compare the
+titles byte for byte. Each stored title opens with a space, so on every engine
+a search word matches where a word starts with one `LIKE '% word%'`, as FULLTEXT
+matches. Words in scripts written without spaces, such as Japanese, match
+anywhere. On those two, the join from the matches back to
+`roms` reads a narrow covering index instead of each match's wide row.
 
 ### Engine & Session Setup
 

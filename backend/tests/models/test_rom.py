@@ -382,7 +382,29 @@ def test_search_titles_fold_the_name_then_each_alias():
         },
     )
 
-    assert titles == "\x1ffinal fantasy vii\x1fff7\x1fōkami den\x1ffinal fantasy 7\x1f"
+    assert (
+        titles == "\x1f final fantasy vii\x1f ff7\x1f okami den\x1f final fantasy 7\x1f"
+    )
+
+
+def test_search_titles_put_the_folded_filename_after_the_name():
+    titles = compute_search_titles(
+        "Pokémon Red",
+        {"igdb_metadata": {"alternative_names": ["Pocket Monsters"]}},
+        fs_name="Pokémon Red (USA).gb",
+    )
+
+    assert titles == "\x1f pokemon red\x1f pokemon red usa gb\x1f pocket monsters\x1f"
+
+
+def test_search_titles_skip_a_filename_or_alias_that_folds_to_an_earlier_title():
+    titles = compute_search_titles(
+        "Final Fantasy VII",
+        {"igdb_metadata": {"alternative_names": ["FINAL FANTASY Ⅶ", "ff7"]}},
+        fs_name="ff7",
+    )
+
+    assert titles == "\x1f final fantasy vii\x1f ff7\x1f"
 
 
 def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
@@ -390,11 +412,11 @@ def test_search_titles_skip_a_hand_edited_blob_that_is_not_an_object():
         "Name", {"igdb_metadata": ["FF7"], "moby_metadata": "FF7"}
     )
 
-    assert titles == "\x1fname\x1f"
+    assert titles == "\x1f name\x1f"
 
 
 def test_search_titles_keep_the_name_slot_without_a_name_or_metadata():
-    assert compute_search_titles(None, {"igdb_metadata": None}) == "\x1f\x1f"
+    assert compute_search_titles(None, {"igdb_metadata": None}) == "\x1f \x1f"
 
 
 def test_search_titles_drop_aliases_past_the_length_cap():
@@ -414,7 +436,7 @@ def test_search_titles_keep_a_short_alias_after_one_past_the_cap():
         {"igdb_metadata": {"alternative_names": ["x" * SEARCH_TEXT_MAX_LENGTH, "FF7"]}},
     )
 
-    assert titles == "\x1fname\x1fff7\x1f"
+    assert titles == "\x1f name\x1f ff7\x1f"
 
 
 def test_search_titles_take_the_hand_set_titles_over_the_providers():
@@ -426,7 +448,7 @@ def test_search_titles_take_the_hand_set_titles_over_the_providers():
         },
     )
 
-    assert titles == "\x1fname\x1fffvii\x1f"
+    assert titles == "\x1f name\x1f ffvii\x1f"
 
 
 def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empty():
@@ -438,7 +460,7 @@ def test_search_titles_fall_back_to_the_providers_when_the_hand_set_list_is_empt
         },
     )
 
-    assert titles == "\x1fname\x1fff7\x1f"
+    assert titles == "\x1f name\x1f ff7\x1f"
 
 
 def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
@@ -450,19 +472,31 @@ def test_search_titles_follow_orm_and_bulk_writes(platform: Platform):
         with sync_session.begin() as session:
             return session.get_one(Rom, rom.id).search_titles
 
-    assert stored() == "\x1ffinal fantasy vii\x1fff7\x1f"
+    assert stored() == "\x1f final fantasy vii\x1f final fantasy vii zip\x1f ff7\x1f"
 
     db_rom_handler.update_rom(rom.id, {"name": "Final Fantasy VII (PAL)"})
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1f"
+    assert (
+        stored() == "\x1f final fantasy vii pal\x1f final fantasy vii zip\x1f ff7\x1f"
+    )
+
+    db_rom_handler.update_rom(rom.id, {"fs_name": "FF7 (Disc 1).zip"})
+    assert stored() == "\x1f final fantasy vii pal\x1f ff7 disc 1 zip\x1f ff7\x1f"
 
     db_rom_handler.update_rom(
         rom.id, {"moby_metadata": {"alternate_titles": ["FFVII"]}}
     )
-    assert stored() == "\x1ffinal fantasy vii (pal)\x1fff7\x1fffvii\x1f"
+    assert (
+        stored()
+        == "\x1f final fantasy vii pal\x1f ff7 disc 1 zip\x1f ff7\x1f ffvii\x1f"
+    )
 
     with sync_session.begin() as session:
-        session.get_one(Rom, rom.id).name = "Final Fantasy VII International"
-    assert stored() == "\x1ffinal fantasy vii international\x1fff7\x1fffvii\x1f"
+        stored_rom = session.get_one(Rom, rom.id)
+        stored_rom.name = "Final Fantasy VII International"
+        stored_rom.fs_name = "FF7 International.zip"
+    assert stored() == (
+        "\x1f final fantasy vii international\x1f ff7 international zip\x1f ff7\x1f ffvii\x1f"
+    )
 
 
 def test_alternative_names_join_every_providers_titles():

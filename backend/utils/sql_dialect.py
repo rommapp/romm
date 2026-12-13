@@ -112,10 +112,18 @@ def exact_equals(
 
 
 def force_index_on_mysql[S: Select[*tuple[Any, ...]]](
-    statement: S, table: FromClause | type[Any], *index_names: str
+    statement: S,
+    table: FromClause | type[Any],
+    *index_names: str,
+    for_join: bool = False,
 ) -> S:
-    """Make MySQL and MariaDB read `table` through `index_names`; PostgreSQL plans freely."""
-    hint = f"FORCE INDEX ({', '.join(index_names)})"
+    """Make MySQL and MariaDB read `table` through `index_names`; PostgreSQL plans freely.
+
+    Args:
+        for_join: Only for finding rows, leaving the indexes a sort can walk free.
+    """
+    scope = " FOR JOIN" if for_join else ""
+    hint = f"FORCE INDEX{scope} ({', '.join(index_names)})"
     for dialect_name in _MYSQL_FAMILY:
         statement = statement.with_hint(table, hint, dialect_name)
     return statement

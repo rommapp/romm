@@ -442,8 +442,9 @@ def test_search_ranks_exact_titles_stored_with_uneven_spacing(
         ("x-2", {"Final Fantasy X-2"}),
         # The index holds "dr." as "dr", too short to require.
         ("dr. mario", {"Dr. Mario"}),
-        # `_` is literal, not a LIKE wildcard.
-        ("x_2", set()),
+        # Punctuation is a space, so `_` finds the `-` and is never a LIKE wildcard.
+        ("x_2", {"Final Fantasy X-2"}),
+        ("x%2", {"Final Fantasy X-2"}),
     ],
 )
 def test_filter_by_search_term_words_fulltext_cannot_index(
