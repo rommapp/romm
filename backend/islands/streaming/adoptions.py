@@ -3,9 +3,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
+from handler.database.base_handler import DBBaseHandler
 from models.container_adoption import AdoptionOutcome, StreamingContainerAdoption
-
-from .base_handler import DBBaseHandler
 
 
 class DBContainerAdoptionsHandler(DBBaseHandler):
@@ -41,3 +40,6 @@ class DBContainerAdoptionsHandler(DBBaseHandler):
             session.rollback()
             return None
         return adoption
+
+
+db_container_adoption_handler = DBContainerAdoptionsHandler()
