@@ -1,5 +1,6 @@
 import { watch } from "vue";
 import { createI18n } from "vue-i18n";
+import { toBrowserLocale } from "@/utils";
 
 type LocaleModule = { default: Record<string, string> };
 
@@ -136,8 +137,35 @@ export const localesReady = Promise.all([
   ),
 ]);
 
+const RTL_LANGUAGES = new Set([
+  "ar",
+  "ckb",
+  "dv",
+  "fa",
+  "he",
+  "ps",
+  "ur",
+  "yi",
+]);
+
+export function localeDirection(locale: string): "ltr" | "rtl" {
+  return RTL_LANGUAGES.has(locale.split(/[-_]/)[0].toLowerCase())
+    ? "rtl"
+    : "ltr";
+}
+
 watch(i18n.global.locale, (locale) => {
   void loadLocale(locale);
 });
+
+// Layout CSS uses logical properties, so `dir` alone mirrors the UI.
+watch(
+  i18n.global.locale,
+  (locale) => {
+    document.documentElement.lang = toBrowserLocale(locale);
+    document.documentElement.dir = localeDirection(locale);
+  },
+  { immediate: true },
+);
 
 export default i18n;
