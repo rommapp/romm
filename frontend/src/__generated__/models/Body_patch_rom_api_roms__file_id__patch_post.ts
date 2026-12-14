@@ -18,6 +18,6 @@ export type Body_patch_rom_api_roms__file_id__patch_post = {
     /**
      * A patch file uploaded from the client, applied without being stored in the library.
      */
-    patch_file?: (string | null);
+    patch_file?: (Blob | null);
 };
 
