@@ -24,7 +24,7 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 
 ## Skills - load the focused guide for your task
 
-RomM's own skills live in `.claude/skills/` and carry the detailed rules. Invoke the one that matches what you're doing. `draft-announcement` is run by the user, not auto-invoked.
+RomM's own skills live in `.claude/skills/` and carry the detailed rules. Invoke the one that matches what you're doing. `draft-announcement`, `adopt-pr` and `decline-vouch` are run by the user, not auto-invoked.
 
 The generic skills (security audit, the PR gauntlet, review-bot triage, prose, design, planning) come from the `rommapp-skills` marketplace in [rommapp/agent-skills](https://github.com/rommapp/agent-skills), which `.claude/settings.json` registers. Trusting the folder doesn't install its plugins, so run this once per checkout:
 
