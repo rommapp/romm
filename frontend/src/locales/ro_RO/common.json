@@ -71,6 +71,7 @@
   "in-library": "În bibliotecă",
   "invalid-email": "Email invalid",
   "invalid-json": "Format JSON nevalid",
+  "invalid-port": "Introdu un port între 1 și 65535",
   "invalid-relative-path": "Introdu o cale relativă de folder fără segmente \"..\"",
   "jukebox": "Tonomat",
   "kind": "Tip",

@@ -71,6 +71,7 @@
   "in-library": "V knihovně",
   "invalid-email": "Neplatný e-mail",
   "invalid-json": "Neplatný formát JSON",
+  "invalid-port": "Zadejte port od 1 do 65535",
   "invalid-relative-path": "Zadejte relativní cestu ke složce bez segmentů \"..\"",
   "jukebox": "Hudební přehrávač",
   "kind": "Druh",

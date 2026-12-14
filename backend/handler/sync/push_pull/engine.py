@@ -701,7 +701,7 @@ class _PushPullSync:
         return True
 
     async def _push_missing(self, location: SaveLocation, on_device: set[str]) -> None:
-        """Push each slot the device never had, as a new save of this location."""
+        """Push each slot the device lacks, as a new save of this location."""
         missing: list[tuple[str, Save]] = []
         for (_rom_id, slot, lineage), versions in self._versions_of(
             location.platform
@@ -713,9 +713,12 @@ class _PushPullSync:
             )
             if not location.holds(entry):
                 continue
-            # A slot the device synced before and no longer has was dropped there.
-            if db_device_save_sync_handler.get_syncs_for_device_and_saves(
-                device_id=self.device.id, save_ids=[v.id for v in versions]
+            # As in sync negotiation, a slot the device dropped stays dropped
+            # until the server has a version newer than the device's last sync.
+            baseline = self._baseline(versions)
+            if baseline and (
+                baseline.is_untracked
+                or to_utc(versions[0].updated_at) <= to_utc(baseline.last_synced_at)
             ):
                 continue
             if not versions[0].missing_from_fs:
