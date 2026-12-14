@@ -6,7 +6,7 @@ import { RAlert, RButton, RDialog, RForm, RSelect, RTextField } from "@/lib";
 import deviceApi from "@/services/api/device";
 import { CONSOLES, type ConsoleKind, consoleKindOf } from "@/utils/consoles";
 import { errorMessage } from "@/utils/errorMessage";
-import { notBlank } from "@/utils/validation";
+import { notBlank, port, portNumber } from "@/utils/validation";
 
 export interface ConsoleDraft {
   client: ConsoleKind;
@@ -62,6 +62,7 @@ function formOf(device: DeviceSchema | null): Form {
 const form = ref<Form>(formOf(props.device));
 const valid = ref(false);
 const rules = [notBlank()];
+const portRules = [notBlank(), port];
 const canSubmit = computed(() => valid.value && !props.busy);
 
 const probing = ref(false);
@@ -72,8 +73,10 @@ const destination = computed(
   () =>
     `${form.value.client}|${form.value.ip_address.trim()}:${form.value.ftp_port}`,
 );
+const ftpPort = computed(() => portNumber(form.value.ftp_port));
 const canProbe = computed(
-  () => !!form.value.ip_address.trim() && !probing.value,
+  () =>
+    !!form.value.ip_address.trim() && ftpPort.value !== null && !probing.value,
 );
 
 const listedUsers = computed(() => probe.value?.users ?? []);
@@ -122,13 +125,14 @@ async function testConnection(): Promise<void> {
   if (!canProbe.value) return;
   const tested = destination.value;
   const f = form.value;
+  const ftp_port = ftpPort.value;
   probing.value = true;
   clearProbe();
   try {
     const { data } = await deviceApi.probeConsole({
       client: f.client,
       ip_address: f.ip_address.trim(),
-      ftp_port: Number(f.ftp_port) || null,
+      ftp_port,
     });
     if (tested !== destination.value) return;
     probe.value = data;
@@ -172,13 +176,14 @@ function close(): void {
 }
 
 function submit(): void {
-  if (!canSubmit.value) return;
+  const ftp_port = ftpPort.value;
+  if (!canSubmit.value || ftp_port === null) return;
   const f = form.value;
   emit("submit", {
     client: f.client,
     name: f.name.trim(),
     ip_address: f.ip_address.trim(),
-    sync_config: { ftp_port: Number(f.ftp_port), user_id: f.user_id.trim() },
+    sync_config: { ftp_port, user_id: f.user_id.trim() },
   });
 }
 </script>
@@ -249,7 +254,7 @@ function submit(): void {
             type="number"
             :label="t('settings.console-ftp-port')"
             prefix-label="stacked"
-            :rules="rules"
+            :rules="portRules"
             required
           />
         </div>

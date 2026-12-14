@@ -1,3 +1,4 @@
+import asyncio
 import ftplib
 import ipaddress
 
@@ -258,7 +259,9 @@ class TestProbeConsole:
         async def reachable(host: str, port: int) -> bool:
             return True
 
-        async def connect(host: str, port: int, socket_timeout: float) -> FakeRemote:
+        async def connect(
+            host: str, port: int, socket_timeout: float, deadline: float
+        ) -> FakeRemote:
             return remote
 
         monkeypatch.setattr(consoles, "is_reachable", reachable)
@@ -288,7 +291,9 @@ class TestProbeConsole:
     async def test_a_server_that_is_not_ftp_is_reachable_only(
         self, remote: FakeRemote, monkeypatch: pytest.MonkeyPatch
     ):
-        async def refuse(host: str, port: int, socket_timeout: float) -> FakeRemote:
+        async def refuse(
+            host: str, port: int, socket_timeout: float, deadline: float
+        ) -> FakeRemote:
             raise RemoteUnreachable(f"{host} port {port}: EOFError")
 
         monkeypatch.setattr(FtpRemote, "connect", refuse)
@@ -304,6 +309,21 @@ class TestProbeConsole:
             raise ftplib.error_temp("421 too many connections")
 
         monkeypatch.setattr(remote, "list", fail)
+
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(reachable=True, is_ftp=True, users=[])
+        assert remote.closed
+
+    async def test_a_listing_past_the_deadline_still_reports_ftp(
+        self, remote: FakeRemote, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def stall(path: str) -> list[RemoteEntry]:
+            await asyncio.sleep(60)
+            return []
+
+        monkeypatch.setattr(consoles, "PROBE_DEADLINE_SECONDS", 0.05)
+        monkeypatch.setattr(remote, "list", stall)
 
         result = await probe_console(PS3, "192.168.1.115", 21)
 

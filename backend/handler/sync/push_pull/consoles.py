@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
 # Consoles serve their files over plain FTP only, and only on the LAN.
 import ftplib  # nosec B402
 import ipaddress
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -15,7 +18,12 @@ from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_va
 
 from config import SYNC_CONSOLE_HOSTS
 from handler.sync.push_pull.config import SaveUnit
-from handler.sync.push_pull.ftp import PROBE_TIMEOUT_SECONDS, FtpRemote, is_reachable
+from handler.sync.push_pull.ftp import (
+    PROBE_DEADLINE_SECONDS,
+    PROBE_TIMEOUT_SECONDS,
+    FtpRemote,
+    is_reachable,
+)
 from handler.sync.push_pull.locations import RomIndex, SaveLocation
 from handler.sync.push_pull.remote import (
     RemoteEntry,
@@ -40,13 +48,9 @@ _SFO_READ_ERRORS = (RemoteFileTooLarge, RemoteNotFound, ValueError, OSError, EOF
 _USER_NAME_MAX_BYTES = 256
 # Real consoles hold a handful of profiles; the cap bounds a hostile server's listing.
 _MAX_USERS = 32
-_USER_NAME_READ_ERRORS = (
-    RemoteFileTooLarge,
-    RemoteNotFound,
-    ftplib.Error,
-    OSError,
-    EOFError,
-)
+# What ftplib raises, including the TimeoutError a deadline raises (an OSError).
+_FTP_ERRORS = (ftplib.Error, OSError, EOFError)
+_USER_NAME_READ_ERRORS = (RemoteFileTooLarge, RemoteNotFound, *_FTP_ERRORS)
 
 ConsoleClient = Literal["ps3", "ps4"]
 
@@ -299,13 +303,19 @@ async def probe_console(profile: ConsoleProfile, host: str, port: int) -> Consol
     """Check that a console's FTP server answers, and list its user profiles."""
     if not await is_reachable(host, port):
         return ConsoleProbe(reachable=False, is_ftp=False, users=[])
+    deadline = time.monotonic() + PROBE_DEADLINE_SECONDS
     try:
-        remote = await FtpRemote.connect(host, port, PROBE_TIMEOUT_SECONDS)
-    except RemoteUnreachable:
+        remote = await asyncio.wait_for(
+            FtpRemote.connect(host, port, PROBE_TIMEOUT_SECONDS, deadline),
+            PROBE_DEADLINE_SECONDS,
+        )
+    except (RemoteUnreachable, TimeoutError):
         return ConsoleProbe(reachable=True, is_ftp=False, users=[])
     try:
-        users = await profile.users(remote)
-    except ftplib.all_errors:
+        users = await asyncio.wait_for(
+            profile.users(remote), max(deadline - time.monotonic(), 0)
+        )
+    except (RemoteFileTooLarge, *_FTP_ERRORS):
         users = []
     finally:
         await remote.close()

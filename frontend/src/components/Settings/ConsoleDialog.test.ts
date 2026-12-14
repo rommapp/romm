@@ -260,6 +260,23 @@ describe("ConsoleDialog", () => {
     );
   });
 
+  it.each(["0", "70000", "21.5"])(
+    "neither tests nor saves port %s",
+    async (ftpPort) => {
+      const wrapper = mountDialog();
+      await field(wrapper, "settings.console-ip-address").setValue(
+        "192.168.1.115",
+      );
+      await field(wrapper, "settings.console-user").setValue("00000001");
+      await field(wrapper, "settings.console-ftp-port").setValue(ftpPort);
+
+      await testConnection(wrapper);
+
+      expect(probeConsole).not.toHaveBeenCalled();
+      expect(await save(wrapper)).toBeUndefined();
+    },
+  );
+
   it("shows the server's error", async () => {
     probeConsole.mockRejectedValue(new Error("off the local network"));
     const wrapper = mountDialog();

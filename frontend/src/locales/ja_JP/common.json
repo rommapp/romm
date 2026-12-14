@@ -71,6 +71,7 @@
   "in-library": "ライブラリ内",
   "invalid-email": "無効なメールアドレス",
   "invalid-json": "JSON形式が無効です",
+  "invalid-port": "1〜65535 のポートを入力してください",
   "invalid-relative-path": "\"..\" を含まない相対フォルダパスを入力してください",
   "jukebox": "ジュークボックス",
   "kind": "種類",

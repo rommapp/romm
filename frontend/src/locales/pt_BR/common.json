@@ -71,6 +71,7 @@
   "in-library": "Na biblioteca",
   "invalid-email": "Email inválido",
   "invalid-json": "Formato JSON inválido",
+  "invalid-port": "Informe uma porta de 1 a 65535",
   "invalid-relative-path": "Informe um caminho de pasta relativo sem segmentos \"..\"",
   "jukebox": "Jukebox",
   "kind": "Tipo",

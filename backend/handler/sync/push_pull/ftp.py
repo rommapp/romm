@@ -7,6 +7,7 @@ import contextlib
 
 # Consoles serve their files over plain FTP only, and only on the LAN.
 import ftplib  # nosec B402
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import IO, TypeVar
@@ -21,6 +22,11 @@ from handler.sync.push_pull.remote import (
 FTP_TIMEOUT_SECONDS = 15
 # Short enough for a person waiting on a connection test.
 PROBE_TIMEOUT_SECONDS = 5
+# How long a whole connection test may take, however the server paces its replies.
+PROBE_DEADLINE_SECONDS = 15
+# Far more than any console's folder holds; bounds a hostile server's listing.
+MAX_LIST_ENTRIES = 10_000
+_MLSD_FACTS = ("type", "size", "sizd", "modify")
 
 # webMAN sends names as raw bytes; latin-1 round-trips any of them unchanged.
 WIRE_ENCODING = "latin-1"
@@ -46,6 +52,16 @@ def _parse_modify(value: str | None) -> datetime | None:
         return None
 
 
+def _parse_mlsd_line(line: str) -> tuple[str, dict[str, str]]:
+    """A name and its facts, as `ftplib.FTP.mlsd` parses an MLSD line."""
+    facts_found, _, name = line.rstrip("\r\n").partition(" ")
+    facts = {}
+    for fact in facts_found[:-1].split(";"):
+        key, _, value = fact.partition("=")
+        facts[key.lower()] = value
+    return name, facts
+
+
 def _parse_size(facts: dict[str, str]) -> int:
     try:
         return int(facts.get("size") or facts.get("sizd") or 0)
@@ -56,12 +72,18 @@ def _parse_size(facts: dict[str, str]) -> int:
 class ConsoleFtp:
     """A blocking FTP session; `FtpRemote` runs it off the event loop."""
 
-    def __init__(self, ftp: ftplib.FTP) -> None:
+    def __init__(self, ftp: ftplib.FTP, deadline: float | None = None) -> None:
         self._ftp = ftp
+        # A `time.monotonic()` past which listings and downloads give up.
+        self._deadline = deadline
 
     @classmethod
     def connect(
-        cls, host: str, port: int, socket_timeout: float = FTP_TIMEOUT_SECONDS
+        cls,
+        host: str,
+        port: int,
+        socket_timeout: float = FTP_TIMEOUT_SECONDS,
+        deadline: float | None = None,
     ) -> ConsoleFtp:
         ftp = ftplib.FTP(encoding=WIRE_ENCODING, timeout=socket_timeout)  # nosec B321
         try:
@@ -72,7 +94,17 @@ class ConsoleFtp:
         except BaseException:
             ftp.close()
             raise
-        return cls(ftp)
+        return cls(ftp, deadline)
+
+    def _check_deadline(self) -> None:
+        if self._deadline is not None and time.monotonic() > self._deadline:
+            raise TimeoutError("The FTP session ran past its deadline")
+
+    def _abort(self) -> None:
+        try:
+            self._ftp.abort()
+        except ftplib.all_errors:
+            pass
 
     def close(self) -> None:
         try:
@@ -81,12 +113,24 @@ class ConsoleFtp:
             self._ftp.close()
 
     def list(self, path: str) -> list[RemoteEntry]:
+        lines: list[str] = []
+
+        def _collect(line: str) -> None:
+            self._check_deadline()
+            if len(lines) >= MAX_LIST_ENTRIES:
+                raise RemoteFileTooLarge(path)
+            lines.append(line)
+
         try:
-            listing = list(self._ftp.mlsd(path, ["type", "size", "sizd", "modify"]))
+            self._ftp.sendcmd(f"OPTS MLST {';'.join(_MLSD_FACTS)};")
+            self._ftp.retrlines(f"MLSD {path}", _collect)
+        except (RemoteFileTooLarge, TimeoutError):
+            self._abort()
+            raise
         except ftplib.error_perm as exc:
             raise RemoteNotFound(path) from exc
         entries = []
-        for name, facts in listing:
+        for name, facts in map(_parse_mlsd_line, lines):
             kind = facts.get("type", "").lower()
             if kind in ("cdir", "pdir") or name in (".", ".."):
                 continue
@@ -115,6 +159,7 @@ class ConsoleFtp:
 
         def _forward(chunk: bytes) -> None:
             nonlocal written
+            self._check_deadline()
             written += len(chunk)
             if written > max_bytes:
                 raise RemoteFileTooLarge(path)
@@ -122,11 +167,8 @@ class ConsoleFtp:
 
         try:
             self._ftp.retrbinary(f"RETR {path}", _forward, blocksize=_CHUNK_BYTES)
-        except RemoteFileTooLarge:
-            try:
-                self._ftp.abort()
-            except ftplib.all_errors:
-                pass
+        except (RemoteFileTooLarge, TimeoutError):
+            self._abort()
             raise
         except ftplib.error_perm as exc:
             raise RemoteNotFound(path) from exc
@@ -163,11 +205,17 @@ class FtpRemote:
 
     @classmethod
     async def connect(
-        cls, host: str, port: int, socket_timeout: float = FTP_TIMEOUT_SECONDS
+        cls,
+        host: str,
+        port: int,
+        socket_timeout: float = FTP_TIMEOUT_SECONDS,
+        deadline: float | None = None,
     ) -> FtpRemote:
         try:
             return cls(
-                await asyncio.to_thread(ConsoleFtp.connect, host, port, socket_timeout)
+                await asyncio.to_thread(
+                    ConsoleFtp.connect, host, port, socket_timeout, deadline
+                )
             )
         except ftplib.all_errors as exc:
             raise RemoteUnreachable(f"{host} port {port}: {exc}") from exc
