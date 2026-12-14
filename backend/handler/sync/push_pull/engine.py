@@ -232,6 +232,15 @@ class _PushPullSync:
             raise LookupError(f"Device {self.device.id} has no user")
         return user
 
+    @cached_property
+    def _seen(self) -> set[tuple[int, str]]:
+        return db_device_save_sync_handler.get_seen_slots(self.device.id)
+
+    def _mark_seen(self, rom_id: int, slot: str) -> None:
+        if (rom_id, slot) not in self._seen:
+            db_device_save_sync_handler.mark_slot_seen(self.device.id, rom_id, slot)
+            self._seen.add((rom_id, slot))
+
     def _roms_of(self, platform: Platform) -> RomIndex:
         if platform.id not in self._roms:
             self._roms[platform.id] = RomIndex(
@@ -430,6 +439,7 @@ class _PushPullSync:
             self.counts.unmatched += 1
             log.debug(f"Push-pull: no ROM in the library matches {hl(name)}")
             return
+        self._mark_seen(rom.id, name)
 
         fingerprint = _fingerprint(location, files)
         download: _Download | None = None
@@ -697,13 +707,14 @@ class _PushPullSync:
             last_sync_hash=save.content_hash,
             last_sync_server_hash=save.content_hash,
         )
+        self._mark_seen(save.attached_rom_id, slot)
         log.info(f"Push-pull: pushed {hl(slot)} to device {self.device.id}")
         return True
 
     async def _push_missing(self, location: SaveLocation, on_device: set[str]) -> None:
         """Push each slot the device never had, as a new save of this location."""
         missing: list[tuple[str, Save]] = []
-        for (_rom_id, slot, lineage), versions in self._versions_of(
+        for (rom_id, slot, lineage), versions in self._versions_of(
             location.platform
         ).items():
             if slot in on_device or lineage != location.lineage(slot):
@@ -713,10 +724,8 @@ class _PushPullSync:
             )
             if not location.holds(entry):
                 continue
-            # A slot the device synced before and no longer has was dropped there.
-            if db_device_save_sync_handler.get_syncs_for_device_and_saves(
-                device_id=self.device.id, save_ids=[v.id for v in versions]
-            ):
+            # A slot the device held before and no longer has was dropped there.
+            if (rom_id, slot) in self._seen:
                 continue
             if not versions[0].missing_from_fs:
                 missing.append((slot, versions[0]))

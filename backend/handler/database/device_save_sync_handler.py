@@ -8,6 +8,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from models.assets import CONTENT_HASH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
+from models.device_seen_slot import DeviceSeenSlot
 
 from .base_handler import DBBaseHandler
 
@@ -213,3 +214,26 @@ class DBDeviceSaveSyncHandler(DBBaseHandler):
             .where(DeviceSaveSync.device_id == device_id)
             .execution_options(synchronize_session="evaluate")
         )
+
+    @begin_session
+    def get_seen_slots(
+        self, device_id: str, session: Session = INJECTED_SESSION
+    ) -> set[tuple[int, str]]:
+        """Every (rom id, slot) the device has held."""
+        rows = session.execute(
+            select(DeviceSeenSlot.rom_id, DeviceSeenSlot.slot).filter_by(
+                device_id=device_id
+            )
+        ).all()
+        return {(row.rom_id, row.slot) for row in rows}
+
+    @begin_session
+    def mark_slot_seen(
+        self,
+        device_id: str,
+        rom_id: int,
+        slot: str,
+        session: Session = INJECTED_SESSION,
+    ) -> None:
+        if session.get(DeviceSeenSlot, (device_id, rom_id, slot)) is None:
+            session.add(DeviceSeenSlot(device_id=device_id, rom_id=rom_id, slot=slot))

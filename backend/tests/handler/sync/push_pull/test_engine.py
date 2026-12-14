@@ -12,6 +12,7 @@ from tests.factories import make_esrb_rated_rom, make_platform, make_rom, make_s
 from tests.handler.sync.push_pull.fakes import WRITTEN_AT, FakeRemote
 
 from endpoints.sockets import sync as sync_sockets
+from handler.assets.store import prune_save_slot
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
     db_deleted_asset_handler,
@@ -420,6 +421,39 @@ class TestPush:
         remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
         await run_sync(device, remote, gba_dir(gba))
         await remote.remove(f"{GBA_DIR}/{SAVE}")
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts.pushed == 0
+        assert remote.names(GBA_DIR) == set()
+
+    async def test_a_dropped_slot_stays_dropped_once_its_synced_versions_are_pruned(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
+        await run_sync(device, remote, gba_dir(gba))
+        await remote.remove(f"{GBA_DIR}/{SAVE}")
+        await store_server_version(admin_user, zelda, b"from another device")
+        await prune_save_slot(admin_user.id, zelda.id, SAVE, 1)
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts.pushed == 0
+        assert remote.names(GBA_DIR) == set()
+
+    async def test_a_pushed_slot_the_device_drops_stays_dropped(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        await store_server_version(admin_user, zelda, b"from the web")
+        await run_sync(device, remote, gba_dir(gba))
+        await remote.remove(f"{GBA_DIR}/{SAVE}")
+        await store_server_version(
+            admin_user,
+            zelda,
+            b"newer",
+            updated_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+        )
+        await prune_save_slot(admin_user.id, zelda.id, SAVE, 1)
 
         counts = await run_sync(device, remote, gba_dir(gba))
 
