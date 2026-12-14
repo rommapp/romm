@@ -12,7 +12,11 @@ from pydantic import (
 
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
-from endpoints.responses.device import DeviceCreateResponse, DeviceSchema
+from endpoints.responses.device import (
+    ConsoleProbeResponse,
+    DeviceCreateResponse,
+    DeviceSchema,
+)
 from handler.auth.constants import Scope
 from handler.database import (
     db_client_token_handler,
@@ -24,7 +28,14 @@ from handler.device_install import device_install_handler
 from handler.filesystem import get_fs_sync_handler
 from handler.socket_handler import close_client_token_sockets
 from handler.sync.push_pull.config import validated_sync_config
-from handler.sync.push_pull.consoles import console_sync_config, profile_of_client
+from handler.sync.push_pull.consoles import (
+    CONSOLE_PROFILES,
+    ConsoleClient,
+    console_sync_config,
+    is_console_address,
+    probe_console,
+    profile_of_client,
+)
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.device import Device, SyncMode
@@ -242,6 +253,55 @@ def register_device(
         name=db_device.name,
         created_at=db_device.created_at,
     )
+
+
+class ConsoleProbePayload(BaseModel):
+    client: ConsoleClient = Field(description="The kind of console to test.")
+    ip_address: str = Field(
+        description=(
+            "The console's address, which must be on the local network and in the"
+            " server's `SYNC_CONSOLE_HOSTS`."
+        )
+    )
+    ftp_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description="The FTP port. If left out, the console's default port is used.",
+    )
+
+
+@protected_route(
+    router.post,
+    "/console-probe",
+    [Scope.DEVICES_WRITE],
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": (
+                "`ip_address` is not on the local network or not in the server's"
+                " `SYNC_CONSOLE_HOSTS`."
+            )
+        }
+    },
+)
+async def probe_console_device(
+    request: Request, payload: ConsoleProbePayload
+) -> ConsoleProbeResponse:
+    """Check that a console's FTP server answers, and list its user profiles."""
+    # The same allowlist as a console device, so a probe can't scan other hosts.
+    if not is_console_address(payload.ip_address):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "The console's IP address must be on the local network and in the"
+                " server's SYNC_CONSOLE_HOSTS"
+            ),
+        )
+    profile = CONSOLE_PROFILES[payload.client]
+    result = await probe_console(
+        profile, payload.ip_address, payload.ftp_port or profile.default_ftp_port
+    )
+    return ConsoleProbeResponse.model_validate(result)
 
 
 @protected_route(router.get, "", [Scope.DEVICES_READ])
