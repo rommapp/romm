@@ -17,7 +17,7 @@ const RANGES: LetterRange[] = [
 
 function mountStrip(current = "2023", attachTo?: HTMLElement) {
   const wrapper = mount(SectionStrip, {
-    attachTo,
+    ...(attachTo ? { attachTo } : {}),
     props: {
       ranges: RANGES,
       total: 100,
