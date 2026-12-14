@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { DeviceSchema } from "@/__generated__";
+import type { ConsoleProbeResponse, DeviceSchema } from "@/__generated__";
 import { RAlert, RButton, RDialog, RForm, RSelect, RTextField } from "@/lib";
+import deviceApi from "@/services/api/device";
 import { CONSOLES, type ConsoleKind, consoleKindOf } from "@/utils/consoles";
-import { notBlank } from "@/utils/validation";
+import { errorMessage } from "@/utils/errorMessage";
+import { notBlank, port, portNumber } from "@/utils/validation";
 
 export interface ConsoleDraft {
   client: ConsoleKind;
@@ -60,7 +62,88 @@ function formOf(device: DeviceSchema | null): Form {
 const form = ref<Form>(formOf(props.device));
 const valid = ref(false);
 const rules = [notBlank()];
+const portRules = [notBlank(), port];
 const canSubmit = computed(() => valid.value && !props.busy);
+
+const probing = ref(false);
+const probe = ref<ConsoleProbeResponse | null>(null);
+const probeError = ref<string | null>(null);
+
+const destination = computed(
+  () =>
+    `${form.value.client}|${form.value.ip_address.trim()}:${form.value.ftp_port}`,
+);
+const ftpPort = computed(() => portNumber(form.value.ftp_port));
+const canProbe = computed(
+  () =>
+    !!form.value.ip_address.trim() && ftpPort.value !== null && !probing.value,
+);
+
+const listedUsers = computed(() => probe.value?.users ?? []);
+
+// The profile already set stays selectable even when the console doesn't list it.
+const userItems = computed(() => {
+  const current = form.value.user_id.trim();
+  const users =
+    current && !listedUsers.value.some((u) => u.id === current)
+      ? [{ id: current, name: null }, ...listedUsers.value]
+      : listedUsers.value;
+  return users.map((u) => ({
+    title: u.name ? `${u.name} (${u.id})` : u.id,
+    value: u.id,
+  }));
+});
+
+const probeAlert = computed(() => {
+  if (probeError.value) {
+    return { type: "error" as const, text: probeError.value };
+  }
+  const p = probe.value;
+  if (!p) return null;
+  const warning = !p.reachable
+    ? "unreachable"
+    : !p.is_ftp
+      ? "no-ftp"
+      : !p.users.length
+        ? "no-users"
+        : null;
+  return {
+    type: warning ? ("warning" as const) : ("success" as const),
+    text: t(`settings.console-test-${warning ?? "ok"}`),
+  };
+});
+
+function clearProbe(): void {
+  probe.value = null;
+  probeError.value = null;
+}
+
+// A result describes one address, so it is cleared when the address changes.
+watch(destination, clearProbe);
+
+async function testConnection(): Promise<void> {
+  if (!canProbe.value) return;
+  const tested = destination.value;
+  const f = form.value;
+  const ftp_port = ftpPort.value;
+  probing.value = true;
+  clearProbe();
+  try {
+    const { data } = await deviceApi.probeConsole({
+      client: f.client,
+      ip_address: f.ip_address.trim(),
+      ftp_port,
+    });
+    if (tested !== destination.value) return;
+    probe.value = data;
+    const [first] = data.users;
+    if (first && !f.user_id.trim()) f.user_id = first.id;
+  } catch (error) {
+    if (tested === destination.value) probeError.value = errorMessage(error);
+  } finally {
+    probing.value = false;
+  }
+}
 
 // A new console of another kind takes that kind's defaults, unless edited.
 watch(
@@ -81,7 +164,9 @@ watch(
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) form.value = formOf(props.device);
+    if (!open) return;
+    form.value = formOf(props.device);
+    clearProbe();
   },
   { immediate: true },
 );
@@ -91,13 +176,14 @@ function close(): void {
 }
 
 function submit(): void {
-  if (!canSubmit.value) return;
+  const ftp_port = ftpPort.value;
+  if (!canSubmit.value || ftp_port === null) return;
   const f = form.value;
   emit("submit", {
     client: f.client,
     name: f.name.trim(),
     ip_address: f.ip_address.trim(),
-    sync_config: { ftp_port: Number(f.ftp_port), user_id: f.user_id.trim() },
+    sync_config: { ftp_port, user_id: f.user_id.trim() },
   });
 }
 </script>
@@ -168,12 +254,42 @@ function submit(): void {
             type="number"
             :label="t('settings.console-ftp-port')"
             prefix-label="stacked"
-            :rules="rules"
+            :rules="portRules"
             required
           />
         </div>
 
+        <div class="r-console-dialog__probe">
+          <RButton
+            variant="translucent"
+            prepend-icon="mdi-lan-connect"
+            :loading="probing"
+            :disabled="!canProbe"
+            @click="testConnection"
+          >
+            {{ t("settings.console-test") }}
+          </RButton>
+          <RAlert
+            v-if="probeAlert"
+            class="r-console-dialog__grow"
+            :type="probeAlert.type"
+            variant="translucent"
+            density="compact"
+            :text="probeAlert.text"
+          />
+        </div>
+
+        <RSelect
+          v-if="listedUsers.length"
+          v-model="form.user_id"
+          :items="userItems"
+          :label="t('settings.console-user')"
+          prefix-label="stacked"
+          :rules="rules"
+          required
+        />
         <RTextField
+          v-else
           v-model="form.user_id"
           :label="t('settings.console-user')"
           :hint="t('settings.console-user-hint')"
@@ -221,10 +337,17 @@ function submit(): void {
 .r-console-dialog__narrow {
   flex: 0 0 112px;
 }
+
+.r-console-dialog__probe {
+  display: flex;
+  gap: var(--r-space-3);
+  align-items: center;
+}
 </style>
 
 <style>
-html[data-bp~="xs"] .r-console-dialog__row {
+html[data-bp~="xs"] .r-console-dialog__row,
+html[data-bp~="xs"] .r-console-dialog__probe {
   flex-direction: column;
   align-items: stretch;
 }

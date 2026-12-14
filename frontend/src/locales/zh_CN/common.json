@@ -71,6 +71,7 @@
   "in-library": "在游戏库中",
   "invalid-email": "无效的电子邮件",
   "invalid-json": "JSON 格式无效",
+  "invalid-port": "请输入 1 到 65535 之间的端口",
   "invalid-relative-path": "请输入不包含 \"..\" 片段的相对文件夹路径",
   "jukebox": "音乐盒",
   "kind": "种类",

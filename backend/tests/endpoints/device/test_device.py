@@ -11,6 +11,7 @@ from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
 from handler.sync.push_pull import consoles
+from handler.sync.push_pull.consoles import ConsoleProbe, ConsoleProfile, ConsoleUser
 from models.audit_event import AuditAction
 from models.device import Device, SyncMode
 from models.user import User
@@ -1083,3 +1084,84 @@ class TestDeviceTokenBinding:
         db_device_handler.delete_device(device_id="bound-dev", user_id=admin_user.id)
 
         assert db_client_token_handler.get_token(token.id) is None
+
+
+class TestConsoleProbe:
+    @pytest.fixture(autouse=True)
+    def console_hosts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+        )
+
+    @pytest.fixture
+    def probed(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, int]]:
+        calls: list[tuple[str, str, int]] = []
+
+        async def probe(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
+            calls.append((profile.client, host, port))
+            return ConsoleProbe(
+                reachable=True, is_ftp=True, users=[ConsoleUser("00000001", "Fil2k")]
+            )
+
+        monkeypatch.setattr(device_endpoints, "probe_console", probe)
+        return calls
+
+    def test_lists_the_console_users(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps4", "ip_address": "192.168.1.116"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "reachable": True,
+            "is_ftp": True,
+            "users": [{"id": "00000001", "name": "Fil2k"}],
+        }
+        assert probed == [("ps4", "192.168.1.116", 2121)]
+
+    def test_uses_the_given_port(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps3", "ip_address": "192.168.1.20", "ftp_port": 2121},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert probed == [("ps3", "192.168.1.20", 2121)]
+
+    @pytest.mark.parametrize(
+        "address", ["10.0.0.5", "127.0.0.1", "8.8.8.8", "romm.app"]
+    )
+    def test_refuses_an_address_outside_sync_console_hosts(
+        self,
+        client,
+        access_token: str,
+        probed: list[tuple[str, str, int]],
+        address: str,
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps3", "ip_address": address},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "SYNC_CONSOLE_HOSTS" in response.json()["detail"]
+        assert probed == []
+
+    def test_refuses_a_client_that_is_not_a_console(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "retroarch", "ip_address": "192.168.1.116"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert probed == []

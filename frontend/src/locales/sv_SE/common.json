@@ -71,6 +71,7 @@
   "in-library": "I biblioteket",
   "invalid-email": "Ogiltig e-postadress",
   "invalid-json": "Ogiltigt JSON-format",
+  "invalid-port": "Ange en port från 1 till 65535",
   "invalid-relative-path": "Ange en relativ mappsökväg utan ”..”-segment",
   "jukebox": "Jukebox",
   "kind": "Typ",
