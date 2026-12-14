@@ -244,7 +244,7 @@ defineExpose({ open, isOver: isOverDropZone });
   column-gap: 12px;
   row-gap: 2px;
   padding: 12px 16px;
-  text-align: left;
+  text-align: start;
 }
 .r-dropzone--compact .r-dropzone__cta > .r-icon {
   grid-row: span 2;

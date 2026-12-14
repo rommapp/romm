@@ -552,7 +552,7 @@ const showDetails = computed(
   align-self: stretch;
   padding: 0 10px;
   background: var(--r-color-bg-elevated);
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 11px;
@@ -568,10 +568,10 @@ const showDetails = computed(
 }
 .r-combobox-field:not(.r-combobox-field--disabled):focus-within
   .r-combobox-field__label--inline {
-  border-right-color: var(--r-cf-color);
+  border-inline-end-color: var(--r-cf-color);
 }
 .r-combobox-field--error .r-combobox-field__label--inline {
-  border-right-color: var(--r-color-danger);
+  border-inline-end-color: var(--r-color-danger);
 }
 
 .r-combobox-field__field {
@@ -677,8 +677,8 @@ const showDetails = computed(
   appearance: none;
   background: transparent;
   border: 0;
-  margin-left: 2px;
-  margin-right: -4px;
+  margin-inline-start: 2px;
+  margin-inline-end: -4px;
   padding: 1px;
   display: inline-grid;
   place-items: center;
@@ -714,7 +714,7 @@ const showDetails = computed(
   background: transparent;
   border: 0;
   padding: 2px;
-  margin-right: var(--r-cf-pad-x);
+  margin-inline-end: var(--r-cf-pad-x);
   align-self: center;
   cursor: pointer;
   color: var(--r-color-fg-muted);

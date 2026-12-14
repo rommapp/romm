@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { arrowInlineStep, inlineSign, isRtl } from "@/utils/direction";
+import {
+  arrowInlineStep,
+  inlineSign,
+  isRtl,
+  mirrorPlacement,
+} from "@/utils/direction";
 
 describe("direction", () => {
   afterEach(() => {
@@ -32,5 +37,12 @@ describe("direction", () => {
     document.documentElement.dir = "rtl";
     expect(arrowInlineStep("ArrowRight")).toBe(-1);
     expect(arrowInlineStep("ArrowLeft")).toBe(1);
+  });
+
+  it("mirrors only the side of a placement", () => {
+    expect(mirrorPlacement("left-start", true)).toBe("right-start");
+    expect(mirrorPlacement("right", true)).toBe("left");
+    expect(mirrorPlacement("bottom-start", true)).toBe("bottom-start");
+    expect(mirrorPlacement("left", false)).toBe("left");
   });
 });

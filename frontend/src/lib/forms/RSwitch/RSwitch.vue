@@ -158,16 +158,16 @@ function toggle() {
 .r-switch__knob {
   position: absolute;
   top: 3px;
-  left: 3px;
+  inset-inline-start: 3px;
   border-radius: 50%;
   /* Default knob is white. The ON state uses --r-color-switch-knob-on so it can be
      dark on dark theme’s bright track and white on light theme’s deep-purple track. */
   background: var(--r-color-overlay-fg);
   transform: translateX(0) scaleX(1);
-  /* Origin sits on the outer edge of the knob in each state (left when
-     off, right when on: see `.r-switch--on .r-switch__knob`) so the
+  /* Origin sits on the outer edge of the knob in each state (start when
+     off, end when on: see `.r-switch--on .r-switch__knob`) so the
      press squash always grows toward the centre of the track. With a
-     centred origin the off-state squash visibly bulges out the left
+     centred origin the off-state squash visibly bulges out the outer
      side; anchoring to the outer edge keeps growth one-sided. */
   transform-origin: left center;
   /* Spring easing: slight overshoot then settle. The base duration is
@@ -216,8 +216,15 @@ function toggle() {
      light theme's deep-purple track. Driven by a token so it flips cleanly
      per theme instead of a fixed-dark value that sank into the light track. */
   background: var(--r-color-switch-knob-on);
-  transform: translateX(var(--r-switch-travel)) scaleX(1);
+  transform: translateX(calc(var(--r-switch-travel) * var(--r-inline-sign)))
+    scaleX(1);
   transform-origin: right center;
+}
+.r-switch__knob:dir(rtl) {
+  transform-origin: right center;
+}
+.r-switch--on .r-switch__knob:dir(rtl) {
+  transform-origin: left center;
 }
 .r-switch--on .r-switch__track {
   background: var(--r-color-brand-primary);
@@ -249,7 +256,8 @@ function toggle() {
   transition: transform 110ms var(--r-motion-ease-out);
 }
 .r-switch--on:active:not(.r-switch--disabled) .r-switch__knob {
-  transform: translateX(var(--r-switch-travel)) scaleX(1.35);
+  transform: translateX(calc(var(--r-switch-travel) * var(--r-inline-sign)))
+    scaleX(1.35);
 }
 
 /* Static mode: the switch is a passive `<span>` with `pointer-events:
@@ -266,7 +274,8 @@ button:active:not(:disabled)
 button:active:not(:disabled)
   .r-switch--static.r-switch--on:not(.r-switch--disabled)
   .r-switch__knob {
-  transform: translateX(var(--r-switch-travel)) scaleX(1.35);
+  transform: translateX(calc(var(--r-switch-travel) * var(--r-inline-sign)))
+    scaleX(1.35);
 }
 
 /* ── Label ──────────────────────────────────────────────────────── */
@@ -305,7 +314,8 @@ button:active:not(:disabled)
   button:active:not(:disabled)
     .r-switch--static.r-switch--on:not(.r-switch--disabled)
     .r-switch__knob {
-    transform: translateX(var(--r-switch-travel)) scaleX(1);
+    transform: translateX(calc(var(--r-switch-travel) * var(--r-inline-sign)))
+      scaleX(1);
   }
 }
 </style>

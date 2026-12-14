@@ -450,8 +450,7 @@ const rootStyle = computed(() => ({ aspectRatio: String(frontRatio.value) }));
 /* Soft contact shadow on the floor under the box. */
 .r-box3d__shadow {
   position: absolute;
-  left: 12%;
-  right: 12%;
+  inset-inline: 12%;
   bottom: -4%;
   height: 10%;
   border-radius: 50%;
@@ -483,6 +482,7 @@ const rootStyle = computed(() => ({ aspectRatio: String(frontRatio.value) }));
 .r-box3d__face {
   position: absolute;
   top: 50%;
+  /* physical: 3D faces sit on the box's physical axes */
   left: 50%;
   /* Each face is centred on the box origin, then pushed out by its own
      transform (set inline). backface-visibility hidden keeps the far side

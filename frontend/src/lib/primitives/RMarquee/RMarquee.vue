@@ -103,14 +103,22 @@ html:not([data-input="pad"]) .r-marquee--moving:hover .r-marquee__track,
 
 @keyframes r-marquee-loop {
   to {
-    transform: translateX(-50%);
+    transform: translateX(calc(-50% * var(--r-inline-sign)));
   }
 }
 
 .r-marquee--overflow:not(.r-marquee--moving) {
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+  mask-image: linear-gradient(
+    var(--r-marquee-fade-dir, to right),
+    black calc(100% - 16px),
+    transparent
+  );
+}
+
+.r-marquee:dir(rtl) {
+  --r-marquee-fade-dir: to left;
 }
 
 .r-marquee--overflow:not(.r-marquee--moving)::-webkit-scrollbar {

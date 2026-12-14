@@ -19,3 +19,14 @@ export function arrowInlineStep(key: string, el?: Element): -1 | 0 | 1 {
   if (key === "ArrowLeft") return inlineSign(el) === 1 ? -1 : 1;
   return 0;
 }
+
+/** Swaps a floating-ui side so an inline-start anchor lands on the start side. */
+export function mirrorPlacement<P extends string>(
+  placement: P,
+  rtl: boolean,
+): P {
+  if (!rtl) return placement;
+  return placement.replace(/^(left|right)/, (side) =>
+    side === "left" ? "right" : "left",
+  ) as P;
+}

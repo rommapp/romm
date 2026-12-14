@@ -149,7 +149,7 @@ const RTL_LANGUAGES = new Set([
 ]);
 
 export function localeDirection(locale: string): "ltr" | "rtl" {
-  return RTL_LANGUAGES.has(locale.split(/[-_]/)[0].toLowerCase())
+  return RTL_LANGUAGES.has((locale.split(/[-_]/)[0] ?? "").toLowerCase())
     ? "rtl"
     : "ltr";
 }

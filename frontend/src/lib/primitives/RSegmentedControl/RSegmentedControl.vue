@@ -309,6 +309,7 @@ function showBadge(badge: SegmentedControlItem<T>["badge"]): boolean {
 
 .r-segmented-control__indicator {
   position: absolute;
+  /* physical: translated by the active button's offsetLeft */
   left: 0;
   /* Always a white pill with dark ink on top (the emphasis-pill vocabulary),
      in both themes. Previously fg/bg inverted per theme, which on light gave
@@ -333,7 +334,7 @@ function showBadge(badge: SegmentedControlItem<T>["badge"]): boolean {
 }
 
 /* Vertical indicator: span the container's width minus its padding,
-   then animate top + height. Mirrors the horizontal case (left/right
+   then animate top + height. Mirrors the horizontal case (inline
    span + animate left + width). `top: 0` is load-bearing: without it,
    the indicator's static position in a column-flex layout sits after
    the flex items, and `translateY(<offset>)` then adds to that,
@@ -341,14 +342,12 @@ function showBadge(badge: SegmentedControlItem<T>["badge"]): boolean {
 .r-segmented-control--tab.r-segmented-control--vertical
   .r-segmented-control__indicator {
   top: 0;
-  left: 4px;
-  right: 4px;
+  inset-inline: 4px;
 }
 .r-segmented-control--segmented.r-segmented-control--vertical
   .r-segmented-control__indicator {
   top: 0;
-  left: 3px;
-  right: 3px;
+  inset-inline: 3px;
 }
 
 .r-segmented-control__indicator--animate {

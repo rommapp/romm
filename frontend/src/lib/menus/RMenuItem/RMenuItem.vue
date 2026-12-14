@@ -160,7 +160,7 @@ const styleVars = computed(() => {
   font-weight: var(--r-font-weight-medium);
   color: var(--rmi-text, var(--r-color-fg-secondary));
   font-family: inherit;
-  text-align: left;
+  text-align: start;
   text-decoration: none;
   width: 100%;
   transition:

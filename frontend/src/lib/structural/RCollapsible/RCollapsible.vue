@@ -165,8 +165,8 @@ function toggle() {
 }
 .r-collapsible--attached {
   border-top-width: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 
 .r-collapsible__header {
@@ -198,7 +198,7 @@ function toggle() {
 
 .r-collapsible__title {
   flex: 1;
-  text-align: left;
+  text-align: start;
 }
 
 .r-collapsible__header-prepend,

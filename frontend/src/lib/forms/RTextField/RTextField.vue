@@ -676,7 +676,7 @@ function onAppendInnerClick(evt: MouseEvent) {
   font-family: inherit;
   /* `field-sizing: content` would let single-line shrink to content,
      but breaks placeholder visibility: stick with width: 100%. */
-  text-align: left;
+  text-align: start;
   /* Wrapper-level opacity transition so flipping `:disabled` eases
      instead of snapping. */
   transition: opacity var(--r-motion-med) var(--r-motion-ease-out);
@@ -799,6 +799,7 @@ function onAppendInnerClick(evt: MouseEvent) {
 }
 .r-text-field__underline {
   position: absolute;
+  /* physical: centered */
   left: 50%;
   bottom: -1px;
   width: 0;
@@ -1089,7 +1090,7 @@ function onAppendInnerClick(evt: MouseEvent) {
   align-items: center;
   padding: 0 10px;
   background: var(--r-color-bg-elevated);
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   font-size: 11px;
   font-weight: var(--r-font-weight-bold);
   letter-spacing: 0.08em;
@@ -1105,10 +1106,10 @@ function onAppendInnerClick(evt: MouseEvent) {
 }
 .r-text-field--inline.r-text-field--focused:not(.r-text-field--readonly)
   .r-text-field__label--inline {
-  border-right-color: var(--r-tf-color);
+  border-inline-end-color: var(--r-tf-color);
 }
 .r-text-field--inline.r-text-field--error .r-text-field__label--inline {
-  border-right-color: var(--r-color-danger);
+  border-inline-end-color: var(--r-color-danger);
 }
 .r-text-field--inline .r-text-field__input {
   padding-inline-start: 10px;

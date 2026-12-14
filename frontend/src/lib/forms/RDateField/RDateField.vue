@@ -27,6 +27,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import { focusFromInput } from "@/utils/autofocus";
+import { arrowInlineStep } from "@/utils/direction";
 import RButton from "../../primitives/RButton/RButton.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RTextField from "../RTextField/RTextField.vue";
@@ -323,12 +324,9 @@ function onPanelKeydown(evt: KeyboardEvent) {
   if (!isOpen.value) return;
   switch (evt.key) {
     case "ArrowLeft":
-      evt.preventDefault();
-      moveFocus(-1);
-      break;
     case "ArrowRight":
       evt.preventDefault();
-      moveFocus(1);
+      moveFocus(arrowInlineStep(evt.key, evt.currentTarget as Element));
       break;
     case "ArrowUp":
       evt.preventDefault();
@@ -804,6 +802,7 @@ usePopoverDismiss(isOpen, close, {
   content: "";
   position: absolute;
   bottom: 4px;
+  /* physical: centered */
   left: 50%;
   width: 4px;
   height: 4px;

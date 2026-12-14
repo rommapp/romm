@@ -477,6 +477,7 @@ const hasLabel = computed(
 .r-checkbox__glyph-icon {
   position: absolute;
   top: 50%;
+  /* physical: centered */
   left: 50%;
   color: white;
   pointer-events: none;

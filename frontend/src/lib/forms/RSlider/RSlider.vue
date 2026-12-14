@@ -191,7 +191,8 @@ const verticalListeners = computed(() =>
       </slot>
     </span>
 
-    <div class="r-slider__core">
+    <!-- The vertical slider rotates the track and reads clientY itself. -->
+    <div class="r-slider__core" :dir="vertical ? 'ltr' : undefined">
       <input
         type="range"
         class="r-slider__native"
@@ -219,11 +220,11 @@ const verticalListeners = computed(() =>
           :key="i"
           class="r-slider__tick"
           :class="{ 'r-slider__tick--filled': t.filled }"
-          :style="{ left: `${t.percent}%` }"
+          :style="{ insetInlineStart: `${t.percent}%` }"
         />
       </span>
       <!-- Floating bubble that follows the thumb. Sits above the track,
-           pointer-events: none so it never intercepts drag. The `left`
+           pointer-events: none so it never intercepts drag. The offset
            formula compensates for the thumb's 14 px width: the native
            thumb's centre travels from 7 px to (width − 7 px), so the
            bubble lines up at every percent instead of overshooting the
@@ -233,7 +234,7 @@ const verticalListeners = computed(() =>
         class="r-slider__bubble"
         aria-hidden="true"
         :style="{
-          left: `calc(7px + (100% - 14px) * var(--r-slider-percent-num) / 100)`,
+          insetInlineStart: `calc(7px + (100% - 14px) * var(--r-slider-percent-num) / 100)`,
         }"
       >
         <slot name="value" :value="modelValue" :percent="percent">
@@ -281,6 +282,7 @@ const verticalListeners = computed(() =>
 .r-slider--vertical .r-slider__core {
   position: absolute;
   top: 50%;
+  /* physical: centered */
   left: 50%;
   width: 100cqh;
   transform: translate(-50%, -50%) rotate(-90deg);
@@ -301,6 +303,7 @@ const verticalListeners = computed(() =>
    gradient on the runnable track gives us the "fill" effect from
    start → thumb without an overlay div. ──────────────────────────── */
 .r-slider__native {
+  --r-slider-fill-angle: 90deg;
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
@@ -310,6 +313,9 @@ const verticalListeners = computed(() =>
   background: transparent;
   cursor: pointer;
   outline: 0;
+}
+.r-slider__native:dir(rtl) {
+  --r-slider-fill-angle: 270deg;
 }
 .r-slider--disabled .r-slider__native {
   cursor: not-allowed;
@@ -324,7 +330,7 @@ const verticalListeners = computed(() =>
   border: 1px solid var(--r-color-panel-border);
   border-radius: 999px;
   background: linear-gradient(
-    90deg,
+    var(--r-slider-fill-angle),
     var(--r-slider-accent) 0,
     color-mix(in srgb, var(--r-slider-accent), white 18%)
       var(--r-slider-percent),
@@ -386,7 +392,7 @@ const verticalListeners = computed(() =>
   height: 5px;
   border-radius: 999px;
   background: linear-gradient(
-    90deg,
+    var(--r-slider-fill-angle),
     var(--r-slider-accent),
     color-mix(in srgb, var(--r-slider-accent), white 18%)
   );
@@ -490,7 +496,7 @@ html[data-input="pad"] .r-slider__native:focus::-webkit-slider-thumb {
   height: 3px;
   border-radius: 50%;
   background: var(--r-color-fg-faint);
-  transform: translate(-50%, -50%);
+  transform: translate(calc(-50% * var(--r-inline-sign)), -50%);
   opacity: 0.7;
 }
 .r-slider__tick--filled {
@@ -544,7 +550,7 @@ html[data-input="pad"] .r-slider__native:focus::-webkit-slider-thumb {
 .r-slider__bubble {
   position: absolute;
   bottom: calc(50% + 12px);
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% * var(--r-inline-sign)));
   min-width: 40px;
   padding: 3px 10px;
   font-size: 11.5px;
@@ -565,22 +571,25 @@ html[data-input="pad"] .r-slider__native:focus::-webkit-slider-thumb {
   transition:
     transform var(--r-motion-fast) cubic-bezier(0.34, 1.56, 0.64, 1),
     box-shadow var(--r-motion-fast) var(--r-motion-ease-out),
-    left 0s;
+    inset-inline-start 0s;
 }
 .r-slider__bubble::after {
   content: "";
   position: absolute;
   bottom: -3px;
+  /* physical: centered */
   left: 50%;
   width: 8px;
   height: 8px;
   background: var(--r-slider-accent);
   transform: translateX(-50%) rotate(45deg);
+  /* physical: the rotated square's bottom point */
   border-bottom-right-radius: 2px;
   z-index: -1;
 }
 .r-slider--dragging .r-slider__bubble {
-  transform: translateX(-50%) translateY(-2px) scale(1.04);
+  transform: translateX(calc(-50% * var(--r-inline-sign))) translateY(-2px)
+    scale(1.04);
   box-shadow:
     0 6px 18px color-mix(in srgb, var(--r-slider-accent) 62%, transparent),
     inset 0 0 0 1px color-mix(in srgb, var(--r-color-fg) 22%, transparent);
