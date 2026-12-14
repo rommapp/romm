@@ -1,6 +1,7 @@
 """Push-pull sync with PS3 and PS4 consoles, through the engine every device shares."""
 
 import io
+import ipaddress
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from handler.database import (
 )
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache
-from handler.sync.push_pull import targets
+from handler.sync.push_pull import consoles, targets
 from handler.sync.push_pull.consoles import PS3, PS4, ConsoleLocation, ConsoleProfile
 from handler.sync.push_pull.engine import (
     CACHE_PREFIX,
@@ -44,6 +45,13 @@ FOLDER = "BLES01138SAVAUTOSAVE_SLOT1_SAV"
 SFO = _build_fake_sfo({"TITLE_ID": "BLES01138", "TITLE": " Far Cry® 3"})
 PS4_FOLDER = "CUSA18886"
 PS4_SAVE = {"sdimg_SaveGame": b"encrypted image", "SaveGame.bin": b"sealed key"}
+
+
+@pytest.fixture(autouse=True)
+def console_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -397,6 +405,17 @@ class TestSyncConsoleDevice:
         result = await sync_device(moved)
 
         assert result["status"] == "error"
+        connect.assert_not_called()
+
+    async def test_refuses_an_address_the_admin_no_longer_allows(
+        self, device, connect, ps3, monkeypatch
+    ):
+        monkeypatch.setattr(consoles, "CONSOLE_NETWORKS", ())
+
+        result = await sync_device(device)
+
+        assert result["status"] == "error"
+        assert "SYNC_CONSOLE_HOSTS" in result["error"]
         connect.assert_not_called()
 
     async def test_needs_the_console_platform(self, ps4_device, connect, ps3):

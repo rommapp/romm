@@ -1,8 +1,11 @@
+import ipaddress
+
 import pytest
 from pydantic import ValidationError
 from tests.handler.sync.push_pull.fakes import FakeRemote
 from tests.handler.sync.retroarch.test_psp import _build_fake_sfo
 
+from handler.sync.push_pull import consoles
 from handler.sync.push_pull.consoles import (
     PS3,
     PS4,
@@ -17,6 +20,13 @@ from models.platform import Platform
 
 PS3_SAVEDATA = PS3.savedata_path("00000001")
 PS4_SAVEDATA = PS4.savedata_path("1cabafc9")
+
+
+@pytest.fixture(autouse=True)
+def console_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+    )
 
 
 def build_sfo(**fields: str) -> bytes:
@@ -82,6 +92,24 @@ class TestConsoleSyncConfigOfDevice:
     def test_rejects_an_address_off_the_local_network(self, address: str | None):
         with pytest.raises(ValueError, match="local network"):
             console_sync_config(PS3, address, {"user_id": "00000001"})
+
+    def test_rejects_a_local_address_outside_sync_console_hosts(self):
+        with pytest.raises(ValueError, match="SYNC_CONSOLE_HOSTS"):
+            console_sync_config(PS3, "10.0.0.5", {"user_id": "00000001"})
+
+    def test_an_empty_allowlist_admits_no_console(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(consoles, "CONSOLE_NETWORKS", ())
+
+        with pytest.raises(ValueError, match="SYNC_CONSOLE_HOSTS"):
+            console_sync_config(PS3, "192.168.1.20", {"user_id": "00000001"})
+
+    def test_skips_entries_that_are_not_networks(self):
+        assert consoles._networks(["192.168.1.0/24", "console.local", "10.0.0.7"]) == (
+            ipaddress.ip_network("192.168.1.0/24"),
+            ipaddress.ip_network("10.0.0.7/32"),
+        )
 
     def test_rejects_invalid_settings(self):
         with pytest.raises(ValueError, match="1cabafc9 is not a PlayStation 3 user"):

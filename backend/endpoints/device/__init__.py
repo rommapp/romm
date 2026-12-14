@@ -18,6 +18,7 @@ from handler.database import (
     db_client_token_handler,
     db_device_handler,
     db_device_save_sync_handler,
+    db_save_handler,
 )
 from handler.device_install import device_install_handler
 from handler.filesystem import get_fs_sync_handler
@@ -43,7 +44,8 @@ router.include_router(install_router)
 INVALID_SYNC_CONFIG = (
     "The device is in `push_pull` sync mode and its `sync_config` is missing or"
     " invalid, or it is a console (`client` of `ps3` or `ps4`) whose `ip_address`"
-    " is not on the local network or whose `sync_config` is not valid for it."
+    " is not allowed or whose `sync_config` is not valid for it, or the request"
+    " changes the `client` or `user_id` of a console that has synced saves."
 )
 
 # Flags a device reports about itself, such as {"remote_install": true}.
@@ -62,10 +64,7 @@ def _checked_sync_settings(
     sync_mode: SyncMode | None,
     sync_config: dict[str, Any] | None,
 ) -> tuple[SyncMode | None, dict[str, Any] | None]:
-    """The sync mode and `sync_config` a device is stored with, or a 400 when invalid.
-
-    A console always syncs push-pull, over FTP at its `ip_address`.
-    """
+    """The sync mode and `sync_config` a device is stored with (a console always push-pull), or a 400."""
     try:
         if console := profile_of_client(client):
             return SyncMode.PUSH_PULL, console_sync_config(
@@ -78,6 +77,27 @@ def _checked_sync_settings(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     return sync_mode, sync_config
+
+
+def _check_console_identity(
+    current: Device, update_data: dict[str, Any], sync_config: dict[str, Any] | None
+) -> None:
+    """A 400 when a console that filed saves moves to a client or profile that can't load them."""
+    if not profile_of_client(current.client):
+        return
+    old_user = (current.sync_config or {}).get("user_id")
+    new_user = (sync_config or {}).get("user_id")
+    moved = update_data.get("client", current.client) != current.client or (
+        new_user != old_user
+    )
+    if moved and db_save_handler.device_filed_saves(current.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "This console has synced saves for its user profile; add another"
+                " device for a different console or profile"
+            ),
+        )
 
 
 class DeviceCreatePayload(BaseModel):
@@ -282,6 +302,7 @@ def update_device(
         if sync_mode == SyncMode.PUSH_PULL:
             update_data["sync_mode"] = sync_mode
             update_data["sync_config"] = sync_config
+        _check_console_identity(current, update_data, sync_config)
     if update_data:
         device = db_device_handler.update_device(
             device_id=device_id,

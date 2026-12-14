@@ -1,14 +1,16 @@
 import asyncio
+import ipaddress
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
 from tests.audit_events import recorded_events
-from tests.factories import make_device_token, make_save
+from tests.factories import make_device_token, make_platform, make_rom, make_save
 
 from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
+from handler.sync.push_pull import consoles
 from models.audit_event import AuditAction
 from models.device import Device, SyncMode
 from models.user import User
@@ -743,6 +745,12 @@ class TestSyncConfigMasking:
 
 
 class TestConsoleDevices:
+    @pytest.fixture(autouse=True)
+    def console_hosts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+        )
+
     def _register(self, client, access_token: str, **fields):
         return client.post(
             "/api/devices",
@@ -812,6 +820,31 @@ class TestConsoleDevices:
         assert device is not None
         assert device.ip_address == "192.168.1.116"
         assert device.sync_config == {"ftp_port": 21, "user_id": "00000002"}
+
+    def test_refuses_another_profile_once_the_console_filed_saves(
+        self, client, access_token: str, admin_user: User
+    ):
+        device_id = self._register(client, access_token).json()["device_id"]
+        headers = {"Authorization": f"Bearer {access_token}"}
+        rom = make_rom(make_platform("ps3"), "Far Cry 3")
+        make_save(rom, admin_user, "save.zip", origin_device_id=device_id)
+
+        refused = client.put(
+            f"/api/devices/{device_id}",
+            json={"sync_config": {"user_id": "00000002"}},
+            headers=headers,
+        )
+        moved = client.put(
+            f"/api/devices/{device_id}",
+            json={"ip_address": "192.168.1.116"},
+            headers=headers,
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert moved.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id(device_id)
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["user_id"] == "00000001"
 
     def test_renaming_a_console_skips_the_console_checks(
         self, client, access_token: str, admin_user: User

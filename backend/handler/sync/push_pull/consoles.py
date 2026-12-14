@@ -7,10 +7,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeAlias
 
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_validator
 
+from config import SYNC_CONSOLE_HOSTS
 from handler.sync.push_pull.config import SaveUnit
 from handler.sync.push_pull.locations import RomIndex, SaveLocation
 from handler.sync.push_pull.remote import (
@@ -20,10 +21,13 @@ from handler.sync.push_pull.remote import (
     RemoteNotFound,
 )
 from handler.sync.retroarch.psp import parse_sfo
+from logger.logger import log
 from models.device import Device
 from models.rom import Rom
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.ssrf import is_lan_ip
+
+IPNetwork: TypeAlias = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 TITLE_ID_PATTERN = re.compile(r"^[A-Z]{4}\d{5}")
 _PARAM_SFO_MAX_BYTES = 64 * 1024
@@ -113,11 +117,7 @@ def profile_of(device: Device) -> ConsoleProfile | None:
 
 @dataclass(kw_only=True)
 class ConsoleLocation(SaveLocation):
-    """A console user's ``savedata/``: each save folder is a slot.
-
-    Saves are signed or sealed for one console and user, so only versions this
-    console filed go back to it.
-    """
+    """A console user's ``savedata/``, whose signed saves only go back to the console that filed them."""
 
     profile: ConsoleProfile
     unit: SaveUnit = field(default="folder", init=False)
@@ -160,12 +160,31 @@ class ConsoleLocation(SaveLocation):
         return value if isinstance(value, str) else None
 
 
-def is_lan_address(address: str | None) -> bool:
-    """Whether a console address is one the server may connect to."""
+def _networks(entries: list[str]) -> tuple[IPNetwork, ...]:
+    networks = []
+    for entry in entries:
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            log.warning(f"Ignoring {entry!r} in SYNC_CONSOLE_HOSTS: not an IP or CIDR")
+    return tuple(networks)
+
+
+# Device owners pick a console's address, so the admin's list is the allowlist.
+CONSOLE_NETWORKS = _networks(SYNC_CONSOLE_HOSTS)
+
+
+def is_console_address(address: str | None) -> bool:
+    """Whether a console address is on the local network and in SYNC_CONSOLE_HOSTS."""
     try:
-        return address is not None and is_lan_ip(ipaddress.ip_address(address))
+        ip = ipaddress.ip_address(address) if address else None
     except ValueError:
         return False
+    return (
+        ip is not None
+        and is_lan_ip(ip)
+        and any(ip.version == net.version and ip in net for net in CONSOLE_NETWORKS)
+    )
 
 
 class ConsoleSyncConfig(BaseModel):
@@ -200,8 +219,11 @@ def console_sync_config(
         ValueError: The address is not on the local network, or the settings
             are not valid for the console.
     """
-    if not is_lan_address(ip_address):
-        raise ValueError("The console's IP address must be on the local network")
+    if not is_console_address(ip_address):
+        raise ValueError(
+            "The console's IP address must be on the local network and in the"
+            " server's SYNC_CONSOLE_HOSTS"
+        )
     try:
         return ConsoleSyncConfig.of(profile, sync_config).model_dump()
     except ValidationError as exc:

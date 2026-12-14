@@ -13,7 +13,7 @@ from handler.sync.push_pull.consoles import (
     ConsoleLocation,
     ConsoleProfile,
     ConsoleSyncConfig,
-    is_lan_address,
+    is_console_address,
     profile_of,
 )
 from handler.sync.push_pull.ftp import FtpRemote
@@ -80,8 +80,11 @@ def _ssh_target(device: Device) -> SyncTarget:
 
 def _console_target(device: Device, profile: ConsoleProfile) -> SyncTarget:
     address = device.ip_address
-    if not address or not is_lan_address(address):
-        raise TargetInvalid("No address on the local network configured")
+    if not address or not is_console_address(address):
+        raise TargetInvalid(
+            "The console's address is not on the local network or not in"
+            " SYNC_CONSOLE_HOSTS"
+        )
     try:
         config = ConsoleSyncConfig.of(profile, device.sync_config)
     except ValidationError as exc:
