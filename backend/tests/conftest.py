@@ -53,6 +53,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.database.base_handler import sync_engine
+from handler.filesystem import fs_asset_handler, fs_retroarch_sync_handler
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from logger.formatter import SENSITIVE_KEYS
 from models import load_all_models
@@ -181,6 +182,16 @@ def metadata_dump_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     directory = tmp_path / "metadata"
     for store in (LAUNCHBOX_METADATA_STORE, SWITCH_TITLEDB_STORE):
         monkeypatch.setattr(store, "directory", directory)
+    return directory
+
+
+@pytest.fixture(autouse=True)
+def assets_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Point the asset stores at a folder of the test's own."""
+    # xdist workers' databases reuse ids, so each test needs its own asset root.
+    directory = (tmp_path / "assets").resolve()
+    for handler in (fs_asset_handler, fs_retroarch_sync_handler):
+        monkeypatch.setattr(handler, "base_path", directory)
     return directory
 
 
