@@ -21,7 +21,7 @@ from handler.database import (
 )
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache
-from handler.sync.push_pull import consoles, targets
+from handler.sync.push_pull import consoles
 from handler.sync.push_pull.consoles import PS3, PS4, ConsoleLocation, ConsoleProfile
 from handler.sync.push_pull.engine import (
     CACHE_PREFIX,
@@ -29,6 +29,7 @@ from handler.sync.push_pull.engine import (
     _PushPullSync,
     sync_device,
 )
+from handler.sync.push_pull.ftp import FtpRemote
 from models.assets import Save
 from models.device import Device, SyncMode
 from models.platform import Platform
@@ -361,7 +362,7 @@ class TestSyncConsoleDevice:
     @pytest.fixture
     def connect(self, remote: FakeRemote) -> Iterator[AsyncMock]:
         with patch.object(
-            targets.FtpRemote, "connect", AsyncMock(return_value=remote)
+            FtpRemote, "connect", AsyncMock(return_value=remote)
         ) as connect:
             yield connect
 
