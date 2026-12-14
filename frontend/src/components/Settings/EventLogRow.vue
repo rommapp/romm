@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // EventLogRow: one event on the event log's timeline, at the height the list
 // windows it at and in the geometry the list sets (EVENT_ROW_VARS).
-import { computed } from "vue";
+import { type Component, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import type { AuditEventSchema } from "@/__generated__";
@@ -71,7 +71,7 @@ const actorAvatar = computed(() => {
     </span>
     <span class="r-audit-event__body">
       <component
-        :is="view.to ? RouterLink : 'span'"
+        :is="view.to ? (RouterLink as Component) : 'span'"
         :to="view.to ?? undefined"
         class="r-audit-event__title"
       >

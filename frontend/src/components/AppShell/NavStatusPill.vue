@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A link with `to`, a button otherwise; attrs land on that element so a
 // tooltip or menu activator can bind to it.
-import { computed } from "vue";
+import { type Component, computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { RIcon, RProgressLinear } from "@/lib";
 
@@ -17,7 +17,9 @@ const props = defineProps<{
   to?: RouteLocationRaw;
 }>();
 
-const tag = computed(() => (props.to ? RouterLink : "button"));
+const tag = computed<Component | string>(() =>
+  props.to ? RouterLink : "button",
+);
 </script>
 
 <template>

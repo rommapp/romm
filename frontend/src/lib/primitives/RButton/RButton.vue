@@ -30,7 +30,7 @@
 // no per-variant `:hover` rules. Activation paints a circular ripple
 // expanding from the input point inside a clip wrapper so it never
 // escapes the rounded silhouette nor masks the elevated shadow.
-import { computed, ref, useSlots } from "vue";
+import { type Component, computed, ref, useSlots } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { useDelayedFlag } from "@/composables/useDelayedFlag";
 import { ROUNDED_MAP, TONE_MAP, solidFill } from "@/lib/style/tokenMaps";
@@ -140,7 +140,7 @@ const props = withDefaults(defineProps<Props>(), {
 const slots = useSlots();
 
 // ── Polymorphic root ─────────────────────────────────────────────
-const elementType = computed(() => {
+const elementType = computed<Component | string>(() => {
   if (props.to !== undefined && props.to !== null) return RouterLink;
   if (props.href !== undefined && props.href !== null) return "a";
   return "button";
