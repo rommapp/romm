@@ -2,7 +2,7 @@
 // NotificationInbox: the signed-in user's notifications. Whatever it shows is
 // marked read, and a row that was unread keeps its accent until the user leaves.
 import { storeToRefs } from "pinia";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { type Component, computed, nextTick, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import type { NotificationActorSchema } from "@/__generated__";
@@ -153,7 +153,7 @@ async function dismissAll() {
         }"
       >
         <component
-          :is="view.to ? RouterLink : 'div'"
+          :is="view.to ? (RouterLink as Component) : 'div'"
           :to="view.to ?? undefined"
           class="r-notification__main"
         >
