@@ -255,7 +255,7 @@ const groups = computed<Group[]>(() => {
   flex-direction: column;
   gap: 2px;
   padding: 24px 0;
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   position: sticky;
   top: var(--r-nav-h);
   height: calc(100vh - var(--r-nav-h));

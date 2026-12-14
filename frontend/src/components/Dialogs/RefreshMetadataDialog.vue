@@ -208,6 +208,7 @@ function closeDialog() {
             <p
               v-if="singleRom.fs_name"
               class="r-refresh__filename"
+              dir="ltr"
               :title="singleRom.fs_name"
             >
               {{ singleRom.fs_name }}

@@ -500,7 +500,7 @@ watch(
 .match-grid__source-badge {
   position: absolute;
   top: 5px;
-  left: 5px;
+  inset-inline-start: 5px;
   width: 28px;
   height: 28px;
   background: color-mix(
@@ -522,7 +522,7 @@ watch(
 .match-grid__source-check {
   position: absolute;
   bottom: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   width: 24px;
   height: 24px;
   background: var(--r-color-brand-primary);

@@ -67,8 +67,7 @@ import DevicePair from "@/views/DevicePair.vue";
 /* Absolute so it stays out of the grid and the stage keeps its centring. */
 .r-devpair-shell__footer {
   position: absolute;
-  left: var(--r-space-4);
-  right: var(--r-space-4);
+  inset-inline: var(--r-space-4);
   bottom: var(--r-space-3);
   z-index: 1;
 }

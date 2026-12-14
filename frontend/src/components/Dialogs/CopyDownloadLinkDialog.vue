@@ -58,7 +58,7 @@ async function retryCopy() {
         <p class="r-copy-link__hint">
           {{ t("common.clipboard-unavailable") }}
         </p>
-        <code class="r-copy-link__box">{{ link }}</code>
+        <code class="r-copy-link__box" dir="ltr">{{ link }}</code>
       </div>
     </template>
     <template #footer>

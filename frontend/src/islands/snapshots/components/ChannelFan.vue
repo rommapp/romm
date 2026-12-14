@@ -210,9 +210,14 @@ const cardCount = computed(
 }
 .r-channel-fan__card {
   position: relative;
-  transform: translateX(calc(var(--r-fan-index) * -182px))
+  transform: translateX(
+      calc(var(--r-fan-index) * -182px * var(--r-inline-sign))
+    )
     rotate(
-      calc(min(var(--r-fan-index), 1) * (2deg + var(--r-fan-index) * 1deg))
+      calc(
+        min(var(--r-fan-index), 1) * (2deg + var(--r-fan-index) * 1deg) *
+          var(--r-inline-sign)
+      )
     );
   transition: transform 380ms var(--r-motion-ease-out);
   transition-delay: calc(var(--r-fan-index) * 40ms);

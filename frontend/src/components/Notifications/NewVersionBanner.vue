@@ -118,6 +118,7 @@ useEventListener(
 <style scoped>
 .r-new-version {
   position: fixed;
+  /* physical: centered */
   left: 50%;
   bottom: calc(16px + var(--r-safe-b));
   transform: translateX(-50%);
@@ -125,7 +126,8 @@ useEventListener(
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 8px 8px 8px 14px;
+  padding-block: 8px;
+  padding-inline: 14px 8px;
   background: var(--r-color-toast-bg);
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-lg);
@@ -157,7 +159,7 @@ useEventListener(
 }
 
 .r-new-version__tag {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-brand-primary);
   font-variant-numeric: tabular-nums;
@@ -173,7 +175,7 @@ useEventListener(
    secondary, "I'm done here" affordance rather than a sibling action
    of the primary CTA. */
 .r-new-version__dismiss {
-  margin-left: 8px;
+  margin-inline-start: 8px;
   color: var(--r-color-fg-muted);
 }
 
@@ -193,8 +195,7 @@ useEventListener(
 /* On narrow viewports, stack the actions under the message and let the
    panel take the full safe width. */
 html[data-bp~="xs"] .r-new-version {
-  left: 12px;
-  right: 12px;
+  inset-inline: 12px;
   bottom: calc(12px + var(--r-safe-b));
   transform: none;
   flex-direction: column;

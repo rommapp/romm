@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
           :title="t('play.select-background-color')"
           @change="onBackgroundColorChange"
         />
-        <code class="r-ruffle__color-code">
+        <code class="r-ruffle__color-code" dir="ltr">
           {{ backgroundColor.toUpperCase() }}
         </code>
       </div>

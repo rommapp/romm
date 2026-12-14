@@ -212,7 +212,7 @@ usePlayFocus(
 .r-player__quit {
   position: absolute;
   top: 16px;
-  right: 16px;
+  inset-inline-end: 16px;
   z-index: 2;
 }
 

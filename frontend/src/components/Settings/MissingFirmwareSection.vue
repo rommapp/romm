@@ -216,7 +216,7 @@ async function cleanupAll() {
               <span class="r-missing-fw__row-name">
                 {{ firmware.file_name }}
               </span>
-              <span class="r-missing-fw__row-path">
+              <span class="r-missing-fw__row-path" dir="ltr">
                 {{ firmware.file_path }}
               </span>
             </div>
@@ -262,7 +262,7 @@ async function cleanupAll() {
   align-self: stretch;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Stretched to the toolbar row and pill-shaped to pair with the kebab. */

@@ -660,7 +660,7 @@ const showList = computed(
 }
 
 .r-cidx__panel-icon {
-  margin-right: var(--r-space-2);
+  margin-inline-end: var(--r-space-2);
   color: var(--r-color-fg-muted);
 }
 

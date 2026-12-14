@@ -29,6 +29,6 @@ defineProps<{ show: boolean }>();
 .r-nav-status-enter-from,
 .r-nav-status-leave-to {
   opacity: 0;
-  transform: translateX(10px) scale(0.9);
+  transform: translateX(calc(10px * var(--r-inline-sign))) scale(0.9);
 }
 </style>

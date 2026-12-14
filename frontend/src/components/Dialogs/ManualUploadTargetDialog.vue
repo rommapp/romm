@@ -193,7 +193,7 @@ function closeDialog() {
   grid-template-columns: 42px 1fr auto;
   gap: 14px;
   align-items: center;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   color: inherit;
   font-family: inherit;

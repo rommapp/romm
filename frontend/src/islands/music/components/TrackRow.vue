@@ -175,7 +175,7 @@ html:not([data-input="pad"]) .r-stp__row--active:hover,
   cursor: pointer;
   color: var(--r-color-fg);
   min-width: 0;
-  text-align: left;
+  text-align: start;
   border-radius: inherit;
 }
 
@@ -316,12 +316,12 @@ html:not([data-input="pad"]) .r-stp__row:hover .r-stp__row-glyph,
 
 .r-stp__row-duration {
   min-width: 44px;
-  text-align: right;
+  text-align: end;
 }
 
 .r-stp__row-size {
   min-width: 56px;
-  text-align: right;
+  text-align: end;
 }
 
 /* The heart stays put once favorited; otherwise it surfaces on hover or focus.

@@ -93,8 +93,8 @@ onMounted(installInputModality);
 
 .r-auth__footer {
   position: absolute;
-  left: calc(var(--r-space-4) + var(--r-safe-l));
-  right: calc(var(--r-space-4) + var(--r-safe-r));
+  inset-inline-start: calc(var(--r-space-4) + var(--r-safe-s));
+  inset-inline-end: calc(var(--r-space-4) + var(--r-safe-e));
   bottom: calc(var(--r-space-3) + var(--r-safe-b));
   z-index: 1;
 }

@@ -272,7 +272,7 @@ useSoundtrackResume();
 
 .r-mp {
   position: fixed;
-  right: calc(16px + var(--r-safe-r));
+  inset-inline-end: calc(16px + var(--r-safe-e));
   bottom: calc(16px + var(--r-safe-b));
   z-index: var(--r-z-toast, 2200);
   width: 380px;
@@ -290,7 +290,7 @@ useSoundtrackResume();
 /* ── Enter / leave motion ───────────────────────────────────── */
 .r-mp-slide-enter-from,
 .r-mp-slide-leave-to {
-  transform: translate(20%, 120%);
+  transform: translate(calc(20% * var(--r-inline-sign)), 120%);
   opacity: 0;
 }
 .r-mp-slide-enter-active,

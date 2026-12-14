@@ -199,7 +199,7 @@ onMounted(() => {
 .r-debug {
   position: fixed;
   bottom: 8px;
-  right: 8px;
+  inset-inline-end: 8px;
   z-index: var(--r-z-snackbar);
   display: flex;
   flex-direction: column;

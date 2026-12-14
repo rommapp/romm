@@ -284,7 +284,7 @@ watch(
 @keyframes match-list-row-in {
   from {
     opacity: 0;
-    transform: translateX(-6px);
+    transform: translateX(calc(-6px * var(--r-inline-sign)));
   }
   to {
     opacity: 1;
@@ -304,7 +304,7 @@ watch(
   border-radius: var(--r-radius-sm);
   cursor: pointer;
   color: var(--r-color-fg);
-  text-align: left;
+  text-align: start;
   font: inherit;
   transition:
     background var(--r-motion-fast) var(--r-motion-ease-out),
@@ -313,7 +313,7 @@ watch(
 }
 .match-list__row:hover {
   background: var(--r-color-surface-hover);
-  transform: translateX(2px);
+  transform: translateX(calc(2px * var(--r-inline-sign)));
 }
 .match-list__row--selected {
   background: color-mix(in srgb, var(--r-color-brand-primary) 14%, transparent);
@@ -414,7 +414,8 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 8px 4px 8px 2px;
+  padding-block: 8px;
+  padding-inline: 2px 4px;
 }
 
 .match-list__detail-head {
@@ -523,7 +524,7 @@ watch(
 .match-list__source-badge {
   position: absolute;
   top: 5px;
-  left: 5px;
+  inset-inline-start: 5px;
   width: 28px;
   height: 28px;
   background: color-mix(
@@ -545,7 +546,7 @@ watch(
 .match-list__source-check {
   position: absolute;
   bottom: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   width: 24px;
   height: 24px;
   background: var(--r-color-brand-primary);

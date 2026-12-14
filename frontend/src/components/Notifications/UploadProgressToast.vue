@@ -171,7 +171,7 @@ function clearFinished() {
 <style scoped>
 .r-upload {
   position: fixed;
-  right: calc(16px + var(--r-safe-r));
+  inset-inline-end: calc(16px + var(--r-safe-e));
   bottom: calc(16px + var(--r-safe-b));
   z-index: 8900;
   width: min(360px, calc(100vw - 32px));
@@ -341,8 +341,7 @@ function clearFinished() {
 }
 
 html[data-bp~="xs"] .r-upload {
-  left: 12px;
-  right: 12px;
+  inset-inline: 12px;
   width: auto;
   bottom: calc(12px + var(--r-safe-b));
 }

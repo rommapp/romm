@@ -98,7 +98,7 @@ function toggle() {
   background: var(--r-color-bg-elevated);
   cursor: pointer;
   border: none;
-  text-align: left;
+  text-align: start;
   width: 100%;
   font-family: inherit;
   color: inherit;

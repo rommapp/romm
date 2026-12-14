@@ -61,7 +61,7 @@ function closeDialog() {
         <p v-if="rom" class="r-qr__name" :title="rom.name ?? undefined">
           {{ rom.name }}
         </p>
-        <p v-if="rom" class="r-qr__filename" :title="rom.fs_name">
+        <p v-if="rom" class="r-qr__filename" dir="ltr" :title="rom.fs_name">
           {{ rom.fs_name }}
         </p>
         <div class="r-qr__code-wrap">

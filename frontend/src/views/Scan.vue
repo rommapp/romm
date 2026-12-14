@@ -671,8 +671,7 @@ function stopScan() {
    as the boundary between "what's happening" and "what's been done". */
 .r-scan-live__progress {
   position: absolute;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   bottom: 0;
 }
 

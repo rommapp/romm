@@ -106,7 +106,7 @@ const subtitle = computed(() => {
   padding: 0;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -132,10 +132,12 @@ const subtitle = computed(() => {
   border: 1px solid var(--r-color-border-strong);
 }
 .r-channel-tile__sheet--1 {
-  transform: translate(6px, -6px) rotate(2deg);
+  transform: translate(calc(6px * var(--r-inline-sign)), -6px)
+    rotate(calc(2deg * var(--r-inline-sign)));
 }
 .r-channel-tile__sheet--2 {
-  transform: translate(12px, -11px) rotate(4deg);
+  transform: translate(calc(12px * var(--r-inline-sign)), -11px)
+    rotate(calc(4deg * var(--r-inline-sign)));
 }
 .r-channel-tile__thumb {
   overflow: hidden;
@@ -155,7 +157,7 @@ const subtitle = computed(() => {
 }
 .r-channel-tile__count {
   position: absolute;
-  right: var(--r-space-2);
+  inset-inline-end: var(--r-space-2);
   bottom: var(--r-space-2);
   padding: 2px 8px;
   border-radius: var(--r-radius-pill);

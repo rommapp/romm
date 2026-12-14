@@ -129,7 +129,7 @@ function close() {
       </div>
 
       <div v-if="fullInviteLink" class="r-invite__link">
-        <code>{{ fullInviteLink }}</code>
+        <code dir="ltr">{{ fullInviteLink }}</code>
         <button
           type="button"
           class="r-invite__copy-btn"

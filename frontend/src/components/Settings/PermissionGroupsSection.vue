@@ -311,7 +311,7 @@ html[data-bp~="xs"] .r-groups__desc {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  text-align: right;
+  text-align: end;
   font-size: 12px;
   line-height: 1.45;
 }

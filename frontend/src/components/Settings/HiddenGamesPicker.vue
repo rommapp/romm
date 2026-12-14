@@ -204,7 +204,7 @@ function remove(id: number) {
   border: none;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
 }
 .r-hgames__row--add:hover {
   background: var(--r-color-surface);

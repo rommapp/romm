@@ -235,7 +235,7 @@ async function dismissAll() {
   content: "";
   position: absolute;
   top: 50%;
-  left: 6px;
+  inset-inline-start: 6px;
   width: 6px;
   height: 6px;
   border-radius: var(--r-radius-full);
@@ -248,8 +248,8 @@ async function dismissAll() {
   align-items: center;
   gap: var(--r-space-3);
   /* The right padding keeps the text clear of the dismiss button. */
-  padding: var(--r-space-3) calc(var(--r-space-2) + 36px) var(--r-space-3)
-    var(--r-space-4);
+  padding-block: var(--r-space-3);
+  padding-inline: var(--r-space-4) calc(var(--r-space-2) + 36px);
   border-radius: var(--r-radius-card);
   color: inherit;
   text-decoration: none;
@@ -297,7 +297,7 @@ a.r-notification__main:hover {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: var(--r-space-2);
+  inset-inline-end: var(--r-space-2);
   margin-block: auto;
   color: var(--r-color-fg-muted);
 }
@@ -310,7 +310,7 @@ html[data-bp~="xs"] .r-notification__main {
 html[data-bp~="xs"] .r-notification__time {
   order: 3;
   flex-basis: 100%;
-  padding-left: calc(36px + var(--r-space-3));
+  padding-inline-start: calc(36px + var(--r-space-3));
   align-items: flex-start;
 }
 </style>

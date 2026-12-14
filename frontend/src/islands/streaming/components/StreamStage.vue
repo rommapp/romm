@@ -367,8 +367,7 @@ defineExpose({
 
 .r-stage__edge {
   position: absolute;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   top: 0;
   height: v-bind(hotEdgeHeight);
   z-index: 5;
@@ -380,8 +379,7 @@ defineExpose({
 .r-stage__bar {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   display: flex;
   align-items: center;
   gap: 8px;

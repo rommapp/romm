@@ -363,7 +363,7 @@ function onRowClick(e: MouseEvent, platformId: number): void {
 }
 
 .r-plat-stats__order {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .r-plat-stats {
@@ -476,7 +476,7 @@ function onRowClick(e: MouseEvent, platformId: number): void {
 }
 
 .r-plat-stats__size {
-  text-align: right;
+  text-align: end;
   flex-shrink: 0;
 }
 .r-plat-stats__size-value {

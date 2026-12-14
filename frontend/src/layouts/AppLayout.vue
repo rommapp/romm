@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
 .r-app-shell__body {
   position: relative;
   /* Keeps content clear of a landscape phone's notch. */
-  padding-inline: var(--r-safe-l) var(--r-safe-r);
+  padding-inline: var(--r-safe-s) var(--r-safe-e);
   z-index: 2;
   /* Matches .r-app-shell so the absolutely-positioned BottomNav anchor
      spans the viewport even when the content is shorter than the screen. */

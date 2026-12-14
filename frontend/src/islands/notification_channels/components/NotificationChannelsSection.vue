@@ -395,7 +395,8 @@ async function remove(channel: NotificationChannelSchema) {
   display: flex;
   flex-direction: column;
   gap: var(--r-space-3);
-  padding: var(--r-space-3) var(--r-space-3) var(--r-space-3) var(--r-space-4);
+  padding-block: var(--r-space-3);
+  padding-inline: var(--r-space-4) var(--r-space-3);
   border-radius: var(--r-radius-card);
   background: var(--r-color-surface);
   border: 1px solid var(--r-color-border);
@@ -468,7 +469,7 @@ async function remove(channel: NotificationChannelSchema) {
   display: flex;
   flex-direction: column;
   gap: var(--r-space-2);
-  padding-left: calc(36px + var(--r-space-3));
+  padding-inline-start: calc(36px + var(--r-space-3));
 }
 
 .r-channel__code {
@@ -493,6 +494,6 @@ html[data-bp~="xs"] .r-channel__actions {
   justify-content: flex-end;
 }
 html[data-bp~="xs"] .r-channel__confirm {
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 </style>
