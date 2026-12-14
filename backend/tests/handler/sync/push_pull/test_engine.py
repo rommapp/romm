@@ -14,6 +14,7 @@ from tests.handler.sync.push_pull.fakes import WRITTEN_AT, FakeRemote
 from endpoints.sockets import sync as sync_sockets
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
+    db_deleted_asset_handler,
     db_device_handler,
     db_device_save_sync_handler,
     db_permission_handler,
@@ -231,6 +232,55 @@ class TestPull:
         assert call is not None
         assert call.args[0].id == save.id and call.args[3] == device.id
 
+    async def test_a_restored_version_moves_the_slot_channel(
+        self, device, remote, gba, zelda, admin_user, monkeypatch
+    ):
+        old = await store_server_version(
+            admin_user, zelda, b"old", updated_at=WRITTEN_AT - timedelta(hours=2)
+        )
+        await store_server_version(
+            admin_user, zelda, b"new", updated_at=WRITTEN_AT - timedelta(hours=1)
+        )
+        bridge = AsyncMock()
+        monkeypatch.setattr(engine, "hold_legacy_upload", bridge)
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"old")
+
+        await run_sync(device, remote, gba_dir(gba))
+
+        assert slot_versions(admin_user, zelda)[0].id == old.id
+        call = bridge.await_args
+        assert call is not None and call.args[0].id == old.id
+
+    async def test_does_not_pull_back_a_save_deleted_on_the_server(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
+        db_deleted_asset_handler.record_deletion(
+            admin_user.id, zelda.id, SAVE, content_hash_of_bytes(b"progress")
+        )
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts == SyncCounts(unchanged=1)
+        assert slot_versions(admin_user, zelda) == []
+        assert remote.names(GBA_DIR) == {SAVE}
+
+    async def test_pulls_deleted_bytes_written_again_after_the_deletion(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        db_deleted_asset_handler.record_deletion(
+            admin_user.id, zelda.id, SAVE, content_hash_of_bytes(b"progress")
+        )
+        remote.add_file(
+            f"{GBA_DIR}/{SAVE}",
+            b"progress",
+            datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts.pulled == 1
+
     async def test_an_unchanged_file_is_not_downloaded_again(
         self, device, remote, gba, zelda, admin_user
     ):
@@ -341,6 +391,28 @@ class TestPush:
 
         assert counts.pushed == 1
         assert remote.files[f"{GBA_DIR}/{SAVE}"][0] == b"from the web"
+
+    async def test_plans_and_reports_a_push_the_device_never_had(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        await store_server_version(admin_user, zelda, b"from the web")
+        session = db_sync_session_handler.create_session(
+            device_id=device.id, user_id=device.user_id
+        )
+
+        await _PushPullSync(
+            device, remote, [gba_dir(gba)], session.id, UNRESTRICTED
+        ).run()
+
+        stored = db_sync_session_handler.get_session(
+            session_id=session.id, user_id=device.user_id
+        )
+        assert stored and stored.operations_planned == 1
+        progress = sync_sockets.emit_sync_progress
+        assert isinstance(progress, AsyncMock) and progress.await_args
+        assert progress.await_args.kwargs["operations_completed"] == 1
+        assert progress.await_args.kwargs["operations_planned"] == 1
+        assert progress.await_args.kwargs["current_file"] == SAVE
 
     async def test_does_not_restore_a_slot_dropped_on_the_device(
         self, device, remote, gba, zelda
