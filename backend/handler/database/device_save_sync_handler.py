@@ -5,10 +5,9 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
-from models.assets import CONTENT_HASH_MAX_LENGTH, SaveLineage
+from models.assets import CONTENT_HASH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
-from models.device_seen_slot import DeviceSeenSlot
 
 from .base_handler import DBBaseHandler
 
@@ -209,46 +208,8 @@ class DBDeviceSaveSyncHandler(DBBaseHandler):
         device_id: str,
         session: Session = INJECTED_SESSION,
     ) -> None:
-        """Forget every save and slot the device synced, so it syncs as if new."""
         session.execute(
             delete(DeviceSaveSync)
             .where(DeviceSaveSync.device_id == device_id)
             .execution_options(synchronize_session="evaluate")
         )
-        session.execute(
-            delete(DeviceSeenSlot)
-            .where(DeviceSeenSlot.device_id == device_id)
-            .execution_options(synchronize_session="evaluate")
-        )
-
-    @begin_session
-    def get_seen_slots(
-        self, device_id: str, session: Session = INJECTED_SESSION
-    ) -> set[tuple[int, str, SaveLineage]]:
-        """Every (rom id, slot, lineage) the device has held."""
-        rows = session.scalars(
-            select(DeviceSeenSlot).filter_by(device_id=device_id)
-        ).all()
-        return {(row.rom_id, row.slot, row.lineage) for row in rows}
-
-    @begin_session
-    def mark_slot_seen(
-        self,
-        device_id: str,
-        rom_id: int,
-        slot: str,
-        lineage: SaveLineage,
-        session: Session = INJECTED_SESSION,
-    ) -> None:
-        emulator = lineage.emulator or ""
-        key = (device_id, rom_id, slot, emulator, lineage.file_extension)
-        if session.get(DeviceSeenSlot, key) is None:
-            session.add(
-                DeviceSeenSlot(
-                    device_id=device_id,
-                    rom_id=rom_id,
-                    slot=slot,
-                    emulator=emulator,
-                    file_extension=lineage.file_extension,
-                )
-            )

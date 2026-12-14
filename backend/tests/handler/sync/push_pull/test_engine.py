@@ -434,7 +434,7 @@ class TestPush:
         assert counts.pushed == 0
         assert remote.names(GBA_DIR) == set()
 
-    async def test_a_dropped_slot_stays_dropped_once_its_synced_versions_are_pruned(
+    async def test_a_dropped_slot_comes_back_with_a_newer_version(
         self, device, remote, gba, zelda, admin_user
     ):
         remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
@@ -445,22 +445,45 @@ class TestPush:
 
         counts = await run_sync(device, remote, gba_dir(gba))
 
-        assert counts.pushed == 0
-        assert remote.names(GBA_DIR) == set()
+        assert counts.pushed == 1
+        assert remote.files[f"{GBA_DIR}/{SAVE}"][0] == b"from another device"
 
-    async def test_a_pushed_slot_the_device_drops_stays_dropped(
+    async def test_a_pushed_slot_the_device_drops_stays_dropped_until_a_newer_version(
         self, device, remote, gba, zelda, admin_user
     ):
-        await store_server_version(admin_user, zelda, b"from the web")
+        await store_server_version(
+            admin_user,
+            zelda,
+            b"from the web",
+            updated_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
         await run_sync(device, remote, gba_dir(gba))
         await remote.remove(f"{GBA_DIR}/{SAVE}")
+        assert (await run_sync(device, remote, gba_dir(gba))).pushed == 0
         await store_server_version(
             admin_user,
             zelda,
             b"newer",
             updated_at=datetime.now(timezone.utc) + timedelta(minutes=2),
         )
-        await prune_save_slot(admin_user.id, zelda.id, SAVE, 1)
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts.pushed == 1
+        assert remote.files[f"{GBA_DIR}/{SAVE}"][0] == b"newer"
+
+    async def test_an_untracked_slot_stays_dropped_despite_a_newer_version(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
+        await run_sync(device, remote, gba_dir(gba))
+        await remote.remove(f"{GBA_DIR}/{SAVE}")
+        db_device_save_sync_handler.set_untracked(
+            device_id=device.id,
+            save_id=slot_versions(admin_user, zelda)[0].id,
+            untracked=True,
+        )
+        await store_server_version(admin_user, zelda, b"from another device")
 
         counts = await run_sync(device, remote, gba_dir(gba))
 
