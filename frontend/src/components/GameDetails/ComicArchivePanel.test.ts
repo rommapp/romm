@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 vi.mock("vue-i18n");
@@ -15,8 +15,6 @@ function mountPanel(deletable = false) {
 }
 
 describe("ComicArchivePanel", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("downloads the file under its own name", async () => {
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")

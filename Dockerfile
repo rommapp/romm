@@ -27,7 +27,6 @@ ARG GME_COMMIT=9e23d10f9fd2a6a2f33b10912dd8dc7153258995
 FROM --platform=linux/amd64 emscripten/emsdk:${EMSDK_VERSION}@sha256:${EMSDK_AMD64_SHA256} AS emsdk-amd64
 # trunk-ignore(hadolint/DL3029)
 FROM --platform=linux/arm64 emscripten/emsdk:${EMSDK_VERSION}-arm64@sha256:${EMSDK_ARM64_SHA256} AS emsdk-arm64
-# trunk-ignore(hadolint/DL3006)
 FROM emsdk-${BUILDARCH} AS gme-build
 ARG GME_VERSION
 ARG GME_COMMIT
