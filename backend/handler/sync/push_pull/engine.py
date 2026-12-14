@@ -233,13 +233,15 @@ class _PushPullSync:
         return user
 
     @cached_property
-    def _seen(self) -> set[tuple[int, str]]:
+    def _seen(self) -> set[SlotKey]:
         return db_device_save_sync_handler.get_seen_slots(self.device.id)
 
-    def _mark_seen(self, rom_id: int, slot: str) -> None:
-        if (rom_id, slot) not in self._seen:
-            db_device_save_sync_handler.mark_slot_seen(self.device.id, rom_id, slot)
-            self._seen.add((rom_id, slot))
+    def _mark_seen(self, rom_id: int, slot: str, lineage: SaveLineage) -> None:
+        if (rom_id, slot, lineage) not in self._seen:
+            db_device_save_sync_handler.mark_slot_seen(
+                self.device.id, rom_id, slot, lineage
+            )
+            self._seen.add((rom_id, slot, lineage))
 
     def _roms_of(self, platform: Platform) -> RomIndex:
         if platform.id not in self._roms:
@@ -439,7 +441,7 @@ class _PushPullSync:
             self.counts.unmatched += 1
             log.debug(f"Push-pull: no ROM in the library matches {hl(name)}")
             return
-        self._mark_seen(rom.id, name)
+        self._mark_seen(rom.id, name, location.lineage(name))
 
         fingerprint = _fingerprint(location, files)
         download: _Download | None = None
@@ -707,7 +709,7 @@ class _PushPullSync:
             last_sync_hash=save.content_hash,
             last_sync_server_hash=save.content_hash,
         )
-        self._mark_seen(save.attached_rom_id, slot)
+        self._mark_seen(save.attached_rom_id, slot, location.lineage(slot))
         log.info(f"Push-pull: pushed {hl(slot)} to device {self.device.id}")
         return True
 
@@ -725,7 +727,7 @@ class _PushPullSync:
             if not location.holds(entry):
                 continue
             # A slot the device held before and no longer has was dropped there.
-            if (rom_id, slot) in self._seen:
+            if (rom_id, slot, lineage) in self._seen:
                 continue
             if not versions[0].missing_from_fs:
                 missing.append((slot, versions[0]))

@@ -467,6 +467,31 @@ class TestPush:
         assert counts.pushed == 0
         assert remote.names(GBA_DIR) == set()
 
+    async def test_a_slot_held_for_one_emulator_still_reaches_another(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
+        remote.add_dir("/saves/mgba")
+        await store_server_version(admin_user, zelda, b"from mgba", emulator="mgba")
+        mgba_dir = gba_dir(gba, path="/saves/mgba", emulator="mgba")
+
+        await run_sync(device, remote, gba_dir(gba), mgba_dir)
+
+        assert remote.files[f"/saves/mgba/{SAVE}"][0] == b"from mgba"
+
+    async def test_a_reset_device_gets_a_dropped_slot_again(
+        self, device, remote, gba, zelda, admin_user
+    ):
+        remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
+        await run_sync(device, remote, gba_dir(gba))
+        await remote.remove(f"{GBA_DIR}/{SAVE}")
+        db_device_save_sync_handler.delete_syncs_for_device(device.id)
+
+        counts = await run_sync(device, remote, gba_dir(gba))
+
+        assert counts.pushed == 1
+        assert remote.files[f"{GBA_DIR}/{SAVE}"][0] == b"progress"
+
     async def test_does_not_push_a_slot_another_client_names(
         self, device, remote, gba, zelda, admin_user
     ):

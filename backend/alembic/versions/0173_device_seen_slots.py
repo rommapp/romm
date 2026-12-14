@@ -31,6 +31,16 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column(
+            "emulator",
+            sa.String(length=50, collation=exact_collation(op.get_bind())),
+            nullable=False,
+        ),
+        sa.Column(
+            "file_extension",
+            sa.String(length=100, collation=exact_collation(op.get_bind())),
+            nullable=False,
+        ),
+        sa.Column(
             "created_at",
             sa.TIMESTAMP(timezone=True),
             nullable=False,
@@ -44,7 +54,9 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["device_id"], ["devices.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["rom_id"], ["roms.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("device_id", "rom_id", "slot"),
+        sa.PrimaryKeyConstraint(
+            "device_id", "rom_id", "slot", "emulator", "file_extension"
+        ),
         if_not_exists=True,
     )
     op.create_index(

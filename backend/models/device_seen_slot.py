@@ -3,13 +3,13 @@ from __future__ import annotations
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from models.assets import SAVE_SLOT_MAX_LENGTH
-from models.base import BaseModel
+from models.assets import EMULATOR_MAX_LENGTH, SAVE_SLOT_MAX_LENGTH, SaveLineage
+from models.base import FILE_EXTENSION_MAX_LENGTH, BaseModel
 from utils.database import ExactString
 
 
 class DeviceSeenSlot(BaseModel):
-    """A save slot a push-pull device has held, kept apart from version retention."""
+    """A save slot and lineage a push-pull device has held, kept apart from version retention."""
 
     __tablename__ = "device_seen_slots"
     __table_args__ = {"extend_existing": True}
@@ -26,3 +26,14 @@ class DeviceSeenSlot(BaseModel):
     slot: Mapped[str] = mapped_column(
         ExactString(SAVE_SLOT_MAX_LENGTH), primary_key=True
     )
+    # A key column can't be null, so a save without an emulator stores "".
+    emulator: Mapped[str] = mapped_column(
+        ExactString(EMULATOR_MAX_LENGTH), primary_key=True
+    )
+    file_extension: Mapped[str] = mapped_column(
+        ExactString(FILE_EXTENSION_MAX_LENGTH), primary_key=True
+    )
+
+    @property
+    def lineage(self) -> SaveLineage:
+        return SaveLineage(self.emulator or None, self.file_extension)
