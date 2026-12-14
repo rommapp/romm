@@ -30,7 +30,7 @@ from handler.database import (
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import hash_save_content
 from handler.redis_handler import async_cache
-from handler.sync.comparison import compare_save_state
+from handler.sync.comparison import compare_missing_server_save, compare_save_state
 from handler.sync.push_pull.locations import (
     RETIRED_SUFFIX,
     STAGING_SUFFIX,
@@ -166,13 +166,13 @@ class _PushPullSync:
         self.session_id = session_id
         self.visibility = visibility
         self.counts = SyncCounts()
+        self._planned = 0
+        self._done = 0
         self._roms: dict[int, RomIndex] = {}
         # Each slot's versions, newest first.
         self._versions: dict[int, dict[SlotKey, list[Save]]] = {}
 
     async def run(self) -> SyncCounts:
-        from endpoints.sockets.sync import emit_sync_progress
-
         listed: list[tuple[SaveLocation, list[RemoteEntry]]] = []
         for location in self.locations:
             try:
@@ -185,16 +185,7 @@ class _PushPullSync:
                 continue
             listed.append((location, [e for e in entries if location.holds(e)]))
 
-        planned = sum(len(entries) for _, entries in listed)
-        db_sync_session_handler.update_session(
-            session_id=self.session_id,
-            data={
-                "status": SyncSessionStatus.IN_PROGRESS,
-                "operations_planned": planned,
-            },
-        )
-
-        done = 0
+        self._plan(sum(len(entries) for _, entries in listed))
         for location, entries in listed:
             for entry in entries:
                 try:
@@ -206,18 +197,33 @@ class _PushPullSync:
                         exc_info=True,
                     )
                     self.counts.failed += 1
-                done += 1
-                await emit_sync_progress(
-                    user_id=self.device.user_id,
-                    device_id=self.device.id,
-                    session_id=self.session_id,
-                    operations_completed=done,
-                    operations_planned=planned,
-                    current_file=entry.name,
-                )
+                await self._advance(entry.name)
             if location.portable:
                 await self._push_missing(location, {e.name for e in entries})
         return self.counts
+
+    def _plan(self, more: int) -> None:
+        self._planned += more
+        db_sync_session_handler.update_session(
+            session_id=self.session_id,
+            data={
+                "status": SyncSessionStatus.IN_PROGRESS,
+                "operations_planned": self._planned,
+            },
+        )
+
+    async def _advance(self, current_file: str) -> None:
+        from endpoints.sockets.sync import emit_sync_progress
+
+        self._done += 1
+        await emit_sync_progress(
+            user_id=self.device.user_id,
+            device_id=self.device.id,
+            session_id=self.session_id,
+            operations_completed=self._done,
+            operations_planned=self._planned,
+            current_file=current_file,
+        )
 
     @cached_property
     def _user(self) -> User:
@@ -454,7 +460,22 @@ class _PushPullSync:
     ) -> None:
         key = (rom.id, slot, location.lineage(slot))
         versions = self._versions_of(location.platform).get(key, [])
+        written_at = max(
+            (f.modified for f in files if f.modified),
+            default=datetime.now(timezone.utc),
+        )
         if not versions:
+            missing = compare_missing_server_save(
+                device_hash,
+                written_at,
+                db_deleted_asset_handler.removal_times(
+                    self.device.user_id, rom.id, slot
+                ),
+            )
+            if missing.action == "delete":
+                # Deleted on the server: not pulled back, and left on the device.
+                self.counts.unchanged += 1
+                return
             await self._pull(location, rom, slot, files, download, device_hash)
             return
         head = versions[0]
@@ -467,10 +488,6 @@ class _PushPullSync:
             device_sync
             and device_sync.last_sync_hash
             and device_sync.last_sync_hash != device_hash
-        )
-        written_at = max(
-            (f.modified for f in files if f.modified),
-            default=datetime.now(timezone.utc),
         )
         result = compare_save_state(
             client_hash=device_hash,
@@ -535,6 +552,9 @@ class _PushPullSync:
             lineage
         ):
             save = db_save_handler.promote_to_slot_head(existing)
+            # A retry of the head keeps the channel where it is.
+            if save.updated_at != existing.updated_at:
+                await hold_legacy_upload(save, user, rom, self.device.id)
         else:
             owned = download is None
             if download is None:
@@ -682,6 +702,7 @@ class _PushPullSync:
 
     async def _push_missing(self, location: SaveLocation, on_device: set[str]) -> None:
         """Push each slot the device never had, as a new save of this location."""
+        missing: list[tuple[str, Save]] = []
         for (_rom_id, slot, lineage), versions in self._versions_of(
             location.platform
         ).items():
@@ -697,9 +718,12 @@ class _PushPullSync:
                 device_id=self.device.id, save_ids=[v.id for v in versions]
             ):
                 continue
-            head = versions[0]
-            if head.missing_from_fs:
-                continue
+            if not versions[0].missing_from_fs:
+                missing.append((slot, versions[0]))
+        if missing:
+            self._plan(len(missing))
+
+        for slot, head in missing:
             try:
                 if await self._push(location, head, slot, expected=None):
                     self.counts.pushed += 1
@@ -709,6 +733,7 @@ class _PushPullSync:
                     exc_info=True,
                 )
                 self.counts.failed += 1
+            await self._advance(slot)
 
     async def _report_conflict(self, rom: Rom, slot: str, reason: str) -> None:
         from endpoints.sockets.sync import emit_sync_conflict
