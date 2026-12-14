@@ -226,7 +226,9 @@ class DBDeviceSaveSyncHandler(DBBaseHandler):
         self, device_id: str, session: Session = INJECTED_SESSION
     ) -> set[tuple[int, str, SaveLineage]]:
         """Every (rom id, slot, lineage) the device has held."""
-        rows = session.scalars(select(DeviceSeenSlot).filter_by(device_id=device_id))
+        rows = session.scalars(
+            select(DeviceSeenSlot).filter_by(device_id=device_id)
+        ).all()
         return {(row.rom_id, row.slot, row.lineage) for row in rows}
 
     @begin_session
