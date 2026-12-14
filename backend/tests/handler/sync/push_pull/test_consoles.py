@@ -1,3 +1,4 @@
+import ftplib
 import ipaddress
 
 import pytest
@@ -10,12 +11,16 @@ from handler.sync.push_pull.consoles import (
     PS3,
     PS4,
     ConsoleLocation,
+    ConsoleProbe,
     ConsoleSyncConfig,
+    ConsoleUser,
     console_sync_config,
+    probe_console,
     title_id_of,
 )
+from handler.sync.push_pull.ftp import FtpRemote
 from handler.sync.push_pull.locations import normalize_title_id
-from handler.sync.push_pull.remote import RemoteEntry
+from handler.sync.push_pull.remote import RemoteEntry, RemoteUnreachable
 from models.platform import Platform
 
 PS3_SAVEDATA = PS3.savedata_path("00000001")
@@ -205,3 +210,102 @@ class TestPS4Location:
         )
 
         assert title is None
+
+
+class TestUsers:
+    async def test_lists_profiles_with_the_names_the_console_shows(self):
+        remote = FakeRemote()
+        remote.add_file("/dev_hdd0/home/00000002/localusername", b"Guest\x00\x00")
+        remote.add_file("/dev_hdd0/home/00000001/localusername", "Fil2k™".encode())
+        remote.add_dir("/dev_hdd0/home/00000003")
+        remote.add_dir("/dev_hdd0/home/not-a-user")
+
+        users = await PS3.users(remote)
+
+        assert users == [
+            ConsoleUser("00000001", "Fil2k™"),
+            ConsoleUser("00000002", "Guest"),
+            ConsoleUser("00000003", None),
+        ]
+
+    async def test_reads_a_ps4_profile_name(self):
+        remote = FakeRemote()
+        remote.add_dir(PS4_SAVEDATA)
+        remote.add_file("/user/home/1cabafc9/username.dat", b"Fil2k")
+
+        assert await PS4.users(remote) == [ConsoleUser("1cabafc9", "Fil2k")]
+
+    async def test_no_profiles_without_a_home_folder(self):
+        assert await PS4.users(FakeRemote()) == []
+
+    async def test_reads_at_most_the_profile_cap(self):
+        remote = FakeRemote()
+        for i in range(consoles._MAX_USERS + 5):
+            remote.add_file(f"/dev_hdd0/home/{i:08d}/localusername", b"P")
+
+        users = await PS3.users(remote)
+
+        assert len(users) == consoles._MAX_USERS
+        assert users[0].id == "00000000"
+
+
+class TestProbeConsole:
+    @pytest.fixture
+    def remote(self, monkeypatch: pytest.MonkeyPatch) -> FakeRemote:
+        remote = FakeRemote()
+        remote.add_file("/dev_hdd0/home/00000001/localusername", b"Fil2k")
+
+        async def reachable(host: str, port: int) -> bool:
+            return True
+
+        async def connect(host: str, port: int, socket_timeout: float) -> FakeRemote:
+            return remote
+
+        monkeypatch.setattr(consoles, "is_reachable", reachable)
+        monkeypatch.setattr(FtpRemote, "connect", connect)
+        return remote
+
+    async def test_lists_the_users_of_a_console_that_answers(self, remote: FakeRemote):
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(
+            reachable=True, is_ftp=True, users=[ConsoleUser("00000001", "Fil2k")]
+        )
+        assert remote.closed
+
+    async def test_nothing_answering_is_unreachable(
+        self, remote: FakeRemote, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def unreachable(host: str, port: int) -> bool:
+            return False
+
+        monkeypatch.setattr(consoles, "is_reachable", unreachable)
+
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(reachable=False, is_ftp=False, users=[])
+
+    async def test_a_server_that_is_not_ftp_is_reachable_only(
+        self, remote: FakeRemote, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def refuse(host: str, port: int, socket_timeout: float) -> FakeRemote:
+            raise RemoteUnreachable(f"{host} port {port}: EOFError")
+
+        monkeypatch.setattr(FtpRemote, "connect", refuse)
+
+        result = await probe_console(PS3, "192.168.1.115", 80)
+
+        assert result == ConsoleProbe(reachable=True, is_ftp=False, users=[])
+
+    async def test_a_listing_error_still_reports_ftp(
+        self, remote: FakeRemote, monkeypatch: pytest.MonkeyPatch
+    ):
+        async def fail(path: str) -> list[RemoteEntry]:
+            raise ftplib.error_temp("421 too many connections")
+
+        monkeypatch.setattr(remote, "list", fail)
+
+        result = await probe_console(PS3, "192.168.1.115", 21)
+
+        assert result == ConsoleProbe(reachable=True, is_ftp=True, users=[])
+        assert remote.closed

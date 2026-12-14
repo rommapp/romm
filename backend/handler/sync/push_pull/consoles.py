@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+# Consoles serve their files over plain FTP only, and only on the LAN.
+import ftplib  # nosec B402
 import ipaddress
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Annotated, Any, TypeAlias
+from typing import Annotated, Any, Literal, TypeAlias
 
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_validator
 
 from config import SYNC_CONSOLE_HOSTS
 from handler.sync.push_pull.config import SaveUnit
+from handler.sync.push_pull.ftp import PROBE_TIMEOUT_SECONDS, FtpRemote, is_reachable
 from handler.sync.push_pull.locations import RomIndex, SaveLocation
 from handler.sync.push_pull.remote import (
     RemoteEntry,
     RemoteFileTooLarge,
     RemoteFs,
     RemoteNotFound,
+    RemoteUnreachable,
 )
 from handler.sync.retroarch.psp import parse_sfo
 from logger.logger import log
@@ -32,6 +36,19 @@ IPNetwork: TypeAlias = ipaddress.IPv4Network | ipaddress.IPv6Network
 TITLE_ID_PATTERN = re.compile(r"^[A-Z]{4}\d{5}")
 _PARAM_SFO_MAX_BYTES = 64 * 1024
 _SFO_READ_ERRORS = (RemoteFileTooLarge, RemoteNotFound, ValueError, OSError, EOFError)
+# A profile's display name is only a few bytes of UTF-8.
+_USER_NAME_MAX_BYTES = 256
+# Real consoles hold a handful of profiles; the cap bounds a hostile server's listing.
+_MAX_USERS = 32
+_USER_NAME_READ_ERRORS = (
+    RemoteFileTooLarge,
+    RemoteNotFound,
+    ftplib.Error,
+    OSError,
+    EOFError,
+)
+
+ConsoleClient = Literal["ps3", "ps4"]
 
 
 def title_id_of(name: str) -> str | None:
@@ -44,12 +61,14 @@ def title_id_of(name: str) -> str | None:
 class ConsoleProfile:
     """Where a kind of console keeps its saves, and what one looks like."""
 
-    client: str
+    client: ConsoleClient
     platform_slug: UPS
     title: str
     default_ftp_port: int
     home_root: str
     user_pattern: re.Pattern[str]
+    # The file in a profile's folder that holds the profile's display name.
+    user_name_file: str
     save_folder_pattern: re.Pattern[str]
     folder_max_bytes: int
     # Whether the file names in a folder make up one whole save.
@@ -59,6 +78,45 @@ class ConsoleProfile:
 
     def savedata_path(self, user_id: str) -> str:
         return f"{self.home_root}/{user_id}/savedata"
+
+    async def users(self, remote: RemoteFs) -> list[ConsoleUser]:
+        """List the console's user profiles, each with its display name if readable."""
+        try:
+            homes = await remote.list(self.home_root)
+        except RemoteNotFound:
+            return []
+        ids = sorted(
+            e.name for e in homes if e.is_dir and self.user_pattern.fullmatch(e.name)
+        )[:_MAX_USERS]
+        return [ConsoleUser(id=i, name=await self._user_name(remote, i)) for i in ids]
+
+    async def _user_name(self, remote: RemoteFs, user_id: str) -> str | None:
+        buffer = BytesIO()
+        try:
+            await remote.download(
+                f"{self.home_root}/{user_id}/{self.user_name_file}",
+                buffer.write,
+                _USER_NAME_MAX_BYTES,
+            )
+        except _USER_NAME_READ_ERRORS:
+            return None
+        name = buffer.getvalue().decode("utf-8", errors="replace")
+        return name.strip("\x00 \r\n") or None
+
+
+@dataclass(frozen=True)
+class ConsoleUser:
+    id: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class ConsoleProbe:
+    """What a connection test found at a console's address."""
+
+    reachable: bool
+    is_ftp: bool
+    users: list[ConsoleUser]
 
 
 def _ps4_is_save(names: set[str]) -> bool:
@@ -81,6 +139,7 @@ PS3 = ConsoleProfile(
     default_ftp_port=21,
     home_root="/dev_hdd0/home",
     user_pattern=re.compile(r"^\d{8}$"),
+    user_name_file="localusername",
     # A title id and at most 22 more characters (31 in all).
     save_folder_pattern=re.compile(r"^[A-Z]{4}\d{5}[A-Z0-9_\-]{0,22}$"),
     folder_max_bytes=256 * 1024 * 1024,
@@ -97,6 +156,7 @@ PS4 = ConsoleProfile(
     default_ftp_port=2121,
     home_root="/user/home",
     user_pattern=re.compile(r"^[0-9a-f]{8}$"),
+    user_name_file="username.dat",
     # One folder holds all of a title's saves.
     save_folder_pattern=re.compile(r"^[A-Z]{4}\d{5}$"),
     folder_max_bytes=2 * 1024 * 1024 * 1024,
@@ -233,3 +293,20 @@ def console_sync_config(
             for error in exc.errors()
         )
         raise ValueError(f"Invalid {profile.title} settings ({messages})") from exc
+
+
+async def probe_console(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
+    """Check that a console's FTP server answers, and list its user profiles."""
+    if not await is_reachable(host, port):
+        return ConsoleProbe(reachable=False, is_ftp=False, users=[])
+    try:
+        remote = await FtpRemote.connect(host, port, PROBE_TIMEOUT_SECONDS)
+    except RemoteUnreachable:
+        return ConsoleProbe(reachable=True, is_ftp=False, users=[])
+    try:
+        users = await profile.users(remote)
+    except ftplib.all_errors:
+        users = []
+    finally:
+        await remote.close()
+    return ConsoleProbe(reachable=True, is_ftp=True, users=users)

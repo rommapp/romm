@@ -1,10 +1,16 @@
+import asyncio
 import ftplib
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from handler.sync.push_pull.ftp import ConsoleFtp, FtpRemote, display_name
+from handler.sync.push_pull.ftp import (
+    ConsoleFtp,
+    FtpRemote,
+    display_name,
+    is_reachable,
+)
 from handler.sync.push_pull.remote import (
     RemoteEntry,
     RemoteFileTooLarge,
@@ -90,3 +96,26 @@ async def test_a_console_that_does_not_answer_is_unreachable():
         ConsoleFtp, "connect", side_effect=ConnectionRefusedError()
     ), pytest.raises(RemoteUnreachable):
         await FtpRemote.connect("192.168.1.115", 21)
+
+
+class TestIsReachable:
+    async def test_a_listening_port_is_reachable(self):
+        server = await asyncio.start_server(
+            lambda reader, writer: writer.close(), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        try:
+            assert await is_reachable("127.0.0.1", port)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    async def test_a_closed_port_is_unreachable(self):
+        server = await asyncio.start_server(
+            lambda reader, writer: writer.close(), "127.0.0.1", 0
+        )
+        port = server.sockets[0].getsockname()[1]
+        server.close()
+        await server.wait_closed()
+
+        assert not await is_reachable("127.0.0.1", port)
