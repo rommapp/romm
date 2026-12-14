@@ -35,6 +35,7 @@ from handler.sync.push_pull.engine import (
 )
 from handler.sync.push_pull.locations import SaveLocation
 from handler.sync.push_pull.remote import RemoteUnreachable
+from handler.sync.push_pull.sftp import SftpRemote
 from models.assets import Save
 from models.device import Device, SyncMode
 from models.permission import PermEntity
@@ -48,6 +49,12 @@ GBA_DIR = "/saves/gba"
 SAVE = "Zelda.srm"
 PSP_DIR = "/saves/PSP/SAVEDATA"
 FOLDER = "ULUS10041DATA00"
+
+
+def hash_of(data: bytes) -> str:
+    content_hash = content_hash_of_bytes(data)
+    assert content_hash is not None
+    return content_hash
 
 
 @pytest.fixture(autouse=True)
@@ -257,7 +264,7 @@ class TestPull:
     ):
         remote.add_file(f"{GBA_DIR}/{SAVE}", b"progress")
         db_deleted_asset_handler.record_deletion(
-            admin_user.id, zelda.id, SAVE, content_hash_of_bytes(b"progress")
+            admin_user.id, zelda.id, SAVE, hash_of(b"progress")
         )
 
         counts = await run_sync(device, remote, gba_dir(gba))
@@ -270,7 +277,7 @@ class TestPull:
         self, device, remote, gba, zelda, admin_user
     ):
         db_deleted_asset_handler.record_deletion(
-            admin_user.id, zelda.id, SAVE, content_hash_of_bytes(b"progress")
+            admin_user.id, zelda.id, SAVE, hash_of(b"progress")
         )
         remote.add_file(
             f"{GBA_DIR}/{SAVE}",
@@ -714,7 +721,7 @@ class TestSyncDevice:
     @pytest.fixture
     def connect(self, ssh: MagicMock, remote: FakeRemote) -> Iterator[AsyncMock]:
         with patch.object(
-            targets.SftpRemote, "open", AsyncMock(return_value=remote)
+            SftpRemote, "open", AsyncMock(return_value=remote)
         ) as open_sftp:
             yield open_sftp
 
