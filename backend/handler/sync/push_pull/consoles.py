@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal, TypeAlias
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_validator
 
 from config import SYNC_CONSOLE_HOSTS
+from handler.database import db_save_handler
 from handler.sync.push_pull.config import SaveUnit
 from handler.sync.push_pull.ftp import (
     PROBE_DEADLINE_SECONDS,
@@ -297,6 +298,27 @@ def console_sync_config(
             for error in exc.errors()
         )
         raise ValueError(f"Invalid {profile.title} settings ({messages})") from exc
+
+
+def check_console_move(
+    device: Device, client: str | None, sync_config: dict[str, Any] | None
+) -> None:
+    """Refuse to move a console that filed saves to a client or profile that can't load them.
+
+    Raises:
+        ValueError: The device is a console with synced saves, and the change
+            gives it another client or user profile.
+    """
+    if not profile_of(device):
+        return
+    old_user = (device.sync_config or {}).get("user_id")
+    new_user = (sync_config or {}).get("user_id")
+    moved = client != device.client or new_user != old_user
+    if moved and db_save_handler.device_filed_saves(device.id):
+        raise ValueError(
+            "This console has synced saves for its user profile; add another"
+            " device for a different console or profile"
+        )
 
 
 async def probe_console(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:

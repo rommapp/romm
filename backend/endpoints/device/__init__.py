@@ -22,7 +22,6 @@ from handler.database import (
     db_client_token_handler,
     db_device_handler,
     db_device_save_sync_handler,
-    db_save_handler,
 )
 from handler.device_install import device_install_handler
 from handler.filesystem import get_fs_sync_handler
@@ -31,6 +30,7 @@ from handler.sync.push_pull.config import validated_sync_config
 from handler.sync.push_pull.consoles import (
     CONSOLE_PROFILES,
     ConsoleClient,
+    check_console_move,
     console_sync_config,
     is_console_address,
     probe_console,
@@ -88,27 +88,6 @@ def _checked_sync_settings(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     return sync_mode, sync_config
-
-
-def _check_console_identity(
-    current: Device, update_data: dict[str, Any], sync_config: dict[str, Any] | None
-) -> None:
-    """A 400 when a console that filed saves moves to a client or profile that can't load them."""
-    if not profile_of_client(current.client):
-        return
-    old_user = (current.sync_config or {}).get("user_id")
-    new_user = (sync_config or {}).get("user_id")
-    moved = update_data.get("client", current.client) != current.client or (
-        new_user != old_user
-    )
-    if moved and db_save_handler.device_filed_saves(current.id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "This console has synced saves for its user profile; add another"
-                " device for a different console or profile"
-            ),
-        )
 
 
 class DeviceCreatePayload(BaseModel):
@@ -362,7 +341,14 @@ def update_device(
         if sync_mode == SyncMode.PUSH_PULL:
             update_data["sync_mode"] = sync_mode
             update_data["sync_config"] = sync_config
-        _check_console_identity(current, update_data, sync_config)
+        try:
+            check_console_move(
+                current, update_data.get("client", current.client), sync_config
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
     if update_data:
         device = db_device_handler.update_device(
             device_id=device_id,

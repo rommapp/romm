@@ -548,6 +548,7 @@ class DBSavesHandler(DBBaseHandler):
         keep: int,
         fallback_hashes: Mapping[int, str | None] | None = None,
         lineage: SaveLineage | None = None,
+        origin_device_id: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Row[*tuple[Any, ...]]]:
         """Delete every version of a slot past the ``keep`` newest.
@@ -560,6 +561,8 @@ class DBSavesHandler(DBBaseHandler):
                 None for a file that couldn't be read.
             lineage: Count and prune only this lineage's versions, not the
                 whole slot's.
+            origin_device_id: Count and prune only the versions this device
+                filed.
 
         Returns:
             Each deleted version's hash and ``file_path``, ``file_name`` and
@@ -583,6 +586,8 @@ class DBSavesHandler(DBBaseHandler):
         )
         if lineage is not None:
             past_keep = past_keep.where(_in_lineages([lineage]))
+        if origin_device_id is not None:
+            past_keep = past_keep.where(Save.origin_device_id == origin_device_id)
         # Before this session holds a connection, since ensuring takes its own.
         if not self._any(past_keep):
             return []

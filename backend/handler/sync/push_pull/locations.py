@@ -63,10 +63,7 @@ class RomIndex:
 
 @dataclass
 class SaveLocation:
-    """One directory of a device: each entry of it is a save, kept in a slot of its name.
-
-    Subclass it for devices whose saves need more than a name to find their ROM.
-    """
+    """A directory of saves, each in a slot of its name; subclassed when finding a ROM needs more than the name."""
 
     platform: Platform
     path: str

@@ -26,6 +26,15 @@ const RForm = {
   mounted(this: { $emit: (e: string, v: boolean) => void }) {
     this.$emit("update:modelValue", true);
   },
+  methods: {
+    // Every field here is required, so a blank one fails validation.
+    validate(this: { $el: HTMLFormElement }) {
+      const fields = this.$el.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement
+      >("input, select");
+      return { valid: [...fields].every((f) => f.value.trim() !== "") };
+    },
+  },
   template: `<form><slot /></form>`,
 };
 
@@ -96,6 +105,7 @@ function options(wrapper: Wrapper) {
 
 async function save(wrapper: Wrapper) {
   await wrapper.get("[data-icon='mdi-check']").trigger("click");
+  await flushPromises();
   return wrapper.emitted("submit")?.[0]?.[0];
 }
 
@@ -258,6 +268,12 @@ describe("ConsoleDialog", () => {
     expect(field(wrapper, "settings.console-user").element.tagName).toBe(
       "INPUT",
     );
+  });
+
+  it("does not save a console without an address or user profile", async () => {
+    const wrapper = mountDialog();
+
+    expect(await save(wrapper)).toBeUndefined();
   });
 
   it.each(["0", "70000", "21.5"])(

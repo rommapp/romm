@@ -264,6 +264,12 @@ class _PushPullSync:
             self._versions[platform.id] = versions
         return self._versions[platform.id]
 
+    def _loadable(self, location: SaveLocation, versions: list[Save]) -> list[Save]:
+        """The versions this device can load: all of them, or only its own when saves are not portable."""
+        if location.portable:
+            return versions
+        return [v for v in versions if v.origin_device_id == self.device.id]
+
     def _baseline(self, versions: list[Save]) -> DeviceSaveSync | None:
         """The latest sync of any version, so a newer one reads as a server change."""
         syncs = db_device_save_sync_handler.get_syncs_for_device_and_saves(
@@ -459,7 +465,9 @@ class _PushPullSync:
         download: _Download | None,
     ) -> None:
         key = (rom.id, slot, location.lineage(slot))
-        versions = self._versions_of(location.platform).get(key, [])
+        versions = self._loadable(
+            location, self._versions_of(location.platform).get(key, [])
+        )
         written_at = max(
             (f.modified for f in files if f.modified),
             default=datetime.now(timezone.utc),
@@ -548,8 +556,10 @@ class _PushPullSync:
         existing = db_save_handler.get_save_by_content_hash(
             user_id=user.id, rom_id=rom.id, content_hash=content_hash, slot=slot
         )
-        if existing and SaveLineage.of(existing.emulator, existing.file_name) == (
-            lineage
+        if (
+            existing
+            and SaveLineage.of(existing.emulator, existing.file_name) == lineage
+            and self._loadable(location, [existing])
         ):
             save = db_save_handler.promote_to_slot_head(existing)
             # A retry of the head keeps the channel where it is.
@@ -571,7 +581,12 @@ class _PushPullSync:
         # Last, so a version the bridge just made a snapshot hold is never pruned.
         if MAX_SAVES_PER_SLOT:
             await prune_save_slot(
-                user.id, rom.id, slot, MAX_SAVES_PER_SLOT, lineage=lineage
+                user.id,
+                rom.id,
+                slot,
+                MAX_SAVES_PER_SLOT,
+                lineage=lineage,
+                origin_device_id=None if location.portable else self.device.id,
             )
         db_device_save_sync_handler.upsert_sync(
             device_id=self.device.id,

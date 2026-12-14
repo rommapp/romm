@@ -60,6 +60,7 @@ function formOf(device: DeviceSchema | null): Form {
 }
 
 const form = ref<Form>(formOf(props.device));
+const formRef = ref<InstanceType<typeof RForm> | null>(null);
 const valid = ref(false);
 const rules = [notBlank()];
 const portRules = [notBlank(), port];
@@ -175,9 +176,11 @@ function close(): void {
   emit("update:modelValue", false);
 }
 
-function submit(): void {
+async function submit(): Promise<void> {
+  if (!canSubmit.value) return;
+  const result = await formRef.value?.validate();
   const ftp_port = ftpPort.value;
-  if (!canSubmit.value || ftp_port === null) return;
+  if ((result && !result.valid) || ftp_port === null) return;
   const f = form.value;
   emit("submit", {
     client: f.client,
@@ -208,7 +211,12 @@ function submit(): void {
     </template>
 
     <template #content>
-      <RForm v-model="valid" class="r-console-dialog" @submit="submit">
+      <RForm
+        ref="formRef"
+        v-model="valid"
+        class="r-console-dialog"
+        @submit="submit"
+      >
         <RSelect
           v-model="form.client"
           :items="kinds"

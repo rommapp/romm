@@ -21,7 +21,7 @@ from handler.database import (
 )
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache
-from handler.sync.push_pull import consoles
+from handler.sync.push_pull import consoles, engine
 from handler.sync.push_pull.consoles import PS3, PS4, ConsoleLocation, ConsoleProfile
 from handler.sync.push_pull.engine import (
     CACHE_PREFIX,
@@ -285,6 +285,45 @@ class TestPS3:
 
         assert counts.pushed == 0
         assert remote.folder(f"{PS3_SAVEDATA}/{FOLDER}")["SAVEDATA.000"] == b"old"
+
+    async def test_a_second_profile_keeps_its_own_versions(
+        self, device, ps3, far_cry, admin_user, monkeypatch
+    ):
+        monkeypatch.setattr(engine, "MAX_SAVES_PER_SLOT", 1)
+        await store_server_version(
+            admin_user,
+            far_cry,
+            {"PARAM.SFO": SFO, "SAVEDATA.000": b"first profile"},
+            origin=device.id,
+        )
+        other_user = "00000002"
+        other = db_device_handler.add_device(
+            Device(
+                id="ps3-second-profile",
+                user_id=admin_user.id,
+                name="Second profile",
+                client=PS3.client,
+                sync_mode=SyncMode.PUSH_PULL,
+                ip_address="192.168.1.115",
+                sync_config={"user_id": other_user},
+            )
+        )
+        other_remote = FakeRemote()
+        other_remote.add_folder(
+            f"{PS3.savedata_path(other_user)}/{FOLDER}",
+            {"PARAM.SFO": SFO, "SAVEDATA.000": b"second profile"},
+        )
+        other_location = ConsoleLocation(
+            platform=ps3, path=PS3.savedata_path(other_user), profile=PS3
+        )
+
+        counts = await run_sync(other, other_remote, other_location)
+
+        assert counts.pulled == 1
+        assert {s.origin_device_id for s in slot_versions(admin_user, far_cry)} == {
+            device.id,
+            other.id,
+        }
 
     async def test_never_pushes_a_slot_the_console_does_not_have(
         self, device, remote, ps3, far_cry, admin_user
