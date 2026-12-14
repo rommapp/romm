@@ -105,6 +105,19 @@ describe("useGridNav roving", () => {
     );
   });
 
+  it("steps along reading order under RTL", () => {
+    document.documentElement.dir = "rtl";
+    onTestFinished(() => {
+      document.documentElement.dir = "ltr";
+    });
+    focusLink(1);
+
+    press("ArrowLeft");
+    expect(focusedHref()).toBe("/rom/2");
+    press("ArrowRight");
+    expect(focusedHref()).toBe("/rom/1");
+  });
+
   it("follows focus that arrives another way, such as a click", async () => {
     const fav = wrapper.findAll("button.fav")[3]!.element as HTMLElement;
     fav.focus();

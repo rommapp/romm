@@ -14,12 +14,14 @@
 import { useMutationObserver, useResizeObserver } from "@vueuse/core";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
+import { useDocumentRtl } from "@/composables/useDocumentRtl";
 import { RButton, RTag } from "@/lib";
 import { inlineSign } from "@/utils/direction";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const rtl = useDocumentRtl();
 
 interface Props {
   title?: string | undefined;
@@ -149,7 +151,7 @@ onMounted(() => {
         icon="mdi-chevron-left"
         variant="translucent"
         class="card-row__arrow card-row__arrow--start"
-        :aria-label="t('common.scroll-left')"
+        :aria-label="t(rtl ? 'common.scroll-right' : 'common.scroll-left')"
         @click="scrollBy(-1)"
       />
       <RButton
@@ -157,7 +159,7 @@ onMounted(() => {
         icon="mdi-chevron-right"
         variant="translucent"
         class="card-row__arrow card-row__arrow--end"
-        :aria-label="t('common.scroll-right')"
+        :aria-label="t(rtl ? 'common.scroll-left' : 'common.scroll-right')"
         @click="scrollBy(1)"
       />
 
