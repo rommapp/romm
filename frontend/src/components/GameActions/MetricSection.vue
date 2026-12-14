@@ -148,7 +148,7 @@ function clear() {
   color: var(--r-color-fg-secondary);
   font-variant-numeric: tabular-nums;
   min-width: 4ch;
-  text-align: right;
+  text-align: end;
 }
 
 /* Shrink to the icon row's own width and centre it in the column,

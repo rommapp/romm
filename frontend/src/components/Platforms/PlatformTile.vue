@@ -218,7 +218,7 @@ html[data-bp~="xs"] .plat-tile--discovery .plat-tile__icon-inner {
 
 .plat-tile__playable {
   position: absolute;
-  right: 8px;
+  inset-inline-end: 8px;
   top: 8px;
 }
 </style>

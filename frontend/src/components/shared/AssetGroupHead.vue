@@ -70,7 +70,7 @@ const emit = defineEmits<{ toggle: [] }>();
   padding: 10px;
   border-radius: var(--r-radius-md);
   font: inherit;
-  text-align: left;
+  text-align: start;
   color: var(--r-color-fg-secondary);
   cursor: pointer;
   transition: background var(--r-motion-fast) var(--r-motion-ease-out);
@@ -84,8 +84,8 @@ const emit = defineEmits<{ toggle: [] }>();
   cursor: default;
 }
 .r-asset-group-head[aria-expanded="true"] {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
 }
 /* A scrolling parent clips an outline past the band edge, so key and pad
    focus paint inside the head. */
@@ -122,7 +122,7 @@ html[data-input="pad"] .r-asset-group-head:focus-visible {
 }
 
 .r-asset-group-head__count {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: 10px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

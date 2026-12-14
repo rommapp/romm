@@ -587,7 +587,7 @@ function fmtDate(iso: string): string {
   background: var(--r-color-bg-elevated);
   border: none;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   padding: 8px 12px;
   border-radius: var(--r-radius-md);
   color: var(--r-color-fg-muted);
@@ -748,7 +748,7 @@ function fmtDate(iso: string): string {
 }
 .r-notes__preview :deep(.md-editor-preview blockquote),
 .r-notes__editor :deep(.md-editor-preview blockquote) {
-  border-left-color: var(--r-color-border-strong);
+  border-inline-start-color: var(--r-color-border-strong);
 }
 .r-notes__preview :deep(.md-editor-preview code),
 .r-notes__editor :deep(.md-editor-preview code),

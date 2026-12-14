@@ -60,7 +60,8 @@ const label = computed(() => {
   text-decoration: none;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px 5px 10px;
+  padding-block: 5px;
+  padding-inline: 10px 12px;
   background: var(--r-color-surface);
   border: 1px solid var(--r-color-border-strong);
   border-radius: var(--r-radius-pill);

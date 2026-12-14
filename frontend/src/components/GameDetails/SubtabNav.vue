@@ -168,7 +168,8 @@ function select(id: I["id"]) {
 .r-subtab-nav {
   list-style: none;
   margin: 0;
-  padding: 0 4px 4px 0;
+  padding-block: 0 4px;
+  padding-inline: 0 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -203,7 +204,7 @@ function select(id: I["id"]) {
   background: transparent;
   border: none;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -270,6 +271,6 @@ html[data-input="pad"] .r-subtab-nav__btn:focus-visible {
 .r-subtab-nav__trigger .r-subtab-nav__label {
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: left;
+  text-align: start;
 }
 </style>

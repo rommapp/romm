@@ -245,8 +245,8 @@ function onClick(e: MouseEvent) {
    lives in the same corner v1's related-game `type` chip used to,
    keeping the visual rhythm consistent across the app. */
 :deep(.r-gc__overlay-slot) {
-  right: auto;
-  left: 6px;
+  inset-inline-end: auto;
+  inset-inline-start: 6px;
 }
 
 /* "Owned" pill: brand-tinted with a check glyph. Slight blur on the
@@ -255,7 +255,8 @@ function onClick(e: MouseEvent) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 7px 2px 5px;
+  padding-block: 2px;
+  padding-inline: 5px 7px;
   border-radius: var(--r-radius-chip);
   font-size: 9.5px;
   font-weight: var(--r-font-weight-bold);

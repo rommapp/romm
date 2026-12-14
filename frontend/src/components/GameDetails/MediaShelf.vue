@@ -245,7 +245,7 @@ function onClipPlay(event: Event, key: string) {
 .r-media-shelf__pin {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   opacity: 0;
   transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
 }

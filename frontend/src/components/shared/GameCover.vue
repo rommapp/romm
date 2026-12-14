@@ -391,7 +391,7 @@ html.r-reduced-motion .game-cover__img--reveal {
 .game-cover__video {
   position: absolute;
   top: 0.75rem;
-  left: 0.3rem;
+  inset-inline-start: 0.3rem;
   width: 97%;
   aspect-ratio: 745 / 550;
   object-fit: cover;

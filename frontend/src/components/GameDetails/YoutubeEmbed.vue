@@ -154,7 +154,7 @@ onBeforeUnmount(() => releasePlayer(owner));
 .r-button.r-youtube-embed__toggle {
   position: absolute;
   top: 6px;
-  left: 6px;
+  inset-inline-start: 6px;
   background: var(--r-color-overlay-scrim-strong);
   color: var(--r-color-overlay-fg);
   opacity: 0;

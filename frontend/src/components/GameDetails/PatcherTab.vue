@@ -757,7 +757,8 @@ const applyLabel = computed(() => {
 /* The uploaded patch reads as the picked option, same as a selected row. */
 .r-patch__uploaded {
   flex-wrap: nowrap;
-  padding: 12px 12px 12px 16px;
+  padding-block: 12px;
+  padding-inline: 16px 12px;
   border: 1px solid
     color-mix(in srgb, var(--r-color-brand-primary) 55%, transparent);
   border-radius: var(--r-radius-lg);
@@ -767,7 +768,7 @@ const applyLabel = computed(() => {
   color: var(--r-color-brand-primary);
 }
 .r-patch__uploaded-remove {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .r-patch__file-name {
@@ -787,7 +788,7 @@ const applyLabel = computed(() => {
   gap: 8px;
 }
 .r-patch__file-size {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: 11px;
   color: var(--r-color-fg-muted);
 }
@@ -816,7 +817,8 @@ const applyLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 6px 3px 10px;
+  padding-block: 3px;
+  padding-inline: 10px 6px;
   background: var(--r-color-surface);
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-pill);

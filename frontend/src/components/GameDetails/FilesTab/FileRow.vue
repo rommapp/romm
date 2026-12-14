@@ -152,7 +152,7 @@ const hasAnyHash = computed(
           size="14"
           class="r-file-row__icon"
         />
-        <span class="r-file-row__path" :title="relativePath">
+        <span class="r-file-row__path" :title="relativePath" dir="ltr">
           {{ displayPath }}
         </span>
         <MissingFSBadge

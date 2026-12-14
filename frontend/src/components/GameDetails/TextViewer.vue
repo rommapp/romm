@@ -160,7 +160,7 @@ watch(
           class="r-txtv__scroll"
           @scroll.passive="onScroll"
         >
-          <pre class="r-txtv__pre">{{ content }}</pre>
+          <pre class="r-txtv__pre" dir="auto">{{ content }}</pre>
         </div>
       </template>
     </div>

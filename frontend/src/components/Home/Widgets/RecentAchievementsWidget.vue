@@ -318,7 +318,7 @@ html:not([data-input="pad"]) .r-widget-ach__body:hover .r-widget-ach__name,
 }
 
 .r-widget-ach__position {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--r-color-fg-faint);
 }
 </style>

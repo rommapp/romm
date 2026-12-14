@@ -69,11 +69,11 @@ const entries = computed<Entry[]>(() => {
   grid-template-rows: subgrid;
   grid-row: span 3;
   padding: 0 12px;
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   text-align: center;
 }
 .r-det-hltb__item:last-child {
-  border-right: none;
+  border-inline-end: none;
 }
 
 /* Chrome and Edge below 117 ignore subgrid, so stack each column on its own

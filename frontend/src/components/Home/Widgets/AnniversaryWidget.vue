@@ -355,7 +355,7 @@ html:not([data-input="pad"]) .r-widget-anniv__body:hover .r-widget-anniv__name,
 }
 
 .r-widget-anniv__position {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--r-color-fg-faint);
 }
 

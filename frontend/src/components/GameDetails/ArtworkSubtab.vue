@@ -45,6 +45,6 @@ const artwork = computed(() => romArtworkItems(props.rom));
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--r-color-border-strong) transparent;
-  padding-right: 4px;
+  padding-inline-end: 4px;
 }
 </style>

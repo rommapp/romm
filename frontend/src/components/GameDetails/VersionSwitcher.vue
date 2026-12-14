@@ -96,7 +96,7 @@ const mainTooltip = computed(() => t("rom.default-version"));
   white-space: nowrap;
   min-width: 0;
   flex: 1;
-  text-align: left;
+  text-align: start;
 }
 
 .version-switcher__main {

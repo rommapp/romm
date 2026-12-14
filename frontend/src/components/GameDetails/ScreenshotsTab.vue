@@ -210,7 +210,7 @@ function canEdit(shot: ScreenshotItem): boolean {
 .r-det-shots__actions {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   display: flex;
   gap: 4px;
   opacity: 0;
@@ -218,7 +218,7 @@ function canEdit(shot: ScreenshotItem): boolean {
 }
 .r-det-shots__pin {
   position: absolute;
-  right: 6px;
+  inset-inline-end: 6px;
   bottom: 6px;
   opacity: 0;
   transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
@@ -238,14 +238,15 @@ html[data-bp~="sm-and-down"] .r-det-shots__pin {
 /* Owner chip (community), bottom-left, always visible. */
 .r-det-shots__owner {
   position: absolute;
-  left: 6px;
+  inset-inline-start: 6px;
   bottom: 6px;
   display: flex;
   align-items: center;
   gap: 4px;
   /* Leaves the bottom-right corner to the pin. */
   max-width: calc(100% - 52px);
-  padding: 2px 8px 2px 2px;
+  padding-block: 2px;
+  padding-inline: 2px 8px;
   border-radius: 999px;
   background: var(--r-color-overlay-scrim-strong);
   color: var(--r-color-overlay-fg);
@@ -262,6 +263,6 @@ html[data-bp~="sm-and-down"] .r-det-shots__pin {
 .r-det-shots__badge {
   position: absolute;
   top: 6px;
-  left: 6px;
+  inset-inline-start: 6px;
 }
 </style>
