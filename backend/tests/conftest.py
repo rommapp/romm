@@ -188,8 +188,7 @@ def metadata_dump_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def assets_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point the asset stores at a folder of the test's own."""
-    # xdist workers share romm_test/assets and their databases hand out the
-    # same ids, so a shared folder let parallel tests overwrite each other's saves.
+    # xdist workers' databases reuse ids, so each test needs its own asset root.
     directory = (tmp_path / "assets").resolve()
     for handler in (fs_asset_handler, fs_retroarch_sync_handler):
         monkeypatch.setattr(handler, "base_path", directory)
