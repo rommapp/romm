@@ -340,15 +340,12 @@ onMounted(async () => {
 .r-tab-nav--overflow-start .r-tab-nav__track,
 .r-tab-nav--overflow-end .r-tab-nav__track {
   mask-image: linear-gradient(
-    var(--r-tab-nav-fade-dir, to right),
+    calc(90deg * var(--r-inline-sign)),
     transparent,
     black var(--r-tab-nav-fade-start, 0px),
     black calc(100% - var(--r-tab-nav-fade-end, 0px)),
     transparent
   );
-}
-.r-tab-nav__track:dir(rtl) {
-  --r-tab-nav-fade-dir: to left;
 }
 .r-tab-nav__edge {
   appearance: none;

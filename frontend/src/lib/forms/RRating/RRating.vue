@@ -281,8 +281,8 @@ const gap = computed(() => GAP_MAP[props.density]);
   animation: r-rating-pop var(--r-motion-med) var(--r-motion-ease-out);
 }
 /* The half glyph fills its left side, which is the end side in RTL. */
-.r-rating__icon--half:dir(rtl)::before {
-  transform: scaleX(-1);
+.r-rating__icon--half::before {
+  transform: scaleX(var(--r-inline-sign));
 }
 @keyframes r-rating-pop {
   0% {

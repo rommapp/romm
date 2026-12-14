@@ -92,7 +92,7 @@ html.r-app.r-stage-active {
 
 /* Arrows that mean back/forward point along the reading direction. Media
    controls and the controller d-pad (mdi-menu-*) stay physical. */
-.mdi:dir(rtl):is(
+.mdi:is(
     .mdi-chevron-left,
     .mdi-chevron-right,
     .mdi-chevron-double-left,
@@ -103,7 +103,7 @@ html.r-app.r-stage-active {
     .mdi-page-first,
     .mdi-page-last
   )::before {
-  transform: scaleX(-1);
+  transform: scaleX(var(--r-inline-sign));
 }
 
 /* Focus rings are modality-gated: invisible for mouse/touch so we don't

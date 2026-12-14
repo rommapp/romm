@@ -4,6 +4,7 @@ import { ruleTester, sfc } from "./testing";
 const prop = { messageId: "physicalProp" };
 const value = { messageId: "physicalValue" };
 const token = { messageId: "physicalToken" };
+const dirSelector = { messageId: "dirSelector" };
 
 ruleTester.run("no-physical-direction", rule, {
   valid: [
@@ -48,6 +49,10 @@ ruleTester.run("no-physical-direction", rule, {
     {
       ...sfc("/* physical: unrelated */\n.a { left: 0; }"),
       errors: [prop],
+    },
+    {
+      ...sfc(".a:dir(rtl) { transform: scaleX(-1); }"),
+      errors: [{ ...dirSelector, line: 4, column: 3 }],
     },
   ],
 });

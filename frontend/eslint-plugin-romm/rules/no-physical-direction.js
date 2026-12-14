@@ -52,6 +52,8 @@ export default {
         "`{{prop}}` does not mirror in right-to-left languages: use `{{logical}}`, or put `/* physical: <reason> */` on the line before.",
       physicalValue:
         "`{{prop}}: {{value}}` does not mirror in right-to-left languages: use `{{logical}}`, or put `/* physical: <reason> */` on the line before.",
+      dirSelector:
+        "`:dir()` is compiled to a `:lang()` list, so it ignores a nested `dir`: multiply by `var(--r-inline-sign)` instead.",
       physicalToken:
         "`{{prop}}` is logical but `--r-safe-l`/`--r-safe-r` are physical: use `--r-safe-s`/`--r-safe-e`.",
     },
@@ -60,6 +62,11 @@ export default {
     return {
       Program() {
         for (const block of sfcStyleRoots(context)) {
+          block.root.walkRules((rule) => {
+            const at = rule.selector.indexOf(":dir(");
+            if (at !== -1)
+              reportAt(context, rangeOf(block, rule)[0] + at, 5, "dirSelector");
+          });
           block.root.walkDecls((decl) => {
             const previous = decl.prev();
             if (previous?.type === "comment" && EXEMPTION.test(previous.text))

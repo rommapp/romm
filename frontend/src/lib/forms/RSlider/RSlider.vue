@@ -303,7 +303,8 @@ const verticalListeners = computed(() =>
    gradient on the runnable track gives us the "fill" effect from
    start → thumb without an overlay div. ──────────────────────────── */
 .r-slider__native {
-  --r-slider-fill-angle: 90deg;
+  /* The native range runs right to left under dir=rtl. */
+  --r-slider-fill-angle: calc(90deg * var(--r-inline-sign));
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
@@ -313,9 +314,6 @@ const verticalListeners = computed(() =>
   background: transparent;
   cursor: pointer;
   outline: 0;
-}
-.r-slider__native:dir(rtl) {
-  --r-slider-fill-angle: 270deg;
 }
 .r-slider--disabled .r-slider__native {
   cursor: not-allowed;

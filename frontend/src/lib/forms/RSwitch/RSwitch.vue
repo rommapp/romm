@@ -169,7 +169,7 @@ function toggle() {
      press squash always grows toward the centre of the track. With a
      centred origin the off-state squash visibly bulges out the outer
      side; anchoring to the outer edge keeps growth one-sided. */
-  transform-origin: left center;
+  transform-origin: calc(50% - 50% * var(--r-inline-sign)) center;
   /* Spring easing: slight overshoot then settle. The base duration is
      a touch longer than the v2 default so the spring has room to
      breathe. */
@@ -218,13 +218,7 @@ function toggle() {
   background: var(--r-color-switch-knob-on);
   transform: translateX(calc(var(--r-switch-travel) * var(--r-inline-sign)))
     scaleX(1);
-  transform-origin: right center;
-}
-.r-switch__knob:dir(rtl) {
-  transform-origin: right center;
-}
-.r-switch--on .r-switch__knob:dir(rtl) {
-  transform-origin: left center;
+  transform-origin: calc(50% + 50% * var(--r-inline-sign)) center;
 }
 .r-switch--on .r-switch__track {
   background: var(--r-color-brand-primary);

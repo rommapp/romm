@@ -111,14 +111,10 @@ html:not([data-input="pad"]) .r-marquee--moving:hover .r-marquee__track,
   overflow-x: auto;
   scrollbar-width: none;
   mask-image: linear-gradient(
-    var(--r-marquee-fade-dir, to right),
+    calc(90deg * var(--r-inline-sign)),
     black calc(100% - 16px),
     transparent
   );
-}
-
-.r-marquee:dir(rtl) {
-  --r-marquee-fade-dir: to left;
 }
 
 .r-marquee--overflow:not(.r-marquee--moving)::-webkit-scrollbar {
