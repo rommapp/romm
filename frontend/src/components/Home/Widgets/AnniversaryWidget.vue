@@ -244,14 +244,14 @@ useIntervalFn(() => {
         responsive
       />
       <div class="r-widget-anniv__info">
-        <div class="r-widget-anniv__name">{{ title }}</div>
+        <div class="r-widget-anniv__name" dir="auto">{{ title }}</div>
         <div class="r-widget-anniv__platform">
           <CachedPlatformIcon
             :slug="current.platform_slug"
             :name="current.platform_display_name"
             :size="14"
           />
-          <span class="r-widget-anniv__platform-name">
+          <span class="r-widget-anniv__platform-name" dir="auto">
             {{ current.platform_display_name }}
           </span>
         </div>
@@ -309,6 +309,8 @@ useIntervalFn(() => {
 }
 
 .r-widget-anniv__name {
+  /* dir="auto" text keeps the alignment of the surrounding layout. */
+  text-align: var(--r-start-side);
   font-size: 12.5px;
   font-weight: var(--r-font-weight-semibold);
   line-height: 1.2;
@@ -338,6 +340,7 @@ html:not([data-input="pad"]) .r-widget-anniv__body:hover .r-widget-anniv__name,
 }
 
 .r-widget-anniv__platform-name {
+  text-align: var(--r-start-side);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

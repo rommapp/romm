@@ -74,13 +74,16 @@ html[dir="rtl"].r-app {
   --r-safe-e: var(--r-safe-l);
 }
 
-/* Multiplies a translateX toward the inline end; follows the nearest `dir`. */
+/* `--r-inline-sign` multiplies a translateX toward the inline end, and
+   `--r-start-side` aligns `dir="auto"` text with the layout around it. */
 :root,
 [dir="ltr"] {
   --r-inline-sign: 1;
+  --r-start-side: left;
 }
 [dir="rtl"] {
   --r-inline-sign: -1;
+  --r-start-side: right;
 }
 
 /* The nav chrome unmounts while a player stage owns the viewport, so its

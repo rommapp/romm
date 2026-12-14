@@ -91,6 +91,7 @@ function onLogoLoad(event: Event) {
     <div class="r-det-header__title-row">
       <h1
         class="r-det-header__title"
+        dir="auto"
         :class="{ 'r-det-header__title--logo': logoUrl }"
       >
         <img
@@ -206,6 +207,8 @@ function onLogoLoad(event: Event) {
 }
 
 .r-det-header__title {
+  /* dir="auto" text keeps the alignment of the surrounding layout. */
+  text-align: var(--r-start-side);
   flex: 1;
   min-width: 0;
   font-size: var(--r-font-size-4xl);
@@ -296,6 +299,9 @@ html[data-bp~="sm-and-down"] .r-det-header {
 }
 html[data-bp~="sm-and-down"] .r-det-header__title-row {
   align-self: stretch;
+}
+html[data-bp~="sm-and-down"] .r-det-header__title {
+  text-align: center;
 }
 html[data-bp~="sm-and-down"] .r-det-header__title--logo {
   justify-content: center;

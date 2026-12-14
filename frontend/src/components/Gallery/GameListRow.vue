@@ -415,6 +415,7 @@ function onRowPointerDown(e: PointerEvent) {
             <a
               :href="`/rom/${rom.id}`"
               class="game-list-row__name"
+              dir="auto"
               @click="onRowClick"
               @keydown="onRowKeydown"
               @contextmenu="selectionInput.handleContextMenu"
@@ -562,6 +563,7 @@ function onRowPointerDown(e: PointerEvent) {
               <a
                 :href="`/rom/${rom.id}`"
                 class="game-list-row__name"
+                dir="auto"
                 @click="onRowClick"
                 @keydown="onRowKeydown"
                 @contextmenu="selectionInput.handleContextMenu"
@@ -579,7 +581,9 @@ function onRowPointerDown(e: PointerEvent) {
                 <SiblingBadge :rom="rom" orientation="horizontal" />
               </div>
             </div>
-            <div class="game-list-row__filename">{{ rom.fs_name }}</div>
+            <div class="game-list-row__filename" dir="auto">
+              {{ rom.fs_name }}
+            </div>
             <ProviderBadges
               v-if="providers.length > 0"
               class="game-list-row__providers"
@@ -1076,6 +1080,8 @@ html[data-input="pad"] .game-list-row:has(.game-list-row__name:focus-visible) {
 }
 
 .game-list-row__name {
+  /* dir="auto" text keeps the alignment of the surrounding layout. */
+  text-align: var(--r-start-side);
   display: block;
   color: inherit;
   text-decoration: none;
@@ -1101,6 +1107,7 @@ html[data-input="pad"] .game-list-row:has(.game-list-row__name:focus-visible) {
 }
 
 .game-list-row__filename {
+  text-align: var(--r-start-side);
   font-size: var(--r-font-size-sm);
   color: var(--r-color-fg-muted);
   white-space: nowrap;

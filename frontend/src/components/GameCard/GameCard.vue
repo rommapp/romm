@@ -506,7 +506,7 @@ function onCardKeydown(e: KeyboardEvent) {
         </div>
       </template>
     </GameCover>
-    <div v-if="showTitle" class="r-gc__label">
+    <div v-if="showTitle" class="r-gc__label" dir="auto">
       {{ title }}
     </div>
     <!-- Full-name tooltip: the label below the cover truncates at one
