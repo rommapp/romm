@@ -1,16 +1,19 @@
 import asyncio
+import ipaddress
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
 from tests.audit_events import recorded_events
-from tests.factories import make_device_token, make_save
+from tests.factories import make_device_token, make_platform, make_rom, make_save
 
 from endpoints import device as device_endpoints
 from handler.database import db_client_token_handler, db_device_handler
 from handler.device_install import device_install_handler
+from handler.sync.push_pull import consoles
+from handler.sync.push_pull.consoles import ConsoleProbe, ConsoleProfile, ConsoleUser
 from models.audit_event import AuditAction
-from models.device import Device
+from models.device import Device, SyncMode
 from models.user import User
 
 
@@ -742,6 +745,226 @@ class TestSyncConfigMasking:
         assert config["ssh_port"] == 2222
 
 
+class TestConsoleDevices:
+    @pytest.fixture(autouse=True)
+    def console_hosts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+        )
+
+    def _register(self, client, access_token: str, **fields):
+        return client.post(
+            "/api/devices",
+            json={
+                "name": "Living room PS3",
+                "platform": "PS3",
+                "client": "ps3",
+                "ip_address": "192.168.1.115",
+                "sync_config": {"user_id": "00000001"},
+                **fields,
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    def test_registers_a_console_as_push_pull_with_checked_settings(
+        self, client, access_token: str
+    ):
+        response = self._register(
+            client,
+            access_token,
+            sync_config={"user_id": "00000001", "extra": "dropped"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None
+        assert device.sync_mode == SyncMode.PUSH_PULL
+        assert device.sync_config == {"ftp_port": 21, "user_id": "00000001"}
+
+    @pytest.mark.parametrize("address", [None, "127.0.0.1", "8.8.8.8", "romm.app"])
+    def test_refuses_a_console_off_the_local_network(
+        self, client, access_token: str, address: str | None
+    ):
+        response = self._register(client, access_token, ip_address=address)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_refuses_a_user_id_of_another_console(self, client, access_token: str):
+        response = self._register(
+            client, access_token, sync_config={"user_id": "1cabafc9"}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_checks_an_update_against_the_stored_console(
+        self, client, access_token: str
+    ):
+        device_id = self._register(client, access_token).json()["device_id"]
+
+        refused = client.put(
+            f"/api/devices/{device_id}",
+            json={"ip_address": "8.8.8.8"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        moved = client.put(
+            f"/api/devices/{device_id}",
+            json={
+                "ip_address": "192.168.1.116",
+                "sync_config": {"user_id": "00000002"},
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert moved.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id(device_id)
+        assert device is not None
+        assert device.ip_address == "192.168.1.116"
+        assert device.sync_config == {"ftp_port": 21, "user_id": "00000002"}
+
+    def test_refuses_another_profile_once_the_console_filed_saves(
+        self, client, access_token: str, admin_user: User
+    ):
+        device_id = self._register(client, access_token).json()["device_id"]
+        headers = {"Authorization": f"Bearer {access_token}"}
+        rom = make_rom(make_platform("ps3"), "Far Cry 3")
+        make_save(rom, admin_user, "save.zip", origin_device_id=device_id)
+
+        refused = client.put(
+            f"/api/devices/{device_id}",
+            json={"sync_config": {"user_id": "00000002"}},
+            headers=headers,
+        )
+        moved = client.put(
+            f"/api/devices/{device_id}",
+            json={"ip_address": "192.168.1.116"},
+            headers=headers,
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert moved.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id(device_id)
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["user_id"] == "00000001"
+
+    def test_renaming_a_console_skips_the_console_checks(
+        self, client, access_token: str, admin_user: User
+    ):
+        device = db_device_handler.add_device(
+            Device(
+                id="ps3-legacy",
+                user_id=admin_user.id,
+                client="ps3",
+                ip_address="8.8.8.8",
+            )
+        )
+
+        response = client.put(
+            f"/api/devices/{device.id}",
+            json={"name": "Renamed"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+
+
+PUSH_PULL_CONFIG = {
+    "ssh_host": "deck.local",
+    "save_directories": [{"platform_slug": "gba", "path": "/saves/gba/"}],
+}
+
+
+class TestPushPullSyncConfig:
+    def test_registering_stores_the_checked_settings(
+        self, client, access_token: str, admin_user: User
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "push_pull", "sync_config": PUSH_PULL_CONFIG},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["ssh_port"] == 22
+        assert device.sync_config["save_directories"][0]["path"] == "/saves/gba"
+
+    @pytest.mark.parametrize(
+        "sync_config",
+        [None, {"ssh_host": "deck.local"}, {**PUSH_PULL_CONFIG, "ssh_port": "ssh"}],
+    )
+    def test_registering_refuses_invalid_settings(
+        self, client, access_token: str, sync_config
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "push_pull", "sync_config": sync_config},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "push-pull settings" in response.json()["detail"]
+
+    def test_other_sync_modes_keep_their_settings_as_sent(
+        self, client, access_token: str
+    ):
+        response = client.post(
+            "/api/devices",
+            json={"sync_mode": "api", "sync_config": {"anything": True}},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        device = db_device_handler.get_device_by_id(response.json()["device_id"])
+        assert device is not None and device.sync_config == {"anything": True}
+
+    def test_switching_to_push_pull_checks_the_stored_settings(
+        self, client, access_token: str, admin_user: User
+    ):
+        db_device_handler.add_device(
+            Device(id="pp-switch", user_id=admin_user.id, sync_config={"x": 1})
+        )
+
+        response = client.put(
+            "/api/devices/pp-switch",
+            json={"sync_mode": "push_pull"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_updating_the_settings_of_a_push_pull_device_checks_them(
+        self, client, access_token: str, admin_user: User
+    ):
+        db_device_handler.add_device(
+            Device(
+                id="pp-edit",
+                user_id=admin_user.id,
+                sync_mode=SyncMode.PUSH_PULL,
+                sync_config=PUSH_PULL_CONFIG,
+            )
+        )
+        headers = {"Authorization": f"Bearer {access_token}"}
+
+        refused = client.put(
+            "/api/devices/pp-edit",
+            json={"sync_config": {"ssh_host": "deck.local"}},
+            headers=headers,
+        )
+        accepted = client.put(
+            "/api/devices/pp-edit",
+            json={"sync_config": {**PUSH_PULL_CONFIG, "ssh_port": 2222}},
+            headers=headers,
+        )
+
+        assert refused.status_code == status.HTTP_400_BAD_REQUEST
+        assert accepted.status_code == status.HTTP_200_OK
+        device = db_device_handler.get_device_by_id("pp-edit")
+        assert device is not None and device.sync_config is not None
+        assert device.sync_config["ssh_port"] == 2222
+
+
 class TestDeviceTokenBinding:
     @pytest.fixture
     def devices(self, admin_user: User) -> tuple[Device, Device]:
@@ -861,3 +1084,84 @@ class TestDeviceTokenBinding:
         db_device_handler.delete_device(device_id="bound-dev", user_id=admin_user.id)
 
         assert db_client_token_handler.get_token(token.id) is None
+
+
+class TestConsoleProbe:
+    @pytest.fixture(autouse=True)
+    def console_hosts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            consoles, "CONSOLE_NETWORKS", (ipaddress.ip_network("192.168.1.0/24"),)
+        )
+
+    @pytest.fixture
+    def probed(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, int]]:
+        calls: list[tuple[str, str, int]] = []
+
+        async def probe(profile: ConsoleProfile, host: str, port: int) -> ConsoleProbe:
+            calls.append((profile.client, host, port))
+            return ConsoleProbe(
+                reachable=True, is_ftp=True, users=[ConsoleUser("00000001", "Fil2k")]
+            )
+
+        monkeypatch.setattr(device_endpoints, "probe_console", probe)
+        return calls
+
+    def test_lists_the_console_users(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps4", "ip_address": "192.168.1.116"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "reachable": True,
+            "is_ftp": True,
+            "users": [{"id": "00000001", "name": "Fil2k"}],
+        }
+        assert probed == [("ps4", "192.168.1.116", 2121)]
+
+    def test_uses_the_given_port(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps3", "ip_address": "192.168.1.20", "ftp_port": 2121},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert probed == [("ps3", "192.168.1.20", 2121)]
+
+    @pytest.mark.parametrize(
+        "address", ["10.0.0.5", "127.0.0.1", "8.8.8.8", "romm.app"]
+    )
+    def test_refuses_an_address_outside_sync_console_hosts(
+        self,
+        client,
+        access_token: str,
+        probed: list[tuple[str, str, int]],
+        address: str,
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "ps3", "ip_address": address},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "SYNC_CONSOLE_HOSTS" in response.json()["detail"]
+        assert probed == []
+
+    def test_refuses_a_client_that_is_not_a_console(
+        self, client, access_token: str, probed: list[tuple[str, str, int]]
+    ):
+        response = client.post(
+            "/api/devices/console-probe",
+            json={"client": "retroarch", "ip_address": "192.168.1.116"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert probed == []

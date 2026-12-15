@@ -43,6 +43,7 @@ from config import (
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
     SNAPSHOT_BRANCH_LIFETIME_DAYS,
     SYNC_PUSH_PULL_CRON,
+    SYNC_PUSH_PULL_TIMEOUT,
     TASK_TIMEOUT,
 )
 from exceptions.task_exceptions import TaskNotFoundException
@@ -241,6 +242,7 @@ SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     task_type=TaskType.SYNC,
     enabled=ENABLE_SYNC_PUSH_PULL,
     cron_string=SYNC_PUSH_PULL_CRON,
+    timeout=SYNC_PUSH_PULL_TIMEOUT,
 )
 
 CLEANUP_MISSING_ROMS_SPEC: Final = TaskSpec(

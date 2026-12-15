@@ -71,6 +71,7 @@
   "in-library": "En biblioteca",
   "invalid-email": "Correo electrónico inválido",
   "invalid-json": "Formato JSON no válido",
+  "invalid-port": "Introduce un puerto entre 1 y 65535",
   "invalid-relative-path": "Introduce una ruta de carpeta relativa sin segmentos \"..\"",
   "jukebox": "Rockola",
   "kind": "Tipo",
