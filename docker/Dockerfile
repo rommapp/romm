@@ -63,7 +63,7 @@ RUN apk upgrade --no-cache && \
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS frontend-build
 WORKDIR /front
 
-COPY ./frontend/package*.json ./
+COPY ./frontend/package*.json ./frontend/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY ./frontend ./
@@ -73,7 +73,7 @@ RUN npm run build
 # BACKEND NODE HELPERS BUILD (server-side ROM patching via RomPatcher.js)
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS backend-node-build
 WORKDIR /backend-node/rom_patcher
-COPY ./backend/utils/rom_patcher/package*.json ./
+COPY ./backend/utils/rom_patcher/package*.json ./backend/utils/rom_patcher/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 
