@@ -130,5 +130,9 @@
     "node": "26",
     "npm": ">=11.10"
   },
-  "packageManager": "npm@11.21.3"
+  "packageManager": "npm@11.21.3",
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false
+  }
 }
