@@ -150,11 +150,8 @@ def substitution_bodies(text: str, quotes: bool = True) -> list[str]:
         elif c == "'" and quotes and not double:
             single = True
         elif text.startswith("$(", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                depth += {"(": 1, ")": -1}.get(text[j], 0)
-                j += 1
-            bodies.append(text[i + 2 : j - 1 if depth == 0 else n])
+            j = substitution_end(text, i + 2)
+            bodies.append(text[i + 2 : j - 1 if j <= n else n])
             i = j
             continue
         elif c == "`":
@@ -166,6 +163,35 @@ def substitution_bodies(text: str, quotes: bool = True) -> list[str]:
             continue
         i += 1
     return bodies
+
+
+def substitution_end(text: str, i: int) -> int:
+    """Index just past the ) closing a $( opened before i, or len(text) + 1 if unclosed."""
+    depth, n = 1, len(text)
+    single = double = False
+    while i < n:
+        c = text[i]
+        if single:
+            single = c != "'"
+        elif c == "\\":
+            i += 1
+        elif text.startswith("$(", i):
+            i = substitution_end(text, i + 2)
+            continue
+        elif c == '"':
+            double = not double
+        elif double:
+            pass
+        elif c == "'":
+            single = True
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if not depth:
+                return i + 1
+        i += 1
+    return n + 1
 
 
 def shlex_words(text: str) -> list[str]:
@@ -522,19 +548,35 @@ GLOBAL_VALUE_OPTS: dict[str, set[str]] = {
 }
 
 
-def skip_global_options(name: str, args: list[str]) -> list[str]:
+# Global options that set the directory a runner looks in for installed packages.
+GLOBAL_DIR_OPTS: dict[str, set[str]] = {
+    "npm": {"--prefix"},
+    "pnpm": {"-C", "--dir"},
+    "yarn": {"--cwd"},
+    "bun": {"--cwd"},
+}
+
+
+def skip_global_options(name: str, args: list[str], cwd: str) -> tuple[list[str], str]:
+    """Drop the options before the subcommand, returning the rest and the directory they select."""
     value_opts = GLOBAL_VALUE_OPTS.get(name)
     if value_opts is None:
-        return args
+        return args, cwd
+    dir_opts = GLOBAL_DIR_OPTS.get(name, set())
     i = 0
     while i < len(args) and args[i].startswith("-") and args[i] != "--":
-        i += 2 if args[i] in value_opts else 1
-    return args[i:]
+        opt, eq, value = args[i].partition("=")
+        if not eq and opt in value_opts and i + 1 < len(args):
+            value = args[i + 1]
+        if opt in dir_opts and (eq or i + 1 < len(args)):
+            cwd = os.path.join(cwd, os.path.expanduser(value))
+        i += 2 if not eq and opt in value_opts else 1
+    return args[i:], cwd
 
 
 def check_runner(argv: list[str], cwd: str) -> str | None:
     name = base(argv[0])
-    args = skip_global_options(name, argv[1:])
+    args, cwd = skip_global_options(name, argv[1:], cwd)
     first = args[0] if args else ""
     if name == "npx":
         return check_npx("npx", args, cwd, local_ok=True)
