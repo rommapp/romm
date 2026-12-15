@@ -105,6 +105,8 @@ Each tool version is pinned in one file: Python in `.python-version`, uv as `ARG
 
 In Claude Code cloud sessions, `.claude/hooks/cloud-setup.sh` runs `scripts/dev-setup.sh --db` at session start. Setting the environment's setup script to `bash /home/user/romm/scripts/dev-setup.sh --db || true` gets the install cached in the environment snapshot, so the hook only has to restart MariaDB. The setup script doesn't run from the repo root and `CLAUDE_PROJECT_DIR` isn't set yet, so the path must be absolute. The cloud clone lives at `/home/user/<repo-name>`; adjust the path for a renamed fork. `|| true` keeps a failed install from blocking the session (the hook retries it). Other agents should run `scripts/dev-setup.sh --db` from the repo root as their setup step.
 
+`.claude/settings.json` runs Claude Code's Bash commands in a sandbox: writes stay in the checkout and the tool caches, network access is limited to GitHub, npm, PyPI and Trunk, and SSH and cloud credentials are hidden. On Linux it needs `bubblewrap` and `socat`. Put machine-specific paths in the gitignored `.claude/settings.local.json`, for example an SSH agent socket under `sandbox.network.allowUnixSockets`, or the main checkout's `frontend/node_modules` under `sandbox.filesystem.allowWrite` when a worktree symlinks it.
+
 ---
 
 ## Quick command reference
