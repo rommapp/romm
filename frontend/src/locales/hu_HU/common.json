@@ -71,6 +71,7 @@
   "in-library": "A könyvtárban",
   "invalid-email": "Érvénytelen e-mail",
   "invalid-json": "Érvénytelen JSON formátum",
+  "invalid-port": "Adj meg egy portot 1 és 65535 között",
   "invalid-relative-path": "Adj meg egy relatív mappaútvonalat \"..\" szegmensek nélkül",
   "jukebox": "Zenelejátszó",
   "kind": "Típus",
