@@ -56,7 +56,7 @@ useGridNav(rootEl, {
 <template>
   <div ref="rootEl" class="game-actions">
     <GameActionButton
-      v-if="actions.canPlayLocally.value"
+      v-if="actions.canPlayLocally.value || actions.canPlayStream.value"
       :rom="rom"
       action="play"
       :size="btnSize"
@@ -64,8 +64,9 @@ useGridNav(rootEl, {
       with-label
       link
     />
+    <!-- rommking: streaming is folded into Play (see GameActionButton). -->
     <GameActionButton
-      v-if="actions.canPlayStream.value"
+      v-if="false"
       :rom="rom"
       action="stream"
       :size="btnSize"

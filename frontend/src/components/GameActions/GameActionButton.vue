@@ -175,7 +175,10 @@ const preset = computed<Preset>(() => {
       icon: "mdi-play",
       label: t("rom.play"),
       activeIcon: null,
-      onClick: () => void actions.play("local"),
+      // rommking: one Play button. "auto" streams when this platform has a
+      // streaming container (real emulator: RetroAchievements, synced saves)
+      // and falls back to the in-browser player otherwise.
+      onClick: () => void actions.play("auto"),
       active: false,
     };
   }
@@ -312,7 +315,7 @@ const displayedIcon = computed(
 // game keeps the button: every launch must pass `play()`'s confirmation.
 const linkHref = computed<string | null>(() => {
   if (!props.link || actions.needsLaunchConfirm.value) return null;
-  if (props.action === "play") return actions.playPath("local");
+  if (props.action === "play") return actions.playPath("auto");
   if (props.action === "stream") return actions.playPath("stream");
   return null;
 });

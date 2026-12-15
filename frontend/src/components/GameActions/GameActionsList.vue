@@ -47,17 +47,12 @@ function run(fn: () => void | Promise<void>) {
 
 <template>
   <!-- Primary actions -->
+  <!-- rommking: one Play entry; it streams when the platform can. -->
   <RMenuItem
-    v-if="actions.canPlayLocally.value"
+    v-if="actions.canPlayLocally.value || actions.canPlayStream.value"
     :label="t('rom.play')"
     icon="mdi-play"
-    @click="run(() => actions.play('local'))"
-  />
-  <RMenuItem
-    v-if="actions.canPlayStream.value"
-    :label="actions.streamActionLabel.value"
-    icon="mdi-play-network"
-    @click="run(() => actions.play('stream'))"
+    @click="run(() => actions.play('auto'))"
   />
   <RMenuItem
     v-if="actions.canJoinStream.value"

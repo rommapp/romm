@@ -479,13 +479,13 @@ function onCardKeydown(e: KeyboardEvent) {
         <div class="r-gc__overlay">
           <div class="r-gc__overlay-center">
             <GameActionButton
-              v-if="actions?.canPlayLocally.value"
+              v-if="actions?.canPlayLocally.value || actions?.canPlayStream.value"
               :rom="rom"
               action="play"
               variant="emphasized"
             />
             <GameActionButton
-              v-if="actions?.canPlayStream.value"
+              v-if="false"
               :rom="rom"
               action="stream"
               variant="brand"
