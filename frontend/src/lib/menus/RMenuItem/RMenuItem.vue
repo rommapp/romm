@@ -15,7 +15,7 @@
 // recolour the label and the leading icon independently. Passing either
 // also forces the icon to full opacity (the implied semantic is "this row
 // is visually emphasized").
-import { computed } from "vue";
+import { type Component, computed } from "vue";
 import { RouterLink } from "vue-router";
 import { opensInNewContext } from "@/utils/mouseGestures";
 
@@ -59,7 +59,7 @@ const emit = defineEmits<{
 // Use the imported RouterLink component (like RListItem), not the string
 // `"router-link"`: see dynamicAttrs for why the attr surface has to be
 // element-specific.
-const elementType = computed(() => {
+const elementType = computed<Component | string>(() => {
   if (props.to !== undefined && props.to !== null) return RouterLink;
   if (props.href !== undefined && props.href !== null) return "a";
   return "button";

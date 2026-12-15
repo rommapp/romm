@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionKey } from "@/__generated__";
-import storeFormatConversions from "@/stores/formatConversions";
+import storeFormatConversions from "@/islands/conversion/store";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
 import {
   detailedRomFixture,
@@ -75,7 +75,7 @@ vi.mock("@/stores/heartbeat", () => ({
 vi.mock("@/stores/roms", () => ({
   default: () => ({ update: vi.fn(), removeFromContinuePlaying: vi.fn() }),
 }));
-vi.mock("@/stores/streaming", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({
     containerForPlatform: () => streamContainer.value,
     containerLabelForPlatform: () => {

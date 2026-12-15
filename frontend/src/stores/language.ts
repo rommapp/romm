@@ -23,6 +23,7 @@ export const LOCALE_NAMES: Record<string, string> = {
   hu_HU: "Magyar",
   bg_BG: "Български",
   tr_TR: "Türkçe",
+  fa_IR: "فارسی",
 };
 
 function languageOf(value: string) {

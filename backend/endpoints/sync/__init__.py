@@ -28,10 +28,8 @@ from handler.database import (
     db_device_save_sync_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
     db_sync_session_handler,
 )
-from handler.database.snapshots_handler import SlotHead
 from handler.play_session_handler import ingest_play_sessions
 from handler.redis_handler import high_prio_queue
 from handler.sync.comparison import (
@@ -41,6 +39,8 @@ from handler.sync.comparison import (
     compare_save_state,
     roms_to_check_for_removals,
 )
+from islands.snapshots.db import db_snapshot_handler
+from islands.snapshots.queries import SlotHead
 from logger.logger import log
 from models.assets import Save
 from models.deleted_asset import DeletedAsset

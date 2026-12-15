@@ -3,6 +3,7 @@
 Utility script to update HowLongToBeat API URL by discovering the dynamic endpoint from the website
 """
 
+import asyncio
 import re
 import sys
 import time
@@ -10,7 +11,8 @@ import time
 import httpx2
 
 from logger.logger import log
-from utils.context import create_httpx_client
+from utils.context import create_httpx_async_client
+from utils.hltb_http import hltb_mounts, is_challenge_page
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
@@ -33,12 +35,15 @@ API_ROUTE_REGEX = re.compile(r'["\'](?P<route>/api/[^"\']*)["\']')
 VALIDATION_SEARCH_TERM = "mario"
 
 
-def fetch_build_manifest(client: httpx2.Client, base_url: str) -> str | None:
+async def fetch_build_manifest(client: httpx2.AsyncClient, base_url: str) -> str | None:
     """Fetch the Next.js build manifest linked from the homepage."""
     headers = base_headers(base_url)
     homepage_url = f"{base_url}/"
-    response = client.get(homepage_url, headers=headers, timeout=15)
+    response = await client.get(homepage_url, headers=headers, timeout=15)
     response.raise_for_status()
+    if is_challenge_page(response):
+        log.warning("HowLongToBeat answered the homepage with a bot challenge page")
+        return None
     log.info("Fetched homepage: %s", homepage_url)
 
     match = BUILD_MANIFEST_REGEX.search(response.text)
@@ -49,7 +54,7 @@ def fetch_build_manifest(client: httpx2.Client, base_url: str) -> str | None:
     manifest_url = str(httpx2.URL(homepage_url).join(match.group("path")))
     log.info("Located build manifest: %s", manifest_url)
 
-    response = client.get(manifest_url, headers=headers, timeout=15)
+    response = await client.get(manifest_url, headers=headers, timeout=15)
     response.raise_for_status()
     log.info("Downloaded build manifest (%d chars)", len(response.text))
 
@@ -67,11 +72,11 @@ def candidate_search_routes(manifest: str) -> list[str]:
     return sorted(candidates, key=lambda route: "search" not in route)
 
 
-def _mint_session(
-    client: httpx2.Client, base_url: str, search_url: str
+async def _mint_session(
+    client: httpx2.AsyncClient, base_url: str, search_url: str
 ) -> HLTBSession | None:
     """Mint a session at the candidate's /init, or None if it does not issue one."""
-    response = client.get(
+    response = await client.get(
         f"{search_url}{SESSION_MINT_SUFFIX}",
         params={"t": int(time.time())},
         headers=base_headers(base_url),
@@ -82,16 +87,16 @@ def _mint_session(
     return parse_session(response.json())
 
 
-def _rejection_reason(
-    client: httpx2.Client, base_url: str, search_url: str
+async def _rejection_reason(
+    client: httpx2.AsyncClient, base_url: str, search_url: str
 ) -> str | None:
     try:
-        session = _mint_session(client, base_url, search_url)
+        session = await _mint_session(client, base_url, search_url)
         if not session:
             return "/init issued no session"
 
         payload = build_search_payload(VALIDATION_SEARCH_TERM, "")
-        response = client.post(
+        response = await client.post(
             search_url,
             json=search_body(payload, session),
             headers=search_headers(base_url, session),
@@ -118,9 +123,11 @@ def _rejection_reason(
     return None
 
 
-def serves_game_search(client: httpx2.Client, base_url: str, search_url: str) -> bool:
+async def serves_game_search(
+    client: httpx2.AsyncClient, base_url: str, search_url: str
+) -> bool:
     """Check the candidate answers the search HLTBHandler sends, not just /init."""
-    reason = _rejection_reason(client, base_url, search_url)
+    reason = await _rejection_reason(client, base_url, search_url)
     if reason:
         log.info("Rejected %s: %s", search_url, reason)
         return False
@@ -129,39 +136,48 @@ def serves_game_search(client: httpx2.Client, base_url: str, search_url: str) ->
     return True
 
 
-def discover_hltb_endpoint(base_url: str = HLTB_BASE_URL) -> str | None:
-    """Discover the current HLTB search endpoint from the site's route table."""
+async def discover_hltb_endpoint(
+    client: httpx2.AsyncClient, base_url: str = HLTB_BASE_URL
+) -> str | None:
+    """Discover the current HLTB search endpoint from the site's route table.
+
+    `client` must route HLTB's origin through `hltb_mounts()`.
+    """
     base_url = base_url.rstrip("/")
     try:
-        with create_httpx_client() as client:
-            manifest = fetch_build_manifest(client, base_url)
-            if not manifest:
-                return None
-
-            candidates = candidate_search_routes(manifest)
-            if not candidates:
-                log.warning("No HLTB API route offers a session mint")
-                return None
-            log.info("Candidate search routes: %s", ", ".join(candidates))
-
-            for route in candidates:
-                search_url = f"{base_url}{route}"
-                if serves_game_search(client, base_url, search_url):
-                    log.info("Resolved HLTB search endpoint: %s", search_url)
-                    return search_url
-
-            log.warning("No candidate HLTB route served game search")
+        manifest = await fetch_build_manifest(client, base_url)
+        if not manifest:
             return None
+
+        candidates = candidate_search_routes(manifest)
+        if not candidates:
+            log.warning("No HLTB API route offers a session mint")
+            return None
+        log.info("Candidate search routes: %s", ", ".join(candidates))
+
+        for route in candidates:
+            search_url = f"{base_url}{route}"
+            if await serves_game_search(client, base_url, search_url):
+                log.info("Resolved HLTB search endpoint: %s", search_url)
+                return search_url
+
+        log.warning("No candidate HLTB route served game search")
+        return None
     except (httpx2.RequestError, httpx2.HTTPStatusError) as e:
         log.warning("Error discovering HLTB endpoint: %s", e)
         return None
+
+
+async def _discover() -> str | None:
+    async with create_httpx_async_client(mounts=hltb_mounts()) as client:
+        return await discover_hltb_endpoint(client)
 
 
 def main() -> None:
     """Main function to discover and update the HLTB API URL."""
     print("Starting HLTB API URL discovery...")
 
-    search_url = discover_hltb_endpoint()
+    search_url = asyncio.run(_discover())
 
     if not search_url:
         print("Failed to discover HLTB API URL")

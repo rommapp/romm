@@ -130,7 +130,10 @@ export default withVueTs(
     },
   },
   {
-    files: ["src/utils/gmeAudioWorklet.js", "src/utils/pico8AudioWorklet.js"],
+    files: [
+      "src/islands/music/utils/gmeAudioWorklet.js",
+      "src/utils/pico8AudioWorklet.js",
+    ],
     languageOptions: { globals: globals.audioWorklet },
   },
   // Import cycles. The resolver has to be the one that reads tsconfig `paths`,

@@ -67,6 +67,9 @@ ROM_FILTER_SPECS: tuple[RomFilterSpec, ...] = (
 # `statuses` is absent above on purpose: it matches against RomUser, after the
 # grouping window, carrying the default "hide hidden roms" behaviour.
 
+# The `statuses` value matching a rom the user has given no play status.
+NO_STATUS = "no_status"
+
 
 # Values each filter dropdown can offer; every key is always a list.
 class RomFiltersDict(TypedDict):
@@ -136,9 +139,15 @@ class RomFilterParams(BaseModel):
         Field(
             description=(
                 "Text to search for in rom names, file names and alternative"
-                " names. A CRC, MD5 or SHA-1 hash also finds the rom by its own"
-                " or its files' hashes. Separate alternatives with `|`. Only"
-                " matching roms are returned."
+                " names. Every word typed has to start a word in one of them:"
+                " `poke` finds Pokémon, but `ke` doesn't. Case, accents, width and"
+                " hiragana or katakana make no difference, and punctuation counts"
+                " as a space, so `pokemon` finds Pokémon and `pac man` finds"
+                " Pac-Man. Words in Chinese, Japanese, Thai and other scripts"
+                " written without spaces match anywhere in a name. Separate"
+                " alternatives with `|`. A CRC, MD5 or SHA-1 hash also finds the"
+                " rom by its own or its files' hashes. Only matching roms are"
+                " returned."
             )
         ),
     ] = None
@@ -285,7 +294,7 @@ class RomFilterParams(BaseModel):
     statuses: Annotated[
         list[str] | None,
         Field(
-            description="Game status, set by the current user. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description=f"Game status, set by the current user. Use `{NO_STATUS}` to match games with no status set. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     regions: Annotated[
@@ -309,7 +318,7 @@ class RomFilterParams(BaseModel):
     metadata_providers: Annotated[
         list[str] | None,
         Field(
-            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gog, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
+            description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gog, arcadedb, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     tags: Annotated[

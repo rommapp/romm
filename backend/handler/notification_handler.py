@@ -5,8 +5,8 @@ from typing import Any, Literal
 
 from endpoints.responses.notification import NotificationSchema
 from handler.database import db_notification_handler, db_user_handler
-from handler.notification_channels.delivery import enqueue_channel_deliveries
 from handler.socket_handler import socket_handler
+from islands.notification_channels.delivery.jobs import enqueue_channel_deliveries
 from logger.logger import log
 from models.notification import Notification, NotificationKind, NotificationLevel
 from models.user import Role, User

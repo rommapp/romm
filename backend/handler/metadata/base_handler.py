@@ -12,7 +12,7 @@ import httpx2
 from strsimpy.jaro_winkler import JaroWinkler
 
 from adapters.services.provider_http import unavailable
-from handler.fixture_store import (
+from handler.lookup.fixture_store import (
     MAME_TABLE,
     PS1_SERIAL_TABLE,
     PS2_OPL_TABLE,
@@ -28,7 +28,7 @@ from tasks.scheduled.update_switch_titledb import (
     SWITCH_TITLEDB_STORE,
     SWITCH_TITLEDB_TABLE,
 )
-from utils import get_version, int_or_none
+from utils import int_or_none
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
 from utils.context import ctx_httpx_client
 from utils.switch import derive_base_title_id
@@ -309,7 +309,6 @@ class MetadataHandler(abc.ABC):
             extra_headers: Extra headers to send, such as a provider's API key.
         """
         headers = {
-            "User-Agent": f"RomM/{get_version()}",
             "Accept": accept,
             **(extra_headers or {}),
         }

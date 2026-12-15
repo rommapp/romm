@@ -18,7 +18,6 @@ const preset = {
 describe("loadEmulatorJSShaders", () => {
   afterEach(() => {
     getShaders.mockReset();
-    vi.restoreAllMocks();
     window.EJS_shaders = {};
   });
 

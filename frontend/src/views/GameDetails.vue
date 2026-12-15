@@ -12,6 +12,7 @@ import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import AchievementsTab, {
   type AchievementSource,
 } from "@/components/GameDetails/AchievementsTab.vue";
+import ArcadeTab from "@/components/GameDetails/ArcadeTab.vue";
 import CoverColumn from "@/components/GameDetails/CoverColumn.vue";
 import FilesTab from "@/components/GameDetails/FilesTab/FilesTab.vue";
 import GameHeader from "@/components/GameDetails/GameHeader.vue";
@@ -35,12 +36,13 @@ import { romIdFromRoute, useRouteRom } from "@/composables/useRouteRom";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import { saveDataCounts } from "@/islands/snapshots/utils";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { toBrowserLocale } from "@/utils";
 import {
   earnedAchievementKeys,
@@ -50,7 +52,6 @@ import {
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
-import { saveDataCounts } from "@/utils/snapshots";
 import { formatReleaseDate } from "@/utils/time";
 
 const route = useRoute();
@@ -369,6 +370,11 @@ const saveDataCount = computed(() => {
 
 const filesCount = computed(() => currentRom.value?.files?.length ?? 0);
 
+// Only a romset Arcade Database matched has arcade details.
+const arcadeMetadata = computed(() =>
+  currentRom.value?.arcadedb_id ? currentRom.value.arcadedb_metadata : null,
+);
+
 // The patcher tab is always available: a base game file can be patched with
 // one of the ROM's bundled patch files or with a patch uploaded from disk, so
 // users don't have to store patches in the library until they need them.
@@ -386,6 +392,7 @@ const tabs = computed<RTabNavItem[]>(() => [
         },
       ]
     : []),
+  ...(arcadeMetadata.value ? [{ id: "arcade", label: t("rom.arcade") }] : []),
   {
     id: "save-data",
     label: t("rom.save-data"),
@@ -466,6 +473,10 @@ watch(
           <AchievementsTab
             v-if="activeTab === 'achievements'"
             :sources="achievementSources"
+          />
+          <ArcadeTab
+            v-if="activeTab === 'arcade' && arcadeMetadata"
+            :metadata="arcadeMetadata"
           />
           <SaveDataTab v-if="activeTab === 'save-data'" :rom="currentRom" />
           <PatcherTab v-if="activeTab === 'patcher'" :rom="currentRom" />

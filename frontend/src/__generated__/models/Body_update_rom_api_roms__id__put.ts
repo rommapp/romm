@@ -7,6 +7,6 @@ export type Body_update_rom_api_roms__id__put = (RomUpdateForm & {
     /**
      * Custom artwork to set as cover.
      */
-    artwork?: (string | null);
+    artwork?: (Blob | null);
 });
 

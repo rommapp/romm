@@ -16,12 +16,8 @@ from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
-from models.rom import (
-    SEARCH_TITLE_SEPARATOR,
-    Rom,
-    fold_search_title,
-    resolve_alternative_names,
-)
+from models.rom import Rom, resolve_alternative_names
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title
 
 IMAGE_FIELDS = {"path_cover_s", "path_cover_l", "path_screenshots"}
 # Drawn from the per-game metadata stream, or derived from what it draws.
@@ -171,7 +167,10 @@ def test_rom_rows_carry_their_aliases_and_min_age(
     rows = _rom_rows(monkeypatch, tmp_path)
 
     aliased = next(r for r in rows if r["igdb_metadata"].get("alternative_names"))
-    search_titles = aliased["search_titles"].split(SEARCH_TITLE_SEPARATOR)
+    search_titles = {
+        title.strip()
+        for title in aliased["search_titles"].split(SEARCH_TITLE_SEPARATOR)
+    }
     for alias in aliased["igdb_metadata"]["alternative_names"]:
         assert fold_search_title(alias) in search_titles
     assert any(row["min_age"] is not None for row in rows)

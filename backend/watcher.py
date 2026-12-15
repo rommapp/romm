@@ -62,8 +62,8 @@ def get_pending_scan_coverage() -> PendingScanCoverage:
         PendingScanCoverage: How many pending scans cover the whole library, and
             the platforms and folders the rest are scoped to.
     """
+    from handler.jobs.scan import get_pending_scan_jobs
     from handler.redis_handler import get_job_kwargs
-    from handler.scan_jobs import get_pending_scan_jobs
 
     full_library = 0
     platform_ids: set[int] = set()
@@ -161,13 +161,13 @@ def process_changes(changes: Sequence[Change]) -> None:
         from rq import Callback
 
         from handler.database import db_platform_handler
-        from handler.redis_handler import scan_queue
-        from handler.scan.sources import ScanType, get_enabled_metadata_sources
-        from handler.scan_jobs import (
+        from handler.jobs.scan import (
             REPORT_SCAN_FAILURE_FUNC,
             SCAN_PLATFORMS_FUNC,
             scan_job_meta,
         )
+        from handler.redis_handler import scan_queue
+        from handler.scan.sources import ScanType, get_enabled_metadata_sources
 
         metadata_sources = get_enabled_metadata_sources()
         if not metadata_sources:

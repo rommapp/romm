@@ -43,9 +43,11 @@ from config import (
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
     SNAPSHOT_BRANCH_LIFETIME_DAYS,
     SYNC_PUSH_PULL_CRON,
+    SYNC_PUSH_PULL_TIMEOUT,
     TASK_TIMEOUT,
 )
 from exceptions.task_exceptions import TaskNotFoundException
+from handler.jobs.scan import REPORT_SCAN_FAILURE_FUNC
 from handler.redis_handler import (
     ALL_QUEUES,
     QUEUES_BY_NAME,
@@ -54,8 +56,7 @@ from handler.redis_handler import (
     redis_client,
     scan_queue,
 )
-from handler.scan_jobs import REPORT_SCAN_FAILURE_FUNC
-from handler.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
+from islands.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 
 SCAN_LIBRARY_SPEC: Final = TaskSpec(
@@ -133,7 +134,7 @@ CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_CONVERSION_CACHE_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_conversion_cache.cleanup_conversion_cache_task",
+    implementation="islands.conversion.tasks.cleanup_conversion_cache_task",
     title="Scheduled conversion cache cleanup",
     description="Removes stale converted download files based on TTL",
     task_type=TaskType.CLEANUP,
@@ -152,7 +153,7 @@ CLEANUP_ORPHANED_RESOURCES_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_NETPLAY_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_netplay.cleanup_netplay_task",
+    implementation="islands.netplay.tasks.cleanup_netplay_task",
     title="Scheduled netplay cleanup",
     description="Cleans up empty netplay rooms",
     task_type=TaskType.CLEANUP,
@@ -170,7 +171,7 @@ CLEANUP_UPLOAD_TMP_SPEC: Final = TaskSpec(
 )
 
 REAP_STREAMING_SESSIONS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.reap_streaming_sessions.reap_streaming_sessions_task",
+    implementation="islands.streaming.tasks.reap_streaming_sessions_task",
     title="Scheduled streaming session reaper",
     description="Stops streaming sessions whose player stopped sending heartbeats",
     task_type=TaskType.CLEANUP,
@@ -194,7 +195,7 @@ CLEANUP_SYNC_SESSIONS_SPEC: Final = TaskSpec(
 )
 
 PRUNE_SNAPSHOTS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.prune_snapshots.prune_snapshots_task",
+    implementation="islands.snapshots.tasks.prune_snapshots_task",
     title="Scheduled snapshot pruning",
     description=(
         f"Drops save sync branches older than {SNAPSHOT_BRANCH_LIFETIME_DAYS} days, "
@@ -241,6 +242,7 @@ SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     task_type=TaskType.SYNC,
     enabled=ENABLE_SYNC_PUSH_PULL,
     cron_string=SYNC_PUSH_PULL_CRON,
+    timeout=SYNC_PUSH_PULL_TIMEOUT,
 )
 
 CLEANUP_MISSING_ROMS_SPEC: Final = TaskSpec(
@@ -296,7 +298,7 @@ RECOMPUTE_SAVE_CONTENT_HASHES_SPEC: Final = TaskSpec(
 )
 
 CONVERT_LIBRARY_SPEC: Final = TaskSpec(
-    implementation="tasks.manual.convert_library.convert_library_task",
+    implementation="islands.conversion.tasks.convert_library_task",
     title="Convert library",
     description=(
         "Convert each matched ROM to its platform's library format, "

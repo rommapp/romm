@@ -191,6 +191,9 @@ STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
 # GOG
 GOG_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("GOG_API_ENABLED"))
 
+# ARCADE DATABASE (adb.arcadeitalia.net, no API key)
+ARCADEDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ARCADEDB_API_ENABLED"))
+
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(
     _get_env("UPC_LOOKUP_ENABLED", "true")
@@ -461,6 +464,10 @@ SYNC_PUSH_PULL_CRON: Final[str] = _get_env(
     "SYNC_PUSH_PULL_CRON",
     "*/30 * * * *",  # Every 30 minutes
 )
+# A device's first sync can move gigabytes of saves.
+SYNC_PUSH_PULL_TIMEOUT: Final[int] = max(TASK_TIMEOUT, 60 * 60)
+# IPs or CIDR ranges the server may sync consoles at; empty disables console sync.
+SYNC_CONSOLE_HOSTS: Final[list[str]] = _get_env_list("SYNC_CONSOLE_HOSTS")
 SYNC_SSH_KEYS_PATH: Final[str] = _get_env(
     "SYNC_SSH_KEYS_PATH", f"{SYNC_BASE_PATH}/keys"
 )

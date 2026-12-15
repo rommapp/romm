@@ -13,6 +13,7 @@ from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
@@ -31,6 +32,7 @@ from handler.metadata import (
     meta_ss_handler,
     meta_steam_handler,
 )
+from handler.metadata.arcadedb_handler import ArcadeDBRom
 from handler.metadata.csdb_handler import CsdbRom
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
@@ -447,6 +449,18 @@ class RomLookups:
             )
 
         return GogRom(gog_id=None)
+
+    async def fetch_arcadedb_rom(self) -> ArcadeDBRom:
+        if self.attempts(MetadataSource.ARCADEDB):
+            arcadedb_id = self.stored_id(MetadataSource.ARCADEDB)
+            if arcadedb_id:
+                return await meta_arcadedb_handler.get_rom_by_id(arcadedb_id)
+            # Look up the file name itself: it is the romset's short name, which a parsed title never matches.
+            return await meta_arcadedb_handler.get_rom(
+                self.rom_attrs["fs_name"], self.platform.slug
+            )
+
+        return ArcadeDBRom(arcadedb_id=None)
 
     async def fetch_moby_rom(self, playmatch_rom: PlaymatchRomMatch) -> MobyGamesRom:
         if self.platform.moby_id and self.attempts(MetadataSource.MOBY):

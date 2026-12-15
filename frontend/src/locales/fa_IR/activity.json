@@ -1,0 +1,19 @@
+{
+  "active-sessions": "نشست‌های فعال",
+  "days-ago": "{n} روز پیش",
+  "hours-ago": "{n} ساعت پیش",
+  "hours-minutes-ago": "{h} ساعت و {m} دقیقه پیش",
+  "just-now": "همین حالا",
+  "minutes-ago": "{n} دقیقه پیش",
+  "no-activity": "در حال حاضر کسی بازی نمی‌کند",
+  "release-failed": "آزادسازی نشست ممکن نشد",
+  "release-reason": "دلیل (اختیاری)",
+  "release-reason-placeholder": "به بازیکنی که نشست او پایان می‌یابد نمایش داده می‌شود",
+  "release-session": "آزادسازی",
+  "release-session-body": "این کار بازی {game} را فوراً متوقف و اتصال {user} را قطع می‌کند. پیشرفت ذخیره‌نشده از دست خواهد رفت.",
+  "release-session-title": "نشست پخش جریانی آزاد شود؟",
+  "session-released": "نشست آزاد شد",
+  "streaming-sessions": "نشست‌های پخش جریانی",
+  "total-sessions": "مجموع نشست‌ها",
+  "unknown-user": "کاربر ناشناس"
+}

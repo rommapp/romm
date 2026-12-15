@@ -50,6 +50,13 @@ from handler.filesystem import (
     fs_rom_handler,
 )
 from handler.filesystem.roms_handler import FSRom, ParsedRomFiles, fs_rom_full_path
+from handler.jobs.scan import (
+    get_blocking_library_scans,
+    get_queued_scan_jobs,
+    get_running_scan_job,
+    get_scheduled_scan_jobs,
+    scan_job_meta,
+)
 from handler.metadata import (
     meta_gamelist_handler,
     meta_hltb_handler,
@@ -70,7 +77,7 @@ from handler.redis_handler import (
     redis_lock,
     scan_queue,
 )
-from handler.rom_files import loaded_rom_files, refresh_rom_files
+from handler.roms.files import loaded_rom_files, refresh_rom_files
 from handler.scan.audience import ScanAudience
 from handler.scan.merge import fs_rom_file_attrs
 from handler.scan.reassociation import (
@@ -94,13 +101,6 @@ from handler.scan_handler import (
     scan_firmware,
     scan_platform,
     scan_rom,
-)
-from handler.scan_jobs import (
-    get_blocking_library_scans,
-    get_queued_scan_jobs,
-    get_running_scan_job,
-    get_scheduled_scan_jobs,
-    scan_job_meta,
 )
 from handler.socket_handler import socket_handler
 from logger.formatter import BLUE, LIGHTYELLOW

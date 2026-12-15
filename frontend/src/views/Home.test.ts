@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref } from "vue";
 import { SKELETON_DELAY_MS } from "@/composables/useLoadingPhase";
 import {
+  useStreamingStore,
+  type JoinableSession,
+} from "@/islands/streaming/store";
+import {
   RECENT_PLAYED_ROMS_LIMIT,
   RECENT_ROMS_LIMIT,
   RECOMMENDED_ROMS_LIMIT,
@@ -11,7 +15,6 @@ import {
 import storeCollections, { type Collection } from "@/stores/collections";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
-import { useStreamingStore, type JoinableSession } from "@/stores/streaming";
 import { collectionFixture } from "@/utils/collection.fixtures";
 import { platformFixture } from "@/utils/platform.fixtures";
 import { romFixture } from "@/utils/rom.fixtures";
@@ -73,7 +76,7 @@ vi.mock("@/components/shared/CardRow.vue", () => ({
   }),
 }));
 
-vi.mock("@/components/Home/LiveSessionCard.vue", () => ({
+vi.mock("@/islands/streaming/components/LiveSessionCard.vue", () => ({
   default: defineComponent({ template: "<div data-test='live' />" }),
 }));
 

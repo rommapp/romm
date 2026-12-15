@@ -1,0 +1,7 @@
+version: 1
+owners: []
+rules:
+  - match: /rom_converto*
+    owners: ["@DevYukine"]
+  - match: /sigil*
+    owners: ["@tmgast"]

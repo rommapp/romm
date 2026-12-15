@@ -81,7 +81,7 @@ async def emit_permissions_changed(*user_ids: int) -> None:
     except Exception:  # noqa: BLE001
         log.warning(f"Failed to look up the tokens of users {user_ids}", exc_info=True)
         return
-    await close_client_token_sockets(token_ids)
+    await close_client_token_sockets(token_ids, netplay=False)
 
 
 @protected_route(router.get, "/me", [Scope.ME_READ])

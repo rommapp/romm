@@ -38,7 +38,7 @@ from pydantic import (
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import Field, StringConstraints, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.responses import FileResponse
 
@@ -89,9 +89,8 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
-from handler.database.base_handler import sync_session
+from handler.database.base_handler import statement_timeout, sync_session
 from handler.database.roms.rom_filters import RomFilterParams, RomFiltersDict
 from handler.database.roms_handler import (
     sorts_by_rom_user_column,
@@ -102,6 +101,7 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.resources_handler import LOCAL_FILE_SCHEMES
 from handler.metadata import (
+    meta_arcadedb_handler,
     meta_csdb_handler,
     meta_demozoo_handler,
     meta_flashpoint_handler,
@@ -127,7 +127,7 @@ from handler.metadata.ss_handler import (
     add_ss_auth_to_url,
 )
 from handler.recommendation import similar_roms
-from handler.rom_conversion import promote_single_file_to_folder
+from handler.roms.conversion import promote_single_file_to_folder
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -143,6 +143,15 @@ from handler.scan_handler import (
     refresh_provider_media,
     scan_rom,
 )
+from islands.conversion.cache import (
+    RETRY_AFTER_SECONDS,
+    FormatOutcome,
+    get_redirect_path,
+    may_start_conversion,
+    parse_formats,
+    resolve_format_download,
+)
+from islands.snapshots.db import db_snapshot_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -156,6 +165,7 @@ from models.collection import (
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
 from models.rom import (
+    ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
@@ -172,14 +182,7 @@ from models.rom import (
 )
 from utils import int_or_none, safe_str_to_bool, switch
 from utils.background_tasks import fire_and_forget
-from utils.conversion_cache import (
-    RETRY_AFTER_SECONDS,
-    FormatOutcome,
-    get_redirect_path,
-    may_start_conversion,
-    parse_formats,
-    resolve_format_download,
-)
+from utils.database import is_statement_timeout
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
 from utils.m3u import generate_m3u_content, needs_generated_playlist
@@ -345,6 +348,8 @@ class RomUpdateForm(BaseModel):
     """Steam app ID."""
     gog_id: str | None = None
     """GOG product ID."""
+    arcadedb_id: str | None = Field(default=None, max_length=ARCADEDB_ID_MAX_LENGTH)
+    """Arcade Database ID, a MAME romset's short name."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""
     raw_igdb_metadata: str | None = None
@@ -371,6 +376,8 @@ class RomUpdateForm(BaseModel):
     """Raw Steam metadata, as a JSON string."""
     raw_gog_metadata: str | None = None
     """Raw GOG metadata, as a JSON string."""
+    raw_arcadedb_metadata: str | None = None
+    """Raw Arcade Database metadata, as a JSON string."""
     raw_manual_metadata: str | None = None
     """Raw manual metadata, as a JSON string."""
     name: str | None = None
@@ -636,6 +643,9 @@ def parse_released_days(values: list[str] | None) -> list[tuple[int, int]]:
 
 ROM_FILTER_QUERY = as_query_dependency(RomFilterParams)
 
+# How long one query of a gallery search may run.
+SEARCH_STATEMENT_TIMEOUT_SECONDS = 15
+
 
 @protected_route(
     router.get,
@@ -644,6 +654,12 @@ ROM_FILTER_QUERY = as_query_dependency(RomFilterParams)
     responses={
         status.HTTP_400_BAD_REQUEST: {
             "description": "The request sends both `rom_ids` and `ra_ids`."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": (
+                f"A query for `search_term` ran longer than"
+                f" {SEARCH_STATEMENT_TIMEOUT_SECONDS} seconds and was stopped."
+            )
         },
     },
 )
@@ -887,140 +903,156 @@ def get_roms(
                 rom_id_index=[],
             )
 
-    parsed_released_days = parse_released_days(released_days)
+    # A search the user typed past keeps running on the server after the browser
+    # drops it, so a cap keeps abandoned keystrokes from piling up.
+    timeout = SEARCH_STATEMENT_TIMEOUT_SECONDS if filters.search_term else None
+    try:
+        with statement_timeout(timeout):
+            parsed_released_days = parse_released_days(released_days)
 
-    # Normalised once so the query layer and every cache key agree on case.
-    order_by = order_by.lower()
-    order_dir = order_dir.lower()
+            # Normalised once so the query layer and every cache key agree on case.
+            order_by = order_by.lower()
+            order_dir = order_dir.lower()
 
-    unfiltered_query, sort_key = db_rom_handler.get_roms_query(
-        user_id=request.user.id,
-        order_by=order_by,
-        order_dir=order_dir,
-        search_term=filters.search_term,
-    )
-
-    filter_kwargs: dict[str, Any] = {
-        "sort_key": sort_key,
-        "order_by": order_by,
-        "order_dir": order_dir,
-        "user_id": request.user.id,
-        "visibility": perms.rom_visibility,
-        "updated_after": updated_after,
-        "released_days": parsed_released_days,
-        "released_before_year": released_before_year,
-    }
-    # Filter down the query
-    query = db_rom_handler.filter_roms(
-        query=unfiltered_query,
-        filters=filters,
-        **filter_kwargs,
-        # Only ids, letters and counts are selected from it; the page's rows load
-        # through get_page_rows_query below.
-        include_related=False,
-    )
-
-    # Cache only the unscoped library scan (and a grouped single-platform set,
-    # keyed by its platform): the sidecar cache key encodes user/order/grouping
-    # but not the filters, so anything that narrows `query` has to gate caching
-    # or a narrowed list leaks under the shared "all" key.
-    is_unfiltered = (
-        not filters.has_filters() and not updated_after and not parsed_released_days
-    )
-    is_unscoped = not filters.has_scope() and is_unfiltered
-
-    # One key for both ordered sidecars: the same request must not read the
-    # char index and the id index under different per-user versions.
-    sidecar_cache_key: str | None = None
-    if is_unscoped:
-        sidecar_cache_key = build_unscoped_sidecar_cache_key(
-            request.user.id, order_by, order_dir, filters.group_by_meta_id, True
-        )
-    # The grouping window spans the whole set even for one page, so a grouped
-    # single-platform gallery is cached too, one key per platform.
-    elif (
-        filters.group_by_meta_id
-        and is_unfiltered
-        and filters.has_only_platform_scope()
-        and filters.platform_ids
-        and len(filters.platform_ids) == 1
-    ):
-        sidecar_cache_key = build_grouped_page_cache_key(
-            request.user.id, order_by, order_dir, filters.platform_ids[0]
-        )
-
-    # A grouped page reads its window of the list the index request cached,
-    # since the live page runs the grouping window over the whole set.
-    cached_page: tuple[list[int], int] | None = None
-    if (
-        not with_rom_id_index
-        and filters.group_by_meta_id
-        and sidecar_cache_key is not None
-    ):
-        cached_page = db_rom_handler.get_cached_rom_id_page(
-            sidecar_cache_key, params.offset, params.limit
-        )
-
-    # Each grouped statement regroups the whole set, so one read of the ordered
-    # IDs answers the page, the total and the sort groups together.
-    read_ids = with_rom_id_index or (
-        filters.group_by_meta_id
-        and cached_page is None
-        and (with_char_index or with_total)
-    )
-
-    # The ID list spans the whole result set. Callers that only need a page, such
-    # as the home rails, turn off the groups, the ID list and the total.
-    ordered_ids, char_index = db_rom_handler.get_gallery_index(
-        query,
-        unfiltered_query,
-        filters,
-        with_ids=read_ids,
-        with_groups=with_char_index,
-        utc_offset_minutes=utc_offset,
-        # Only an index request builds the cached list.
-        cache_key=sidecar_cache_key if with_rom_id_index or not read_ids else None,
-        **filter_kwargs,
-    )
-    char_index_dict = dict(char_index)
-
-    # Hydrate the requested page and its additional data
-    with sync_session.begin() as session:
-
-        def resolve_total() -> int | None:
-            # A caller scrolling a gallery it already sized opts out of the count.
-            if not (with_total or with_rom_id_index):
-                return None
-            if read_ids:
-                # The IDs already span the result set, so the count is free.
-                return len(ordered_ids)
-            if cached_page is not None:
-                return cached_page[1]
-            return db_rom_handler.get_rom_count(query=query, session=session)
-
-        if read_ids:
-            page_ids = ordered_ids[params.offset : params.offset + params.limit]
-        elif cached_page is not None:
-            page_ids = cached_page[0]
-        else:
-            # Ordering the entity itself carries every JSON metadata blob
-            # through the sort, for a page that keeps `limit` of them.
-            page_ids = list(
-                session.scalars(
-                    query.with_only_columns(Rom.id)
-                    .offset(params.offset)
-                    .limit(params.limit)
-                ).all()
+            unfiltered_query, sort_key = db_rom_handler.get_roms_query(
+                user_id=request.user.id,
+                order_by=order_by,
+                order_dir=order_dir,
+                search_term=filters.search_term,
             )
 
-        return CustomLimitOffsetPage(
-            items=_hydrate(session, page_ids),
-            total=resolve_total(),
-            limit=params.limit,
-            offset=params.offset,
-            char_index=char_index_dict,
-            rom_id_index=ordered_ids if with_rom_id_index else [],
-        )
+            filter_kwargs: dict[str, Any] = {
+                "sort_key": sort_key,
+                "order_by": order_by,
+                "order_dir": order_dir,
+                "user_id": request.user.id,
+                "visibility": perms.rom_visibility,
+                "updated_after": updated_after,
+                "released_days": parsed_released_days,
+                "released_before_year": released_before_year,
+            }
+            # Filter down the query
+            query = db_rom_handler.filter_roms(
+                query=unfiltered_query,
+                filters=filters,
+                **filter_kwargs,
+                # Only ids, letters and counts are selected from it; the page's rows load
+                # through get_page_rows_query below.
+                include_related=False,
+            )
+
+            # Cache only the unscoped library scan (and a grouped single-platform set,
+            # keyed by its platform): the sidecar cache key encodes user/order/grouping
+            # but not the filters, so anything that narrows `query` has to gate caching
+            # or a narrowed list leaks under the shared "all" key.
+            is_unfiltered = (
+                not filters.has_filters()
+                and not updated_after
+                and not parsed_released_days
+            )
+            is_unscoped = not filters.has_scope() and is_unfiltered
+
+            # One key for both ordered sidecars: the same request must not read the
+            # char index and the id index under different per-user versions.
+            sidecar_cache_key: str | None = None
+            if is_unscoped:
+                sidecar_cache_key = build_unscoped_sidecar_cache_key(
+                    request.user.id, order_by, order_dir, filters.group_by_meta_id, True
+                )
+            # The grouping window spans the whole set even for one page, so a grouped
+            # single-platform gallery is cached too, one key per platform.
+            elif (
+                filters.group_by_meta_id
+                and is_unfiltered
+                and filters.has_only_platform_scope()
+                and filters.platform_ids
+                and len(filters.platform_ids) == 1
+            ):
+                sidecar_cache_key = build_grouped_page_cache_key(
+                    request.user.id, order_by, order_dir, filters.platform_ids[0]
+                )
+
+            # A grouped page reads its window of the list the index request cached,
+            # since the live page runs the grouping window over the whole set.
+            cached_page: tuple[list[int], int] | None = None
+            if (
+                not with_rom_id_index
+                and filters.group_by_meta_id
+                and sidecar_cache_key is not None
+            ):
+                cached_page = db_rom_handler.get_cached_rom_id_page(
+                    sidecar_cache_key, params.offset, params.limit
+                )
+
+            # Each grouped statement regroups the whole set, so one read of the ordered
+            # IDs answers the page, the total and the sort groups together.
+            read_ids = with_rom_id_index or (
+                filters.group_by_meta_id
+                and cached_page is None
+                and (with_char_index or with_total)
+            )
+
+            # The ID list spans the whole result set. Callers that only need a page, such
+            # as the home rails, turn off the groups, the ID list and the total.
+            ordered_ids, char_index = db_rom_handler.get_gallery_index(
+                query,
+                unfiltered_query,
+                filters,
+                with_ids=read_ids,
+                with_groups=with_char_index,
+                utc_offset_minutes=utc_offset,
+                # Only an index request builds the cached list.
+                cache_key=(
+                    sidecar_cache_key if with_rom_id_index or not read_ids else None
+                ),
+                **filter_kwargs,
+            )
+            char_index_dict = dict(char_index)
+
+            # Hydrate the requested page and its additional data
+            with sync_session.begin() as session:
+
+                def resolve_total() -> int | None:
+                    # A caller scrolling a gallery it already sized opts out of the count.
+                    if not (with_total or with_rom_id_index):
+                        return None
+                    if read_ids:
+                        # The IDs already span the result set, so the count is free.
+                        return len(ordered_ids)
+                    if cached_page is not None:
+                        return cached_page[1]
+                    return db_rom_handler.get_rom_count(query=query, session=session)
+
+                if read_ids:
+                    page_ids = ordered_ids[params.offset : params.offset + params.limit]
+                elif cached_page is not None:
+                    page_ids = cached_page[0]
+                else:
+                    # Ordering the entity itself carries every JSON metadata blob
+                    # through the sort, for a page that keeps `limit` of them.
+                    page_ids = list(
+                        session.scalars(
+                            query.with_only_columns(Rom.id)
+                            .offset(params.offset)
+                            .limit(params.limit)
+                        ).all()
+                    )
+
+                return CustomLimitOffsetPage(
+                    items=_hydrate(session, page_ids),
+                    total=resolve_total(),
+                    limit=params.limit,
+                    offset=params.offset,
+                    char_index=char_index_dict,
+                    rom_id_index=ordered_ids if with_rom_id_index else [],
+                )
+    except DBAPIError as exc:
+        if not is_statement_timeout(exc):
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The search took too long. Try a longer or more specific search.",
+        ) from exc
 
 
 @protected_route(router.get, "/identifiers", [Scope.ROMS_READ])
@@ -2071,7 +2103,9 @@ async def create_physical_rom(
 
 
 # Ids the form takes as text; the scene archives also accept a production URL.
-_STRING_MATCH_ID_FIELDS: Final = frozenset({"flashpoint_id", "libretro_id"})
+_STRING_MATCH_ID_FIELDS: Final = frozenset(
+    {"flashpoint_id", "libretro_id", "arcadedb_id"}
+)
 _SCENE_MATCH_ID_FIELDS: Final = frozenset({"demozoo_id", "pouet_id", "csdb_id"})
 # The providers whose raw metadata the edit form can overwrite.
 _RAW_METADATA_FORM_KEYS: Final = tuple(
@@ -2162,6 +2196,10 @@ _MATCH_REFETCHES: Final = (
     ),
     _MatchRefetch(
         MetadataSource.HLTB, lambda _rom, i: meta_hltb_handler.get_rom_by_id(i)
+    ),
+    _MatchRefetch(
+        MetadataSource.ARCADEDB,
+        lambda _rom, i: meta_arcadedb_handler.get_rom_by_id(i),
     ),
 )
 

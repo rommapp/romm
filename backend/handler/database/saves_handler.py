@@ -10,6 +10,12 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
+from islands.snapshots.queries import (
+    channel_for_slot,
+    held_save_ids,
+    refresh_backup_digests,
+    release_backup,
+)
 from models.assets import SAVE_SLOT_VERSIONS_INDEX, Save, SaveLineage
 from models.base import utc_now, with_file_name_parts
 from models.rom import RomFacets
@@ -18,12 +24,6 @@ from utils.sql_dialect import force_index_on_mysql
 
 from .base_handler import DBBaseHandler, affected_rows
 from .deleted_assets_handler import db_deleted_asset_handler
-from .snapshots_handler import (
-    channel_for_slot,
-    held_save_ids,
-    refresh_backup_digests,
-    release_backup,
-)
 
 # What identifies a version in its slot, for recording it when it leaves.
 _VERSION_COLUMNS = (Save.user_id, Save.rom_id, Save.slot, Save.content_hash)
@@ -97,6 +97,18 @@ class DBSavesHandler(DBBaseHandler):
                 session, save.user_id, save.rom_id, save.slot
             )
         return session.merge(save)
+
+    @begin_session
+    def device_has_saves(
+        self, device_id: str, session: Session = INJECTED_SESSION
+    ) -> bool:
+        """Whether any save was filed from the device."""
+        return (
+            session.scalar(
+                select(Save.id).filter_by(origin_device_id=device_id).limit(1)
+            )
+            is not None
+        )
 
     @begin_session
     def get_save(
@@ -536,6 +548,7 @@ class DBSavesHandler(DBBaseHandler):
         keep: int,
         fallback_hashes: Mapping[int, str | None] | None = None,
         lineage: SaveLineage | None = None,
+        origin_device_id: str | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Row[*tuple[Any, ...]]]:
         """Delete every version of a slot past the ``keep`` newest.
@@ -548,6 +561,8 @@ class DBSavesHandler(DBBaseHandler):
                 None for a file that couldn't be read.
             lineage: Count and prune only this lineage's versions, not the
                 whole slot's.
+            origin_device_id: Count and prune only the versions this device
+                filed.
 
         Returns:
             Each deleted version's hash and ``file_path``, ``file_name`` and
@@ -571,6 +586,8 @@ class DBSavesHandler(DBBaseHandler):
         )
         if lineage is not None:
             past_keep = past_keep.where(_in_lineages([lineage]))
+        if origin_device_id is not None:
+            past_keep = past_keep.where(Save.origin_device_id == origin_device_id)
         # Before this session holds a connection, since ensuring takes its own.
         if not self._any(past_keep):
             return []

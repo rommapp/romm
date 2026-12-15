@@ -10,8 +10,8 @@ from watcher import EventType, get_pending_scan_coverage, process_changes
 
 from config import LIBRARY_BASE_PATH
 from config.config_manager import config_manager, parse_structure_template
-from handler import scan_jobs as scan_jobs_module
 from handler.database import db_platform_handler
+from handler.jobs import scan as scan_jobs_module
 from handler.metadata import meta_igdb_handler
 from handler.redis_handler import scan_queue
 from handler.scan.sources import ScanType

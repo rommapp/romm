@@ -120,7 +120,7 @@ start_rq_worker() {
 		RQ_REDIS_URL="${REDIS_URL}" \
 		rq worker \
 		--path /app/backend \
-		--worker-class "handler.rq_worker.${worker_class}" \
+		--worker-class "handler.jobs.worker.${worker_class}" \
 		--connection-class handler.redis_handler.RomMRedis \
 		--pid "/tmp/${name}.pid" \
 		--results-ttl "${TASK_RESULT_TTL:-86400}" \

@@ -5,7 +5,7 @@ from typing import IO, Any, Final
 
 from defusedxml import ElementTree as ET
 
-from handler.dump_store import DumpWriter
+from handler.lookup.dump_store import DumpWriter
 from handler.metadata import meta_launchbox_handler
 from handler.metadata.launchbox_handler.types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,

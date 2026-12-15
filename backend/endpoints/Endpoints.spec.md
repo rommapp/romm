@@ -90,4 +90,4 @@ The FastAPI routers and Socket.IO event handlers: parse the request, check scope
 - forms: request form models the routers share
 - responses/**: the response schemas the routers return
 - roms: the per-rom sub-routers (files, manuals, uploads, notes, patches)
-- sockets: the Socket.IO event handlers behind the socket events and netplay events entrances
+- sockets: the Socket.IO event handlers behind the socket events entrance

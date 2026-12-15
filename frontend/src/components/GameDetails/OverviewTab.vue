@@ -203,6 +203,7 @@ const COVER_HOSTS: Record<string, string> = {
   "infinity.unstable.life": "Flashpoint",
   "howlongtobeat.com": "HowLongToBeat",
   "thumbnails.libretro.com": "Libretro",
+  "adb.arcadeitalia.net": "Arcade Database",
 };
 
 const coverSource = computed(() => {
@@ -217,10 +218,10 @@ const coverSource = computed(() => {
 
 <template>
   <section class="overview-tab">
-    <!-- 1. Summary -->
+    <!-- Summary -->
     <p v-if="summaryText" class="overview-tab__summary">{{ summaryText }}</p>
 
-    <!-- 2. Per-ROM fact rows (left-labelled). Revision, Version, Last
+    <!-- Per-ROM fact rows (left-labelled). Revision, Version, Last
          played + the per-game characteristics (Players, Age rating, RomM
          collections) get a row each so each fact can render its own
          semantic widget instead of being flattened to a chip list. -->
@@ -285,10 +286,10 @@ const coverSource = computed(() => {
       </div>
     </div>
 
-    <!-- 3. Info grid -->
+    <!-- Info grid -->
     <InfoGrid :sections="sections" />
 
-    <!-- 4. Media. Unpinning everything keeps the heading so the reset stays
+    <!-- Media. Unpinning everything keeps the heading so the reset stays
          reachable. -->
     <div
       v-if="pinnedMedia.length || isCustomized"
@@ -321,7 +322,7 @@ const coverSource = computed(() => {
       </p>
     </div>
 
-    <!-- 5. HLTB -->
+    <!-- HLTB -->
     <div v-if="hasHltb" class="overview-tab__section">
       <h4 class="overview-tab__section-heading">
         <RIcon icon="mdi-clock-outline" size="14" />
@@ -330,7 +331,7 @@ const coverSource = computed(() => {
       <HLTBStrip :metadata="hltb" />
     </div>
 
-    <!-- 5. Related games: each category gets its own labelled section,
+    <!-- Related games: each category gets its own labelled section,
          rendered inline as siblings to the rest of the overview blocks.
          No collapsible wrapper: these sections aren't a distinct
          "surface" the user needs to expand into; they're just more
@@ -406,7 +407,7 @@ const coverSource = computed(() => {
       </div>
     </template>
 
-    <!-- 6. Attribution: credit the metadata + cover-art sources -->
+    <!-- Attribution: credit the metadata + cover-art sources -->
     <div
       v-if="dataProviders.length || coverSource"
       class="overview-tab__attribution"

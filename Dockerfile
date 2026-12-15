@@ -11,7 +11,7 @@ ARG ALPINE_VERSION=3.24
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Pins the base image tag, so it cannot read .python-version; keep the two in sync.
 ARG PYTHON_VERSION=3.14
-ARG PYTHON_ALPINE_DIGEST=sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+ARG PYTHON_ALPINE_DIGEST=sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa
 ARG NODE_VERSION=26.13
 ARG NODE_ALPINE_DIGEST=sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 ARG UV_VERSION=0.13.4
@@ -27,7 +27,6 @@ ARG GME_COMMIT=9e23d10f9fd2a6a2f33b10912dd8dc7153258995
 FROM --platform=linux/amd64 emscripten/emsdk:${EMSDK_VERSION}@sha256:${EMSDK_AMD64_SHA256} AS emsdk-amd64
 # trunk-ignore(hadolint/DL3029)
 FROM --platform=linux/arm64 emscripten/emsdk:${EMSDK_VERSION}-arm64@sha256:${EMSDK_ARM64_SHA256} AS emsdk-arm64
-# trunk-ignore(hadolint/DL3006)
 FROM emsdk-${BUILDARCH} AS gme-build
 ARG GME_VERSION
 ARG GME_COMMIT

@@ -43,6 +43,7 @@ ROMS = sa.table(
     "roms",
     sa.column("id", sa.Integer()),
     sa.column("name", sa.String()),
+    sa.column("fs_name", sa.String()),
     sa.column(SEARCH_TITLES_COLUMN, sa.Text()),
     *(sa.column(column, CustomJSON()) for column, _ in ALIAS_SOURCES),
 )
@@ -68,7 +69,7 @@ def _fill_search_titles(conn: sa.Connection) -> None:
     titles = [ROMS.c[column][key] for column, key in ALIAS_SOURCES]
     last_id = 0
     while rows := conn.execute(
-        sa.select(ROMS.c.id, ROMS.c.name, *titles)
+        sa.select(ROMS.c.id, ROMS.c.name, ROMS.c.fs_name, *titles)
         .where(ROMS.c[SEARCH_TITLES_COLUMN].is_(None), ROMS.c.id > last_id)
         .order_by(ROMS.c.id)
         .limit(BATCH_SIZE)
@@ -82,8 +83,9 @@ def _fill_search_titles(conn: sa.Connection) -> None:
                         ALIAS_SOURCES, provider_titles, strict=True
                     )
                 },
+                fs_name=fs_name,
             )
-            for rom_id, name, *provider_titles in rows
+            for rom_id, name, fs_name, *provider_titles in rows
         }
         # One statement per batch, since a round trip per row dominates.
         conn.execute(

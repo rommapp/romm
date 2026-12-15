@@ -9,11 +9,11 @@ from tests.auth_helpers import bearer
 from tests.factories import make_rom
 
 from endpoints.roms import walkthrough as walkthrough_endpoint
-from handler import rom_conversion
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.redis_handler import async_cache
-from handler.rom_conversion import promote_single_file_to_folder
+from handler.roms import conversion as rom_conversion
+from handler.roms.conversion import promote_single_file_to_folder
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User

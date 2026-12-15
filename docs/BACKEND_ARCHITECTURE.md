@@ -145,6 +145,8 @@ RomM's backend is responsible for:
 
 Endpoints call handlers; handlers own every query, file write and provider call. `tools/` holds dev and test scripts outside the app runtime.
 
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`, snapshots with `content/` and `legacy/`, and notification channels with `delivery/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
+
 ---
 
 ## 3. Application Lifecycle
@@ -194,6 +196,7 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 3. uvicorn.run("main:app")       # Start ASGI server
    └── FastAPI lifespan
        ├── Create the SSRF-guarded httpx2.AsyncClient
+       ├── Create the HowLongToBeat client (browser TLS, HLTB origin only)
        └── Store in app.state + context vars
 ```
 
@@ -207,7 +210,7 @@ Request → Context Vars → Session (Redis) → Authentication → CSRF → Upl
 
 | Middleware                  | Purpose                                                     |
 | --------------------------- | ----------------------------------------------------------- |
-| `set_context_middleware`    | Inject the shared httpx2 client into a context var          |
+| `set_context_middleware`    | Inject the shared httpx2 clients into context vars          |
 | `RedisSessionMiddleware`    | Cookie-based sessions stored in Redis                       |
 | `AuthenticationMiddleware`  | `HybridAuthBackend`: session, Basic, Bearer, OIDC, kiosk    |
 | `CSRFMiddleware`            | Token-based CSRF protection; off in tests and when disabled |
@@ -257,17 +260,28 @@ default.
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on
 indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py`
 replaces Alembic's MySQL implementation with one that checks the catalog instead.
-MySQL 8.4 and later lose the FULLTEXT update of a `roms` row when one of its
-`AFTER UPDATE` triggers ignores a duplicate key, so the tests that search for an
-updated alternative title are expected to fail there until MySQL fixes it.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py`
 (`DialectCase` and the helpers built on it), which picks each engine's spelling
 when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
-`utils/fulltext.py` reads InnoDB's full-text token sizes and stopwords from the
-server and splits search words the way its parser does, so a search can require
-the words a FULLTEXT index holds and check the rest with `LIKE`.
+The gallery search never scans `roms`, whose rows carry every provider's
+metadata blob. It matches against `roms_search`, a narrow copy of each ROM's
+folded name, aliases and filename that triggers on `roms` keep in sync, as
+`roms_facets` does for the filter values. The search index lives there: FULLTEXT
+on MariaDB and MySQL, pg_trgm on PostgreSQL. `utils/fulltext.py` reads InnoDB's
+full-text token sizes and stopwords from the server and splits search words the
+way its parser does, so a search can require the words the FULLTEXT index holds
+and check the rest with `LIKE`.
+
+Titles and search words are folded in Python by `utils/title_folding.py`
+(accents, case, width, kana, ß and the like, with punctuation turned into
+spaces) before they are stored or compared, so MariaDB and MySQL compare the
+titles byte for byte. Each stored title opens with a space, so on every engine
+a search word matches where a word starts with one `LIKE '% word%'`, as FULLTEXT
+matches. Words in scripts written without spaces, such as Japanese, match
+anywhere. On those two, the join from the matches back to
+`roms` reads a narrow covering index instead of each match's wide row.
 
 ### Engine & Session Setup
 
@@ -453,14 +467,18 @@ Tracks per-user playtime events ingested from clients (web player, console mode,
 
 Coordinates save/state synchronization between devices using three sync modes (`API`, `FILE_TRANSFER`, `PUSH_PULL`). `SyncSession` tracks the lifecycle of a push/pull operation, including optional SSH-based file transfer (`SYNC_SSH_*`). Endpoints live in `endpoints/sync/__init__.py`.
 
-### 7.6a Save Channels and Snapshots (`handler/snapshots/`)
+`PUSH_PULL` devices are reached by the server rather than the other way round, and synced by `handler/sync/push_pull/`. A transport (`RemoteFs`, SFTP over `SYNC_SSH_*` today) gives the engine a device's files. A `SaveLocation` says which entries of a directory are saves, a file or a whole folder each, and which ROM each belongs to. The engine keeps one slot per save on the device: it pulls a change as a new version, pushes a newer server version by writing beside the save and renaming it in, and leaves a conflict on both sides. A save whose files are unchanged since the last sync is not downloaded again.
+
+**Consoles** are `PUSH_PULL` devices whose `client` names a `ConsoleProfile` (`ps3`, `ps4`, in `push_pull/consoles.py`). They are reached over FTP (`push_pull/ftp.py`), at a `Device.ip_address` that must be on the local network and in the admin's `SYNC_CONSOLE_HOSTS` (the console counterpart of SSH's known_hosts allowlist), through the server a homebrew runs on them (webMAN MOD on a PS3, GoldHEN on a PS4). A `ConsoleLocation` makes each save folder of the user's `savedata/` a slot of the ROM whose `title_id` the folder name starts with, or whose name matches the title in the save's `PARAM.SFO`. Console saves are signed or sealed per console and user, so a console location is not portable: only versions that console filed go back to it, and no slot is pushed to a console that lacks it. For the same reason a console that has filed saves can't be moved to another `client` or `user_id`.
+
+### 7.6a Save Channels and Snapshots (`islands/snapshots/`)
 
 Clients opt into snapshots by pushing to `/api/snapshots`; a slotted upload through `/saves` files the save under the slot's channel with no snapshot. Saves and states a snapshot holds are immutable: writes to them through the legacy routes answer 409 (423 over WebDAV).
 
-- **Writes:** every snapshot goes through `write.write_snapshot`, which locks the channel row and checks the expected current. A stale push is kept as a branch and answered 409 (`moved`, or `moved_from_older` when its parent is older than the current). A push without an explicit expected current infers it from its parent, the device's held snapshot, or the current the device last learned. A push that adds no progress answers unchanged: its bank matches the current's, and its save has the current's identity hash (`hashing.py`). On platforms sigil has a rule for, sigil computes that hash and leaves out the clock and, on Pokemon carts, the scratch RAM. Elsewhere it is the content hash without the clock members. Hardcore channels refuse a softcore current.
-- **Legacy bridge:** once a channel has a current, legacy clients join it (`bridge.py`). Negotiate decides a slot from the channel's history and the snapshot the device holds: a save matching an earlier current is behind, one matching a branch conflicts, and an unknown one uploads from a device on the current and conflicts from one on an older snapshot. A slotted upload becomes the next current and carries the parent's states. Hardcore channels and neutral current saves stay out.
+- **Writes:** every snapshot goes through `write.write_snapshot`, which locks the channel row and checks the expected current. A stale push is kept as a branch and answered 409 (`moved`, or `moved_from_older` when its parent is older than the current). A push without an explicit expected current infers it from its parent, the device's held snapshot, or the current the device last learned. A push that adds no progress answers unchanged: its bank matches the current's, and its save has the current's identity hash (`content/hashing.py`). On platforms sigil has a rule for, sigil computes that hash and leaves out the clock and, on Pokemon carts, the scratch RAM. Elsewhere it is the content hash without the clock members. Hardcore channels refuse a softcore current.
+- **Legacy bridge:** once a channel has a current, legacy clients join it (`legacy/bridge.py`). Negotiate decides a slot from the channel's history and the snapshot the device holds: a save matching an earlier current is behind, one matching a branch conflicts, and an unknown one uploads from a device on the current and conflicts from one on an older snapshot. A slotted upload becomes the next current and carries the parent's states. Hardcore channels and neutral current saves stay out.
 - **Sharing:** a public channel is readable and writable by every user. The snapshot belongs to the channel owner and records the pusher as author; content reuse by hash only looks inside the channel, so a pusher can't pull in the owner's other saves.
-- **Shared cards and uploads:** a PS1, PS2 or GameCube memory card holding other games' saves is cut to the game's neutral unit before the write (`shared_card.py`), and identity hashes, the digest and reuse all use that unit. Every uploaded zip passes `check_zip`, and a neutral unit also passes `check_neutral_unit`.
+- **Shared cards and uploads:** a PS1, PS2 or GameCube memory card holding other games' saves is cut to the game's neutral unit before the write (`content/shared_card.py`), and identity hashes, the digest and reuse all use that unit. Every uploaded zip passes `check_zip`, and a neutral unit also passes `check_neutral_unit`.
 - **Retention:** each push keeps the channel's newest `SNAPSHOT_RETENTION`, and the `prune_snapshots` task drops old branches. Pruning deletes the content rows only pruned snapshots held. Deleting a channel keeps its current and owner-pinned snapshots as archival; an archival snapshot whose ROM was removed returns when a scan finds a file with its `rom_sha1`.
 
 ### 7.7 RetroArch Cloud Sync (`/api/sync/retroarch`)
@@ -547,7 +565,7 @@ A client may send its own notification through `POST /api/notifications`, carryi
 
 A task reports its success from `run_task_by_name`. Its failure is reported by `report_task_failure`, an exception handler `RomMWorker` installs, so a timeout, a killed work horse or a dead worker notifies too, for cron runs as well as manual ones. The handler can run in the worker parent, so it enqueues `notify_task_failure` on the default queue rather than loading the notification stack there.
 
-### 7.10 Notification Channels (`handler/notification_channels/`)
+### 7.10 Notification Channels (`islands/notification_channels/`)
 
 Each user forwards their own notifications to other services. A channel is one of three types:
 
@@ -556,6 +574,8 @@ Each user forwards their own notifications to other services. A channel is one o
 - `email`: a plain-text email over the server's SMTP, to an address confirmed with a 6-digit code first.
 
 A channel filters by minimum level and by topic (`scans`, `tasks`, `streaming`, `account`, `custom`); every stored notification that passes goes out in its own RQ job, retried at 30 s, 2 min and 10 min. A channel that fails 10 deliveries in a row turns itself off and tells its owner.
+
+The routes live in `endpoints/`. Everything outbound sits in `delivery/`: the RQ job (`jobs.py`), one sender per type (`apprise.py`, `webhook.py`) and the shared message rendering (`messages.py`). Email goes through `handler/email_handler.py`.
 
 The Apprise catalog comes from Apprise's own plugin details: URL tokens become fields, options become advanced fields, and a field is required only when every URL template of its service needs it. A channel stores its service and fields, sealed, and each delivery builds the URL from the template those fields fill. Schemas that act on the host (`syslog`, `dbus`, `windows`...), FCM, and options Apprise reads from a local file are not offered. Apprise follows no redirects and doesn't retry, and its timeouts are capped at 10 s to connect and 15 s to read. The API returns the fields that aren't secret and names the secrets; on edit, a secret left out stays and an empty one goes, but a kept secret never follows the channel to another destination.
 
@@ -584,7 +604,7 @@ With a secret, a webhook adds `X-RomM-Signature: sha256=<hex HMAC-SHA256 of the 
 
 `adapters/services/` holds one HTTP client per external service (IGDB, MobyGames, ScreenScraper, SteamGridDB, RetroAchievements and others), each wrapping that provider's auth, rate limits and response types. They all send through the shared httpx2 client with `send_request` from `adapters/services/provider_http.py`, which sets a total timeout, and most wrap it in `send_with_retries`, which handles timeouts, 429s and lost connections the same way for each of them. The matching handler in `handler/metadata/` turns its answers into RomM's fields. A provider is active when its keys are set or its `*_API_ENABLED` toggle is on (see `env.template`).
 
-Lookups too large to keep in Redis live in read-only SQLite files (`handler/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/fixture_store.py` builds them into a file under the cache path the first time they are read.
+Lookups too large to keep in Redis live in read-only SQLite files (`handler/lookup/dump_store.py`), read by exact key. A build writes a new file and renames it over the old one, so readers never see a partial store, and only the pages lookups touch stay in memory. The LaunchBox and Switch TitleDB stores are built by their scheduled tasks under `RESOURCES_BASE_PATH/metadata/`, which nginx refuses to serve. The static indexes (MAME, ScummVM, console serial codes, known BIOS hashes) ship as JSON under `handler/metadata/fixtures/` and `models/fixtures/`, and `handler/lookup/fixture_store.py` builds them into a file under the cache path the first time they are read.
 
 ---
 
@@ -604,12 +624,15 @@ Scan events go to `user:{id}` rooms through `handler/scan/audience.py`, which re
 
 Sent to the user's own `user:{id}` room: `notifications:new` when one is stored, and `notifications:read` / `notifications:dismissed` when another tab changes some, so every tab stays in step.
 
-### Netplay (`/netplay`)
+### Netplay (`/netplay`, `islands/netplay/`)
 
 Rooms are authorized per ROM. A socket is identified once, at `connect`, from its
-session cookie, and is closed when that login session is revoked. The identity is
-reloaded on every gated event so a disabled account loses access without waiting
-for a reconnect. `open-room` requires a logged-in user with `roms.read` who can
+session cookie or, failing that, a client token sent the same way as on
+`/devices`. It is closed when that login session or token is revoked (token
+sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on
+every gated event so a disabled account, or an expired or deleted token, loses
+access without waiting for a reconnect. A token socket acts within the token's
+effective scopes. `open-room` requires a logged-in user with `roms.read` who can
 see the ROM being played. `join-room` into a room with a password requires that
 password (sent as `password` beside `extra`), which is the guest invite path; a
 room without one requires the same access as `open-room`. `GET /api/netplay/list`
@@ -625,8 +648,11 @@ handshake auth payload or as an `Authorization: Bearer` header. A browser
 session is never accepted, and every connection is refused while
 `DEVICE_INSTALL_ENABLED` is off. Connecting bumps the token's `last_used_at`
 and the device's `last_seen`; capabilities travel over the device REST
-endpoints. The socket joins `device:{device_id}` in the namespace and is
-closed when its token is deleted, regenerated or re-paired, its device or
+endpoints. The socket joins `device:{device_id}` in the namespace. It also
+joins the owner's `user:{id}` when the token holds `me.read`, to get everything
+`emit_to_user` sends (such as notifications), and `activity:user:{id}` when it
+holds `roms.user.read`, to get `activity:update` and `activity:clear` with the
+same audience as on `/ws`. It is closed when its token is deleted, regenerated or re-paired, its device or
 owner is deleted, its owner is disabled, or its owner's permissions change,
 and within 30 seconds of the token's `expires_at`. Each open socket refreshes
 `device_presence:{device_id}` and its token's `device_token_sockets:{id}` every
