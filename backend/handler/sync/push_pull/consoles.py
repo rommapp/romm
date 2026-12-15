@@ -314,7 +314,7 @@ def check_console_move(
     old_user = (device.sync_config or {}).get("user_id")
     new_user = (sync_config or {}).get("user_id")
     moved = client != device.client or new_user != old_user
-    if moved and db_save_handler.device_filed_saves(device.id):
+    if moved and db_save_handler.device_has_saves(device.id):
         raise ValueError(
             "This console has synced saves for its user profile; add another"
             " device for a different console or profile"

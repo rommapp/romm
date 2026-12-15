@@ -99,7 +99,7 @@ class DBSavesHandler(DBBaseHandler):
         return session.merge(save)
 
     @begin_session
-    def device_filed_saves(
+    def device_has_saves(
         self, device_id: str, session: Session = INJECTED_SESSION
     ) -> bool:
         """Whether any save was filed from the device."""
