@@ -61,6 +61,7 @@ class Location:
     def __init__(self, modifier: str, match: str, body: str):
         self.modifier = modifier
         self.match = match
+        self.body = body
         cache = re.search(
             r'add_header\s+Cache-Control\s+(?:"([^"]*)"|(\$[A-Za-z0-9_]+))',
             body,
@@ -218,7 +219,6 @@ ROOT_REVALIDATING_URLS = [
     "/library",  # SPA route -> index.html
     "/favicon.ico",
     "/favicon.svg",
-    "/site.webmanifest",
     "/manifest.webmanifest",
     "/sw.js",
     "/apple-touch-icon.png",
@@ -284,3 +284,18 @@ def test_root_files_revalidate(config, url):
     assert (
         "no-cache" in cc or "must-revalidate" in cc
     ), f"{url} must revalidate so deploys/updates propagate, got: {cc!r}"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/assets/romm/resources/metadata/launchbox.v1.sqlite",
+        "/assets/romm/resources/metadata/.launchbox.v1.sqlite.abc.tmp",
+        # A case-insensitive volume would serve the file under any casing.
+        "/assets/romm/resources/Metadata/launchbox.v1.sqlite",
+    ],
+)
+def test_metadata_dumps_are_never_served(config, url):
+    locations, _ = config
+    loc = _resolve(locations, url)
+    assert loc is not None and re.search(r"\breturn\s+404\b", loc.body), url

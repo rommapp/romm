@@ -11,6 +11,8 @@ import i18n from "@/locales";
 
 const { t } = i18n.global;
 
+export const STEAM_LIBRARY_SYNC_TASK = "sync_steam_libraries";
+
 export type TaskStatusResponse =
   | ScanTaskStatusResponse
   | ConversionTaskStatusResponse
@@ -30,6 +32,18 @@ export const TaskStatusItem: Record<
     text: t("settings.queued"),
   },
   queued: {
+    color: "orange",
+    icon: "mdi-clock-outline",
+    status: "queued",
+    text: t("settings.queued"),
+  },
+  rate_limited: {
+    color: "orange",
+    icon: "mdi-clock-outline",
+    status: "queued",
+    text: t("settings.queued"),
+  },
+  ready_to_enqueue: {
     color: "orange",
     icon: "mdi-clock-outline",
     status: "queued",

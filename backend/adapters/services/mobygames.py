@@ -1,10 +1,9 @@
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Generator
 from typing import Any, Final, Literal, overload
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 
 from adapters.services.mobygames_types import (
     MobyGame,
@@ -13,12 +12,10 @@ from adapters.services.mobygames_types import (
     MobyGroupsResponse,
     MobyOutputFormat,
 )
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import MOBYGAMES_API_KEY
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import RateLimiter
 
 # MobyGames caps the free/non-commercial tier at 1 request per second.
@@ -26,14 +23,16 @@ MOBYGAMES_MAX_REQUESTS_PER_SECOND: Final[float] = 1
 _rate_limiter = RateLimiter(MOBYGAMES_MAX_REQUESTS_PER_SECOND)
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
-) -> aiohttp.ClientResponse:
+class MobyGamesAuth(httpx2.Auth):
     """MobyGames API authentication mechanism."""
-    # Without a key MobyGames answers 401, which the callers already map to {}.
-    if MOBYGAMES_API_KEY is not None:
-        req.url = req.url.update_query({"api_key": MOBYGAMES_API_KEY})
-    return await handler(req)
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response]:
+        # Without a key MobyGames answers 401, which the callers already map to {}.
+        if MOBYGAMES_API_KEY is not None:
+            request.url = request.url.copy_merge_params({"api_key": MOBYGAMES_API_KEY})
+        yield request
 
 
 class MobyGamesService:
@@ -52,7 +51,6 @@ class MobyGamesService:
         self, url: str, tp: type[T], request_timeout: float = 120
     ) -> T | None:
         source = f"MobyGames {yarl.URL(url).name}"
-        aiohttp_session = ctx_aiohttp_session.get()
 
         async def send() -> T | None:
             log.debug(
@@ -61,19 +59,19 @@ class MobyGamesService:
                 request_timeout,
             )
             await _rate_limiter.acquire()
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                auth=MobyGamesAuth(),
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
-            return parse_response(tp, await res.read(), source=source)
+            return parse_response(tp, res.content, source=source)
 
         try:
             return await send_with_retries(send, provider="MobyGames", url=url)
         # MobyGames sometimes answers 401 even with a valid API key.
-        except (aiohttp.ClientResponseError, TimeoutError) as exc:
+        except (httpx2.HTTPStatusError, TimeoutError) as exc:
             log.error(exc)
             return None
         except json.JSONDecodeError as exc:

@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Any
 
+from adapters.services.steam_types import SteamPlayerSummary
 from handler.auth.base_handler import auth_handler
 from handler.database import (
     db_client_token_handler,
@@ -10,13 +11,21 @@ from handler.database import (
     db_save_handler,
     db_screenshot_handler,
     db_state_handler,
+    db_steam_library_handler,
+    db_user_handler,
 )
+from handler.scan_handler import PHYSICAL_FS_SUBDIR
+from handler.steam_library.library import STEAM_FS_SUBDIR
 from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
 from models.platform import Platform
 from models.rom import Rom
+from models.steam_library import SteamLibraryEntry
 from models.user import User
+from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
+
+STEAM_ID = "76561197960287930"
 
 
 def make_platform(slug: str, /, **overrides: Any) -> Platform:
@@ -58,6 +67,50 @@ def make_rom(
     return db_rom_handler.add_rom(Rom(**(fields | overrides)))
 
 
+def make_physical_rom(
+    platform: Platform, user: User, name: str = "Hades", **overrides: Any
+) -> Rom:
+    """Persist a physical game named `name` and give `user` its per-rom data row."""
+    rom = make_rom(
+        platform,
+        name,
+        fs_extension="",
+        fs_path=f"{platform.slug}/roms/{PHYSICAL_FS_SUBDIR}",
+        fs_size_bytes=0,
+        is_physical=True,
+        **overrides,
+    )
+    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    return rom
+
+
+def make_metadata_only_rom(
+    platform: Platform, user: User, app_id: int = 1145360, name: str = "Hades"
+) -> Rom:
+    """Persist a Steam game a library import added, and give `user` its per-rom data row."""
+    rom = make_rom(
+        platform,
+        name,
+        fs_stem=f"{name} (steam-{app_id})",
+        fs_extension="",
+        fs_path=f"{platform.slug}/roms/{STEAM_FS_SUBDIR}",
+        fs_size_bytes=0,
+        steam_id=app_id,
+        is_metadata_only=True,
+    )
+    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=user.id)
+    return rom
+
+
+def make_pkg_header(content_id: str, /, *, magic: bytes = PKG_MAGIC) -> bytes:
+    """Return the header of a PlayStation package that carries `content_id`."""
+    header = bytearray(0xC0)
+    header[: len(magic)] = magic
+    raw = content_id.encode()
+    header[PKG_CONTENT_ID_OFFSET : PKG_CONTENT_ID_OFFSET + len(raw)] = raw
+    return bytes(header)
+
+
 def make_esrb_rated_rom(platform: Platform, name: str, esrb: str, /) -> Rom:
     """Persist a ROM whose only age rating is IGDB's ESRB `esrb`."""
     return make_rom(
@@ -69,6 +122,17 @@ def make_esrb_rated_rom(platform: Platform, name: str, esrb: str, /) -> Rom:
             ]
         },
     )
+
+
+def make_steam_library_entry(
+    user: User, rom: Rom, /, **overrides: Any
+) -> SteamLibraryEntry:
+    """Link `user` to `STEAM_ID` and make `rom`'s Steam app their whole library."""
+    assert rom.steam_id is not None
+    db_user_handler.update_user(user.id, {"steam_id": STEAM_ID})
+    entry = SteamLibraryEntry(rom_id=rom.id, steam_app_id=rom.steam_id, **overrides)
+    db_steam_library_handler.replace_entries(user.id, STEAM_ID, [entry])
+    return entry
 
 
 def _asset_fields(rom: Rom, user: User, file_name: str, folder: str) -> dict[str, Any]:
@@ -142,3 +206,15 @@ def make_device_token(
     }
     token = db_client_token_handler.add_token(ClientToken(**(fields | overrides)))
     return token, raw_token
+
+
+def steam_player_summary(
+    steam_id: str = STEAM_ID, name: str = "Gabe"
+) -> SteamPlayerSummary:
+    """A public GetPlayerSummaries entry, as Steam returns it."""
+    return {
+        "steamid": steam_id,
+        "personaname": name,
+        "profileurl": f"https://steamcommunity.com/profiles/{steam_id}/",
+        "communityvisibilitystate": 3,
+    }

@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://retroachievements.org/API/API_GetGameList.php?i=1&c=5
+      uri: https://retroachievements.org/API/API_GetGameList.php?i=1&c=5&y=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string:
@@ -29,8 +29,6 @@ interactions:
           - DYNAMIC
         Connection:
           - keep-alive
-        Content-Encoding:
-          - gzip
         Content-Type:
           - application/json
         Date:

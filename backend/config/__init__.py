@@ -6,7 +6,7 @@ from typing import Final, overload
 import yarl
 from dotenv import load_dotenv
 
-from utils.database import safe_int, safe_str_to_bool
+from utils import safe_int, safe_str_to_bool
 
 load_dotenv()
 
@@ -21,6 +21,16 @@ def _get_env(var: str, fallback: None = None) -> str | None: ...
 def _get_env(var: str, fallback: str | None = None) -> str | None:
     val = os.environ.get(var) or fallback
     return val.strip() if val else val
+
+
+def _get_env_list(var: str, fallback: str | None = None) -> list[str]:
+    """Parse a comma-separated env var into its non-empty, stripped values, in order."""
+    return [v.strip() for v in (_get_env(var, fallback) or "").split(",") if v.strip()]
+
+
+def _get_env_set(var: str, fallback: str | None = None) -> frozenset[str]:
+    """Parse a comma-separated env var into its set of non-empty, stripped values."""
+    return frozenset(_get_env_list(var, fallback))
 
 
 ROMM_BASE_URL: Final[str] = _get_env("ROMM_BASE_URL", "http://0.0.0.0")
@@ -38,6 +48,8 @@ ROMM_TMP_PATH: Final[str | None] = _get_env("ROMM_TMP_PATH")
 LIBRARY_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/library"
 RESOURCES_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/resources"
 ASSETS_BASE_PATH: Final[str] = f"{ROMM_BASE_PATH}/assets"
+# Scheduled tasks rebuild the metadata dumps here; nginx refuses to serve this folder.
+METADATA_DUMPS_PATH: Final[str] = f"{RESOURCES_BASE_PATH}/metadata"
 CACHE_BASE_PATH: Final[str] = (
     f"{ROMM_TMP_PATH or '/tmp/romm'}/cache"  # trunk-ignore(bandit/B108)
 )
@@ -74,7 +86,7 @@ ROM_CONVERTO_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ROM_CONVERTO_ENAB
 ROM_CONVERTO_TIMEOUT: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_TIMEOUT"), 600)
 )
-# Concurrent conversion subprocesses per process (each web and RQ worker).
+# Per-process limit, applied separately to conversions and to a scan's archive reads.
 ROM_CONVERTO_MAX_CONCURRENCY: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_MAX_CONCURRENCY"), 2)
 )
@@ -163,14 +175,24 @@ FLASHPOINT_API_ENABLED: Final[bool] = safe_str_to_bool(
 # HOWLONGTOBEAT
 HLTB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("HLTB_API_ENABLED"))
 
-# DEMOZOO / POUET (public JSON, no API key)
-DEMOZOO_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("DEMOZOO_API_ENABLED"))
+# DEMOZOO
+DEMOZOO_API_KEY: Final[str | None] = _get_env("DEMOZOO_API_KEY")
+
+# POUET (public JSON, no API key)
 POUET_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("POUET_API_ENABLED"))
 # CSDb XML webservice, C64 stills
 CSDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("CSDB_API_ENABLED"))
 
 # STEAM
 STEAM_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("STEAM_API_ENABLED"))
+# Steam Web API key, for users' Steam libraries and games' achievements.
+STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
+
+# GOG
+GOG_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("GOG_API_ENABLED"))
+
+# ARCADE DATABASE (adb.arcadeitalia.net, no API key)
+ARCADEDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ARCADEDB_API_ENABLED"))
 
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(
@@ -220,11 +242,7 @@ EMAIL_ENABLED: Final[bool] = bool(
     SMTP_HOST and SMTP_FROM and SMTP_SECURITY in SMTP_SECURITY_MODES
 )
 
-ROMM_CORS_ALLOWED_ORIGINS: Final[list[str]] = [
-    o.strip()
-    for o in (_get_env("ROMM_CORS_ALLOWED_ORIGINS") or "").split(",")
-    if o.strip()
-]
+ROMM_CORS_ALLOWED_ORIGINS: Final[list[str]] = _get_env_list("ROMM_CORS_ALLOWED_ORIGINS")
 
 
 def cors_allow_credentials(origins: list[str]) -> bool:
@@ -254,9 +272,9 @@ OIDC_REDIRECT_URI: Final[str] = _get_env("OIDC_REDIRECT_URI", "")
 OIDC_SERVER_APPLICATION_URL: Final[str] = _get_env("OIDC_SERVER_APPLICATION_URL", "")
 OIDC_SERVER_METADATA_URL: Final[str | None] = _get_env("OIDC_SERVER_METADATA_URL")
 OIDC_CLAIM_ROLES: Final[str] = _get_env("OIDC_CLAIM_ROLES", "")
-OIDC_ROLE_VIEWER: Final[str | None] = _get_env("OIDC_ROLE_VIEWER")
-OIDC_ROLE_EDITOR: Final[str | None] = _get_env("OIDC_ROLE_EDITOR")
-OIDC_ROLE_ADMIN: Final[str | None] = _get_env("OIDC_ROLE_ADMIN")
+OIDC_ROLE_VIEWER: Final[frozenset[str]] = _get_env_set("OIDC_ROLE_VIEWER")
+OIDC_ROLE_EDITOR: Final[frozenset[str]] = _get_env_set("OIDC_ROLE_EDITOR")
+OIDC_ROLE_ADMIN: Final[frozenset[str]] = _get_env_set("OIDC_ROLE_ADMIN")
 OIDC_TLS_CACERTFILE: Final[str | None] = _get_env("OIDC_TLS_CACERTFILE")
 OIDC_USERNAME_ATTRIBUTE: Final[str] = _get_env(
     "OIDC_USERNAME_ATTRIBUTE", "preferred_username"
@@ -265,6 +283,57 @@ OIDC_RP_INITIATED_LOGOUT: Final[bool] = safe_str_to_bool(
     _get_env("OIDC_RP_INITIATED_LOGOUT")
 )
 OIDC_END_SESSION_ENDPOINT: Final[str] = _get_env("OIDC_END_SESSION_ENDPOINT", "")
+
+# Authlib lets these override its per-request values, which would pin state,
+# nonce or PKCE and undo their protection, or break the callback.
+OIDC_RESERVED_AUTH_PARAMS: Final = frozenset(
+    {
+        "client_id",
+        "code_challenge",
+        "code_challenge_method",
+        "code_verifier",
+        "nonce",
+        "redirect_uri",
+        "response_mode",
+        "response_type",
+        "scope",
+        "state",
+    }
+)
+
+
+def parse_oidc_auth_params(raw: str) -> dict[str, str]:
+    """Parse a JSON object of extra OIDC authorization request parameters."""
+    if not raw:
+        return {}
+    try:
+        params = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"OIDC_AUTH_PARAMS is not valid JSON: {exc}") from exc
+    if not isinstance(params, dict):
+        raise ValueError("OIDC_AUTH_PARAMS must be a JSON object")
+
+    reserved = sorted(OIDC_RESERVED_AUTH_PARAMS & params.keys())
+    if reserved:
+        raise ValueError(
+            f"OIDC_AUTH_PARAMS cannot set {', '.join(reserved)}, RomM manages them"
+        )
+    # bool is an int subclass, but "True" is not a value any provider expects
+    invalid = sorted(
+        key
+        for key, value in params.items()
+        if isinstance(value, bool) or not isinstance(value, (str, int))
+    )
+    if invalid:
+        raise ValueError(
+            f"OIDC_AUTH_PARAMS values must be strings or integers: {', '.join(invalid)}"
+        )
+    return {key: str(value) for key, value in params.items()}
+
+
+OIDC_AUTH_PARAMS: Final[dict[str, str]] = parse_oidc_auth_params(
+    _get_env("OIDC_AUTH_PARAMS", "")
+)
 
 # SCANS
 SCAN_TIMEOUT: Final[int] = safe_int(_get_env("SCAN_TIMEOUT"), 60 * 60 * 4)  # 4 hours
@@ -338,6 +407,13 @@ SCHEDULED_CLEANUP_SYNC_SESSIONS_CRON: Final[str] = _get_env(
     "SCHEDULED_CLEANUP_SYNC_SESSIONS_CRON",
     "23 * * * *",  # Hourly, off the hour
 )
+ENABLE_SCHEDULED_PRUNE_SNAPSHOTS: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_PRUNE_SNAPSHOTS", "true")
+)
+SCHEDULED_PRUNE_SNAPSHOTS_CRON: Final[str] = _get_env(
+    "SCHEDULED_PRUNE_SNAPSHOTS_CRON",
+    "41 * * * *",  # Hourly, off the hour
+)
 ENABLE_SCHEDULED_CLEANUP_ORPHANED_RESOURCES: Final[bool] = safe_str_to_bool(
     _get_env("ENABLE_SCHEDULED_CLEANUP_ORPHANED_RESOURCES")
 )
@@ -351,6 +427,13 @@ ENABLE_SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC: Final[bool] = safe_str_to_bool
 SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON: Final[str] = _get_env(
     "SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON",
     "0 4 * * *",  # At 4:00 AM every day
+)
+ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC")
+)
+SCHEDULED_STEAM_LIBRARY_SYNC_CRON: Final[str] = _get_env(
+    "SCHEDULED_STEAM_LIBRARY_SYNC_CRON",
+    "30 4 * * *",  # At 4:30 AM every day
 )
 # On by default: the similarity index is what both the "Similar games" section
 # and the personalised feed read, so leaving it off silently empties them.
@@ -381,6 +464,10 @@ SYNC_PUSH_PULL_CRON: Final[str] = _get_env(
     "SYNC_PUSH_PULL_CRON",
     "*/30 * * * *",  # Every 30 minutes
 )
+# A device's first sync can move gigabytes of saves.
+SYNC_PUSH_PULL_TIMEOUT: Final[int] = max(TASK_TIMEOUT, 60 * 60)
+# IPs or CIDR ranges the server may sync consoles at; empty disables console sync.
+SYNC_CONSOLE_HOSTS: Final[list[str]] = _get_env_list("SYNC_CONSOLE_HOSTS")
 SYNC_SSH_KEYS_PATH: Final[str] = _get_env(
     "SYNC_SSH_KEYS_PATH", f"{SYNC_BASE_PATH}/keys"
 )
@@ -403,11 +490,10 @@ DEVICE_INSTALL_REQUEST_TTL_DAYS: Final[int] = safe_int(
 )
 # Platforms whose roms cannot be pushed to a device for install.
 DEVICE_INSTALL_EXCLUDED_PLATFORM_SLUGS: Final[frozenset[str]] = frozenset(
-    slug.strip().lower()
-    for slug in _get_env(
+    slug.lower()
+    for slug in _get_env_set(
         "DEVICE_INSTALL_EXCLUDED_PLATFORM_SLUGS", "win,win3x,win9x,windows-apps"
-    ).split(",")
-    if slug.strip()
+    )
 )
 
 # EMULATION
@@ -430,6 +516,12 @@ MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
 )
 # Versions the server keeps per save slot whatever the client asks; 0 disables.
 MAX_SAVES_PER_SLOT: Final[int] = max(0, safe_int(_get_env("MAX_SAVES_PER_SLOT"), 50))
+# Snapshots each save channel keeps, current included and pinned ones uncounted.
+SNAPSHOT_RETENTION: Final[int] = max(1, safe_int(_get_env("SNAPSHOT_RETENTION"), 10))
+# Days a branch a stale push left behind is kept, pinned ones excepted.
+SNAPSHOT_BRANCH_LIFETIME_DAYS: Final[int] = max(
+    1, safe_int(_get_env("SNAPSHOT_BRANCH_LIFETIME_DAYS"), 30)
+)
 
 # LOGGING
 LOGLEVEL: Final[str] = _get_env("LOGLEVEL", "INFO").upper()

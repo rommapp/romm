@@ -13,7 +13,6 @@ from fastapi import HTTPException, status
 from handler.metadata import hasheous_handler
 from handler.metadata.hasheous_handler import HasheousHandler, HasheousRom
 from models.rom import RomFile
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -79,7 +78,6 @@ class TestRequest:
         assert request.url.params["a"] == "b"
         assert request.content == b'[{"shA1":"x"}]'
         assert request.headers["X-Client-API-Key"] == handler.app_api_key
-        assert request.headers["User-Agent"] == f"RomM/{get_version()}"
 
     async def test_a_get_sends_no_body(
         self, hasheous: tuple[HasheousHandler, HasheousStub]

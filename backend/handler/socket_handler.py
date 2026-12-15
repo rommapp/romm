@@ -1,4 +1,6 @@
 import asyncio
+import os
+import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final
 
@@ -19,6 +21,44 @@ DEVICES_NAMESPACE: Final = "/devices"
 
 def client_token_sockets_key(token_id: int) -> str:
     return f"device_token_sockets:{token_id}"
+
+
+def netplay_token_sockets_key(token_id: int) -> str:
+    return f"netplay_token_sockets:{token_id}"
+
+
+def raw_client_token(environ: dict[str, Any], auth: Any) -> str | None:
+    """The token from the handshake's auth payload, or else from its bearer header."""
+    token = auth.get("token") if isinstance(auth, dict) else None
+    if isinstance(token, str):
+        return token
+
+    scheme, _, credentials = str(environ.get("HTTP_AUTHORIZATION", "")).partition(" ")
+    if scheme.lower() == "bearer" and credentials:
+        return credentials.strip()
+    return None
+
+
+def user_room(user_id: int) -> str:
+    """The room every socket of the user joins on connect."""
+    return f"user:{user_id}"
+
+
+def device_activity_room(room: str) -> str:
+    """The ``/devices`` room that gets the activity events sent to a user's room."""
+    return f"activity:{room}"
+
+
+async def emit_to_rooms(
+    emitter: socketio.AsyncServer | socketio.AsyncRedisManager,
+    event: str,
+    payload: Any,
+    rooms: list[str],
+    namespace: str | None = None,
+) -> None:
+    # An empty `to` would broadcast to every socket.
+    if rooms:
+        await emitter.emit(event, payload, to=rooms, namespace=namespace)
 
 
 class SocketHandler:
@@ -55,6 +95,11 @@ class SocketHandler:
 
         return register
 
+    def renew_host_id(self) -> None:
+        """Give a forked process its own pub/sub host ID."""
+        # A manager ignores messages stamped with its own host ID.
+        self.socket_server.manager.host_id = uuid.uuid4().hex
+
     def _login_session_sockets_key(self, session_id: str) -> str:
         # Per channel, since a sid only means something to the server that issued it.
         return f"session_sockets:{self.channel}:{session_id}"
@@ -79,9 +124,13 @@ class SocketHandler:
     async def emit_to_user(
         self, user_id: int, event: str, payload: dict[str, Any]
     ) -> None:
-        """Push an event to every open tab of one user, logging a failure."""
+        """Push an event to every open tab and connected device of one user, logging a failure."""
         try:
-            await self.write_manager().emit(event, payload, room=f"user:{user_id}")
+            manager = self.write_manager()
+            await manager.emit(event, payload, room=user_room(user_id))
+            await manager.emit(
+                event, payload, room=user_room(user_id), namespace=DEVICES_NAMESPACE
+            )
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
 
@@ -204,6 +253,15 @@ socket_handler = SocketHandler(path="/ws/socket.io")
 netplay_socket_handler = SocketHandler(path="/netplay/socket.io", channel="netplay")
 
 
+def _renew_host_ids() -> None:
+    socket_handler.renew_host_id()
+    netplay_socket_handler.renew_host_id()
+
+
+# Gunicorn preloads the app, so every worker is forked with these managers.
+os.register_at_fork(after_in_child=_renew_host_ids)
+
+
 async def close_login_session_sockets(session_ids: Iterable[str]) -> None:
     """Disconnect the sockets the given login sessions opened, on every server."""
     ids = list(session_ids)
@@ -213,9 +271,24 @@ async def close_login_session_sockets(session_ids: Iterable[str]) -> None:
     )
 
 
-async def close_client_token_sockets(token_ids: Iterable[int]) -> None:
-    """Disconnect every device socket the given client tokens opened, on any worker."""
+async def close_client_token_sockets(
+    token_ids: Iterable[int], *, netplay: bool = True
+) -> None:
+    """Disconnect every device and netplay socket the given client tokens opened, on any worker.
+
+    Args:
+        netplay: False to leave netplay sockets open, since they re-check access on every event.
+    """
     for token_id in token_ids:
-        await socket_handler.close_tracked(
-            client_token_sockets_key(token_id), DEVICES_NAMESPACE
-        )
+        closes = [
+            socket_handler.close_tracked(
+                client_token_sockets_key(token_id), DEVICES_NAMESPACE
+            )
+        ]
+        if netplay:
+            closes.append(
+                netplay_socket_handler.close_tracked(
+                    netplay_token_sockets_key(token_id)
+                )
+            )
+        await asyncio.gather(*closes)

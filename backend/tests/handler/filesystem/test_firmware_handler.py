@@ -9,7 +9,7 @@ from anyio import open_file
 from config import LIBRARY_BASE_PATH
 from config.config_manager import Config
 from exceptions.fs_exceptions import FirmwareNotFoundException
-from handler.filesystem.firmware_handler import FSFirmwareHandler
+from handler.filesystem.firmware_handler import FSFirmwareHandler, platform_firmware_dir
 from utils.hashing import crc32_to_hex
 
 
@@ -158,6 +158,77 @@ class TestFSFirmwareHandler:
             "handler.filesystem.firmware_handler.cm.get_config", return_value=config
         ):
             assert handler.get_firmware_fs_structure("n64") == "bios/n64"
+
+    @pytest.mark.parametrize(
+        ("templates", "expected"),
+        [
+            pytest.param({}, "bios/switch", id="default"),
+            pytest.param({"firmware": "{platform}/bios"}, "switch/bios", id="custom"),
+        ],
+    )
+    def test_platform_firmware_dir_is_the_platform_folder_under_the_library(
+        self, templates: dict[str, str], expected: str
+    ):
+        config = Config(STRUCTURE_TEMPLATES=templates)
+
+        with patch(
+            "handler.filesystem.firmware_handler.cm.get_config", return_value=config
+        ):
+            assert platform_firmware_dir("switch") == Path(LIBRARY_BASE_PATH) / expected
+
+    @pytest.mark.parametrize(
+        "fs_slug",
+        [pytest.param("/etc", id="absolute"), pytest.param("..", id="parent")],
+    )
+    def test_platform_firmware_dir_is_none_outside_the_library(self, fs_slug: str):
+        config = Config(STRUCTURE_TEMPLATES={"firmware": "{platform}/bios"})
+
+        assert platform_firmware_dir(fs_slug, config) is None
+
+    def test_platform_firmware_dir_reads_a_passed_config(self):
+        config = Config(STRUCTURE_TEMPLATES={})
+
+        with patch(
+            "handler.filesystem.firmware_handler.cm.get_config",
+            side_effect=AssertionError("config re-read"),
+        ):
+            assert (
+                platform_firmware_dir("switch", config)
+                == Path(LIBRARY_BASE_PATH) / "bios/switch"
+            )
+
+    @pytest.mark.parametrize(
+        ("fs_slug", "slug", "expected"),
+        [
+            pytest.param("ps2-cds", "n64", "n64/bios", id="slug-folder-fallback"),
+            pytest.param("psx", "n64", "psx/bios", id="own-folder-wins"),
+            pytest.param("ps2-cds", "ps2", "ps2-cds/bios", id="neither-exists"),
+            pytest.param("n64", "n64", "n64/bios", id="unbound"),
+        ],
+    )
+    def test_firmware_path_falls_back_to_the_slug_folder(
+        self, handler: FSFirmwareHandler, config, fs_slug: str, slug: str, expected
+    ):
+        with patch(
+            "handler.filesystem.firmware_handler.cm.get_config", return_value=config
+        ):
+            assert handler.get_firmware_fs_structure(fs_slug, slug) == expected
+
+    async def test_get_firmware_reads_the_slug_folder_of_a_bound_platform(
+        self, handler: FSFirmwareHandler, config
+    ):
+        with patch(
+            "handler.filesystem.firmware_handler.cm.get_config", return_value=config
+        ):
+            assert sorted(await handler.get_firmware("ps2-cds", "n64")) == sorted(
+                await handler.get_firmware("n64")
+            )
+
+    def test_platform_firmware_dir_falls_back_to_the_slug_folder(self, config):
+        assert (
+            platform_firmware_dir("ps2-cds", config, "n64")
+            == Path(LIBRARY_BASE_PATH) / "n64/bios"
+        )
 
     async def test_multiple_platform_handling(self, handler: FSFirmwareHandler, config):
         """Test handling of different platform slugs"""

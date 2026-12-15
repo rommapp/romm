@@ -12,6 +12,7 @@ half-apply itself.
 """
 
 import inspect
+import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -31,14 +32,17 @@ from utils.database import (
     MS_PER_DAY,
     alembic_command_runs_revisions,
     day_of_year_ranges,
-    get_nested,
+    get_db_url,
     is_binlog_trigger_privilege_error,
     is_mariadb,
     is_mysql,
+    is_mysql_server,
+    is_postgresql,
     probe_trigger_name,
     release_day_ranges,
     trigger_ddl_is_blocked,
     unsupported_server_version,
+    year_range_ms,
 )
 
 
@@ -133,6 +137,20 @@ class TestReleaseDayRanges:
         assert max(end for _, end in ranges) == _ms(LATEST_RELEASE_YEAR - 1, 9, 9)
 
 
+class TestYearRangeMs:
+    """The half-open range the release year filter compares against."""
+
+    @pytest.mark.parametrize("year", [1969, 1970, 2000, 2024])
+    def test_spans_the_utc_year(self, year: int):
+        assert year_range_ms(year) == (_ms(year, 1, 1), _ms(year + 1, 1, 1))
+
+    def test_the_last_year_date_can_hold_is_a_full_year(self):
+        start, end = year_range_ms(9999)
+
+        assert start == _ms(9999, 1, 1)
+        assert end - start == 365 * MS_PER_DAY
+
+
 class _DriverError(Exception):
     """A driver exception spelling the code in `errno`, as mariadbconnector does."""
 
@@ -158,7 +176,7 @@ class TestBinlogTriggerGuard:
         )
 
     def test_falls_back_to_the_first_exception_argument(self):
-        """mysqlconnector spells the code in `args` instead."""
+        """PyMySQL spells the code in `args` instead."""
         assert is_binlog_trigger_privilege_error(
             _denial(Exception(BINLOG_TRIGGER_DDL_ERRNO, "denied"))
         )
@@ -260,15 +278,72 @@ class TestUnsupportedServerVersion:
 
 
 @pytest.mark.parametrize(
-    ("raw", "path", "expected"),
+    "driver, drivername",
     [
-        ({"scan": {"media": ["box2d"]}}, "scan.media", ["box2d"]),
-        ({"scan": {"media": None}}, "scan.media", None),
-        ({"scan": {}}, "scan.media", "default"),
-        ({"scan": None}, "scan.media", "default"),
-        ({"scan": ["media"]}, "scan.media", "default"),
-        ({}, "scan", "default"),
+        ("mariadb", "mariadb+mariadbconnector"),
+        ("mysql", "mysql+pymysql"),
+        ("postgresql", "postgresql+psycopg"),
     ],
 )
-def test_get_nested_walks_dotted_paths(raw, path, expected):
-    assert get_nested(raw, path, "default") == expected
+def test_get_db_url_picks_the_driver(driver: str, drivername: str) -> None:
+    with (
+        patch("utils.database.ROMM_DB_DRIVER", driver),
+        patch("utils.database.DB_QUERY_JSON", '{"ssl": "true"}'),
+    ):
+        url = get_db_url()
+
+    assert url.drivername == drivername
+    assert url.query == {"ssl": "true"}
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("ROMM_DB_DRIVER", "sqlite"),
+        ("DB_PASSWD", ""),
+        ("DB_QUERY_JSON", "{not json"),
+    ],
+)
+def test_get_db_url_exits_on_a_bad_environment(name: str, value: str) -> None:
+    with patch(f"utils.database.{name}", value), pytest.raises(SystemExit):
+        get_db_url()
+
+
+@pytest.mark.parametrize(
+    ("dialect", "expected"),
+    [
+        (mysql.dialect(), True),
+        (MariaDBDialect(), False),
+        (postgresql.dialect(), False),
+    ],
+)
+def test_is_mysql_server(dialect: sa.Dialect, expected: bool) -> None:
+    assert is_mysql_server(dialect) is expected
+
+
+def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
+    dialect = mysql.dialect()
+    dialect.is_mariadb = True
+
+    assert not is_mysql_server(dialect)
+
+
+def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:
+    """MariaDB 10.7+ turns on native UUID binds, so the driver gets a raw `uuid.UUID`."""
+    with sync_engine.connect() as conn:
+        if is_postgresql(conn):
+            pytest.skip("only MariaDB and MySQL go through the mysql driver")
+    channel_id = uuid.uuid7()
+
+    with patch("utils.database.ROMM_DB_DRIVER", "mysql"):
+        engine = sa.create_engine(get_db_url())
+    try:
+        with engine.connect() as conn:
+            assert conn.dialect.driver == "pymysql"
+            echoed = conn.execute(
+                sa.select(sa.literal(channel_id, sa.Uuid()))
+            ).scalar_one()
+    finally:
+        engine.dispose()
+
+    assert echoed == channel_id

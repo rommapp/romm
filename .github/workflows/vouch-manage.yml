@@ -1,0 +1,34 @@
+name: Vouch - Manage by Comment
+
+# Queues !vouch, !unvouch and !denounce comments on the vouch/updates PR. Only users
+# with write access are obeyed, and no code from the issue or PR runs.
+on:
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+
+# There is no concurrency group because GitHub drops all but one waiting run. The script
+# retries on conflicts instead.
+
+permissions: {}
+
+jobs:
+  manage:
+    if: startsWith(github.event.comment.body, '!')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout the vouch script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Apply the command
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/vouch.py manage

@@ -1,23 +1,142 @@
+import functools
 import logging
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, cast
 
-from sqlalchemy import Connection, CursorResult, Result, create_engine, event
+from sqlalchemy import Connection, CursorResult, Dialect, Result, create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
-from config.config_manager import ConfigManager
+from logger.logger import log
 from models import load_all_models
+from utils.database import get_db_url, is_mysql_server
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
 sync_engine = create_engine(
-    ConfigManager.get_db_engine(),
+    get_db_url(),
     pool_pre_ping=True,
     pool_recycle=DB_POOL_RECYCLE_SECONDS,
     echo=False,
 )
 sync_session = sessionmaker(bind=sync_engine, expire_on_commit=False)
+
+
+@functools.cache
+def _warn_statement_binlog() -> None:
+    log.warning(
+        "binlog_format is STATEMENT, so database sessions stay at REPEATABLE READ; "
+        "concurrent writes may fail with 'Record has changed since last read'"
+    )
+
+
+def read_committed(dbapi_connection: Any, connection_record: Any) -> None:
+    """Run the session at READ COMMITTED, unless statement binary logging forbids it."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SELECT @@log_bin, @@binlog_format")
+        log_bin, binlog_format = cursor.fetchone()
+        # InnoDB refuses every write below REPEATABLE READ under STATEMENT logging.
+        if log_bin and binlog_format == "STATEMENT":
+            _warn_statement_binlog()
+        else:
+            cursor.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    finally:
+        cursor.close()
+    dbapi_connection.commit()
+
+
+# MariaDB's 1,024-byte default makes a sort on a long key re-read each wide row by
+# id afterwards. This limit keeps the selected values in the sort instead.
+SORT_DATA_LIMIT_BYTES = 1024 * 1024
+
+
+def raise_sort_data_limit(dbapi_connection: Any, connection_record: Any) -> None:
+    """Raise MariaDB's sort data limit so a sort on a long key keeps the row values."""
+    # MySQL deprecated this variable. The mysql driver can also reach a MariaDB server.
+    if not getattr(sync_engine.dialect, "is_mariadb", False):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            f"SET SESSION max_length_for_sort_data = {SORT_DATA_LIMIT_BYTES}"
+        )
+    finally:
+        cursor.close()
+
+
+def truncate_fractional_seconds(dbapi_connection: Any, connection_record: Any) -> None:
+    """Truncate fractional seconds into a DATETIME or TIMESTAMP column, as MariaDB does."""
+    # MySQL Server rounds them, so a time can land a second after the one it was given.
+    if not is_mysql_server(sync_engine.dialect):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            "SET SESSION sql_mode = CONCAT(@@sql_mode, ',TIME_TRUNCATE_FRACTIONAL')"
+        )
+    finally:
+        cursor.close()
+
+
+# MariaDB 11.6+ at REPEATABLE READ fails a write to a row the transaction read
+# before another one committed to it (error 1020). PostgreSQL defaults to this.
+if sync_engine.dialect.name in ("mariadb", "mysql"):
+    event.listen(sync_engine, "connect", read_committed)
+    event.listen(sync_engine, "connect", raise_sort_data_limit)
+    event.listen(sync_engine, "connect", truncate_fractional_seconds)
+
+_statement_timeout: ContextVar[float | None] = ContextVar(
+    "statement_timeout", default=None
+)
+
+
+@contextmanager
+def statement_timeout(seconds: float | None) -> Iterator[None]:
+    """Stop each SELECT run inside the block once it runs longer than `seconds`, unless None."""
+    token = _statement_timeout.set(seconds)
+    try:
+        yield
+    finally:
+        _statement_timeout.reset(token)
+
+
+def bound_statement(
+    dialect: Dialect, statement: str, seconds: float
+) -> tuple[str, str | None]:
+    """`statement` capped at `seconds`, and a SET to run before it, if the engine needs one."""
+    milliseconds = int(seconds * 1000)
+    if dialect.name == "postgresql":
+        # Lasts until the transaction ends, which covers the statement.
+        return statement, f"SET LOCAL statement_timeout = {milliseconds}"
+    if getattr(dialect, "is_mariadb", False):
+        return f"SET STATEMENT max_statement_time={seconds} FOR {statement}", None
+    # MySQL reads the limit as an optimizer hint right after SELECT.
+    end = statement.upper().index("SELECT") + len("SELECT")
+    hint = f" /*+ MAX_EXECUTION_TIME({milliseconds}) */"
+    return statement[:end] + hint + statement[end:], None
+
+
+@event.listens_for(sync_engine, "before_cursor_execute", retval=True)
+def _apply_statement_timeout(
+    conn: Connection,
+    cursor: Any,
+    statement: str,
+    parameters: Any,
+    context: Any,
+    executemany: bool,
+) -> tuple[str, Any]:
+    seconds = _statement_timeout.get()
+    if seconds is None or not statement.lstrip().upper().startswith("SELECT"):
+        return statement, parameters
+    statement, setup = bound_statement(conn.dialect, statement, seconds)
+    if setup:
+        cursor.execute(setup)
+    return statement, parameters
+
 
 # Disable SQLAlchemy logging as echo will print the queries
 logging.getLogger("sqlalchemy.engine.Engine").handlers = [logging.NullHandler()]

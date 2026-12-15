@@ -1,6 +1,6 @@
+import json
+import sys
 from datetime import date
-from functools import reduce
-from operator import getitem
 from typing import Any, Sequence
 from uuid import uuid4
 
@@ -9,8 +9,56 @@ from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
+from config import (
+    DB_HOST,
+    DB_NAME,
+    DB_PASSWD,
+    DB_PORT,
+    DB_QUERY_JSON,
+    DB_USER,
+    ROMM_DB_DRIVER,
+)
+from logger.formatter import highlight as hl
+from logger.logger import log
+
 # These helpers only read `.engine`, which an Engine answers with itself.
 type DatabaseBind = sa.Engine | sa.Connection
+
+
+def get_db_url() -> sa.URL:
+    """The database connection URL built from the environment, exiting when it is incomplete."""
+    if ROMM_DB_DRIVER == "mariadb":
+        driver = "mariadb+mariadbconnector"
+    elif ROMM_DB_DRIVER == "mysql":
+        driver = "mysql+pymysql"
+    elif ROMM_DB_DRIVER == "postgresql":
+        driver = "postgresql+psycopg"
+    else:
+        log.critical(f"{hl(ROMM_DB_DRIVER)} database not supported")
+        sys.exit(3)
+
+    if not DB_USER or not DB_PASSWD:
+        log.critical("Missing database credentials, check your environment variables!")
+        sys.exit(3)
+
+    query: dict[str, str] = {}
+    if DB_QUERY_JSON:
+        try:
+            query = json.loads(DB_QUERY_JSON)
+        except ValueError as exc:
+            log.critical(f"Invalid JSON in DB_QUERY_JSON: {exc}")
+            sys.exit(3)
+
+    return sa.URL.create(
+        drivername=driver,
+        username=DB_USER,
+        password=DB_PASSWD,
+        host=DB_HOST,
+        port=DB_PORT,
+        database=DB_NAME,
+        query=query,
+    )
+
 
 # Single-column foreign keys that MariaDB/MySQL index implicitly but PostgreSQL
 # does not, so 0124 creates them there only and no model declares them.
@@ -66,8 +114,18 @@ def rom_desc_index_name(column: str) -> str:
     return f"idx_roms_{column}_desc"
 
 
-# The gallery search's FULLTEXT index on MySQL/MariaDB, whose columns a MATCH
-# must list exactly, and PostgreSQL's pg_trgm index over the titles.
+# The gallery search's indexes on `roms_search.titles`: FULLTEXT on MySQL and
+# MariaDB, where a MATCH must list the index's columns exactly, and pg_trgm GIN
+# on PostgreSQL.
+ROMS_SEARCH_TITLES_FULLTEXT_INDEX = "idx_roms_search_titles_fulltext"
+ROMS_SEARCH_TRGM_INDEX = "idx_roms_search_trgm"
+
+# A narrow copy of what a searched gallery reads off each matched `roms` row,
+# keyed by id, so the join from `roms_search` doesn't read the wide row.
+ROMS_SEARCH_COVER_INDEX = "idx_roms_search_cover"
+ROMS_SEARCH_COVER_COLUMNS = ("id", "name_sort_key", "platform_id", MIN_AGE_COLUMN)
+
+# The search indexes on `roms` itself that 0146 built and 0169 moved to `roms_search`.
 ROMS_SEARCH_FULLTEXT_INDEX = "idx_roms_search_fulltext"
 ROMS_SEARCH_FULLTEXT_COLUMNS = ("name", "fs_name", SEARCH_TITLES_COLUMN)
 ROMS_SEARCH_TITLES_TRGM_INDEX = "idx_roms_search_titles_trgm"
@@ -78,11 +136,12 @@ ROMS_FS_NAME_NO_EXT_LOWER_INDEX = "idx_roms_fs_name_no_ext_lower"
 # Indexes that exist in some databases but cannot be declared on a model.
 AUTOGENERATE_EXEMPT_INDEX_NAMES = (
     frozenset(
-        # Search indexes built per dialect: FULLTEXT on MySQL/MariaDB, pg_trgm
-        # GIN on PostgreSQL. No portable model declaration exists.
+        # Search indexes built per dialect: FULLTEXT and the join cover on
+        # MySQL/MariaDB, pg_trgm GIN on PostgreSQL. No portable declaration exists.
         {
-            ROMS_SEARCH_FULLTEXT_INDEX,
-            ROMS_SEARCH_TITLES_TRGM_INDEX,
+            ROMS_SEARCH_TITLES_FULLTEXT_INDEX,
+            ROMS_SEARCH_TRGM_INDEX,
+            ROMS_SEARCH_COVER_INDEX,
             "idx_roms_name_trgm",
             "idx_roms_fs_name_trgm",
         }
@@ -118,6 +177,16 @@ class ExactString(sa.types.TypeDecorator[str]):
         )
 
 
+class ExactText(sa.types.TypeDecorator[str]):
+    """A TEXT that MariaDB and MySQL compare byte for byte, for values folded already."""
+
+    impl = sa.Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: sa.Dialect) -> sa.types.TypeEngine[Any]:
+        return dialect.type_descriptor(sa.Text(collation=_exact_collation(dialect)))
+
+
 def exact_collation(conn: DatabaseBind) -> str | None:
     """The collation `ExactString` needs on this server, None on PostgreSQL."""
     return _exact_collation(conn.engine.dialect)
@@ -142,6 +211,11 @@ def is_mysql(conn: DatabaseBind) -> bool:
 
 def is_mariadb(conn: DatabaseBind) -> bool:
     return conn.engine.name == "mariadb"
+
+
+def is_mysql_server(dialect: sa.Dialect) -> bool:
+    """Whether the server is MySQL itself, not MariaDB reached through the mysql driver."""
+    return dialect.name == "mysql" and not getattr(dialect, "is_mariadb", False)
 
 
 # Queries use JSON_OVERLAPS (MariaDB 10.9, MySQL 8.0.17); 10.11 is the oldest
@@ -185,14 +259,33 @@ def alembic_command_runs_revisions(command: str, *, pending: bool) -> bool:
     return command == "downgrade" or (command == "upgrade" and pending)
 
 
-def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
-    """Whether `exc` is the server refusing trigger DDL under binary logging."""
+def _driver_errno(exc: BaseException) -> object:
+    """The MariaDB/MySQL error number behind `exc`, if it carries one."""
     orig = getattr(exc, "orig", exc)
     errno = getattr(orig, "errno", None)
     if errno is None:
         args = getattr(orig, "args", ())
         errno = args[0] if args else None
-    return errno == BINLOG_TRIGGER_DDL_ERRNO
+    return errno
+
+
+def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
+    """Whether `exc` is the server refusing trigger DDL under binary logging."""
+    return _driver_errno(exc) == BINLOG_TRIGGER_DDL_ERRNO
+
+
+# MariaDB's max_statement_time and MySQL's MAX_EXECUTION_TIME interruptions.
+STATEMENT_TIMEOUT_ERRNOS = frozenset({1969, 3024})
+# PostgreSQL's query_canceled, which statement_timeout raises.
+STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+def is_statement_timeout(exc: BaseException) -> bool:
+    """Whether `exc` is the server stopping a statement that ran past its time limit."""
+    orig = getattr(exc, "orig", exc)
+    if getattr(orig, "sqlstate", None) == STATEMENT_TIMEOUT_SQLSTATE:
+        return True
+    return _driver_errno(exc) in STATEMENT_TIMEOUT_ERRNOS
 
 
 def probe_trigger_name() -> str:
@@ -235,6 +328,27 @@ def column_names(conn: sa.Connection, table: str) -> set[str]:
 def has_column(conn: sa.Connection, table: str, column: str) -> bool:
     """Whether `table` already carries `column`, which `Inspector` cannot answer."""
     return column in column_names(conn, table)
+
+
+def column_collation(conn: sa.Connection, table: str, column: str) -> str | None:
+    """Return a column's stored collation, or None on PostgreSQL."""
+    if is_postgresql(conn):
+        return None
+    return conn.execute(
+        sa.text(
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table "
+            "AND COLUMN_NAME = :column"
+        ),
+        {"table": table, "column": column},
+    ).scalar()
+
+
+def devices_id_collation(conn: sa.Connection) -> str | None:
+    """Return the collation a column referencing `devices.id` must share."""
+    # Tables created under different server defaults can carry different collations,
+    # since MariaDB 11.6+ defaults utf8mb4 to uca1400.
+    return column_collation(conn, "devices", "id")
 
 
 def full_path_digest_sql(conn: sa.Connection) -> str:
@@ -291,6 +405,14 @@ def day_of_year_ranges(
     return ranges
 
 
+def year_range_ms(year: int) -> tuple[int, int]:
+    """The half-open epoch-millisecond range covering `year` in UTC."""
+    start = (date(year, 1, 1) - _EPOCH).days * MS_PER_DAY
+    # Counts from Dec 31 plus one day, since `date` cannot hold Jan 1 of year 10000.
+    end = ((date(year, 12, 31) - _EPOCH).days + 1) * MS_PER_DAY
+    return start, end
+
+
 def release_day_ranges(
     days: Sequence[tuple[int, int]], *, before_year: int | None = None
 ) -> list[tuple[int, int]]:
@@ -323,30 +445,6 @@ def epoch_ms_in_ranges(
     return sa.or_(
         *[sa.and_(column >= start, column < end) for start, end in sorted(ranges)]
     )
-
-
-def safe_str_to_bool(value: Any, default: bool = False) -> bool:
-    """Safely convert a value to bool, returning default if conversion fails."""
-    try:
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    except ValueError, TypeError, AttributeError:
-        return default
-
-
-def safe_int(value: Any, default: int = 0) -> int:
-    """Safely convert a value to int, returning default if conversion fails."""
-    try:
-        return int(value)
-    except ValueError, TypeError:
-        return default
-
-
-def get_nested(obj: Any, path: str, default: Any = None) -> Any:
-    """Read a dot-separated key path from nested dicts, returning default if any step is missing."""
-    try:
-        return reduce(getitem, path.split("."), obj)
-    except KeyError, TypeError:
-        return default
 
 
 def is_non_blank(column: InstrumentedAttribute[Any]) -> ColumnElement[bool]:

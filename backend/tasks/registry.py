@@ -2,7 +2,8 @@
 
 from typing import Any, Final, cast
 
-from rq.job import Callback, Job
+from rq import Callback
+from rq.job import Job
 from rq.queue import Queue
 from rq.utils import import_attribute
 from rq.worker import Worker
@@ -16,8 +17,10 @@ from config import (
     ENABLE_SCHEDULED_CLEANUP_UPLOAD_TMP,
     ENABLE_SCHEDULED_CLEANUP_ZIP_CACHE,
     ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
+    ENABLE_SCHEDULED_PRUNE_SNAPSHOTS,
     ENABLE_SCHEDULED_RESCAN,
     ENABLE_SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC,
+    ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC,
     ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB,
     ENABLE_SYNC_FOLDER_WATCHER,
@@ -32,14 +35,19 @@ from config import (
     SCHEDULED_CLEANUP_UPLOAD_TMP_CRON,
     SCHEDULED_CLEANUP_ZIP_CACHE_CRON,
     SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
+    SCHEDULED_PRUNE_SNAPSHOTS_CRON,
     SCHEDULED_RESCAN_CRON,
     SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON,
+    SCHEDULED_STEAM_LIBRARY_SYNC_CRON,
     SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
+    SNAPSHOT_BRANCH_LIFETIME_DAYS,
     SYNC_PUSH_PULL_CRON,
+    SYNC_PUSH_PULL_TIMEOUT,
     TASK_TIMEOUT,
 )
 from exceptions.task_exceptions import TaskNotFoundException
+from handler.jobs.scan import REPORT_SCAN_FAILURE_FUNC
 from handler.redis_handler import (
     ALL_QUEUES,
     QUEUES_BY_NAME,
@@ -48,7 +56,7 @@ from handler.redis_handler import (
     redis_client,
     scan_queue,
 )
-from handler.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
+from islands.streaming.config import HOLD_CEILING_SECONDS, streaming_enabled
 from tasks.tasks import Task, TaskSpec, TaskType, run_task_by_name
 
 SCAN_LIBRARY_SPEC: Final = TaskSpec(
@@ -70,8 +78,8 @@ UPDATE_LAUNCHBOX_METADATA_SPEC: Final = TaskSpec(
     enabled=ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     cron_string=SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     manual_run=True,
-    # The store lives only in the cache, so with LaunchBox on admins must be
-    # able to fill it even while the scheduled update is off.
+    # Only this task builds the store, so when LaunchBox is enabled, admins must
+    # be able to fill it even while the scheduled update is off.
     manual_run_when_disabled=LAUNCHBOX_API_ENABLED,
     # Downloading ~100MB and parsing it takes far longer than an ordinary task.
     timeout=max(TASK_TIMEOUT, 30 * 60),
@@ -101,6 +109,9 @@ BUILD_RECOMMENDATIONS_SPEC: Final = TaskSpec(
     enabled=ENABLE_SCHEDULED_BUILD_RECOMMENDATIONS,
     manual_run=True,
     cron_string=SCHEDULED_BUILD_RECOMMENDATIONS_CRON,
+    # The sweep costs several ms per ROM, so a library of tens of thousands
+    # overruns the default timeout.
+    timeout=max(TASK_TIMEOUT, 60 * 60),
 )
 
 CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
@@ -123,7 +134,7 @@ CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_CONVERSION_CACHE_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_conversion_cache.cleanup_conversion_cache_task",
+    implementation="islands.conversion.tasks.cleanup_conversion_cache_task",
     title="Scheduled conversion cache cleanup",
     description="Removes stale converted download files based on TTL",
     task_type=TaskType.CLEANUP,
@@ -142,7 +153,7 @@ CLEANUP_ORPHANED_RESOURCES_SPEC: Final = TaskSpec(
 )
 
 CLEANUP_NETPLAY_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.cleanup_netplay.cleanup_netplay_task",
+    implementation="islands.netplay.tasks.cleanup_netplay_task",
     title="Scheduled netplay cleanup",
     description="Cleans up empty netplay rooms",
     task_type=TaskType.CLEANUP,
@@ -160,7 +171,7 @@ CLEANUP_UPLOAD_TMP_SPEC: Final = TaskSpec(
 )
 
 REAP_STREAMING_SESSIONS_SPEC: Final = TaskSpec(
-    implementation="tasks.scheduled.reap_streaming_sessions.reap_streaming_sessions_task",
+    implementation="islands.streaming.tasks.reap_streaming_sessions_task",
     title="Scheduled streaming session reaper",
     description="Stops streaming sessions whose player stopped sending heartbeats",
     task_type=TaskType.CLEANUP,
@@ -183,6 +194,18 @@ CLEANUP_SYNC_SESSIONS_SPEC: Final = TaskSpec(
     cron_string=SCHEDULED_CLEANUP_SYNC_SESSIONS_CRON,
 )
 
+PRUNE_SNAPSHOTS_SPEC: Final = TaskSpec(
+    implementation="islands.snapshots.tasks.prune_snapshots_task",
+    title="Scheduled snapshot pruning",
+    description=(
+        f"Drops save sync branches older than {SNAPSHOT_BRANCH_LIFETIME_DAYS} days, "
+        "with the files only they held"
+    ),
+    task_type=TaskType.CLEANUP,
+    enabled=ENABLE_SCHEDULED_PRUNE_SNAPSHOTS,
+    cron_string=SCHEDULED_PRUNE_SNAPSHOTS_CRON,
+)
+
 CLEANUP_AUDIT_LOG_SPEC: Final = TaskSpec(
     implementation="tasks.scheduled.cleanup_audit_log.cleanup_audit_log_task",
     title="Scheduled audit log cleanup",
@@ -201,6 +224,17 @@ SYNC_RETROACHIEVEMENTS_PROGRESS_SPEC: Final = TaskSpec(
     cron_string=SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON,
 )
 
+# Also queued for a single user when they sync their linked Steam account.
+SYNC_STEAM_LIBRARIES_TASK: Final = "sync_steam_libraries"
+SYNC_STEAM_LIBRARIES_SPEC: Final = TaskSpec(
+    implementation="tasks.scheduled.sync_steam_libraries.sync_steam_libraries_task",
+    title="Steam library sync",
+    description="Imports the games each linked Steam account owns",
+    task_type=TaskType.UPDATE,
+    enabled=ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC,
+    cron_string=SCHEDULED_STEAM_LIBRARY_SYNC_CRON,
+)
+
 SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     implementation="tasks.sync_push_pull_task.sync_push_pull_task",
     title="Push-Pull Sync",
@@ -208,6 +242,7 @@ SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     task_type=TaskType.SYNC,
     enabled=ENABLE_SYNC_PUSH_PULL,
     cron_string=SYNC_PUSH_PULL_CRON,
+    timeout=SYNC_PUSH_PULL_TIMEOUT,
 )
 
 CLEANUP_MISSING_ROMS_SPEC: Final = TaskSpec(
@@ -237,6 +272,18 @@ SYNC_FOLDER_SCAN_SPEC: Final = TaskSpec(
     manual_run=True,
 )
 
+RECOMPUTE_NAME_SORT_KEYS_SPEC: Final = TaskSpec(
+    implementation="tasks.manual.recompute_name_sort_keys.recompute_name_sort_keys_task",
+    title="Recompute ROM sort keys",
+    description=(
+        "Re-derive each ROM's sort key from its name with the articles "
+        "sorting.articles names, keeping custom sort keys."
+    ),
+    task_type=TaskType.UPDATE,
+    enabled=True,
+    manual_run=True,
+)
+
 RECOMPUTE_SAVE_CONTENT_HASHES_SPEC: Final = TaskSpec(
     implementation="tasks.manual.recompute_save_content_hashes.recompute_save_content_hashes_task",
     title="Recompute save content hashes",
@@ -251,7 +298,7 @@ RECOMPUTE_SAVE_CONTENT_HASHES_SPEC: Final = TaskSpec(
 )
 
 CONVERT_LIBRARY_SPEC: Final = TaskSpec(
-    implementation="tasks.manual.convert_library.convert_library_task",
+    implementation="islands.conversion.tasks.convert_library_task",
     title="Convert library",
     description=(
         "Convert each matched ROM to its platform's library format, "
@@ -283,8 +330,10 @@ SCHEDULED_TASKS: Final[dict[str, TaskSpec]] = {
     "cleanup_upload_tmp": CLEANUP_UPLOAD_TMP_SPEC,
     "reap_streaming_sessions": REAP_STREAMING_SESSIONS_SPEC,
     "cleanup_sync_sessions": CLEANUP_SYNC_SESSIONS_SPEC,
+    "prune_snapshots": PRUNE_SNAPSHOTS_SPEC,
     "cleanup_audit_log": CLEANUP_AUDIT_LOG_SPEC,
     "sync_retroachievements_progress": SYNC_RETROACHIEVEMENTS_PROGRESS_SPEC,
+    SYNC_STEAM_LIBRARIES_TASK: SYNC_STEAM_LIBRARIES_SPEC,
     "sync_push_pull": SYNC_PUSH_PULL_SPEC,
 }
 
@@ -293,6 +342,7 @@ MANUAL_TASKS: Final[dict[str, TaskSpec]] = {
     "cleanup_missing_firmware": CLEANUP_MISSING_FIRMWARE_SPEC,
     "sync_folder_scan": SYNC_FOLDER_SCAN_SPEC,
     "recompute_save_content_hashes": RECOMPUTE_SAVE_CONTENT_HASHES_SPEC,
+    "recompute_name_sort_keys": RECOMPUTE_NAME_SORT_KEYS_SPEC,
     "convert_library": CONVERT_LIBRARY_SPEC,
 }
 
@@ -376,5 +426,5 @@ def enqueue_scheduled_scan(name: str) -> str:
         The id of the enqueued scan job.
     """
     # By path, so the dispatch job doesn't load the scan stack to reference it.
-    on_failure = Callback("endpoints.sockets.scan.report_scan_failure")
+    on_failure = Callback(REPORT_SCAN_FAILURE_FUNC)
     return enqueue_task(name, queue=scan_queue, on_failure=on_failure).id

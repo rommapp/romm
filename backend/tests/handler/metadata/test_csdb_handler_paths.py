@@ -14,7 +14,6 @@ from handler.metadata.csdb_handler import (
     csdb_id_from_url,
     production_from_xml,
 )
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -62,14 +61,13 @@ def _xml(body: str, status_code: int = 200) -> httpx2.Response:
 
 
 class TestRequest:
-    async def test_asks_for_xml_as_romm(self, csdb: tuple[CsdbHandler, CsdbStub]):
+    async def test_asks_for_xml(self, csdb: tuple[CsdbHandler, CsdbStub]):
         handler, stub = csdb
         stub.replies = [_xml(_release())]
 
         assert await handler._request(csdb_handler.CSDB_WEBSERVICE) == _release()
 
         [request] = stub.requests
-        assert request.headers["User-Agent"] == f"RomM/{get_version()}"
         assert request.headers["Accept"].startswith("application/xml")
 
     async def test_a_missing_release_is_empty(self, csdb: tuple[CsdbHandler, CsdbStub]):

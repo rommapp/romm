@@ -1,10 +1,9 @@
 // permissions: Pinia store holding the current user's effective grants.
 //
 // Hydrated from the backend's `/permissions/me` (the source of truth) via
-// `installPermissionsHydration()` in AppLayout, and refreshed live on the
-// `permissions:changed` socket event. v2 features consume this store via
-// `useCan(action, scope?)`. v1 does not import from here: its existing inline
-// scope checks keep working.
+// `installPermissionsHydration()` in each layout, and refreshed live on the
+// `permissions:changed` socket event. Features consume this store via
+// `useCan(action, scope?)`.
 import { defineStore } from "pinia";
 import type {
   PermissionScopeSchema,
@@ -14,7 +13,7 @@ import {
   type ActionKey,
   type Grant,
   type PermissionScope,
-} from "@/v2/composables/useCan/actions";
+} from "@/composables/useCan/actions";
 
 interface State {
   grants: Grant[];

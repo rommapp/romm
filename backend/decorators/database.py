@@ -6,13 +6,19 @@ from typing import Any, cast
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import ProgrammingError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from handler.database.base_handler import sync_session
 from logger.logger import log
 
 # Default for a `session` parameter that begin_session fills before the body runs.
 INJECTED_SESSION = cast(Session, None)
+
+
+def _sync_session() -> sessionmaker[Session]:
+    # Imported on use: handler.database imports this module while it initialises.
+    from handler.database.base_handler import sync_session
+
+    return sync_session
 
 
 def begin_session[**P, R](func: Callable[P, R]) -> Callable[P, R]:
@@ -26,7 +32,7 @@ def begin_session[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             return func(*args, **kwargs)
 
         try:
-            with sync_session.begin() as s:
+            with _sync_session().begin() as s:
                 kwargs["session"] = s
                 return func(*args, **kwargs)
         except ProgrammingError as exc:
@@ -49,7 +55,7 @@ def _begin_generator_session[**P](
         with (
             nullcontext(caller_session)
             if caller_session is not None
-            else sync_session.begin()
+            else _sync_session().begin()
         ) as s:
             kwargs["session"] = s
             yield from func(*args, **kwargs)

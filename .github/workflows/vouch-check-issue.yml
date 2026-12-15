@@ -1,0 +1,28 @@
+name: Vouch - Check Issue
+
+# Closes issues from users denounced in .github/VOUCHED.td.
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout the vouch script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check the issue author
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/vouch.py check-issue

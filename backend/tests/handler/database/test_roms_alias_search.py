@@ -87,7 +87,7 @@ def test_titles_from_every_provider_are_searchable_together(platform: Platform):
     assert _search_ids("ffix") == [rom.id]
 
 
-def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
+def test_a_rom_without_titles_stores_only_its_name_and_filename(platform: Platform):
     rom = _add_rom(
         platform,
         "Chrono Trigger",
@@ -95,7 +95,7 @@ def test_a_rom_without_titles_stores_only_its_name(platform: Platform):
         moby_metadata={"alternate_titles": "not a list"},
     )
 
-    assert _stored_titles(rom) == "\x1fchrono trigger\x1f"
+    assert _stored_titles(rom) == "\x1f chrono trigger\x1f chrono trigger zip\x1f"
 
 
 def test_the_titles_are_stored_folded(platform: Platform):
@@ -107,7 +107,7 @@ def test_the_titles_are_stored_folded(platform: Platform):
     )
 
     assert _stored_titles(rom) == (
-        "\x1ffinal fantasy ix\x1fff9\x1ffinal fantasy 9\x1fffix\x1f"
+        "\x1f final fantasy ix\x1f final fantasy ix zip\x1f ff9\x1f final fantasy 9\x1f ffix\x1f"
     )
 
 
@@ -151,15 +151,13 @@ def test_hand_set_titles_replace_the_providers(ff9: Rom, unrelated: Rom):
     assert _search_ids("ff9") == []
 
 
-def test_the_mariadb_search_matches_the_titles_column_in_one_fulltext_index():
+def test_the_mariadb_search_matches_the_narrow_titles_in_one_fulltext_index():
     query = db_rom_handler._filter_by_search_term(select(Rom.id), "ff9")
 
-    assert "MATCH (roms.name, roms.fs_name, roms.search_titles)" in compile_sql(
-        query, MARIADB_DIALECT
-    )
+    assert "MATCH (roms_search.titles)" in compile_sql(query, MARIADB_DIALECT)
 
 
-def test_the_postgresql_search_matches_the_titles_column():
+def test_the_postgresql_search_matches_the_narrow_titles():
     query = db_rom_handler._filter_by_search_term(select(Rom.id), "ff9")
 
-    assert "roms.search_titles ILIKE" in compile_sql(query, POSTGRESQL_DIALECT)
+    assert "roms_search.titles LIKE" in compile_sql(query, POSTGRESQL_DIALECT)

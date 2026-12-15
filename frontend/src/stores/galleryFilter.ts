@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { romStatusMap } from "@/utils";
+import { NO_STATUS_FILTER } from "@/utils/romStatus";
 import type { Platform } from "./platforms";
 
 export type FilterType =
@@ -15,9 +16,12 @@ export type FilterType =
   | "languages"
   | "playerCounts"
   | "metadataProviders"
-  | "tags";
+  | "tags"
+  | "releaseTypes";
 
 export type FilterLogicOperator = "any" | "all" | "none";
+// A rom has one platform, so matching all of several is impossible.
+export type PlatformFilterLogic = Exclude<FilterLogicOperator, "all">;
 
 // Built lazily so `romStatusMap` isn't read at module-evaluation time:
 // utils ↔ stores have a circular import chain (utils → navigation → router →
@@ -39,7 +43,8 @@ const buildDefaultFilterState = () => ({
   filterLanguages: [] as string[],
   filterPlayerCounts: [] as string[],
   filterTags: [] as string[],
-  filterStatuses: Object.keys(romStatusMap),
+  filterReleaseTypes: [] as string[],
+  filterStatuses: [...Object.keys(romStatusMap), NO_STATUS_FILTER],
   filterMatched: null as boolean | null, // null = all, true = matched, false = unmatched
   filterFavorites: null as boolean | null, // null = all, true = favorites, false = not favorites
   filterDuplicates: null as boolean | null, // null = all, true = duplicates, false = not duplicates
@@ -50,6 +55,7 @@ const buildDefaultFilterState = () => ({
   filterSoundtrack: null as boolean | null, // null = all, true = has soundtrack, false = no soundtrack
   filterMissing: null as boolean | null, // null = all, true = missing, false = not missing
   filterPhysical: null as boolean | null, // null = all, true = physical, false = has a file
+  filterOwnedOnSteam: null as boolean | null, // null = all, true = owned, false = not owned
   filterVerified: null as boolean | null, // null = all, true = verified, false = not verified
   selectedPlatform: null as Platform | null,
   selectedPlatforms: [] as Platform[],
@@ -65,12 +71,14 @@ const buildDefaultFilterState = () => ({
   selectedPlayerCounts: [] as string[],
   selectedMetadataProviders: [] as string[],
   selectedTags: [] as string[],
+  selectedReleaseTypes: [] as string[],
   selectedStatuses: [] as string[],
   // HowLongToBeat main-story bounds in hours; null leaves that end open. Games
   // with no HowLongToBeat time are excluded whenever either bound is set.
   selectedLengthMinHours: null as number | null,
   selectedLengthMaxHours: null as number | null,
   // Logic operators for multi-select filters
+  platformsLogic: "any" as PlatformFilterLogic,
   genresLogic: "any" as FilterLogicOperator,
   franchisesLogic: "any" as FilterLogicOperator,
   collectionsLogic: "any" as FilterLogicOperator,
@@ -84,6 +92,7 @@ const buildDefaultFilterState = () => ({
   playerCountsLogic: "any" as FilterLogicOperator,
   metadataProvidersLogic: "any" as FilterLogicOperator,
   tagsLogic: "any" as FilterLogicOperator,
+  releaseTypesLogic: "any" as FilterLogicOperator,
 });
 
 export default defineStore("galleryFilter", {
@@ -129,6 +138,9 @@ export default defineStore("galleryFilter", {
     setFilterTags(tags: string[] | null | undefined) {
       this.filterTags = tags ?? [];
     },
+    setFilterReleaseTypes(releaseTypes: string[] | null | undefined) {
+      this.filterReleaseTypes = releaseTypes ?? [];
+    },
     setSelectedFilterPlatform(platform: Platform) {
       this.selectedPlatform = platform
         ? this.filterPlatforms.find((p) => p.id === platform.id) || null
@@ -138,6 +150,9 @@ export default defineStore("galleryFilter", {
       this.selectedPlatforms = platforms;
       // Clear single platform selection to avoid conflicts
       this.selectedPlatform = null;
+    },
+    setPlatformsLogic(logic: PlatformFilterLogic) {
+      this.platformsLogic = logic;
     },
     setSelectedFilterGenres(genres: string[]) {
       this.selectedGenres = genres;
@@ -210,6 +225,12 @@ export default defineStore("galleryFilter", {
     },
     setTagsLogic(logic: FilterLogicOperator) {
       this.tagsLogic = logic;
+    },
+    setSelectedFilterReleaseTypes(releaseTypes: string[]) {
+      this.selectedReleaseTypes = releaseTypes;
+    },
+    setReleaseTypesLogic(logic: FilterLogicOperator) {
+      this.releaseTypesLogic = logic;
     },
     setSelectedFilterStatuses(statuses: string[]) {
       this.selectedStatuses = statuses;
@@ -461,6 +482,7 @@ export default defineStore("galleryFilter", {
         this.filterSoundtrack !== null ||
         this.filterMissing !== null ||
         this.filterPhysical !== null ||
+        this.filterOwnedOnSteam !== null ||
         this.filterVerified !== null ||
         this.selectedPlatform ||
         this.selectedPlatforms.length > 0 ||
@@ -476,6 +498,7 @@ export default defineStore("galleryFilter", {
         this.selectedPlayerCounts.length > 0 ||
         this.selectedMetadataProviders.length > 0 ||
         this.selectedTags.length > 0 ||
+        this.selectedReleaseTypes.length > 0 ||
         this.selectedStatuses.length > 0 ||
         this.selectedLengthMinHours !== null ||
         this.selectedLengthMaxHours !== null,
@@ -499,6 +522,7 @@ export default defineStore("galleryFilter", {
       this.selectedPlayerCounts = [];
       this.selectedMetadataProviders = [];
       this.selectedTags = [];
+      this.selectedReleaseTypes = [];
       this.selectedStatuses = [];
       this.selectedLengthMinHours = null;
       this.selectedLengthMaxHours = null;
@@ -512,8 +536,10 @@ export default defineStore("galleryFilter", {
       this.filterSoundtrack = null;
       this.filterMissing = null;
       this.filterPhysical = null;
+      this.filterOwnedOnSteam = null;
       this.filterVerified = null;
       // Reset logic operators to default
+      this.platformsLogic = "any";
       this.genresLogic = "any";
       this.franchisesLogic = "any";
       this.collectionsLogic = "any";
@@ -527,6 +553,7 @@ export default defineStore("galleryFilter", {
       this.playerCountsLogic = "any";
       this.metadataProvidersLogic = "any";
       this.tagsLogic = "any";
+      this.releaseTypesLogic = "any";
     },
   },
 });

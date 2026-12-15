@@ -7,7 +7,7 @@ description: Working on the RomM Python backend (backend/), a FastAPI app with S
 
 Python 3.14+, FastAPI, SQLAlchemy 2.1 (MariaDB default; MySQL/PostgreSQL supported), Alembic, Redis + RQ for jobs/cache/sessions, Socket.IO for real-time. Managed with **uv**.
 
-Full reference: **`docs/BACKEND_ARCHITECTURE.md`** (directory map, ER diagram, every endpoint, auth flows). Read it before non-trivial changes.
+Architecture reference: **`docs/BACKEND_ARCHITECTURE.md`** (layers, request flow, auth and visibility model, scanning, sockets, tasks). Read it before non-trivial changes. For routes, scopes and response shapes read `/api/docs` or `endpoints/`; for columns read `models/`.
 
 ---
 
@@ -38,7 +38,7 @@ alembic/          Migrations (env.py + versions/)
 
 - **Naming:** Classes `PascalCase`; functions/vars `snake_case`; constants `UPPER_SNAKE_CASE`; private `_prefixed`.
 - **DB sessions:** decorate handler methods with `@begin_session`; it injects and manages the SQLAlchemy session/transaction. Don't open sessions ad hoc.
-- **Async:** I/O-bound endpoints and tasks use `async/await`. Per-request `httpx2`/`aiohttp` clients come from context vars (`utils/context.py`), not new clients per call.
+- **Async:** I/O-bound endpoints and tasks use `async/await`. The shared `httpx2` client comes from a context var (`utils/context.py`), not a new client per call. Provider adapters send through `send_request` in `adapters/services/provider_http.py`.
 - **Imports:** stdlib → third-party → local; explicit (no wildcards); `TYPE_CHECKING` blocks to break circular imports.
 - **Errors:** raise the custom exceptions in `exceptions/` (e.g. `RomNotFoundInDatabaseException`), not bare `HTTPException`, where a typed one exists.
 - **Validation/SSRF:** sanitize filenames/paths before filesystem use (`utils/`); paths are rooted at `LIBRARY_BASE_PATH`/`RESOURCES_BASE_PATH`/`ASSETS_BASE_PATH` from config.

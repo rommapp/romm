@@ -2,13 +2,18 @@ import logging
 import sys
 
 from config import IS_PYTEST_RUN, LOGLEVEL
-from logger.formatter import Formatter
+from logger.formatter import Formatter, RedactFilter
 from logger.log_stream_handler import LogStreamHandler
 
 # Set up logger
 log = logging.getLogger("romm")
 log.setLevel(LOGLEVEL)
 log.propagate = False
+# Logger filters run before Sentry's logging hook, which reads the raw record.
+log.addFilter(RedactFilter())
+
+# httpx2 logs each request's full URL at INFO, provider API keys included.
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 # Define stdout handler
 stdout_handler = logging.StreamHandler(sys.stdout)

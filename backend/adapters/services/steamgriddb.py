@@ -1,14 +1,13 @@
 import http
 import itertools
 import json
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Generator
 from typing import Literal
 
-import aiohttp
-import aiohttp.client_exceptions
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 
+from adapters.services.provider_http import send_request
 from adapters.services.response_validation import parse_response
 from adapters.services.steamgriddb_types import (
     SGDBDimension,
@@ -24,16 +23,16 @@ from adapters.services.steamgriddb_types import (
 from config import STEAMGRIDDB_API_KEY
 from exceptions.endpoint_exceptions import SGDBInvalidAPIKeyException
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
-) -> aiohttp.ClientResponse:
+class SteamGridDBAuth(httpx2.Auth):
     """SteamGridDB API authentication mechanism."""
-    req.headers["Authorization"] = f"Bearer {STEAMGRIDDB_API_KEY}"
-    return await handler(req)
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response]:
+        request.headers["Authorization"] = f"Bearer {STEAMGRIDDB_API_KEY}"
+        yield request
 
 
 class SteamGridDBService:
@@ -46,31 +45,31 @@ class SteamGridDBService:
         self,
         base_url: str | None = None,
     ) -> None:
-        self.url = yarl.URL(base_url or "https://steamgriddb.com/api/v2")
+        self.url = yarl.URL(base_url or "https://www.steamgriddb.com/api/v2")
 
     async def _request[T](
         self, url: str, tp: type[T], request_timeout: int = 120
     ) -> T | None:
         # /api/v2/<resource>/<lookup>/<id or term>: the id or term is left out.
         source = "SteamGridDB " + "/".join(yarl.URL(url).parts[3:5])
-        aiohttp_session = ctx_aiohttp_session.get()
         log.debug(
             "API request: URL=%s, Timeout=%s",
             url,
             request_timeout,
         )
         try:
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                auth=SteamGridDBAuth(),
+                request_timeout=request_timeout,
             )
             res.raise_for_status()
-            return parse_response(tp, await res.read(), source=source)
-        except aiohttp.client_exceptions.ClientResponseError as exc:
-            log.warning(f"Request failed with status {exc.status} for URL: {url}")
-            if exc.status == http.HTTPStatus.UNAUTHORIZED:
+            return parse_response(tp, res.content, source=source)
+        except httpx2.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            log.warning(f"Request failed with status {status_code} for URL: {url}")
+            if status_code == http.HTTPStatus.UNAUTHORIZED:
                 log.warning("Invalid API key or unauthorized access.")
                 raise SGDBInvalidAPIKeyException from exc
             log.error(exc)

@@ -1,5 +1,4 @@
 {
-  "all-loaded": "All games have been loaded",
   "back-to-top": "Back to top",
   "column-actions": "Actions",
   "column-cover": "Cover",
@@ -8,7 +7,9 @@
   "firmware-selected-count": "{count} selected",
   "jump-to": "Jump to {letter}",
   "jump-to-letter": "Jump to letter",
-  "load-more": "Load more",
+  "jump-to-section": "Jump to section",
+  "results-of-total": "{count} of {total}",
+  "section-unknown": "Unknown",
   "selection-clear": "Clear selection",
   "selection-collections": "Manage collections",
   "selection-delete": "Delete",
@@ -36,5 +37,6 @@
   "view-flat": "Flat view",
   "view-grid": "Grid",
   "view-grouped": "Group by letter",
-  "view-list": "List"
+  "view-list": "List",
+  "view-sections": "Group into sections"
 }

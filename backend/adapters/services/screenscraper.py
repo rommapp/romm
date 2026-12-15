@@ -4,19 +4,18 @@ import http
 import json
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Generator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, fields
 from math import isclose
 from typing import Final, cast
 from urllib.parse import urlparse
 
-import aiohttp
+import httpx2
 import yarl
-from aiohttp.client import ClientTimeout
 from fastapi import HTTPException, status
 
-from adapters.services.provider_http import send_with_retries
+from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from adapters.services.screenscraper_types import (
     SSGame,
@@ -35,8 +34,6 @@ from config import (
 )
 from logger.formatter import redact_sensitive
 from logger.logger import log
-from utils import get_version
-from utils.context import ctx_aiohttp_session
 from utils.rate_limiter import ConcurrencyLimiter, RateLimiter
 
 # ScreenScraper answers a refused credential set with a 200 and this marker in the
@@ -350,7 +347,7 @@ def _reject_credentials(url: str, message: str = "") -> ScreenScraperCredentials
 
 
 def _handle_client_error(
-    url: str, err: aiohttp.ClientResponseError, generation: int
+    url: str, err: httpx2.HTTPStatusError, generation: int
 ) -> None:
     """Map one of ScreenScraper's documented statuses onto a clear error.
 
@@ -360,9 +357,10 @@ def _handle_client_error(
     Args:
         generation: the quota generation the refused request was sent under.
     """
-    if err.status == http.HTTPStatus.FORBIDDEN:
+    status_code = err.response.status_code
+    if status_code == http.HTTPStatus.FORBIDDEN:
         raise _reject_credentials(url) from err
-    elif err.status == http.HTTPStatus.UNAUTHORIZED:
+    elif status_code == http.HTTPStatus.UNAUTHORIZED:
         # Both halves come from ScreenScraper's own error table, which gives the
         # closure as the description and the saturation as its cause.
         log.warning(
@@ -370,23 +368,23 @@ def _handle_client_error(
             "it gives server saturation (CPU >60%) as the cause"
         )
         return None
-    elif err.status == 423:
+    elif status_code == 423:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="ScreenScraper API is currently offline.",
         ) from err
-    elif err.status == 426:
+    elif status_code == 426:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="ScreenScraper has blacklisted this application version. Please update RomM.",
         ) from err
-    elif err.status == 430:
+    elif status_code == 430:
         _count_daily_quota_error(generation)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=SS_QUOTA_EXHAUSTED_DETAIL,
         ) from err
-    elif err.status == 431:
+    elif status_code == 431:
         # This ROM did not match *and* the account has proposed its daily maximum
         # of unknown ROMs for review. Only the first half concerns the scan.
         _note_submission_limit()
@@ -644,7 +642,7 @@ async def prime_account_limits() -> SSAccountLimits | None:
         # The check reports; only a request a scan needs may take the provider out.
         reset_daily_quota()
         reason = str(exc.detail)
-    except (TimeoutError, aiohttp.ClientError) as exc:
+    except (TimeoutError, httpx2.HTTPError) as exc:
         reason = str(exc)
     else:
         # Several errors are swallowed into an empty response rather than raised,
@@ -657,21 +655,23 @@ async def prime_account_limits() -> SSAccountLimits | None:
     return _state.account_limits
 
 
-async def auth_middleware(
-    req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
-) -> aiohttp.ClientResponse:
+class ScreenScraperAuth(httpx2.Auth):
     """ScreenScraper API authentication mechanism."""
-    req.url = req.url.update_query(
-        {
-            "devid": SCREENSCRAPER_DEV_ID or "",
-            "devpassword": SCREENSCRAPER_DEV_PASSWORD or "",
-            "output": "json",
-            "softname": "romm",
-            "ssid": SCREENSCRAPER_USER or "",
-            "sspassword": SCREENSCRAPER_PASSWORD or "",
-        },
-    )
-    return await handler(req)
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response]:
+        request.url = request.url.copy_merge_params(
+            {
+                "devid": SCREENSCRAPER_DEV_ID or "",
+                "devpassword": SCREENSCRAPER_DEV_PASSWORD or "",
+                "output": "json",
+                "softname": "romm",
+                "ssid": SCREENSCRAPER_USER or "",
+                "sspassword": SCREENSCRAPER_PASSWORD or "",
+            }
+        )
+        yield request
 
 
 class ScreenScraperService:
@@ -695,7 +695,6 @@ class ScreenScraperService:
         status is raised: a 403 would otherwise abort the attempt with a bare
         "Forbidden" and lose the one line that says what is wrong.
         """
-        aiohttp_session = ctx_aiohttp_session.get()
         log.debug(
             "API request: URL=%s, Timeout=%s",
             url,
@@ -704,20 +703,20 @@ class ScreenScraperService:
 
         async with _concurrency_limiter:
             await _rate_limiter.acquire()
-            res = await aiohttp_session.get(
+            res = await send_request(
+                "GET",
                 url,
-                headers={"user-agent": f"RomM/{get_version()}"},
-                middlewares=(auth_middleware,),
-                timeout=ClientTimeout(total=request_timeout),
+                auth=ScreenScraperAuth(),
+                request_timeout=request_timeout,
             )
-            res_text = await res.text()
+            res_text = res.text
             if LOGIN_ERROR_CHECK in res_text:
                 raise _reject_credentials(url, _error_message(res_text))
 
             try:
                 res.raise_for_status()
-            except aiohttp.ClientResponseError as err:
-                if err.status == http.HTTPStatus.FORBIDDEN:
+            except httpx2.HTTPStatusError as err:
+                if err.response.status_code == http.HTTPStatus.FORBIDDEN:
                     raise _reject_credentials(url, _error_message(res_text)) from err
                 raise
 
@@ -760,7 +759,7 @@ class ScreenScraperService:
         except (
             HTTPException,
             TimeoutError,
-            aiohttp.ClientError,
+            httpx2.HTTPError,
             json.JSONDecodeError,
         ) as exc:
             # Restored because nothing outside a scan clears the credentials
@@ -809,8 +808,8 @@ class ScreenScraperService:
         except TimeoutError as err:
             log.error("Request to URL=%s timed out again: %s", url, err)
             return None
-        except aiohttp.ClientResponseError as err:
-            if err.status == http.HTTPStatus.TOO_MANY_REQUESTS:
+        except httpx2.HTTPStatusError as err:
+            if err.response.status_code == http.HTTPStatus.TOO_MANY_REQUESTS:
                 # The pacing is behind the account's  per-minute budget.
                 # Surface it so the ROM is reported as skipped instead
                 # of quietly saved without our metadata.

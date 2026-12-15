@@ -17,7 +17,6 @@
   "no-games-yet": "Aucun jeu ajouté pour le moment.",
   "recently-added": "Ajouté récemment",
   "widget-anniversaries": "Anniversaires",
-  "widget-anniversaries-empty": "Aucun anniversaire aujourd'hui",
   "widget-anniversaries-error": "Impossible de charger les anniversaires",
   "widget-anniversaries-next": "Jeu suivant",
   "widget-anniversaries-prev": "Jeu précédent",
@@ -25,8 +24,14 @@
   "widget-library-favorites": "Favoris",
   "widget-library-screenshots": "Captures d'écran",
   "widget-library-stats": "Statistiques de la bibliothèque",
+  "widget-playing-now": "En cours de jeu",
+  "widget-playing-now-more": "+{count} autre | +{count} autres",
+  "widget-playing-now-open": "Voir qui joue",
   "widget-random-pick": "Choix aléatoire",
   "widget-random-pick-empty": "Aucun jeu chargé pour l'instant",
   "widget-random-pick-error": "Impossible de choisir un jeu",
-  "widget-random-pick-reroll": "Relancer"
+  "widget-random-pick-reroll": "Relancer",
+  "widget-recent-achievements": "Succès récents",
+  "widget-recent-achievements-next": "Succès suivant",
+  "widget-recent-achievements-prev": "Succès précédent"
 }

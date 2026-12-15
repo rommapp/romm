@@ -184,6 +184,32 @@ describe("romApi.uploadRoms", () => {
   });
 });
 
+describe("getRoms sort groups", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+    // Five hours behind UTC, as in New York.
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
+  });
+
+  async function sentParams(
+    params: Parameters<typeof romApi.getRoms>[0],
+  ): Promise<Record<string, unknown>> {
+    await romApi.getRoms(params);
+    return get.mock.calls[0]![1].params as Record<string, unknown>;
+  }
+
+  it("sends the browser's UTC offset with the groups", async () => {
+    expect((await sentParams({})).utc_offset).toBe(-300);
+  });
+
+  it("leaves the offset out when the groups are off", async () => {
+    expect(await sentParams({ withCharIndex: false })).not.toHaveProperty(
+      "utc_offset",
+    );
+  });
+});
+
 describe("getRoms game-length range", () => {
   beforeEach(() => {
     get.mockReset();
@@ -212,5 +238,45 @@ describe("getRoms game-length range", () => {
 
     expect(params).not.toHaveProperty("hltb_main_story_min");
     expect(params.hltb_main_story_max).toBe(36000);
+  });
+});
+
+describe("getRoms platform logic", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+  });
+
+  it("sends an exclusion with its platforms", async () => {
+    await romApi.getRoms({ platformIds: [2], platformsLogic: "none" });
+
+    expect(get.mock.calls[0]![1].params.platforms_logic).toBe("none");
+  });
+
+  it("leaves the logic out without platforms or for an inclusion", async () => {
+    await romApi.getRoms({ platformsLogic: "none" });
+    await romApi.getRoms({ platformIds: [2], platformsLogic: "any" });
+
+    expect(get.mock.calls[0]![1].params.platforms_logic).toBeUndefined();
+    expect(get.mock.calls[1]![1].params.platforms_logic).toBeUndefined();
+  });
+});
+
+describe("getRoms by id", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+  });
+
+  it("sends the ids in order", async () => {
+    await romApi.getRoms({ romIds: [5, 3, 9] });
+
+    expect(get.mock.calls[0]![1].params.rom_ids).toEqual([5, 3, 9]);
+  });
+
+  it("leaves rom_ids out of a paged request", async () => {
+    await romApi.getRoms({ offset: 72 });
+
+    expect(get.mock.calls[0]![1].params.rom_ids).toBeUndefined();
   });
 });

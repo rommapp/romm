@@ -2,16 +2,6 @@ name: Check Generated API Types
 
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - "frontend/src/__generated__/**"
-      - frontend/package.json
-      - frontend/package-lock.json
-      - ".github/workflows/api-types.yml"
-      - ".github/actions/setup-frontend/**"
-      - pyproject.toml
-      - uv.lock
-      - .python-version
   push:
     branches:
       - "master"
@@ -35,14 +25,51 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      # The push trigger's own `paths:` already scoped a push.
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Detect relevant changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - "backend/**"
+              - "frontend/src/__generated__/**"
+              - "frontend/package.json"
+              - "frontend/package-lock.json"
+              - ".github/workflows/api-types.yml"
+              - ".github/actions/setup-frontend/**"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+
   api-types:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Nothing connects to the database; importing the app only needs credentials set.
+    env:
+      ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      DB_HOST: 127.0.0.1
+      DB_USER: unused
+      DB_PASSWD: unused
+      DB_NAME: unused
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Depth 2 keeps the merge commit's first parent, which is the base the breaking-change report compares against.
+          fetch-depth: 2
 
       - name: Set up the backend
         uses: ./.github/actions/setup-backend
@@ -50,18 +77,45 @@ jobs:
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
 
-      # Nothing connects to the database; importing the app only needs credentials set.
       - name: Dump the OpenAPI schema
         working-directory: backend
-        env:
-          ROMM_AUTH_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
-          DB_HOST: 127.0.0.1
-          DB_USER: unused
-          DB_PASSWD: unused
-          DB_NAME: unused
         run: |
           mkdir -p "$RUNNER_TEMP/romm" "$RUNNER_TEMP/openapi"
           ROMM_BASE_PATH="$RUNNER_TEMP/romm" uv run python -m tools.dump_openapi "$RUNNER_TEMP/openapi/openapi.json"
+
+      # Breaking changes only raise warnings, since a break can be intended. The base schema is
+      # dumped with the PR's dependencies, and the check is skipped if the base no longer imports.
+      - name: Report breaking API changes
+        if: github.event_name == 'pull_request'
+        # A download or oasdiff error marks the step failed but still lets the types check run.
+        continue-on-error: true
+        # Setting the shell turns on pipefail, so an oasdiff crash before `sed` fails the step.
+        shell: bash
+        env:
+          OASDIFF_VERSION: 1.41.0
+          OASDIFF_SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
+        run: |
+          base="$RUNNER_TEMP/base"
+          work="$RUNNER_TEMP/oasdiff"
+          base_schema="$work/base.json"
+          head_schema="$RUNNER_TEMP/openapi/openapi.json"
+          mkdir -p "$work" "$RUNNER_TEMP/romm-base"
+          git worktree add --detach "$base" HEAD^1
+          if ! (cd "$base/backend" && ROMM_BASE_PATH="$RUNNER_TEMP/romm-base" \
+            uv run --no-sync --project "$GITHUB_WORKSPACE" python -m tools.dump_openapi "$base_schema"); then
+            echo "::warning title=Breaking API changes::Could not dump the base branch's OpenAPI schema, so breaking changes were not checked."
+            exit 0
+          fi
+
+          tarball="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$work/$tarball" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${tarball}"
+          echo "$OASDIFF_SHA256  $work/$tarball" | sha256sum --check --strict
+          tar -xzf "$work/$tarball" -C "$work" oasdiff
+
+          "$work/oasdiff" breaking "$base_schema" "$head_schema" --format githubactions |
+            sed -E 's/^::(error|warning) title=([^,:]+)[^:]*::/::warning title=Breaking API change (\2)::/'
+          "$work/oasdiff" changelog "$base_schema" "$head_schema" --format markdown >>"$GITHUB_STEP_SUMMARY"
 
       # Served where `npm run generate` reads it, so the generator flags live in
       # package.json alone.
@@ -84,3 +138,15 @@ jobs:
             echo "::error::frontend/src/__generated__ is out of date with the backend schema. Run \`npm run generate\` against a running backend and commit the result."
             exit 1
           fi
+
+  # The required check. A job skipped by `if:` passes, so this reports on every PR.
+  api-types-ok:
+    name: API Types Pass
+    if: always()
+    needs: [changes, api-types]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

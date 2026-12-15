@@ -4,16 +4,13 @@ import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
+import httpx2
 import pytest
 from fastapi import HTTPException, status
-from tests.adapters.services.scripted_server import scripted_server
+from tests.adapters.services.scripted_server import scripted_server, status_error
 
 from adapters.services import steamgriddb
-from adapters.services.steamgriddb import (
-    SteamGridDBService,
-    auth_middleware,
-)
+from adapters.services.steamgriddb import SteamGridDBAuth, SteamGridDBService
 from adapters.services.steamgriddb_types import (
     SGDBDimension,
     SGDBMime,
@@ -34,41 +31,22 @@ GRID = {
 }
 
 
-class TestAuthMiddleware:
+class TestSteamGridDBAuth:
     @patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "test_api_key")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_adds_bearer_token(self):
-        """Test that auth middleware adds Bearer token to request headers."""
-        # Create a real request-like object
-        mock_request = MagicMock()
-        mock_request.headers = {}
+    def test_adds_a_bearer_token(self):
+        request = httpx2.Request("GET", "https://steamgriddb.com/api/v2/grids")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(SteamGridDBAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        # Check that the Authorization header was added
-        assert mock_request.headers["Authorization"] == "Bearer test_api_key"
-        mock_handler.assert_called_once_with(mock_request)
-        assert result == mock_response
+        assert sent.headers["Authorization"] == "Bearer test_api_key"
 
     @patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "")
-    @pytest.mark.asyncio
-    async def test_auth_middleware_with_empty_api_key(self):
-        """Test that auth middleware adds empty Bearer token when none configured."""
-        mock_request = MagicMock()
-        mock_request.headers = {}
+    def test_adds_an_empty_bearer_token_when_none_is_configured(self):
+        request = httpx2.Request("GET", "https://steamgriddb.com/api/v2/grids")
 
-        mock_handler = AsyncMock()
-        mock_response = MagicMock()
-        mock_handler.return_value = mock_response
+        sent = next(SteamGridDBAuth().auth_flow(request))
 
-        result = await auth_middleware(mock_request, mock_handler)
-
-        assert mock_request.headers["Authorization"] == "Bearer "
-        assert result == mock_response
+        assert sent.headers["Authorization"] == "Bearer "
 
 
 class TestSteamGridDBServiceUnit:
@@ -86,7 +64,7 @@ class TestSteamGridDBServiceUnit:
 
     def test_init_default_url(self, service):
         """Test service initialization with default URL."""
-        assert str(service.url) == "https://steamgriddb.com/api/v2"
+        assert str(service.url) == "https://www.steamgriddb.com/api/v2"
 
     def test_init_custom_url(self, service_custom_url):
         """Test service initialization with custom URL."""
@@ -97,40 +75,35 @@ class TestSteamGridDBServiceUnit:
         """Test successful API request."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(
-            return_value=json.dumps({"data": [{"id": 1, "name": "Test Game"}]}).encode()
-        )
+        mock_response.content = json.dumps(
+            {"data": [{"id": 1, "name": "Test Game"}]}
+        ).encode()
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.steamgriddb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://steamgriddb.com/api/v2/search/test", object
             )
 
         assert result == {"data": [{"id": 1, "name": "Test Game"}]}
-        mock_session.get.assert_called_once()
+        mock_session.request.assert_called_once()
         mock_response.raise_for_status.assert_called_once()
-        mock_response.read.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_request_unauthorized_raises_exception(self, service):
         """Test that 401 Unauthorized raises SGDBInvalidAPIKeyException."""
         mock_session = AsyncMock()
-        unauthorized_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.UNAUTHORIZED,
-        )
-        mock_session.get.side_effect = unauthorized_error
+        unauthorized_error = status_error(http.HTTPStatus.UNAUTHORIZED)
+        mock_session.request.side_effect = unauthorized_error
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.steamgriddb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             with pytest.raises(HTTPException) as exc_info:
                 await service._request(
                     "https://steamgriddb.com/api/v2/search/test", object
@@ -141,17 +114,13 @@ class TestSteamGridDBServiceUnit:
     async def test_request_other_client_error(self, service):
         """Test handling of other client errors."""
         mock_session = AsyncMock()
-        client_error = aiohttp.ClientResponseError(
-            request_info=MagicMock(),
-            history=(),
-            status=http.HTTPStatus.BAD_REQUEST,
-        )
-        mock_session.get.side_effect = client_error
+        client_error = status_error(http.HTTPStatus.BAD_REQUEST)
+        mock_session.request.side_effect = client_error
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.steamgriddb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://steamgriddb.com/api/v2/search/test", object
             )
@@ -164,13 +133,13 @@ class TestSteamGridDBServiceUnit:
         mock_session = AsyncMock()
         mock_response = MagicMock()
         mock_response.raise_for_status.return_value = None
-        mock_response.read = AsyncMock(return_value=b"not json")
-        mock_session.get.return_value = mock_response
+        mock_response.content = b"not json"
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.steamgriddb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://steamgriddb.com/api/v2/search/test", object
             )
@@ -558,13 +527,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_search_games_real_api(self, service, real_httpx_client):
         """Test search_games with real API call."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.search_games("Mario")
+        result = await service.search_games("Mario")
 
         # Verify response structure
         assert isinstance(result, list)
@@ -577,13 +542,9 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_get_grids_for_game_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_get_grids_for_game_real_api(self, service, real_httpx_client):
         """Test get_grids_for_game with real API call."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_grids_for_game(1, limit=5)
+        result = await service.get_grids_for_game(1, limit=5)
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -602,16 +563,12 @@ class TestSteamGridDBServiceIntegration:
     @pytest.mark.asyncio
     @pytest.mark.vcr
     async def test_get_grids_for_game_with_filters_real_api(
-        self, service, mock_ctx_aiohttp_session
+        self, service, real_httpx_client
     ):
         """Test get_grids_for_game with filters using real API call."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.get_grids_for_game(
-                1, styles=[SGDBStyle.MATERIAL], limit=3
-            )
+        result = await service.get_grids_for_game(
+            1, styles=[SGDBStyle.MATERIAL], limit=3
+        )
 
         # Verify response structure
         assert isinstance(result, dict)
@@ -619,21 +576,15 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_iter_grids_for_game_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_iter_grids_for_game_real_api(self, service, real_httpx_client):
         """Test iter_grids_for_game with real API call."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            results = []
-            count = 0
-            async for grid in service.iter_grids_for_game(1):
-                results.append(grid)
-                count += 1
-                if count >= 5:  # Limit iterations for testing
-                    break
+        results = []
+        count = 0
+        async for grid in service.iter_grids_for_game(1):
+            results.append(grid)
+            count += 1
+            if count >= 5:  # Limit iterations for testing
+                break
 
         # Verify we got results
         if results:
@@ -645,35 +596,23 @@ class TestSteamGridDBServiceIntegration:
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_error_handling_real_api(self, service, mock_ctx_aiohttp_session):
+    async def test_error_handling_real_api(self, service, real_httpx_client):
         """Test error handling with real API calls."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            with patch(
-                "adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "invalid_key"
-            ):
-                # This should handle the error gracefully
-                try:
-                    result = await service.get_grids_for_game(INVALID_GAME_ID)
-                    # Should either return empty result or handle auth error
-                    assert isinstance(result, dict)
-                except HTTPException as exc:
-                    # Should be authentication error with 401 status
-                    assert exc.status_code == status.HTTP_401_UNAUTHORIZED
+        with patch("adapters.services.steamgriddb.STEAMGRIDDB_API_KEY", "invalid_key"):
+            # This should handle the error gracefully
+            try:
+                result = await service.get_grids_for_game(INVALID_GAME_ID)
+                # Should either return empty result or handle auth error
+                assert isinstance(result, dict)
+            except HTTPException as exc:
+                # Should be authentication error with 401 status
+                assert exc.status_code == status.HTTP_401_UNAUTHORIZED
 
     @pytest.mark.asyncio
     @pytest.mark.vcr
-    async def test_search_games_no_results_real_api(
-        self, service, mock_ctx_aiohttp_session
-    ):
+    async def test_search_games_no_results_real_api(self, service, real_httpx_client):
         """Test search_games with term that returns no results using real API call."""
-        with patch(
-            "adapters.services.steamgriddb.ctx_aiohttp_session",
-            mock_ctx_aiohttp_session,
-        ):
-            result = await service.search_games("ZZZNonexistentGameZZZ")
+        result = await service.search_games("ZZZNonexistentGameZZZ")
 
         # Should return empty list for no results
         assert result == []
@@ -823,22 +762,22 @@ class TestSteamGridDBServiceEdgeCases:
         """Test request with custom timeout."""
         mock_session = AsyncMock()
         mock_response = MagicMock()
-        mock_response.read = AsyncMock(return_value=json.dumps({"data": []}).encode())
+        mock_response.content = json.dumps({"data": []}).encode()
         mock_response.raise_for_status.return_value = None
-        mock_session.get.return_value = mock_response
+        mock_session.request.return_value = mock_response
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.steamgriddb.ctx_aiohttp_session", mock_context):
+        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
             result = await service._request(
                 "https://steamgriddb.com/api/v2/search/test", object, request_timeout=30
             )
 
         assert result == {"data": []}
         # Verify timeout was passed correctly
-        call_kwargs = mock_session.get.call_args[1]
-        assert call_kwargs["timeout"].total == 30
+        call_kwargs = mock_session.request.call_args[1]
+        assert call_kwargs["timeout"] == 30
 
     @pytest.mark.asyncio
     async def test_iter_grids_stops_at_exact_total(self, service):

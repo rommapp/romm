@@ -12,7 +12,6 @@ from fastapi import HTTPException, status
 from handler.metadata import playmatch_handler
 from handler.metadata.playmatch_handler import PlaymatchHandler
 from models.rom import Rom, RomFile
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -40,7 +39,6 @@ async def test_heartbeat_accepts_plain_text_health_response(mock_ctx_httpx_clien
 
     mock_client.get.assert_awaited_once_with(
         handler.healthcheck_url,
-        headers={"user-agent": f"RomM/{get_version()}"},
         timeout=60,
     )
     mock_response.raise_for_status.assert_called_once()
@@ -343,7 +341,7 @@ def _json(status_code: int, body: object) -> httpx2.Response:
 
 
 class TestRequest:
-    async def test_drops_empty_parameters_and_sends_a_romm_user_agent(
+    async def test_drops_empty_parameters(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]
     ):
         handler, stub = playmatch
@@ -356,7 +354,6 @@ class TestRequest:
         assert result == {"gameMatchType": "MD5"}
         [request] = stub.requests
         assert dict(request.url.params) == {"fileName": "a.sfc"}
-        assert request.headers["user-agent"] == f"RomM/{get_version()}"
 
     async def test_a_rate_limited_request_backs_off_and_retries(
         self, playmatch: tuple[PlaymatchHandler, PlaymatchStub]

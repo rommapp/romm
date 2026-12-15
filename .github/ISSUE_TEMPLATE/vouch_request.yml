@@ -1,0 +1,47 @@
+name: Vouch request
+description: First-time contributors ask to be vouched before opening a pull request
+title: "[Vouch] "
+type: Vouch
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!IMPORTANT]
+        > This form is for **first-time contributors**, who need to be vouched before they can open pull requests. Please read the [Contributing Guide][contrib] and the [AI Usage Policy][ai] first.
+        >
+        > Keep your request **short** and write it **in your own words**. Don't have an AI write it for you. A maintainer will comment `!vouch` if your request is approved, and you can open pull requests once the vouch is merged.
+
+        [contrib]: https://github.com/rommapp/romm/blob/master/CONTRIBUTING.md
+        [ai]: https://github.com/rommapp/romm/blob/master/AI_POLICY.md
+  - type: textarea
+    attributes:
+      label: What do you want to change?
+      description: Describe the change you'd like to make to RomM. Link the existing issue or discussion if there is one.
+      placeholder: I'd like to fix the scan issue described in #1234, where...
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Why do you want to make this change?
+      description: Explain why this change is important or useful.
+      placeholder: This bug affects users who...
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What's your software development experience?
+      description: |
+        We vouch for people who wrote software before AI coding tools existed. Tell us what you've built and how you work, and link to your work if you can.
+      placeholder: I've been a backend developer for six years, mostly Python and Go. Before that I...
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: "I acknowledge that:"
+      options:
+        - label: I have read the [Contributing Guide](https://github.com/rommapp/romm/blob/master/CONTRIBUTING.md) and understand the contribution process.
+          required: true
+        - label: I have read and agree to follow the [AI Usage Policy](https://github.com/rommapp/romm/blob/master/AI_POLICY.md).
+          required: true
+        - label: I wrote this vouch request myself, in my own words, without AI generating it.
+          required: true

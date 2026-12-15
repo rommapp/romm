@@ -6,7 +6,6 @@ import pytest_asyncio
 
 from handler.metadata import upc_handler
 from handler.metadata.upc_handler import UPCHandler
-from utils import get_version
 from utils.context import ctx_httpx_client
 
 
@@ -47,9 +46,7 @@ def _items(*titles: object) -> httpx2.Response:
 
 
 class TestResolve:
-    async def test_asks_for_the_trimmed_code_as_romm(
-        self, upc: tuple[UPCHandler, UPCStub]
-    ):
+    async def test_asks_for_the_trimmed_code(self, upc: tuple[UPCHandler, UPCStub]):
         handler, stub = upc
         stub.replies = [_items("Chrono Trigger")]
 
@@ -57,7 +54,6 @@ class TestResolve:
 
         [request] = stub.requests
         assert str(request.url) == "https://upc.test/lookup?upc=0123456789"
-        assert request.headers["User-Agent"] == f"RomM/{get_version()}"
         assert "user_key" not in request.headers
 
     async def test_sends_the_api_key_when_set(

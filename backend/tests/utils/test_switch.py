@@ -1,3 +1,5 @@
+from pathlib import PurePath
+
 import pytest
 
 from models.rom import RomIdentity, SaveTargetLayout
@@ -24,6 +26,21 @@ class TestIsBaseTitleId:
     )
     def test_non_base_ids_are_rejected(self, title_id: str):
         assert not switch.is_base_title_id(title_id)
+
+
+class TestIsExtractedContent:
+    @pytest.mark.parametrize(
+        "rel_path",
+        ["romfs/data/a.bfres", "exefs/main", "ExeFS/main.npdm", "v65536/RomFS/b.arc"],
+    )
+    def test_files_in_an_extracted_tree(self, rel_path: str):
+        assert switch.is_extracted_content(PurePath(rel_path))
+
+    @pytest.mark.parametrize(
+        "rel_path", ["Game.nsp", "updates/Game.nsp", "romfs", "romfs.nsp", "."]
+    )
+    def test_files_outside_an_extracted_tree(self, rel_path: str):
+        assert not switch.is_extracted_content(PurePath(rel_path))
 
 
 class TestDeriveBaseTitleId:

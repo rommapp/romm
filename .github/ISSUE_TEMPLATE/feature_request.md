@@ -16,3 +16,5 @@ A clear and concise description of any alternative solutions or features you've 
 
 **Additional context**
 Add any other context or screenshots about the feature request here.
+
+<!-- Want to build this yourself? First-time contributors need a vouch before opening a pull request: https://github.com/rommapp/romm/issues/new?template=vouch_request.yml -->

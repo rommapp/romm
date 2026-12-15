@@ -5,18 +5,21 @@ take the whole dialog down with it.
 """
 
 from contextlib import ExitStack
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException, status
+from tests.factories import make_platform, make_rom
 
 from exceptions.endpoint_exceptions import SGDBInvalidAPIKeyException
+from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.metadata.base_handler import CoverResource, CoverResult
 from handler.metadata.igdb_handler import IGDBRom
 from handler.metadata.moby_handler import MobyGamesRom
 from handler.metadata.ss_handler import SSRom
 from handler.metadata.steam_handler import SteamRom
-from handler.scan_handler import MetadataSource
+from handler.scan.sources import MetadataSource
 
 DOWN = HTTPException(status_code=503, detail="provider is down")
 
@@ -87,6 +90,46 @@ def test_steam_matches_carry_their_id_and_cover(client, access_token, rom):
     )
     assert steam_match["steam_id"] == 4
     assert steam_match["steam_url_cover"] == "https://cdn/4.jpg"
+
+
+def _search_gog(
+    client, access_token, rom_id: int
+) -> tuple[AsyncMock, list[dict[str, Any]]]:
+    """Search by name with GOG enabled and answering one product."""
+    gog_search = AsyncMock(
+        return_value=[
+            {"id": "5", "title": "From GOG", "coverVertical": "https://gog/5.jpg"}
+        ]
+    )
+    with (
+        patch("endpoints.search.meta_gog_handler.is_enabled", return_value=True),
+        patch("endpoints.search.meta_gog_handler._search_products", gog_search),
+    ):
+        response = client.get(
+            f"/api/search/roms?rom_id={rom_id}&search_term=Sonic&search_by=name",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    assert response.status_code == status.HTTP_200_OK
+    return gog_search, response.json()
+
+
+def test_gog_matches_a_pc_rom(client, access_token):
+    pc_rom = make_rom(make_platform("win"), "Dungeon Keeper 2")
+
+    gog_search, matches = _search_gog(client, access_token, pc_rom.id)
+
+    gog_search.assert_awaited_once_with("Sonic")
+    gog_match = next(match for match in matches if match["name"] == "From GOG")
+    assert gog_match["gog_id"] == 5
+    assert gog_match["gog_url_cover"] == "https://gog/5.jpg"
+
+
+def test_gog_skips_a_rom_on_another_platform(client, access_token, rom):
+    """GOG sells PC games only, so the picker leaves it out as a scan does."""
+    gog_search, matches = _search_gog(client, access_token, rom.id)
+
+    gog_search.assert_not_awaited()
+    assert all(match["name"] != "From GOG" for match in matches)
 
 
 def test_a_failing_provider_costs_only_its_own_match_when_searching_by_id(
@@ -261,6 +304,7 @@ def test_cover_search_needs_one_cover_provider(client, access_token):
     with (
         patch("endpoints.search.meta_sgdb_handler.is_enabled", return_value=False),
         patch("endpoints.search.meta_steam_handler.is_enabled", return_value=False),
+        patch("endpoints.search.meta_gog_handler.is_enabled", return_value=False),
     ):
         response = client.get(
             "/api/search/cover?search_term=Blur",
@@ -268,3 +312,34 @@ def test_cover_search_needs_one_cover_provider(client, access_token):
         )
 
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+
+
+@pytest.mark.parametrize(
+    "visibility, sfw_only",
+    [
+        (RomVisibilityFilter(), False),
+        (RomVisibilityFilter(age_limit=10), True),
+        (RomVisibilityFilter(hide_unrated_roms=True), True),
+    ],
+)
+def test_an_age_rule_keeps_nsfw_covers_out_of_the_search(
+    client, access_token, visibility, sfw_only
+):
+    sgdb_details = AsyncMock(return_value=[])
+    with (
+        patch("endpoints.search.meta_sgdb_handler.is_enabled", return_value=True),
+        patch("endpoints.search.meta_steam_handler.is_enabled", return_value=True),
+        patch("endpoints.search.meta_sgdb_handler.get_details", new=sgdb_details),
+        patch(
+            "endpoints.search.meta_steam_handler.get_details",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch("endpoints.search.get_rom_visibility_filter", return_value=visibility),
+    ):
+        response = client.get(
+            "/api/search/cover?search_term=Blur",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    sgdb_details.assert_awaited_once_with(search_term="Blur", sfw_only=sfw_only)

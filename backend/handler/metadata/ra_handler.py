@@ -1,13 +1,18 @@
 import json
 import os
 import time
-from typing import NotRequired, TypedDict, cast
+from typing import Annotated, NotRequired, TypedDict, cast
 
 import pydash
 from anyio import Path as AnyioPath
+from fastapi import HTTPException
+from pydantic import Field, with_config
 
 from adapters.services.provider_http import unavailable
-from adapters.services.retroachievements import RetroAchievementsService
+from adapters.services.retroachievements import (
+    RARequestRejectedError,
+    RetroAchievementsService,
+)
 from adapters.services.retroachievements_types import (
     RAGameExtendedDetails,
 )
@@ -15,11 +20,14 @@ from config import (
     REFRESH_RETROACHIEVEMENTS_CACHE_DAYS,
     RETROACHIEVEMENTS_API_KEY,
 )
+from endpoints.responses.base import API_SCHEMA_CONFIG
 from handler.filesystem import fs_resource_handler
 from logger.logger import log
 from models.rom import Rom
+from utils.arcade_platforms import RA_ARCADE_PLATFORMS, arcade_fallbacks
 from utils.datetime import parse_utc_timestamp
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import (
     BaseRom,
@@ -30,6 +38,14 @@ from .base_handler import (
 
 # Regex to detect RetroAchievements ID tags in filenames like (ra-12345)
 RA_TAG_REGEX = provider_tag_regex("ra")
+RA_MEDIA_URL = "https://media.retroachievements.org"
+
+
+def ra_media_url(path: str | None) -> str | None:
+    """A media URL for an RA API path, or None if the path could leave the host."""
+    if not path or not path.startswith("/") or path.startswith("//"):
+        return None
+    return f"{RA_MEDIA_URL}{path}"
 
 
 class RAGamesPlatform(TypedDict):
@@ -61,6 +77,8 @@ class RAMetadata(TypedDict):
     publishers: list[str]
     developers: list[str]
     achievements: list[RAGameRomAchievement]
+    # RetroAchievements' player count for the game, the base of unlock rates.
+    num_distinct_players: int | None
     # The ROM's RA hash is one RetroAchievements lists for this game.
     hash_match: NotRequired[bool]
 
@@ -70,8 +88,13 @@ class RAGameRom(BaseRom):
     ra_metadata: NotRequired[RAMetadata]
 
 
+@with_config(API_SCHEMA_CONFIG)
 class EarnedAchievement(TypedDict):
-    id: str
+    id: Annotated[str, Field(deprecated=True)]
+    """The badge name. Several achievements can share one, so use `ra_id` to identify an achievement."""
+    ra_id: NotRequired[int]
+    title: NotRequired[str]
+    badge_url: NotRequired[str]
     date: str
     date_hardcore: NotRequired[str]
 
@@ -83,6 +106,8 @@ class RAUserGameProgression(TypedDict):
     num_awarded_hardcore: int | None
     most_recent_awarded_date: NotRequired[str | None]
     highest_award_kind: NotRequired[str | None]
+    icon_url: NotRequired[str | None]
+    """The game's icon on RetroAchievements."""
     earned_achievements: list[EarnedAchievement]
 
 
@@ -124,15 +149,16 @@ def extract_metadata_from_rom_details(
                 num_awarded=achievement.get("NumAwarded", None),
                 num_awarded_hardcore=achievement.get("NumAwardedHardcore", None),
                 badge_id=achievement.get("BadgeName", ""),
-                badge_url_lock=f"https://media.retroachievements.org/Badge/{achievement.get('BadgeName', '')}_lock.png",
+                badge_url_lock=f"{RA_MEDIA_URL}/Badge/{achievement.get('BadgeName', '')}_lock.png",
                 badge_path_lock=f"{fs_resource_handler.get_ra_badges_path(rom.platform.id, rom.id)}/{achievement.get('BadgeName', '')}_lock.png",
-                badge_url=f"https://media.retroachievements.org/Badge/{achievement.get('BadgeName', '')}.png",
+                badge_url=f"{RA_MEDIA_URL}/Badge/{achievement.get('BadgeName', '')}.png",
                 badge_path=f"{fs_resource_handler.get_ra_badges_path(rom.platform.id, rom.id)}/{achievement.get('BadgeName', '')}.png",
                 display_order=achievement.get("DisplayOrder", None),
                 type=achievement.get("type", ""),
             )
             for achievement in rom_details.get("Achievements", {}).values()
         ],
+        num_distinct_players=rom_details.get("NumDistinctPlayers", None),
         hash_match=hash_match,
     )
 
@@ -329,14 +355,14 @@ class RAHandler(MetadataHandler):
                 ra_id=game_id,
                 name=rom_details.get("Title", ""),
                 url_cover=(
-                    f"https://media.retroachievements.org{rom_details['ImageTitle']}"
+                    f"{RA_MEDIA_URL}{rom_details['ImageTitle']}"
                     if rom_details.get("ImageTitle")
                     else ""
                 ),
                 url_screenshots=pydash.compact(
                     [
                         (
-                            f"https://media.retroachievements.org{rom_details['ImageIngame']}"
+                            f"{RA_MEDIA_URL}{rom_details['ImageIngame']}"
                             if rom_details.get("ImageIngame")
                             else None
                         )
@@ -353,55 +379,96 @@ class RAHandler(MetadataHandler):
         self,
         username: str,
         current_progression: RAUserProgression | None = None,
+        *,
+        refresh_all: bool = False,
     ) -> RAUserProgression:
         """Retrieves the user's RetroAchievements progression.
 
-        If `current_progression` is provided, it will only incrementally update the
-        progression based on new achievements since the last check.
+        Args:
+            current_progression: stored progression; unchanged games reuse it,
+                and games RA fails to detail keep it.
+            refresh_all: re-read every game's details, even unchanged ones.
         """
         game_progressions: list[RAUserGameProgression] = []
+        ra_unavailable = False
         current_progression_by_game_id: dict[int | None, RAUserGameProgression] = {}
         if current_progression:
             current_progression_by_game_id = {
                 p["rom_ra_id"]: p for p in current_progression.get("results", [])
             }
 
-        async for rom in self.ra_service.iter_user_completion_progress(username):
+        # Every page is read before any detail request, so a throttled page
+        # fails the sync before details are fetched and thrown away.
+        completion = [
+            rom async for rom in self.ra_service.iter_user_completion_progress(username)
+        ]
+        for rom in completion:
             rom_game_id = rom.get("GameID")
             highest_award_kind = rom.get("HighestAwardKind", None)
+            icon_url = ra_media_url(rom.get("ImageIcon"))
+
+            game_current_progression = current_progression_by_game_id.get(rom_game_id)
+            # Award kind and icon come from the fresh completion row, even for a reused entry.
+            if game_current_progression:
+                game_current_progression = cast(
+                    RAUserGameProgression,
+                    {
+                        **game_current_progression,
+                        "highest_award_kind": highest_award_kind,
+                        "icon_url": icon_url,
+                    },
+                )
 
             # If we have current progression data, and number of awarded achievements and most
             # recent awarded date match, then we can skip fetching progression details.
-            game_current_progression = current_progression_by_game_id.get(rom_game_id)
             if (
-                game_current_progression
+                not refresh_all
+                and game_current_progression
+                # Refetch when stored achievements predate the `ra_id`, `title`
+                # and `badge_url` fields.
+                and all(
+                    "ra_id" in e and "title" in e and "badge_url" in e
+                    for e in game_current_progression.get("earned_achievements", [])
+                )
                 and rom["NumAwarded"] == game_current_progression.get("num_awarded")
                 and rom["NumAwardedHardcore"]
                 == game_current_progression.get("num_awarded_hardcore")
                 and rom["MostRecentAwardedDate"]
                 == game_current_progression.get("most_recent_awarded_date")
             ):
-                # Always keep highest_award_kind up-to-date even for cached progressions
-                if (
-                    game_current_progression.get("highest_award_kind")
-                    != highest_award_kind
-                ):
-                    game_current_progression = cast(
-                        RAUserGameProgression,
-                        {
-                            **game_current_progression,
-                            "highest_award_kind": highest_award_kind,
-                        },
-                    )
                 game_progressions.append(game_current_progression)
                 continue
 
             earned_achievements: list[EarnedAchievement] = []
             if rom_game_id:
-                result = await self.ra_service.get_user_game_progress(
-                    username=username,
-                    game_id=rom_game_id,
-                )
+                result = None
+                failed = ra_unavailable
+                if not ra_unavailable:
+                    try:
+                        result = await self.ra_service.get_user_game_progress(
+                            username=username,
+                            game_id=rom_game_id,
+                        )
+                    except RARequestRejectedError as exc:
+                        log.warning(
+                            "RetroAchievements refused progress for game %s, "
+                            "keeping its stored progress: %s",
+                            rom_game_id,
+                            exc.detail,
+                        )
+                        failed = True
+                    except HTTPException as exc:
+                        log.warning(
+                            "RetroAchievements is unavailable at game %s, "
+                            "deferring the remaining games to the next sync: %s",
+                            rom_game_id,
+                            exc.detail,
+                        )
+                        failed = ra_unavailable = True
+                if failed:
+                    if game_current_progression:
+                        game_progressions.append(game_current_progression)
+                    continue
                 achievements = result.get("Achievements", {}) if result else {}
                 for achievement in achievements.values():
                     badge_name = achievement.get("BadgeName")
@@ -411,6 +478,12 @@ class RAHandler(MetadataHandler):
                         earned_achievement = EarnedAchievement(
                             id=badge_name,
                             date=date_earned,
+                        )
+                        if achievement.get("ID") is not None:
+                            earned_achievement["ra_id"] = achievement["ID"]
+                        earned_achievement["title"] = achievement.get("Title") or ""
+                        earned_achievement["badge_url"] = (
+                            f"{RA_MEDIA_URL}/Badge/{badge_name}.png"
                         )
                         if date_earned_hardcore:
                             earned_achievement["date_hardcore"] = date_earned_hardcore
@@ -424,6 +497,7 @@ class RAHandler(MetadataHandler):
                     num_awarded_hardcore=rom.get("NumAwardedHardcore", None),
                     most_recent_awarded_date=rom.get("MostRecentAwardedDate", None),
                     highest_award_kind=highest_award_kind,
+                    icon_url=icon_url,
                     earned_achievements=earned_achievements,
                 )
             )
@@ -516,6 +590,7 @@ RA_PLATFORM_LIST: dict[UPS, SlugToRAId] = {
     UPS.WONDERSWAN: {"id": 53, "name": "WonderSwan"},
     UPS.WONDERSWAN_COLOR: {"id": 53, "name": "WonderSwan Color"},
 }
+# RetroAchievements has one Arcade console and hashes its games by set name.
+RA_PLATFORM_LIST |= arcade_fallbacks(RA_PLATFORM_LIST, RA_ARCADE_PLATFORMS)
 
-# Reverse lookup
-RA_ID_TO_SLUG = {v["id"]: k for k, v in RA_PLATFORM_LIST.items()}
+fill_duplicate_slugs(RA_PLATFORM_LIST)

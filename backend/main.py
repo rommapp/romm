@@ -13,9 +13,9 @@ from startup import main
 import endpoints.sockets.activity  # noqa
 import endpoints.sockets.devices  # noqa
 import endpoints.sockets.logs  # noqa
-import endpoints.sockets.netplay  # noqa
 import endpoints.sockets.scan  # noqa
 import endpoints.sockets.sync  # noqa
+import islands.netplay.endpoints.sockets  # noqa
 from config import (
     DEV_HOST,
     DEV_PORT,
@@ -42,23 +42,17 @@ from endpoints.firmware import router as firmware_router
 from endpoints.heartbeat import router as heartbeat_router
 from endpoints.logs import router as logs_router
 from endpoints.memory_cards import router as memory_cards_router
-from endpoints.music import router as music_router
-from endpoints.music_playlists import router as music_playlists_router
-from endpoints.netplay import router as netplay_router
-from endpoints.notification_channels import router as notification_channels_router
 from endpoints.notifications import router as notifications_router
 from endpoints.permissions import router as permissions_router
 from endpoints.platform import router as platform_router
 from endpoints.play_sessions import router as play_sessions_router
 from endpoints.recommendations import router as recommendations_router
-from endpoints.responses.streaming import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
 from endpoints.roms import router as rom_router
 from endpoints.saves import router as saves_router
 from endpoints.screenshots import router as screenshots_router
 from endpoints.search import router as search_router
 from endpoints.states import router as states_router
 from endpoints.stats import router as stats_router
-from endpoints.streaming import router as streaming_router
 from endpoints.sync import router as sync_router
 from endpoints.tasks import router as tasks_router
 from endpoints.user import router as user_router
@@ -69,11 +63,20 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
-from handler.streaming.session_store import start_restart_grace
+from islands.music.endpoints.playlists import router as music_playlists_router
+from islands.music.endpoints.tracks import router as music_router
+from islands.netplay.endpoints.rooms import router as netplay_router
+from islands.notification_channels.endpoints.channels import (
+    router as notification_channels_router,
+)
+from islands.snapshots.endpoints.channels import router as channels_router
+from islands.snapshots.endpoints.snapshots import router as snapshots_router
+from islands.streaming.endpoints import router as streaming_router
+from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
+from islands.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
 from utils import get_version
 from utils.context import (
-    ctx_aiohttp_session,
     ctx_httpx_client,
     initialize_context,
     set_context_middleware,
@@ -88,7 +91,6 @@ logging.config.dictConfig(LOGGING_CONFIG)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     async with initialize_context():
-        app.state.aiohttp_session = ctx_aiohttp_session.get()
         app.state.httpx_client = ctx_httpx_client.get()
         await start_restart_grace()
 
@@ -113,8 +115,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 init_sentry()
 
+API_DESCRIPTION = """\
+Each route lists the errors it can return. A few come from middleware that runs
+before any route, so the routes don't list them:
+
+- **403**: a request that changes data does not send the token from the
+  `romm_csrftoken` cookie in the `x-csrftoken` header. A request that signs in
+  with a Bearer or Basic `Authorization` header and has no signed-in session is
+  exempt, and so are the token routes such as `/api/token`.
+- **400** or **413**: an upload to `/api/saves`, `/api/states`, `/api/screenshots`,
+  `/api/snapshots`, `/api/sync/retroarch` or `/api/memory-cards` has a
+  `Content-Length` header that is not a number (400), or a body larger than the
+  server allows (413).
+"""
+
 app = FastAPI(
     title="RomM API",
+    description=API_DESCRIPTION,
     version=get_version(),
     lifespan=lifespan,
     docs_url="/api/docs",
@@ -137,6 +154,7 @@ app.add_middleware(
         re.compile(r"^/api/saves"),
         re.compile(r"^/api/states"),
         re.compile(r"^/api/screenshots"),
+        re.compile(r"^/api/snapshots"),
         re.compile(r"^/api/sync/retroarch"),
     ],
 )
@@ -157,6 +175,7 @@ if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
         cookie_name="romm_csrftoken",
         secret=ROMM_AUTH_SECRET_KEY,
         cookie_secure=ROMM_SESSION_SECURE_COOKIE,
+        cookieless_urls=[re.compile(r"^/api/heartbeat/live$")],
         exempt_urls=[
             re.compile(r"^/api/token.*"),
             re.compile(r"^/api/client-tokens/exchange"),
@@ -204,6 +223,8 @@ app.include_router(music_playlists_router, prefix="/api")
 app.include_router(search_router, prefix="/api")
 app.include_router(saves_router, prefix="/api")
 app.include_router(states_router, prefix="/api")
+app.include_router(snapshots_router, prefix="/api")
+app.include_router(channels_router, prefix="/api")
 app.include_router(sync_router, prefix="/api")
 app.include_router(tasks_router, prefix="/api")
 app.include_router(feeds_router, prefix="/api")

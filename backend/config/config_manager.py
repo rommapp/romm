@@ -2,36 +2,33 @@ import dataclasses
 import enum
 import functools
 import glob
-import json
 import os
+import posixpath
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NotRequired, Self, TextIO, TypedDict
 
 import yaml
-from sqlalchemy import URL
 from yaml.loader import SafeLoader
 
 from adapters.services.rom_converto import normalize_platform_formats
 from config import (
-    DB_HOST,
-    DB_NAME,
-    DB_PASSWD,
-    DB_PORT,
-    DB_QUERY_JSON,
-    DB_USER,
     LIBRARY_BASE_PATH,
     ROM_UPLOAD_ASSEMBLING_EXT,
     ROMM_BASE_PATH,
-    ROMM_DB_DRIVER,
+)
+from config.ejs_shaders import (
+    EjsShaderPreset,
+    ejs_shaders_signature,
+    load_ejs_shader_presets,
+    presets_named,
+    resolve_ejs_shader,
 )
 from exceptions.config_exceptions import ConfigNotWritableException
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
-from utils.database import get_nested
 
 # Macros of a library structure template. `{platform}` is the platform folder and
 # `{game}` is the terminal, marking where the game itself begins.
@@ -46,6 +43,9 @@ STRUCTURE_FIRMWARE_KEY: Final = "firmware"
 RESERVED_STRUCTURE_KEYS: Final = frozenset(
     {STRUCTURE_DEFAULT_KEY, STRUCTURE_FIRMWARE_KEY}
 )
+
+# Folder-name keys 5.2 wrote to config.yml, with the default each one had.
+RETIRED_FOLDER_KEYS: Final = {"roms_folder": "roms", "firmware_folder": "bios"}
 
 STRUCTURE_DOCS_URL: Final = (
     "https://docs.romm.app/latest/getting-started/folder-structure/"
@@ -244,9 +244,26 @@ def parse_platform_templates(
     )
 
 
+def _platform_first_layout(folder: str) -> bool | None:
+    """Whether the library keeps `folder` inside each platform folder.
+
+    `<folder>` at the library root wins when both layouts exist. Returns ``None``
+    when neither does, as in an empty or not yet mounted library.
+    """
+    if os.path.isdir(os.path.join(LIBRARY_BASE_PATH, folder)):
+        return False
+    pattern = os.path.join(LIBRARY_BASE_PATH, "*", glob.escape(folder))
+    if any(os.path.isdir(match) for match in glob.iglob(pattern)):
+        return True
+    return None
+
+
 ROMM_USER_CONFIG_PATH: Final = f"{ROMM_BASE_PATH}/config"
 ROMM_USER_CONFIG_FILE: Final = f"{ROMM_USER_CONFIG_PATH}/config.yml"
 SQLITE_DB_BASE_PATH: Final = f"{ROMM_BASE_PATH}/database"
+# Leading words dropped from a title when sorting it, unless `sorting.articles`
+# names others.
+DEFAULT_SORT_ARTICLES: Final = ["the", "a", "an"]
 DEFAULT_EXCLUDED_EXTENSIONS: Final = [
     "db",
     "tmp",
@@ -258,6 +275,8 @@ DEFAULT_EXCLUDED_EXTENSIONS: Final = [
     ROM_UPLOAD_ASSEMBLING_EXT,
 ]
 DEFAULT_EXCLUDED_FILES: Final = [
+    # macOS AppleDouble metadata, written beside files on SMB and exFAT shares
+    "._*",
     ".DS_Store",
     ".localized",
     ".Trashes",
@@ -300,10 +319,16 @@ PLATFORM_MEDIA_DIRS: Final = {
     "title_screen": "titlescreens",
     "video": "videos",
 }
+# ES-DE's own media roots, which hold the per-type folders above.
+ESDE_MEDIA_ROOT_DIRS: Final = ["media", "downloaded_media"]
 # Folders inside a platform that are never a multi-file ROM (a ROM whose parts
 # live in a directory). Scraper media output lands here, so it is skipped too.
 DEFAULT_EXCLUDED_MULTI_FILE_DIRS: Final = sorted(
-    {*DEFAULT_EXCLUDED_PLATFORM_DIRS, *PLATFORM_MEDIA_DIRS.values()}
+    {
+        *DEFAULT_EXCLUDED_PLATFORM_DIRS,
+        *PLATFORM_MEDIA_DIRS.values(),
+        *ESDE_MEDIA_ROOT_DIRS,
+    }
 )
 
 
@@ -373,7 +398,7 @@ VALID_GAMELIST_IMAGE_TYPES = frozenset(
 )
 
 # Valid provider slugs for scan.priority.* lists. Mirrors
-# handler.scan_handler.MetadataSource, which can't be imported here without a
+# handler.scan.sources.MetadataSource, which can't be imported here without a
 # circular import; test_config_loader guards against drift.
 VALID_SCAN_PRIORITY_SOURCES = frozenset(
     {
@@ -391,6 +416,8 @@ VALID_SCAN_PRIORITY_SOURCES = frozenset(
         "pouet",
         "csdb",
         "steam",
+        "gog",
+        "arcadedb",
         "gamelist",
         "libretro",
         "playmatch",
@@ -505,6 +532,7 @@ class Config:
     SKIP_TITLE_ID_EXTRACTION: bool
     EMBED_SWITCH_TITLE_IDS: bool
     EJS_DEBUG: bool
+    EJS_CACHE_ENABLED: bool
     EJS_CACHE_LIMIT: int | None
     EJS_DISABLE_AUTO_UNLOAD: bool
     EJS_DISABLE_BATCH_BOOTUP: bool
@@ -520,6 +548,7 @@ class Config:
     SCAN_REGION_PRIORITY: list[str]
     SCAN_REGION_MODE: str
     SCAN_LANGUAGE_PRIORITY: list[str]
+    SORT_ARTICLES: list[str]
     SCAN_MEDIA: list[str]
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType
@@ -586,6 +615,9 @@ class ConfigManager:
     _config_file_mounted: bool = False
     _config_file_writable: bool = False
     _config_file_parse_error: str | None = None
+    _ejs_shaders_signature: tuple[tuple[str, int, int], ...] | None = None
+    _ejs_shaders_cache: dict[str, EjsShaderPreset] = {}
+    _ejs_shaders_checked: tuple[object, ...] | None = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         if cls._self is None:
@@ -596,6 +628,8 @@ class ConfigManager:
     # Tests require custom config path
     def __init__(self, config_file: str = ROMM_USER_CONFIG_FILE) -> None:
         self.config_file = config_file
+        self._retired_layout_detected: bool | None = None
+        self._platform_first_layouts: dict[str, bool] = {}
 
         try:
             # Check if the config file is mounted
@@ -657,51 +691,36 @@ class ConfigManager:
                 "Config file not found and could not be created! Any changes made to the configuration will not persist after the application restarts."
             )
 
-    @staticmethod
-    def get_db_engine() -> URL:
-        """Builds the database connection string using environment variables
-
-        Returns:
-            str: database connection string
-        """
-
-        if ROMM_DB_DRIVER == "mariadb":
-            driver = "mariadb+mariadbconnector"
-        elif ROMM_DB_DRIVER == "mysql":
-            driver = "mysql+mysqlconnector"
-        elif ROMM_DB_DRIVER == "postgresql":
-            driver = "postgresql+psycopg"
-        else:
-            log.critical(f"{hl(ROMM_DB_DRIVER)} database not supported")
-            sys.exit(3)
-
-        if not DB_USER or not DB_PASSWD:
-            log.critical(
-                "Missing database credentials, check your environment variables!"
-            )
-            sys.exit(3)
-
-        query: dict[str, str] = {}
-        if DB_QUERY_JSON:
-            try:
-                query = json.loads(DB_QUERY_JSON)
-            except ValueError as exc:
-                log.critical(f"Invalid JSON in DB_QUERY_JSON: {exc}")
+    def _raw_value(self, path: str, default: Any = None) -> Any:
+        """Read a dot-separated config.yml key, or `default` when it is missing, exiting when a parent block is not a dictionary."""
+        keys = path.split(".")
+        node: Any = self._raw_config
+        for depth, key in enumerate(keys):
+            if node is None:
+                return default
+            if not isinstance(node, dict):
+                block = ".".join(keys[:depth]) or "the top level"
+                log.critical(f"Invalid config.yml: {block} must be a dictionary")
                 sys.exit(3)
+            if key not in node:
+                return default
+            node = node[key]
+        return node
 
-        return URL.create(
-            drivername=driver,
-            username=DB_USER,
-            password=DB_PASSWD,
-            host=DB_HOST,
-            port=DB_PORT,
-            database=DB_NAME,
-            query=query,
+    def _ejs_cache_limit(self) -> Any:
+        """Read emulatorjs.cache.limit, falling back to the deprecated emulatorjs.cache_limit."""
+        legacy = self._raw_value("emulatorjs.cache_limit")
+        if legacy is None:
+            return self._raw_value("emulatorjs.cache.limit")
+        log.warning(
+            "config.yml: emulatorjs.cache_limit is deprecated, "
+            "move it to emulatorjs.cache.limit"
         )
+        return self._raw_value("emulatorjs.cache.limit", legacy)
 
     def _raw_exclude_list(self, path: str) -> list[str]:
         """Read a user exclude list, exiting on anything but a list of strings."""
-        value = get_nested(self._raw_config, path)
+        value = self._raw_value(path)
         if value is None:
             return []
         if not isinstance(value, list):
@@ -718,6 +737,7 @@ class ConfigManager:
 
     def _parse_config(self) -> None:
         """Parses each entry in the config.yml"""
+        self._retired_layout_detected = self._translate_retired_filesystem_keys()
 
         self.config = Config(
             CONFIG_FILE_MOUNTED=self._config_file_mounted,
@@ -769,46 +789,37 @@ class ConfigManager:
                     *self._raw_exclude_list("exclude.roms.multi_file.parts.names"),
                 }
             ),
-            PLATFORMS_BINDING=get_nested(self._raw_config, "system.platforms", {})
-            or {},
-            PLATFORMS_VERSIONS=get_nested(self._raw_config, "system.versions", {})
-            or {},
-            SKIP_HASH_CALCULATION=get_nested(
-                self._raw_config, "filesystem.skip_hash_calculation", False
+            PLATFORMS_BINDING=self._raw_value("system.platforms", {}) or {},
+            PLATFORMS_VERSIONS=self._raw_value("system.versions", {}) or {},
+            SKIP_HASH_CALCULATION=self._raw_value(
+                "filesystem.skip_hash_calculation", False
             ),
-            SKIP_TITLE_ID_EXTRACTION=get_nested(
-                self._raw_config, "filesystem.skip_title_id_extraction", False
+            SKIP_TITLE_ID_EXTRACTION=self._raw_value(
+                "filesystem.skip_title_id_extraction", False
             ),
-            EMBED_SWITCH_TITLE_IDS=get_nested(
-                self._raw_config, "filesystem.embed_switch_title_ids", False
+            EMBED_SWITCH_TITLE_IDS=self._raw_value(
+                "filesystem.embed_switch_title_ids", False
             ),
-            EJS_DEBUG=get_nested(self._raw_config, "emulatorjs.debug", False),
-            EJS_CACHE_LIMIT=get_nested(
-                self._raw_config, "emulatorjs.cache_limit", None
+            EJS_DEBUG=self._raw_value("emulatorjs.debug", False),
+            EJS_CACHE_ENABLED=self._raw_value("emulatorjs.cache.enabled", True),
+            EJS_CACHE_LIMIT=self._ejs_cache_limit(),
+            EJS_DISABLE_AUTO_UNLOAD=self._raw_value(
+                "emulatorjs.disable_auto_unload", False
             ),
-            EJS_DISABLE_AUTO_UNLOAD=get_nested(
-                self._raw_config, "emulatorjs.disable_auto_unload", False
+            EJS_DISABLE_BATCH_BOOTUP=self._raw_value(
+                "emulatorjs.disable_batch_bootup", False
             ),
-            EJS_DISABLE_BATCH_BOOTUP=get_nested(
-                self._raw_config, "emulatorjs.disable_batch_bootup", False
+            EJS_ENABLE_AUTO_SAVE_SYNC=self._raw_value(
+                "emulatorjs.auto_save_sync", True
             ),
-            EJS_ENABLE_AUTO_SAVE_SYNC=get_nested(
-                self._raw_config, "emulatorjs.auto_save_sync", True
+            EJS_NETPLAY_ENABLED=self._raw_value("emulatorjs.netplay.enabled", False),
+            EJS_NETPLAY_ICE_SERVERS=self._raw_value(
+                "emulatorjs.netplay.ice_servers", []
             ),
-            EJS_NETPLAY_ENABLED=get_nested(
-                self._raw_config, "emulatorjs.netplay.enabled", False
-            ),
-            EJS_NETPLAY_ICE_SERVERS=get_nested(
-                self._raw_config, "emulatorjs.netplay.ice_servers", []
-            ),
-            EJS_DEFAULT_CORES=get_nested(
-                self._raw_config, "emulatorjs.default_cores", {}
-            )
-            or {},
-            EJS_SETTINGS=get_nested(self._raw_config, "emulatorjs.settings", {}),
+            EJS_DEFAULT_CORES=self._raw_value("emulatorjs.default_cores", {}) or {},
+            EJS_SETTINGS=self._raw_value("emulatorjs.settings", {}),
             EJS_CONTROLS=self._get_ejs_controls(),
-            SCAN_METADATA_PRIORITY=get_nested(
-                self._raw_config,
+            SCAN_METADATA_PRIORITY=self._raw_value(
                 "scan.priority.metadata",
                 [
                     "igdb",
@@ -821,14 +832,15 @@ class ConfigManager:
                     "tgdb",
                     "flashpoint",
                     "steam",
+                    "gog",
                     "hltb",
                     "demozoo",
                     "pouet",
                     "csdb",
+                    "arcadedb",
                 ],
             ),
-            SCAN_ARTWORK_PRIORITY=get_nested(
-                self._raw_config,
+            SCAN_ARTWORK_PRIORITY=self._raw_value(
                 "scan.priority.artwork",
                 [
                     "sgdb",
@@ -843,35 +855,33 @@ class ConfigManager:
                     "tgdb",
                     "flashpoint",
                     "steam",
+                    "gog",
                     "hltb",
                     "demozoo",
                     "pouet",
                     "csdb",
+                    "arcadedb",
                 ],
             ),
             SCAN_ARTWORK_PRIORITY_OVERRIDES={
                 field: override
                 for key, field in ARTWORK_PRIORITY_KEYS.items()
-                if (override := get_nested(self._raw_config, f"scan.priority.{key}"))
-                is not None
+                if (override := self._raw_value(f"scan.priority.{key}")) is not None
             },
-            SCAN_REGION_PRIORITY=get_nested(
-                self._raw_config,
+            SCAN_REGION_PRIORITY=self._raw_value(
                 "scan.priority.region",
                 ["us", "wor", "ss", "eu", "jp"],
             ),
-            SCAN_REGION_MODE=get_nested(
-                self._raw_config,
+            SCAN_REGION_MODE=self._raw_value(
                 "scan.priority.region_mode",
                 "prefer_rom_tags",
             ),
-            SCAN_LANGUAGE_PRIORITY=get_nested(
-                self._raw_config,
+            SCAN_LANGUAGE_PRIORITY=self._raw_value(
                 "scan.priority.language",
                 ["en"],
             ),
-            SCAN_MEDIA=get_nested(
-                self._raw_config,
+            SORT_ARTICLES=self._raw_value("sorting.articles", DEFAULT_SORT_ARTICLES),
+            SCAN_MEDIA=self._raw_value(
                 "scan.media",
                 [
                     "box2d",
@@ -879,40 +889,30 @@ class ConfigManager:
                     "manual",
                 ],
             ),
-            GAMELIST_AUTO_EXPORT_ON_SCAN=get_nested(
-                self._raw_config, "scan.gamelist.export", False
-            ),
-            GAMELIST_MEDIA_THUMBNAIL=get_nested(
-                self._raw_config,
+            GAMELIST_AUTO_EXPORT_ON_SCAN=self._raw_value("scan.gamelist.export", False),
+            GAMELIST_MEDIA_THUMBNAIL=self._raw_value(
                 "scan.gamelist.media.thumbnail",
                 MetadataMediaType.BOX2D,
             ),
-            GAMELIST_MEDIA_IMAGE=get_nested(
-                self._raw_config,
+            GAMELIST_MEDIA_IMAGE=self._raw_value(
                 "scan.gamelist.media.image",
                 MetadataMediaType.SCREENSHOT,
             ),
-            PEGASUS_AUTO_EXPORT_ON_SCAN=get_nested(
-                self._raw_config, "scan.pegasus.export", False
-            ),
-            STREAMING_ENABLED=get_nested(self._raw_config, "streaming.enabled", False),
-            STREAMING_CONTAINERS=get_nested(
-                self._raw_config, "streaming.containers", []
-            ),
+            PEGASUS_AUTO_EXPORT_ON_SCAN=self._raw_value("scan.pegasus.export", False),
+            STREAMING_ENABLED=self._raw_value("streaming.enabled", False),
+            STREAMING_CONTAINERS=self._raw_value("streaming.containers", []),
             CONVERTO=ConvertoConfig(
                 **{
-                    key: get_nested(self._raw_config, f"converto.{key}", default)
+                    key: self._raw_value(f"converto.{key}", default)
                     for key, default in dataclasses.asdict(ConvertoConfig()).items()
                 }
             ),
-            STRUCTURE_TEMPLATES=get_nested(
-                self._raw_config, "filesystem.structure", {}
-            ),
+            STRUCTURE_TEMPLATES=self._raw_value("filesystem.structure", {}),
         )
 
     def _get_ejs_controls(self) -> dict[str, EjsControls]:
         """Get EJS controls with default player entries for each core"""
-        raw_controls = get_nested(self._raw_config, "emulatorjs.controls", {})
+        raw_controls = self._raw_value("emulatorjs.controls", {})
         controls = {}
 
         for core, core_controls in raw_controls.items():
@@ -925,6 +925,43 @@ class ConfigManager:
             )
 
         return controls
+
+    def get_ejs_shaders(self) -> dict[str, EjsShaderPreset]:
+        """Custom shader presets from the shaders folder next to config.yml, reread when a file changes."""
+        shaders_dir = (Path(self.config_file).parent / "shaders").resolve()
+        signature = ejs_shaders_signature(shaders_dir)
+        if signature != self._ejs_shaders_signature:
+            self._ejs_shaders_cache = load_ejs_shader_presets(shaders_dir)
+            self._ejs_shaders_signature = signature
+        self._warn_unknown_ejs_shaders()
+        return self._ejs_shaders_cache
+
+    def _warn_unknown_ejs_shaders(self) -> None:
+        """Warn once about each configured shader that matches nothing, until the setup changes."""
+        configured = sorted(
+            (core, options["shader"])
+            for core, options in self.config.EJS_SETTINGS.items()
+            if isinstance(options, dict) and isinstance(options.get("shader"), str)
+        )
+        checked = (self._ejs_shaders_signature, *configured)
+        if checked == self._ejs_shaders_checked:
+            return
+        self._ejs_shaders_checked = checked
+
+        for core, shader in configured:
+            if resolve_ejs_shader(shader, self._ejs_shaders_cache):
+                continue
+            matches = presets_named(shader, self._ejs_shaders_cache)
+            if matches:
+                log.warning(
+                    f"Ambiguous shader name '{shader}' for core '{core}'. "
+                    f"It matches several files: {matches}. Use the full path instead."
+                )
+            else:
+                log.warning(
+                    f"Unknown shader '{shader}' configured for core '{core}'. "
+                    "Use a built-in shader name or a preset in config/shaders/."
+                )
 
     def _format_ejs_controls_for_yaml(
         self,
@@ -972,34 +1009,115 @@ class ConfigManager:
 
         return normalized
 
-    def _check_retired_filesystem_keys(self) -> None:
-        """Exit if config.yml still sets a folder name that a template replaced.
+    def _detect_platform_first(self, folder: str) -> bool | None:
+        # get_config() reparses on every call, and a found layout doesn't flip.
+        if folder not in self._platform_first_layouts:
+            detected = _platform_first_layout(folder)
+            if detected is None:
+                return None
+            self._platform_first_layouts[folder] = detected
+        return self._platform_first_layouts[folder]
 
-        Ignoring one would relocate the library under the user.
+    def _translate_retired_filesystem_keys(self) -> bool | None:
+        """Replace, in memory, the folder-name keys 5.2 saved on every settings
+        change with the templates that reproduce the layout 5.2 resolved them to.
+
+        Returns:
+            ``None`` when there was nothing to translate, otherwise whether the
+            library showed which layout it uses.
         """
-        retired: dict[str, tuple[str, Callable[[str], str]]] = {
-            "filesystem.roms_folder": (
-                STRUCTURE_DEFAULT_KEY,
-                lambda folder: f"{folder}/{{platform}}/{{game}}",
-            ),
-            "filesystem.firmware_folder": (
-                STRUCTURE_FIRMWARE_KEY,
-                lambda folder: f"{folder}/{{platform}}",
-            ),
+        filesystem = self._raw_value("filesystem")
+        if not isinstance(filesystem, dict) or not (
+            RETIRED_FOLDER_KEYS & filesystem.keys()
+        ):
+            return None
+        structure = filesystem.setdefault("structure", {})
+        if not isinstance(structure, dict):
+            return None
+
+        roms_folder, firmware_folder = (
+            filesystem.pop(key, default) for key, default in RETIRED_FOLDER_KEYS.items()
+        )
+        for key, folder in zip(
+            RETIRED_FOLDER_KEYS, (roms_folder, firmware_folder), strict=False
+        ):
+            if not isinstance(folder, str) or not folder:
+                log.critical(
+                    f"Invalid config.yml: filesystem.{key} must be a non-empty string"
+                )
+                sys.exit(3)
+
+        # Validation folds structure keys to lowercase, so `Default` is declared too.
+        undeclared = RESERVED_STRUCTURE_KEYS - {str(key).lower() for key in structure}
+        if not undeclared:
+            return True
+        platform_first = self._detect_platform_first(roms_folder)
+
+        def place(folder: str) -> str:
+            # A `.` folder is the library root, which a template spells as no section.
+            return posixpath.normpath(
+                f"{{platform}}/{folder}" if platform_first else f"{folder}/{{platform}}"
+            )
+
+        templates = {
+            STRUCTURE_DEFAULT_KEY: f"{place(roms_folder)}/{{game}}",
+            STRUCTURE_FIRMWARE_KEY: place(firmware_folder),
         }
-        for key, (structure_key, to_template) in retired.items():
-            folder = get_nested(self._raw_config, key)
-            if folder is None:
-                continue
+        # Templates have no escape for braces, so some folder names can't migrate.
+        try:
+            parse_structure_template(templates[STRUCTURE_DEFAULT_KEY])
+            parse_firmware_template(templates[STRUCTURE_FIRMWARE_KEY])
+        except ValueError as exc:
             log.critical(
-                f"Invalid config.yml: {key} is no longer supported. Replace it "
-                f"with the equivalent layout:\n\n"
-                f"  filesystem:\n"
-                f"    structure:\n"
-                f'      {structure_key}: "{to_template(folder)}"\n\n'
+                "Invalid config.yml: filesystem.roms_folder and "
+                "filesystem.firmware_folder can't be migrated to a layout "
+                f"template ({exc}). Rename the folder or set filesystem.structure. "
                 f"See {STRUCTURE_DOCS_URL}."
             )
             sys.exit(3)
+
+        structure.update({key: templates[key] for key in undeclared})
+        return platform_first is not None
+
+    def migrate_retired_filesystem_keys(self) -> None:
+        """Write the layout that replaces the retired folder keys to config.yml."""
+        config = self.get_config()
+        if self._retired_layout_detected is None:
+            return
+
+        layout = "\n".join(
+            f'      {key}: "{config.STRUCTURE_TEMPLATES[key]}"'
+            for key in (STRUCTURE_DEFAULT_KEY, STRUCTURE_FIRMWARE_KEY)
+        )
+        if not self._retired_layout_detected:
+            log.warning(
+                "The library is empty or not mounted, so filesystem.roms_folder and "
+                "filesystem.firmware_folder are migrated in memory only, as:\n\n"
+                f"  filesystem:\n    structure:\n{layout}\n\n"
+                "config.yml is updated on the first startup that finds the library."
+            )
+            return
+
+        try:
+            if not config.CONFIG_FILE_WRITABLE:
+                raise ConfigNotWritableException
+            self._write_raw_config()
+        except ConfigNotWritableException:
+            self._config_file_writable = False
+            log.warning(
+                "config.yml is read-only, so filesystem.roms_folder and "
+                "filesystem.firmware_folder are migrated in memory only. Replace "
+                f"them with the equivalent layout:\n\n"
+                f"  filesystem:\n    structure:\n{layout}\n\n"
+                f"See {STRUCTURE_DOCS_URL}."
+            )
+            return
+
+        log.info(
+            "Migrated filesystem.roms_folder and filesystem.firmware_folder "
+            f"in config.yml to the equivalent layout:\n\n"
+            f"  filesystem:\n    structure:\n{layout}\n"
+        )
 
     def check_library_layout(self) -> None:
         """Exit if the library is laid out as `{platform}/roms` with no template.
@@ -1009,11 +1127,7 @@ class ConfigManager:
         """
         if STRUCTURE_DEFAULT_KEY in self.config.STRUCTURE_TEMPLATES:
             return
-        if os.path.isdir(os.path.join(LIBRARY_BASE_PATH, "roms")):
-            return
-
-        pattern = os.path.join(LIBRARY_BASE_PATH, "*", "roms")
-        if not any(os.path.isdir(match) for match in glob.iglob(pattern)):
+        if not _platform_first_layout("roms"):
             return
 
         log.critical(
@@ -1029,7 +1143,15 @@ class ConfigManager:
 
     def _validate_config(self) -> None:
         """Validates the config.yml file"""
-        self._check_retired_filesystem_keys()
+        articles = self.config.SORT_ARTICLES
+        if not isinstance(articles, list) or not all(
+            isinstance(article, str) for article in articles
+        ):
+            log.critical("Invalid config.yml: sorting.articles must be a list of words")
+            sys.exit(3)
+        self.config.SORT_ARTICLES = [
+            article.strip().lower() for article in articles if article.strip()
+        ]
 
         if not isinstance(self.config.GAMELIST_AUTO_EXPORT_ON_SCAN, bool):
             log.critical("Invalid config.yml: scan.gamelist.export must be a boolean")
@@ -1050,6 +1172,12 @@ class ConfigManager:
             log.critical("Invalid config.yml: emulatorjs.debug must be a boolean")
             sys.exit(3)
 
+        if not isinstance(self.config.EJS_CACHE_ENABLED, bool):
+            log.critical(
+                "Invalid config.yml: emulatorjs.cache.enabled must be a boolean"
+            )
+            sys.exit(3)
+
         if not isinstance(self.config.EJS_NETPLAY_ENABLED, bool):
             log.critical(
                 "Invalid config.yml: emulatorjs.netplay.enabled must be a boolean"
@@ -1060,7 +1188,7 @@ class ConfigManager:
             self.config.EJS_CACHE_LIMIT, int
         ):
             log.critical(
-                "Invalid config.yml: emulatorjs.cache_limit must be an integer"
+                "Invalid config.yml: emulatorjs.cache.limit must be an integer"
             )
             sys.exit(3)
 
@@ -1102,6 +1230,14 @@ class ConfigManager:
                         f"Invalid config.yml: emulatorjs.settings.{core} must be a dictionary"
                     )
                     sys.exit(3)
+
+                if "shader" in options:
+                    shader_value = options["shader"]
+                    if not isinstance(shader_value, str):
+                        log.critical(
+                            f"Invalid config.yml: emulatorjs.settings.{core}.shader must be a string"
+                        )
+                        sys.exit(3)
 
         if not isinstance(self.config.EJS_CONTROLS, dict):
             log.critical("Invalid config.yml: emulatorjs.controls must be a dictionary")
@@ -1384,7 +1520,10 @@ class ConfigManager:
             },
             "emulatorjs": {
                 "debug": self.config.EJS_DEBUG,
-                "cache_limit": self.config.EJS_CACHE_LIMIT,
+                "cache": {
+                    "enabled": self.config.EJS_CACHE_ENABLED,
+                    "limit": self.config.EJS_CACHE_LIMIT,
+                },
                 "disable_auto_unload": self.config.EJS_DISABLE_AUTO_UNLOAD,
                 "disable_batch_bootup": self.config.EJS_DISABLE_BATCH_BOOTUP,
                 "auto_save_sync": self.config.EJS_ENABLE_AUTO_SAVE_SYNC,
@@ -1396,6 +1535,7 @@ class ConfigManager:
                 "settings": self.config.EJS_SETTINGS,
                 "controls": self._format_ejs_controls_for_yaml(),
             },
+            "sorting": {"articles": self.config.SORT_ARTICLES},
             "scan": {
                 "priority": {
                     "metadata": self.config.SCAN_METADATA_PRIORITY,
@@ -1433,6 +1573,9 @@ class ConfigManager:
                 "containers": self.config.STREAMING_CONTAINERS,
             }
 
+        self._write_raw_config()
+
+    def _write_raw_config(self) -> None:
         try:
             # Ensure the config directory exists
             os.makedirs(os.path.dirname(self.config_file), exist_ok=True)

@@ -1,64 +1,14 @@
-import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv } from "vite";
 import mkcert from "vite-plugin-mkcert";
 import { VitePWA } from "vite-plugin-pwa";
-import vuetify, { transformAssetUrls } from "vite-plugin-vuetify";
+import vueDevTools from "vite-plugin-vue-devtools";
 import { appAliases } from "./scripts/aliases";
 import { platformIconManifest } from "./scripts/platformIconManifest";
 import { playerIsolationHeaders } from "./scripts/playerIsolationHeaders";
 import { precompress } from "./scripts/precompress";
 import { previewAssets } from "./scripts/previewAssets";
 import { trimMdiIcons } from "./scripts/trimMdiIcons";
-
-// Vuetify components to preoptimize for faster dev startup
-const VUETIFY_COMPONENTS = [
-  "vuetify/components/transitions",
-  "vuetify/components/VAlert",
-  "vuetify/components/VAppBar",
-  "vuetify/components/VAutocomplete",
-  "vuetify/components/VAvatar",
-  "vuetify/components/VBottomNavigation",
-  "vuetify/components/VBtn",
-  "vuetify/components/VBtnGroup",
-  "vuetify/components/VBtnToggle",
-  "vuetify/components/VCard",
-  "vuetify/components/VCarousel",
-  "vuetify/components/VCheckbox",
-  "vuetify/components/VChip",
-  "vuetify/components/VDataTable",
-  "vuetify/components/VDialog",
-  "vuetify/components/VDivider",
-  "vuetify/components/VEmptyState",
-  "vuetify/components/VExpansionPanel",
-  "vuetify/components/VFileInput",
-  "vuetify/components/VForm",
-  "vuetify/components/VGrid",
-  "vuetify/components/VHover",
-  "vuetify/components/VIcon",
-  "vuetify/components/VImg",
-  "vuetify/components/VItemGroup",
-  "vuetify/components/VLabel",
-  "vuetify/components/VList",
-  "vuetify/components/VMenu",
-  "vuetify/components/VNavigationDrawer",
-  "vuetify/components/VProgressCircular",
-  "vuetify/components/VProgressLinear",
-  "vuetify/components/VRating",
-  "vuetify/components/VSelect",
-  "vuetify/components/VSheet",
-  "vuetify/components/VSkeletonLoader",
-  "vuetify/components/VSlider",
-  "vuetify/components/VSnackbar",
-  "vuetify/components/VSpeedDial",
-  "vuetify/components/VSwitch",
-  "vuetify/components/VTabs",
-  "vuetify/components/VTextarea",
-  "vuetify/components/VTextField",
-  "vuetify/components/VToolbar",
-  "vuetify/components/VTooltip",
-  "vuetify/components/VWindow",
-];
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -72,6 +22,7 @@ export default defineConfig(({ mode }) => {
   const backendPort = env.DEV_PORT ?? "5000";
   const httpsMode = env.DEV_HTTPS === "true";
   const pwaDevEnabled = env.DEV_PWA === "true";
+  const vueDevtoolsEnabled = env.DEV_VUE_DEVTOOLS === "true";
 
   const proxyTarget = env.DEV_PROXY_TARGET || `http://127.0.0.1:${backendPort}`;
   const remote = Boolean(env.DEV_PROXY_TARGET);
@@ -98,9 +49,6 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    optimizeDeps: {
-      include: VUETIFY_COMPONENTS,
-    },
     build: {
       // AudioWorklet.addModule is only dependable with a real URL, and Vite
       // inlines any asset under 4KB as a data: URI, so keep the worklet out.
@@ -108,24 +56,25 @@ export default defineConfig(({ mode }) => {
         filePath.endsWith("pico8AudioWorklet.js") ? false : undefined,
     },
     plugins: [
-      tailwindcss(),
-      vue({
-        template: { transformAssetUrls },
-      }),
-      vuetify({
-        autoImport: true,
-      }),
+      vue(),
       VitePWA({
         injectRegister: null,
+        useCredentials: true,
         manifest: {
-          icons: [
-            {
-              src: "favicon.ico",
-              sizes: "256x256",
-              type: "image/ico",
-              purpose: "any maskable",
-            },
-          ],
+          name: "RomM",
+          short_name: "RomM",
+          theme_color: "#2a0145",
+          background_color: "#2a0145",
+          // The artwork is full-bleed with the logo inside the safe zone, so
+          // the same files serve as the launcher's maskable icon.
+          icons: [192, 512].flatMap((size) =>
+            ["any", "maskable"].map((purpose) => ({
+              src: `/android-chrome-${size}x${size}.png`,
+              sizes: `${size}x${size}`,
+              type: "image/png",
+              purpose,
+            })),
+          ),
         },
         devOptions: {
           enabled: pwaDevEnabled,
@@ -137,6 +86,7 @@ export default defineConfig(({ mode }) => {
       previewAssets(),
       platformIconManifest(),
       trimMdiIcons(),
+      vueDevtoolsEnabled && vueDevTools(),
       httpsMode &&
         mkcert({
           savePath: "/app/.vite-plugin-mkcert",
@@ -147,6 +97,7 @@ export default defineConfig(({ mode }) => {
     // `-webkit-` twin: Lightning CSS keeps only the last of the pair.
     css: {
       transformer: "lightningcss",
+      devSourcemap: true,
     },
     define: {
       "process.env": {},
@@ -174,6 +125,7 @@ export default defineConfig(({ mode }) => {
       },
       proxy,
       port: httpsMode ? 8443 : 3000,
+      strictPort: true,
       allowedHosts: ["localhost", "127.0.0.1", "romm.dev"],
       ...(httpsMode
         ? {
@@ -185,6 +137,8 @@ export default defineConfig(({ mode }) => {
         : {}),
     },
     preview: {
+      port: 4173,
+      strictPort: true,
       proxy,
     },
   };

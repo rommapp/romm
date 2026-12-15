@@ -18,6 +18,7 @@ from utils.sql_dialect import (
     Analyze,
     DialectCase,
     JsonArrayColumn,
+    exact_equals,
     force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
@@ -25,6 +26,7 @@ from utils.sql_dialect import (
     json_array_contains_value,
     nulls_last,
     optimizer_hint_on_mysql,
+    straight_join_on_mysql,
 )
 
 _T = sa.table(
@@ -226,6 +228,69 @@ class TestJsonArrayContainsOnTheRunningEngine:
             assert list(connection.scalars(statement)) == expected
 
 
+def _exact_text(charset: str) -> sa.types.TypeEngine[str]:
+    return sa.String(32).with_variant(
+        mysql.VARCHAR(32, charset=charset), "mysql", "mariadb"
+    )
+
+
+class TestExactEqualsSpelling:
+    @pytest.mark.parametrize(
+        ("dialect", "expected"),
+        [
+            (MARIADB_DIALECT, "CAST(t.name AS BINARY) = :param_1"),
+            (mysql.dialect(), "CAST(t.name AS BINARY) = %s"),
+            (POSTGRESQL_DIALECT, "t.name = :name_1::VARCHAR"),
+        ],
+    )
+    def test_each_engine_gets_its_own_spelling(
+        self, dialect: sa.Dialect, expected: str
+    ):
+        assert _where_sql(exact_equals(_T.c.name, "Game.zip"), dialect) == expected
+
+
+class TestExactEqualsOnTheRunningEngine:
+    @pytest.fixture
+    def named(self) -> Iterator[sa.Table]:
+        # utf8mb3 is what a server started with `--character-set-server=utf8`
+        # gives every table, and no utf8mb4 collation can be applied to it.
+        table = sa.Table(
+            "sql_dialect_named",
+            sa.MetaData(),
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("utf8mb3", _exact_text("utf8mb3")),
+            sa.Column("utf8mb4", _exact_text("utf8mb4")),
+        )
+        names = ["Game.zip", "game.zip", "Gamé.zip", "Game.zip "]
+        with sync_engine.begin() as connection:
+            # An interrupted run can leave the table behind in the shared test DB.
+            table.drop(connection, checkfirst=True)
+            table.create(connection)
+            connection.execute(
+                table.insert(),
+                [
+                    {"id": i, "utf8mb3": name, "utf8mb4": name}
+                    for i, name in enumerate(names, start=1)
+                ],
+            )
+        yield table
+        with sync_engine.begin() as connection:
+            table.drop(connection)
+
+    @pytest.mark.parametrize("column", ["utf8mb3", "utf8mb4"])
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("Game.zip", [1]), ("game.zip", [2]), ("Gamé.zip", [3]), ("Game.zip ", [4])],
+    )
+    def test_case_accents_and_trailing_spaces_count(
+        self, named: sa.Table, column: str, value: str, expected: list[int]
+    ):
+        statement = sa.select(named.c.id).where(exact_equals(named.c[column], value))
+
+        with sync_engine.connect() as connection:
+            assert list(connection.scalars(statement)) == expected
+
+
 class TestAnalyze:
     @pytest.mark.parametrize(
         ("dialect", "expected"),
@@ -266,10 +331,47 @@ class TestForceIndexOnMysql:
 
         assert compile_sql(statement, dialect).split("\n")[-1] == expected
 
+    def test_lists_every_index_in_one_hint(self):
+        statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_a", "ix_b")
+
+        sql = compile_sql(statement, MARIADB_DIALECT)
+
+        assert sql.split("\n")[-1] == "FROM t FORCE INDEX (ix_a, ix_b)"
+
+    def test_can_force_the_index_for_joins_only(self):
+        statement = force_index_on_mysql(sa.select(_T.c.v), _T, "ix_t_v", for_join=True)
+
+        sql = compile_sql(statement, MARIADB_DIALECT)
+
+        assert sql.split("\n")[-1] == "FROM t FORCE INDEX FOR JOIN (ix_t_v)"
+
     def test_runs_on_the_running_engine(self):
         statement = force_index_on_mysql(
             sa.select(Save.id), Save, SAVE_SLOT_VERSIONS_INDEX
         ).with_for_update()
+
+        with sync_engine.begin() as connection:
+            connection.execute(statement)
+
+
+class TestStraightJoinOnMysql:
+    @pytest.mark.parametrize(
+        ("dialect", "expected"),
+        [
+            (MARIADB_DIALECT, "SELECT STRAIGHT_JOIN t.v"),
+            (mysql.dialect(), "SELECT STRAIGHT_JOIN t.v"),
+            (POSTGRESQL_DIALECT, "SELECT t.v"),
+        ],
+    )
+    def test_only_the_mysql_family_gets_the_modifier_once(
+        self, dialect: sa.Dialect, expected: str
+    ):
+        statement = straight_join_on_mysql(sa.select(_T.c.v))
+
+        assert compile_sql(statement, dialect).split("\n")[0].rstrip() == expected
+
+    def test_runs_on_the_running_engine(self):
+        statement = straight_join_on_mysql(sa.select(Rom.id))
 
         with sync_engine.begin() as connection:
             connection.execute(statement)

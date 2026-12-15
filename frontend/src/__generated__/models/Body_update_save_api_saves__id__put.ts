@@ -6,10 +6,10 @@ export type Body_update_save_api_saves__id__put = {
     /**
      * Updated save file content.
      */
-    saveFile?: (string | null);
+    saveFile?: (Blob | null);
     /**
      * Updated screenshot file.
      */
-    screenshotFile?: (string | null);
+    screenshotFile?: (Blob | null);
 };
 

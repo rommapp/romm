@@ -100,11 +100,30 @@ def nulls_last[T](sort_key: SQLColumnExpression[T], descending: bool) -> Dialect
     )
 
 
+def exact_equals(
+    column: SQLColumnExpression[str | None], value: str
+) -> DialectCase[bool]:
+    """`column = value` byte for byte, so case, accents and trailing spaces all count."""
+    return DialectCase(
+        postgresql=column == value,
+        # A binary cast is NO PAD and works on any column character set.
+        mysql=sa.cast(column, sa.LargeBinary) == sa.literal(value, sa.String),
+    )
+
+
 def force_index_on_mysql[S: Select[*tuple[Any, ...]]](
-    statement: S, table: FromClause | type[Any], index_name: str
+    statement: S,
+    table: FromClause | type[Any],
+    *index_names: str,
+    for_join: bool = False,
 ) -> S:
-    """Make MySQL and MariaDB read `table` through `index_name`; PostgreSQL plans freely."""
-    hint = f"FORCE INDEX ({index_name})"
+    """Make MySQL and MariaDB read `table` through `index_names`; PostgreSQL plans freely.
+
+    Args:
+        for_join: Only for finding rows, leaving the indexes a sort can walk free.
+    """
+    scope = " FOR JOIN" if for_join else ""
+    hint = f"FORCE INDEX{scope} ({', '.join(index_names)})"
     for dialect_name in _MYSQL_FAMILY:
         statement = statement.with_hint(table, hint, dialect_name)
     return statement
@@ -114,6 +133,13 @@ def optimizer_hint_on_mysql[S: Select[*tuple[Any, ...]]](statement: S, hint: str
     """Prefix the SELECT with an optimizer `hint` on MySQL and MariaDB only."""
     for dialect_name in _MYSQL_FAMILY:
         statement = statement.prefix_with(f"/*+ {hint} */", dialect=dialect_name)
+    return statement
+
+
+def straight_join_on_mysql[S: Select[*tuple[Any, ...]]](statement: S) -> S:
+    """Make MySQL and MariaDB join in FROM order; PostgreSQL plans freely."""
+    for dialect_name in _MYSQL_FAMILY:
+        statement = statement.prefix_with("STRAIGHT_JOIN", dialect=dialect_name)
     return statement
 
 

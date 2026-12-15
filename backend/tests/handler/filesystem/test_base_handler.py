@@ -17,6 +17,7 @@ from handler.filesystem.base_handler import (
     normalize_language,
     normalize_provider_languages,
     normalize_provider_regions,
+    preferred_region_codes,
     provider_language_name,
     provider_region_name,
     region_ranks_for_priority,
@@ -145,6 +146,33 @@ class TestFSHandler:
             ):
                 handler.validate_path(path)
 
+    def test_validate_path_never_escapes_its_base(self, handler: FSHandler):
+        base = Path(handler.base_path).resolve()
+        hostile = [
+            "..",
+            "../x",
+            "../../etc/passwd",
+            "a/../../x",
+            "a/./../../x",
+            "./../x",
+            "a//../../x",
+            "/etc/passwd",
+            "//etc/passwd",
+            "a/b/../../../x",
+            "...",
+            "a/..x",
+            "x/",
+        ]
+        escaped = []
+        for path in hostile:
+            try:
+                resolved = handler.validate_path(path)
+            except ValueError:
+                continue
+            if not resolved.resolve().is_relative_to(base):
+                escaped.append(path)
+        assert escaped == []
+
     def test_validate_path_absolute(self, handler: FSHandler):
         """Test path validation rejects absolute paths"""
         absolute_paths = ["/etc/passwd", "/tmp/test.txt", "/home/user/file.txt"]
@@ -170,12 +198,20 @@ class TestFSHandler:
             "/etc/passwd",
         ],
     )
-    def test_cached_path_validator_matches_validate_path(
-        self, handler: FSHandler, temp_dir: str, tmp_path: Path, path: str
+    @pytest.mark.parametrize(
+        "validator", ["cached_path_validator", "lexical_path_validator"]
+    )
+    def test_path_validators_match_validate_path(
+        self,
+        handler: FSHandler,
+        temp_dir: str,
+        tmp_path: Path,
+        path: str,
+        validator: str,
     ):
         (Path(temp_dir) / "dir").mkdir()
         (Path(temp_dir) / "linked").symlink_to(tmp_path, target_is_directory=True)
-        validate = handler.cached_path_validator()
+        validate = getattr(handler, validator)()
 
         try:
             expected = handler.validate_path(path)
@@ -209,6 +245,18 @@ class TestFSHandler:
         assert handler.get_file_name_with_no_tags("game [Beta].rom") == "game"
         assert handler.get_file_name_with_no_tags("game (USA) [Beta].rom") == "game"
         assert handler.get_file_name_with_no_tags("plain_name.rom") == "plain_name"
+
+    @pytest.mark.parametrize(
+        "file_name",
+        ["celeste.p8.png", "celeste.P8.PNG", "celeste (v1.1).p8.png", "celeste.p8"],
+    )
+    def test_a_pico8_cart_title_drops_the_cart_extension(
+        self, handler: FSHandler, file_name: str
+    ):
+        assert handler.get_file_name_with_no_tags(file_name) == "celeste"
+
+    def test_only_a_pico8_cart_loses_a_p8_suffix(self, handler: FSHandler):
+        assert handler.get_file_name_with_no_tags("Game.p8.zip") == "Game.p8"
 
     def test_parse_file_extension(self, handler: FSHandler):
         """Test file extension parsing"""
@@ -278,6 +326,15 @@ class TestFSHandler:
             mock_config.return_value.EXCLUDED_SINGLE_FILES = DEFAULT_EXCLUDED_FILES
 
             assert handler.exclude_single_files(files) == ["game.iso"]
+
+    def test_exclude_single_files_appledouble(self, handler: FSHandler):
+        files = ["Tetris (World) (Rev 1).gb", "._Tetris (World) (Rev 1).gb"]
+
+        with patch("handler.filesystem.base_handler.cm.get_config") as mock_config:
+            mock_config.return_value.EXCLUDED_SINGLE_EXT = []
+            mock_config.return_value.EXCLUDED_SINGLE_FILES = DEFAULT_EXCLUDED_FILES
+
+            assert handler.exclude_single_files(files) == ["Tetris (World) (Rev 1).gb"]
 
     async def test_make_directory(self, handler: FSHandler):
         """Test directory creation"""
@@ -780,6 +837,39 @@ class TestFSHandlerInit:
         mkdir.assert_not_called()
 
 
+def _region_codes(regions: list[str], priority: list[str], mode: str) -> list[str]:
+    config = Mock(SCAN_REGION_PRIORITY=priority, SCAN_REGION_MODE=mode)
+    with patch("handler.filesystem.base_handler.cm.get_config", return_value=config):
+        return preferred_region_codes(regions)
+
+
+class TestPreferredRegionCodes:
+    def test_prefer_rom_tags_puts_the_rom_s_tags_first(self):
+        assert _region_codes(["Japan"], ["us", "jp"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_prefer_config_puts_the_config_first(self):
+        assert _region_codes(["Japan", "Brazil"], ["us", "jp"], "prefer_config") == [
+            "us",
+            "jp",
+            "br",
+        ]
+
+    def test_the_rom_s_tags_follow_the_configured_order(self):
+        assert _region_codes(["USA", "Japan"], ["jp", "us"], "prefer_rom_tags") == [
+            "jp",
+            "us",
+        ]
+
+    def test_uppercase_config_codes_match_the_rom_s_tags(self):
+        assert _region_codes(["Japan"], ["JP", "US"], "prefer_config") == ["jp", "us"]
+
+    def test_no_rom_tags_leaves_the_config(self):
+        assert _region_codes([], ["eu", "us"], "prefer_rom_tags") == ["eu", "us"]
+
+
 class TestRegionRanksForPriority:
     """Ranking is per configured shortcode, not per expanded region name."""
 
@@ -825,6 +915,7 @@ class TestTranslationLanguage:
             ("Du", "Dutch"),
             ("Gr", "Greek"),
             ("Jp", "Japanese"),
+            ("Pt-BR", "Brazilian Portuguese"),
         ],
     )
     def test_resolves_the_forms_a_translation_tag_uses(self, code: str, expected: str):

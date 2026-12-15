@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -29,6 +30,37 @@ def test_netplay_cannot_join_the_main_servers_rooms():
     assert netplay.channel != main.channel
 
 
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+def test_a_forked_process_gets_its_own_host_ids():
+    # A manager ignores pub/sub messages stamped with its own host ID, so workers
+    # forked from a preloaded master must not share one.
+    parent_ids = [
+        h.socket_server.manager.host_id
+        for h in (socket_handler, netplay_socket_handler)
+    ]
+    read_end, write_end = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        ids = [
+            h.socket_server.manager.host_id
+            for h in (socket_handler, netplay_socket_handler)
+        ]
+        os.write(write_end, ",".join(ids).encode())
+        os._exit(0)
+    os.close(write_end)
+    try:
+        child_ids = os.read(read_end, 1024).decode().split(",")
+    finally:
+        os.close(read_end)
+        os.waitpid(pid, 0)
+
+    assert len(child_ids) == 2
+    assert set(child_ids).isdisjoint(parent_ids)
+    assert child_ids[0] != child_ids[1]
+
+
 class TestEmitToUser:
     async def test_targets_the_users_room_on_the_servers_channel(self, mocker):
         manager = MagicMock(emit=AsyncMock())
@@ -43,9 +75,10 @@ class TestEmitToUser:
             "json": json_module,
             "redis_options": REDIS_CLIENT_OPTIONS,
         }
-        manager.emit.assert_awaited_once_with(
-            "notifications:read", {"ids": None}, room="user:5"
-        )
+        assert [c.kwargs for c in manager.emit.await_args_list] == [
+            {"room": "user:5"},
+            {"room": "user:5", "namespace": DEVICES_NAMESPACE},
+        ]
 
     async def test_reuses_one_client_on_the_same_loop(self, mocker):
         manager = MagicMock(emit=AsyncMock())
@@ -57,7 +90,7 @@ class TestEmitToUser:
         await handler.emit_to_user(6, "notifications:read", {"ids": None})
 
         make.assert_called_once()
-        assert manager.emit.await_count == 2
+        assert manager.emit.await_count == 4
 
     async def test_swallows_a_broker_failure(self, mocker):
         manager = MagicMock(emit=AsyncMock(side_effect=ConnectionError("redis")))
@@ -276,12 +309,29 @@ class TestTrackedSockets:
 
 
 class TestClientTokenSockets:
-    async def test_closing_a_token_disconnects_its_device_sockets(self, mocker):
+    async def test_closing_a_token_disconnects_its_device_and_netplay_sockets(
+        self, mocker
+    ):
         close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
+        close_netplay = mocker.patch.object(
+            netplay_socket_handler, "close_tracked", AsyncMock()
+        )
 
         await close_client_token_sockets([42])
 
         close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
+        close_netplay.assert_awaited_once_with("netplay_token_sockets:42")
+
+    async def test_can_leave_netplay_sockets_open(self, mocker):
+        close = mocker.patch.object(socket_handler, "close_tracked", AsyncMock())
+        close_netplay = mocker.patch.object(
+            netplay_socket_handler, "close_tracked", AsyncMock()
+        )
+
+        await close_client_token_sockets([42], netplay=False)
+
+        close.assert_awaited_once_with("device_token_sockets:42", DEVICES_NAMESPACE)
+        close_netplay.assert_not_awaited()
 
     async def test_a_broker_failure_moves_on_to_the_next_token(self, mocker, cache):
         await cache.sadd("device_token_sockets:1", "sid-1")

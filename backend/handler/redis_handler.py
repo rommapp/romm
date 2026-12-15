@@ -147,19 +147,6 @@ sync_cache = __get_sync_cache()
 async_cache = __get_async_cache()
 
 
-def __get_async_binary_cache() -> AsyncRedis:
-    """A client that leaves values as bytes, since `async_cache` decodes every
-    response as UTF-8 and a zstd frame is not."""
-    if IS_PYTEST_RUN:
-        # The fake does not decode responses, which is what this client wants.
-        return async_cache
-
-    return AsyncRedis.from_url(REDIS_URL, **REDIS_CLIENT_OPTIONS)
-
-
-async_binary_cache = __get_async_binary_cache()
-
-
 @asynccontextmanager
 async def redis_lock(
     key: str,

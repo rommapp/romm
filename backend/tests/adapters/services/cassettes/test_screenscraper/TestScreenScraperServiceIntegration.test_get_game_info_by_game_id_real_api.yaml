@@ -1,9 +1,9 @@
 interactions:
   - request:
-      body: null
+      body: ""
       headers: {}
       method: GET
-      uri: https://api.screenscraper.fr/api2/jeuInfos.php?gameid=1
+      uri: https://api.screenscraper.fr/api2/jeuInfos.php?gameid=1&devid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&devpassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&output=json&softname=romm&ssid=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&sspassword=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     response:
       body:
         string:
@@ -751,8 +751,6 @@ interactions:
           - no-cache, must-revalidate
         Connection:
           - keep-alive
-        Content-Encoding:
-          - gzip
         Content-Type:
           - application/json; charset=utf-8
         Date:

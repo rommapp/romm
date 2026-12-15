@@ -48,6 +48,7 @@ async def test_an_anonymous_socket_is_tied_to_nothing(mocker, user, enter_room, 
     await logs.connect("sid-1", {})
 
     bind.assert_not_awaited()
+    enter_room.assert_not_awaited()
 
 
 async def test_disconnect_undoes_the_binding_and_the_activity(mocker):

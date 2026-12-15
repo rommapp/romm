@@ -10,6 +10,7 @@ import pytest
 
 from handler.database import db_save_handler, db_state_handler
 from handler.filesystem import fs_asset_handler
+from handler.filesystem.assets_handler import FSAssetsHandler
 from handler.filesystem.retroarch_sync_handler import BlobFile, FSRetroArchSyncHandler
 from handler.redis_handler import async_cache, sync_cache
 from handler.sync.retroarch.sync_handler import (
@@ -78,7 +79,7 @@ class TestMarkMissing:
 
         for row in (
             db_save_handler.get_save(user_id=save.user_id, id=save.id),
-            db_state_handler.get_state(user_id=state.user_id, id=state.id),
+            db_state_handler.get_state_by_id(state.id),
         ):
             assert row is not None
             assert row.missing_from_fs
@@ -115,7 +116,7 @@ class TestManifestQueriesOffEventLoop:
 class TestBlobStorageLocation:
     def test_blobs_live_in_the_users_assets_folder(self, admin_user: User):
         # The assets root is a documented volume; anything outside it is lost on container recreate.
-        assert FSRetroArchSyncHandler().base_path == fs_asset_handler.base_path
+        assert FSRetroArchSyncHandler().base_path == FSAssetsHandler().base_path
         assert user_blob_path(admin_user, "config/retroarch.cfg") == (
             f"{fs_asset_handler.user_folder_path(admin_user)}/retroarch/config/retroarch.cfg"
         )

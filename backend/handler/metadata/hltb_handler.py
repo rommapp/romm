@@ -12,7 +12,9 @@ from adapters.services.provider_http import unavailable
 from adapters.services.response_validation import parse_response
 from config import HLTB_API_ENABLED
 from logger.logger import log
+from utils.arcade_platforms import arcade_fallbacks
 from utils.context import ctx_httpx_client
+from utils.hltb_http import is_challenge_page
 from utils.hltb_search import (
     HLTB_API_URL_FIXTURE,
     HLTB_BASE_URL,
@@ -26,6 +28,7 @@ from utils.hltb_search import (
     search_headers,
 )
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.platform_slugs import fill_duplicate_slugs
 from utils.rate_limiter import RateLimiter
 from utils.update_hltb_api_url import discover_hltb_endpoint
 
@@ -224,6 +227,19 @@ HLTB_FORMAT_CHANGED_DETAIL: Final[str] = (
 )
 
 
+HLTB_CHALLENGED_DETAIL: Final[str] = (
+    "HowLongToBeat answered with a bot challenge page instead of the requested data"
+)
+
+
+def _challenged() -> HTTPException:
+    log.warning(HLTB_CHALLENGED_DETAIL)
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=HLTB_CHALLENGED_DETAIL,
+    )
+
+
 def _format_changed(reason: str) -> HTTPException:
     log.error("HowLongToBeat game page could not be read: %s", reason)
     return HTTPException(
@@ -267,6 +283,8 @@ class HLTBHandler(MetadataHandler):
         self.hp_val: str | None = None
         self._session_lock = asyncio.Lock()
         self._session_retry_after: float = 0
+        # Set while the last mint got the challenge page, so lookups fail loudly.
+        self._mint_challenged: bool = False
         self.min_similarity_score: Final[float] = 0.85
 
     @classmethod
@@ -330,7 +348,9 @@ class HLTBHandler(MetadataHandler):
 
         # Keeps a host that cannot reach GitHub off a stale bundled endpoint.
         try:
-            discovered = await asyncio.to_thread(discover_hltb_endpoint, self.base_url)
+            discovered = await discover_hltb_endpoint(
+                ctx_httpx_client.get(), self.base_url
+            )
         except Exception as e:
             log.warning("Unexpected error discovering HLTB endpoint: %s", e)
             discovered = None
@@ -359,7 +379,12 @@ class HLTBHandler(MetadataHandler):
                 timeout=10,
             )
             response.raise_for_status()
-            session = parse_session(response.json())
+            self._mint_challenged = is_challenge_page(response)
+            if self._mint_challenged:
+                log.warning(HLTB_CHALLENGED_DETAIL)
+                session = None
+            else:
+                session = parse_session(response.json())
             self.security_token, self.hp_key, self.hp_val = session or (
                 None,
                 None,
@@ -374,9 +399,19 @@ class HLTBHandler(MetadataHandler):
                 self.stats_endpoint, headers=self._base_headers()
             )
             response.raise_for_status()
+            # The challenge page comes with a 200, so the status alone looks healthy.
+            if is_challenge_page(response):
+                raise RuntimeError(HLTB_CHALLENGED_DETAIL)
             return True
 
         return await self._heartbeat("HLTB API", probe)
+
+    def _no_session(self) -> dict[str, Any]:
+        """An empty answer, or a 503 when the mint was challenged."""
+        # A scan records an empty answer as "no match", so a challenge has to raise.
+        if self._mint_challenged:
+            raise _challenged()
+        return {}
 
     async def _request(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         """
@@ -392,7 +427,7 @@ class HLTBHandler(MetadataHandler):
         :raises HTTPException: If the request fails or the service is unavailable.
         """
         if not await self._ensure_session():
-            return {}
+            return self._no_session()
 
         httpx_client = ctx_httpx_client.get()
 
@@ -403,7 +438,7 @@ class HLTBHandler(MetadataHandler):
             # shared singleton, so a peer may have renewed (or lost) the session
             # while we were paced.
             if not self._has_session():
-                return {}
+                return self._no_session()
 
             session = HLTBSession(self.security_token or "", self.hp_key, self.hp_val)
             headers = search_headers(self.base_url, session)
@@ -425,6 +460,8 @@ class HLTBHandler(MetadataHandler):
                     url, json=body, headers=headers, timeout=60
                 )
                 res.raise_for_status()
+                if is_challenge_page(res):
+                    raise _challenged()
                 return (
                     parse_response(dict[str, Any], res.content, source="HowLongToBeat")
                     or {}
@@ -437,7 +474,7 @@ class HLTBHandler(MetadataHandler):
                     log.warning("HowLongToBeat rejected the session, renewing it")
                     await self._fetch_security_token()
                     if not self._has_session():
-                        return {}
+                        return self._no_session()
                     continue
 
                 if (
@@ -523,7 +560,8 @@ class HLTBHandler(MetadataHandler):
         Get ROM information from HowLongToBeat.
 
         :param fs_name: The filename to search for.
-        :param platform_slug: The platform slug (not used for HLTB but required by interface).
+        :param platform_slug: The platform slug; only games HowLongToBeat lists on
+            that platform are searched.
         :return: A HLTBRom object.
         """
         from handler.filesystem import fs_rom_handler
@@ -676,10 +714,8 @@ class HLTBHandler(MetadataHandler):
         await _rate_limiter.acquire()
 
         try:
-            # The canonical path, which answers directly today. Redirects are
-            # followed anyway because a 3xx does not raise, so a hop HLTB added
-            # later would otherwise read as a page we can no longer parse. The
-            # client validates every hop against SSRF, redirects included.
+            # A 3xx does not raise, so follow redirects rather than misread a hop as an
+            # unparseable page. The client refuses any hop off HLTB's origin.
             res = await httpx_client.get(
                 f"{self.base_url}/game/{hltb_id}",
                 headers=self._base_headers(),
@@ -705,6 +741,9 @@ class HLTBHandler(MetadataHandler):
                 "Connection error: can't connect to HowLongToBeat", exc_info=True
             )
             raise unavailable("HowLongToBeat API") from exc
+
+        if is_challenge_page(res):
+            raise _challenged()
 
         match = NEXT_DATA_REGEX.search(res.text)
         if not match:
@@ -771,7 +810,7 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.COLECOVISION: {"name": "ColecoVision", "slug": "colecovision", "count": 105},
     UPS.C64: {"name": "Commodore 64", "slug": "commodore-64", "count": 1227},
     UPS.CPET: {"name": "Commodore PET", "slug": "commodore-pet", "count": 11},
-    UPS.C_PLUS_4: {"name": "Commodore VIC-20", "slug": "commodore-vic20", "count": 52},
+    UPS.VIC_20: {"name": "Commodore VIC-20", "slug": "commodore-vic20", "count": 52},
     UPS.DC: {"name": "Dreamcast", "slug": "dreamcast", "count": 465},
     UPS.EVERCADE: {"name": "Evercade", "slug": "evercade", "count": 10},
     UPS.FM_TOWNS: {"name": "FM Towns", "slug": "fm-towns", "count": 190},
@@ -829,20 +868,22 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.PS3: {"name": "PlayStation 3", "slug": "playstation-3", "count": 2137},
     UPS.PS4: {"name": "PlayStation 4", "slug": "playstation-4", "count": 7444},
     UPS.PS5: {"name": "PlayStation 5", "slug": "playstation-5", "count": 3652},
-    UPS.PLAYSTATION_NOW: {
-        "name": "PlayStation Now",
-        "slug": "playstation-now",
-        "count": 5,
-    },
     UPS.PSP: {
         "name": "PlayStation Portable",
         "slug": "playstation-portable",
         "count": 1191,
     },
-    UPS.PSVR: {"name": "PlayStation VR", "slug": "playstation-vr", "count": 52},
+    # The name is the platform searched. HowLongToBeat lists PlayStation VR games
+    # under PlayStation 4, and has no PlayStation VR or PlayStation Now to search.
+    UPS.PSVR: {"name": "PlayStation 4", "slug": "playstation-vr", "count": 52},
     UPS.PSVITA: {"name": "PlayStation Vita", "slug": "playstation-vita", "count": 1289},
     UPS.PLAYDATE: {"name": "Playdate", "slug": "playdate", "count": 128},
     UPS.PLUG_AND_PLAY: {"name": "Plug & Play", "slug": "plug-and-play", "count": 18},
+    UPS.PLAYSTATION_MOBILE: {
+        "name": "PlayStation Mobile",
+        "slug": "playstation-mobile",
+        "count": 1,
+    },
     UPS.SG1000: {"name": "SG-1000", "slug": "sg-1000", "count": 75},
     UPS.SEGA32: {"name": "Sega 32X", "slug": "sega-32x", "count": 42},
     UPS.SEGACD: {"name": "Sega CD", "slug": "sega-cd", "count": 209},
@@ -879,3 +920,6 @@ HLTB_PLATFORM_LIST: dict[UPS, SlugToHLTBPlatform] = {
     UPS.ZX81: {"name": "ZX81", "slug": "zx81", "count": 41},
     UPS.ZEEBO: {"name": "Zeebo", "slug": "zeebo", "count": 9},
 }
+HLTB_PLATFORM_LIST |= arcade_fallbacks(HLTB_PLATFORM_LIST)
+
+fill_duplicate_slugs(HLTB_PLATFORM_LIST)

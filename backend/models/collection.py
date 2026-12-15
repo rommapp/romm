@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
+from datetime import datetime
+from typing import TYPE_CHECKING, Annotated, Any
 
+from pydantic import AfterValidator
 from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,11 +20,33 @@ if TYPE_CHECKING:
 
 COLLECTION_NAME_MAX_LENGTH = 400
 
+# Callers render a handful of covers, and every member's cover on a large
+# library is megabytes per request.
+MAX_COLLECTION_COVERS = 5
+
+
+def _cover_urls(covers: Iterable[str | None], updated_at: datetime) -> list[str]:
+    return [
+        f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={updated_at}"
+        for cover in covers
+        if cover
+    ]
+
+
+def _loaded[T](value: T | None) -> T:
+    if value is None:
+        raise RuntimeError(
+            "Collection members are read through the collections handler"
+        )
+    return value
+
 
 class Collection(BaseModel):
     __tablename__ = "collections"
 
     __table_args__ = (Index("ix_collections_updated_at", "updated_at"),)
+
+    __allow_unmapped__ = True
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
@@ -46,17 +71,29 @@ class Collection(BaseModel):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     user: Mapped["User"] = relationship(lazy="joined", back_populates="collections")
 
+    # Plain attributes the collections handler fills when it loads a collection.
+    loaded_rom_ids: list[int] | None = None
+    loaded_hidden_rom_ids: list[int] | None = None
+    loaded_covers_small: list[str] | None = None
+    loaded_covers_large: list[str] | None = None
+
     @property
     def owner_username(self) -> str:
         return self.user.username
 
     @property
     def rom_ids(self) -> list[int]:
-        return [r.id for r in self.roms]
+        """The members visible to the caller the collection was loaded for."""
+        return _loaded(self.loaded_rom_ids)
+
+    @property
+    def hidden_rom_ids(self) -> list[int]:
+        """The members hidden from the caller the collection was loaded for."""
+        return _loaded(self.loaded_hidden_rom_ids)
 
     @property
     def rom_count(self) -> int:
-        return len(self.roms)
+        return len(self.rom_ids)
 
     @property
     def fs_resources_path(self) -> str:
@@ -80,19 +117,11 @@ class Collection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{r.path_cover_s}?ts={self.updated_at}"
-            for r in self.roms
-            if r.path_cover_s
-        ]
+        return _cover_urls(_loaded(self.loaded_covers_small), self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{r.path_cover_l}?ts={self.updated_at}"
-            for r in self.roms
-            if r.path_cover_l
-        ]
+        return _cover_urls(_loaded(self.loaded_covers_large), self.updated_at)
 
     def __repr__(self) -> str:
         return self.name
@@ -151,9 +180,7 @@ class VirtualCollection(BaseModel):
         CustomJSON(), default=[], doc="Rom IDs that belong to this collection"
     )
 
-    # Resolved by the collections handler, capped at MAX_VIRTUAL_COLLECTION_COVERS.
-    # Aggregating every member's cover in the view costs megabytes per request on
-    # a large library, and the UI only ever renders a handful.
+    # Resolved by the collections handler, capped at MAX_COLLECTION_COVERS.
     path_covers_s: list[str] = []
     path_covers_l: list[str] = []
 
@@ -165,8 +192,15 @@ class VirtualCollection(BaseModel):
 
     @classmethod
     def from_id(cls, id_: str) -> tuple[str, str]:
-        data = json.loads(base64.urlsafe_b64decode(id_).decode())
-        return data["name"], data["type"]
+        """Decode an id into its name and type, raising ValueError when malformed."""
+        try:
+            data = json.loads(base64.urlsafe_b64decode(id_).decode())
+            name, type_ = data["name"], data["type"]
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"Invalid virtual collection id: {id_!r}") from exc
+        if not isinstance(name, str) or not isinstance(type_, str):
+            raise ValueError(f"Invalid virtual collection id: {id_!r}")
+        return name, type_
 
     @property
     def rom_count(self) -> int:
@@ -182,19 +216,11 @@ class VirtualCollection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in self.path_covers_s
-            if cover
-        ]
+        return _cover_urls(self.path_covers_s, self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        return [
-            f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={self.updated_at}"
-            for cover in self.path_covers_l
-            if cover
-        ]
+        return _cover_urls(self.path_covers_l, self.updated_at)
 
     __table_args__ = (
         UniqueConstraint(
@@ -203,9 +229,6 @@ class VirtualCollection(BaseModel):
             name="unique_virtual_collection_name_type",
         ),
     )
-
-
-SMART_COLLECTION_MAX_COVERS = 5
 
 
 class SmartCollection(BaseModel):
@@ -257,3 +280,15 @@ class SmartCollection(BaseModel):
 
     def __repr__(self) -> str:
         return self.name
+
+
+def _validate_virtual_collection_id(id_: str | None) -> str | None:
+    if id_ is not None:
+        VirtualCollection.from_id(id_)
+    return id_
+
+
+# A request parameter naming a virtual collection; a malformed id is a 422.
+VirtualCollectionId = Annotated[
+    str | None, AfterValidator(_validate_virtual_collection_id)
+]

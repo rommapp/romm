@@ -1,13 +1,19 @@
 import type { StorybookConfig } from "@storybook/vue3-vite";
 
+const DEVTOOLS_PLUGINS = new Set([
+  "vite-plugin-vue-devtools",
+  "vite-plugin-inspect",
+  "vite-plugin-vue-inspector",
+]);
+
 const config: StorybookConfig = {
-  // Only pick up v2 stories: the v1 UI is frozen and does not ship stories.
-  stories: ["../src/v2/**/*.stories.@(js|jsx|ts|tsx)", "../src/v2/**/*.mdx"],
+  stories: ["../src/**/*.stories.@(js|jsx|ts|tsx)", "../src/**/*.mdx"],
   addons: [
     "@storybook/addon-docs",
     "@storybook/addon-a11y",
     "@storybook/addon-themes",
     "@storybook/addon-vitest",
+    "storybook-addon-pseudo-states",
   ],
   framework: {
     name: "@storybook/vue3-vite",
@@ -18,7 +24,7 @@ const config: StorybookConfig = {
     },
   },
   viteFinal(cfg) {
-    // Path aliases (@, @v2, md-editor-v3) come with the app's vite.config.js,
+    // Path aliases (@, md-editor-v3) come with the app's vite.config.js,
     // which the builder merges in before this hook.
     // The main app's Vite config registers VitePWA; this is an
     // app-build concern (service worker, ROM patcher assets) and has
@@ -27,7 +33,12 @@ const config: StorybookConfig = {
     function isBlocked(name: string) {
       // romm:precompress writes .gz siblings for nginx; storybook-static is
       // never served by nginx, so they would be dead weight.
-      return name.startsWith("vite-plugin-pwa") || name === "romm:precompress";
+      // Vue DevTools would float its overlay over every story canvas.
+      return (
+        name.startsWith("vite-plugin-pwa") ||
+        name === "romm:precompress" ||
+        DEVTOOLS_PLUGINS.has(name)
+      );
     }
     function keep(plugin: unknown): unknown[] {
       if (!plugin) return [];

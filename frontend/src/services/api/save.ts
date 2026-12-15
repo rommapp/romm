@@ -1,11 +1,10 @@
-import { default as Cookies } from "js-cookie";
 import type {
   Body_add_save_api_saves_post as AddSaveInput,
   Body_update_save_api_saves__id__put as UpdateSaveInput,
   DetailedRomSchema,
   SaveSchema,
 } from "@/__generated__";
-import api from "@/services/api";
+import api, { keepaliveFormHeaders } from "@/services/api";
 import { buildFormInput } from "@/utils/formData";
 
 export const saveApi = api;
@@ -24,10 +23,11 @@ export function sessionSaveFile(
   rom: { fs_name_no_ext: string },
   save: SaveSchema | null,
   bytes: ArrayBuffer,
+  extension = "srm",
 ): File {
   return new File(
     [bytes],
-    save ? save.file_name : `${rom.fs_name_no_ext.trim()}.srm`,
+    save ? save.file_name : `${rom.fs_name_no_ext.trim()}.${extension}`,
     { type: "application/octet-stream" },
   );
 }
@@ -177,13 +177,12 @@ function sendSaveOnUnload({
         method: "POST",
         params: saveVersionQuery({ overwrite: true, ...version }),
       };
-  const csrfToken = Cookies.get("romm_csrftoken");
   void fetch(api.getUri(request), {
     method: request.method,
     body: saveFormData(saveFile),
     keepalive: true,
     credentials: "same-origin",
-    ...(csrfToken ? { headers: { "x-csrftoken": csrfToken } } : {}),
+    headers: keepaliveFormHeaders(),
   }).catch(() => undefined);
   return true;
 }
