@@ -405,8 +405,8 @@ html.r-reduced-motion {
   content: "";
   position: absolute;
   /* Out through the gutter and the shell's safe-area padding to the screen edges. */
-  inset: calc(-1 * var(--r-nav-h)) calc(-1 * var(--r-gutter-r)) 0
-    calc(-1 * var(--r-gutter-l));
+  inset-block: calc(-1 * var(--r-nav-h)) 0;
+  inset-inline: calc(-1 * var(--r-gutter-s)) calc(-1 * var(--r-gutter-e));
   z-index: -1;
   background: var(--r-glass-bar-bg);
   backdrop-filter: var(--r-glass-bar-filter);
@@ -426,7 +426,8 @@ html.r-reduced-motion {
 .r-pinned-list-header::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--r-gutter-r)) 0 calc(-1 * var(--r-gutter-l));
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--r-gutter-s)) calc(-1 * var(--r-gutter-e));
   z-index: -1;
   background: var(--r-glass-bar-bg);
   backdrop-filter: var(--r-glass-bar-filter);
