@@ -1,6 +1,5 @@
 import { watch } from "vue";
 import { createI18n } from "vue-i18n";
-import { toBrowserLocale } from "@/utils";
 
 type LocaleModule = { default: Record<string, string> };
 
@@ -162,7 +161,8 @@ watch(i18n.global.locale, (locale) => {
 watch(
   i18n.global.locale,
   (locale) => {
-    document.documentElement.lang = toBrowserLocale(locale);
+    // Not toBrowserLocale: its calendar extension is for Intl, not the page language.
+    document.documentElement.lang = locale.replace("_", "-");
     document.documentElement.dir = localeDirection(locale);
   },
   { immediate: true },
