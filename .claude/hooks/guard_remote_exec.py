@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: refuse shell commands that run unpinned code from the internet.
-
-Blocks piping a download into a shell or interpreter (curl | sh, bash <(curl ...),
-sh -c "$(curl ...)") and package runners (npx, npm exec, pnpm dlx, pnpx, yarn dlx,
-bunx, uvx, uv tool run, pipx run) given a package without an exact version.
-npx and bunx may still run a binary already installed in node_modules, since the
-lockfile pins it. Exit code 2 blocks the call and shows stderr to Claude.
-"""
+"""PreToolUse hook that blocks shell commands running unpinned code from the internet."""
 
 from __future__ import annotations
 
@@ -15,7 +8,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 DOWNLOADERS = {"curl", "wget", "fetch", "http", "https", "xh", "aria2c"}
@@ -34,9 +27,12 @@ INTERPRETERS = {
     "powershell",
 }
 SOURCE_BUILTINS = {"source", "."}
-SEPARATORS = {";", ";;", "&", "&&", "||", "\n", "(", ")", "`", "$", "{", "}"}
+SEPARATORS = {";", ";;", "&", "&&", "||", "\n"}
 PIPES = {"|", "|&"}
 PROCESS_SUBS = {"<(", ">("}
+GROUP_OPENERS = {"(", "{"} | PROCESS_SUBS
+GROUP_CLOSERS = {")", "}"}
+MAX_DEPTH = 4
 KEYWORDS = {"!", "then", "do", "else", "elif", "if", "while", "until", "time"}
 # Wrapper commands, with the options of each that take a value.
 WRAPPERS: dict[str, set[str]] = {
@@ -84,10 +80,23 @@ class Command:
     piped: bool
     procsub_host: Command | None = None
     argv: list[str] = field(default_factory=list)
+    redirects: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class Frame:
+    """Parser state saved when a group, subshell or substitution opens."""
+
+    words: list[str]
+    redirects: list[tuple[str, str]]
+    pipeline: int
+    piped: bool
+    host: Command | None
+    backtick: bool
 
 
 def strip_heredocs(text: str) -> str:
-    """Drop heredoc bodies, unless the line feeds them to a shell or eval."""
+    """Drop heredoc bodies, keeping what a shell would run or expand in them."""
     lines = text.split("\n")
     out: list[str] = []
     i = 0
@@ -99,6 +108,8 @@ def strip_heredocs(text: str) -> str:
             before = shlex_words(line[: match.start()])
             runs_body = any(base(w) in SHELLS | {"eval"} for w in before)
             strip_tabs, delimiter = match.group(1) == "-", match.group(3)
+            expands = not match.group(2)
+            body_lines: list[str] = []
             while i < len(lines):
                 body = lines[i]
                 i += 1
@@ -106,9 +117,55 @@ def strip_heredocs(text: str) -> str:
                     if runs_body:
                         out.append(body)
                     break
+                body_lines.append(body)
                 if runs_body:
                     out.append(body)
+            if expands and not runs_body:
+                # An unquoted heredoc still runs its substitutions.
+                out.extend(substitution_bodies("\n".join(body_lines), quotes=False))
     return "\n".join(out)
+
+
+def substitution_bodies(text: str, quotes: bool = True) -> list[str]:
+    """Return the code inside each $(...) or backtick substitution the shell would run.
+
+    Args:
+        text: The shell text to scan.
+        quotes: Whether single quotes protect their contents, as on a command line.
+    """
+    bodies: list[str] = []
+    i, n = 0, len(text)
+    single = double = False
+    while i < n:
+        c = text[i]
+        if single:
+            single = c != "'"
+            i += 1
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            double = not double
+        elif c == "'" and quotes and not double:
+            single = True
+        elif text.startswith("$(", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                depth += {"(": 1, ")": -1}.get(text[j], 0)
+                j += 1
+            bodies.append(text[i + 2 : j - 1 if depth == 0 else n])
+            i = j
+            continue
+        elif c == "`":
+            j = i + 1
+            while j < n and text[j] != "`":
+                j += 2 if text[j] == "\\" else 1
+            bodies.append(text[i + 1 : j])
+            i = j + 1
+            continue
+        i += 1
+    return bodies
 
 
 def shlex_words(text: str) -> list[str]:
@@ -144,41 +201,74 @@ def is_redirect(tok: str) -> bool:
 def split_commands(tokens: list[str]) -> list[Command]:
     commands: list[Command] = []
     words: list[str] = []
+    redirects: list[tuple[str, str]] = []
     pipeline, piped = 0, False
     host: Command | None = None
-    skip_next = False
+    frames: list[Frame] = []
+    pending_redirect: str | None = None
 
-    def flush() -> Command | None:
-        nonlocal words
-        if not words:
-            return None
-        cmd = Command(words, pipeline, piped, host)
-        commands.append(cmd)
-        words = []
-        return cmd
+    def flush() -> None:
+        nonlocal words, redirects
+        if words or redirects:
+            commands.append(Command(words, pipeline, piped, host, redirects=redirects))
+        words, redirects = [], []
+
+    def open_group(backtick: bool = False) -> None:
+        nonlocal words, redirects
+        frames.append(Frame(words, redirects, pipeline, piped, host, backtick))
+        words, redirects = [], []
+
+    def close_group() -> None:
+        nonlocal words, redirects, pipeline, piped, host
+        flush()
+        if frames:
+            frame = frames.pop()
+            words, redirects = frame.words, frame.redirects
+            pipeline, piped, host = frame.pipeline, frame.piped, frame.host
 
     for tok in tokens:
-        if skip_next:
-            skip_next = False
-            continue
+        if pending_redirect is not None:
+            operator, pending_redirect = pending_redirect, None
+            if not (
+                tok in SEPARATORS | PIPES | GROUP_OPENERS | GROUP_CLOSERS
+                or is_redirect(tok)
+            ):
+                redirects.append((operator, tok))
+                continue
         if tok in PROCESS_SUBS:
-            # The words so far form the command that reads the substitution.
-            host = flush()
-            continue
-        if tok in PIPES:
+            reader = Command(list(words), pipeline, piped, host)
+            reader.argv = unwrap(reader.words)
+            open_group()
+            host = reader
+            # The inner command of >(...) reads what the outer command writes.
+            piped = piped or tok == ">("
+        elif tok in {"(", "{"}:
+            open_group()
+        elif tok == "`":
+            if frames and frames[-1].backtick:
+                close_group()
+            else:
+                open_group(backtick=True)
+        elif tok in GROUP_CLOSERS:
+            close_group()
+        elif tok in PIPES:
             flush()
             piped = True
-            continue
-        if tok in SEPARATORS:
+        elif tok in SEPARATORS:
             flush()
-            pipeline += 1
-            piped = False
-            host = None
+            # Inside a group entered from a pipe, every command shares that stdin.
+            if frames and frames[-1].piped:
+                pipeline, piped = frames[-1].pipeline, True
+            else:
+                pipeline, piped = pipeline + 1, False
+        elif tok == "$":
             continue
-        if is_redirect(tok):
-            skip_next = True
-            continue
-        words.append(tok)
+        elif is_redirect(tok):
+            pending_redirect = tok
+        else:
+            words.append(tok)
+    while frames:
+        close_group()
     flush()
     return commands
 
@@ -250,9 +340,10 @@ def installed_locally(name: str, cwd: str) -> bool:
     directory = os.path.abspath(cwd)
     while True:
         modules = os.path.join(directory, "node_modules")
-        if os.path.exists(os.path.join(modules, ".bin", name.split("/")[-1])) or (
-            os.path.exists(os.path.join(modules, name, "package.json"))
-        ):
+        binary = not name.startswith("@") and os.path.exists(
+            os.path.join(modules, ".bin", name)
+        )
+        if binary or os.path.exists(os.path.join(modules, name, "package.json")):
             return True
         parent = os.path.dirname(directory)
         if parent == directory:
@@ -358,7 +449,9 @@ def check_npx(tool: str, args: list[str], cwd: str, local_ok: bool) -> str | Non
     if parsed.flags & {"--no", "--no-install", "--offline"}:
         return None
     for spec in parsed.packages:
-        if npm_pinned(spec) or (local_ok and installed_locally(npm_name(spec), cwd)):
+        # npx runs an installed package, which the lockfile pins, only for a bare name.
+        bare = npm_name(spec) == spec
+        if npm_pinned(spec) or (local_ok and bare and installed_locally(spec, cwd)):
             continue
         return (
             f"{tool} would fetch '{spec}' at whatever version the registry serves. "
@@ -417,8 +510,31 @@ def values_of(args: list[str], opts: set[str]) -> list[str]:
     return values
 
 
+# Global options that take a value, which may come before the subcommand.
+GLOBAL_VALUE_OPTS: dict[str, set[str]] = {
+    "npm": {"--prefix", "-w", "--workspace", "--registry", "--cache", "--userconfig"}
+    | {"--globalconfig", "--loglevel"},
+    "pnpm": {"-C", "--dir", "-F", "--filter", "--reporter", "--loglevel"},
+    "yarn": {"--cwd"},
+    "bun": {"--cwd", "-c", "--config"},
+    "uv": UV_VALUE_OPTS,
+    "pipx": set(),
+}
+
+
+def skip_global_options(name: str, args: list[str]) -> list[str]:
+    value_opts = GLOBAL_VALUE_OPTS.get(name)
+    if value_opts is None:
+        return args
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "--":
+        i += 2 if args[i] in value_opts else 1
+    return args[i:]
+
+
 def check_runner(argv: list[str], cwd: str) -> str | None:
-    name, args = base(argv[0]), argv[1:]
+    name = base(argv[0])
+    args = skip_global_options(name, argv[1:])
     first = args[0] if args else ""
     if name == "npx":
         return check_npx("npx", args, cwd, local_ok=True)
@@ -480,17 +596,14 @@ def inline_code(argv: list[str]) -> list[str]:
     return [argv[i + 1] for i, arg in enumerate(argv[:-1]) if arg in flags]
 
 
-def substitutions(word: str) -> Iterable[str]:
-    for marker in ("$(", "`", "<("):
-        index = word.find(marker)
-        if index != -1:
-            yield word[index:]
-
-
 def check(text: str, cwd: str, depth: int = 0) -> str | None:
-    if depth > 4:
-        return None
+    if depth > MAX_DEPTH:
+        return "The command nests shells or substitutions too deeply to inspect."
     text = strip_heredocs(text)
+    for body in substitution_bodies(text):
+        reason = check(body, cwd, depth + 1)
+        if reason:
+            return reason
     try:
         tokens = tokenize(text)
     except ValueError:
@@ -542,9 +655,14 @@ def check(text: str, cwd: str, depth: int = 0) -> str | None:
             if reason:
                 return reason
 
-        for word in argv:
-            for nested in substitutions(word):
-                reason = check(nested, cwd, depth + 1)
+        for operator, target in cmd.redirects:
+            if operator == "<<<" and reads_program_from_stdin(argv):
+                if SUBST_DOWNLOAD_RE.search(target):
+                    return (
+                        f"{name} would run the output of a download. "
+                        "Download the file, read it, then run it, or install a pinned release."
+                    )
+                reason = check(target, cwd, depth + 1)
                 if reason:
                     return reason
     return None
