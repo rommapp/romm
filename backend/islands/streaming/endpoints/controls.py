@@ -87,8 +87,9 @@ class SaveStateRequest(BaseModel):
     # Coarse union bound (widest is the autosave slot); the route validates the
     # exact per-platform ceiling with assert_valid_slot.
     slot: Annotated[int, Field(ge=1, le=MAX_SLOT)] = 1
-    # rommking: save into a named slot ("slot1".."slot5") that overwrites in place.
-    label: Annotated[str | None, Field(pattern=r"^slot[1-5]$")] = None
+    # rommking: save into a named slot ("slot1".."slot5", or "autosave" for the
+    # timed autosave) that overwrites in place.
+    label: Annotated[str | None, Field(pattern=r"^(slot[1-5]|autosave)$")] = None
 
 
 class SwapDiscRequest(BaseModel):

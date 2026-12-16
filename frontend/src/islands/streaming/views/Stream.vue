@@ -122,7 +122,7 @@ const snackbar = useSnackbar();
 const { fullscreenOnPlay } = useFullscreenPref();
 const { multiplayerOnPlay } = useMultiplayerPref();
 // rommking: save slots + optional autosave-on-exit.
-const { autosaveOnExit } = useAutosavePref();
+const { autosaveOnExit, autosaveMinutes } = useAutosavePref();
 const { modality } = useInputModality();
 const playSession = usePlaySession();
 
@@ -1392,6 +1392,61 @@ async function saveToSlot(n: number): Promise<void> {
   }
 }
 
+// rommking: timed autosave. While Autosave is on and a game is running, save
+// into the single Autosave slot every `autosaveMinutes` (0 = only on exit).
+// Quiet on success; a failed tick just waits for the next one.
+let autosaveTimer: number | null = null;
+
+function stopAutosaveTimer(): void {
+  if (autosaveTimer !== null) {
+    window.clearInterval(autosaveTimer);
+    autosaveTimer = null;
+  }
+}
+
+async function runTimedAutosave(): Promise<void> {
+  if (
+    !autosaveOnExit.value ||
+    playerState.value !== "playing" ||
+    isJoining ||
+    !container.value?.supports_live_states ||
+    isSavingState.value ||
+    stateActionBusy.value ||
+    noGameRunning.value
+  ) {
+    return;
+  }
+  try {
+    await streamingApi.saveState(
+      sessionPlatform.value,
+      streamSlot.value,
+      claimedContainer.value,
+      claimedAt.value,
+      "autosave",
+    );
+    window.setTimeout(() => void refreshSlotStates(), 8000);
+  } catch (err) {
+    console.warn("[streaming] Timed autosave failed, retrying next tick:", err);
+  }
+}
+
+watch(
+  [autosaveOnExit, autosaveMinutes, playerState],
+  () => {
+    stopAutosaveTimer();
+    const minutes = Math.min(120, Math.max(0, Math.round(Number(autosaveMinutes.value) || 0)));
+    if (autosaveOnExit.value && minutes > 0 && playerState.value === "playing" && !isJoining) {
+      autosaveTimer = window.setInterval(
+        () => void runTimedAutosave(),
+        minutes * 60_000,
+      );
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(stopAutosaveTimer);
+
 async function handleLoadState(): Promise<void> {
   if (!rom.value || playerState.value !== "playing" || isJoining) return;
   if (isLoadingState.value) return;
@@ -2440,11 +2495,25 @@ onBeforeUnmount(() => {
             />
             <!-- rommking: off by default; exiting still keeps the in-game save. -->
             <div class="r-stream__setup-item">
-              <RSwitch v-model="autosaveOnExit" label="Autosave on exit" />
+              <RSwitch v-model="autosaveOnExit" label="Autosave" />
               <span class="r-stream__setup-hint">
-                Off: exiting keeps only your in-game save. On: each exit
-                overwrites one Autosave slot.
+                Off: exiting keeps only your in-game save. On: saves into one
+                Autosave slot (always overwritten) on exit and on a timer.
               </span>
+              <label v-if="autosaveOnExit" class="rk-autosave-minutes">
+                Autosave every
+                <input
+                  v-model.number="autosaveMinutes"
+                  type="number"
+                  min="0"
+                  max="120"
+                  step="1"
+                  inputmode="numeric"
+                  aria-label="Autosave interval in minutes"
+                />
+                minutes
+                <span class="r-stream__setup-hint">(0 = only when you exit)</span>
+              </label>
             </div>
             <!-- Fixed for the session: the backend reads it at claim time. -->
             <div class="r-stream__setup-item">
@@ -3187,6 +3256,24 @@ html[data-bp~="sm-and-down"] .r-stream__hero-links {
 html[data-bp~="sm-and-down"] .r-stream__bar-title,
 html[data-bp~="sm-and-down"] .r-stream__bar-platform {
   display: none;
+}
+
+/* rommking: autosave interval */
+.rk-autosave-minutes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rk-autosave-minutes input {
+  width: 64px;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  text-align: center;
 }
 
 /* rommking: save slots */
