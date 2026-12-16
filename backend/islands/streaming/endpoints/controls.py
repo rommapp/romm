@@ -69,6 +69,10 @@ class SaveAndExitRequest(BaseModel):
     # coarse union bound here and the exact per-platform ceiling in the route.
     slot: Annotated[int, Field(ge=0, le=MAX_SLOT)] = 0
     wait: bool = True
+    # rommking: keep an exit state only when the player turned Autosave on; it
+    # then overwrites the single "autosave" slot. Off (the default) still
+    # flushes the game's own in-game save, it just files no state.
+    autosave: bool = False
 
 
 class VolumeRequest(BaseModel):
@@ -83,6 +87,8 @@ class SaveStateRequest(BaseModel):
     # Coarse union bound (widest is the autosave slot); the route validates the
     # exact per-platform ceiling with assert_valid_slot.
     slot: Annotated[int, Field(ge=1, le=MAX_SLOT)] = 1
+    # rommking: save into a named slot ("slot1".."slot5") that overwrites in place.
+    label: Annotated[str | None, Field(pattern=r"^slot[1-5]$")] = None
 
 
 class SwapDiscRequest(BaseModel):
@@ -244,8 +250,11 @@ async def _save_and_exit(
             container,
             effective_slot,
             disc_file_id=session_disc_id(session),
+            label="autosave",
         )
-        if isinstance(rom_id, int) and (saved or not effective_wait)
+        if req.autosave
+        and isinstance(rom_id, int)
+        and (saved or not effective_wait)
         else None
     )
 
@@ -618,6 +627,7 @@ async def save_state(
                 container,
                 req.slot,
                 disc_file_id=session_disc_id(session),
+                label=req.label,
             )
         )
 

@@ -1,3 +1,4 @@
+import { useAutosavePref } from "@/composables/useAutosavePref";
 import type {
   AdminContainerSchema,
   AdminContainersResponse,
@@ -31,7 +32,11 @@ import type {
   SwapGameResponse,
   VolumeResponse,
 } from "@/__generated__";
+
 import api, { keepaliveHeaders } from "@/services/api";
+
+// rommking: every exit tells the backend whether to keep an Autosave state.
+const { autosaveOnExit } = useAutosavePref();
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 //
@@ -187,7 +192,7 @@ async function saveAndExit(
 ) {
   return api.post<SaveAndExitResponse>(
     `/streaming/sessions/${platform}/save-and-exit`,
-    { slot, wait },
+    { slot, wait, autosave: autosaveOnExit.value },
     { params: claimParams(container, claimedAt) },
   );
 }
@@ -241,10 +246,11 @@ async function saveState(
   slot = 1,
   container?: string | null,
   claimedAt?: string | null,
+  label?: string | null,
 ) {
   return api.post<SaveStateResponse>(
     `/streaming/sessions/${platform}/save-state`,
-    { slot },
+    label ? { slot, label } : { slot },
     { params: claimParams(container, claimedAt) },
   );
 }
@@ -363,7 +369,7 @@ function saveAndExitKeepalive(
     keepalive: true,
     credentials: "same-origin",
     headers: keepaliveHeaders(),
-    body: JSON.stringify({ slot, wait: false }),
+    body: JSON.stringify({ slot, wait: false, autosave: autosaveOnExit.value }),
   });
 }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { assetDisplayName } from "@/utils/stateSlotLabel";
 // Vertical list for saves, paired with <AssetStrip>. Shared by the launch
 // screens (selection) and the Save data subtab (management).
 //
@@ -287,7 +288,7 @@ const fadeIndex = computed(() =>
 
               <span class="r-asset-list__main">
                 <span class="r-asset-list__title">
-                  <span class="r-asset-list__name">{{ asset.file_name }}</span>
+                  <span class="r-asset-list__name">{{ assetDisplayName(asset.file_name) }}</span>
                   <AssetFavoriteMark
                     :favorite="selectable && asset.is_favorite"
                     :size="13"

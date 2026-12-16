@@ -103,6 +103,30 @@ _STAMP_FORMAT = "%Y%m%d-%H%M%S%f"
 _STAMP_PATTERN = re.compile(r"\.\d{8}-\d{12}(?=\.)")
 
 
+# rommking: named save slots. A label sits where the capture stamp would, so a
+# slot keeps one fixed library name and each save to it overwrites in place.
+_LABEL_PATTERN = re.compile(r"\.(?:slot[1-9]|autosave)(?=\.)")
+STATE_LABELS = frozenset({"slot1", "slot2", "slot3", "slot4", "slot5", "autosave"})
+
+
+def labeled_state_filename(emulator: str, filename: str, label: str) -> str:
+    """Return ``filename`` with a slot label (``slot1``..``slot5``/``autosave``)
+    inserted before its slot token, the same place a capture stamp goes."""
+    pattern = _SLOT_PATTERNS.get(emulator)
+    if pattern is None:
+        return filename
+    match = pattern.search(filename)
+    if match is None:
+        return filename
+    return f"{filename[: match.start()]}.{label}{filename[match.start() :]}"
+
+
+def state_label(file_name: str) -> str | None:
+    """The slot label a library state was saved under, or None for a stamped one."""
+    match = _LABEL_PATTERN.search(file_name)
+    return match.group(0)[1:] if match else None
+
+
 def stamped_state_filename(emulator: str, filename: str, when: datetime) -> str:
     """Return ``filename`` with a capture stamp inserted before its slot token.
 
@@ -122,8 +146,8 @@ def stamped_state_filename(emulator: str, filename: str, when: datetime) -> str:
 
 
 def container_state_filename(filename: str) -> str:
-    """Strip any capture stamp, giving the name the emulator expects on disk."""
-    return _STAMP_PATTERN.sub("", filename, count=1)
+    """Strip any capture stamp or slot label, giving the name the emulator expects on disk."""
+    return _LABEL_PATTERN.sub("", _STAMP_PATTERN.sub("", filename, count=1), count=1)
 
 
 def resolve_resume_state(
@@ -564,7 +588,10 @@ async def prune_state_history(
     )
     # A state a channel snapshot holds belongs to that channel's retention.
     frozen = db_snapshot_handler.get_frozen_state_ids([s.id for s in states])
-    states = [s for s in states if s.id not in frozen]
+    # rommking: named slots and the autosave are kept until the player overwrites them.
+    states = [
+        s for s in states if s.id not in frozen and state_label(s.file_name) is None
+    ]
     stale = states[limit:]
     if stale:
         rom_states = db_state_handler.get_states(
@@ -612,8 +639,12 @@ async def store_state_asset(
     core: str | None = None,
     captured_at: datetime | None = None,
     library_name: str | None = None,
+    label: str | None = None,
 ) -> None:
     """Store a pulled state file as a new entry in the ROM's state history.
+
+    rommking: with ``label`` (``slot1``..``slot5``/``autosave``) the state is
+    filed under that slot's fixed name instead, overwriting what the slot held.
 
     Each capture is kept rather than overwriting the slot it came from, so the
     player can resume from any earlier point. An unchanged capture is dropped
@@ -626,12 +657,18 @@ async def store_state_asset(
             filed under.
     """
     history = user_states_for_emulator(user.id, rom.id, emulator)
-    if await _is_duplicate_of_latest(history[0] if history else None, content):
+    if label is None and await _is_duplicate_of_latest(
+        history[0] if history else None, content
+    ):
         log.info("state identical to the last capture, skipping, rom=%s", rom.name)
         return
 
-    stamped = stamped_state_filename(
-        emulator, filename, captured_at or datetime.now(timezone.utc)
+    stamped = (
+        labeled_state_filename(emulator, filename, label)
+        if label is not None
+        else stamped_state_filename(
+            emulator, filename, captured_at or datetime.now(timezone.utc)
+        )
     )
     existing_names = {state.file_name for state in history}
     fields: dict[str, Any] = {"disc_file_id": disc_file_id, "core": core}
@@ -671,6 +708,7 @@ async def pull_state_to_library(
     container: ResolvedContainer,
     slot: int,
     disc_file_id: int | None = None,
+    label: str | None = None,
 ) -> bool:
     """Background task: pull a freshly saved state from the broker and store it.
 
@@ -718,6 +756,7 @@ async def pull_state_to_library(
                 disc_file_id,
                 core=core,
                 library_name=library_name,
+                label=label,
             )
         except Exception:
             log.exception("failed to store pulled state %s", filename)

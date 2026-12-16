@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { assetDisplayName } from "@/utils/stateSlotLabel";
 // Preview of the asset to resume from: a screenshot stage for states, one
 // compact row for saves (thumbnail when the save has a screenshot; relabelled
 // as the write target when a state is armed).
@@ -159,7 +160,7 @@ const emptyText = computed(() =>
 
       <div v-if="asset" class="r-asset-preview__meta">
         <p class="r-asset-preview__title">
-          <span class="r-asset-preview__name">{{ asset.file_name }}</span>
+          <span class="r-asset-preview__name">{{ assetDisplayName(asset.file_name) }}</span>
           <AssetFavoriteMark
             v-if="type === 'save'"
             :favorite="asset.is_favorite"

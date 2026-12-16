@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { assetDisplayName } from "@/utils/stateSlotLabel";
 // Tile strip or grid of saves/states, shared by the launch screens (selection)
 // and the Save data subtab (management). `groupBy` folds the tiles per core.
 import { computed } from "vue";
@@ -243,7 +244,7 @@ const fadeIndex = computed(() =>
                 <div class="r-asset-strip__meta">
                   <p class="r-asset-strip__name">
                     <span class="r-asset-strip__name-text">
-                      {{ asset.file_name }}
+                      {{ assetDisplayName(asset.file_name) }}
                     </span>
                     <!-- The list layout has no thumbnail to ride. -->
                     <AssetFavoriteMark

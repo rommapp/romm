@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAutosavePref } from "@/composables/useAutosavePref";
+import { stateSlotNumber } from "@/utils/stateSlotLabel";
 // Stream: v2 player for containerized emulator streaming. A native
 // emulator runs in a separate container with a Selkies WebRTC stream;
 // RomM claims a session through the `/api/streaming` endpoints and
@@ -119,6 +121,8 @@ const alive = useIsAlive();
 const snackbar = useSnackbar();
 const { fullscreenOnPlay } = useFullscreenPref();
 const { multiplayerOnPlay } = useMultiplayerPref();
+// rommking: save slots + optional autosave-on-exit.
+const { autosaveOnExit } = useAutosavePref();
 const { modality } = useInputModality();
 const playSession = usePlaySession();
 
@@ -1319,6 +1323,75 @@ async function handleSaveState(): Promise<void> {
   }
 }
 
+// rommking: save slots. The Save button opens five fixed slots; saving into
+// a used slot asks once ("tap again to overwrite") and replaces it.
+const slotPickerOpen = ref(false);
+const slotOverwrite = ref<number | null>(null);
+const slotStates = computed(() => {
+  const all = rom.value?.all_user_states ?? [];
+  return [1, 2, 3, 4, 5].map((n) => {
+    const hits = all
+      .filter((s) => stateSlotNumber(s.file_name) === n)
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
+    return { n, state: hits[0] ?? null };
+  });
+});
+
+function slotTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
+}
+
+async function openSlotPicker(): Promise<void> {
+  if (!rom.value || playerState.value !== "playing" || isJoining) return;
+  // As for the exit dialog: a dialog opened over a fullscreen stage is hidden.
+  await stage.value?.leaveFullscreen();
+  slotOverwrite.value = null;
+  slotPickerOpen.value = true;
+}
+
+async function refreshSlotStates(): Promise<void> {
+  const romId = rom.value?.id;
+  if (!romId) return;
+  try {
+    const { data } = await romApi.getRom({ romId });
+    if (alive.value && rom.value?.id === romId) rom.value = data;
+  } catch {
+    // The slot list just stays as it was until the next refresh.
+  }
+}
+
+async function saveToSlot(n: number): Promise<void> {
+  const taken = slotStates.value.find((s) => s.n === n)?.state;
+  if (taken && slotOverwrite.value !== n) {
+    slotOverwrite.value = n;
+    return;
+  }
+  slotPickerOpen.value = false;
+  slotOverwrite.value = null;
+  if (isSavingState.value) return;
+  isSavingState.value = true;
+  try {
+    await streamingApi.saveState(
+      sessionPlatform.value,
+      streamSlot.value,
+      claimedContainer.value,
+      claimedAt.value,
+      `slot${n}`,
+    );
+    snackbar.success(`Saved to Slot ${n}`, { timeout: 3000 });
+    // The library copy lands in the background; pick it up for the slot list.
+    window.setTimeout(() => void refreshSlotStates(), 4000);
+    window.setTimeout(() => void refreshSlotStates(), 12000);
+  } catch (err) {
+    console.error("[streaming] Could not save to slot:", err);
+    snackbar.error(t("play.stream-save-state-failed"), { timeout: 6000 });
+  } finally {
+    isSavingState.value = false;
+  }
+}
+
 async function handleLoadState(): Promise<void> {
   if (!rom.value || playerState.value !== "playing" || isJoining) return;
   if (isLoadingState.value) return;
@@ -2365,6 +2438,14 @@ onBeforeUnmount(() => {
               v-model="fullscreenOnPlay"
               :label="t('play.full-screen')"
             />
+            <!-- rommking: off by default; exiting still keeps the in-game save. -->
+            <div class="r-stream__setup-item">
+              <RSwitch v-model="autosaveOnExit" label="Autosave on exit" />
+              <span class="r-stream__setup-hint">
+                Off: exiting keeps only your in-game save. On: each exit
+                overwrites one Autosave slot.
+              </span>
+            </div>
             <!-- Fixed for the session: the backend reads it at claim time. -->
             <div class="r-stream__setup-item">
               <RSwitch
@@ -2418,10 +2499,10 @@ onBeforeUnmount(() => {
             icon="mdi-content-save-outline"
             variant="text"
             density="compact"
-            :tooltip="t('play.stream-save-state')"
+            tooltip="Save to a slot"
             :loading="isSavingState"
             :disabled="stateActionBusy || noGameRunning"
-            @click="handleSaveState"
+            @click="openSlotPicker"
           />
           <RButton
             icon="mdi-restore"
@@ -2567,6 +2648,45 @@ onBeforeUnmount(() => {
           {{ t("play.back-to-game-details") }}
         </RButton>
         <!-- eslint-enable vuejs-accessibility/no-autofocus -->
+      </template>
+    </RDialog>
+
+    <!-- rommking: save slots -->
+    <RDialog v-model="slotPickerOpen" width="520">
+      <template #header>
+        <span>Save to a slot</span>
+      </template>
+      <template #content>
+        <div class="rk-slots">
+          <button
+            v-for="slot in slotStates"
+            :key="slot.n"
+            type="button"
+            class="rk-slots__slot"
+            :class="{ 'rk-slots__slot--confirm': slotOverwrite === slot.n }"
+            @click="saveToSlot(slot.n)"
+          >
+            <img
+              v-if="slot.state?.screenshot?.download_path"
+              class="rk-slots__thumb"
+              :src="slot.state.screenshot.download_path"
+              alt=""
+            />
+            <span v-else class="rk-slots__thumb rk-slots__thumb--empty">
+              <RIcon icon="mdi-content-save-outline" />
+            </span>
+            <span class="rk-slots__text">
+              <strong>Slot {{ slot.n }}</strong>
+              <span v-if="slotOverwrite === slot.n" class="rk-slots__warn">
+                Tap again to overwrite
+              </span>
+              <span v-else-if="slot.state" class="rk-slots__meta">
+                {{ slotTime(slot.state.updated_at) }}
+              </span>
+              <span v-else class="rk-slots__meta">Empty</span>
+            </span>
+          </button>
+        </div>
       </template>
     </RDialog>
 
@@ -3067,5 +3187,58 @@ html[data-bp~="sm-and-down"] .r-stream__hero-links {
 html[data-bp~="sm-and-down"] .r-stream__bar-title,
 html[data-bp~="sm-and-down"] .r-stream__bar-platform {
   display: none;
+}
+
+/* rommking: save slots */
+.rk-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rk-slots__slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rk-slots__slot:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.rk-slots__slot--confirm {
+  border-color: #f59e0b;
+}
+.rk-slots__thumb {
+  width: 96px;
+  height: 64px;
+  flex: none;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #000;
+}
+.rk-slots__thumb--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.5;
+}
+.rk-slots__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rk-slots__meta {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+.rk-slots__warn {
+  color: #f59e0b;
+  font-size: 0.85em;
 }
 </style>
