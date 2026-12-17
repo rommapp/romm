@@ -13,6 +13,7 @@ from handler.database import (
     db_state_handler,
     db_steam_library_handler,
     db_user_handler,
+    db_user_identity_handler,
 )
 from handler.scan_handler import PHYSICAL_FS_SUBDIR
 from handler.steam_library.library import STEAM_FS_SUBDIR
@@ -23,6 +24,7 @@ from models.platform import Platform
 from models.rom import Rom
 from models.steam_library import SteamLibraryEntry
 from models.user import User
+from models.user_identity import UserIdentity
 from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
 
 STEAM_ID = "76561197960287930"
@@ -179,6 +181,29 @@ def make_firmware(
         "missing_from_fs": missing,
     }
     return db_firmware_handler.add_firmware(Firmware(**(fields | overrides)))
+
+
+def make_user_identity(
+    user: User,
+    platform: Platform,
+    file_name: str = "identity.bin",
+    /,
+    **overrides: Any,
+) -> UserIdentity:
+    """Persist a user identity payload row."""
+    fields: dict[str, Any] = {
+        "user_id": user.id,
+        "platform_id": platform.id,
+        "name": f"{user.username}'s {platform.name}",
+        "format_version": 1,
+        "file_name": file_name,
+        "file_path": f"users/{user.fs_safe_folder_name}/identities/{platform.fs_slug}",
+        "file_size_bytes": 8,
+        "content_hash": "0123456789abcdef0123456789abcdef",
+    }
+    return db_user_identity_handler.add_user_identity(
+        UserIdentity(**(fields | overrides))
+    )
 
 
 def make_device_token(

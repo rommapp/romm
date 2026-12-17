@@ -49,8 +49,12 @@ class AssetAnnotations(BaseModel):
 
 # A shared save or state shows its author's name, never their annotations:
 # a label names a run for its owner and is not part of what sharing offers.
-# Derived from the model so a field added there is masked without a second edit.
-HIDDEN_ASSET_ANNOTATIONS: dict[str, Any] = AssetAnnotations().model_dump()
+# Derived from the model so a field added there is masked without a second edit;
+# identity IDs are owner-only too, but live on Save rather than AssetAnnotations.
+HIDDEN_ASSET_ANNOTATIONS: dict[str, Any] = {
+    **AssetAnnotations().model_dump(),
+    "identity_id": None,
+}
 
 
 class ScreenshotSchema(BaseAsset):
@@ -82,6 +86,7 @@ class SaveSchema(BaseAsset, AssetAnnotations, ManagedAsset):
     is_public: bool = False
     screenshot: ScreenshotSchema | None
     origin_device_id: str | None = None
+    identity_id: int | None = None
     device_syncs: list[DeviceSyncSchema] = []
     """The sync state of each device that has synced the save, starting with the device given in `device_id`. Empty when the request has no `device_id`."""
 
