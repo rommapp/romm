@@ -15,8 +15,7 @@ NO_NEUTRAL_FORM: Final = frozenset({UPS.FDS, UPS.ARCADE})
 
 
 def check_neutral_unit(platform_slug: str, members: Collection[str]) -> None:
-    """Refuse a neutral unit on a platform with no neutral form, or one holding
-    no file. Sigil names the unit's files, so their names aren't checked here.
+    """Refuse a neutral unit that holds no file or is for a platform with no neutral form.
 
     Args:
         members: the archive's file entries, or the raw part's file name for a
