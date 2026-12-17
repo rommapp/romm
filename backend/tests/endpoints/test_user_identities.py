@@ -1,12 +1,16 @@
 """Tests for `/api/user_identities` and optional save identity links."""
 
+import asyncio
 import hashlib
 
+import httpx2
 import pytest
 from fastapi import status
+from main import app
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_platform, make_rom, make_save, make_user_identity
 
+from endpoints import user_identities as identity_endpoints
 from handler.database import db_save_handler, db_user_identity_handler
 from handler.filesystem import fs_user_identity_handler
 from models.permission import PermEntity
@@ -66,6 +70,55 @@ def test_identity_upload_download_and_replace_preserves_id(
     assert replaced.json()["content_hash"] == hashlib.md5(b"TWO").hexdigest()
     assert not any(identity_dir.rglob("identity.bin"))
     assert any(identity_dir.rglob("identity.zip"))
+
+
+@pytest.mark.asyncio
+async def test_concurrent_replacements_keep_bytes_and_metadata_consistent(
+    client, access_token, platform, identity_dir, monkeypatch
+):
+    identity_id = _post_identity(client, access_token, platform).json()["id"]
+    original_write = identity_endpoints._write_payload
+    active = 0
+    peak = 0
+
+    async def monitored_write(*args, **kwargs):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.05)
+            return await original_write(*args, **kwargs)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(identity_endpoints, "_write_payload", monitored_write)
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://test"
+    ) as async_client:
+
+        async def replace(content: bytes):
+            return await async_client.post(
+                "/api/user_identities",
+                params={"platform_id": platform.id},
+                files={"file": ("identity.bin", content, "application/octet-stream")},
+                headers=headers,
+            )
+
+        responses = await asyncio.gather(replace(b"A" * 32), replace(b"B" * 48))
+
+    assert [response.status_code for response in responses] == [200, 200]
+    assert peak == 1
+
+    stored = db_user_identity_handler.get_user_identity(identity_id)
+    assert stored is not None
+    downloaded = client.get(
+        f"/api/user_identities/{identity_id}/content/identity.bin", headers=headers
+    )
+    assert downloaded.status_code == status.HTTP_200_OK
+    assert stored.content_hash == hashlib.md5(downloaded.content).hexdigest()
+    assert stored.file_size_bytes == len(downloaded.content)
 
 
 def test_identity_owner_isolation(client, editor_user, admin_user, platform):
@@ -158,6 +211,59 @@ def test_identity_save_tagging_is_owner_only_and_hidden_from_shared_saves(
     )
     assert cleared.status_code == status.HTTP_200_OK
     assert cleared.json()["identity_id"] is None
+    persisted = db_save_handler.get_save_by_id(save_id)
+    assert persisted is not None
+    assert persisted.identity_id is None
+
+    retagged = client.put(
+        f"/api/saves/{save_id}",
+        params={"identity_id": identity.id},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert retagged.status_code == status.HTTP_200_OK
+    fetched = client.get(
+        f"/api/saves/{save_id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert fetched.status_code == status.HTTP_200_OK
+    assert fetched.json()["identity_id"] == identity.id
+
+
+def test_repeated_slotted_upload_applies_identity_changes(
+    client, access_token, admin_user, platform
+):
+    identity = make_user_identity(admin_user, platform)
+    rom = make_rom(platform, "Halo")
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    def upload(identity_id=None):
+        params = {"rom_id": rom.id, "slot": "main"}
+        if identity_id is not None:
+            params["identity_id"] = identity_id
+        return client.post(
+            "/api/saves",
+            params=params,
+            files={"saveFile": ("game.sav", b"SAVE", "application/octet-stream")},
+            headers=headers,
+        )
+
+    created = upload()
+    assert created.status_code == status.HTTP_200_OK
+    save_id = created.json()["id"]
+
+    tagged = upload(identity.id)
+    assert tagged.status_code == status.HTTP_200_OK
+    assert tagged.json()["identity_id"] == identity.id
+    persisted = db_save_handler.get_save_by_id(save_id)
+    assert persisted is not None
+    assert persisted.identity_id == identity.id
+
+    cleared = upload(0)
+    assert cleared.status_code == status.HTTP_200_OK
+    assert cleared.json()["identity_id"] is None
+    persisted = db_save_handler.get_save_by_id(save_id)
+    assert persisted is not None
+    assert persisted.identity_id is None
 
 
 def test_save_tagging_rejects_other_users_identity_and_platform_mismatch(

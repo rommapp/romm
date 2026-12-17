@@ -596,6 +596,14 @@ async def add_save(
                 await prune_save_slot(
                     request.user.id, rom.id, slot, keep, lineage=lineage
                 )
+            if identity_id is not None and db_save_handler.get_save(
+                user_id=request.user.id, id=existing_by_hash.id
+            ):
+                existing_by_hash = db_save_handler.update_save(
+                    existing_by_hash.id,
+                    {"identity_id": identity.id if identity else None},
+                    touch=False,
+                )
             # Pruning can drop the matched version when it is not among the newest.
             if device and db_save_handler.get_save(
                 user_id=request.user.id, id=existing_by_hash.id
@@ -1338,8 +1346,9 @@ async def update_save(
 
     rom = db_save.attached_rom
     identity = _identity_for_save_or_404(request, identity_id, rom)
+    update_data: dict[str, Any] = {}
     if identity_id is not None:
-        db_save.identity_id = identity.id if identity else None
+        update_data["identity_id"] = identity.id if identity else None
     if saveFile:
         assert_backup(db_save)
         replaced_hash = await fs_asset_handler.unrecorded_hash(db_save)
@@ -1353,14 +1362,13 @@ async def update_save(
             rom_id=rom.id,
             emulator=db_save.emulator,
         )
+        update_data["file_size_bytes"] = scanned_save.file_size_bytes
+        update_data["content_hash"] = scanned_save.content_hash
         db_save = db_save_handler.update_save(
-            db_save.id,
-            {
-                "file_size_bytes": scanned_save.file_size_bytes,
-                "content_hash": scanned_save.content_hash,
-            },
-            replaced_hash=replaced_hash,
+            db_save.id, update_data, replaced_hash=replaced_hash
         )
+    elif update_data:
+        db_save = db_save_handler.update_save(db_save.id, update_data, touch=False)
 
     if screenshotFile and sanitized_screenshot_filename:
         await store_screenshot(

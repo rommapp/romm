@@ -49,19 +49,21 @@ def _owned_identity_or_404(request: Request, id: int) -> UserIdentity:
     return identity
 
 
-async def _write_payload(
-    file: UploadFile, user: User, platform: Platform
-) -> dict[str, Any]:
+def _payload_file_name(file: UploadFile) -> str:
     check_asset_upload_size(file, "Identity payload")
     check_upload_archive(file, "Identity payload")
     try:
-        file_name = fs_user_identity_handler._sanitize_filename(file.filename or "")
+        return fs_user_identity_handler._sanitize_filename(file.filename or "")
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid upload filename: {exc}",
         ) from exc
 
+
+async def _write_payload(
+    file: UploadFile, user: User, platform: Platform, file_name: str
+) -> dict[str, Any]:
     file_path = fs_user_identity_handler.get_identity_fs_structure(user, platform)
     await fs_user_identity_handler.write_file(
         file=file, path=file_path, filename=file_name
@@ -111,35 +113,37 @@ async def add_user_identity(
         db_platform_handler.get_platform(platform_id),
         f"Platform with ID {platform_id} not found",
     )
-    existing = db_user_identity_handler.get_user_identity_by_owner_platform(
-        request.user.id, db_platform.id
-    )
-    payload = await _write_payload(file, request.user, db_platform)
-
-    if existing:
-        updated = db_user_identity_handler.update_user_identity(
-            existing.id,
-            with_file_name_parts(
-                {
-                    **payload,
-                    "name": name or existing.name,
-                    "format_version": format_version or existing.format_version,
-                }
-            ),
+    file_name = _payload_file_name(file)
+    async with fs_user_identity_handler.identity_lock(request.user, db_platform):
+        existing = db_user_identity_handler.get_user_identity_by_owner_platform(
+            request.user.id, db_platform.id
         )
-        await _remove_old_payload(existing, updated.file_name)
-        return UserIdentitySchema.model_validate(updated)
+        payload = await _write_payload(file, request.user, db_platform, file_name)
 
-    identity = db_user_identity_handler.add_user_identity(
-        UserIdentity(
-            user_id=request.user.id,
-            platform_id=db_platform.id,
-            name=name or db_platform.custom_name or db_platform.name,
-            format_version=format_version or 1,
-            **payload,
+        if existing:
+            updated = db_user_identity_handler.update_user_identity(
+                existing.id,
+                with_file_name_parts(
+                    {
+                        **payload,
+                        "name": name or existing.name,
+                        "format_version": format_version or existing.format_version,
+                    }
+                ),
+            )
+            await _remove_old_payload(existing, updated.file_name)
+            return UserIdentitySchema.model_validate(updated)
+
+        identity = db_user_identity_handler.add_user_identity(
+            UserIdentity(
+                user_id=request.user.id,
+                platform_id=db_platform.id,
+                name=name or db_platform.custom_name or db_platform.name,
+                format_version=format_version or 1,
+                **payload,
+            )
         )
-    )
-    return UserIdentitySchema.model_validate(identity)
+        return UserIdentitySchema.model_validate(identity)
 
 
 @protected_route(router.get, "", [Scope.USER_IDENTITIES_READ])
@@ -214,23 +218,28 @@ async def update_user_identity(
 ) -> UserIdentitySchema:
     """Replace an identity's payload or metadata without changing its ID."""
     identity = _owned_identity_or_404(request, id)
-    update_data: dict[str, Any] = {}
-    if name is not None:
-        update_data["name"] = name
-    if format_version is not None:
-        update_data["format_version"] = format_version
-    if file is not None:
-        payload = await _write_payload(file, request.user, identity.platform)
-        update_data.update(payload)
-    if not update_data:
-        return UserIdentitySchema.model_validate(identity)
+    file_name = _payload_file_name(file) if file is not None else None
+    async with fs_user_identity_handler.identity_lock(request.user, identity.platform):
+        identity = _owned_identity_or_404(request, id)
+        update_data: dict[str, Any] = {}
+        if name is not None:
+            update_data["name"] = name
+        if format_version is not None:
+            update_data["format_version"] = format_version
+        if file is not None and file_name is not None:
+            payload = await _write_payload(
+                file, request.user, identity.platform, file_name
+            )
+            update_data.update(payload)
+        if not update_data:
+            return UserIdentitySchema.model_validate(identity)
 
-    updated = db_user_identity_handler.update_user_identity(
-        identity.id, with_file_name_parts(update_data)
-    )
-    if file is not None:
-        await _remove_old_payload(identity, updated.file_name)
-    return UserIdentitySchema.model_validate(updated)
+        updated = db_user_identity_handler.update_user_identity(
+            identity.id, with_file_name_parts(update_data)
+        )
+        if file is not None:
+            await _remove_old_payload(identity, updated.file_name)
+        return UserIdentitySchema.model_validate(updated)
 
 
 @protected_route(
@@ -242,9 +251,11 @@ async def update_user_identity(
 async def delete_user_identity(request: Request, id: IdentityIdPath) -> Response:
     """Delete an identity and its payload; save links become NULL."""
     identity = _owned_identity_or_404(request, id)
-    db_user_identity_handler.delete_user_identity(identity.id)
-    try:
-        await fs_user_identity_handler.remove_file(identity.full_path)
-    except FileNotFoundError:
-        pass
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    async with fs_user_identity_handler.identity_lock(request.user, identity.platform):
+        identity = _owned_identity_or_404(request, id)
+        db_user_identity_handler.delete_user_identity(identity.id)
+        try:
+            await fs_user_identity_handler.remove_file(identity.full_path)
+        except FileNotFoundError:
+            pass
+        return Response(status_code=status.HTTP_204_NO_CONTENT)

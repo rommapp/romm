@@ -67,6 +67,9 @@ def upgrade() -> None:
         if_not_exists=True,
     )
 
+    existing_fks = {
+        key["name"] for key in sa.inspect(op.get_bind()).get_foreign_keys("saves")
+    }
     with op.batch_alter_table("saves", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column("identity_id", sa.Integer(), nullable=True),
@@ -75,18 +78,23 @@ def upgrade() -> None:
         batch_op.create_index(
             "ix_saves_identity_id", ["identity_id"], if_not_exists=True
         )
-        batch_op.create_foreign_key(
-            "fk_saves_identity_id",
-            "user_identities",
-            ["identity_id"],
-            ["id"],
-            ondelete="SET NULL",
-        )
+        if "fk_saves_identity_id" not in existing_fks:
+            batch_op.create_foreign_key(
+                "fk_saves_identity_id",
+                "user_identities",
+                ["identity_id"],
+                ["id"],
+                ondelete="SET NULL",
+            )
 
 
 def downgrade() -> None:
+    existing_fks = {
+        key["name"] for key in sa.inspect(op.get_bind()).get_foreign_keys("saves")
+    }
     with op.batch_alter_table("saves", schema=None) as batch_op:
-        batch_op.drop_constraint("fk_saves_identity_id", type_="foreignkey")
+        if "fk_saves_identity_id" in existing_fks:
+            batch_op.drop_constraint("fk_saves_identity_id", type_="foreignkey")
         batch_op.drop_index("ix_saves_identity_id", if_exists=True)
         batch_op.drop_column("identity_id", if_exists=True)
 
