@@ -726,7 +726,7 @@ async def push_snapshot(
         and save_part.content is not None
     ):
         try:
-            check_neutral_unit(rom.platform_slug, payload.save.shape, save_members)
+            check_neutral_unit(rom.platform_slug, save_members)
         except NeutralUnitRejected as exc:
             raise _unprocessable("save", str(exc)) from exc
 
