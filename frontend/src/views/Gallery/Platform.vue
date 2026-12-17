@@ -1,17 +1,18 @@
 <script setup lang="ts">
 // Platform view: owns the platform-specific load flow (route param →
 // ensure platforms loaded → setCurrentPlatform → fetch metadata) and
-// the three-tab surface that sits above the gallery:
+// the tabbed surface that sits above the gallery:
 //   • Library: the gallery (delegated to `GalleryShell`).
 //   • Firmware: `FirmwareTab` (upload / download / delete firmware).
+//   • Identity: `IdentityTab` (private identity payload management).
 //   • Settings: `SettingsTab` (details + cover-style picker).
 //
 // Layout choice: `PlatformHead` (InfoPanel + RTabNav) lives INSIDE the
 // scrolling container of whichever branch is active. On Library, it
 // rides in `GalleryShell`'s `#header` slot so it scrolls away with
 // the cards and the toolbar pins below it, the same vocabulary the
-// pre-tabs gallery had. On Firmware / Settings it sits above the tab body
-// and scrolls with the page (GalleryTabShell).
+// pre-tabs gallery had. On Firmware / Identity / Settings it sits above the
+// tab body and scrolls with the page (GalleryTabShell).
 //
 // Action ribbon (Upload / Scan) lives inside the head component;
 // Edit (custom_name) and Delete moved inline into the Settings tab.
@@ -23,6 +24,7 @@ import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import FirmwareTab from "@/components/Gallery/FirmwareTab.vue";
 import GalleryShell from "@/components/Gallery/GalleryShell.vue";
 import GalleryTabShell from "@/components/Gallery/GalleryTabShell.vue";
+import IdentityTab from "@/components/Gallery/IdentityTab.vue";
 import PlatformHead from "@/components/Gallery/PlatformHead.vue";
 import ScanPlatformDialog from "@/components/Gallery/ScanPlatformDialog.vue";
 import SettingsTab from "@/components/Gallery/SettingsTab.vue";
@@ -72,10 +74,11 @@ const canScan = useCan("library.scan");
 const canDownload = useCan("rom.download");
 
 // ── Tabs ─────────────────────────────────────────────────────────
-type TabId = "library" | "firmware" | "settings" | "memory-cards";
+type TabId = "library" | "firmware" | "identity" | "settings" | "memory-cards";
 const TAB_IDS: readonly TabId[] = [
   "library",
   "firmware",
+  "identity",
   "settings",
   "memory-cards",
 ];
@@ -93,6 +96,7 @@ const tab = useRouteQueryParam("tab", "library", TAB_IDS);
 const tabs = computed<RTabNavItem[]>(() => [
   { id: "library", label: t("common.library") },
   { id: "firmware", label: t("platform.firmware-bios") },
+  { id: "identity", label: t("platform.identity") },
   ...(memoryCardEmulator.value
     ? [{ id: "memory-cards", label: t("play.memory-cards") }]
     : []),
@@ -478,7 +482,7 @@ async function onDelete() {
     </template>
   </GalleryShell>
 
-  <!-- FIRMWARE / SETTINGS: the same PlatformHead above the tab body. -->
+  <!-- FIRMWARE / IDENTITY / SETTINGS: the same PlatformHead above the tab body. -->
   <GalleryTabShell v-else>
     <template #head>
       <PlatformHead
@@ -505,6 +509,7 @@ async function onDelete() {
     </template>
     <template v-if="currentPlatform">
       <FirmwareTab v-if="tab === 'firmware'" :platform="currentPlatform" />
+      <IdentityTab v-else-if="tab === 'identity'" :platform="currentPlatform" />
       <MemoryCardManager
         v-else-if="tab === 'memory-cards' && memoryCardEmulator"
         :emulator="memoryCardEmulator"

@@ -15,6 +15,7 @@ VIEWER_ACTIONS = {
     "rom.play",
     "rom.download",
     "rom.favorite",
+    "asset.edit",
     "platform.view",
     "collection.view",
     "collection.create",
@@ -122,6 +123,25 @@ def test_revoking_streaming_write_drops_stream_start(
         headers={"Authorization": f"Bearer {viewer_access_token}"},
     ).json()
     assert "stream.start" not in _actions(body)
+
+
+def test_revoking_asset_write_drops_asset_edit(
+    client, viewer_user, viewer_access_token
+):
+    with sync_session.begin() as s:
+        s.add(
+            UserPermissionOverride(
+                user_id=viewer_user.id,
+                entity=PermEntity.ASSETS,
+                action=PermAction.WRITE,
+                granted=False,
+            )
+        )
+    body = client.get(
+        "/api/permissions/me",
+        headers={"Authorization": f"Bearer {viewer_access_token}"},
+    ).json()
+    assert "asset.edit" not in _actions(body)
 
 
 @pytest.mark.parametrize(

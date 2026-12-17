@@ -96,6 +96,10 @@ vi.mock("@/components/Gallery/FirmwareTab.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 
+vi.mock("@/components/Gallery/IdentityTab.vue", () => ({
+  default: defineComponent({ template: "<div />" }),
+}));
+
 vi.mock("@/components/Gallery/ScanPlatformDialog.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
