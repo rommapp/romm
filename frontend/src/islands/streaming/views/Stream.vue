@@ -456,9 +456,8 @@ const legacySaves = computed<SaveSchema[]>(() =>
   pickableSaves.value.filter((s) => s.channel_id == null),
 );
 
-// Mirrors the backend's default_save lane walk: the first own non-hardcore
-// lane whose current snapshot this container restores natively or imports as a
-// RetroArch .srm.
+// Mirrors backend default_save: first own non-hardcore lane whose current
+// snapshot this container restores natively or imports as a RetroArch .srm.
 const defaultLane = computed<ChannelSchema | null>(() => {
   const emulator = emulatorKey(container.value?.emulator);
   if (!emulator) return null;

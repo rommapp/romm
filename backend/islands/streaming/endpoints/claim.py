@@ -73,16 +73,9 @@ class ClaimStreamingSessionRequest(BaseModel):
     # before launch and the broker loads its slot once the game is up. Must be
     # the claiming user's own state or a public one shared by another user.
     state_id: Annotated[int, Field(ge=1)] | None = None
-    # Optional save archive to restore, the claiming user's own on this ROM.
-    # Omitted = on a container that supports save channels (takes a save pick
-    # and does not sync whole memory cards), the current of the newest save
-    # channel this container can boot, or else the newest one for the
-    # container's emulator. Containers that keep their own files or sync whole
-    # memory cards never consult save channels.
+    # Optional own save to restore; omitted boots the newest bootable save channel or archive.
     save_id: Annotated[int, Field(ge=1)] | None = None
-    # Optional save channel (lane) to boot, the claiming user's own on this ROM:
-    # its current, or `snapshot_id` on it. The exit files its save on that
-    # lane. Not combined with `save_id`.
+    # Optional own save channel (and snapshot on it) to boot; not combined with `save_id`.
     channel_id: uuid.UUID | None = None
     snapshot_id: Annotated[int, Field(ge=1)] | None = None
     # Optional memory card to mount (whole-card sync containers only). Omitted =

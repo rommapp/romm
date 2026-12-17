@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// Grouped save picker for streaming launch: composes the shared snapshot
-// channel tiles, fanned snapshot cards, and timeline graph for own
-// non-hardcore lanes, followed by unchannelled legacy saves.
+// Grouped save picker for streaming launch: composes shared snapshot channel
+// tiles, fanned cards, and timeline for own non-hardcore lanes, plus legacy saves.
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type {

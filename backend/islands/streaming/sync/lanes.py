@@ -1,10 +1,4 @@
-"""Save channels (lanes) as a stream sees them.
-
-A "lane" here is a save `Channel`: one line of snapshots with a current one.
-A launch boots a lane's current snapshot, or one the player picked on it, and
-the exit files its save as the lane's next snapshot. Only the player's own
-lanes are booted or written.
-"""
+"""Save channels (lanes) as a stream sees them."""
 
 import os
 import uuid
@@ -133,12 +127,7 @@ def own_lanes(user_id: int, rom_id: int) -> list[Channel]:
 
 
 def lanes_by_current(user_id: int, rom_id: int) -> list[tuple[Channel, Snapshot, Save]]:
-    """The lanes a launch with no pick may boot, with their current snapshots
-    and bootable saves, the one whose current snapshot is newest first.
-
-    Hardcore lanes are left out, since a stream exit cannot advance them, and
-    so are lanes with no current snapshot yet, no save or a neutral save.
-    """
+    """Return own non-hardcore lanes with a bootable non-neutral current save, newest first."""
     eligible = [
         channel
         for channel in own_lanes(user_id, rom_id)
@@ -175,8 +164,7 @@ def lanes_by_current(user_id: int, rom_id: int) -> list[tuple[Channel, Snapshot,
 
 
 def _default_lane_id(user_id: int, rom_id: int, *, create: bool) -> uuid.UUID | None:
-    """The lane RetroArch's `autosave` uploads file on, made first when `create`
-    is set. None when the ROM has no file a lane can be keyed to."""
+    """Return the default `autosave` channel id, creating it when `create` is set, or None."""
     with sync_session.begin() as session:
         return channel_for_slot(session, user_id, rom_id, AUTOSAVE_SLOT, create=create)
 
@@ -191,11 +179,9 @@ def default_lane_ref(
         booted_ids: the saves the launch restored.
 
     Returns:
-        That lane, or None when another lane's snapshot holds one of
-        `booted_ids`, whose progress must not file on "default", when
-        "default" is hardcore, or when "default" already has a current
-        snapshot while no save booted or that current snapshot's save is
-        absent or missing from disk.
+        The default lane reference, or None when another lane holds a booted
+        save, the default lane is hardcore, or its current save cannot be
+        replaced.
     """
     channel_id = _default_lane_id(user_id, rom_id, create=False)
     # The holding snapshots decide. A save row's own `channel_id` need not name
@@ -240,9 +226,8 @@ def exit_lane(
             game's exit must not replace it.
 
     Returns:
-        The lane, `UNFILED` when the exit must move none, or None for a
-        container that does not support save channels, whose exit files as it
-        did before lanes.
+        The target lane, `UNFILED` when the exit must move none, or None for
+        containers that do not support save channels.
     """
     if booted is not None and not lost:
         return booted
@@ -285,53 +270,36 @@ def find_pick(
     return channel, snapshot
 
 
-def is_default_lane(user_id: int, rom: Rom, lane: LaneRef) -> bool:
-    """Whether `lane` is the one RetroArch's `autosave` uploads file on."""
-    if lane.channel_id is None:
-        return True
-    return _default_lane_id(user_id, rom.id, create=False) == lane.channel_id
-
-
-def default_accepts_raw_exit(
+def _publish_filed_save(
     user_id: int,
-    rom: Rom,
-    lane: LaneRef,
+    rom_id: int,
+    channel_id: uuid.UUID,
+    snapshot_id: int,
+    save_id: int,
     *,
-    emulators: Sequence[str],
-    cores: Sequence[str | None],
-) -> bool:
-    """Whether `lane` is the default channel and may store a raw `autosave` exit.
-
-    Refuses the `autosave` slot when "default" turned hardcore, neutral,
-    another emulator's, or moved mid-session, so a refused or branched exit
-    never lands in `slot=autosave` where `served_head` would fall back to it.
-    """
-    if not is_default_lane(user_id, rom, lane):
-        return False
-    channel_id = (
-        lane.channel_id
-        if lane.channel_id is not None
-        else _default_lane_id(user_id, rom.id, create=False)
-    )
-    if channel_id is None:
-        return True
-    channel = db_snapshot_handler.get_channel(channel_id)
-    if channel is None or channel.user_id != user_id or channel.rom_id != rom.id:
-        return False
-    if channel.is_hardcore:
-        return False
-    if channel.current_snapshot_id != lane.expected_id:
-        return False
-    base_id = lane.snapshot_id if lane.snapshot_id is not None else lane.expected_id
-    for sid in {
-        sid for sid in (channel.current_snapshot_id, base_id) if sid is not None
-    }:
-        held = _stored_save_of(sid)
-        if held is None:
-            continue
-        if held.format == SaveFormat.NEUTRAL or not may_load(held, emulators, cores):
-            return False
-    return True
+    set_channel: bool,
+    publish_autosave: bool,
+) -> None:
+    """Attach a newly adopted save to its channel and, when guarded, the autosave slot."""
+    with sync_session.begin() as session:
+        updates: dict[str, object] = {}
+        if set_channel:
+            updates["channel_id"] = channel_id
+        if publish_autosave:
+            locked = session.get(Channel, channel_id, with_for_update=True)
+            if (
+                locked is not None
+                and not locked.is_hardcore
+                and locked.current_snapshot_id == snapshot_id
+                and channel_for_slot(
+                    session, user_id, rom_id, AUTOSAVE_SLOT, create=False
+                )
+                == channel_id
+            ):
+                updates["slot"] = AUTOSAVE_SLOT
+                updates["channel_id"] = channel_id
+        if updates:
+            db_save_handler.update_save(save_id, updates, touch=False, session=session)
 
 
 def _exit_lane(user: User, rom: Rom, lane: LaneRef) -> uuid.UUID | None:
@@ -394,32 +362,23 @@ async def file_exit(
     emulators: Sequence[str],
     cores: Sequence[str | None] = (),
     same_lineage: Callable[[Save], bool],
+    publish_autosave: bool = False,
 ) -> bool:
-    """File a stream exit's save as the next snapshot on its lane, a child of
-    the snapshot the session booted.
-
-    The save is already stored. When the lane can't take it, the row is left
-    as it was and a warning says why. When the lane's current moved during the
-    session, the exit files as a branch and that current stays.
+    """File a stored exit save as the next snapshot on its lane, branching if the lane moved.
 
     Args:
         lane: the lane the session booted and what it saw there.
-        new_row: the exit stored a new row. A row it matched instead is filed
-            only when a snapshot holds it, so exiting unchanged from an older
-            snapshot moves the lane back to it, while a legacy save the
-            session started from stays out of every lane.
-        emulators: the folder the save is filed under first, then any other
-            name the booted save may carry for the same emulator.
-        cores: the core names that wrote the save, checked against the saves below.
-        same_lineage: whether a save on the lane is one this exit may follow, so
-            a device never gets served a save it cannot read.
-
-    The booted save is checked, and so is the lane's current at launch when it
-    is another save the exit would replace. An exit that only branches replaces
-    nothing.
+        new_row: whether this exit inserted a new save row (existing unheld
+            rows are skipped so idle exits from legacy saves stay unfiled).
+        emulators: folder name first, then any compatible emulator aliases.
+        cores: core names that wrote the save.
+        same_lineage: predicate checking whether a save on the lane shares
+            this exit's format lineage.
+        publish_autosave: whether to assign `slot=autosave` on the default
+            lane once the channel update commits.
 
     Returns:
-        Whether the lane's current moved to the save.
+        Whether the lane's current snapshot advanced to the save.
     """
     content_hash = save.content_hash
     if not content_hash:
@@ -545,11 +504,12 @@ async def file_exit(
         return False
     if result.outcome == Outcome.UNCHANGED:
         return False
-    if adopt and save.channel_id is None:
-        # Listed under its lane from now on, not with the legacy saves, as
-        # upstream lists every row a snapshot on the lane stores.
-        db_save_handler.update_save(save.id, {"channel_id": channel.id}, touch=False)
     if result.outcome == Outcome.BRANCHED:
+        if adopt and save.channel_id is None:
+            # Listed under its lane from now on, not with legacy saves.
+            db_save_handler.update_save(
+                save.id, {"channel_id": channel.id}, touch=False
+            )
         log.warning(
             "filed exit save %s as a branch of lane %s, whose current moved "
             "during the session",
@@ -557,5 +517,24 @@ async def file_exit(
             channel.id,
         )
         return False
+    if adopt and (save.channel_id is None or publish_autosave):
+        try:
+            _publish_filed_save(
+                user.id,
+                rom.id,
+                channel.id,
+                result.snapshot.id,
+                save.id,
+                set_channel=save.channel_id is None,
+                publish_autosave=publish_autosave,
+            )
+        except Exception:
+            log.exception(
+                "could not publish exit save %s on lane %s", save.id, channel.id
+            )
+            if save.channel_id is None:
+                db_save_handler.update_save(
+                    save.id, {"channel_id": channel.id}, touch=False
+                )
     log.info("exit save %s is now lane %s's current snapshot", save.id, channel.id)
     return True

@@ -211,18 +211,13 @@ async def _store_save_file(
     content: bytes,
     *,
     autosave: bool = False,
-    bridged: bool = True,
     aliases: Sequence[str] = (),
 ) -> StoredSave:
-    """Store one pulled save file as a new Save asset, unless identical content
-    is already stored for this ROM, so idle exits do not pile up copies.
+    """Store a pulled save file unless identical content is already stored for this ROM.
 
     Args:
-        autosave: file it as an `autosave` version, which keeps
-            `MAX_SAVES_PER_SLOT`, skipping only a copy of the slot's newest.
-        bridged: an `autosave` version becomes its channel's next snapshot
-            the way a device upload does. When unset, the caller files it on a
-            lane and prunes the slot.
+        autosave: file it as an `autosave` version via `add_autosave_version`,
+            skipping only a copy of the slot's served head.
         aliases: compatible emulator/core names for non-autosave deduplication.
     """
     saves_path = fs_asset_handler.build_saves_file_path(
@@ -267,14 +262,12 @@ async def _store_save_file(
                 pass
             return StoredSave(False, existing)
 
-    if autosave and bridged:
+    if autosave:
         await add_autosave_version(user, rom, scanned_save, emulator, lineage)
         return StoredSave(True, None)
     scanned_save.rom_id = rom.id
     scanned_save.user_id = user.id
     scanned_save.emulator = emulator
-    if autosave:
-        scanned_save.slot = AUTOSAVE_SLOT
     return StoredSave(True, db_save_handler.add_save(save=scanned_save))
 
 
@@ -479,10 +472,8 @@ async def _store_raw_exit(
     core's folder, where every client reads it.
 
     Args:
-        lane: the lane the session booted, whose next snapshot the save is.
-            On another lane than "default", when "default" cannot accept it
-            (turned hardcore, neutral, another core's, or moved mid-session),
-            or when it files on no lane, the save is filed unslotted.
+        lane: the lane the session booted, whose next snapshot the save is;
+            rows stay unslotted until a default-lane update commits.
 
     Returns:
         Whether any of them was new.
@@ -516,33 +507,17 @@ async def _store_raw_exit(
         ).created
     else:
         emulators = [*aliases, emulator]
-        on_default = False
-        try:
-            on_default = await asyncio.to_thread(
-                lanes.default_accepts_raw_exit,
-                user.id,
-                rom,
-                lane,
-                emulators=emulators,
-                cores=aliases,
-            )
-        except Exception:
-            # The save is still filed, only without the slot.
-            log.exception("could not tell whether the exit's lane is the default")
-        # Off "default", or when "default" cannot take this exit, it is
-        # unslotted so an `autosave` row never draws RetroArch sync onto it.
+        # Keep unslotted until filing succeeds so refused exits never reach `autosave`.
         kept = await _store_save_file(
             user,
             rom,
             raw.folder,
             filename,
             raw.save,
-            autosave=on_default,
-            bridged=False,
             aliases=aliases,
         )
         stored = kept.created
-        await _file_on_lane(
+        filed = await _file_on_lane(
             user,
             rom,
             kept,
@@ -550,16 +525,20 @@ async def _store_raw_exit(
             emulators=emulators,
             cores=aliases,
             same_lineage=lambda _booted: True,
+            publish_autosave=True,
         )
-        if on_default and MAX_SAVES_PER_SLOT:
-            # After filing, so a version the lane now holds is never pruned.
-            await prune_save_slot(
-                user.id,
-                rom.id,
-                AUTOSAVE_SLOT,
-                MAX_SAVES_PER_SLOT,
-                lineage=SaveLineage.of(raw.folder, filename),
+        if filed and kept.created and kept.save is not None and MAX_SAVES_PER_SLOT:
+            refreshed = await asyncio.to_thread(
+                db_save_handler.get_save, user_id=user.id, id=kept.save.id
             )
+            if refreshed is not None and refreshed.slot == AUTOSAVE_SLOT:
+                await prune_save_slot(
+                    user.id,
+                    rom.id,
+                    AUTOSAVE_SLOT,
+                    MAX_SAVES_PER_SLOT,
+                    lineage=SaveLineage.of(raw.folder, filename),
+                )
 
     lost_state = False
     # A state the session already filed (the exit's own, or one saved from
@@ -670,9 +649,8 @@ async def pull_saves_to_library(
             the merge.
         base_without_state: the launch restored that archive without its
             states, so the merge leaves them out too.
-        lane: where the exit's save files: a lane's next snapshot, or
-            `lanes.UNFILED` to keep it off every lane. None stores it as before
-            channels.
+        lane: target lane for the exit save, `lanes.UNFILED` to keep it off
+            every lane, or None for containers without channel support.
     """
     user = db_user_handler.get_user(user_id)
     rom = db_rom_handler.get_rom(rom_id)
@@ -751,14 +729,14 @@ async def _file_on_lane(
     emulators: Sequence[str],
     cores: Sequence[str | None] = (),
     same_lineage: Callable[[Save], bool],
-) -> None:
-    """File an exit's stored save on its lane. Best-effort: the save is kept
-    either way."""
+    publish_autosave: bool = False,
+) -> bool:
+    """File an exit's stored save on its lane, keeping the save on failure."""
     save = kept.save
     if save is None:
-        return
+        return False
     try:
-        await lanes.file_exit(
+        return await lanes.file_exit(
             user,
             rom,
             save,
@@ -767,9 +745,11 @@ async def _file_on_lane(
             emulators=emulators,
             cores=cores,
             same_lineage=same_lineage,
+            publish_autosave=publish_autosave,
         )
     except Exception:
         log.exception("could not file exit save %s on its lane", save.id)
+        return False
 
 
 def _written_by(save: Save, emulator: str) -> bool:

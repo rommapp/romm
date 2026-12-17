@@ -29,6 +29,7 @@ from handler.database import db_collection_handler, db_rom_handler, db_save_hand
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
 from handler.redis_handler import async_cache
+from handler.scan_handler import scan_save
 from handler.sync.retroarch.sync_handler import served_head
 from islands.snapshots.content.manifest import Manifest, SaveEntry
 from islands.snapshots.db import db_snapshot_handler
@@ -1089,10 +1090,7 @@ def test_a_raw_exit_matching_a_held_neutral_save_never_reuses_or_mutates_it(
 def test_an_unchanged_raw_exit_on_default_after_a_device_moved_it_adds_no_branch(
     rom: Rom, admin_user: User, game_file: RomFile
 ):
-    """After a device moves `default`, `default_accepts_raw_exit` refuses
-    `autosave`, so an unchanged raw exit deduplicates against the held save
-    without inserting an orphan `slot=autosave` row or filing a redundant
-    branch."""
+    """An unchanged raw exit after a device moves `default` deduplicates with no branch or autosave leak."""
     _pull_raw(admin_user, rom, _raw_exit(b"sram-1"), lanes.LaneRef())
     lane = _lane(_default_lane_id(admin_user, rom))
     launched = _on(lane)
@@ -1547,6 +1545,182 @@ def test_a_raw_exit_on_a_default_lane_that_turned_hardcore_or_neutral_never_leak
     ]
     assert len(unslotted) == 1
     assert unslotted[0].channel_id is None
+
+
+def test_a_raw_exit_stays_unslotted_when_default_turns_hardcore_during_store(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Turning `default` hardcore while `_store_save_file` runs leaves the refused exit unslotted."""
+    _pull_raw(admin_user, rom, _raw_exit(b"sram-1"), lanes.LaneRef())
+    lane = _lane(_default_lane_id(admin_user, rom))
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    first = _current_save(lane.id)
+    lineage = SaveLineage.of(first.emulator, first.file_name)
+    before_autosaves = [s.id for s in _autosaves(admin_user, rom)]
+    before_served = served_head(admin_user, rom, lineage)
+    assert before_served is not None
+
+    real_scan = scan_save
+
+    async def _flip_hardcore_during_scan(*args: Any, **kwargs: Any) -> Any:
+        scanned = await real_scan(*args, **kwargs)
+        db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+        return scanned
+
+    with patch(
+        "islands.streaming.sync.saves.scan_save",
+        side_effect=_flip_hardcore_during_scan,
+    ):
+        _pull_raw(admin_user, rom, _raw_exit(b"sram-2"), _on(lane))
+
+    assert _lane(lane.id).current_snapshot_id == s1
+    assert [s.id for s in _autosaves(admin_user, rom)] == before_autosaves
+    after_served = served_head(admin_user, rom, lineage)
+    assert after_served is not None and after_served.id == before_served.id
+    unslotted = [
+        s
+        for s in db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        if s.slot is None
+    ]
+    assert len(unslotted) == 1
+    assert unslotted[0].channel_id is None
+
+
+def test_a_raw_exit_stays_unslotted_when_default_turns_hardcore_before_write_snapshot(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Turning `default` hardcore between `file_exit`'s read and `write_snapshot` leaves the exit unslotted."""
+    _pull_raw(admin_user, rom, _raw_exit(b"sram-1"), lanes.LaneRef())
+    lane = _lane(_default_lane_id(admin_user, rom))
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    first = _current_save(lane.id)
+    lineage = SaveLineage.of(first.emulator, first.file_name)
+    before_autosaves = [s.id for s in _autosaves(admin_user, rom)]
+    before_served = served_head(admin_user, rom, lineage)
+    assert before_served is not None
+
+    real_prepare = lanes._prepare
+
+    async def _flip_hardcore_during_prepare(*args: Any, **kwargs: Any) -> Any:
+        prepared = await real_prepare(*args, **kwargs)
+        db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+        return prepared
+
+    with patch(
+        "islands.streaming.sync.lanes._prepare",
+        side_effect=_flip_hardcore_during_prepare,
+    ):
+        _pull_raw(admin_user, rom, _raw_exit(b"sram-2"), _on(lane))
+
+    assert _lane(lane.id).current_snapshot_id == s1
+    assert [s.id for s in _autosaves(admin_user, rom)] == before_autosaves
+    after_served = served_head(admin_user, rom, lineage)
+    assert after_served is not None and after_served.id == before_served.id
+    unslotted = [
+        s
+        for s in db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        if s.slot is None
+    ]
+    assert len(unslotted) == 1
+    assert unslotted[0].channel_id is None
+
+
+def test_a_raw_exit_stays_unslotted_when_default_moves_during_store(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Advancing `default` while `_store_save_file` runs branches the exit without publishing it to `autosave`."""
+    _pull_raw(admin_user, rom, _raw_exit(b"sram-1"), lanes.LaneRef())
+    lane = _lane(_default_lane_id(admin_user, rom))
+    launched = _on(lane)
+    first = _current_save(lane.id)
+    lineage = SaveLineage.of(first.emulator, first.file_name)
+
+    real_scan = scan_save
+    moved_once = False
+
+    async def _advance_during_scan(*args: Any, **kwargs: Any) -> Any:
+        nonlocal moved_once
+        scanned = await real_scan(*args, **kwargs)
+        if not moved_once:
+            moved_once = True
+            spec = webstation.ImportSpec(
+                kinds=frozenset({"save"}), state_channel="push", state_slot=None
+            )
+            with (
+                patch(
+                    "islands.streaming.sync.saves.webstation.import_spec",
+                    return_value=spec,
+                ),
+                patch(
+                    "islands.streaming.sync.saves.fetch_save_archive",
+                    return_value=_raw_exit(b"sram-device"),
+                ),
+            ):
+                await saves.pull_saves_to_library(
+                    admin_user.id,
+                    rom.id,
+                    _webstation(rom),
+                    lane=launched,
+                )
+        return scanned
+
+    with patch(
+        "islands.streaming.sync.saves.scan_save",
+        side_effect=_advance_during_scan,
+    ):
+        _pull_raw(admin_user, rom, _raw_exit(b"sram-branch"), launched)
+
+    device_save = _current_save(lane.id)
+    assert device_save.content_hash != first.content_hash
+    after_served = served_head(admin_user, rom, lineage)
+    assert after_served is not None and after_served.id == device_save.id
+    unslotted = [
+        s
+        for s in db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        if s.slot is None
+    ]
+    assert len(unslotted) == 1
+    assert unslotted[0].channel_id == lane.id
+
+
+def test_a_raw_exit_skips_autosave_publish_when_default_turns_hardcore_after_write_snapshot(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Turning `default` hardcore after `write_snapshot` commits prevents guarded `autosave` publication."""
+    _pull_raw(admin_user, rom, _raw_exit(b"sram-1"), lanes.LaneRef())
+    lane = _lane(_default_lane_id(admin_user, rom))
+    first = _current_save(lane.id)
+    lineage = SaveLineage.of(first.emulator, first.file_name)
+    before_autosaves = [s.id for s in _autosaves(admin_user, rom)]
+
+    real_write = write_snapshot
+
+    async def _flip_hardcore_after_write(*args: Any, **kwargs: Any) -> Any:
+        result = await real_write(*args, **kwargs)
+        db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+        return result
+
+    with patch(
+        "islands.streaming.sync.lanes.write_snapshot",
+        side_effect=_flip_hardcore_after_write,
+    ):
+        _pull_raw(admin_user, rom, _raw_exit(b"sram-2"), _on(lane))
+
+    assert [s.id for s in _autosaves(admin_user, rom)] == before_autosaves
+    after_served = served_head(admin_user, rom, lineage)
+    assert after_served is not None and after_served.id == first.id
+    filed = _current_save(lane.id)
+    assert filed.id != first.id
+    assert filed.slot is None
+    assert filed.channel_id == lane.id
 
 
 # ── The claim route ───────────────────────────────────────────────────────────
@@ -2373,13 +2547,16 @@ def test_a_raw_exit_is_kept_when_the_default_lane_cannot_be_read(
 ):
     lane, _ = _first_on_default(admin_user, rom, b"s1")
     monkeypatch.setattr(
-        lanes, "is_default_lane", MagicMock(side_effect=OSError("database gone"))
+        lanes, "_publish_filed_save", MagicMock(side_effect=OSError("database gone"))
     )
 
     _pull_raw(admin_user, rom, _raw_exit(b"sram"), _on(lane))
 
     assert len(_stored(admin_user, rom)) == 2
     assert _autosaves(admin_user, rom) == []
+    filed = _current_save(lane.id)
+    assert filed.slot is None
+    assert filed.channel_id == lane.id
 
 
 def test_a_no_pick_claim_with_a_hardcore_default_lane_launches_unfiled(

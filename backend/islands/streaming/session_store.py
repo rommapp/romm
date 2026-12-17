@@ -131,10 +131,8 @@ class StreamingSession(TypedDict, total=False):
     restored_save_hash: str | None
     # The launch left the archive's states off the container, so the merge does too.
     restored_without_state: bool
-    # The save channel (lane) the exit files its save on, or that it files on
-    # none. Absent for a container that does not support save channels (keeps
-    # its own files or syncs whole memory cards), whose exit files as it did
-    # before channels; None once a swap left the room between games.
+    # Save channel the exit files on, or `{"unfiled": True}`; absent when lanes
+    # do not apply, None while a swap leaves the room between games.
     lane: LaneRecord | None
     draining: bool
     drain_token: str
