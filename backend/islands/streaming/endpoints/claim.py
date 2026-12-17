@@ -660,6 +660,7 @@ async def claim_session(
         restored_save_id=hydrated.restored_save_id,
         restored_save_hash=hydrated.restored_save_hash,
         restored_without_state=hydrated.restored_without_state,
+        lane=hydrated.lane,
         native_fallback=hydrated.native_fallback,
         resume_state=resume_state,
         resume_slot=resume_slot,

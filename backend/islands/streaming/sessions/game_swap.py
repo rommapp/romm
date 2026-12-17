@@ -28,6 +28,7 @@ from islands.streaming.session_store import (
 )
 from islands.streaming.sessions import launch, lifecycle
 from islands.streaming.sync import memory_cards, saves, states
+from islands.streaming.sync.lanes import lane_record
 from logger.logger import log
 from models.assets import MemoryCard, State
 from models.rom import Rom
@@ -276,6 +277,8 @@ async def _swap_out_and_collect(
         "restored_save_id": None,
         "restored_save_hash": None,
         "restored_without_state": False,
+        # Nor may it file on the old game's save channel.
+        "lane": None,
     }
     if card_safe:
         # The card is filed and the slot blanked, so an exit from here must
@@ -365,7 +368,8 @@ class _SwappedIn(NamedTuple):
     # Whether the picked state was put back; None when none was picked.
     resumed: bool | None
     card: MemoryCard | None
-    # The restored archive, so the next game's exit delta merges over its own.
+    # The restored archive, so the next game's exit delta merges over its own,
+    # and the save channel its exit files on.
     restored_fields: StreamingSession
     state_core: states.StateCore | None
 
@@ -443,6 +447,7 @@ async def _swap_in(
                 hydrated.restored_save_id,
                 hydrated.restored_save_hash,
                 hydrated.restored_without_state,
+                hydrated.lane,
             ),
             hydrated.native_fallback,
             swap_in,
@@ -466,6 +471,7 @@ async def _swap_in(
         "restored_save_id": restored.save_id,
         "restored_save_hash": restored.save_hash,
         "restored_without_state": restored.without_state,
+        "lane": lane_record(restored.lane),
     }
     return _SwappedIn(report, resumed, card, restored_fields, state_core)
 

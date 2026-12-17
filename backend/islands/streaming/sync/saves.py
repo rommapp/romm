@@ -15,26 +15,29 @@ import re
 import secrets
 import time
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from fastapi import HTTPException
 
-from handler.assets.store import reserve_version_name
+from config import MAX_SAVES_PER_SLOT
+from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler, db_save_handler, db_user_handler
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import MAX_ARCHIVE_ENTRIES
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
+from handler.sync.retroarch.emulator_names import retroarch_aliases
 from handler.sync.retroarch.sync_handler import add_autosave_version, served_head
+from islands.snapshots.legacy.slots import may_load
 from islands.streaming.config import ResolvedContainer
 from islands.streaming.containers import broker, webstation
 from islands.streaming.session_store import DiscSwap, delete_if_holds
-from islands.streaming.sync import archive, states
+from islands.streaming.sync import archive, lanes, states
 from logger.logger import log
-from models.assets import Save, SaveLineage, State
+from models.assets import AUTOSAVE_SLOT, Save, SaveFormat, SaveLineage, State
 from models.rom import Rom
 from models.user import User
 from utils.filesystem import check_filename_length, fit_filename, sanitize_filename
@@ -145,6 +148,60 @@ def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:
     )
 
 
+class StoredSave(NamedTuple):
+    """A pulled save file once filed: whether it made a new row, and the row
+    holding its content, None where no row can be named."""
+
+    created: bool
+    save: Save | None
+
+
+def _matching_stored_save(
+    user_id: int,
+    rom_id: int,
+    content_hash: str,
+    emulator: str,
+    filename: str,
+    *,
+    aliases: Sequence[str] = (),
+) -> Save | None:
+    """An existing compatible save row with the same bytes, preferring a
+    snapshot-held row over an unheld legacy one."""
+    matches = [
+        save
+        for save in db_save_handler.get_saves(
+            user_id=user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
+        )
+        if save.content_hash == content_hash
+        and save.format != SaveFormat.NEUTRAL
+        and not save.missing_from_fs
+    ]
+    if filename.lower().endswith(BROKER_ARCHIVE_SUFFIX):
+        target = emulator.lower()
+        candidates = [save for save in matches if _is_restorable(save, target)]
+    else:
+        ext = os.path.splitext(filename)[1].lower()
+        allowed = [name for name in (aliases or retroarch_aliases(emulator)) if name]
+        candidates = [
+            save
+            for save in matches
+            if not _is_archive(save)
+            and os.path.splitext(save.file_name)[1].lower() == ext
+            and may_load(save, allowed, allowed)
+        ]
+    if not candidates:
+        return None
+    held_ids = lanes.held_save_ids([save.id for save in candidates])
+    return min(
+        candidates,
+        key=lambda save: (
+            0 if save.id in held_ids else 1,
+            0 if (save.emulator or save.core) else 1,
+            save.id,
+        ),
+    )
+
+
 async def _store_save_file(
     user: User,
     rom: Rom,
@@ -153,13 +210,19 @@ async def _store_save_file(
     content: bytes,
     *,
     autosave: bool = False,
-) -> bool:
+    bridged: bool = True,
+    aliases: Sequence[str] = (),
+) -> StoredSave:
     """Store one pulled save file as a new Save asset, unless identical content
     is already stored for this ROM, so idle exits do not pile up copies.
 
     Args:
         autosave: file it as an `autosave` version, which keeps
             `MAX_SAVES_PER_SLOT`, skipping only a copy of the slot's newest.
+        bridged: an `autosave` version becomes its channel's next snapshot
+            the way a device upload does. When unset, the caller files it on a
+            lane and prunes the slot.
+        aliases: compatible emulator/core names for non-autosave deduplication.
     """
     saves_path = fs_asset_handler.build_saves_file_path(
         user=user,
@@ -188,28 +251,36 @@ async def _store_save_file(
                 else None
             )
         else:
-            existing = db_save_handler.get_save_by_content_hash(
-                user_id=user.id, rom_id=rom.id, content_hash=scanned_save.content_hash
+            existing = _matching_stored_save(
+                user.id,
+                rom.id,
+                scanned_save.content_hash,
+                emulator,
+                filename,
+                aliases=aliases,
             )
         if existing is not None:
             try:
                 await fs_asset_handler.remove_file(f"{saves_path}/{filename}")
             except FileNotFoundError:
                 pass
-            return False
+            return StoredSave(False, existing)
 
-    if autosave:
+    if autosave and bridged:
         await add_autosave_version(user, rom, scanned_save, emulator, lineage)
-        return True
+        return StoredSave(True, None)
     scanned_save.rom_id = rom.id
     scanned_save.user_id = user.id
     scanned_save.emulator = emulator
-    db_save_handler.add_save(save=scanned_save)
-    return True
+    if autosave:
+        scanned_save.slot = AUTOSAVE_SLOT
+    return StoredSave(True, db_save_handler.add_save(save=scanned_save))
 
 
-async def store_save_asset(user: User, rom: Rom, emulator: str, content: bytes) -> bool:
-    """Store a pulled save archive as a new Save asset.
+async def store_save_asset(
+    user: User, rom: Rom, emulator: str, content: bytes
+) -> StoredSave:
+    """Store a pulled save archive as a new Save asset, returning StoredSave(created, save).
 
     Each pull creates a fresh row (timestamped filename), so the user keeps a
     history of save snapshots rather than overwriting.
@@ -384,6 +455,15 @@ def _capture_disc(
 _VERSION_TAG_ROOM = " [0000-00-00_00-00-00-000]"
 
 
+def _raw_exit_aliases(raw: RawExit) -> tuple[str, ...]:
+    """Every name RetroArch or RomM uses for `raw`'s core, `raw.folder` first."""
+    seen: dict[str, None] = {raw.folder: None}
+    for name in (*retroarch_aliases(raw.folder), *retroarch_aliases(raw.core)):
+        if name:
+            seen.setdefault(name, None)
+    return tuple(seen)
+
+
 async def _store_raw_exit(
     user: User,
     rom: Rom,
@@ -392,9 +472,16 @@ async def _store_raw_exit(
     content: bytes,
     disc_file_id: int | None,
     disc_swaps: Sequence[DiscSwap],
+    lane: lanes.LaneRef | None = None,
 ) -> bool:
     """File the exit's states, and its save as a new `autosave` version in the
     core's folder, where every client reads it.
+
+    Args:
+        lane: the lane the session booted, whose next snapshot the save is.
+            On another lane than "default", when "default" cannot accept it
+            (turned hardcore, neutral, another core's, or moved mid-session),
+            or when it files on no lane, the save is filed unslotted.
 
     Returns:
         Whether any of them was new.
@@ -411,9 +498,67 @@ async def _store_raw_exit(
     filename = await reserve_version_name(
         user.id, rom.id, saves_path, sanitize_filename(f"{stem}{extension}")
     )
-    stored = await _store_save_file(
-        user, rom, raw.folder, filename, raw.save, autosave=True
-    )
+    aliases = _raw_exit_aliases(raw)
+    if lane is None:
+        stored = (
+            await _store_save_file(
+                user, rom, raw.folder, filename, raw.save, autosave=True
+            )
+        ).created
+    elif lane.unfiled:
+        # An `autosave` version would become "default"'s current, so it is kept
+        # with no slot and on no lane.
+        stored = (
+            await _store_save_file(
+                user, rom, raw.folder, filename, raw.save, aliases=aliases
+            )
+        ).created
+    else:
+        emulators = [*aliases, emulator]
+        on_default = False
+        try:
+            on_default = await asyncio.to_thread(
+                lanes.default_accepts_raw_exit,
+                user.id,
+                rom,
+                lane,
+                emulators=emulators,
+                cores=aliases,
+            )
+        except Exception:
+            # The save is still filed, only without the slot.
+            log.exception("could not tell whether the exit's lane is the default")
+        # Off "default", or when "default" cannot take this exit, it is
+        # unslotted so an `autosave` row never draws RetroArch sync onto it.
+        kept = await _store_save_file(
+            user,
+            rom,
+            raw.folder,
+            filename,
+            raw.save,
+            autosave=on_default,
+            bridged=False,
+            aliases=aliases,
+        )
+        stored = kept.created
+        await _file_on_lane(
+            user,
+            rom,
+            kept,
+            lane,
+            emulators=emulators,
+            cores=aliases,
+            same_lineage=lambda _booted: True,
+        )
+        if on_default and MAX_SAVES_PER_SLOT:
+            # After filing, so a version the lane now holds is never pruned.
+            await prune_save_slot(
+                user.id,
+                rom.id,
+                AUTOSAVE_SLOT,
+                MAX_SAVES_PER_SLOT,
+                lineage=SaveLineage.of(raw.folder, filename),
+            )
 
     lost_state = False
     # A state the session already filed (the exit's own, or one saved from
@@ -450,7 +595,9 @@ async def _store_raw_exit(
             lost_state = True
     # The zip is the state's only other copy, so it stays when one didn't file.
     if lost_state:
-        stored = await store_save_asset(user, rom, emulator, content) or stored
+        stored = (
+            await store_save_asset(user, rom, emulator, content)
+        ).created or stored
     return stored
 
 
@@ -504,6 +651,7 @@ async def pull_saves_to_library(
     base_save_id: int | None = None,
     base_save_hash: str | None = None,
     base_without_state: bool = False,
+    lane: lanes.LaneRef | None = None,
 ) -> bool:
     """Background task: pull in-game saves from the broker and store them.
 
@@ -521,6 +669,9 @@ async def pull_saves_to_library(
             the merge.
         base_without_state: the launch restored that archive without its
             states, so the merge leaves them out too.
+        lane: where the exit's save files: a lane's next snapshot, or
+            `lanes.UNFILED` to keep it off every lane. None stores it as before
+            channels.
     """
     user = db_user_handler.get_user(user_id)
     rom = db_rom_handler.get_rom(rom_id)
@@ -538,12 +689,19 @@ async def pull_saves_to_library(
             continue
         try:
             raw = await asyncio.to_thread(_importable_raw_exit, container, content)
-            stored = (
-                await _store_raw_exit(
-                    user, rom, emulator, raw, content, disc_file_id, disc_swaps
+            if raw is not None:
+                stored = await _store_raw_exit(
+                    user,
+                    rom,
+                    emulator,
+                    raw,
+                    content,
+                    disc_file_id,
+                    disc_swaps,
+                    lane,
                 )
-                if raw is not None
-                else await store_save_asset(
+            else:
+                kept = await store_save_asset(
                     user,
                     rom,
                     emulator,
@@ -557,7 +715,19 @@ async def pull_saves_to_library(
                         content,
                     ),
                 )
-            )
+                stored = kept.created
+                if lane is not None and not lane.unfiled:
+                    await _file_on_lane(
+                        user,
+                        rom,
+                        kept,
+                        lane,
+                        emulators=[emulator],
+                        cores=(),
+                        # A device fed from this lane would be handed a zip it
+                        # cannot read.
+                        same_lineage=lambda booted: _is_restorable(booted, emulator),
+                    )
         except Exception:
             log.exception("failed to store pulled saves, rom=%s", rom.name)
             return False
@@ -569,6 +739,36 @@ async def pull_saves_to_library(
 
     log.info("no save changes to pull, rom_id=%d", rom_id)
     return False
+
+
+async def _file_on_lane(
+    user: User,
+    rom: Rom,
+    kept: StoredSave,
+    lane: lanes.LaneRef,
+    *,
+    emulators: Sequence[str],
+    cores: Sequence[str | None] = (),
+    same_lineage: Callable[[Save], bool],
+) -> None:
+    """File an exit's stored save on its lane. Best-effort: the save is kept
+    either way."""
+    save = kept.save
+    if save is None:
+        return
+    try:
+        await lanes.file_exit(
+            user,
+            rom,
+            save,
+            lane,
+            new_row=kept.created,
+            emulators=emulators,
+            cores=cores,
+            same_lineage=same_lineage,
+        )
+    except Exception:
+        log.exception("could not file exit save %s on its lane", save.id)
 
 
 def _written_by(save: Save, emulator: str) -> bool:

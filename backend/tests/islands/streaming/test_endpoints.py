@@ -8825,10 +8825,14 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
     raw = _add_save(rom, admin_user, "Game [b].srm", "mgba", "h2")
     state = _add_state(rom, admin_user, "Game.00.pcsx2", "pcsx2")
 
+    archive_bytes = io.BytesIO()
+    with zipfile.ZipFile(archive_bytes, "w") as zf:
+        zf.writestr("saves/Game.srm", b"native")
+
     async def read(path: str) -> bytes:
         if path == raw.full_path:
             raise FileNotFoundError(path)
-        return path.encode()
+        return archive_bytes.getvalue() if path == native.full_path else path.encode()
 
     build = MagicMock(wraps=imports.build_import_archive)
     with (
@@ -8858,7 +8862,7 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
     assert result.restored_save_hash == "h1"
     assert result.restored_without_state is True
     _rom_id, base, members = build.call_args.args
-    assert base == (native.file_name, native.full_path.encode())
+    assert base == (native.file_name, archive_bytes.getvalue())
     assert [m.kind for m in members] == ["state"]
 
 
@@ -10053,6 +10057,11 @@ def test_an_exit_save_pull_runs_on_the_streaming_worker(
         "restored_save_id": 7,
         "restored_save_hash": "h7",
         "restored_without_state": True,
+        "lane": {
+            "channel_id": "01a24d40-ce8c-75d3-ac8b-acec3c19b92f",
+            "snapshot_id": 3,
+            "expected_id": 4,
+        },
     }
     exit_pull_queue.enqueue.side_effect = None
 
@@ -10081,6 +10090,11 @@ def test_an_exit_save_pull_runs_on_the_streaming_worker(
         "base_save_id": 7,
         "base_save_hash": "h7",
         "base_without_state": True,
+        "lane": {
+            "channel_id": "01a24d40-ce8c-75d3-ac8b-acec3c19b92f",
+            "snapshot_id": 3,
+            "expected_id": 4,
+        },
     }
     assert kwargs["job_timeout"] == saves.SAVE_PULL_TTL_SECONDS
 
@@ -15327,7 +15341,7 @@ async def test_store_save_asset_fits_a_long_multibyte_rom_name(
         patch.object(saves, "scan_save", new=AsyncMock(return_value=scanned)),
         patch("islands.streaming.sync.saves.db_save_handler.add_save") as add_save,
     ):
-        assert await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")
+        assert (await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")).created
 
     filename = write.call_args.kwargs["filename"]
     assert len(filename.encode()) <= 255
@@ -16519,9 +16533,11 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
         ]
         stored: list[tuple[int, bytes]] = []
 
-        async def _store(_user: User, rom: Rom, _emulator: str, content: bytes) -> bool:
+        async def _store(
+            _user: User, rom: Rom, _emulator: str, content: bytes
+        ) -> saves.StoredSave:
             stored.append((rom.id, content))
-            return True
+            return saves.StoredSave(True, None)
 
         with (
             patch(

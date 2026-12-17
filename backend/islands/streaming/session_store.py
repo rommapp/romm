@@ -79,6 +79,19 @@ class StoredDiscSwap(TypedDict):
     at: str
 
 
+class LaneRecord(TypedDict, total=False):
+    """The save channel a launch booted, as a session record keeps it."""
+
+    # Its UUID as text; None for a "default" channel not created yet.
+    channel_id: str | None
+    # The snapshot booted, which the exit's snapshot builds on.
+    snapshot_id: int | None
+    # The channel's current at launch, so a current that moved since is kept.
+    expected_id: int | None
+    # Set alone: the exit's save is kept and moves no channel.
+    unfiled: bool
+
+
 class StreamingSession(TypedDict, total=False):
     """A container's session record, of which a drain marker holds only
     `draining` and `drain_token` and an older release's record any subset."""
@@ -118,6 +131,11 @@ class StreamingSession(TypedDict, total=False):
     restored_save_hash: str | None
     # The launch left the archive's states off the container, so the merge does too.
     restored_without_state: bool
+    # The save channel (lane) the exit files its save on, or that it files on
+    # none. Absent for a container that does not support save channels (keeps
+    # its own files or syncs whole memory cards), whose exit files as it did
+    # before channels; None once a swap left the room between games.
+    lane: LaneRecord | None
     draining: bool
     drain_token: str
 
@@ -508,6 +526,7 @@ async def stamp_launched(
     restored_save_id: int | None = None,
     restored_save_hash: str | None = None,
     restored_without_state: bool = False,
+    lane: LaneRecord | None = None,
 ) -> None:
     """Record that the activate returned, so the status poll stops asking the
     broker for an extraction phase.
@@ -518,8 +537,9 @@ async def stamp_launched(
     with a six-hour TTL that no release path owns.
 
     Best-effort: a stamp that never lands costs a few redundant broker round
-    trips and files the exit delta without the restored archive under it, and
-    failing a session that is already up would be worse.
+    trips, files the exit delta without the restored archive under it, and
+    leaves a lane-capable container's exit unfiled, while failing a session
+    that is already up would be worse.
 
     Args:
         host: a game's room URL, for the status poll to hand a tab that missed
@@ -529,6 +549,8 @@ async def stamp_launched(
         restored_save_id: the save archive the activate restored.
         restored_save_hash: that archive's content hash when it was restored.
         restored_without_state: the activate restored the archive without its states.
+        lane: where the exit files its save, stamped even when no save was
+            restored.
     """
     try:
         await mutate_session(
@@ -546,6 +568,7 @@ async def stamp_launched(
                     if restored_save_id is not None
                     else {}
                 ),
+                **({"lane": lane} if lane is not None else {}),
             },
             require=lambda current: same_claim(current, claim),
         )
