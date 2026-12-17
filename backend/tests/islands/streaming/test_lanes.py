@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from main import app
 from sqlalchemy import select
 from tests.auth_helpers import bearer
-from tests.factories import make_platform, make_rom, make_save
+from tests.factories import make_platform, make_rom, make_save, make_state
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
 from handler.auth.base_handler import oauth_handler
@@ -49,6 +49,7 @@ from islands.streaming.sync import lanes, saves
 from models.assets import AUTOSAVE_SLOT, Save, SaveFormat, SaveLineage
 from models.channel import Channel
 from models.collection import Collection
+from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind
 from models.user import User
@@ -124,7 +125,13 @@ def _archive(
 
 
 def _file(
-    user: User, rom: Rom, save: Save, lane: lanes.LaneRef, *, new_row: bool = True
+    user: User,
+    rom: Rom,
+    save: Save,
+    lane: lanes.LaneRef,
+    *,
+    new_row: bool = True,
+    emulator: str = EMULATOR,
 ) -> bool:
     return asyncio.run(
         lanes.file_exit(
@@ -133,9 +140,9 @@ def _file(
             save,
             lane,
             new_row=new_row,
-            emulators=[EMULATOR],
+            emulators=[emulator],
             cores=(),
-            same_lineage=lambda booted: saves._is_restorable(booted, EMULATOR),
+            same_lineage=lambda booted: saves._is_restorable(booted, emulator),
         )
     )
 
@@ -184,11 +191,13 @@ def _default_lane_id(user: User, rom: Rom) -> uuid.UUID:
     return found
 
 
-def _first_on_default(user: User, rom: Rom, data: bytes) -> tuple[Channel, Save]:
+def _first_on_default(
+    user: User, rom: Rom, data: bytes, *, emulator: str = EMULATOR
+) -> tuple[Channel, Save]:
     """A launch before any lane existed exits with `data`: the default lane's
     first snapshot."""
-    save = _archive(rom, user, data)
-    assert _file(user, rom, save, lanes.LaneRef())
+    save = _archive(rom, user, data, emulator=emulator)
+    assert _file(user, rom, save, lanes.LaneRef(), emulator=emulator)
     lane = _lane(_default_lane_id(user, rom))
     stored = lanes.stored_save(_snapshot(lane.current_snapshot_id))
     assert stored is not None
@@ -220,7 +229,14 @@ def _named_lane(user: User, rom: Rom, label: str, data: bytes) -> tuple[Channel,
     return lane, stored
 
 
-def _restore(user: User, rom: Rom, lane_id: uuid.UUID, snapshot_id: int) -> int:
+def _restore(
+    user: User,
+    rom: Rom,
+    lane_id: uuid.UUID,
+    snapshot_id: int,
+    *,
+    emulator: str = EMULATOR,
+) -> int:
     """Make an older snapshot's save the lane's current again, as a device or
     the web UI does: a new snapshot built on it."""
     held = lanes.stored_save(_snapshot(snapshot_id))
@@ -237,7 +253,7 @@ def _restore(user: User, rom: Rom, lane_id: uuid.UUID, snapshot_id: int) -> int:
                     save=SaveEntry(
                         hash=held.content_hash, shape=held.shape, format=held.format
                     ),
-                    emulator=EMULATOR,
+                    emulator=emulator,
                 ),
                 channel=ChannelTarget(
                     expected_current_id=channel.current_snapshot_id, id=channel.id
@@ -505,6 +521,239 @@ def test_an_exit_equal_to_another_lanes_save_leaves_that_save_on_its_lane(
     after = db_save_handler.get_save(admin_user.id, held.id)
     assert after is not None
     assert after.channel_id == listed_on
+
+
+# ── Picking what a launch boots ───────────────────────────────────────────────
+
+
+def test_a_launch_with_no_pick_boots_the_restored_current_not_the_newest(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """S1 made current again wins over the newer S2's save."""
+    lane, s1_save = _first_on_default(admin_user, rom, b"s1")
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    assert _file(admin_user, rom, _archive(rom, admin_user, b"s2"), _on(lane))
+    restored = _restore(admin_user, rom, lane.id, s1)
+
+    save, foreign, ref = saves.default_save(admin_user.id, rom.id, _webstation(rom))
+
+    assert save is not None and save.id == s1_save.id
+    assert foreign is False
+    assert ref == lanes.LaneRef(lane.id, restored, restored)
+
+
+def test_a_launch_with_no_pick_boots_the_lane_with_the_newest_current(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    _first_on_default(admin_user, rom, b"a1")
+    lane_b, b_save = _named_lane(admin_user, rom, "Speedrun", b"b1")
+
+    save, _foreign, ref = saves.default_save(admin_user.id, rom.id, _webstation(rom))
+
+    assert save is not None and save.id == b_save.id
+    assert ref == _on(lane_b)
+
+
+def test_a_launch_with_no_pick_skips_a_lane_this_container_cannot_boot(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The lane with the newest current holds another emulator's save, so the
+    next one boots, under its own name."""
+    lane_a, a_save = _first_on_default(admin_user, rom, b"a1")
+    _lane_b, b_save = _named_lane(admin_user, rom, "Speedrun", b"b1")
+    db_save_handler.update_save(b_save.id, {"emulator": "mgba"}, touch=False)
+
+    save, _foreign, ref = saves.default_save(admin_user.id, rom.id, _webstation(rom))
+
+    assert save is not None and save.id == a_save.id
+    assert ref == _on(lane_a)
+
+
+def test_a_launch_with_no_lane_boots_the_newest_save(rom: Rom, admin_user: User):
+    """No lane on the ROM keeps the newest-archive pick and names no lane."""
+    newest = _archive(rom, admin_user, b"legacy")
+
+    save, foreign, ref = saves.default_save(admin_user.id, rom.id, _webstation(rom))
+
+    assert save is not None and save.id == newest.id
+    assert foreign is False
+    assert ref is None
+
+
+def test_a_container_that_keeps_its_own_files_boots_the_newest_save(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Its own newer files would win over a lane's older current, so lanes
+    are not consulted."""
+    _first_on_default(admin_user, rom, b"s1")
+    newer = _archive(rom, admin_user, b"newer legacy")
+
+    save, _foreign, ref = saves.default_save(
+        admin_user.id, rom.id, _webstation(rom, clears_stale_saves=False)
+    )
+
+    assert save is not None and save.id == newer.id
+    assert ref is None
+
+
+def test_a_lane_pick_boots_its_current(rom: Rom, admin_user: User, game_file: RomFile):
+    lane, held = _first_on_default(admin_user, rom, b"s1")
+
+    save, foreign, ref = saves.resolve_lane_pick(
+        admin_user.id, rom, _webstation(rom), lane.id, None
+    )
+
+    assert save is not None and save.id == held.id
+    assert foreign is False
+    assert ref == _on(lane)
+
+
+def test_a_snapshot_pick_boots_that_snapshot(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, s1_save = _first_on_default(admin_user, rom, b"s1")
+    s1 = lane.current_snapshot_id
+    assert _file(admin_user, rom, _archive(rom, admin_user, b"s2"), _on(lane))
+
+    save, _foreign, ref = saves.resolve_lane_pick(
+        admin_user.id, rom, _webstation(rom), lane.id, s1
+    )
+
+    assert save is not None and save.id == s1_save.id
+    assert ref == lanes.LaneRef(lane.id, s1, _lane(lane.id).current_snapshot_id)
+
+
+def _other_rom(platform: Platform, user: User) -> Rom:
+    other = make_rom(platform, "other_rom", slug="other_rom_slug")
+    db_rom_handler.add_rom_user(rom_id=other.id, user_id=user.id)
+    return other
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "their lane",
+        "their public lane",
+        "their hardcore lane",
+        "other rom",
+        "stray snapshot",
+        "none",
+    ],
+)
+def test_a_lane_pick_that_is_not_the_players_is_a_404(
+    rom: Rom,
+    admin_user: User,
+    viewer_user: User,
+    platform: Platform,
+    game_file: RomFile,
+    case: str,
+):
+    """One 404 body for every case, so none of them leaks a lane."""
+    mine, _ = _first_on_default(admin_user, rom, b"mine")
+    channel_id: uuid.UUID = mine.id
+    snapshot_id = None
+    target = rom
+    if case.startswith("their"):
+        db_rom_handler.add_rom_user(rom_id=rom.id, user_id=viewer_user.id)
+        theirs, _ = _first_on_default(viewer_user, rom, b"theirs")
+        if "hardcore" in case:
+            db_snapshot_handler.update_channel(theirs.id, {"is_hardcore": True})
+        if "public" in case:
+            db_snapshot_handler.update_channel(theirs.id, {"is_public": True})
+        channel_id = theirs.id
+    elif case == "other rom":
+        target = _other_rom(platform, admin_user)
+    elif case == "stray snapshot":
+        lane_b, _ = _named_lane(admin_user, rom, "Speedrun", b"b1")
+        snapshot_id = lane_b.current_snapshot_id
+    else:
+        channel_id = uuid.uuid4()
+
+    with pytest.raises(HTTPException) as exc:
+        saves.resolve_lane_pick(
+            admin_user.id, target, _webstation(target), channel_id, snapshot_id
+        )
+
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Save channel not found"
+    if case == "their public lane":
+        save, foreign, picked = saves.default_save(
+            admin_user.id, rom.id, _webstation(rom)
+        )
+        assert foreign is False
+        assert picked == _on(_lane(mine.id))
+        assert save is not None and save.user_id == admin_user.id
+
+
+def test_a_hardcore_lane_pick_is_a_400(rom: Rom, admin_user: User, game_file: RomFile):
+    """A stream exit could never advance it."""
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+    db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+
+    with pytest.raises(HTTPException) as exc:
+        saves.resolve_lane_pick(admin_user.id, rom, _webstation(rom), lane.id, None)
+
+    assert exc.value.status_code == 400
+
+
+def test_a_lane_pick_refuses_a_save_that_will_not_restore(
+    rom: Rom, admin_user: User, game_file: RomFile, monkeypatch
+):
+    """A lane whose current is not a `.saves.zip` gets the same check as a save pick."""
+    lane, held = _first_on_default(admin_user, rom, b"s1")
+    db_save_handler.update_save(held.id, {"file_name": "Game.zip"}, touch=False)
+    monkeypatch.setattr(webstation, "require_import_spec", lambda *_a, **_k: None)
+
+    with pytest.raises(HTTPException) as exc:
+        saves.resolve_lane_pick(admin_user.id, rom, _webstation(rom), lane.id, None)
+
+    assert exc.value.status_code == 400
+
+
+def test_a_lane_with_a_neutral_current_boots_with_no_save(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The lane is still named, and refuses the exit of the blank game."""
+    lane, held = _first_on_default(admin_user, rom, b"s1")
+    db_save_handler.update_save(held.id, {"format": SaveFormat.NEUTRAL}, touch=False)
+
+    save, foreign, ref = saves.resolve_lane_pick(
+        admin_user.id, rom, _webstation(rom), lane.id, None
+    )
+
+    assert save is None
+    assert foreign is False
+    assert ref == _on(lane)
+    assert not _file(admin_user, rom, _archive(rom, admin_user, b"blank"), ref)
+    assert _lane(lane.id).current_snapshot_id == lane.current_snapshot_id
+
+
+def test_a_pick_of_a_snapshot_with_no_save_is_a_400(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+    _drop_save(lane.current_snapshot_id)
+
+    with pytest.raises(HTTPException) as exc:
+        saves.resolve_lane_pick(admin_user.id, rom, _webstation(rom), lane.id, None)
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "This save channel snapshot holds no save"
+
+
+def test_a_pick_of_an_empty_lane_boots_with_no_save(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+    db_snapshot_handler.update_channel(lane.id, {"current_snapshot_id": None})
+
+    save, _foreign, ref = saves.resolve_lane_pick(
+        admin_user.id, rom, _webstation(rom), lane.id, None
+    )
+
+    assert save is None
+    assert ref == lanes.LaneRef(lane.id)
 
 
 def test_a_session_record_round_trips_its_lane():
@@ -1394,6 +1643,40 @@ def _claim(
     return resp, upload, json.loads(raw) if raw else {}
 
 
+def test_a_claim_with_a_lane_pick_boots_its_snapshot_and_stamps_the_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, s1_save = _first_on_default(admin_user, rom, b"s1")
+    s1 = lane.current_snapshot_id
+    assert _file(admin_user, rom, _archive(rom, admin_user, b"s2"), _on(lane))
+    s2 = _lane(lane.id).current_snapshot_id
+
+    resp, upload, record = _claim(
+        admin_user, rom, {"channel_id": str(lane.id), "snapshot_id": s1}
+    )
+
+    assert resp.status_code == 202, resp.text
+    assert upload.call_args[0][2] == b"s1"
+    assert record["lane"] == {
+        "channel_id": str(lane.id),
+        "snapshot_id": s1,
+        "expected_id": s2,
+    }
+    assert record["restored_save_id"] == s1_save.id
+
+
+def test_a_claim_with_no_pick_stamps_the_lane_it_booted(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+
+    resp, upload, record = _claim(admin_user, rom, {})
+
+    assert resp.status_code == 202, resp.text
+    assert upload.call_args[0][2] == b"s1"
+    assert lanes.lane_ref_of(record["lane"]) == _on(lane)
+
+
 def test_a_claim_with_a_save_id_boots_that_save_and_files_on_default(
     rom: Rom, admin_user: User, game_file: RomFile
 ):
@@ -1426,6 +1709,7 @@ def test_a_claim_on_a_container_that_keeps_its_own_files_stamps_no_lane(
     assert "lane" not in record
 
 
+@pytest.mark.parametrize("pick", [True, False], ids=["lane pick", "no pick"])
 @pytest.mark.parametrize(
     "failure",
     [
@@ -1438,6 +1722,7 @@ def test_a_claim_whose_lane_save_did_not_hydrate_stamps_no_lane(
     rom: Rom,
     admin_user: User,
     game_file: RomFile,
+    pick: bool,
     failure: MagicMock | None,
 ):
     """The game boots blank, and that blank game's exit must not become the
@@ -1448,11 +1733,81 @@ def test_a_claim_whose_lane_save_did_not_hydrate_stamps_no_lane(
     failure = failure or MagicMock(return_value="/config/picked.zip")
     failure.reset_mock()
 
-    resp, _upload, record = _claim(admin_user, rom, {}, upload=failure)
+    resp, _upload, record = _claim(
+        admin_user, rom, {"channel_id": str(lane.id)} if pick else {}, upload=failure
+    )
 
     assert resp.status_code == 202, resp.text
     assert "restored_save_id" not in record
     _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
+def test_a_claim_whose_foreign_lane_save_did_not_import_stamps_no_lane(
+    rom: Rom, admin_user: User, game_file: RomFile, monkeypatch
+):
+    lane, held = _first_on_default(admin_user, rom, b"s1")
+    db_save_handler.update_save(held.id, {"file_name": "Game.srm"}, touch=False)
+    spec = webstation.ImportSpec(
+        kinds=frozenset({"save"}), state_channel="push", state_slot=None
+    )
+    monkeypatch.setattr(webstation, "require_import_spec", lambda *_a, **_k: spec)
+    monkeypatch.setattr(
+        "islands.streaming.sync.imports.hydrate_import_archive",
+        AsyncMock(side_effect=OSError("broker down")),
+    )
+
+    resp, _upload, record = _claim(admin_user, rom, {"channel_id": str(lane.id)})
+
+    assert resp.status_code == 202, resp.text
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
+@pytest.mark.parametrize("hardcore", [False, True], ids=["theirs", "their hardcore"])
+def test_a_claim_for_another_users_lane_is_a_404(
+    rom: Rom,
+    admin_user: User,
+    viewer_user: User,
+    game_file: RomFile,
+    hardcore: bool,
+):
+    db_rom_handler.add_rom_user(rom_id=rom.id, user_id=viewer_user.id)
+    theirs, _ = _first_on_default(viewer_user, rom, b"theirs")
+    if hardcore:
+        db_snapshot_handler.update_channel(theirs.id, {"is_hardcore": True})
+
+    resp, upload, _record = _claim(admin_user, rom, {"channel_id": str(theirs.id)})
+
+    assert resp.status_code == 404
+    upload.assert_not_called()
+
+
+def test_a_claim_for_a_hardcore_lane_is_a_400(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+    db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+
+    resp, upload, _record = _claim(admin_user, rom, {"channel_id": str(lane.id)})
+
+    assert resp.status_code == 400
+    upload.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"snapshot_id": 1}, id="snapshot without lane"),
+        pytest.param({"save_id": 1, "channel_id": str(uuid.uuid4())}, id="two picks"),
+        pytest.param({"channel_id": "not-a-uuid"}, id="bad lane id"),
+    ],
+)
+def test_a_claim_with_a_malformed_pick_is_a_422(
+    rom: Rom, admin_user: User, body: dict[str, Any]
+):
+    resp, upload, _record = _claim(admin_user, rom, body)
+
+    assert resp.status_code == 422
+    upload.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1488,6 +1843,18 @@ def test_a_claim_no_lane_could_boot_files_on_default_unless_another_holds_the_sa
         assert lanes.lane_ref_of(record["lane"]) == lanes.LaneRef(
             lane.id, None, _lane(lane.id).current_snapshot_id
         )
+
+
+def test_a_claim_for_a_snapshot_with_no_save_is_a_400(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane, _ = _first_on_default(admin_user, rom, b"s1")
+    _drop_save(lane.current_snapshot_id)
+
+    resp, upload, _record = _claim(admin_user, rom, {"channel_id": str(lane.id)})
+
+    assert resp.status_code == 400
+    upload.assert_not_called()
 
 
 def _device_current(user: User, rom: Rom) -> Channel:
@@ -1617,6 +1984,137 @@ def test_a_claim_on_a_legacy_broker_stamps_no_lane(
     assert "lane" not in json.loads(raw)
 
 
+def _foreign_state(user: User, rom: Rom) -> int:
+    """Another emulator's state on disk, which only an import archive delivers."""
+    folder = f"{rom.platform_slug}/states/dolphin"
+    path = fs_asset_handler.base_path / folder
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "Game.00.dolphin").write_bytes(b"state")
+    return make_state(
+        rom, user, "Game.00.dolphin", file_path=folder, emulator="dolphin"
+    ).id
+
+
+@contextmanager
+def _imports_states() -> Iterator[None]:
+    spec = webstation.ImportSpec(
+        kinds=frozenset({"save", "state"}), state_channel="archive", state_slot=0
+    )
+    with (
+        patch("islands.streaming.containers.webstation.import_spec", return_value=spec),
+        patch(
+            "islands.streaming.containers.webstation.require_import_spec",
+            return_value=spec,
+        ),
+    ):
+        yield
+
+
+def _uploaded(upload: MagicMock) -> dict[str, bytes]:
+    """The save and state files of the archive the claim uploaded."""
+    with zipfile.ZipFile(io.BytesIO(upload.call_args[0][2])) as zf:
+        return {
+            name: zf.read(name)
+            for name in zf.namelist()
+            if name != ".broker-manifest.json"
+        }
+
+
+@pytest.mark.parametrize("foreign", [False, True], ids=["native", "foreign"])
+@pytest.mark.parametrize("gone", [False, True], ids=["save carried", "save gone"])
+def test_a_claim_with_a_state_stamps_the_lane_only_with_its_save_carried(
+    rom: Rom, admin_user: User, game_file: RomFile, foreign: bool, gone: bool
+):
+    """A state alone still uploads, and its exit must not become the lane's save."""
+    if foreign:
+        lane = _device_current(admin_user, rom)
+    else:
+        lane, _ = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    held = lanes.stored_save(_snapshot(lane.current_snapshot_id))
+    assert held is not None
+    if gone:
+        (fs_asset_handler.base_path / held.full_path).unlink()
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user, rom, {"channel_id": str(lane.id), "state_id": state_id}
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert any(name.startswith(".import/state/") for name in _uploaded(upload))
+    if gone:
+        assert "restored_save_id" not in record
+        _assert_exit_moves_no_lane(admin_user, rom, record)
+    else:
+        assert lanes.lane_ref_of(record["lane"]) == _on(lane)
+
+
+def test_a_claim_whose_defaulted_lane_save_is_lost_files_where_the_archive_came_from(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The newest archive boots in place of the lane's save, so the exit goes on
+    that archive's lane, not the lost one's."""
+    default, _ = _first_on_default(admin_user, rom, _exit_zip(b"a1"))
+    _lane_b, held = _named_lane(admin_user, rom, "Speedrun", b"b1")
+    path = fs_asset_handler.base_path / held.full_path
+    db_save_handler.update_save(held.id, {"file_name": "Game.srm"}, touch=False)
+    path.unlink()
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(admin_user, rom, {"state_id": state_id})
+
+    assert resp.status_code == 202, resp.text
+    assert _uploaded(upload)["data/save00"] == b"a1"
+    assert lanes.lane_ref_of(record["lane"]) == lanes.LaneRef(
+        default.id, None, default.current_snapshot_id
+    )
+
+
+def test_a_claim_whose_defaulted_lane_save_is_lost_with_no_archive_stamps_no_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    lane = _device_current(admin_user, rom)
+    held = lanes.stored_save(_snapshot(lane.current_snapshot_id))
+    assert held is not None
+    (fs_asset_handler.base_path / held.full_path).unlink()
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(admin_user, rom, {"state_id": state_id})
+
+    assert resp.status_code == 202, resp.text
+    upload.assert_called_once()
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
+@pytest.mark.parametrize("current", ["empty", "neutral"])
+def test_a_claim_for_a_lane_with_no_save_imports_a_state_over_none(
+    rom: Rom, admin_user: User, game_file: RomFile, current: str
+):
+    """The newest archive stays off, so another lane's progress never files here."""
+    lane, held = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    if current == "empty":
+        db_snapshot_handler.update_channel(lane.id, {"current_snapshot_id": None})
+    else:
+        db_save_handler.update_save(
+            held.id, {"format": SaveFormat.NEUTRAL}, touch=False
+        )
+    _archive(rom, admin_user, _exit_zip(b"newest"))
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user, rom, {"channel_id": str(lane.id), "state_id": state_id}
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert all(name.startswith(".import/state/") for name in _uploaded(upload))
+    assert lanes.lane_ref_of(record["lane"]) == _on(_lane(lane.id))
+    assert "restored_save_id" not in record
+
+
 @pytest.mark.parametrize("moved", [False, True], ids=["replaces it", "branches"])
 def test_a_raw_exit_from_an_older_pick_never_replaces_a_neutral_current(
     rom: Rom, admin_user: User, game_file: RomFile, moved: bool
@@ -1744,6 +2242,63 @@ def test_a_save_id_pick_of_a_deleted_lanes_save_files_on_default(
     )
 
 
+def test_a_claim_with_a_state_over_a_corrupt_lane_archive_stamps_no_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The archive reads but is not a zip, so only the state lands."""
+    lane, _ = _first_on_default(admin_user, rom, b"not a zip")
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user, rom, {"channel_id": str(lane.id), "state_id": state_id}
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert all(name.startswith(".import/state/") for name in _uploaded(upload))
+    assert "restored_save_id" not in record
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
+def test_a_claim_with_a_state_whose_newest_archive_is_gone_stamps_no_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """No lane boots here and the newest archive is gone off disk."""
+    with sync_session.begin() as session:
+        assert (
+            channel_for_slot(session, admin_user.id, rom.id, AUTOSAVE_SLOT, create=True)
+            is not None
+        )
+    archive = _archive(rom, admin_user, _exit_zip(b"s1"))
+    (fs_asset_handler.base_path / archive.full_path).unlink()
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, _upload, record = _claim(admin_user, rom, {"state_id": state_id})
+
+    assert resp.status_code == 202, resp.text
+    assert "restored_save_id" not in record
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
+@pytest.mark.parametrize("path", ["import", "plain"])
+def test_a_claim_that_cannot_tell_its_lane_launches_unfiled(
+    rom: Rom, admin_user: User, game_file: RomFile, path: str, monkeypatch
+):
+    """A database error while choosing the lane never fails the launch."""
+    _archive(rom, admin_user, _exit_zip(b"legacy"))
+    monkeypatch.setattr(
+        lanes, "default_lane_ref", MagicMock(side_effect=OSError("database gone"))
+    )
+    body = {"state_id": _foreign_state(admin_user, rom)} if path == "import" else {}
+
+    with _imports_states():
+        resp, _upload, record = _claim(admin_user, rom, body)
+
+    assert resp.status_code == 202, resp.text
+    assert record["lane"] == {"unfiled": True}
+
+
 @pytest.mark.parametrize(
     "picker, session",
     [(True, {}), (False, {}), (True, {"launched_at": "2026-01-01T00:00:00+00:00"})],
@@ -1794,6 +2349,25 @@ def test_the_lane_an_exit_pull_is_queued_with_when_the_session_has_none(
         assert _snapshot(moved).save_id == kept.id
 
 
+def test_a_claim_with_a_state_over_a_base_that_stages_nothing_stamps_no_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """A valid zip holding only junk puts nothing of the lane's save on the
+    container."""
+    lane, _ = _first_on_default(admin_user, rom, _exit_zip(b"s1", ".junk"))
+    state_id = _foreign_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user, rom, {"channel_id": str(lane.id), "state_id": state_id}
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert all(name.startswith(".import/state/") for name in _uploaded(upload))
+    assert "restored_save_id" not in record
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+
+
 def test_a_raw_exit_is_kept_when_the_default_lane_cannot_be_read(
     rom: Rom, admin_user: User, game_file: RomFile, monkeypatch
 ):
@@ -1806,6 +2380,309 @@ def test_a_raw_exit_is_kept_when_the_default_lane_cannot_be_read(
 
     assert len(_stored(admin_user, rom)) == 2
     assert _autosaves(admin_user, rom) == []
+
+
+def test_a_no_pick_claim_with_a_hardcore_default_lane_launches_unfiled(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """When `default` is hardcore, a no-pick launch must stamp unfiled so a raw
+    exit leaves `slot=autosave` and the hardcore lane untouched."""
+    _pull_raw(admin_user, rom, _raw_exit(b"hc-sram"), lanes.LaneRef())
+    lane = _lane(_default_lane_id(admin_user, rom))
+    hc_current = lane.current_snapshot_id
+    hc_autosaves = _autosaves(admin_user, rom)
+    assert len(hc_autosaves) == 1
+    db_snapshot_handler.update_channel(lane.id, {"is_hardcore": True})
+
+    with _imports_srm():
+        resp, _upload, record = _claim(admin_user, rom, {})
+
+    assert resp.status_code == 202, resp.text
+    assert lanes.lane_ref_of(record["lane"]) == lanes.UNFILED
+
+    _pull_raw(
+        admin_user,
+        rom,
+        _raw_exit(b"softcore-exit"),
+        lanes.lane_ref_of(record["lane"]),
+    )
+
+    assert _lane(lane.id).current_snapshot_id == hc_current
+    assert len(_lane_snapshots(lane.id)) == 1
+    assert [s.id for s in _autosaves(admin_user, rom)] == [hc_autosaves[0].id]
+    unslotted = [
+        s
+        for s in db_save_handler.get_saves(
+            user_id=admin_user.id, rom_ids=[rom.id], visibility=UNRESTRICTED
+        )
+        if s.slot is None and s.file_name.endswith(".srm")
+    ]
+    assert len(unslotted) == 1
+    assert unslotted[0].channel_id is None
+
+
+def _rpcs3_state(user: User, rom: Rom, data: bytes = b"state") -> int:
+    """An RPCS3 exit state on disk, which normally resumes from the newest archive."""
+    folder = f"{rom.platform_slug}/states/rpcs3"
+    path = fs_asset_handler.base_path / folder
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "Game.SAVESTAT").write_bytes(data)
+    return make_state(rom, user, "Game.SAVESTAT", file_path=folder, emulator="rpcs3").id
+
+
+def test_a_no_pick_claim_on_an_archive_resume_picker_imports_state_over_restored_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """When the winning lane's current is a restored older snapshot, the newest
+    state is not in that archive and must be imported into it."""
+    lane, s1_save = _first_on_default(
+        admin_user, rom, _exit_zip(b"s1"), emulator="rpcs3"
+    )
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    assert _file(
+        admin_user,
+        rom,
+        _archive(rom, admin_user, _exit_zip(b"s2"), emulator="rpcs3"),
+        _on(lane),
+        emulator="rpcs3",
+    )
+    _restore(admin_user, rom, lane.id, s1, emulator="rpcs3")
+    state_id = _rpcs3_state(admin_user, rom)
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user, rom, {"state_id": state_id}, emulator="rpcs3"
+        )
+
+    assert resp.status_code == 202, resp.text
+    uploaded = _uploaded(upload)
+    assert uploaded["data/save00"] == b"s1"
+    assert any(name.startswith(".import/state/") for name in uploaded)
+    assert lanes.lane_ref_of(record["lane"]) == _on(_lane(lane.id))
+    assert record["restored_save_id"] == s1_save.id
+
+
+@pytest.mark.parametrize("current", ["empty", "neutral"])
+def test_a_lane_pick_with_no_save_on_an_archive_resume_picker_imports_newest_state(
+    rom: Rom, admin_user: User, game_file: RomFile, current: str
+):
+    """Picking an empty or neutral-current lane boots no archive, so even the
+    newest state must ride an import archive rather than drop the resume."""
+    lane, held = _first_on_default(admin_user, rom, _exit_zip(b"s1"), emulator="rpcs3")
+    if current == "empty":
+        db_snapshot_handler.update_channel(lane.id, {"current_snapshot_id": None})
+    else:
+        db_save_handler.update_save(
+            held.id, {"format": SaveFormat.NEUTRAL}, touch=False
+        )
+    state_id = _rpcs3_state(admin_user, rom)
+    activate = MagicMock(return_value={"url": "/room/x"})
+
+    with _imports_states():
+        resp, upload, record = _claim(
+            admin_user,
+            rom,
+            {"channel_id": str(lane.id), "state_id": state_id},
+            activate=activate,
+            emulator="rpcs3",
+        )
+
+    assert resp.status_code == 202, resp.text
+    uploaded = _uploaded(upload)
+    assert uploaded
+    assert all(name.startswith(".import/state/") for name in uploaded)
+    assert activate.call_args.kwargs["resume_slot"] == 0
+    assert lanes.lane_ref_of(record["lane"]) == _on(_lane(lane.id))
+
+
+@pytest.mark.parametrize("fault", ["missing_from_fs", "no_save"])
+def test_a_no_pick_claim_stamps_unfiled_when_default_current_cannot_boot(
+    rom: Rom, admin_user: User, game_file: RomFile, fault: str
+):
+    """When `default` already has a current snapshot that cannot boot, a blank
+    launch stamps `UNFILED` rather than letting its exit overwrite `default`."""
+    lane, held = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    if fault == "missing_from_fs":
+        db_save_handler.update_save(held.id, {"missing_from_fs": True}, touch=False)
+    else:
+        _drop_save(s1)
+        db_save_handler.delete_save(held.id)
+
+    resp, upload, record = _claim(admin_user, rom, {})
+
+    assert resp.status_code == 202, resp.text
+    upload.assert_not_called()
+    assert record["lane"] == {"unfiled": True}
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+    assert _lane(lane.id).current_snapshot_id == s1
+
+
+@pytest.mark.parametrize("fault", ["missing_from_fs", "no_save"])
+def test_a_no_pick_claim_falling_back_to_an_older_save_stamps_unfiled_when_default_current_cannot_boot(
+    rom: Rom, admin_user: User, game_file: RomFile, fault: str
+):
+    """When `default`'s current snapshot has a missing or absent save while an
+    older unheld archive exists on disk, a no-pick claim boots the older
+    archive, stamps `UNFILED`, and leaves `default`'s current unchanged."""
+    _archive(rom, admin_user, _exit_zip(b"older"), name="older.saves.zip")
+    lane, held = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    s1 = lane.current_snapshot_id
+    assert s1 is not None
+    if fault == "missing_from_fs":
+        db_save_handler.update_save(held.id, {"missing_from_fs": True}, touch=False)
+    else:
+        _drop_save(s1)
+        db_save_handler.delete_save(held.id)
+
+    resp, upload, record = _claim(admin_user, rom, {})
+
+    assert resp.status_code == 202, resp.text
+    assert _uploaded(upload)["data/save00"] == b"older"
+    assert record["lane"] == {"unfiled": True}
+    _assert_exit_moves_no_lane(admin_user, rom, record)
+    assert _lane(lane.id).current_snapshot_id == s1
+
+
+def test_an_explicit_channel_pick_re_resolves_after_wait_for_save_pull(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """An explicit `channel_id` pick without `snapshot_id` refreshes the lane's
+    current after waiting out an in-flight exit pull, so it boots the latest
+    snapshot and advances it instead of branching."""
+    lane, _ = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    s2_bytes = _exit_zip(b"s2")
+
+    async def _finish_pull(_user_id: int, _rom_id: int) -> bool:
+        assert await lanes.file_exit(
+            admin_user,
+            rom,
+            _archive(rom, admin_user, s2_bytes),
+            _on(_lane(lane.id)),
+            new_row=True,
+            emulators=[EMULATOR],
+            cores=(),
+            same_lineage=lambda booted: saves._is_restorable(booted, EMULATOR),
+        )
+        return True
+
+    with patch(
+        "islands.streaming.sync.saves.wait_for_save_pull", side_effect=_finish_pull
+    ):
+        resp, upload, record = _claim(admin_user, rom, {"channel_id": str(lane.id)})
+
+    assert resp.status_code == 202, resp.text
+    s2 = _lane(lane.id).current_snapshot_id
+    assert s2 is not None and s2 != lane.current_snapshot_id
+    assert _uploaded(upload)["data/save00"] == b"s2"
+    assert lanes.lane_ref_of(record["lane"]) == _on(_lane(lane.id))
+    assert _pull(
+        admin_user,
+        rom,
+        _webstation(rom),
+        _exit_zip(b"s3"),
+        lanes.lane_ref_of(record["lane"]),
+    )
+    s3 = _lane(lane.id).current_snapshot_id
+    assert s3 != s2
+    assert _snapshot(s3).parent_snapshot_id == s2
+    assert _snapshot(s3).kind == SnapshotKind.CHANNEL
+
+
+def test_a_claim_on_an_archive_resume_picker_refreshes_resume_plan_after_save_pull(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """When an in-flight pull files a newer unfiled archive while the winning
+    lane stays on an older one, the post-barrier resume plan still imports the
+    newest state into the lane's archive."""
+    lane, s1_save = _first_on_default(
+        admin_user, rom, _exit_zip(b"s1"), emulator="rpcs3"
+    )
+    state_id = _rpcs3_state(admin_user, rom)
+
+    async def _finish_unfiled_pull(_user_id: int, _rom_id: int) -> bool:
+        _archive(
+            rom,
+            admin_user,
+            _exit_zip(b"newer-unfiled"),
+            emulator="rpcs3",
+            updated_at=s1_save.updated_at + timedelta(seconds=10),
+        )
+        return True
+
+    with (
+        _imports_states(),
+        patch(
+            "islands.streaming.sync.saves.wait_for_save_pull",
+            side_effect=_finish_unfiled_pull,
+        ),
+    ):
+        resp, upload, record = _claim(
+            admin_user, rom, {"state_id": state_id}, emulator="rpcs3"
+        )
+
+    assert resp.status_code == 202, resp.text
+    uploaded = _uploaded(upload)
+    assert uploaded["data/save00"] == b"s1"
+    assert any(name.startswith(".import/state/") for name in uploaded)
+    assert lanes.lane_ref_of(record["lane"]) == _on(_lane(lane.id))
+
+
+def test_a_whole_card_picker_container_refuses_channel_picks_and_stamps_no_lane(
+    admin_user: User,
+):
+    """A container that combines `memory_card_sync` and `clears_stale_saves`
+    evacuates whole memory cards instead of exit save pulls, so it refuses
+    channel picks and leaves no-pick launches unlaned."""
+    ps2 = make_platform("ps2")
+    ps2_rom = make_rom(ps2, "ps2-rom", fs_stem="ps2")
+    db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=ps2_rom.id,
+            file_name="game.iso",
+            file_path=ps2_rom.fs_path,
+            file_size_bytes=1024,
+            sha1_hash="c" * 40,
+        )
+    )
+    lane, _ = _first_on_default(admin_user, ps2_rom, _exit_zip(b"s1"), emulator="pcsx2")
+    container = _webstation(
+        ps2_rom,
+        emulator="pcsx2",
+        memory_card_sync=True,
+        clears_stale_saves=True,
+    )
+    assert container.supports_save_picker is True
+    assert container.memory_card_sync is True
+    assert lanes.supports_lanes(container) is False
+
+    with pytest.raises(HTTPException) as exc:
+        saves.resolve_lane_pick(admin_user.id, ps2_rom, container, lane.id, None)
+    assert exc.value.status_code == 400
+
+    with (
+        patch(
+            "islands.streaming.endpoints.claim._probe_container_card",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "islands.streaming.endpoints.claim._settle_memory_card",
+            new=AsyncMock(return_value=None),
+        ),
+    ):
+        resp, _upload, record = _claim(
+            admin_user,
+            ps2_rom,
+            {},
+            emulator="pcsx2",
+            memory_card_sync=True,
+            clears_stale_saves=True,
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert "lane" not in record
 
 
 # ── Swapping games ────────────────────────────────────────────────────────────
@@ -1827,13 +2704,13 @@ def _rom_on_another_platform() -> Rom:
     return other
 
 
-def _station(*roms: Rom) -> dict[str, Any]:
-    """One webstation container serving every rom's platform with RetroArch."""
+def _station(*roms: Rom, emulator: str = EMULATOR) -> dict[str, Any]:
+    """One webstation container serving every rom's platform."""
     return {
         "host": "http://192.168.1.10:3000",
         "broker_host": "http://192.168.1.10:8000",
         "protocol": "webstation",
-        "platforms": {rom.platform_slug: EMULATOR for rom in roms},
+        "platforms": {rom.platform_slug: emulator for rom in roms},
     }
 
 
@@ -1862,6 +2739,8 @@ def _swap(
     *,
     upload: MagicMock | None = None,
     swap_in: MagicMock | None = None,
+    emulator: str = EMULATOR,
+    state_id: int | None = None,
 ) -> _Swapped:
     """Claim `first` on a station serving both games, then swap the room to `second`."""
     collection = db_collection_handler.add_collection(
@@ -1876,7 +2755,7 @@ def _swap(
     headers = bearer(_token(user))
     status = {"active": True, "supports_game_swap": True, "viewers": []}
     with (
-        _streaming(_station(first, second)),
+        _streaming(_station(first, second, emulator=emulator)),
         TestClient(app) as client,
         patch(
             "islands.streaming.containers.webstation.activate",
@@ -1913,6 +2792,9 @@ def _swap(
             "state_saved": False,
             "state_slot": 0,
         }
+        swap_body: dict[str, Any] = {"rom_id": second.id}
+        if state_id is not None:
+            swap_body["state_id"] = state_id
         with (
             patch(
                 "islands.streaming.containers.webstation.swap_out", return_value=report
@@ -1924,11 +2806,31 @@ def _swap(
         ):
             resp = client.post(
                 f"/api/streaming/sessions/{first.platform_slug}/swap-game",
-                json={"rom_id": second.id},
+                json=swap_body,
                 headers=headers,
             )
         after = _room(first.platform_slug)
     return _Swapped(resp, before, after, upload, enqueue)
+
+
+def test_a_swap_in_boots_the_next_games_newest_lane_and_stamps_it(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """A swapped-in game boots what a claim with no pick would, and its exit
+    files there."""
+    lane_a, _ = _first_on_default(admin_user, rom, b"a1")
+    other = _rom_on_another_platform()
+    _first_on_default(admin_user, other, b"b1")
+    lane_b, held_b = _named_lane(admin_user, other, "Speedrun", b"b2")
+
+    swapped = _swap(admin_user, rom, other)
+
+    assert swapped.response.status_code == 200, swapped.response.text
+    assert lanes.lane_ref_of(swapped.before["lane"]) == _on(lane_a)
+    assert swapped.upload.call_args[0][2] == b"b2"
+    assert swapped.after["rom_id"] == other.id
+    assert lanes.lane_ref_of(swapped.after["lane"]) == _on(lane_b)
+    assert swapped.after["restored_save_id"] == held_b.id
 
 
 def test_an_exit_after_a_swap_files_under_the_swapped_in_game(
@@ -2101,3 +3003,78 @@ def test_a_swap_in_whose_default_import_is_refused_files_where_the_archive_came_
     assert lanes.lane_ref_of(swapped.after["lane"]) == lanes.LaneRef(
         lane_b.id, None, lane_b.current_snapshot_id
     )
+
+
+def test_a_swap_in_on_an_archive_resume_picker_imports_state_over_restored_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """Swapping to a game whose winning lane current is a restored older
+    snapshot must import even the newest state into that archive."""
+    _first_on_default(admin_user, rom, _exit_zip(b"a1"), emulator="rpcs3")
+    other = _rom_on_another_platform()
+    lane_b, b1_save = _first_on_default(
+        admin_user, other, _exit_zip(b"b1"), emulator="rpcs3"
+    )
+    b1 = lane_b.current_snapshot_id
+    assert b1 is not None
+    assert _file(
+        admin_user,
+        other,
+        _archive(other, admin_user, _exit_zip(b"b2"), emulator="rpcs3"),
+        _on(lane_b),
+        emulator="rpcs3",
+    )
+    _restore(admin_user, other, lane_b.id, b1, emulator="rpcs3")
+    state_id = _rpcs3_state(admin_user, other)
+
+    with _imports_states():
+        swapped = _swap(admin_user, rom, other, emulator="rpcs3", state_id=state_id)
+
+    assert swapped.response.status_code == 200, swapped.response.text
+    assert swapped.response.json()["resume"] is True
+    uploaded = _uploaded(swapped.upload)
+    assert uploaded["data/save00"] == b"b1"
+    assert any(name.startswith(".import/state/") for name in uploaded)
+    assert lanes.lane_ref_of(swapped.after["lane"]) == _on(_lane(lane_b.id))
+    assert swapped.after["restored_save_id"] == b1_save.id
+
+
+def test_a_swap_in_on_an_archive_resume_picker_refreshes_resume_plan_after_save_pull(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """When an in-flight pull for the swapped-in game files a newer unfiled
+    archive while its winning lane stays on an older one, the post-barrier
+    resume plan imports the newest state into the lane's archive."""
+    _first_on_default(admin_user, rom, _exit_zip(b"a1"), emulator="rpcs3")
+    other = _rom_on_another_platform()
+    lane_b, b1_save = _first_on_default(
+        admin_user, other, _exit_zip(b"b1"), emulator="rpcs3"
+    )
+    state_id = _rpcs3_state(admin_user, other)
+
+    async def _finish_unfiled_pull(_user_id: int, rom_id: int) -> bool:
+        if rom_id == other.id:
+            _archive(
+                other,
+                admin_user,
+                _exit_zip(b"b-newer-unfiled"),
+                emulator="rpcs3",
+                updated_at=b1_save.updated_at + timedelta(seconds=10),
+            )
+        return True
+
+    with (
+        _imports_states(),
+        patch(
+            "islands.streaming.sync.saves.wait_for_save_pull",
+            side_effect=_finish_unfiled_pull,
+        ),
+    ):
+        swapped = _swap(admin_user, rom, other, emulator="rpcs3", state_id=state_id)
+
+    assert swapped.response.status_code == 200, swapped.response.text
+    assert swapped.response.json()["resume"] is True
+    uploaded = _uploaded(swapped.upload)
+    assert uploaded["data/save00"] == b"b1"
+    assert any(name.startswith(".import/state/") for name in uploaded)
+    assert lanes.lane_ref_of(swapped.after["lane"]) == _on(_lane(lane_b.id))

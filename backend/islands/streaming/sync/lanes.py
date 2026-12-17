@@ -32,6 +32,7 @@ from islands.streaming.config import ResolvedContainer
 from islands.streaming.session_store import LaneRecord
 from logger.logger import log
 from models.assets import AUTOSAVE_SLOT, Save, SaveFormat
+from models.channel import Channel
 from models.rom import Rom
 from models.snapshot import Snapshot
 from models.user import User
@@ -122,6 +123,57 @@ def held_save_ids(save_ids: Collection[int]) -> set[int]:
     return db_snapshot_handler.get_held_save_ids(save_ids)
 
 
+def own_lanes(user_id: int, rom_id: int) -> list[Channel]:
+    """The user's own lanes on this ROM; other users' public ones are never streamed."""
+    return [
+        channel
+        for channel in db_snapshot_handler.get_channels_for_rom(rom_id, user_id)
+        if channel.user_id == user_id
+    ]
+
+
+def lanes_by_current(user_id: int, rom_id: int) -> list[tuple[Channel, Snapshot, Save]]:
+    """The lanes a launch with no pick may boot, with their current snapshots
+    and bootable saves, the one whose current snapshot is newest first.
+
+    Hardcore lanes are left out, since a stream exit cannot advance them, and
+    so are lanes with no current snapshot yet, no save or a neutral save.
+    """
+    eligible = [
+        channel
+        for channel in own_lanes(user_id, rom_id)
+        if not channel.is_hardcore and channel.current_snapshot_id is not None
+    ]
+    if not eligible:
+        return []
+    snapshots = db_snapshot_handler.get_snapshots(
+        [
+            channel.current_snapshot_id
+            for channel in eligible
+            if channel.current_snapshot_id is not None
+        ]
+    )
+    ordered = sorted(
+        [
+            (channel, current)
+            for channel in eligible
+            if channel.current_snapshot_id is not None
+            and (current := snapshots.get(channel.current_snapshot_id)) is not None
+        ],
+        key=lambda lane: (lane[1].created_at, lane[1].id),
+        reverse=True,
+    )
+    contents = db_snapshot_handler.get_stored_contents(
+        [current for _channel, current in ordered]
+    )
+    result: list[tuple[Channel, Snapshot, Save]] = []
+    for channel, current in ordered:
+        save = contents[current.id].save
+        if save is not None and save.format != SaveFormat.NEUTRAL:
+            result.append((channel, current, save))
+    return result
+
+
 def _default_lane_id(user_id: int, rom_id: int, *, create: bool) -> uuid.UUID | None:
     """The lane RetroArch's `autosave` uploads file on, made first when `create`
     is set. None when the ROM has no file a lane can be keyed to."""
@@ -210,6 +262,27 @@ def stored_save(snapshot: Snapshot | None) -> Save | None:
     if snapshot is None:
         return None
     return db_snapshot_handler.get_stored_content(snapshot).save
+
+
+def find_pick(
+    user_id: int, rom: Rom, channel_id: uuid.UUID, snapshot_id: int | None
+) -> tuple[Channel, Snapshot | None] | None:
+    """The picked lane and snapshot (its current when none is named), or None
+    when the lane is not the user's own on this ROM or the snapshot is not on it."""
+    channel = db_snapshot_handler.get_channel(channel_id)
+    if channel is None or channel.user_id != user_id or channel.rom_id != rom.id:
+        return None
+    if snapshot_id is None:
+        current = (
+            db_snapshot_handler.get_snapshot(channel.current_snapshot_id)
+            if channel.current_snapshot_id is not None
+            else None
+        )
+        return channel, current
+    snapshot = db_snapshot_handler.get_snapshot(snapshot_id)
+    if snapshot is None or snapshot.channel_id != channel.id:
+        return None
+    return channel, snapshot
 
 
 def is_default_lane(user_id: int, rom: Rom, lane: LaneRef) -> bool:

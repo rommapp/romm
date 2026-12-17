@@ -28,7 +28,7 @@ from islands.streaming.session_store import (
 )
 from islands.streaming.sessions import launch, lifecycle
 from islands.streaming.sync import memory_cards, saves, states
-from islands.streaming.sync.lanes import lane_record
+from islands.streaming.sync.lanes import lane_record, supports_lanes
 from logger.logger import log
 from models.assets import MemoryCard, State
 from models.rom import Rom
@@ -396,6 +396,20 @@ async def _swap_in(
                 user.id, target.emulator, rom.platform_id
             )
     await saves.wait_for_save_pull(user.id, rom.id)
+    if (
+        resume_state is not None
+        and not pick.resume_foreign
+        and target.resumes_from_archive
+        and supports_lanes(target)
+    ):
+        plan = await launch.plan_resume(
+            user.id,
+            rom,
+            target,
+            resume_state,
+            plan.resume_slot,
+            resume_foreign=False,
+        )
     hydrated = await launch.hydrate_saves(
         user.id,
         target,
@@ -507,6 +521,7 @@ class SwapPick(NamedTuple):
     slot: int
     resume_state: State | None
     plan: launch.ResumePlan
+    resume_foreign: bool = False
 
 
 async def _assert_still_host(session_key: str, session: StreamingSession) -> None:

@@ -7431,7 +7431,7 @@ def test_an_exit_with_an_auto_state_does_not_leave_the_zip_to_boot(
         "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
-        save, foreign = saves.default_save(
+        save, foreign, _lane = saves.default_save(
             admin_user.id, rom.id, _resolved(_clearing_webstation(rom))
         )
     assert save is not None and save.file_name.endswith(".srm")
@@ -7569,7 +7569,7 @@ def test_an_exit_back_on_an_older_save_boots_that_save_next(rom: Rom, admin_user
         "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
-        save, _foreign = saves.default_save(
+        save, _foreign, _lane = saves.default_save(
             admin_user.id, rom.id, _resolved(_clearing_webstation(rom))
         )
     assert save is not None

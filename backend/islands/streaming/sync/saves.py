@@ -14,6 +14,7 @@ import posixpath
 import re
 import secrets
 import time
+import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
@@ -827,29 +828,92 @@ def newest_restorable(user_id: int, rom_id: int, emulator: str) -> Save | None:
     )
 
 
+def _is_raw_retroarch(save: Save, container: ResolvedContainer) -> bool:
+    """Whether `save` is a RetroArch `.srm`, for a RetroArch container."""
+    return (
+        container.emulator.lower() == "retroarch"
+        and save.file_name.lower().endswith(".srm")
+    )
+
+
+def _imports_raw(container: ResolvedContainer) -> bool:
+    """Whether the container's import spec takes a raw save.
+
+    Raises:
+        HTTPException: 503 when the broker can't be asked.
+    """
+    spec = webstation.require_import_spec(
+        container, container.emulator, container.platform
+    )
+    return spec is not None and spec.accepts("save")
+
+
+def _lane_default(
+    user_id: int, rom_id: int, container: ResolvedContainer
+) -> tuple[Save, bool, lanes.LaneRef] | None:
+    """The current save of the first lane, newest current snapshot first, that
+    this container restores as a native archive or imports as a RetroArch
+    `.srm`, and that lane."""
+    imports_raw: bool | None = None
+    for channel, current, save in lanes.lanes_by_current(user_id, rom_id):
+        if save.missing_from_fs:
+            continue
+        ref = lanes.LaneRef(channel.id, current.id, current.id)
+        if _is_restorable(save, container.emulator):
+            return save, False, ref
+        if not _is_raw_retroarch(save, container):
+            continue
+        if imports_raw is None:
+            imports_raw = _imports_raw(container)
+        if imports_raw:
+            return save, True, ref
+    return None
+
+
 def default_save(
     user_id: int, rom_id: int, container: ResolvedContainer
-) -> tuple[Save | None, bool]:
-    """The save a launch with no pick restores, and whether it is foreign.
+) -> tuple[Save | None, bool, lanes.LaneRef | None]:
+    """The save a launch with no pick restores, whether it is foreign, and the
+    lane whose current it is.
+
+    On a lane-capable container, the lanes are tried newest current snapshot
+    first, and the first whose current save this container restores natively or
+    imports as a RetroArch `.srm` decides. With none, or on a container that
+    keeps its own files or syncs whole memory cards, the newest save does, on
+    no lane.
 
     Raises:
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.
     """
+    if lanes.supports_lanes(container):
+        from_lane = _lane_default(user_id, rom_id, container)
+        if from_lane is not None:
+            return from_lane
+    save, foreign = _newest_default(user_id, rom_id, container)
+    return save, foreign, None
+
+
+def _newest_default(
+    user_id: int, rom_id: int, container: ResolvedContainer
+) -> tuple[Save | None, bool]:
     stored = db_save_handler.get_saves(
         user_id=user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
     )
     native = _newest([s for s in stored if _is_restorable(s, container.emulator)])
-    if container.emulator.lower() != "retroarch":
-        return native, False
-    raw = _newest([s for s in stored if s.file_name.lower().endswith(".srm")])
+    raw = _newest([s for s in stored if _is_raw_retroarch(s, container)])
     if raw is None or _newest([s for s in (raw, native) if s]) is not raw:
         return native, False
-    spec = webstation.require_import_spec(
-        container, container.emulator, container.platform
-    )
-    if spec is None or not spec.accepts("save"):
+    if not _imports_raw(container):
         return native, False
     return raw, True
+
+
+def _require_picker(container: ResolvedContainer) -> None:
+    if not container.supports_save_picker:
+        raise HTTPException(
+            status_code=400,
+            detail="This emulator always restores the newest save",
+        )
 
 
 def resolve_save_archive(
@@ -865,20 +929,80 @@ def resolve_save_archive(
     # Same 404 for another user's save and another ROM's, so neither leaks.
     if save is None or save.rom_id != rom.id:
         raise HTTPException(status_code=404, detail="Save not found")
+    _require_picker(container)
+    return save, _check_pick(save, container)
 
-    if not container.supports_save_picker:
+
+def resolve_lane_pick(
+    user_id: int,
+    rom: Rom,
+    container: ResolvedContainer,
+    channel_id: uuid.UUID,
+    snapshot_id: int | None,
+) -> tuple[Save | None, bool, lanes.LaneRef]:
+    """Validate a launch-screen lane pick: the lane's current, or `snapshot_id` on it.
+
+    Returns:
+        The save to restore, whether it is foreign, and the lane and snapshot
+        booted. No save boots the game with none: on an empty lane, whose
+        first exit starts it, or for a snapshot holding a neutral save, which
+        no container restores and whose exit the lane refuses.
+
+    Raises:
+        HTTPException: 404 for a lane that is not the user's own on this ROM or
+            a snapshot not on it; 400 for a container that syncs whole memory
+            cards instead of save channels, a hardcore lane (which a stream exit
+            never advances), or a snapshot holding no save; and as
+            `resolve_save_archive` for its save.
+    """
+    found = lanes.find_pick(user_id, rom, channel_id, snapshot_id)
+    # One 404 for another user's lane, another ROM's and a stray snapshot.
+    if found is None:
+        raise HTTPException(status_code=404, detail="Save channel not found")
+    _require_picker(container)
+    if not lanes.supports_lanes(container):
         raise HTTPException(
             status_code=400,
-            detail="This emulator always restores the newest save",
+            detail="This emulator syncs whole memory cards, not save channels",
         )
+    channel, snapshot = found
+    if channel.is_hardcore:
+        raise HTTPException(
+            status_code=400,
+            detail="A stream can't continue a hardcore save channel",
+        )
+    save = lanes.stored_save(snapshot)
+    if snapshot is not None and save is None:
+        # It would boot a blank game, whose exit would replace the lane's save.
+        raise HTTPException(
+            status_code=400,
+            detail="This save channel snapshot holds no save",
+        )
+    ref = lanes.LaneRef(
+        channel.id,
+        snapshot.id if snapshot is not None else None,
+        channel.current_snapshot_id,
+    )
+    if save is None or save.format == SaveFormat.NEUTRAL:
+        return None, False, ref
+    return save, _check_pick(save, container), ref
+
+
+def _check_pick(save: Save, container: ResolvedContainer) -> bool:
+    """Whether a picked save restores as an import, where it restores at all.
+
+    Raises:
+        HTTPException: 400 for a save neither restorable here nor accepted as
+            an import, 503 when the broker couldn't be asked whether it imports.
+    """
     if _is_restorable(save, container.emulator):
-        return save, False
+        return False
 
     spec = webstation.require_import_spec(
         container, container.emulator, container.platform
     )
     if spec is not None and spec.accepts("save"):
-        return save, True
+        return True
 
     if not _is_archive(save):
         raise HTTPException(

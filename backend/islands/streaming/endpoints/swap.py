@@ -283,7 +283,7 @@ async def swap_game(
         session_key,
         session,
         platform,
-        game_swap.SwapPick(rom, req.slot, resume_state, plan),
+        game_swap.SwapPick(rom, req.slot, resume_state, plan, resume_foreign),
     )
     return SwapGameResponse(
         status="ok",
