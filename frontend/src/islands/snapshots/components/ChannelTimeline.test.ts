@@ -143,4 +143,44 @@ describe("ChannelTimeline", () => {
     expect(wrapper.emitted("openSnapshot")?.[0]).toEqual([speedrun, fork]);
     expect(wrapper.emitted("openSave")?.[0]).toEqual([main, legacy]);
   });
+
+  it("marks selected and disabled snapshots and blocks disabled activation", async () => {
+    const wrapper = mount(ChannelTimeline, {
+      props: {
+        channels: [main, speedrun],
+        histories: { [main.id]: [next, root], [speedrun.id]: [fork] },
+        legacySaves: {},
+        selectedSnapshotId: next.id,
+        disabledReason: (snap) =>
+          snap.id === fork.id ? "Not a restorable save archive." : null,
+      },
+    });
+
+    const nodes = wrapper.findAll('[role="button"]');
+    const selectedNode = nodes.find(
+      (n) => n.attributes("aria-pressed") === "true",
+    );
+    const disabledNode = nodes.find(
+      (n) => n.attributes("aria-disabled") === "true",
+    );
+
+    expect(selectedNode).toBeDefined();
+    expect(selectedNode!.classes()).toContain(
+      "r-channel-timeline__node--selected",
+    );
+    expect(disabledNode).toBeDefined();
+    expect(disabledNode!.classes()).toContain(
+      "r-channel-timeline__node--disabled",
+    );
+    expect(disabledNode!.attributes("aria-label")).toContain(
+      "Not a restorable save archive.",
+    );
+
+    await disabledNode!.trigger("click");
+    await disabledNode!.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("openSnapshot")).toBeUndefined();
+
+    await selectedNode!.trigger("click");
+    expect(wrapper.emitted("openSnapshot")?.[0]).toEqual([main, next]);
+  });
 });

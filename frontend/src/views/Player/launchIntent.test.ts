@@ -41,11 +41,14 @@ const OPTIONS: LaunchOptions = {
   firmware: [firmware],
 };
 
+const CHANNEL_ID = "0192f1c4-0000-7000-8000-000000000001";
+
 const SELECTION: LaunchSelection = {
   resume: { save, state: null },
   firmware,
   slot: existingSlot("slot-2"),
   customSlot: "",
+  channelId: CHANNEL_ID,
   snapshotId: 30,
 };
 
@@ -55,6 +58,7 @@ const INTENT: LaunchIntent = {
   firmwareId: 12,
   slot: existingSlot("slot-2"),
   customSlot: "",
+  channelId: CHANNEL_ID,
   snapshotId: 30,
 };
 
@@ -63,6 +67,7 @@ const EMPTY: LaunchSelection = {
   firmware: null,
   slot: { kind: "new" },
   customSlot: "my slot",
+  channelId: null,
   snapshotId: null,
 };
 
@@ -84,6 +89,7 @@ describe("launchIntentFor", () => {
       firmwareId: null,
       slot: { kind: "new" },
       customSlot: "my slot",
+      channelId: null,
       snapshotId: null,
     });
   });
@@ -140,6 +146,8 @@ describe("isLaunchIntent", () => {
     ["nothing", null],
     ["another shape", { core: "snes9x" }],
     ["a string id", { ...INTENT, saveId: "3" }],
+    ["a numeric channel id", { ...INTENT, channelId: 42 }],
+    ["a missing channel id", { ...INTENT, channelId: undefined }],
     ["a string snapshot id", { ...INTENT, snapshotId: "30" }],
     ["a bare slot name", { ...INTENT, slot: "slot-2" }],
     ["a missing slot name", { ...INTENT, customSlot: undefined }],

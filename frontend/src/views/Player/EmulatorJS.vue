@@ -530,6 +530,7 @@ function currentIntent(): LaunchIntent {
     firmware: selectedFirmware.value,
     slot: slotChoice.value,
     customSlot: customSlot.value,
+    channelId: bootSnapshot.value?.channel_id ?? null,
     snapshotId: bootSnapshot.value?.id ?? null,
   });
 }

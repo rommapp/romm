@@ -171,6 +171,8 @@ export const useStreamingStore = defineStore("streaming", () => {
    * The response's `resume` field reports whether that succeeded.
    * Pass saveId to restore a specific stored save archive, honoured only where
    * `supports_save_picker` is set; without one the newest archive is restored.
+   * Pass channelId (and optionally snapshotId) to boot a specific save channel
+   * instead of a legacy save; saveId is omitted when channelId is set.
    * Pass memoryCardId to hydrate a specific memory card (else the backend
    * picks the user's newest card for the emulator, or auto-creates a blank
    * one). The chosen card is wiped-then-replaced onto the container at claim.
@@ -190,6 +192,8 @@ export const useStreamingStore = defineStore("streaming", () => {
     cardImport?: MemoryCardImport,
     multiplayer?: boolean,
     discFileId?: number,
+    channelId?: string,
+    snapshotId?: number,
   ): Promise<LaunchingSession> {
     const { data } = await streamingApi.claimSession(
       romId,
@@ -199,6 +203,8 @@ export const useStreamingStore = defineStore("streaming", () => {
       cardImport,
       multiplayer,
       discFileId,
+      channelId,
+      snapshotId,
     );
     return data;
   }

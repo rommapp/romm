@@ -11,6 +11,8 @@ export interface LaunchSelection {
   firmware: FirmwareSchema | null;
   slot: SlotChoice;
   customSlot: string;
+  /** The channel the resume came from, when launched from a save channel. */
+  channelId: string | null;
   /** The snapshot the resume came from, which the session's writes build on. */
   snapshotId: number | null;
 }
@@ -22,6 +24,7 @@ export interface LaunchIntent {
   firmwareId: number | null;
   slot: SlotChoice;
   customSlot: string;
+  channelId: string | null;
   snapshotId: number | null;
 }
 
@@ -39,6 +42,7 @@ export function launchIntentFor(selection: LaunchSelection): LaunchIntent {
     firmwareId: selection.firmware?.id ?? null,
     slot: selection.slot,
     customSlot: selection.customSlot,
+    channelId: selection.channelId,
     snapshotId: selection.snapshotId,
   };
 }
@@ -56,6 +60,7 @@ export function resolveLaunchIntent(
     firmware: byId(options.firmware, intent.firmwareId),
     slot: intent.slot,
     customSlot: intent.customSlot,
+    channelId: intent.channelId,
     snapshotId: intent.snapshotId,
   };
 }
@@ -75,11 +80,18 @@ function hasOptionalId(value: object, key: string): boolean {
   return id === null || typeof id === "number";
 }
 
+function hasOptionalString(value: object, key: string): boolean {
+  if (!(key in value)) return false;
+  const field = (value as Record<string, unknown>)[key];
+  return field === null || typeof field === "string";
+}
+
 export function isLaunchIntent(value: unknown): value is LaunchIntent {
   return (
     typeof value === "object" &&
     value !== null &&
     ID_KEYS.every((key) => hasOptionalId(value, key)) &&
+    hasOptionalString(value, "channelId") &&
     "slot" in value &&
     isSlotChoice(value.slot) &&
     "customSlot" in value &&

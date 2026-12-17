@@ -27,7 +27,12 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
-import type { SaveSchema, UserStateSchema } from "@/__generated__";
+import type {
+  ChannelSchema,
+  SaveSchema,
+  SnapshotSchema,
+  UserStateSchema,
+} from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
 import MemoryCardPicker from "@/components/Player/MemoryCardPicker.vue";
 import SaveDataPanel from "@/components/Player/SaveDataPanel.vue";
@@ -54,6 +59,7 @@ import { useSocketEvent } from "@/composables/useSocketEvent";
 import { usePlayingWhile, useStageActive } from "@/composables/useStageActive";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import snapshotsApi from "@/islands/snapshots/api";
 import streamingApi, {
   type ContainerBusyDetail,
   isMemoryCardImportDetail,
@@ -68,6 +74,9 @@ import streamingApi, {
 } from "@/islands/streaming/api";
 import GameSwapDialog from "@/islands/streaming/components/GameSwapDialog.vue";
 import MemoryCardImportDialog from "@/islands/streaming/components/MemoryCardImportDialog.vue";
+import StreamSavePicker, {
+  type StreamSavePick,
+} from "@/islands/streaming/components/StreamSavePicker.vue";
 import StreamStage from "@/islands/streaming/components/StreamStage.vue";
 import {
   type SessionStatus,
@@ -407,21 +416,317 @@ const newestSave = computed<SaveSchema | null>(() => {
 
 // A pick only lands where the broker empties the save tree first; elsewhere
 // the container's newer files survive the restore and the pick does nothing.
+// Whole-card containers (PCSX2) sync memory cards rather than save channels.
+const supportsLanes = computed(
+  () =>
+    (container.value?.supports_save_picker ?? false) &&
+    !(container.value?.supports_memory_cards ?? false),
+);
+
+const missingSaveIds = computed(
+  () =>
+    new Set(allSaves.value.filter((s) => s.missing_from_fs).map((s) => s.id)),
+);
+
+// The user's own non-hardcore save channels, newest current snapshot first.
+const ownLanes = computed<ChannelSchema[]>(() => {
+  if (!supportsLanes.value) return [];
+  return [...(rom.value?.user_channels ?? [])]
+    .filter((c) => c.is_own && !c.is_hardcore)
+    .sort((a, b) => {
+      if (a.current && b.current) {
+        return (
+          new Date(b.current.created_at).getTime() -
+            new Date(a.current.created_at).getTime() ||
+          b.current.id - a.current.id
+        );
+      }
+      if (a.current) return -1;
+      if (b.current) return 1;
+      return (
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+      );
+    });
+});
+
+const hasLanes = computed(() => ownLanes.value.length > 0);
+
+// Legacy saves outside any channel, shown below the lanes when lanes exist.
+const legacySaves = computed<SaveSchema[]>(() =>
+  pickableSaves.value.filter((s) => s.channel_id == null),
+);
+
+// Mirrors the backend's default_save lane walk: the first own non-hardcore
+// lane whose current snapshot this container restores natively or imports as a
+// RetroArch .srm.
+const defaultLane = computed<ChannelSchema | null>(() => {
+  const emulator = emulatorKey(container.value?.emulator);
+  if (!emulator) return null;
+  const importsRaw =
+    emulator === "retroarch" &&
+    (container.value?.import_kinds.includes("save") ?? false);
+  for (const channel of ownLanes.value) {
+    const save = channel.current?.save;
+    if (!save || save.format === "neutral") continue;
+    if (missingSaveIds.value.has(save.id)) continue;
+    const lower = save.file_name.toLowerCase();
+    if (
+      emulatorKey(save.emulator) === emulator &&
+      lower.endsWith(".saves.zip")
+    ) {
+      return channel;
+    }
+    if (importsRaw && lower.endsWith(".srm")) return channel;
+  }
+  return null;
+});
+
 const showSavePicker = computed(
   () =>
     (container.value?.supports_save_picker ?? false) &&
-    pickableSaves.value.length > 0,
+    (hasLanes.value || pickableSaves.value.length > 0),
 );
 
-// The id rather than the row, so a pick that is no longer on offer falls back
-// to the newest on its own. A save has no "none": the claim restores one either way.
-const savePickId = ref<number | null>(null);
+function isSnapshotRestorable(snapshot: SnapshotSchema | null): boolean {
+  // An empty lane boots with no save and files the session's exit on it.
+  if (snapshot === null) return true;
+  const save = snapshot.save;
+  if (!save || save.format === "neutral") return false;
+  if (missingSaveIds.value.has(save.id)) return false;
+  const containerEmu = emulatorKey(container.value?.emulator);
+  if (
+    containerEmu &&
+    emulatorKey(save.emulator) === containerEmu &&
+    save.file_name.toLowerCase().endsWith(".saves.zip")
+  ) {
+    return true;
+  }
+  return container.value?.import_kinds.includes("save") ?? false;
+}
 
-const selectedSave = computed<SaveSchema | null>(
-  () =>
-    pickableSaves.value.find((s) => s.id === savePickId.value) ??
-    newestSave.value,
+// Explicit pick made by the user. Left null when untouched so the claim omits
+// it and the backend applies its default with fallback.
+const savePick = ref<StreamSavePick | null>(null);
+const loadedLaneHistory = ref<Record<string, SnapshotSchema[]>>({});
+const querySnapshot = ref<SnapshotSchema | null>(null);
+
+function findLaneSnapshot(
+  channel: ChannelSchema,
+  snapshotId: number,
+): SnapshotSchema | null {
+  return (
+    loadedLaneHistory.value[channel.id]?.find((s) => s.id === snapshotId) ??
+    (channel.current?.id === snapshotId ? channel.current : null) ??
+    (querySnapshot.value?.channel_id === channel.id &&
+    querySnapshot.value.id === snapshotId
+      ? querySnapshot.value
+      : null)
+  );
+}
+
+function onLaneHistoryLoaded(
+  channelId: string,
+  snapshots: SnapshotSchema[],
+): void {
+  loadedLaneHistory.value = {
+    ...loadedLaneHistory.value,
+    [channelId]: snapshots,
+  };
+}
+
+// Drop cached history for a lane when its head or snapshot count changes so
+// vanished snapshots do not stay selected across a ROM refresh.
+const seenLaneVersions = new Map<string, string>();
+watch(
+  ownLanes,
+  (lanes) => {
+    const byId = new Map(lanes.map((c) => [c.id, c]));
+    let changed = false;
+    const nextHistory = { ...loadedLaneHistory.value };
+    for (const id of [...seenLaneVersions.keys()]) {
+      const channel = byId.get(id);
+      if (!channel) {
+        seenLaneVersions.delete(id);
+        if (id in nextHistory) {
+          delete nextHistory[id];
+          changed = true;
+        }
+        continue;
+      }
+      const version = `${channel.current_snapshot_id ?? ""}:${channel.snapshot_count}`;
+      if (seenLaneVersions.get(id) !== version) {
+        seenLaneVersions.set(id, version);
+        if (id in nextHistory) {
+          delete nextHistory[id];
+          changed = true;
+        }
+      }
+    }
+    for (const channel of lanes) {
+      if (!seenLaneVersions.has(channel.id)) {
+        seenLaneVersions.set(
+          channel.id,
+          `${channel.current_snapshot_id ?? ""}:${channel.snapshot_count}`,
+        );
+      }
+    }
+    if (changed) loadedLaneHistory.value = nextHistory;
+    if (
+      querySnapshot.value &&
+      (!querySnapshot.value.channel_id ||
+        !byId.has(querySnapshot.value.channel_id))
+    ) {
+      querySnapshot.value = null;
+    }
+  },
+  { immediate: true },
 );
+
+// Active selection shown in the picker, falling back to the backend's default
+// when nothing was picked or the picked item disappeared on refresh.
+const activeSavePick = computed<StreamSavePick | null>(() => {
+  const explicit = savePick.value;
+  if (explicit) {
+    if (explicit.kind === "lane") {
+      const channel = ownLanes.value.find((c) => c.id === explicit.channelId);
+      if (channel) {
+        if (explicit.snapshotId === null) {
+          if (isSnapshotRestorable(channel.current)) return explicit;
+        } else {
+          const snapshot = findLaneSnapshot(channel, explicit.snapshotId);
+          if (snapshot !== null && isSnapshotRestorable(snapshot)) {
+            return explicit;
+          }
+        }
+      }
+    }
+    if (
+      explicit.kind === "save" &&
+      (hasLanes.value ? legacySaves.value : pickableSaves.value).some(
+        (s) => s.id === explicit.saveId,
+      )
+    ) {
+      return explicit;
+    }
+  }
+  if (defaultLane.value) {
+    return {
+      kind: "lane",
+      channelId: defaultLane.value.id,
+      snapshotId: null,
+    };
+  }
+  const fallback = hasLanes.value
+    ? (legacySaves.value.find((s) => s.id === newestSave.value?.id) ?? null)
+    : newestSave.value;
+  return fallback ? { kind: "save", saveId: fallback.id } : null;
+});
+
+const selectedSave = computed<SaveSchema | null>(() => {
+  const pick = activeSavePick.value;
+  if (!pick) return null;
+  if (pick.kind === "save") {
+    return pickableSaves.value.find((s) => s.id === pick.saveId) ?? null;
+  }
+  const channel = ownLanes.value.find((c) => c.id === pick.channelId);
+  if (!channel) return null;
+  const snapshot =
+    pick.snapshotId !== null
+      ? findLaneSnapshot(channel, pick.snapshotId)
+      : channel.current;
+  const saveId = snapshot?.save?.id;
+  return saveId != null
+    ? (allSaves.value.find((s) => s.id === saveId) ?? null)
+    : null;
+});
+
+// The channel a picked snapshot rewinds when the session exits, if not current.
+const rewoundChannel = computed<string | null>(() => {
+  const pick = activeSavePick.value;
+  if (pick?.kind !== "lane" || pick.snapshotId === null) return null;
+  const channel = ownLanes.value.find((c) => c.id === pick.channelId);
+  if (!channel || channel.current_snapshot_id === pick.snapshotId) return null;
+  return channel.label;
+});
+
+function queryString(value: unknown): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+}
+
+function queryPositiveInt(value: unknown): number | null {
+  const raw = queryString(value);
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+async function applyLaunchQuery(freshConfig: Promise<void>): Promise<void> {
+  const requestedChannel = queryString(route.query.channel);
+  const requestedSnapshotId = queryPositiveInt(route.query.snapshot);
+  if (!requestedChannel && requestedSnapshotId === null) return;
+
+  await freshConfig;
+  if (!alive.value) return;
+
+  if (!supportsLanes.value) {
+    if (requestedSnapshotId !== null) {
+      snackbar.error(t("play.snapshot-unavailable"));
+    }
+    return;
+  }
+
+  let snapshot: SnapshotSchema | null = null;
+  if (requestedSnapshotId !== null) {
+    snapshot =
+      ownLanes.value
+        .map((c) => c.current)
+        .find((s): s is SnapshotSchema => s?.id === requestedSnapshotId) ??
+      null;
+    if (!snapshot) {
+      try {
+        const { data } = await snapshotsApi.getSnapshot({
+          id: requestedSnapshotId,
+        });
+        if (!alive.value) return;
+        snapshot = data;
+      } catch {
+        if (alive.value) snackbar.error(t("play.snapshot-unavailable"));
+        return;
+      }
+    }
+  }
+
+  const targetChannelId = requestedChannel ?? snapshot?.channel_id ?? null;
+  const channel = targetChannelId
+    ? (ownLanes.value.find((c) => c.id === targetChannelId) ?? null)
+    : null;
+  if (!channel || (snapshot && snapshot.channel_id !== channel.id)) {
+    if (requestedSnapshotId !== null) {
+      snackbar.error(t("play.snapshot-unavailable"));
+    }
+    return;
+  }
+
+  const targetSnapshot = snapshot ?? channel.current;
+  if (!isSnapshotRestorable(targetSnapshot)) {
+    snackbar.error(t("play.snapshot-unavailable"));
+    return;
+  }
+
+  querySnapshot.value = snapshot;
+  statePreselected.value = true;
+  selectedState.value = null;
+  savePick.value = {
+    kind: "lane",
+    channelId: channel.id,
+    snapshotId:
+      snapshot && snapshot.id !== channel.current_snapshot_id
+        ? snapshot.id
+        : null,
+  };
+  if (showResumeTabs.value) setResumeTab("save");
+}
 
 // The backend picks the offered states by the claim's rules: native ones resume
 // as they are, the rest only through an import the broker declares.
@@ -527,7 +832,9 @@ const configFresh = ref(false);
 
 const showResumeTabs = computed(
   () =>
-    configFresh.value && supportsStates.value && pickableSaves.value.length > 0,
+    configFresh.value &&
+    supportsStates.value &&
+    (hasLanes.value || pickableSaves.value.length > 0),
 );
 
 // The pick only counts when there is something to pick between.
@@ -550,7 +857,9 @@ const resumeTabs = computed<SegmentedControlItem<ResumeTab>[]>(() => [
   {
     id: "save",
     label: t("common.saves"),
-    badge: pickableSaves.value.length,
+    badge: hasLanes.value
+      ? ownLanes.value.length + legacySaves.value.length
+      : pickableSaves.value.length,
     icon: "mdi-content-save",
   },
 ]);
@@ -1072,20 +1381,28 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
       // It answers as soon as the container is reserved; the room URL follows
       // on the socket, so the state stays "loading" until launch-ready lands.
       claimedStartDisc.value = startDisc.value;
+      // Only a pick the player made. Left off, the backend boots its own
+      // default and can fall back to the archive if an import is refused.
+      const explicitPick =
+        showSavePicker.value &&
+        savePick.value !== null &&
+        activeSavePick.value === savePick.value
+          ? savePick.value
+          : null;
       const launching = await streamingStore.claimSession(
         rom.value.id,
         selectedState.value?.id,
-        // Only a pick the player made. Left off, the backend boots its own
-        // default and can fall back to the archive if an import is refused.
-        showSavePicker.value && selectedSave.value?.id === savePickId.value
-          ? (savePickId.value ?? undefined)
-          : undefined,
+        explicitPick?.kind === "save" ? explicitPick.saveId : undefined,
         container.value?.supports_memory_cards
           ? (selectedMemoryCardId.value ?? undefined)
           : undefined,
         cardImport,
         multiplayerOnPlay.value,
         bootDiscId(startDisc.value) ?? undefined,
+        explicitPick?.kind === "lane" ? explicitPick.channelId : undefined,
+        explicitPick?.kind === "lane"
+          ? (explicitPick.snapshotId ?? undefined)
+          : undefined,
       );
       claimedContainer.value = launching.container;
       heldContainer.value = container.value;
@@ -2067,6 +2384,8 @@ onMounted(async () => {
     void onPlay();
     return;
   }
+
+  await applyLaunchQuery(freshConfig);
 });
 
 onBeforeUnmount(() => {
@@ -2251,19 +2570,49 @@ onBeforeUnmount(() => {
               :show-heading="false"
               :clearable="false"
             />
-            <div class="r-stream__strip-label">
-              <span aria-hidden="true">{{ t("play.all-saves") }}</span>
-              <span class="r-stream__strip-count" aria-hidden="true">{{
-                pickableSaves.length
-              }}</span>
-            </div>
-            <AssetList
-              :assets="pickableSaves"
-              type="save"
-              :selected-id="selectedSave?.id ?? null"
-              :group-by-slot="false"
-              @select="savePickId = ($event as SaveSchema).id"
+            <RAlert
+              v-if="rewoundChannel"
+              type="info"
+              density="compact"
+              :text="t('play.snapshot-rewinds', { channel: rewoundChannel })"
             />
+            <template v-if="hasLanes">
+              <div class="r-stream__strip-label">
+                <span aria-hidden="true">{{ t("channels.section") }}</span>
+                <span class="r-stream__strip-count" aria-hidden="true">{{
+                  ownLanes.length
+                }}</span>
+              </div>
+              <StreamSavePicker
+                :lanes="ownLanes"
+                :legacy-saves="legacySaves"
+                :selected="activeSavePick"
+                :emulator="container?.emulator ?? null"
+                :imports-saves="
+                  container?.import_kinds.includes('save') ?? false
+                "
+                :missing-save-ids="missingSaveIds"
+                @select="savePick = $event"
+                @history-loaded="onLaneHistoryLoaded"
+              />
+            </template>
+            <template v-else>
+              <div class="r-stream__strip-label">
+                <span aria-hidden="true">{{ t("play.all-saves") }}</span>
+                <span class="r-stream__strip-count" aria-hidden="true">{{
+                  pickableSaves.length
+                }}</span>
+              </div>
+              <AssetList
+                :assets="pickableSaves"
+                type="save"
+                :selected-id="selectedSave?.id ?? null"
+                :group-by-slot="false"
+                @select="
+                  savePick = { kind: 'save', saveId: ($event as SaveSchema).id }
+                "
+              />
+            </template>
           </template>
 
           <!-- Nothing to choose between: this emulator keeps whatever the

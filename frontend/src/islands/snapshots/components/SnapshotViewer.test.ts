@@ -27,9 +27,10 @@ function mountViewer(
   target: ViewerTarget,
   saveOverTargets: ChannelSchema[] = [],
   playableCores: string[] = [],
+  canStream = false,
 ) {
   return mount(SnapshotViewer, {
-    props: { target, saveOverTargets, playableCores },
+    props: { target, saveOverTargets, playableCores, canStream },
     global: { stubs: { RDrawer, RMenu, RImage: true, RTooltip: true } },
   });
 }
@@ -80,6 +81,34 @@ describe("SnapshotViewer", () => {
 
     expect(primaryLabel(wrapper)).toBe("channels.play-from-here");
     expect(wrapper.emitted("play")).toEqual([[null]]);
+  });
+
+  it("leads with stream when canStream is true and no browser core can run the snapshot", async () => {
+    const wrapper = mountViewer(
+      { kind: "snapshot", channel: channelFixture(), snapshot: older },
+      [],
+      [],
+      true,
+    );
+
+    expect(primaryLabel(wrapper)).toBe("channels.stream-from-here");
+    await wrapper.find(".r-snapshot-viewer__primary").trigger("click");
+    expect(wrapper.emitted("stream")).toHaveLength(1);
+  });
+
+  it("offers stream alongside play when both browser and streaming are available", async () => {
+    const wrapper = mountViewer(
+      { kind: "snapshot", channel: channelFixture(), snapshot: older },
+      [],
+      ["snes9x"],
+      true,
+    );
+
+    expect(primaryLabel(wrapper)).toBe("channels.play-from-here");
+    const streamBtn = button(wrapper, "channels.stream-from-here");
+    expect(streamBtn).toBeDefined();
+    await streamBtn!.trigger("click");
+    expect(wrapper.emitted("stream")).toHaveLength(1);
   });
 
   it("plays a bank state only in a core the browser runs", async () => {
