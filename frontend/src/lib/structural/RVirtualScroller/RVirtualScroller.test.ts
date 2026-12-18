@@ -540,6 +540,39 @@ describe("RVirtualScroller perLine", () => {
     wrapper.unmount();
   });
 
+  it("leaves the scroll alone when the nearest line is in view", async () => {
+    const wrapper = await mountGrid({ perLine: 4 });
+    wrapper.element.scrollTop = 300;
+    await wrapper.trigger("scroll");
+
+    wrapper.vm.scrollToIndex(20, { align: "nearest" });
+
+    expect(wrapper.element.scrollTop).toBe(300);
+    wrapper.unmount();
+  });
+
+  it("brings a line below the view up to its bottom edge", async () => {
+    const wrapper = await mountGrid({ perLine: 4 });
+    wrapper.element.scrollTop = 300;
+    await wrapper.trigger("scroll");
+
+    wrapper.vm.scrollToIndex(40, { align: "nearest" });
+
+    expect(wrapper.element.scrollTop).toBe(600);
+    wrapper.unmount();
+  });
+
+  it("brings a line above the view down to its top edge", async () => {
+    const wrapper = await mountGrid({ perLine: 4 });
+    wrapper.element.scrollTop = 300;
+    await wrapper.trigger("scroll");
+
+    wrapper.vm.scrollToIndex(4, { align: "nearest" });
+
+    expect(wrapper.element.scrollTop).toBe(100);
+    wrapper.unmount();
+  });
+
   it("clamps the last range to the final, partial line", async () => {
     const wrapper = await mountGrid({
       items: many.slice(0, 10),

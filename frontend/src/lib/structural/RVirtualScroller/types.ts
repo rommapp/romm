@@ -31,6 +31,7 @@ export interface OffsetShift {
 
 export interface ScrollToIndexOptions {
   smooth?: boolean;
+  align?: "start" | "nearest";
   /** Pixels of viewport to leave above the target item: typically the
    * height of the `#sticky` band, so the row lands just below the
    * pinned toolbar instead of behind it. Default 0. */

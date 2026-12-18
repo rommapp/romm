@@ -261,6 +261,17 @@ watch(activeSection, (index) => emit("update:activeSection", index), {
 
 const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
 
+function nearestTarget(line: number, start: number): number | null {
+  if (start < scrollTop.value) return start;
+  const end =
+    innerOffsetTop.value +
+    geometry.lineEnd(line) -
+    containerExtent.value +
+    Math.max(0, props.bottomInset);
+  if (end <= scrollTop.value) return null;
+  return Math.min(start, end);
+}
+
 function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
   if (!containerEl.value) return;
   if (index < 0 || index >= props.items.length) return;
@@ -276,10 +287,13 @@ function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
       : 0;
   // The item's flow start in the scroller is `innerOffsetTop + itemTop`.
   // Subtract the sticky band so the row lands below it.
-  const target = Math.max(
+  const start = Math.max(
     0,
     innerOffsetTop.value + itemTop - stickyOffset - pinned,
   );
+  const target =
+    options.align === "nearest" ? nearestTarget(line, start) : start;
+  if (target === null) return;
   // A long smooth scroll mounts every row it passes, which crashes the
   // iOS Safari tab deep into a large gallery.
   const maxSmooth = SMOOTH_SCROLL_MAX_VIEWPORTS * containerExtent.value;
