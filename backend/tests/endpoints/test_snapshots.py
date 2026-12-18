@@ -401,6 +401,57 @@ def test_a_neutral_single_unit_keeps_the_name_sigil_gave_it(
     )
 
 
+N64_SRAM = bytes(range(256)) * 128
+
+
+def push_native_n64(
+    client: TestClient,
+    headers: dict[str, str],
+    n64_game_file: RomFile,
+    file_name: str,
+    core: str = "mupen64plus_next",
+) -> Response:
+    return post(
+        client,
+        headers,
+        manifest(
+            n64_game_file,
+            label="default",
+            save={"hash": md5(N64_SRAM), "shape": "SINGLE", "format": "native"},
+            core=core,
+        ),
+        {"save": (file_name, N64_SRAM)},
+    )
+
+
+def test_a_native_save_its_core_reads_is_written(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    response = push_native_n64(client, headers, n64_game_file, "Paper Mario (USA).sra")
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+
+def test_a_native_save_its_core_cannot_read_is_unprocessable(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    pytest.importorskip("sigil")
+    response = push_native_n64(client, headers, n64_game_file, "Paper Mario (USA).eep")
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert "mupen64plus_next" in response.json()["detail"]["save"]
+
+
+def test_a_native_save_for_a_core_sigil_lacks_is_not_checked(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    response = push_native_n64(
+        client, headers, n64_game_file, "Paper Mario (USA).eep", core="some-emulator"
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+
 def test_an_archive_escaping_its_folder_is_unprocessable(
     client: TestClient, headers: dict[str, str], game_file: RomFile, rom: Rom
 ):

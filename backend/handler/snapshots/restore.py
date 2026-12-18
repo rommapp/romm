@@ -12,10 +12,14 @@ from adapters.services.sigil import (
     SigilService,
 )
 from adapters.services.sigil_restore import (
+    RefusalCode,
     RestoreCompanion,
     RestoredFiles,
     RestoreTarget,
+    SaveRestoreError,
+    SigilRefusal,
     merge_into_container,
+    restore_layouts,
     restore_per_game,
 )
 from handler.database import db_rom_handler, db_snapshot_handler
@@ -29,6 +33,10 @@ _ARCHIVED_SHAPES: Final = frozenset({SaveShape.MULTI, SaveShape.FOLDER})
 
 class NotConvertible(ValueError):
     """A save or platform no core conversion applies to."""
+
+
+class NativeUnitRejected(ValueError):
+    """A unit labelled native that the core it names can't read."""
 
 
 class ConversionUnavailable(RuntimeError):
@@ -99,6 +107,42 @@ def _companions(companions: Sequence[Save]) -> list[RestoreCompanion]:
         game, _ = _stored_game(save.rom)
         restored.append(RestoreCompanion(game_ids=game.game_ids))
     return restored
+
+
+async def check_native_unit(
+    rom: Rom, rom_file: RomFile | None, core: str, unit: bytes, unit_name: str
+) -> None:
+    """Refuse a one-file native unit whose bytes sigil can't read as `core`'s save.
+
+    A download converted for `core` would refuse the same bytes. Refusals about
+    the target rather than the bytes, such as a missing option or profile, pass.
+
+    Raises:
+        NativeUnitRejected: with the reason a client can show.
+    """
+    if rom.platform_slug in NATIVE_SAVE_PLATFORM_SLUGS:
+        return
+    try:
+        game, rom_files = _stored_game(rom)
+    except NotConvertible, ConversionUnavailable:
+        return
+    if core not in {row.id for row in restore_layouts(game.result.platform)}:
+        return
+    content_file = rom_file or sync_file(rom_files)
+    target = RestoreTarget(
+        core=core,
+        options={},
+        profile=None,
+        content_path=content_file.file_name if content_file else rom.fs_name,
+        unit_name=unit_name,
+    )
+    try:
+        await restore_per_game(unit, game, target)
+    except SigilRefusal as exc:
+        if exc.code is RefusalCode.UNSUPPORTED_FORMAT:
+            raise NativeUnitRejected(f"this isn't a {core} save: {exc}") from exc
+    except SaveRestoreError:
+        return
 
 
 async def restore_for_core(

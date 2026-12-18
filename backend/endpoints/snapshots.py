@@ -48,6 +48,7 @@ from handler.filesystem.assets_handler import (
 from handler.snapshots.file_key import FileKey
 from handler.snapshots.manifest import CARRY, Manifest, SaveEntry
 from handler.snapshots.neutral import NeutralUnitRejected, check_neutral_unit
+from handler.snapshots.restore import NativeUnitRejected, check_native_unit
 from handler.snapshots.shared_card import own_saves_only
 from handler.snapshots.write import (
     INFER,
@@ -64,6 +65,7 @@ from handler.snapshots.write import (
     UploadPart,
     WriteResult,
     copied_part,
+    part_bytes,
     write_snapshot,
 )
 from models.assets import (
@@ -720,14 +722,26 @@ async def push_snapshot(
     save_part = parts.get(SAVE_PART)
     if (
         payload.save
-        and payload.save.format == SaveFormat.NEUTRAL
         and payload.save.shape
         and save_part is not None
         and save_part.content is not None
     ):
         try:
-            check_neutral_unit(rom.platform_slug, save_members)
-        except NeutralUnitRejected as exc:
+            if payload.save.format == SaveFormat.NEUTRAL:
+                check_neutral_unit(rom.platform_slug, save_members)
+            elif (
+                payload.save.format == SaveFormat.NATIVE
+                and payload.save.shape == SaveShape.SINGLE
+                and payload.core
+            ):
+                await check_native_unit(
+                    rom,
+                    target.rom_file,
+                    payload.core,
+                    await asyncio.to_thread(part_bytes, save_part.content),
+                    save_part.file_name,
+                )
+        except (NeutralUnitRejected, NativeUnitRejected) as exc:
             raise _unprocessable("save", str(exc)) from exc
 
     copied: SaveEntry | None = None
