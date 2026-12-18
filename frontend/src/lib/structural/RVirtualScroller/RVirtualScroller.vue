@@ -165,6 +165,7 @@ const emit = defineEmits<{
   (e: "update:viewportRange", range: ItemRange): void;
   /** Fires whenever the range of items not hidden by an inset changes. */
   (e: "update:visibleRange", range: ItemRange): void;
+  (e: "update:renderedRange", range: ItemRange): void;
   /** Fires when the section under the pinned header changes: its index in
    * `sections`, or -1 for the headerless lead-in or when there are none. */
   (e: "update:activeSection", index: number): void;
@@ -204,17 +205,22 @@ const { sectionLayout, totalSize } = geometry;
 const { scrollTop, containerExtent, innerOffsetTop, onScroll } =
   useScrollTracking({ containerEl, innerEl, vertical, pageMode });
 
-const { activeSection, renderedLines, viewportRange, visibleRange } =
-  useViewportRanges({
-    geometry,
-    itemCount: () => props.items.length,
-    scrollTop,
-    containerExtent,
-    innerOffsetTop,
-    topInset: () => topInset.value,
-    bottomInset: () => props.bottomInset,
-    overscan: () => props.overscan,
-  });
+const {
+  activeSection,
+  renderedLines,
+  renderedRange,
+  viewportRange,
+  visibleRange,
+} = useViewportRanges({
+  geometry,
+  itemCount: () => props.items.length,
+  scrollTop,
+  containerExtent,
+  innerOffsetTop,
+  topInset: () => topInset.value,
+  bottomInset: () => props.bottomInset,
+  overscan: () => props.overscan,
+});
 
 const renderSource = (): RenderSource => ({
   geometry,
@@ -247,6 +253,7 @@ function onRangeChange(
 }
 onRangeChange(viewportRange, (r) => emit("update:viewportRange", r));
 onRangeChange(visibleRange, (r) => emit("update:visibleRange", r));
+onRangeChange(renderedRange, (r) => emit("update:renderedRange", r));
 watch(activeSection, (index) => emit("update:activeSection", index), {
   immediate: true,
 });

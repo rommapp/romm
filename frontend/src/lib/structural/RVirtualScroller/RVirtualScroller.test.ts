@@ -526,6 +526,20 @@ describe("RVirtualScroller perLine", () => {
     wrapper.unmount();
   });
 
+  it("reports the rendered range in items, overscan lines included", async () => {
+    const wrapper = await mountGrid({ perLine: 4, overscan: 2 });
+
+    wrapper.element.scrollTop = 300;
+    await wrapper.trigger("scroll");
+
+    expect(wrapper.emitted("update:renderedRange")?.at(-1)?.[0]).toEqual({
+      first: 4,
+      last: 39,
+    });
+    expect(range(wrapper)).toEqual({ first: 12, last: 31 });
+    wrapper.unmount();
+  });
+
   it("clamps the last range to the final, partial line", async () => {
     const wrapper = await mountGrid({
       items: many.slice(0, 10),

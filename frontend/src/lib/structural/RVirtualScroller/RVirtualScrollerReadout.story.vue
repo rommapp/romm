@@ -25,7 +25,7 @@ const props = defineProps<{
 type LayerKey = "rendered" | "viewport" | "visible";
 
 const LAYERS: { key: LayerKey; name: string }[] = [
-  { key: "rendered", name: "renderedLines" },
+  { key: "rendered", name: "renderedRange" },
   { key: "viewport", name: "viewportRange" },
   { key: "visible", name: "visibleRange" },
 ];

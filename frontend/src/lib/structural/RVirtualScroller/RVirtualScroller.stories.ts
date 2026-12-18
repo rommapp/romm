@@ -73,7 +73,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "### Where things are",
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
-          "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:activeSection`.",
+          "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, overscan included), `update:activeSection`.",
           "- **Moving:** `scrollToIndex(index, { smooth, stickyOffset })` and `scrollTo(px)`.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",

@@ -18,7 +18,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "How a virtual scroller fakes a long list, with the workings drawn next to a real one. Read the stories in order:",
           "",
           "1. **The trick.** The scrollbar belongs to an empty `.r-virtual-scroller__inner`. A few rows are real.",
-          "2. **The window.** `renderedLines`, `viewportRange`, `visibleRange`, and what `overscan` buys.",
+          "2. **The window.** `renderedRange`, `viewportRange`, `visibleRange`, and what `overscan` buys.",
           "3. **The offset table.** `lineStarts`: why every size is needed up front, and why a number is free.",
           "4. **The search.** `findFirstLine` and `findLastLine`: how a scroll offset becomes a line.",
           "5. **Jumping.** `scrollToIndex`: how an item index becomes a scroll offset.",
@@ -31,7 +31,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "| `lineStarts`, `lineTop`, `lineEnd`, `totalSize` | `useLineGeometry.ts` |",
           "| `findFirstLine`, `findLastLine` | `search.ts` |",
           "| `scrollTop`, `innerOffsetTop` | `useScrollTracking.ts` |",
-          "| `renderedLines`, `viewportRange`, `visibleRange`, `activeSection` | `useViewportRanges.ts` |",
+          "| `renderedLines`, `renderedRange`, `viewportRange`, `visibleRange`, `activeSection` | `useViewportRanges.ts` |",
           "| `scrollToIndex`, `scrollTo` | `RVirtualScroller.vue` |",
           "| `sections`, `Segment` | `sectionLayout.ts` |",
         ].join("\n"),
@@ -129,7 +129,7 @@ export const TheWindow: Story = {
     docs: {
       description: {
         story: [
-          "The darker rows are `viewportRange`. The lighter rows are the rest of `renderedLines`: the `overscan` lines mounted early so a fast scroll never reveals an empty gap. The bar above and the strip beside the scroller show the same ranges for the whole list, to scale.",
+          "The darker rows are `viewportRange`. The lighter rows are the rest of `renderedRange`: the items on the `overscan` lines, mounted early so a fast scroll never reveals an empty gap. The bar above and the strip beside the scroller show the same ranges for the whole list, to scale.",
           "",
           "- Raise `overscan` and the amber band grows: fewer blank frames, more nodes to keep.",
           "- The churn counter shows the real cost of a scroll step: how many nodes were mounted and removed.",

@@ -114,6 +114,7 @@ export function useViewportRanges(options: ViewportRangeOptions) {
     activeSegment,
     activeSection,
     renderedLines,
+    renderedRange: computed(() => itemsOfLines(renderedLines.value)),
     viewportRange: computed(() => itemsOfLines(viewportLines.value)),
     visibleRange: computed(() => itemsOfLines(visibleLines.value)),
   };
