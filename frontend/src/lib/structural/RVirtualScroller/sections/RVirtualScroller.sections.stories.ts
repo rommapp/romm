@@ -46,7 +46,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
       description: "Where headers pin, and what `visibleRange` leaves out.",
     },
     bottomInset: { control: { type: "range", min: 0, max: 120, step: 4 } },
-    overscan: { control: { type: "range", min: 0, max: 20, step: 1 } },
+    overscanLines: { control: { type: "range", min: 0, max: 20, step: 1 } },
     height: {
       control: { type: "range", min: 200, max: 700, step: 10 },
       table: { category: "Demo" },
@@ -253,7 +253,7 @@ export const Insets: Story = {
 };
 
 export const Stress: Story = {
-  args: { data: "stress", overscan: 3 },
+  args: { data: "stress", overscanLines: 3 },
   parameters: {
     docs: {
       description: {

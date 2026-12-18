@@ -1,7 +1,7 @@
 import { type Ref, computed } from "vue";
 import { findFirstLine, findLastLine } from "./search";
 import { type Segment, segmentAt } from "./sectionLayout";
-import { EMPTY_RANGE, type ItemRange } from "./types";
+import { EMPTY_RANGE, type ItemRange, type LineRange } from "./types";
 import type { LineGeometry } from "./useLineGeometry";
 
 export interface ViewportRangeOptions {
@@ -14,7 +14,7 @@ export interface ViewportRangeOptions {
   innerOffsetTop: Readonly<Ref<number>>;
   topInset: () => number;
   bottomInset: () => number;
-  overscan: () => number;
+  overscanLines: () => number;
 }
 
 /** What is on screen, in lines and in items: the viewport, the part of it no
@@ -37,7 +37,7 @@ export function useViewportRanges(options: ViewportRangeOptions) {
   const lastLineBefore = (offset: number) =>
     findLastLine(lineCount.value, lineTop, offset);
 
-  function linesInBand(start: number, extent: number): ItemRange {
+  function linesInBand(start: number, extent: number): LineRange {
     // The list is empty, the band has no extent, or the list lies outside it.
     if (
       options.itemCount() === 0 ||
@@ -53,7 +53,7 @@ export function useViewportRanges(options: ViewportRangeOptions) {
   }
 
   /** The items in lines `first` to `last`. */
-  function itemsOfLines(lines: ItemRange): ItemRange {
+  function itemsOfLines(lines: LineRange): ItemRange {
     if (lines.last < lines.first) return EMPTY_RANGE;
     return {
       first: geometry.lineFirstItem(lines.first),
@@ -100,13 +100,13 @@ export function useViewportRanges(options: ViewportRangeOptions) {
     );
   });
 
-  const renderedLines = computed<ItemRange>(() => {
+  const renderedLines = computed<LineRange>(() => {
     const v = viewportLines.value;
     if (v.last < v.first) return EMPTY_RANGE;
-    const overscan = Math.max(0, options.overscan());
+    const overscanLines = Math.max(0, options.overscanLines());
     return {
-      first: Math.max(0, v.first - overscan),
-      last: Math.min(lineCount.value - 1, v.last + overscan),
+      first: Math.max(0, v.first - overscanLines),
+      last: Math.min(lineCount.value - 1, v.last + overscanLines),
     };
   });
 

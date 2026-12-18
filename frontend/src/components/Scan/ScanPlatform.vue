@@ -107,7 +107,7 @@ function getItemKey(item: unknown) {
       :get-item-height="getItemHeight"
       :get-item-key="getItemKey"
       :height="viewportHeight"
-      :overscan="10"
+      :overscan-lines="10"
       class="r-scan-platform__virtual"
     >
       <template #default="{ item }">

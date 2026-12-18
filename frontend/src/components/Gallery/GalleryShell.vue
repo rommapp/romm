@@ -1091,7 +1091,7 @@ defineExpose({
       :get-item-height="getItemHeight"
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
-      :overscan="virtualOverscan"
+      :overscan-lines="virtualOverscan"
       :top-inset="scrollerTopInset"
       :bottom-inset="scrollerBottomInset"
       :min-content-width="

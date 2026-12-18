@@ -33,7 +33,7 @@ const props = withDefaults(
     crossGap?: number;
     topInset?: number;
     bottomInset?: number;
-    overscan?: number;
+    overscanLines?: number;
     height?: number;
     headSize?: number;
     cellSize?: number;
@@ -52,7 +52,7 @@ const props = withDefaults(
     crossGap: 0,
     topInset: 0,
     bottomInset: 0,
-    overscan: 3,
+    overscanLines: 3,
     height: 420,
     headSize: 36,
     cellSize: 44,
@@ -249,7 +249,7 @@ function measure() {
         :cross-gap="crossGap"
         :top-inset="topInset"
         :bottom-inset="bottomInset"
-        :overscan="overscan"
+        :overscan-lines="overscanLines"
         :height="height"
         @update:active-section="
           active = $event;

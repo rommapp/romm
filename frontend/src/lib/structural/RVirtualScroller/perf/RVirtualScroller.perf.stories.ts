@@ -22,7 +22,7 @@ export const FiveThousandRows: Story = {
   args: {
     items: rows,
     getItemHeight: () => 44,
-    overscan: 25,
+    overscanLines: 25,
     height: 480,
   },
   render: (args) => ({

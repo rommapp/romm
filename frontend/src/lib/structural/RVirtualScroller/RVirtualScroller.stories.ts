@@ -73,7 +73,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "### Where things are",
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
-          "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, overscan included), `update:activeSection`.",
+          "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, `overscanLines` included), `update:activeSection`.",
           "- **Moving:** `scrollToIndex(index, { smooth, stickyOffset })` and `scrollTo(px)`.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",
@@ -159,9 +159,10 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
       table: { type: { summary: "boolean" } },
     },
     // Number props: range controls, since the harness passes numbers.
-    overscan: {
+    overscanLines: {
       control: { type: "range", min: 0, max: 25, step: 1 },
-      description: "Rows kept mounted above and below the viewport.",
+      description:
+        "Lines kept mounted above and below the viewport. In a grid each line holds `perLine` items.",
     },
     height: {
       control: { type: "range", min: 120, max: 800, step: 20 },
@@ -268,7 +269,7 @@ export const Insets: Story = {
   ),
   args: {
     itemCount: 5000,
-    overscan: 3,
+    overscanLines: 3,
     height: 420,
     topInset: 56,
     bottomInset: 64,
@@ -295,7 +296,7 @@ export const Slots: Story = {
   ),
   args: {
     itemCount: 5000,
-    overscan: 5,
+    overscanLines: 5,
     height: 420,
     showPrepend: true,
     showSticky: true,
@@ -320,7 +321,7 @@ scroller.value?.scrollToIndex(2500, { stickyOffset: 48 });`,
   ),
   args: {
     itemCount: 5000,
-    overscan: 5,
+    overscanLines: 5,
     height: 420,
     showPrepend: true,
     showSticky: true,
@@ -352,7 +353,7 @@ export const PageScroll: Story = {
     chrome: true,
     reserveSpace: false,
     itemCount: 200,
-    overscan: 5,
+    overscanLines: 5,
     topInset: 56,
     bottomInset: 64,
     tint: true,
@@ -393,7 +394,7 @@ export const Grid: Story = {
     mainGap: 8,
     crossGap: 8,
     shape: "square",
-    overscan: 2,
+    overscanLines: 2,
     height: 420,
     tint: true,
     stats: true,
@@ -425,7 +426,7 @@ export const Horizontal: Story = {
     shape: "rectangle",
     perLine: 1,
     mainGap: 8,
-    overscan: 2,
+    overscanLines: 2,
     height: 200,
     tint: true,
     stats: true,
@@ -452,7 +453,7 @@ export const HorizontalSlotsAndInsets: Story = {
     perLine: 2,
     mainGap: 8,
     crossGap: 8,
-    overscan: 2,
+    overscanLines: 2,
     height: 260,
     topInset: 64,
     bottomInset: 48,
@@ -473,7 +474,7 @@ export const Playground: Story = {
   args: {
     itemCount: 5000,
     heightMode: "fixed",
-    overscan: 3,
+    overscanLines: 3,
     height: 420,
     topInset: 0,
     bottomInset: 0,

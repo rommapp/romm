@@ -24,7 +24,7 @@ const props = withDefaults(
     itemCount?: number;
     sizeMode?: AnatomySizeMode;
     rowSize?: number;
-    overscan?: number;
+    overscanLines?: number;
     height?: number;
     topInset?: number;
     /** Draws the spacer and each line's transform inside the scroller. */
@@ -50,7 +50,7 @@ const props = withDefaults(
     itemCount: 10_000,
     sizeMode: "constant",
     rowSize: 44,
-    overscan: 4,
+    overscanLines: 4,
     height: 420,
     topInset: 0,
     xray: false,
@@ -333,7 +333,7 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
           ref="scroller"
           :items="items"
           :get-item-size="sizeProp"
-          :overscan="overscan"
+          :overscan-lines="overscanLines"
           :height="height"
           :top-inset="topInset"
           @update:viewport-range="onViewport"

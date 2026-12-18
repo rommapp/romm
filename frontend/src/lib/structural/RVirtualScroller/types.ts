@@ -4,6 +4,9 @@ export interface ItemRange {
   last: number;
 }
 
+/** A run of lines, `last` inclusive. */
+export type LineRange = ItemRange;
+
 export const EMPTY_RANGE: Readonly<ItemRange> = { first: 0, last: -1 };
 
 export type Orientation = "vertical" | "horizontal";

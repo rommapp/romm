@@ -17,8 +17,9 @@
 //   * renderLines:       the mounted lines, as cells (and section boxes).
 //   * RVirtualScrollerLine: one mounted line.
 //
-// Three ranges are exposed:
-//   * rendered = lines in the DOM = viewport ± overscan lines.
+// Three ranges are exposed, all in items:
+//   * `renderedRange` = items on the lines in the DOM = viewport ±
+//     `overscanLines`.
 //   * `viewportRange` = items whose pixel rect intersects the viewport. Drives
 //     dwell-debounced prefetch.
 //   * `visibleRange` = `viewportRange` minus the items behind `topInset`,
@@ -108,9 +109,9 @@ interface Props {
    * genuinely-new row and existing rows keep their DOM (and their mount
    * animations don't replay). */
   getItemKey?: ((item: unknown, index: number) => ItemKey) | undefined;
-  /** Lines kept rendered above/below the visible viewport for smooth
-   * scrolling. Default 25 → ~50 extra rendered + visible. */
-  overscan?: number;
+  /** Lines kept mounted above and below the viewport for smooth scrolling.
+   * Counted in lines, not items: in a grid each line holds `perLine` items. */
+  overscanLines?: number;
   /** Container height. Number = px, string = any CSS length, undefined =
    * fill parent (the wrapper element gets `height: 100%`). When horizontal
    * the width always fills the parent. */
@@ -147,7 +148,7 @@ const props = withDefaults(defineProps<Props>(), {
   sections: undefined,
   mainGap: 0,
   crossGap: 0,
-  overscan: 25,
+  overscanLines: 25,
   height: undefined,
   offsetShift: undefined,
   getItemKey: undefined,
@@ -219,7 +220,7 @@ const {
   innerOffsetTop,
   topInset: () => topInset.value,
   bottomInset: () => props.bottomInset,
-  overscan: () => props.overscan,
+  overscanLines: () => props.overscanLines,
 });
 
 const renderSource = (): RenderSource => ({

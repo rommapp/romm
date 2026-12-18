@@ -23,7 +23,7 @@ const props = withDefaults(
   defineProps<{
     itemCount?: number;
     heightMode?: DemoHeightMode;
-    overscan?: number;
+    overscanLines?: number;
     height?: number;
     topInset?: number;
     bottomInset?: number;
@@ -54,7 +54,7 @@ const props = withDefaults(
   {
     itemCount: 5000,
     heightMode: "fixed",
-    overscan: 5,
+    overscanLines: 5,
     height: 420,
     topInset: 0,
     bottomInset: 0,
@@ -299,7 +299,7 @@ function jump(requested: number) {
           :per-line="perLine"
           :main-gap="mainGap"
           :cross-gap="crossGap"
-          :overscan="overscan"
+          :overscan-lines="overscanLines"
           :page-scroll="pageScroll"
           :height="height"
           :top-inset="topInset"

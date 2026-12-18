@@ -126,7 +126,7 @@ describe("RVirtualScroller resize", () => {
         items: many,
         getItemHeight: () => ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanLines: 0,
       },
       slots: {
         prepend: `<div class="toolbar" />`,
@@ -222,7 +222,7 @@ describe("RVirtualScroller pageScroll", () => {
       props: {
         items: many,
         getItemHeight: () => ROW_H,
-        overscan: 0,
+        overscanLines: 0,
         pageScroll: true,
         topInset,
         bottomInset,
@@ -437,7 +437,7 @@ describe("RVirtualScroller sizes and gaps", () => {
   async function mountWith(props: Record<string, unknown>) {
     const wrapper = mount(RVirtualScroller, {
       attachTo: document.body,
-      props: { items, height: VIEWPORT_H, overscan: 0, ...props },
+      props: { items, height: VIEWPORT_H, overscanLines: 0, ...props },
       slots: { default: `<div class="row" />` },
     });
     await nextTick();
@@ -489,7 +489,7 @@ describe("RVirtualScroller perLine", () => {
         items: many,
         getItemHeight: ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanLines: 0,
         ...props,
       },
       slots: { default: `<div class="cell-content" />` },
@@ -527,7 +527,7 @@ describe("RVirtualScroller perLine", () => {
   });
 
   it("reports the rendered range in items, overscan lines included", async () => {
-    const wrapper = await mountGrid({ perLine: 4, overscan: 2 });
+    const wrapper = await mountGrid({ perLine: 4, overscanLines: 2 });
 
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
@@ -639,7 +639,7 @@ describe("RVirtualScroller horizontal", () => {
         getItemHeight: ROW_H,
         orientation: "horizontal",
         height: 200,
-        overscan: 0,
+        overscanLines: 0,
         ...props,
       },
       slots: {
@@ -713,7 +713,7 @@ describe("RVirtualScroller horizontal", () => {
         getItemHeight: ROW_H,
         orientation: "horizontal",
         height: 200,
-        overscan: 0,
+        overscanLines: 0,
         bodyAttrs: { role: "grid" },
       },
       slots: {
@@ -844,7 +844,7 @@ describe("RVirtualScroller sections", () => {
   });
 
   it("keeps a section's header mounted after its body scrolls away", async () => {
-    const wrapper = await mountSections({ overscan: 0 });
+    const wrapper = await mountSections({ overscanLines: 0 });
     wrapper.element.scrollTop = 200;
     await wrapper.trigger("scroll");
 
@@ -1008,7 +1008,7 @@ describe("RVirtualScroller row updates", () => {
         items: manyItems,
         getItemHeight: () => ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanLines: 0,
       },
       slots: {
         default: ({ index }: { index: number }) =>

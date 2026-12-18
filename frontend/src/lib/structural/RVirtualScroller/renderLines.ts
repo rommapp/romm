@@ -1,7 +1,7 @@
 import { segmentAt } from "./sectionLayout";
 import type {
   ItemKey,
-  ItemRange,
+  LineRange,
   RenderedCell,
   RenderedGroup,
   RenderedLine,
@@ -40,7 +40,7 @@ function buildLine(
 /** The mounted lines of a list without sections. */
 export function buildFlatLines(
   source: RenderSource,
-  lines: ItemRange,
+  lines: LineRange,
 ): RenderedLine[] {
   const out: RenderedLine[] = [];
   for (let l = lines.first; l <= lines.last; l++) {
@@ -54,7 +54,7 @@ export function buildFlatLines(
  *  body has scrolled. */
 export function buildSectionGroups(
   source: RenderSource,
-  lines: ItemRange,
+  lines: LineRange,
 ): RenderedGroup[] {
   const { geometry } = source;
   const layout = geometry.sectionLayout.value;

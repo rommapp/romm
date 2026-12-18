@@ -18,7 +18,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "How a virtual scroller fakes a long list, with the workings drawn next to a real one. Read the stories in order:",
           "",
           "1. **The trick.** The scrollbar belongs to an empty `.r-virtual-scroller__inner`. A few rows are real.",
-          "2. **The window.** `renderedRange`, `viewportRange`, `visibleRange`, and what `overscan` buys.",
+          "2. **The window.** `renderedRange`, `viewportRange`, `visibleRange`, and what `overscanLines` buys.",
           "3. **The offset table.** `lineStarts`: why every size is needed up front, and why a number is free.",
           "4. **The search.** `findFirstLine` and `findLastLine`: how a scroll offset becomes a line.",
           "5. **Jumping.** `scrollToIndex`: how an item index becomes a scroll offset.",
@@ -50,7 +50,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
         "`constant` passes a number. `function` passes a callback that returns the same size. `uneven` returns a different size per item.",
     },
     rowSize: { control: { type: "range", min: 24, max: 120, step: 2 } },
-    overscan: {
+    overscanLines: {
       control: { type: "range", min: 0, max: 25, step: 1 },
       description: "Lines mounted beyond each edge of the viewport.",
     },
@@ -119,7 +119,7 @@ export const TheWindow: Story = {
   name: "2. The window",
   args: {
     itemCount: 2000,
-    overscan: 4,
+    overscanLines: 4,
     bands: true,
     minimap: true,
     churn: true,
@@ -129,9 +129,9 @@ export const TheWindow: Story = {
     docs: {
       description: {
         story: [
-          "The darker rows are `viewportRange`. The lighter rows are the rest of `renderedRange`: the items on the `overscan` lines, mounted early so a fast scroll never reveals an empty gap. The bar above and the strip beside the scroller show the same ranges for the whole list, to scale.",
+          "The darker rows are `viewportRange`. The lighter rows are the rest of `renderedRange`: the items on the `overscanLines`, mounted early so a fast scroll never reveals an empty gap. The bar above and the strip beside the scroller show the same ranges for the whole list, to scale.",
           "",
-          "- Raise `overscan` and the amber band grows: fewer blank frames, more nodes to keep.",
+          "- Raise `overscanLines` and the amber band grows: fewer blank frames, more nodes to keep.",
           "- The churn counter shows the real cost of a scroll step: how many nodes were mounted and removed.",
           "- Add a `topInset` and `visibleRange` stops matching `viewportRange`: rows behind the fixed bar are in the viewport but not visible.",
         ].join("\n"),
