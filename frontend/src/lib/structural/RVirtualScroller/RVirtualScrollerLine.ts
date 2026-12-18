@@ -16,6 +16,7 @@ interface LineProps {
   /** Set on a section header: it sticks this many pixels from the viewport's
    *  start edge, in its box's flow, instead of being positioned. */
   pinAt?: number | undefined;
+  attrs?: Record<string, string | number | boolean | undefined> | undefined;
 }
 
 interface LineSlots {
@@ -59,6 +60,7 @@ const RVirtualScrollerLine: FunctionalComponent<
   return h(
     "div",
     {
+      ...props.attrs,
       class: [
         "r-virtual-scroller__item",
         {
@@ -79,6 +81,7 @@ RVirtualScrollerLine.props = [
   "perLine",
   "crossGap",
   "pinAt",
+  "attrs",
 ];
 
 export default RVirtualScrollerLine;

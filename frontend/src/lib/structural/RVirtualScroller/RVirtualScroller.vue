@@ -126,6 +126,7 @@ interface Props {
    *  `role="grid"` that must own a header row and the rows but not the
    *  `#prepend` band. */
   bodyAttrs?: Record<string, string | number | boolean | undefined> | undefined;
+  lineAttrs?: Record<string, string | number | boolean | undefined> | undefined;
   /** Follow the document's scroll instead of scrolling itself: the list
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. Vertical only. */
@@ -154,6 +155,7 @@ const props = withDefaults(defineProps<Props>(), {
   getItemKey: undefined,
   minContentWidth: undefined,
   bodyAttrs: undefined,
+  lineAttrs: undefined,
   pageScroll: false,
   topInset: 0,
   bottomInset: 0,
@@ -454,6 +456,7 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
               :vertical="vertical"
               :per-line="perLine"
               :cross-gap="crossGap"
+              :attrs="lineAttrs"
             >
               <template #default="cell">
                 <slot :item="cell.item" :index="cell.index" />
@@ -468,6 +471,7 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
           :vertical="vertical"
           :per-line="perLine"
           :cross-gap="crossGap"
+          :attrs="lineAttrs"
         >
           <template #default="cell">
             <slot :item="cell.item" :index="cell.index" />

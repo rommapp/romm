@@ -113,6 +113,27 @@ describe("RVirtualScroller body", () => {
     expect(body.find(".toolbar").exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it("gives each line of cells the lineAttrs", async () => {
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items,
+        getItemHeight: () => ROW_H,
+        height: VIEWPORT_H,
+        perLine: 2,
+        lineAttrs: { role: "row" },
+      },
+      slots: { default: `<div role="gridcell" />` },
+    });
+    await nextTick();
+
+    const rows = wrapper.findAll("[role=row]");
+
+    expect(rows).toHaveLength(Math.ceil(items.length / 2));
+    expect(rows[0]?.findAll("[role=gridcell]")).toHaveLength(2);
+    wrapper.unmount();
+  });
 });
 
 describe("RVirtualScroller resize", () => {
