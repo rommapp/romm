@@ -192,7 +192,7 @@ export const TheSearch: Story = {
           "",
           "This panel calls those two real functions over the same offsets and lists every probe for the current `scrollTop`. Use the jump buttons and note the step count barely moves. The panel confirms both results equal the `viewportRange` the scroller emitted.",
           "",
-          "With a numeric `getItemSize` there is no search at all: the line is `floor(offset / size)`.",
+          "With a numeric `getItemSize` there is no `lineStarts` to build or read: each probe computes `lineTop(l) = l * (size + mainGap)`. The search itself still runs.",
         ].join("\n"),
       },
     },

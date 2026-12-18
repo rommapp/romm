@@ -1,10 +1,6 @@
 <script setup lang="ts">
-// Story-only X-ray harness. It runs a real RVirtualScroller and lays its hidden
-// workings next to it. Labels use the scroller's own names (`totalSize`,
-// `lineStarts`, `findFirstLine`, `scrollToIndex`, ...), so each panel points at
-// code. The search panel calls the real `findFirstLine` / `findLastLine` from
-// search.ts; `lineStarts` and the jump arithmetic are recomputed here from the
-// same sizes and checked against what the scroller does.
+// Story-only X-ray harness: a real RVirtualScroller with its hidden workings
+// beside it, labelled with the scroller's own names. Recomputed values are checked against the scroller.
 import {
   computed,
   nextTick,
@@ -524,7 +520,8 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
           </div>
           <template v-if="sizeMode === 'constant'">
             <p class="anatomy__note">
-              A numeric getItemSize needs no search:
+              A numeric getItemSize needs no lineStarts, so each probe is
+              arithmetic. The line is
               <code
                 >floor({{ Math.round(scrollTop) }} / {{ rowSize }}) =
                 {{ Math.floor(scrollTop / rowSize) }}</code

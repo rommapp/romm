@@ -13,7 +13,7 @@ import {
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "./RVirtualScroller.vue";
 import RVirtualScrollerReadout from "./RVirtualScrollerReadout.story.vue";
-import type { ItemRange } from "./types";
+import type { ItemRange, ItemSize } from "./types";
 
 export type DemoHeightMode = "fixed" | "alternating" | "random";
 
@@ -110,8 +110,6 @@ const cellCross = computed(() => {
   return Math.max(1, (cross - gaps) / props.perLine);
 });
 
-type ItemSize = number | ((item: unknown, index: number) => number);
-
 // A number takes the scroller's fast path (no offset table); the uneven row
 // modes need a function.
 const itemSize = computed<ItemSize>(() => {
@@ -176,7 +174,11 @@ function refreshDom() {
   rendered.value = indexes.length
     ? { first: Math.min(...indexes), last: Math.max(...indexes) }
     : { first: 0, last: -1 };
-  scrollTop.value = props.pageScroll ? window.scrollY : root.scrollTop;
+  scrollTop.value = props.pageScroll
+    ? window.scrollY
+    : vertical.value
+      ? root.scrollTop
+      : root.scrollLeft;
   innerOffsetTop.value = scroller.value?.innerOffsetTop ?? 0;
 }
 

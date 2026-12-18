@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Story-only harness for `sections`: builds bucketed data, draws opaque headers
 // and tinted rows, and reads the scroller back so each story can show one rule.
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "../RVirtualScroller.vue";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
@@ -157,6 +157,8 @@ const go = (step: number) =>
 const rootEl = ref<HTMLElement | null>(null);
 // Counted from the DOM, so it shows what is mounted, not what is computed.
 const mounted = ref({ boxes: 0, heads: 0, rows: 0 });
+// Px of the viewport the pinned header covers, measured off the DOM.
+const pinnedCover = ref(0);
 function measure() {
   const root = rootEl.value;
   if (!root) return;
@@ -165,6 +167,16 @@ function measure() {
     heads: root.querySelectorAll("[data-head]").length,
     rows: root.querySelectorAll("[data-row]").length,
   };
+  const scrollerEl = root.querySelector(".r-virtual-scroller");
+  if (!scrollerEl) return;
+  const start = vertical.value ? "top" : "left";
+  const end = vertical.value ? "bottom" : "right";
+  const pin = scrollerEl.getBoundingClientRect()[start] + props.topInset;
+  const covers = [...root.querySelectorAll("[data-head]")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((rect) => rect[start] < pin && rect[end] > pin)
+    .map((rect) => Math.round(rect[end] - pin));
+  pinnedCover.value = Math.max(0, ...covers);
 }
 </script>
 
@@ -183,6 +195,7 @@ function measure() {
       :visible="visible"
       :rows="[
         { name: 'activeSection', value: activeLabel },
+        { name: 'pinnedCover', value: `${pinnedCover} px` },
         { name: 'sections', value: `${sections.length.toLocaleString()}` },
         { name: 'section boxes mounted', value: `${mounted.boxes}` },
         {
@@ -240,11 +253,11 @@ function measure() {
         :height="height"
         @update:active-section="
           active = $event;
-          measure();
+          void nextTick(measure);
         "
         @update:viewport-range="
           viewport = $event;
-          measure();
+          void nextTick(measure);
         "
         @update:visible-range="visible = $event"
       >

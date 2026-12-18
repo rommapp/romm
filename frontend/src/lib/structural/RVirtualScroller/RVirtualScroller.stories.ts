@@ -331,23 +331,21 @@ scroller.value?.scrollToIndex(2500, { stickyOffset: 48 });`,
   render,
 };
 
-/**
- * The mode the gallery uses (`pageScroll`): the document scrolls and the list
- * grows to its full height in the page, so there is no scroll box of its own.
- * Fixed chrome, here a top bar and a bottom nav, sits over the viewport edges.
- *
- * - `topInset` and `bottomInset` tell the scroller how tall that chrome is, so
- *   `visibleRange` leaves out the rows hidden behind it (amber).
- * - The insets add no room at either end. At the top, row 0 starts under the
- *   top bar. Scroll to the end and the last row stays under the bottom nav.
- *   Turn on `reserveSpace` to leave `topInset` before the rows and
- *   `bottomInset` after them, and both clear the chrome.
- */
 export const PageScroll: Story = {
   parameters: {
+    docs: {
+      description: {
+        story: [
+          "The mode the gallery uses (`pageScroll`): the document scrolls and the list grows to its full height in the page, so there is no scroll box of its own. Fixed chrome, here a top bar and a bottom nav, sits over the viewport edges.",
+          "",
+          "- `topInset` and `bottomInset` tell the scroller how tall that chrome is, so `visibleRange` leaves out the rows hidden behind it (amber).",
+          "- The insets add no room at either end. At the top, row 0 starts under the top bar. Scroll to the end and the last row stays under the bottom nav. Turn on `reserveSpace` to leave `topInset` before the rows and `bottomInset` after them, and both clear the chrome.",
+        ].join("\n"),
+      },
+      // The page scrolls, so it needs an iframe of its own in the docs page.
+      story: { inline: false, iframeHeight: 520 },
+    },
     layout: "fullscreen",
-    // The page scrolls, so it needs an iframe of its own in the docs page.
-    docs: { story: { inline: false, iframeHeight: 520 } },
   },
   args: {
     pageScroll: true,

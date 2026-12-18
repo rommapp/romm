@@ -142,7 +142,7 @@ export const PushOut: Story = {
     docs: {
       description: {
         story:
-          "Scroll slowly through a boundary: the next header arrives and carries the pinned one out. The browser does the push, so it is as smooth as native scrolling.",
+          "Scroll slowly through a boundary: the next header arrives and carries the pinned one out. The browser does the push, so it is as smooth as native scrolling. `pinnedCover` is how much of the viewport the pinned header still covers, so it shrinks while `visibleRange` grows to match.",
       },
     },
   },
@@ -157,6 +157,10 @@ export const PushOut: Story = {
       const pushed = header("A");
       await expect(pushed).toBeTruthy();
       await expect(edge(pushed!) - edge(scroller)).toBeCloseTo(-18, 0);
+      const cover = [...canvasElement.querySelectorAll("dt")].find(
+        (dt) => dt.textContent === "pinnedCover",
+      )?.nextElementSibling;
+      await expect(cover?.textContent).toBe("18 px");
     });
   },
 };
