@@ -604,6 +604,52 @@ async def test_the_same_bytes_in_another_channel_reuse_one_row(
     assert count(Save) == 1
 
 
+async def test_the_same_bytes_in_another_format_get_their_own_row(
+    admin_user: User, rom: Rom, hashed_file: RomFile
+):
+    first = await first_push(admin_user, rom, hashed_file)
+
+    second = await write_snapshot(
+        push(
+            admin_user,
+            rom,
+            hashed_file,
+            Manifest(save=save_entry(fmt=SaveFormat.NATIVE)),
+            expected=None,
+            label="Second run",
+            parts={SAVE_PART: part(SRAM)},
+        )
+    )
+
+    assert second.snapshot.save_id != first.snapshot.save_id
+    with sync_session() as session:
+        formats = set(session.scalars(select(Save.format)).all())
+    assert formats == {SaveFormat.NEUTRAL, SaveFormat.NATIVE}
+
+
+async def test_relabelling_the_parents_bytes_copies_them_into_a_new_row(
+    admin_user: User, rom: Rom, hashed_file: RomFile
+):
+    first = await first_push(admin_user, rom, hashed_file)
+
+    second = await write_snapshot(
+        push(
+            admin_user,
+            rom,
+            hashed_file,
+            Manifest(save=save_entry(fmt=SaveFormat.NATIVE)),
+            expected=first.snapshot.id,
+            channel_id=first.snapshot.channel_id,
+        )
+    )
+
+    content = db_snapshot_handler.get_stored_content(second.snapshot)
+    assert content.save is not None
+    assert content.save.id != first.snapshot.save_id
+    assert content.save.format == SaveFormat.NATIVE
+    assert stored_bytes(content.save.full_path) == SRAM
+
+
 async def test_same_named_parts_tagged_on_one_millisecond_keep_their_own_bytes(
     admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch
 ):

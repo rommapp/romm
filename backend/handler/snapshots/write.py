@@ -35,6 +35,7 @@ from handler.snapshots.manifest import (
     Carry,
     Manifest,
     Resolved,
+    SaveEntry,
     resolve,
 )
 from models.assets import Save, Screenshot, State
@@ -216,6 +217,14 @@ def _content(write: SnapshotWrite, key: str) -> AssetContent | None:
     return part.content if part else None
 
 
+def _same_form(save: Save, entry: SaveEntry | None) -> bool:
+    """Whether a stored save can stand for `entry`; a row holds one shape and format."""
+    return entry is not None and (save.shape, save.format) == (
+        entry.shape,
+        entry.format,
+    )
+
+
 async def _same_save_identity(
     write: SnapshotWrite, plan: _Plan, current: Snapshot
 ) -> bool:
@@ -228,8 +237,7 @@ async def _same_save_identity(
     if (
         held.save is None
         or not held.save.identity_hash
-        or (held.save.shape, held.save.format)
-        != (plan.resolved.save.shape, plan.resolved.save.format)
+        or not _same_form(held.save, plan.resolved.save)
         or held.resolved().bank != plan.resolved.bank
     ):
         return False
@@ -370,7 +378,10 @@ async def _plan(write: SnapshotWrite, match_current: bool = True) -> _Plan:
 
     parent_save = parent_content.save
     if parent_save and parent_save.content_hash:
-        held_saves = plan.saves if parent_save.user_id == owner.id else plan.copy_saves
+        reusable = parent_save.user_id == owner.id and _same_form(
+            parent_save, resolved.save
+        )
+        held_saves = plan.saves if reusable else plan.copy_saves
         held_saves[parent_save.content_hash] = parent_save
     if write.adopt_save is not None and write.adopt_save.content_hash:
         plan.saves[write.adopt_save.content_hash] = write.adopt_save
@@ -382,15 +393,12 @@ async def _plan(write: SnapshotWrite, match_current: bool = True) -> _Plan:
                 )
                 held_states[state.content_hash] = state
 
-    save_hashes = {resolved.save.hash} if resolved.save else set()
-    plan.saves.update(
-        db_snapshot_handler.get_saves_by_hash(
-            owner.id,
-            write.rom.id,
-            save_hashes - plan.saves.keys(),
-            channel_id=plan.lookup_channel,
+    if resolved.save and resolved.save.hash not in plan.saves:
+        held_save = db_snapshot_handler.get_held_save(
+            owner.id, write.rom.id, resolved.save, channel_id=plan.lookup_channel
         )
-    )
+        if held_save is not None:
+            plan.saves[resolved.save.hash] = held_save
     state_hashes = {h for slots in resolved.bank.values() for h in slots.values()}
     plan.states.update(
         db_snapshot_handler.get_states_by_hash(
@@ -612,11 +620,20 @@ async def _attach_screenshots(
     if not wanted:
         return []
 
-    saves = db_snapshot_handler.get_saves_by_hash(
-        plan.owner.id,
-        write.rom.id,
-        {h for h, is_save, _ in wanted if is_save},
-        channel_id=plan.lookup_channel,
+    held_save = (
+        db_snapshot_handler.get_held_save(
+            plan.owner.id,
+            write.rom.id,
+            plan.resolved.save,
+            channel_id=plan.lookup_channel,
+        )
+        if plan.resolved.save and any(is_save for _, is_save, _ in wanted)
+        else None
+    )
+    saves = (
+        {held_save.content_hash: held_save}
+        if held_save and held_save.content_hash
+        else {}
     )
     states = db_snapshot_handler.get_states_by_hash(
         plan.owner.id,

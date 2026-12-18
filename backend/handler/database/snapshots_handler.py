@@ -6,7 +6,6 @@ from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
-    Exists,
     Insert,
     and_,
     delete,
@@ -439,7 +438,7 @@ def held_save_ids(session: Session, save_ids: Collection[int]) -> set[int]:
 def _held_by_hash[ContentT: (Save, State)](
     session: Session,
     model: type[ContentT],
-    held: Exists,
+    held: ColumnElement[bool],
     user_id: int,
     rom_id: int,
     hashes: Collection[str],
@@ -654,20 +653,27 @@ class DBSnapshotsHandler(DBBaseHandler):
         return _stored_contents(session, snapshots)
 
     @begin_session
-    def get_saves_by_hash(
+    def get_held_save(
         self,
         user_id: int,
         rom_id: int,
-        hashes: Collection[str],
+        save: SaveEntry,
         channel_id: uuid.UUID | None = None,
         session: Session = INJECTED_SESSION,
-    ) -> dict[str, Save]:
-        """The user's snapshot-held saves on a ROM by content hash, only those
-        `channel_id`'s snapshots hold when given."""
+    ) -> Save | None:
+        """The user's snapshot-held save on a ROM with `save`'s content hash,
+        shape and format, only among `channel_id`'s snapshots when given."""
         held = exists().where(Snapshot.save_id == Save.id)
         if channel_id is not None:
             held = held.where(Snapshot.channel_id == channel_id)
-        return _held_by_hash(session, Save, held, user_id, rom_id, hashes)
+        same_form = and_(
+            held,
+            Save.shape.is_not_distinct_from(save.shape),
+            Save.format.is_not_distinct_from(save.format),
+        )
+        return _held_by_hash(
+            session, Save, same_form, user_id, rom_id, {save.hash}
+        ).get(save.hash)
 
     @begin_session
     def get_states_by_hash(
