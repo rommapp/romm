@@ -190,7 +190,7 @@ class TestGetWithCore:
         assert target.core == "duckstation"
         assert target.options == {"Card1Type": "PerGame", "path": "a:b", "empty": ""}
         assert target.profile == "p1"
-        assert [c.unit for c in companions] == [b"prequel", b"sequel"]
+        assert target.unit_name == psx_save.file_name
         assert [c.game_ids for c in companions] == [GAME.game_ids] * 2
 
     @pytest.mark.parametrize("option", ["Card1Type", ":PerGame"])
@@ -213,7 +213,7 @@ class TestGetWithCore:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         restore.assert_not_awaited()
 
-    def test_companions_are_read_once_each_and_capped(
+    def test_a_repeated_companion_counts_once(
         self,
         client,
         headers,
@@ -229,7 +229,7 @@ class TestGetWithCore:
         response = _get(client, psx_save, headers, f"core=duckstation&{repeated}")
 
         assert response.status_code == status.HTTP_200_OK
-        assert [c.unit for c in _awaited_args(restore)[3]] == [b"prequel"]
+        assert len(_awaited_args(restore)[3]) == 1
 
     def test_more_companions_than_the_cap_are_refused(
         self, client, headers, psx_save: Save, stored_game, restore

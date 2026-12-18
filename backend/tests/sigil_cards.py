@@ -106,7 +106,6 @@ def _built_card(
                 tmp,
                 options=options,
                 game_ids=(game.title_id,),
-                mode="unmanaged",
                 overwrite_local=True,
             )
         return Path(tmp, path).read_bytes()

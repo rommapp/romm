@@ -899,25 +899,18 @@ def conversion_params(
     return ConversionParams(core, options, profile, companion or [])
 
 
-# Each companion is read whole, so one request can't pull in an unbounded number.
 MAX_COMPANIONS: Final = 8
 
 
-def _companions(
-    request: Request, companion_ids: Sequence[int]
-) -> list[tuple[Save, Path]]:
-    """Each companion save with its stored file, under the same read rules as a download."""
+def _companions(request: Request, companion_ids: Sequence[int]) -> list[Save]:
+    """Each companion save, under the same read rules as a download."""
     unique_ids = list(dict.fromkeys(companion_ids))
     if len(unique_ids) > MAX_COMPANIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"At most {MAX_COMPANIONS} companion saves",
         )
-    companions: list[tuple[Save, Path]] = []
-    for companion_id in unique_ids:
-        save = _readable_save_or_404(request, companion_id)
-        companions.append((save, _stored_save_path(save)))
-    return companions
+    return [_readable_save_or_404(request, companion_id) for companion_id in unique_ids]
 
 
 # Every other refusal is content sigil can't restore, a 422.

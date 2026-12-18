@@ -139,7 +139,7 @@ RUN apk add --no-cache \
     musl-dev
 
 # Keep this pin in sync with the dev image's SIGIL_VERSION in ../Dockerfile.
-ARG SIGIL_VERSION=a82df252bc48053edcf015da2362e626f34d56e3
+ARG SIGIL_VERSION=ecf20fa20b2f690e333015d9d61dbb2ce32c1702
 
 # checkov:skip=CKV_DOCKER_4:the ADD below is a Git URL pinned to a commit
 ADD "https://github.com/rommapp/argosy-sigil.git#${SIGIL_VERSION}" /argosy-sigil

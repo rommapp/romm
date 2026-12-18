@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from adapters.services.sigil import SigilGame, sigil_binding
 from handler.filesystem.assets_handler import UnsafeArchive, unpack_save_unit
@@ -16,8 +16,6 @@ from utils.memory_cards import MEMORY_CARD_MAX_BYTES
 
 # Saves on these carry no game id, so a merge claims the unit's save names.
 VOLUME_PLATFORMS: Final = frozenset({"saturn", "segacd", "dreamcast"})
-
-_UNMANAGED: Final = "unmanaged"
 
 
 class RefusalCode(StrEnum):
@@ -55,20 +53,22 @@ class RestoreTarget:
     Attributes:
         core: sigil's layout id, a libretro core name or an emulator id.
         content_path: the ROM file name the emulator loads; `{stem}` comes from it.
+        unit_name: the stored save's file name, which tells sigil a one-file
+            unit's save type and byte order.
     """
 
     core: str
     options: Mapping[str, str]
     profile: str | None
     content_path: str
+    unit_name: str | None = None
 
 
 @dataclass(frozen=True)
 class RestoreCompanion:
-    """A game whose saves the restored game reads, with its stored unit."""
+    """A game whose saves the restored game reads; they travel in the game's unit."""
 
     game_ids: tuple[str, ...]
-    unit: bytes
 
 
 @dataclass(frozen=True)
@@ -191,7 +191,6 @@ def _restore(
     root: Path,
     companions: Sequence[RestoreCompanion],
     *,
-    mode: Literal["managed", "unmanaged"] = "managed",
     state: bytes | None = None,
     overwrite_local: bool = False,
 ) -> None:
@@ -201,12 +200,11 @@ def _restore(
             unit,
             **_sync_kwargs(game, target, root),
             companions=[
-                binding.SigilCompanion(game_ids=c.game_ids, unit=c.unit)
-                for c in companions
+                binding.SigilCompanion(game_ids=c.game_ids) for c in companions
             ],
-            mode=mode,
             state=state,
             overwrite_local=overwrite_local,
+            unit_name=target.unit_name,
         )
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
@@ -312,10 +310,8 @@ def _merge_into_container(
         try:
             located = _locate(binding, game, target, root)
             if game.result.platform in VOLUME_PLATFORMS:
-                # A managed merge would drop every other game's saves on the volume.
                 seen = binding.collect(
                     **_sync_kwargs(game, target, root),
-                    mode=_UNMANAGED,
                     claimed=_unit_save_names(unit, scratch),
                     companions=[
                         binding.SigilCompanion(game_ids=c.game_ids) for c in companions
@@ -327,7 +323,6 @@ def _merge_into_container(
                     target,
                     root,
                     companions,
-                    mode=_UNMANAGED,
                     state=seen.state,
                     overwrite_local=True,
                 )

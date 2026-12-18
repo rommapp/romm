@@ -441,10 +441,9 @@ def saturn_game(binding: ModuleType, *game_ids: str) -> SigilGame:
 
 
 @pytest.mark.asyncio
-async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
+async def test_a_shared_saturn_volume_merge_keeps_a_companions_save(
     binding, tmp_path: Path
 ):
-    per_game = {"beetle_saturn_save_method": "mednafen"}
     rayman = saturn_game(binding)
     unit = collected(
         binding,
@@ -453,16 +452,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
         "Rayman (USA) (R2).cue",
         {"Rayman (USA) (R2).bkr": saturn_volume([("RAYMAN_NTS", 0x11)])},
         tmp_path / "rayman",
-        options=per_game,
-    )
-    dwarves = collected(
-        binding,
-        saturn_game(binding),
-        "mednafen_saturn",
-        "Three Dirty Dwarves (USA).cue",
-        {"Three Dirty Dwarves (USA).bkr": saturn_volume([("THREE_DIRTY", 0x33)])},
-        tmp_path / "dwarves",
-        options=per_game,
+        options={"beetle_saturn_save_method": "mednafen"},
     )
     sent = saturn_volume(
         [("RAYMAN_NTS", 0x22), ("THREE_DIRTY", 0x44), ("PANDRA_ZWEI", 0x55)]
@@ -479,7 +469,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
         ),
         "mednafen_saturn_libretro_shared.bkr",
         sent,
-        [RestoreCompanion(game_ids=("T-30401H",), unit=dwarves)],
+        [RestoreCompanion(game_ids=("T-30401H",))],
     )
 
     saves = saturn_saves(
@@ -487,7 +477,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
     )
     assert saves == {
         "RAYMAN_NTS": bytes([0x11]) * SATURN_DATA,
-        "THREE_DIRTY": bytes([0x33]) * SATURN_DATA,
+        "THREE_DIRTY": bytes([0x44]) * SATURN_DATA,
         "PANDRA_ZWEI": bytes([0x55]) * SATURN_DATA,
     }
 
@@ -587,11 +577,40 @@ async def test_companions_on_a_cartridge_are_refused(binding, tmp_path: Path):
             unit,
             game,
             target("gambatte", "game.gbc"),
-            [RestoreCompanion(game_ids=("OTHER",), unit=unit)],
+            [RestoreCompanion(game_ids=("OTHER",))],
         )
 
     assert excinfo.value.code is RefusalCode.INVALID_ARG
     assert "memory cards and volumes" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_a_one_file_n64_unit_is_read_by_its_stored_name(binding):
+    game = SigilGame(
+        result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
+    )
+    sram = bytes(range(256)) * 128
+    as_sram = RestoreTarget(
+        core="mupen64plus_next",
+        options={},
+        profile=None,
+        content_path="Game.z64",
+        unit_name="Game [2026-12-18_10-00-00-000].sra",
+    )
+    as_eeprom = RestoreTarget(
+        core="mupen64plus_next",
+        options={},
+        profile=None,
+        content_path="Game.z64",
+        unit_name="Game.eep",
+    )
+
+    restored = await restore_per_game(sram, game, as_sram)
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(sram, game, as_eeprom)
+
+    assert list(restored) == ["Game.srm"]
+    assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
 
 
 def test_a_zip_unit_lists_each_volume(binding, tmp_path: Path):

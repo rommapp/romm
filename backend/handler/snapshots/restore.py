@@ -91,19 +91,13 @@ def _content_path(save: Save, rom: Rom, rom_files: Sequence[RomFile]) -> str:
     return rom_file.file_name if rom_file else rom.fs_name
 
 
-async def _companions(
-    companions: Sequence[tuple[Save, Path]],
-) -> list[RestoreCompanion]:
+def _companions(companions: Sequence[Save]) -> list[RestoreCompanion]:
     restored: list[RestoreCompanion] = []
-    for save, path in companions:
+    for save in companions:
         if save.rom is None:
             raise NotConvertible(f"Companion save {save.id} has no ROM")
         game, _ = _stored_game(save.rom)
-        restored.append(
-            RestoreCompanion(
-                game_ids=game.game_ids, unit=await asyncio.to_thread(path.read_bytes)
-            )
-        )
+        restored.append(RestoreCompanion(game_ids=game.game_ids))
     return restored
 
 
@@ -115,13 +109,13 @@ async def restore_for_core(
     core: str,
     options: Mapping[str, str],
     profile: str | None,
-    companions: Sequence[tuple[Save, Path]],
+    companions: Sequence[Save],
     container: tuple[str, bytes] | None = None,
 ) -> RestoredFiles:
     """The save at `file_path` restored for `core`.
 
     Args:
-        companions: each companion save the caller may read, with its stored file.
+        companions: each companion save the caller may read.
         container: the client's own card or volume to merge into, by its path
             under the save root. If left out, the restore fills an empty save root.
 
@@ -131,12 +125,13 @@ async def restore_for_core(
         SaveRestoreError: sigil refused the restore.
     """
     game, rom_files = _stored_game(rom)
-    restored_companions = await _companions(companions)
+    restored_companions = _companions(companions)
     target = RestoreTarget(
         core=core,
         options=options,
         profile=profile,
         content_path=_content_path(save, rom, rom_files),
+        unit_name=save.file_name,
     )
     unit = await asyncio.to_thread(file_path.read_bytes)
     if container is None:
