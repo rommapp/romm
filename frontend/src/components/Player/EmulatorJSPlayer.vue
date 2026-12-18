@@ -20,6 +20,21 @@ import type {
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
+import { fetchOpenRooms } from "@/islands/netplay/api";
+import {
+  installNetplayHostAudioTap,
+  patchNetplaySocketIo,
+} from "@/islands/netplay/runtime";
+import {
+  madeSnapshot,
+  sendPushOnUnload,
+  sessionTarget,
+  SnapshotSession,
+  type PushOutcome,
+  type SessionFile,
+  type SnapshotContent,
+} from "@/islands/snapshots/session";
+import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/islands/snapshots/utils";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import {
@@ -45,16 +60,6 @@ import { browserDeviceId } from "@/utils/saveSync/browserDevice";
 import { bytesEqual, saveContentHash } from "@/utils/saveSync/hash";
 import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
 import {
-  madeSnapshot,
-  sendPushOnUnload,
-  sessionTarget,
-  SnapshotSession,
-  type PushOutcome,
-  type SessionFile,
-  type SnapshotContent,
-} from "@/utils/saveSync/snapshotSession";
-import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/utils/snapshots";
-import {
   applyEjsGlobals,
   buildEjsConfig,
 } from "@/views/Player/emulatorJSConfig";
@@ -69,8 +74,6 @@ import {
   loadEmulatorJSState,
   invalidateEmulatorJSRomCacheIfRenamed,
   installEJSDefaultOptionsTrap,
-  installNetplayHostAudioTap,
-  patchNetplaySocketIo,
   createQuickLoadButton,
   createSaveQuitButton,
   createExitEmulationButton,
@@ -959,18 +962,7 @@ window.EJS_onGameStart = () => {
     if (!netplay.name && authStore.user?.username) {
       netplay.name = authStore.user.username;
     }
-    netplay.getOpenRooms = async () => {
-      try {
-        const response = await fetch(
-          `/api/netplay/list?game_id=${window.EJS_gameID}`,
-        );
-        if (!response.ok) return {};
-        return await response.json();
-      } catch (error) {
-        console.error("Error fetching netplay rooms:", error);
-        return {};
-      }
-    };
+    netplay.getOpenRooms = () => fetchOpenRooms(window.EJS_gameID);
     patchNetplayHostAudio?.(netplay);
   }
 

@@ -36,12 +36,13 @@ import { romIdFromRoute, useRouteRom } from "@/composables/useRouteRom";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
+import { saveDataCounts } from "@/islands/snapshots/utils";
+import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
-import { useStreamingStore } from "@/stores/streaming";
 import { toBrowserLocale } from "@/utils";
 import {
   earnedAchievementKeys,
@@ -51,7 +52,6 @@ import {
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
-import { saveDataCounts } from "@/utils/snapshots";
 import { formatReleaseDate } from "@/utils/time";
 
 const route = useRoute();

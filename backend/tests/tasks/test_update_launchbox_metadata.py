@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from config import LAUNCHBOX_API_ENABLED, TASK_TIMEOUT
-from handler.dump_store import DumpWriter, EmptyDumpError, decode
+from handler.lookup.dump_store import DumpWriter, EmptyDumpError, decode
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.metadata.launchbox_handler.types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,

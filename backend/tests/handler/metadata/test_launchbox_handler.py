@@ -17,7 +17,7 @@ import pytest
 from anyio import Path as AnyioPath
 from defusedxml import ElementTree as ET
 
-from handler.dump_store import _ZSTD_MAGIC, encode
+from handler.lookup.dump_store import _ZSTD_MAGIC, encode
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.metadata.launchbox_handler.local_source import LocalSource
 from handler.metadata.launchbox_handler.media import (

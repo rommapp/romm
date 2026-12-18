@@ -10,7 +10,7 @@ from decorators.auth import protected_route
 from endpoints.responses.assets import StateSchema
 from endpoints.roms import refresh_affected_smart_collections
 from exceptions.endpoint_exceptions import RomNotFoundInDatabaseException
-from handler.asset_store import (
+from handler.assets.store import (
     assert_backup,
     assert_backups,
     release_thumbnail,

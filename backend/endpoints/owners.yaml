@@ -1,0 +1,9 @@
+version: 1
+owners: []
+rules:
+  - match:
+      - /audit_events.py
+      - /logs.py
+      - /notifications.py
+      - /permissions.py
+    owners: ["@zurdi15"]

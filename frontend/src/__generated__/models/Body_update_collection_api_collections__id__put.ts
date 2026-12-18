@@ -6,7 +6,7 @@ export type Body_update_collection_api_collections__id__put = {
     /**
      * Collection artwork file.
      */
-    artwork?: (string | null);
+    artwork?: (Blob | null);
     /**
      * Collection ROM IDs as a JSON array string (e.g. [1,2,3]).
      */

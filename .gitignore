@@ -88,6 +88,7 @@ switch_product_ids.json
 !.claude/skills/
 !.claude/hooks/
 !.claude/settings.json
+!.claude/sandbox.example.json
 
 # Local dev scripts
 /dev.sh

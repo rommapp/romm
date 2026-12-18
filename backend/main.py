@@ -13,9 +13,9 @@ from startup import main
 import endpoints.sockets.activity  # noqa
 import endpoints.sockets.devices  # noqa
 import endpoints.sockets.logs  # noqa
-import endpoints.sockets.netplay  # noqa
 import endpoints.sockets.scan  # noqa
 import endpoints.sockets.sync  # noqa
+import islands.netplay.endpoints.sockets  # noqa
 from config import (
     DEV_HOST,
     DEV_PORT,
@@ -31,7 +31,6 @@ from config import (
 from endpoints.activity import router as activity_router
 from endpoints.audit_events import router as audit_events_router
 from endpoints.auth import router as auth_router
-from endpoints.channels import router as channels_router
 from endpoints.client_tokens import router as client_tokens_router
 from endpoints.collections import router as collections_router
 from endpoints.configs import router as configs_router
@@ -43,24 +42,17 @@ from endpoints.firmware import router as firmware_router
 from endpoints.heartbeat import router as heartbeat_router
 from endpoints.logs import router as logs_router
 from endpoints.memory_cards import router as memory_cards_router
-from endpoints.music import router as music_router
-from endpoints.music_playlists import router as music_playlists_router
-from endpoints.netplay import router as netplay_router
-from endpoints.notification_channels import router as notification_channels_router
 from endpoints.notifications import router as notifications_router
 from endpoints.permissions import router as permissions_router
 from endpoints.platform import router as platform_router
 from endpoints.play_sessions import router as play_sessions_router
 from endpoints.recommendations import router as recommendations_router
-from endpoints.responses.streaming import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
 from endpoints.roms import router as rom_router
 from endpoints.saves import router as saves_router
 from endpoints.screenshots import router as screenshots_router
 from endpoints.search import router as search_router
-from endpoints.snapshots import router as snapshots_router
 from endpoints.states import router as states_router
 from endpoints.stats import router as stats_router
-from endpoints.streaming import router as streaming_router
 from endpoints.sync import router as sync_router
 from endpoints.tasks import router as tasks_router
 from endpoints.user import router as user_router
@@ -71,7 +63,17 @@ from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
-from handler.streaming.session_store import start_restart_grace
+from islands.music.endpoints.playlists import router as music_playlists_router
+from islands.music.endpoints.tracks import router as music_router
+from islands.netplay.endpoints.rooms import router as netplay_router
+from islands.notification_channels.endpoints.channels import (
+    router as notification_channels_router,
+)
+from islands.snapshots.endpoints.channels import router as channels_router
+from islands.snapshots.endpoints.snapshots import router as snapshots_router
+from islands.streaming.endpoints import router as streaming_router
+from islands.streaming.responses import SOCKET_PAYLOADS as STREAMING_SOCKET_PAYLOADS
+from islands.streaming.session_store import start_restart_grace
 from logger.formatter import LOGGING_CONFIG
 from utils import get_version
 from utils.context import (

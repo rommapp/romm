@@ -20,13 +20,13 @@ import {
   ROM_UPLOAD_FOLDERS,
   useRomFileUpload,
 } from "@/composables/useRomFileUpload";
-import { useRomSoundtrack } from "@/composables/useRomSoundtrack";
 import { useRomSync } from "@/composables/useRomSync";
-import { useSoundtrackActions } from "@/composables/useSoundtrackActions";
 import { useSubtabQuery } from "@/composables/useSubtabQuery";
+import { useRomSoundtrack } from "@/islands/music/composables/useRomSoundtrack";
+import { useSoundtrackActions } from "@/islands/music/composables/useSoundtrackActions";
+import { SOUNDTRACK_ACCEPT } from "@/islands/music/utils/soundtrackTracks";
 import { RButton, RDropzone, REmptyState } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
-import { SOUNDTRACK_ACCEPT } from "@/utils/soundtrackTracks";
 import { tabId, tabPanelId } from "@/utils/tabIds";
 
 const ManualSubtab = defineAsyncComponent(
@@ -36,7 +36,7 @@ const WalkthroughSubtab = defineAsyncComponent(
   () => import("@/components/GameDetails/WalkthroughSubtab.vue"),
 );
 const SoundtrackPanel = defineAsyncComponent(
-  () => import("@/components/Soundtrack/Panel.vue"),
+  () => import("@/islands/music/components/Panel.vue"),
 );
 const ScreenshotsSubtab = defineAsyncComponent(
   () => import("@/components/GameDetails/ScreenshotsSubtab.vue"),

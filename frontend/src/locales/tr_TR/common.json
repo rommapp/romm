@@ -71,6 +71,7 @@
   "in-library": "Kütüphanede",
   "invalid-email": "Geçersiz e-posta",
   "invalid-json": "Geçersiz JSON biçimi",
+  "invalid-port": "1 ile 65535 arasında bir port girin",
   "invalid-relative-path": "\"..\" bölümleri içermeyen göreli bir klasör yolu girin",
   "jukebox": "Müzik kutusu",
   "kind": "Tür",

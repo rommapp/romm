@@ -12,7 +12,10 @@ const { confirm } = vi.hoisted(() => ({
 }));
 
 vi.mock("vue-i18n");
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => confirm,
 }));

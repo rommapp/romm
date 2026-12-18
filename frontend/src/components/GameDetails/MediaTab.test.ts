@@ -10,7 +10,7 @@ vi.mock("vue-i18n");
 vi.mock("@/composables/useRomSync", () => ({
   useRomSync: () => ({ refetchRom: vi.fn() }),
 }));
-vi.mock("@/composables/useRomSoundtrack", () => ({
+vi.mock("@/islands/music/composables/useRomSoundtrack", () => ({
   useRomSoundtrack: () => ({
     tracks: ref([]),
     loading: ref(false),
@@ -41,7 +41,7 @@ vi.mock("@/components/GameDetails/ScreenshotsSubtab.vue", () =>
 vi.mock("@/components/GameDetails/ArtworkSubtab.vue", () =>
   panelStub("ArtworkSubtab"),
 );
-vi.mock("@/components/Soundtrack/Panel.vue", () =>
+vi.mock("@/islands/music/components/Panel.vue", () =>
   panelStub("SoundtrackPanel"),
 );
 

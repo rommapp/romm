@@ -10,7 +10,7 @@ export type UserForm = {
     role?: (string | null);
     enabled?: (boolean | null);
     ra_username?: (string | null);
-    avatar?: (string | null);
+    avatar?: (Blob | null);
     ui_settings?: (string | null);
 };
 
