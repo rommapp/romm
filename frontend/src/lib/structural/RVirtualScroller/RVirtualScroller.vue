@@ -47,7 +47,7 @@
 //   * A numeric `getItemHeight` skips the offset table: positions are
 //     arithmetic, so an items change costs no per-item callbacks.
 import { computed, ref, watch } from "vue";
-import RVirtualScrollerLine from "./RVirtualScrollerLine.vue";
+import RVirtualScrollerLine from "./RVirtualScrollerLine";
 import {
   buildFlatLines,
   buildSectionGroups,
@@ -532,5 +532,45 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
   right: auto;
   top: 0;
   bottom: 0;
+}
+
+.r-virtual-scroller__item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+/* A horizontal line is a column: it takes its width from its style and the
+   container's full height. */
+.r-virtual-scroller__item--horizontal {
+  right: auto;
+  bottom: 0;
+}
+
+.r-virtual-scroller__item.r-virtual-scroller__item--pinned {
+  position: sticky;
+  z-index: 2;
+  /* The inline style sets the one offset that applies. */
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+}
+
+.r-virtual-scroller__item--grid {
+  display: flex;
+}
+
+.r-virtual-scroller__item--horizontal.r-virtual-scroller__item--grid {
+  flex-direction: column;
+}
+
+/* A fixed share of the cross axis, set per line; `min-*: 0` lets a cell shrink
+   below its content. */
+.r-virtual-scroller__item :deep(.r-virtual-scroller__cell) {
+  flex: 0 0 var(--r-virtual-scroller-cell);
+  min-width: 0;
+  min-height: 0;
 }
 </style>
