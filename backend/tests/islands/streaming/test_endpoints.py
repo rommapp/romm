@@ -8195,11 +8195,11 @@ def test_an_exits_state_and_archive_pair_whichever_files_first(
 
     async def file_both() -> None:
         if state_first:
-            await exit_pairing.state_filed(session_id, state.id)
-            await exit_pairing.save_filed(session_id, archive.id)
+            await exit_pairing.state_filed(session_id, state)
+            await exit_pairing.save_filed(session_id, archive)
         else:
-            await exit_pairing.save_filed(session_id, archive.id)
-            await exit_pairing.state_filed(session_id, state.id)
+            await exit_pairing.save_filed(session_id, archive)
+            await exit_pairing.state_filed(session_id, state)
 
     asyncio.run(file_both())
     reread = db_state_handler.get_state_by_id(state.id)
@@ -8212,10 +8212,10 @@ def test_a_state_from_another_exit_stays_unpaired(rom: Rom, admin_user: User):
     archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
 
     async def file_both() -> None:
-        await exit_pairing.state_filed("exit-one", state.id)
-        await exit_pairing.save_filed("exit-two", archive.id)
+        await exit_pairing.state_filed("exit-one", state)
+        await exit_pairing.save_filed("exit-two", archive)
         # A mid-session capture names no exit.
-        await exit_pairing.save_filed(None, archive.id)
+        await exit_pairing.save_filed(None, archive)
 
     asyncio.run(file_both())
     reread = db_state_handler.get_state_by_id(state.id)
@@ -8224,7 +8224,7 @@ def test_a_state_from_another_exit_stays_unpaired(rom: Rom, admin_user: User):
 
 def test_pull_saves_pairs_the_archive_with_the_exits_state(rom: Rom, admin_user: User):
     state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
-    asyncio.run(exit_pairing.state_filed("exit-archive", state.id))
+    asyncio.run(exit_pairing.state_filed("exit-archive", state))
     container = {**_container_for(rom), "label": "PCSX2"}
     scanned = _save_for(rom, admin_user, "Game [pcsx2].saves.zip", "pcsx2", "new")
     with (
@@ -8253,7 +8253,7 @@ def test_pull_saves_with_no_changes_pairs_the_restored_archive(
     """The session's saves are still the archive it restored."""
     base = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "base")
     state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
-    asyncio.run(exit_pairing.state_filed("exit-unchanged", state.id))
+    asyncio.run(exit_pairing.state_filed("exit-unchanged", state))
     container = {**_container_for(rom), "label": "PCSX2"}
     with patch("islands.streaming.sync.saves.fetch_save_archive", return_value=None):
         asyncio.run(
@@ -8275,7 +8275,7 @@ def test_pull_state_pairs_with_an_archive_the_exit_already_filed(
     rom: Rom, admin_user: User
 ):
     archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
-    asyncio.run(exit_pairing.save_filed("exit-state", archive.id))
+    asyncio.run(exit_pairing.save_filed("exit-state", archive))
     container = {**_container_for(rom), "label": "PCSX2"}
     scanned = _state_for(rom, admin_user, "Game.03.p2s", "pcsx2")
     with (
@@ -8310,7 +8310,7 @@ def test_pull_state_leaves_an_archive_resume_emulator_unpaired(
     archive = _add_save(
         rom, admin_user, "Game [duckstation a].saves.zip", "duckstation", "a"
     )
-    asyncio.run(exit_pairing.save_filed("exit-archive-resume", archive.id))
+    asyncio.run(exit_pairing.save_filed("exit-archive-resume", archive))
     scanned = _state_for(rom, admin_user, "SLUS-00594_resume.sav", "duckstation")
     with (
         patch(
@@ -8342,7 +8342,7 @@ def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
     """A manual save right before exit is what the player resumes, so it takes the pair."""
     manual = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2")
     archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
-    asyncio.run(exit_pairing.save_filed("exit-repeat", archive.id))
+    asyncio.run(exit_pairing.save_filed("exit-repeat", archive))
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
         patch(
@@ -8377,7 +8377,7 @@ def test_an_exit_state_repeating_a_paired_capture_keeps_its_archive(
     earlier = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
     resumed = _add_state(rom, admin_user, "Game.03.p2s", "pcsx2", save_id=earlier.id)
     later = _add_save(rom, admin_user, "Game [pcsx2 b].saves.zip", "pcsx2", "b")
-    asyncio.run(exit_pairing.save_filed("exit-stale", later.id))
+    asyncio.run(exit_pairing.save_filed("exit-stale", later))
     container = {**_container_for(rom), "label": "PCSX2"}
     with (
         patch(
@@ -8411,7 +8411,7 @@ def test_pull_saves_that_failed_to_fetch_leaves_the_state_unpaired(
     """A broker error is not a confirmed no-change, so the restored archive isn't paired."""
     base = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "base")
     state = _add_state(rom, admin_user, "Game.p2s", "pcsx2")
-    asyncio.run(exit_pairing.state_filed("exit-failed", state.id))
+    asyncio.run(exit_pairing.state_filed("exit-failed", state))
     container = {**_container_for(rom), "label": "PCSX2"}
     with patch(
         "islands.streaming.sync.saves.fetch_save_archive",
@@ -8629,6 +8629,50 @@ def test_resuming_a_state_whose_archive_was_deleted_restores_the_newest(
 
         restored = _claimed_archive(client, access_token, rom, state)
     assert restored is not None and restored.id == newest.id
+
+
+def test_resuming_a_state_whose_archive_is_gone_from_disk_restores_the_newest(
+    client, access_token, rom: Rom, admin_user: User
+):
+    """The row can outlive its file until a scan marks it missing."""
+    entry = {**_webstation_for(rom), "emulator": "dolphin"}
+    with _streaming(entry):
+        container = _resolved(entry)
+        state = _file_exit_state(rom, admin_user, container, "exit-1")
+        paired = _file_exit_archive(rom, admin_user, container, "exit-1", "a")
+        newest = _file_exit_archive(rom, admin_user, container, "exit-2", "b")
+
+        async def _upload(_rom_id, _container, save: Save | None) -> str | None:
+            return None if save is None or save.id == paired.id else "/archive.zip"
+
+        hydrate = AsyncMock(side_effect=_upload)
+        with (
+            patch(
+                "islands.streaming.sync.saves.hydrate_saves_to_webstation", new=hydrate
+            ),
+            patch("islands.streaming.sessions.launch.run_launch", new=AsyncMock()),
+        ):
+            r = _claim(client, access_token, rom.id, state_id=state.id)
+    assert r.status_code == 202, r.text
+    tried = [call.args[2].id for call in hydrate.await_args_list]
+    assert tried == [paired.id, newest.id]
+
+
+@pytest.mark.parametrize("replaced", ["state", "save"])
+def test_an_exit_pair_skips_a_file_replaced_before_the_other_filed(
+    rom: Rom, admin_user: User, replaced: str
+):
+    state = _add_state(rom, admin_user, "Game.state", "retroarch")
+    archive = _add_save(rom, admin_user, "Game [a].saves.zip", "retroarch", "a")
+    asyncio.run(exit_pairing.state_filed(f"exit-{replaced}", state))
+    if replaced == "state":
+        db_state_handler.update_state(state.id, {"content_hash": "replaced"})
+    else:
+        db_save_handler.update_save(archive.id, {"content_hash": "replaced"})
+
+    asyncio.run(exit_pairing.save_filed(f"exit-{replaced}", archive))
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id is None
 
 
 def test_default_save_reads_a_pairing_filed_after_the_state_was_loaded(

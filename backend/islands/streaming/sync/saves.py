@@ -628,7 +628,7 @@ async def pull_saves_to_library(
                 )
                 stored = filed.new
                 if filed.save is not None:
-                    await exit_pairing.save_filed(broker_session_id, filed.save.id)
+                    await exit_pairing.save_filed(broker_session_id, filed.save)
         except Exception:
             log.exception("failed to store pulled saves, rom=%s", rom.name)
             return False
@@ -646,7 +646,7 @@ async def pull_saves_to_library(
     if broker_session_id:
         base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
         if base is not None:
-            await exit_pairing.save_filed(broker_session_id, base.id)
+            await exit_pairing.save_filed(broker_session_id, base)
     return False
 
 

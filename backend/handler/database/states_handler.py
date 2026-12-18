@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
 from islands.snapshots.queries import refresh_backup_digests, release_backup
-from models.assets import State
+from models.assets import Save, State
 from models.base import with_file_name_parts
 from models.rom import RomFacets
 
@@ -167,6 +167,39 @@ class DBStatesHandler(DBBaseHandler):
         if "content_hash" in data:
             refresh_backup_digests(session, state_id=id)
         return session.scalars(select(State).filter_by(id=id)).one()
+
+    @begin_session
+    def pair_with_save(
+        self,
+        state_id: int,
+        state_hash: str | None,
+        save_id: int,
+        save_hash: str | None,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Link a state to a save while both still hold the bytes they were filed with.
+
+        Returns:
+            Whether the link was written.
+        """
+        save_unchanged = (
+            select(Save.id)
+            .where(
+                Save.id == save_id, Save.content_hash.is_not_distinct_from(save_hash)
+            )
+            .exists()
+        )
+        result = session.execute(
+            update(State)
+            .where(
+                State.id == state_id,
+                State.content_hash.is_not_distinct_from(state_hash),
+                save_unchanged,
+            )
+            .values(save_id=save_id, updated_at=State.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount > 0
 
     @begin_session
     def backfill_content_hash(

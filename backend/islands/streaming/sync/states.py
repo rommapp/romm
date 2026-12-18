@@ -735,7 +735,7 @@ async def pull_state_to_library(
         # A repeated capture that an earlier exit paired keeps that exit's archive,
         # and an archive-resume emulator restores the newest whatever state is picked.
         if stored.save_id is None and not container.resumes_from_archive:
-            await exit_pairing.state_filed(exit_session, stored.id)
+            await exit_pairing.state_filed(exit_session, stored)
         log.info(
             "state synced to library, rom=%s slot=%d file=%s",
             rom.name,
