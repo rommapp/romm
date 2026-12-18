@@ -27,6 +27,7 @@
     "strictTemplates": true,
     "strictVModel": true,
     "dataAttributes": ["data-*"],
+    // STORYBOOK: keeps these out of every docs props table. Not type-checked in templates.
     "htmlAttributes": [
       "aria-*",
       "autofocus",

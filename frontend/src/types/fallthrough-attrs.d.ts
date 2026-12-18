@@ -1,10 +1,8 @@
 // Native attributes a component may forward to a DOM root. `id` and most
 // handlers are left out: they collide with numeric `id` props and same-named emits.
 //
-// The members are declared in the interface body, not inherited: Storybook's
-// docgen only treats props declared there as global and keeps them out of each
-// component's props table. Plain attributes (aria-*, role, title, ...) need no
-// entry: `htmlAttributes` in tsconfig.app.json lets strict templates skip them.
+// STORYBOOK: docgen lists any handler not declared directly below as a prop of
+// every component. Inherited members don't count, so keep them in the body.
 export {};
 
 declare module "vue" {
