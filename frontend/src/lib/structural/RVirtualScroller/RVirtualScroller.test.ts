@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { h, nextTick, reactive, ref } from "vue";
 import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import RVirtualScroller from "./RVirtualScroller.vue";
 
@@ -979,6 +979,72 @@ describe("RVirtualScroller horizontal sections", () => {
     expect(wrapper.emitted("update:activeSection")?.at(-1)).toEqual([1]);
     wrapper.vm.scrollToIndex(5);
     expect(wrapper.vm.scrollTop).toBe(300);
+    wrapper.unmount();
+  });
+});
+
+describe("RVirtualScroller row updates", () => {
+  const manyItems = Array.from({ length: 50 }, (_, id) => ({ id }));
+
+  async function mountRows() {
+    const suffix = ref("");
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: manyItems,
+        getItemHeight: () => ROW_H,
+        height: VIEWPORT_H,
+        overscan: 0,
+      },
+      slots: {
+        default: ({ index }: { index: number }) =>
+          h("div", { class: "row" }, `row ${index}${suffix.value}`),
+      },
+    });
+    await nextTick();
+    return { wrapper, suffix };
+  }
+
+  it("updates a row when its item is edited in place", async () => {
+    const editable = reactive(
+      Array.from({ length: 5 }, (_, id) => ({ id, done: false })),
+    );
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: editable,
+        getItemHeight: () => ROW_H,
+        height: VIEWPORT_H,
+      },
+      slots: {
+        default: ({ item }: { item: unknown }) => {
+          const { id, done } = item as { id: number; done: boolean };
+          return h("div", { class: "row" }, `${id}:${done}`);
+        },
+      },
+    });
+    await nextTick();
+
+    editable[2]!.done = true;
+    await nextTick();
+
+    expect(wrapper.findAll(".row")[2]!.text()).toBe("2:true");
+    wrapper.unmount();
+  });
+
+  it("still updates a row when state its slot reads changes", async () => {
+    const { wrapper, suffix } = await mountRows();
+
+    suffix.value = "!";
+    await nextTick();
+
+    expect(wrapper.findAll(".row").map((row) => row.text())).toEqual([
+      "row 0!",
+      "row 1!",
+      "row 2!",
+      "row 3!",
+      "row 4!",
+    ]);
     wrapper.unmount();
   });
 });
