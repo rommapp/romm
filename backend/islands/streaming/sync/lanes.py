@@ -112,42 +112,26 @@ def lane_ref_of(record: LaneRecord | None) -> LaneRef | None:
     return LaneRef(parsed, snapshot_id, expected_id)
 
 
-def held_save_ids(save_ids: Collection[int]) -> set[int]:
-    """The ids among `save_ids` that at least one snapshot holds."""
-    return db_snapshot_handler.get_held_save_ids(save_ids)
-
-
-def own_lanes(user_id: int, rom_id: int) -> list[Channel]:
-    """The user's own lanes on this ROM; other users' public ones are never streamed."""
-    return [
-        channel
-        for channel in db_snapshot_handler.get_channels_for_rom(rom_id, user_id)
-        if channel.user_id == user_id
-    ]
-
-
 def lanes_by_current(user_id: int, rom_id: int) -> list[tuple[Channel, Snapshot, Save]]:
     """Return own non-hardcore lanes with a bootable non-neutral current save, newest first."""
+    # Other users' public lanes are never streamed.
     eligible = [
-        channel
-        for channel in own_lanes(user_id, rom_id)
-        if not channel.is_hardcore and channel.current_snapshot_id is not None
+        (channel, channel.current_snapshot_id)
+        for channel in db_snapshot_handler.get_channels_for_rom(rom_id, user_id)
+        if channel.user_id == user_id
+        and not channel.is_hardcore
+        and channel.current_snapshot_id is not None
     ]
     if not eligible:
         return []
     snapshots = db_snapshot_handler.get_snapshots(
-        [
-            channel.current_snapshot_id
-            for channel in eligible
-            if channel.current_snapshot_id is not None
-        ]
+        [current_id for _channel, current_id in eligible]
     )
     ordered = sorted(
         [
             (channel, current)
-            for channel in eligible
-            if channel.current_snapshot_id is not None
-            and (current := snapshots.get(channel.current_snapshot_id)) is not None
+            for channel, current_id in eligible
+            if (current := snapshots.get(current_id)) is not None
         ],
         key=lambda lane: (lane[1].created_at, lane[1].id),
         reverse=True,

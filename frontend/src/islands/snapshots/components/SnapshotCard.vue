@@ -56,7 +56,7 @@ const emit = defineEmits<{ open: [] }>();
     :disabled="disabled"
     :aria-current="current ? 'true' : undefined"
     :aria-pressed="selected ? 'true' : undefined"
-    @click="!disabled && emit('open')"
+    @click="emit('open')"
   >
     <RImage
       v-if="thumbnail"

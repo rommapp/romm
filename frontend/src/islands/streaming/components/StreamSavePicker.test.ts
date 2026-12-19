@@ -36,7 +36,8 @@ vi.mock("@/islands/snapshots/api", () => ({
   default: { getChannelHistory: mocks.getChannelHistory },
 }));
 
-vi.mock("@/islands/streaming/store", () => ({
+vi.mock("@/islands/streaming/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/islands/streaming/store")>()),
   useStreamingStore: () => ({
     emulatorLabel: (emu: string | null | undefined) =>
       emu === "pcsx2" ? "PCSX2" : (emu ?? ""),

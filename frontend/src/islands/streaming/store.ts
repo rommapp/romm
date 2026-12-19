@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
+import type { SnapshotSchema } from "@/__generated__";
 import streamingApi from "@/islands/streaming/api";
 import type {
   LaunchingSession,
@@ -10,7 +11,7 @@ import type {
   StreamingConfig,
   StreamingContainer,
 } from "@/islands/streaming/api";
-import { emulatorLabelFrom } from "@/utils/assets";
+import { emulatorKey, emulatorLabelFrom } from "@/utils/assets";
 
 export type {
   LaunchingSession,
@@ -33,6 +34,41 @@ const NO_CAPABILITIES = {
   supportsDiscSwap: false,
   hasManualDiscSwap: false,
 } as const;
+
+export const BROKER_ARCHIVE_SUFFIX = ".saves.zip";
+
+export type SnapshotBootBlocker =
+  "no-save" | "neutral" | "missing" | "not-archive" | "other-emulator";
+
+/** Why a container cannot boot `snapshot`, or null when it can. */
+export function snapshotBootBlocker(
+  snapshot: SnapshotSchema | null,
+  container: {
+    emulator: string | null | undefined;
+    importsSaves: boolean;
+    missingSaveIds: ReadonlySet<number>;
+  },
+): SnapshotBootBlocker | null {
+  // An empty lane boots with no save and files the session's exit on it.
+  if (snapshot === null) return null;
+  const save = snapshot.save;
+  if (!save) return "no-save";
+  if (save.format === "neutral") return "neutral";
+  if (container.missingSaveIds.has(save.id)) return "missing";
+  const isArchive = save.file_name
+    .toLowerCase()
+    .endsWith(BROKER_ARCHIVE_SUFFIX);
+  const containerEmu = emulatorKey(container.emulator);
+  if (
+    containerEmu &&
+    emulatorKey(save.emulator) === containerEmu &&
+    isArchive
+  ) {
+    return null;
+  }
+  if (container.importsSaves) return null;
+  return isArchive ? "other-emulator" : "not-archive";
+}
 
 // ── Store ─────────────────────────────────────────────────────────────────────
 

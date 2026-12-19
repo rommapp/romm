@@ -32,6 +32,7 @@ from handler.redis_handler import async_cache
 from handler.scan_handler import scan_save
 from handler.sync.retroarch.emulator_names import retroarch_aliases
 from handler.sync.retroarch.sync_handler import add_autosave_version, served_head
+from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.legacy.slots import may_load
 from islands.streaming.config import ResolvedContainer
 from islands.streaming.containers import broker, webstation
@@ -192,7 +193,7 @@ def _matching_stored_save(
         ]
     if not candidates:
         return None
-    held_ids = lanes.held_save_ids([save.id for save in candidates])
+    held_ids = db_snapshot_handler.get_held_save_ids([save.id for save in candidates])
     return min(
         candidates,
         key=lambda save: (
@@ -491,32 +492,20 @@ async def _store_raw_exit(
         user.id, rom.id, saves_path, sanitize_filename(f"{stem}{extension}")
     )
     aliases = _raw_exit_aliases(raw)
-    if lane is None:
-        stored = (
-            await _store_save_file(
-                user, rom, raw.folder, filename, raw.save, autosave=True
-            )
-        ).created
-    elif lane.unfiled:
-        # An `autosave` version would become "default"'s current, so it is kept
-        # with no slot and on no lane.
-        stored = (
-            await _store_save_file(
-                user, rom, raw.folder, filename, raw.save, aliases=aliases
-            )
-        ).created
-    else:
+    # On a lane, an exit stays unslotted until filing succeeds, so an unfiled or
+    # refused exit never becomes `autosave`, which is "default"'s current.
+    kept = await _store_save_file(
+        user,
+        rom,
+        raw.folder,
+        filename,
+        raw.save,
+        autosave=lane is None,
+        aliases=aliases,
+    )
+    stored = kept.created
+    if lane is not None and not lane.unfiled:
         emulators = [*aliases, emulator]
-        # Keep unslotted until filing succeeds so refused exits never reach `autosave`.
-        kept = await _store_save_file(
-            user,
-            rom,
-            raw.folder,
-            filename,
-            raw.save,
-            aliases=aliases,
-        )
-        stored = kept.created
         filed = await _file_on_lane(
             user,
             rom,
@@ -978,10 +967,7 @@ def _check_pick(save: Save, container: ResolvedContainer) -> bool:
     if _is_restorable(save, container.emulator):
         return False
 
-    spec = webstation.require_import_spec(
-        container, container.emulator, container.platform
-    )
-    if spec is not None and spec.accepts("save"):
+    if _imports_raw(container):
         return True
 
     if not _is_archive(save):

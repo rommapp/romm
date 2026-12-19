@@ -72,7 +72,7 @@ const subtitle = computed(() => {
     :disabled="disabled"
     :aria-pressed="selected ? 'true' : undefined"
     :aria-label="t('channels.open-named', { label: channel.label })"
-    @click="!disabled && emit('open')"
+    @click="emit('open')"
   >
     <span class="r-channel-tile__stack" aria-hidden="true">
       <span

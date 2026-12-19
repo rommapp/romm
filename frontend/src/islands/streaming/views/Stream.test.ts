@@ -133,10 +133,11 @@ vi.mock("@/stores/galleryRoms", () => ({
   default: () => ({ getRomById: () => null }),
 }));
 
-vi.mock("@/islands/streaming/store", async () => {
+vi.mock("@/islands/streaming/store", async (importOriginal) => {
   const { ref } = await import("vue");
   mocks.streamingOff = ref(false);
   return {
+    ...(await importOriginal<typeof import("@/islands/streaming/store")>()),
     useStreamingStore: () => ({
       claimSession: mocks.claimSession,
       // A test can hand each platform its own station; otherwise every

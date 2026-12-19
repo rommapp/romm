@@ -14,9 +14,12 @@ import snapshotsApi from "@/islands/snapshots/api";
 import ChannelFan from "@/islands/snapshots/components/ChannelFan.vue";
 import ChannelTile from "@/islands/snapshots/components/ChannelTile.vue";
 import ChannelTimeline from "@/islands/snapshots/components/ChannelTimeline.vue";
-import { useStreamingStore } from "@/islands/streaming/store";
+import {
+  snapshotBootBlocker,
+  useStreamingStore,
+} from "@/islands/streaming/store";
 import { RSegmentedControl, type SegmentedControlItem } from "@/lib";
-import { emulatorKey, type Asset } from "@/utils/assets";
+import type { Asset } from "@/utils/assets";
 import { errorMessage } from "@/utils/errorMessage";
 
 export type StreamSavePick =
@@ -26,7 +29,6 @@ export type StreamSavePick =
 type View = "tiles" | "timeline";
 
 const HISTORY_LIMIT = 20;
-const BROKER_ARCHIVE_SUFFIX = ".saves.zip";
 
 const props = withDefaults(
   defineProps<{
@@ -75,38 +77,33 @@ const errorByChannel = reactive<Record<string, string | null>>({});
 const requestSeqByChannel: Record<string, number> = {};
 const seenVersions = new Map<string, string>();
 
-function isBrokerArchive(fileName: string): boolean {
-  return fileName.toLowerCase().endsWith(BROKER_ARCHIVE_SUFFIX);
-}
-
 /** Why a snapshot cannot be booted on this container, or null when it can. */
 function disabledReason(snapshot: SnapshotSchema | null): string | null {
-  // An empty lane boots with no save and files the session's exit on it.
-  if (snapshot === null) return null;
-  const save = snapshot.save;
-  if (!save) return t("play.snapshot-no-save");
-  if (save.format === "neutral") return t("play.snapshot-unavailable");
-  if (props.missingSaveIds.has(save.id)) return t("play.snapshot-missing");
-
-  const containerEmu = emulatorKey(props.emulator);
-  const saveEmu = emulatorKey(save.emulator);
-  if (
-    containerEmu &&
-    saveEmu === containerEmu &&
-    isBrokerArchive(save.file_name)
-  ) {
-    return null;
-  }
-  if (props.importsSaves) return null;
-
-  if (!isBrokerArchive(save.file_name)) {
-    return t("play.snapshot-not-archive");
-  }
-  const label = streamingStore.emulatorLabel(save.emulator).trim();
-  if (!label) return t("play.snapshot-unavailable");
-  return t("play.snapshot-different-emulator", {
-    emulator: label,
+  const blocker = snapshotBootBlocker(snapshot, {
+    emulator: props.emulator,
+    importsSaves: props.importsSaves,
+    missingSaveIds: props.missingSaveIds,
   });
+  switch (blocker) {
+    case null:
+      return null;
+    case "no-save":
+      return t("play.snapshot-no-save");
+    case "missing":
+      return t("play.snapshot-missing");
+    case "not-archive":
+      return t("play.snapshot-not-archive");
+    case "other-emulator": {
+      const label = streamingStore
+        .emulatorLabel(snapshot?.save?.emulator ?? null)
+        .trim();
+      if (label)
+        return t("play.snapshot-different-emulator", { emulator: label });
+      return t("play.snapshot-unavailable");
+    }
+    case "neutral":
+      return t("play.snapshot-unavailable");
+  }
 }
 
 function channelVersion(channel: ChannelSchema): string {
@@ -232,20 +229,15 @@ function tileDisabled(channel: ChannelSchema): boolean {
 }
 
 function openTile(channel: ChannelSchema): void {
-  if (channel.current === null) {
-    emit("select", { kind: "lane", channelId: channel.id, snapshotId: null });
-    return;
+  const bootable = disabledReason(channel.current) === null;
+  if (channel.current !== null && channel.snapshot_count > 1) {
+    expandedId.value = channel.id;
+    if (!(channel.id in historyByChannel)) {
+      void loadHistory(channel);
+    }
+    if (isChannelSelected(channel)) return;
   }
-  if (channel.snapshot_count <= 1) {
-    if (disabledReason(channel.current) !== null) return;
-    emit("select", { kind: "lane", channelId: channel.id, snapshotId: null });
-    return;
-  }
-  expandedId.value = channel.id;
-  if (!(channel.id in historyByChannel)) {
-    void loadHistory(channel);
-  }
-  if (!isChannelSelected(channel) && disabledReason(channel.current) === null) {
+  if (bootable) {
     emit("select", { kind: "lane", channelId: channel.id, snapshotId: null });
   }
 }

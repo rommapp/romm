@@ -79,8 +79,10 @@ import StreamSavePicker, {
 } from "@/islands/streaming/components/StreamSavePicker.vue";
 import StreamStage from "@/islands/streaming/components/StreamStage.vue";
 import {
+  BROKER_ARCHIVE_SUFFIX,
   type SessionStatus,
   type SessionTermination,
+  snapshotBootBlocker,
   useStreamingStore,
 } from "@/islands/streaming/store";
 import {
@@ -471,7 +473,7 @@ const defaultLane = computed<ChannelSchema | null>(() => {
     const lower = save.file_name.toLowerCase();
     if (
       emulatorKey(save.emulator) === emulator &&
-      lower.endsWith(".saves.zip")
+      lower.endsWith(BROKER_ARCHIVE_SUFFIX)
     ) {
       return channel;
     }
@@ -487,20 +489,13 @@ const showSavePicker = computed(
 );
 
 function isSnapshotRestorable(snapshot: SnapshotSchema | null): boolean {
-  // An empty lane boots with no save and files the session's exit on it.
-  if (snapshot === null) return true;
-  const save = snapshot.save;
-  if (!save || save.format === "neutral") return false;
-  if (missingSaveIds.value.has(save.id)) return false;
-  const containerEmu = emulatorKey(container.value?.emulator);
-  if (
-    containerEmu &&
-    emulatorKey(save.emulator) === containerEmu &&
-    save.file_name.toLowerCase().endsWith(".saves.zip")
-  ) {
-    return true;
-  }
-  return container.value?.import_kinds.includes("save") ?? false;
+  return (
+    snapshotBootBlocker(snapshot, {
+      emulator: container.value?.emulator,
+      importsSaves: container.value?.import_kinds.includes("save") ?? false,
+      missingSaveIds: missingSaveIds.value,
+    }) === null
+  );
 }
 
 // Explicit pick made by the user. Left null when untouched so the claim omits
