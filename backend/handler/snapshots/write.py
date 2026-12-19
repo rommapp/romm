@@ -620,21 +620,16 @@ async def _attach_screenshots(
     if not wanted:
         return []
 
-    held_save = (
-        db_snapshot_handler.get_held_save(
+    saves: dict[str, Save] = {}
+    if plan.resolved.save and any(is_save for _, is_save, _ in wanted):
+        held_save = db_snapshot_handler.get_held_save(
             plan.owner.id,
             write.rom.id,
             plan.resolved.save,
             channel_id=plan.lookup_channel,
         )
-        if plan.resolved.save and any(is_save for _, is_save, _ in wanted)
-        else None
-    )
-    saves = (
-        {held_save.content_hash: held_save}
-        if held_save and held_save.content_hash
-        else {}
-    )
+        if held_save is not None:
+            saves[plan.resolved.save.hash] = held_save
     states = db_snapshot_handler.get_states_by_hash(
         plan.owner.id,
         write.rom.id,
