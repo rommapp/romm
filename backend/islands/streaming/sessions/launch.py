@@ -351,7 +351,8 @@ async def hydrate_saves(
     card: MemoryCard | None,
     save: Save | None = None,
     save_foreign: bool = False,
-    import_state: State | None = None,
+    resume_state: State | None = None,
+    resume_via_import: bool = False,
 ) -> imports.ImportHydration:
     """Put the player's save data on the container before the game reads it.
 
@@ -360,8 +361,8 @@ async def hydrate_saves(
 
     Returns:
         The container path of an uploaded archive (for the protocols that
-        restore one as part of the launch), whether `import_state`
-        specifically made it onto the container, and the native archive
+        restore one as part of the launch), whether `resume_state`, resumed
+        via import, made it onto the container, and the native archive
         it restores.
     """
     if card is not None:
@@ -381,10 +382,11 @@ async def hydrate_saves(
             )
 
     if container.is_webstation:
+        import_state = resume_state if resume_via_import else None
         defaulted = save is None
         if defaulted:
             save, save_foreign = await asyncio.to_thread(
-                saves.default_save, user_id, rom.id, container
+                saves.default_save, user_id, rom.id, container, resume_state
             )
         if save_foreign or import_state is not None:
             # A synced memory card is not special-cased: the broker refuses it
@@ -423,6 +425,16 @@ async def hydrate_saves(
                 saves.restorable_for, user_id, rom.id, container, save
             )
             path = await saves.hydrate_saves_to_webstation(rom.id, container, restored)
+            if path is None and defaulted and restored is not None:
+                # A resumed state's paired archive can be gone from disk.
+                newest = await asyncio.to_thread(
+                    saves.restorable_for, user_id, rom.id, container, None
+                )
+                if newest is not None and newest.id != restored.id:
+                    restored = newest
+                    path = await saves.hydrate_saves_to_webstation(
+                        rom.id, container, restored
+                    )
             restored_id, restored_hash = saves.restored_ref(restored, path)
             return imports.ImportHydration(
                 path, restored_save_id=restored_id, restored_save_hash=restored_hash

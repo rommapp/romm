@@ -53,6 +53,7 @@ from islands.streaming.session_store import (
     release_own_session,
     same_claim,
     session_disc_id,
+    session_game_id,
     session_platform_matches,
     set_session_disc,
 )
@@ -244,6 +245,7 @@ async def _save_and_exit(
             container,
             effective_slot,
             disc_file_id=session_disc_id(session),
+            exit_session=session_game_id(session),
         )
         if isinstance(rom_id, int) and (saved or not effective_wait)
         else None

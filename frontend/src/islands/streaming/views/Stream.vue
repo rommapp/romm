@@ -417,9 +417,27 @@ const showSavePicker = computed(
 // to the newest on its own. A save has no "none": the claim restores one either way.
 const savePickId = ref<number | null>(null);
 
+// A state resumes with the archive filed at its own exit, so the claim
+// restores that archive by default rather than the newest.
+const pairedSave = computed<SaveSchema | null>(() => {
+  const paired = selectedState.value?.save_id;
+  if (
+    paired == null ||
+    !container.value?.supports_save_picker ||
+    container.value.resumes_from_archive
+  )
+    return null;
+  return (
+    nativeRestorableSaves.value.find(
+      (s) => s.id === paired && !s.missing_from_fs,
+    ) ?? null
+  );
+});
+
 const selectedSave = computed<SaveSchema | null>(
   () =>
     pickableSaves.value.find((s) => s.id === savePickId.value) ??
+    pairedSave.value ??
     newestSave.value,
 );
 
