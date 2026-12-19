@@ -10,9 +10,8 @@
 //   * Bold "Manage collections" title + muted game subtitle in the
 //     header slot (single `div` inside #header; close X is provided by
 //     RDialog).
-//   * "New Collection" CTA row. Collapsed: brand-tinted + tile +
-//     "New Collection" label. Click expands to an inline Create /
-//     Cancel input.
+//   * "New Collection" CTA row. Click opens the shared collection creation
+//     dialog.
 //   * Divider.
 //   * List of owned collections: avatar, name, count, brand-primary
 //     circular tick when on. Clicking toggles INSTANTLY (optimistic
@@ -23,6 +22,7 @@ import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import CollectionPickerRow from "@/components/Collections/CollectionPickerRow.vue";
 import NewCollectionRow from "@/components/Collections/NewCollectionRow.vue";
+import CreateCollectionDialog from "@/components/Dialogs/CreateCollectionDialog.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
@@ -65,22 +65,13 @@ const pendingCollections = ref(new Set<number>());
 // the collection's actual membership computed against `roms.value`".
 const optimistic = ref(new Map<number, "off" | "some" | "all">());
 
-const creating = ref(false);
-const createExpanded = ref(false);
-const newName = ref("");
-const newIsPublic = ref(false);
-
-function resetCreate() {
-  newName.value = "";
-  newIsPublic.value = false;
-  createExpanded.value = false;
-}
+const createDialogOpen = ref(false);
+const createInitialRomIds = ref<number[]>([]);
 
 const openHandler = (romsToAdd: SimpleRom[]) => {
   roms.value = romsToAdd;
   optimistic.value = new Map();
   pendingCollections.value = new Set();
-  resetCreate();
   show.value = true;
 };
 useEmitterEvent("showManageCollectionsDialog", openHandler);
@@ -167,30 +158,10 @@ async function toggle(collection: Collection) {
   }
 }
 
-async function createNewCollection() {
-  const name = newName.value.trim();
-  if (!name || creating.value) return;
-  if (collectionsStore.ownedCollections.some((c) => c.name === name)) {
-    snackbar.error(t("collection.name-exists"), { icon: "mdi-close-circle" });
-    return;
-  }
-  creating.value = true;
-  try {
-    const created = await collectionApi.createCollection({
-      collection: { name, is_public: newIsPublic.value },
-    });
-    collectionsStore.addCollection(created);
-    void toggle(created);
-    resetCreate();
-  } catch (error: unknown) {
-    const axiosErr = error as { response?: { data?: { detail?: string } } };
-    snackbar.error(
-      axiosErr.response?.data?.detail ?? t("collection.create-failed"),
-      { icon: "mdi-close-circle" },
-    );
-  } finally {
-    creating.value = false;
-  }
+function openCreateDialog() {
+  createInitialRomIds.value = roms.value.map((rom) => rom.id);
+  closeDialog();
+  createDialogOpen.value = true;
 }
 
 const subtitle = computed(() => {
@@ -219,7 +190,6 @@ function closeDialog() {
   roms.value = [];
   optimistic.value = new Map();
   pendingCollections.value = new Set();
-  resetCreate();
   show.value = false;
 }
 </script>
@@ -257,15 +227,7 @@ function closeDialog() {
     </template>
 
     <template #content>
-      <NewCollectionRow
-        v-model:expanded="createExpanded"
-        v-model:name="newName"
-        v-model:is-public="newIsPublic"
-        :creating="creating"
-        :tile-size="46"
-        @create="createNewCollection"
-        @cancel="resetCreate"
-      />
+      <NewCollectionRow :tile-size="46" @create="openCreateDialog" />
 
       <RDivider v-if="ownedCollections.length > 0" full-width />
 
@@ -286,6 +248,10 @@ function closeDialog() {
       </ul>
     </template>
   </RDialog>
+  <CreateCollectionDialog
+    v-model="createDialogOpen"
+    :initial-rom-ids="createInitialRomIds"
+  />
 </template>
 
 <style scoped>

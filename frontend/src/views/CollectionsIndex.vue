@@ -23,11 +23,14 @@ import CollectionListHeader from "@/components/Collections/CollectionListHeader.
 import CollectionListRow from "@/components/Collections/CollectionListRow.vue";
 import CollectionTile from "@/components/Collections/CollectionTile.vue";
 import type { CollectionListSortKey } from "@/components/Collections/collectionListColumns";
+import CreateCollectionDialog from "@/components/Dialogs/CreateCollectionDialog.vue";
 import GalleryToolbar, {
   type SegmentFilter,
 } from "@/components/Gallery/GalleryToolbar.vue";
 import IndexShell from "@/components/shared/IndexShell.vue";
 import PageHeader from "@/components/shared/PageHeader.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
+import { useCan } from "@/composables/useCan";
 import { useGalleryMode } from "@/composables/useGalleryMode";
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import { useGridNav } from "@/composables/useGridNav";
@@ -36,7 +39,13 @@ import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
-import { REmptyState, RLetterHeading, RSkeletonBlock, RIcon } from "@/lib";
+import {
+  RButton,
+  REmptyState,
+  RLetterHeading,
+  RSkeletonBlock,
+  RIcon,
+} from "@/lib";
 import storeCollections, {
   type Collection,
   type SmartCollection,
@@ -60,6 +69,8 @@ type CollectionTileEntry = {
 };
 
 const { t } = useI18n();
+const canCreateCollection = useCan("collection.create");
+const { smAndUp } = useBreakpoint();
 const collectionsStore = storeCollections();
 const { toWebp } = useWebpSupport();
 const { showVirtualCollections, virtualCollectionType } = useUISettings();
@@ -85,6 +96,7 @@ const isLoading = computed(
 const { groupBy, layout } = useGalleryMode();
 useGalleryViewModeUrl();
 const searchTerm = useTileSearchUrl();
+const createDialogOpen = ref(false);
 
 // Spatial 2D arrow / gamepad nav across the wrapping tiles grid. The
 // composable spans both the curated panel and the virtual section so
@@ -461,7 +473,29 @@ const showList = computed(
         @update:sort-dir="sortDir = $event"
         @update:search="searchTerm = $event"
         @update:segment-filter="onSegmentFilter"
-      />
+      >
+        <template #leadingActions>
+          <RButton
+            v-if="canCreateCollection && smAndUp"
+            variant="flat"
+            color="primary"
+            prepend-icon="mdi-plus"
+            @click="createDialogOpen = true"
+          >
+            {{ t("collection.create-collection") }}
+          </RButton>
+          <RButton
+            v-else-if="canCreateCollection"
+            variant="flat"
+            color="primary"
+            icon="mdi-plus"
+            rounded="md"
+            :aria-label="t('collection.create-collection')"
+            :tooltip="t('collection.create-collection')"
+            @click="createDialogOpen = true"
+          />
+        </template>
+      </GalleryToolbar>
     </template>
 
     <template #listHeader>
@@ -502,7 +536,19 @@ const showList = computed(
         icon="mdi-bookmark-outline"
         :title="t('collection.no-collections-yet')"
         :hint="t('collection.no-collections-yet-detail')"
-      />
+      >
+        <template #actions>
+          <RButton
+            v-if="canCreateCollection"
+            variant="flat"
+            color="primary"
+            prepend-icon="mdi-plus"
+            @click="createDialogOpen = true"
+          >
+            {{ t("collection.create-collection") }}
+          </RButton>
+        </template>
+      </REmptyState>
 
       <REmptyState
         v-else-if="emptyState"
@@ -626,6 +672,7 @@ const showList = computed(
       </template>
     </div>
   </IndexShell>
+  <CreateCollectionDialog v-model="createDialogOpen" />
 </template>
 
 <style scoped>

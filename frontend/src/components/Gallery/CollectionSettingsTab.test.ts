@@ -45,6 +45,57 @@ function mountTab() {
       stubs: {
         VisibilitySwitch,
         RTextField,
+        PlatformSelect: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<select />",
+        },
+        RSelect: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<select />",
+        },
+        RSegmentedControl: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<div />",
+        },
+        CollectionMosaic: true,
+        DangerZone: true,
+        RIcon: true,
+      },
+    },
+  });
+}
+
+function mountSmartTab() {
+  return mount(CollectionSettingsTab, {
+    props: {
+      kind: "smart",
+      collection: {
+        ...stored,
+        filter_criteria: { search_term: "old query" },
+      },
+    },
+    global: {
+      stubs: {
+        VisibilitySwitch,
+        RTextField,
+        PlatformSelect: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<select />",
+        },
+        RSelect: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<select />",
+        },
+        RSegmentedControl: {
+          props: ["modelValue"],
+          emits: ["update:modelValue"],
+          template: "<div />",
+        },
         CollectionMosaic: true,
         DangerZone: true,
         RIcon: true,
@@ -58,6 +109,39 @@ describe("CollectionSettingsTab visibility", () => {
     storeAuth().setCurrentUser(
       userFixture({ id: 1, oauth_scopes: ["collections.write"] }),
     );
+  });
+
+  describe("CollectionSettingsTab smart criteria", () => {
+    beforeEach(() => {
+      vi.mocked(collectionApi.updateSmartCollection).mockReset();
+      storeAuth().setCurrentUser(
+        userFixture({ id: 1, oauth_scopes: ["collections.write"] }),
+      );
+    });
+
+    it("saves edited filter criteria as JSON", async () => {
+      const updated = {
+        ...stored,
+        filter_criteria: { search_term: "new query" },
+      };
+      vi.mocked(collectionApi.updateSmartCollection).mockResolvedValue({
+        data: updated,
+      } as never);
+      const wrapper = mountSmartTab();
+
+      await wrapper.findAll(".field").at(2)!.setValue("new query");
+      await wrapper
+        .get(".r-coll-set__form-actions button:last-of-type")
+        .trigger("click");
+      await flushPromises();
+
+      expect(collectionApi.updateSmartCollection).toHaveBeenCalledWith({
+        smartCollection: expect.objectContaining({
+          id: 8,
+          filter_criteria: { search_term: "new query" },
+        }),
+      });
+    });
   });
 
   it("saves on its own route as soon as it is switched", async () => {
@@ -137,8 +221,9 @@ describe("CollectionSettingsTab cover preview", () => {
     await pick(wrapper, new File(["a"], "a.png"));
     expect(wrapper.get("img").attributes("src")).toBe("blob:1");
 
-    const [, , remove] = wrapper.findAll(".r-coll-set__cover-actions button");
-    await remove!.trigger("click");
+    await wrapper
+      .get(".r-coll-cover-picker__cover-actions button:last-of-type")
+      .trigger("click");
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
     expect(wrapper.find("img").exists()).toBe(false);
