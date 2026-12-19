@@ -185,6 +185,7 @@ async def get_state_picks(
         core,
         imports_states=spec is not None and spec.resume_slot() is not None,
     )
+    # route-errors: ignore, the broker's answer is passed in, so it is never asked.
     default_channel_id = await asyncio.to_thread(
         saves.default_lane_id,
         request.user.id,
