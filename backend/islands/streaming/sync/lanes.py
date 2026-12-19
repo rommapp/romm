@@ -419,13 +419,16 @@ async def file_exit(
             return False
 
     # Only a row no snapshot holds yet is adopted. A held one, the same bytes
-    # another snapshot already has, is found by its hash and keeps its lane.
+    # in the same form another snapshot already has, is found as the write
+    # finds it and keeps its lane.
     adopt = not held_ids
     reused: Save | None = None
     if not adopt and (booted is None or booted.content_hash != content_hash):
-        reused = db_snapshot_handler.get_saves_by_hash(
-            user.id, rom.id, {content_hash}
-        ).get(content_hash)
+        reused = db_snapshot_handler.get_held_save(
+            user.id,
+            rom.id,
+            SaveEntry(hash=content_hash, shape=save.shape, format=save.format),
+        )
         if reused is not None:
             reused_reason: str | None = None
             if reused.missing_from_fs:

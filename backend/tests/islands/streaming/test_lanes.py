@@ -1324,11 +1324,11 @@ def test_a_non_default_raw_exit_never_reuses_another_cores_or_extensions_save(
     assert _snapshot(s2).parent_snapshot_id == s1
 
 
-def test_a_matched_native_save_is_refused_when_an_older_held_neutral_row_shares_its_hash(
+def test_a_rollback_links_the_native_row_when_an_older_held_neutral_row_shares_its_hash(
     rom: Rom, admin_user: User, game_file: RomFile
 ):
-    """If `write_snapshot` would resolve a hash match to an older held neutral
-    row, `file_exit` refuses rather than attaching the neutral save."""
+    """`write_snapshot` only reuses a held row of the same format, so the
+    rollback links the native row and never the neutral one."""
     shared = b"shared-sram"
     lane_a, neutral = _first_on_default(admin_user, rom, shared)
     db_save_handler.update_save(neutral.id, {"format": SaveFormat.NEUTRAL}, touch=False)
@@ -1350,7 +1350,6 @@ def test_a_matched_native_save_is_refused_when_an_older_held_neutral_row_shares_
         _raw_exit(b"b2", core="snes9x", library_name="Snes9x"),
         _on(_lane(lane_b.id)),
     )
-    b2 = _lane(lane_b.id).current_snapshot_id
     before = _lane_snapshots(lane_b.id)
 
     _pull_raw(
@@ -1360,8 +1359,9 @@ def test_a_matched_native_save_is_refused_when_an_older_held_neutral_row_shares_
         _on(_lane(lane_b.id)),
     )
 
-    assert _lane(lane_b.id).current_snapshot_id == b2
-    assert _lane_snapshots(lane_b.id) == before
+    current = _lane(lane_b.id).current_snapshot_id
+    assert current not in [snapshot_id for snapshot_id, _, _ in before]
+    assert _current_save(lane_b.id).id == native_s1.id
     assert _lane(lane_a.id).current_snapshot_id is not None
 
 
